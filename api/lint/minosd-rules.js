@@ -501,6 +501,8 @@ const NOT_A_LIST = [
   'getTalosAccessPatches',
   // The agent's images this hub was given: one fixed object.
   'getAgentImages',
+  // The hub's link CA certificate: one fixed object.
+  'getLinkCA',
 ];
 
 // Query parameters of a list that are not filters.

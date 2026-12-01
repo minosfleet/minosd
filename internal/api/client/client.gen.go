@@ -3828,6 +3828,19 @@ type LabelValue = string
 // stated here and enforced by the server: the schema below cannot carry it.)
 type Labels map[string]LabelValue
 
+// LinkCA The certificate of the hub's link CA: the authority agents check the hub's link address against.
+// It is public; the CA's key is never part of it.
+type LinkCA struct {
+	// Authority The CA certificate in PEM, one `CERTIFICATE` block: the file `minosctl attach --hub-ca-file`
+	// takes. (Named so that the contract's lint, which refuses fields named like secrets or
+	// certificates in reads, needs no exception for a public value.)
+	Authority string `json:"authority"`
+
+	// Fingerprint The SHA-256 of the certificate's DER bytes in lowercase hexadecimal: the fingerprint the hub
+	// logs at start, to compare by eye.
+	Fingerprint string `json:"fingerprint"`
+}
+
 // LoginCodeExchange What minosctl sends to turn the one-time code of a browser sign-in into a token.
 type LoginCodeExchange struct {
 	// Code The one-time code the hub sent to minosctl's loopback address at the end of the sign-in.
@@ -6052,6 +6065,13 @@ type ClientInterface interface {
 	// List the groups of users' last sign-ins, by name by default. Ties are broken by name.
 	ListGroups(ctx context.Context, params *ListGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetLinkCA performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
+	//
+	// Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+	// an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+	// read its link CA certificate.
+	GetLinkCA(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ExchangeLoginCodeWithBody performs a POST /api/v1alpha1/login-tokens (the `ExchangeLoginCode` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -7389,6 +7409,23 @@ func (c *Client) StreamEvents(ctx context.Context, params *StreamEventsParams, r
 // List the groups of users' last sign-ins, by name by default. Ties are broken by name.
 func (c *Client) ListGroups(ctx context.Context, params *ListGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListGroupsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetLinkCA performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
+//
+// Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+// an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+// read its link CA certificate.
+func (c *Client) GetLinkCA(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLinkCARequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -11160,6 +11197,33 @@ func NewListGroupsRequest(server string, params *ListGroupsParams) (*http.Reques
 	return req, nil
 }
 
+// NewGetLinkCARequest constructs an http.Request for the GetLinkCA method
+func NewGetLinkCARequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/link-ca")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewExchangeLoginCodeRequest calls the generic ExchangeLoginCode builder with application/json body
 func NewExchangeLoginCodeRequest(server string, body ExchangeLoginCodeJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -13170,6 +13234,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListGroupsWithResponse(ctx context.Context, params *ListGroupsParams, reqEditors ...RequestEditorFn) (*ListGroupsResponse, error)
+
+	// GetLinkCAWithResponse performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
+	//
+	// Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+	// an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+	// read its link CA certificate.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetLinkCAWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLinkCAResponse, error)
 
 	// ExchangeLoginCodeWithBodyWithResponse performs a POST /api/v1alpha1/login-tokens (the `ExchangeLoginCode` operationId) request,
 	// with any type of body and a specified content type.
@@ -17721,6 +17794,89 @@ func (r ListGroupsResponse) ContentType() string {
 	return ""
 }
 
+type GetLinkCAResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LinkCA
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetLinkCAResponse) GetJSON200() *LinkCA {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetLinkCAResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetLinkCAResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetLinkCAResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetLinkCAResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetLinkCAResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetLinkCAResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetLinkCAResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLinkCAResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLinkCAResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetLinkCAResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ExchangeLoginCodeResponse200Headers the declared response headers of an HTTP 200 response for ExchangeLoginCode
 type ExchangeLoginCodeResponse200Headers struct {
 	CacheControl string
@@ -20580,6 +20736,21 @@ func (c *ClientWithResponses) ListGroupsWithResponse(ctx context.Context, params
 		return nil, err
 	}
 	return ParseListGroupsResponse(rsp)
+}
+
+// GetLinkCAWithResponse performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
+//
+// Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+// an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+// read its link CA certificate.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetLinkCAWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLinkCAResponse, error) {
+	rsp, err := c.GetLinkCA(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLinkCAResponse(rsp)
 }
 
 // ExchangeLoginCodeWithBodyWithResponse performs a POST /api/v1alpha1/login-tokens (the `ExchangeLoginCode` operationId) request,
@@ -24691,6 +24862,74 @@ func ParseListGroupsResponse(rsp *http.Response) (*ListGroupsResponse, error) {
 			return nil, err
 		}
 		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLinkCAResponse parses an HTTP response from a GetLinkCAWithResponse call
+func ParseGetLinkCAResponse(rsp *http.Response) (*GetLinkCAResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLinkCAResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LinkCA
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

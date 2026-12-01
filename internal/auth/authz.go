@@ -81,6 +81,9 @@ var rules = map[string]rule{
 	// cluster and hold no secret: read by anyone with a grant.
 	"getTalosAccessPatches": {role: Viewer, where: anywhere},
 	"getAgentImages":        {role: Viewer, where: anywhere},
+	// The link CA certificate is public; read by anyone with a grant, as
+	// whoever attaches holds one.
+	"getLinkCA": {role: Viewer, where: anywhere},
 
 	"getClusterHealth":     {role: Viewer, where: onCluster, param: "clusterId"},
 	"getClusterComponents": {role: Viewer, where: onCluster, param: "clusterId"},

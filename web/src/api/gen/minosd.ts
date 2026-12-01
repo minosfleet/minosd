@@ -84,6 +84,7 @@ import type {
   JoinTokenCreate,
   JoinTokenIssued,
   JoinTokenPage,
+  LinkCA,
   ListApplyRequestsParams,
   ListAttachLinksParams,
   ListAuditEventsParams,
@@ -5456,6 +5457,125 @@ export function useListGroups<TData = Awaited<ReturnType<typeof listGroups>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListGroupsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetLinkCAUrl = () => {
+
+
+
+
+  return `/api/v1alpha1/link-ca`
+}
+
+/**
+ * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+ * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+ * read its link CA certificate.
+ */
+export const getLinkCA = async ( options?: Parameters<typeof apiFetch>[1]): Promise<LinkCA> => {
+
+  return apiFetch<LinkCA>(getGetLinkCAUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLinkCAQueryKey = () => {
+    return [
+    `/api/v1alpha1/link-ca`
+    ] as const;
+    }
+
+
+export const getGetLinkCAQueryOptions = <TData = Awaited<ReturnType<typeof getLinkCA>>, TError = Problem>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLinkCAQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLinkCA>>> = ({ signal }) => getLinkCA({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetLinkCAQueryResult = NonNullable<Awaited<ReturnType<typeof getLinkCA>>>
+export type GetLinkCAQueryError = Problem
+
+
+/**
+ * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+ * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+ * read its link CA certificate.
+ */
+export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TError = Problem>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLinkCA>>,
+          TError,
+          Awaited<ReturnType<typeof getLinkCA>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+ * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+ * read its link CA certificate.
+ */
+export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TError = Problem>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLinkCA>>,
+          TError,
+          Awaited<ReturnType<typeof getLinkCA>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+ * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+ * read its link CA certificate.
+ */
+export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TError = Problem>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+ * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+ * read its link CA certificate.
+ */
+export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TError = Problem>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetLinkCAQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
