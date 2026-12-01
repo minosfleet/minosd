@@ -1,0 +1,72 @@
+#!/bin/sh
+# Which groups of "make check" a change needs, from the paths it changed
+# (one per line on stdin, as "git diff --name-only --no-renames" prints
+# them). Prints key=value lines for $GITHUB_OUTPUT:
+#
+#   go=true|false      make check-go: format, vet, the tests under the race
+#                      detector, the tests the race run cannot hold, the
+#                      generated store and protocol code, the allow-list,
+#                      govulncheck
+#   stores=true|false  make check-stores: the PostgreSQL store, sign-in at Dex
+#   web=true|false     make check-web: the interface's lint, types, unit
+#                      tests, build, size budget, smoke and timing in a browser
+#   hub=true|false     make check-hub: the hub binary with the interface
+#                      embedded, its Go tests and browser smoke, what ships,
+#                      the attach inventory of the interface; and
+#                      make release-reproducible
+#
+# make check-contract (the API contract, the lint of the workflows, the
+# links of the docs, the chart, this table's test) runs on every change and
+# is not listed here.
+#
+# The rows below are tried in order and the first that matches a path
+# decides for it. Skipping is only for what is certainly untouched: a path
+# no row knows, an empty list or no list at all runs everything, and so
+# does a change of what every group is built from (the Makefile, the
+# workflows, the Go module, the API contract, the tools). Documentation
+# alone runs only check-contract, which checks its links; the documents
+# that Go tests read are named in a row of their own, and
+# tools/ci-changes-test.sh fails when a Go file names a Markdown file that
+# this table does not send to the Go group.
+set -eu
+
+go=false
+stores=false
+web=false
+hub=false
+all=false
+any=false
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  any=true
+  case "$f" in
+    # What every group is built from.
+    Makefile | *.mk | .github/* | go.mod | go.sum | api/* | tools/*) all=true ;;
+    # Documents that Go tests read: the attach inventory and the hub's
+    # headers are compared with them.
+    docs/attach.md | docs/hub.md | docs/adr/0026-attach-with-the-owners-tools.md) go=true ;;
+    # Go code, and what Go tests read beside it (testdata, schemas). The
+    # hub's binary is built from it and the interface's attach inventory is
+    # generated from internal/attach: the hub group runs too.
+    cmd/* | internal/* | proto/*) go=true; stores=true; hub=true ;;
+    # The interface's Go: the handler that serves it (tested with and
+    # without the build embedded) and its development server (a tagged test,
+    # and the API the browser checks run against).
+    web/*.go | web/devserver/*) go=true; web=true; hub=true ;;
+    # The interface: the hub embeds its build.
+    web/*) web=true; hub=true ;;
+    # Documentation alone: its links are checked by check-contract.
+    docs/* | *.md) ;;
+    *) all=true ;;
+  esac
+done
+if [ "$any" = false ] || [ "$all" = true ]; then
+  go=true
+  stores=true
+  web=true
+  hub=true
+fi
+echo "go=$go"
+echo "stores=$stores"
+echo "web=$web"
+echo "hub=$hub"

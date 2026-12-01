@@ -1,4 +1,8 @@
-# Runs the same checks as "make check" on a developer machine.
+# Runs the checks of "make check" on a developer machine, as its five groups
+# (the Makefile's check-contract, check-go, check-stores, check-web,
+# check-hub) in parallel jobs, and "make release-reproducible". A pull request
+# runs the groups its changed paths need (tools/ci-changes.sh); a push to main
+# runs every group. "checks passed" is the one result for the whole run.
 name: ci
 
 on:
@@ -23,14 +27,52 @@ concurrency:
 # and from Dependabot always run on hosted runners: a job there runs the code
 # of a new dependency, and the project's machine gives its jobs the Docker
 # socket.
+#
+# Timeouts: a hosted runner has four cores and has not been measured yet; it
+# gets twice the time of the project's runner.
 jobs:
-  check:
-    name: make check
+  # Which groups the change needs. A pull request compares its merge commit
+  # with its base; a push to main, or a diff that cannot be computed, runs
+  # every group (an empty list runs everything).
+  changes:
+    name: what changed
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    # make check takes 12-18 min on the project's runner; with three pull
-    # requests at once it passed 20 min there and was cancelled. A hosted
-    # runner has four cores and has not been measured yet: it gets more.
-    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 35 || 75 }}
+    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 5 || 10 }}
+    outputs:
+      go: ${{ steps.what.outputs.go }}
+      stores: ${{ steps.what.outputs.stores }}
+      web: ${{ steps.what.outputs.web }}
+      hub: ${{ steps.what.outputs.hub }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The base commit of the pull request must be in the clone.
+          fetch-depth: 0
+
+      - name: The paths changed since the base
+        id: what
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          list="$RUNNER_TEMP/changed.txt"
+          if [ "$EVENT" = pull_request ] && [ -n "$BASE" ] &&
+            git diff --name-only --no-renames "$BASE...HEAD" >"$list"; then
+            echo "changed since $BASE:"
+            sed 's/^/  /' "$list"
+          else
+            echo "a push, or no diff with the base: every group runs"
+            : >"$list"
+          fi
+          tools/ci-changes.sh <"$list" | tee -a "$GITHUB_OUTPUT"
+
+  # The API contract and its gates, the lint of the workflows, the links of
+  # the docs, the chart, the table of tools/ci-changes.sh: on every change.
+  contract:
+    name: make check-contract
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 15 || 30 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,13 +94,108 @@ jobs:
           package-manager-cache: false
 
       # Installs the Node tools with "npm ci --ignore-scripts" from the lock file.
-      - run: make check
+      - run: make check-contract
+
+  # Format, vet, every test under the race detector and what that run cannot
+  # hold, the generated store and protocol code, the allow-list, govulncheck.
+  go:
+    name: make check-go
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 25 || 50 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - run: make check-go
+
+  # The PostgreSQL store and sign-in at Dex, each against a server in a
+  # container.
+  stores:
+    name: make check-stores
+    needs: changes
+    if: needs.changes.outputs.stores == 'true'
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 15 || 30 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - run: make check-stores
+
+  # The interface: lint, types, unit tests, build, size budget, smoke and
+  # timing in a browser (its development server is Go).
+  web:
+    name: make check-web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 20 || 40 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # An exact release, raised by hand (see docs/dependencies.md).
+          node-version: "26.13.0"
+          package-manager-cache: false
+
+      - run: make check-web
+
+  # The hub binary with the interface embedded: its build, its Go tests and
+  # browser smoke, what ships, the attach inventory of the interface.
+  hub:
+    name: make check-hub
+    needs: changes
+    if: needs.changes.outputs.hub == 'true'
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 20 || 40 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # An exact release, raised by hand (see docs/dependencies.md).
+          node-version: "26.13.0"
+          package-manager-cache: false
+
+      - run: make check-hub
 
   # Builds the release archives and SBOMs twice, the second time with an
   # empty Go build cache, and fails when they differ: the check behind the
   # word "reproducible" in docs/release.md. Nothing is signed or published.
+  # It runs when the hub's group does: the archives hold the binaries.
   release-reproducible:
     name: make release-reproducible
+    needs: changes
+    if: needs.changes.outputs.hub == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
     timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 20 || 40 }}
     steps:
@@ -82,3 +219,22 @@ jobs:
           package-manager-cache: false
 
       - run: make release-reproducible
+
+  # One result for the whole run, whatever ran: red when a job failed or was
+  # cancelled, or when the run could not be told what to run. A job the
+  # change did not need is skipped, and a skipped job counts as passed.
+  passed:
+    name: checks passed
+    needs: [changes, contract, go, stores, web, hub, release-reproducible]
+    if: always()
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 5 || 10 }}
+    steps:
+      - name: Nothing failed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "what changed: $CHANGES; every job: $RESULTS"
+          test "$CHANGES" = success
+          case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
