@@ -245,7 +245,7 @@ func main() {
 		os.Exit(2)
 	}
 	if flag.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "usage: agentcheck [-user 65532] <layout>")
+		fmt.Fprintln(os.Stderr, "usage: agentcheck [-user 65532] [-kind observe|manage] <layout>")
 		os.Exit(2)
 	}
 	problems, images, err := check(flag.Arg(0), *user, *kind)
