@@ -2,19 +2,17 @@
 # hub and the agent's own image from attach to detach, and the cluster
 # destroyed afterwards (make stand-ci; docs/design/stand-ci.md). It makes a
 # cluster on the project's machine each time (about four minutes there), so
-# it runs on pushes to main and by hand, not on pull requests.
+# it runs only when started by hand, before a merge that needs it.
 name: stand
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 # One run at a time, and a run in progress is never cancelled by a newer
-# push: a cancelled run has to clean up a cluster.
+# start: a cancelled run has to clean up a cluster.
 concurrency:
   group: stand-e2e
   cancel-in-progress: false

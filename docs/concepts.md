@@ -51,8 +51,8 @@ without `--apply`, needs an `--agent-image` pinned by digest, the
 release's or one you built and pushed yourself. The agent was
 run against the hub's link listener in tests, and in a cluster by the
 stand tests: `make stand-e2e` on two stands of two virtual machines each
-(one control plane, one worker), and on a cluster made for the run on
-every push to `main` ([the stand test in CI](design/stand-ci.md));
+(one control plane, one worker), and on a cluster made for the run,
+started by hand in CI ([the stand test in CI](design/stand-ci.md));
 `make stand-faults` restarts the agent's pod and stops the hub on a stand
 ([faults on a stand](design/faults-stand.md)); `make stand-wipe` loses
 the hub's store and attaches the cluster to a new hub

@@ -1,24 +1,22 @@
 # Runs the checks of "make check" on a developer machine, as its five groups
 # (the Makefile's check-contract, check-go, check-stores, check-web,
 # check-hub) in parallel jobs, and "make release-reproducible". A pull request
-# runs the groups its changed paths need (tools/ci-changes.sh); a push to main
-# runs every group. "checks passed" is the one result for the whole run.
+# runs the groups its changed paths need (tools/ci-changes.sh). "checks passed"
+# is the one result for the whole run. Pull requests only: a branch must be up
+# to date with main before it merges, so the merged tree is the tree its
+# checks ran on, and a push to main runs nothing again.
 name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
-# A newer push to a pull request cancels the run it supersedes. On main a run
-# in progress is not cancelled, but a queued one is replaced by a newer push,
-# so of several pushes in quick succession the middle ones may get no run.
+# A newer push to a pull request cancels the run it supersedes.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 # The project's own runner: while the repository variable MINOSD_HEAVY_RUNNER
 # is "button", the jobs of a run from a branch of this repository run on the
@@ -31,9 +29,9 @@ concurrency:
 # Timeouts: a hosted runner has four cores and has not been measured yet; it
 # gets twice the time of the project's runner.
 jobs:
-  # Which groups the change needs. A pull request compares its merge commit
-  # with its base; a push to main, or a diff that cannot be computed, runs
-  # every group (an empty list runs everything).
+  # Which groups the change needs: the pull request's merge commit compared
+  # with its base. A diff that cannot be computed runs every group (an empty
+  # list runs everything).
   changes:
     name: what changed
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
@@ -62,7 +60,7 @@ jobs:
             echo "changed since $BASE:"
             sed 's/^/  /' "$list"
           else
-            echo "a push, or no diff with the base: every group runs"
+            echo "no diff with the base: every group runs"
             : >"$list"
           fi
           tools/ci-changes.sh <"$list" | tee -a "$GITHUB_OUTPUT"
