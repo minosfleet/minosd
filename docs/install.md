@@ -179,12 +179,23 @@ hub:
 ```sh
 kubectl create namespace minosd
 kubectl -n minosd create secret generic minosd-oidc --from-file=client-secret=./client-secret
-helm install minosd oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z \
-  -n minosd -f values.yaml
+helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z   # prints Digest: sha256:...
+# verify that digest and the images the chart names: docs/release.md, "Verifying a release"
+helm install minosd ./minosd-X.Y.Z.tgz -n minosd -f values.yaml
 ```
 
-Verify the chart and the images before the install, as
-[releases](release.md#verifying-a-release) shows. To install the chart of
+The chart is read from the registry once, by `helm pull`, and the file
+that was verified is the one installed: installing from the tag again
+could install another chart than the one verified. The signed chart is
+what binds the image names to digests; trust the agent images it names
+([releases](release.md#verifying-a-release)).
+
+The images must be pullable without a credential: a cluster that cannot
+pull them shows `ImagePullBackOff`, for the hub and for the agent alike,
+and attach gives the agent no `imagePullSecrets`. If a package of a
+release is not public, mirror the images into a registry your clusters
+can read and set the three image values to the mirror, by the same
+digests. To install the chart of
 the tree instead (`helm install minosd deploy/helm/minosd ...`), set
 `image.digest` to the digest of an image you built or verified, and the two
 agent images below yourself.
@@ -747,8 +758,9 @@ removed afterwards, with the image the nodes pulled.
 - **Unsigned while private.** The images and the chart of a release are
   signed, and the images carry their SBOMs, only once the repository is
   public ([releases](release.md#limits)).
-- **The image carries no licence files** of the modules linked into the
-  binary yet; they come with the first release.
+- **The images carry no licence files** of the modules linked into the
+  binaries; the modules' licences are in
+  [the dependency record](dependencies.md). This is a standing limit.
 - **One pod.** The chart runs the hub on SQLite, as one pod: a node drain
   or an upgrade stops it until the new pod is ready. The chart does not
   offer PostgreSQL yet.
