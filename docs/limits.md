@@ -154,12 +154,11 @@ In this version:
   ([ADR-0038](adr/0038-enrolment-and-sessions.md)).
 - **Enrolment and renewal are not in the audit log.** They are in the
   hub's log, with the cluster, the binding and the id of the join token.
-- **No agent image is published.** `make agent-image-build` builds the
-  image of the agent into a local OCI layout and checks it, and `make
-  agent-manage-image-build` the image of the manage mode; nothing pushes
-  it to a registry, so `--agent-image` of `minosctl attach` names an image
-  you have built and pushed yourself, and `make stand-check` still runs a
-  pause image in its place ([attach](attach.md#limits)).
+- **The agent images are published by releases only.** `make
+  agent-image-build` and `make agent-manage-image-build` build them into a
+  local OCI layout and check them; a release publishes the same builds
+  ([releases](release.md#what-a-release-publishes)). `make stand-check`
+  still runs a pause image in the agent's place ([attach](attach.md#limits)).
 - **`minosctl` has seven commands besides `version`: `attach`, `detach`,
   `manage`, `login`, `whoami`, `token` and `intent`.** `attach`, `detach`
   and `manage` talk to the cluster's Kubernetes and Talos APIs themselves,
@@ -206,10 +205,10 @@ In this version:
 - **A hub built with a plain `go build`** carries a page that says the
   interface is not built in, instead of the interface. Release binaries,
   the image and `make build` carry it, and their checks fail otherwise.
-- **No published image, chart or binary**; the image is not signed and
-  has no SBOM yet. Until the repository is public, releases are not signed
-  and carry no attestations ([install](install.md#limits),
-  [releases](release.md#limits), [ADR-0021](adr/0021-releases.md)).
+- **Unsigned while private.** Releases publish binaries, three images and
+  the chart; until the repository is public none of them is signed or
+  carries attestations, and the images' SBOMs are not attached
+  ([releases](release.md#limits), [ADR-0089](adr/0089-published-images-and-chart.md)).
 - **No published skew policy** ([ADR-0010](adr/0010-talos-versions-and-names.md)).
 - **The safe Talos patch level is checked only where `minosctl` reads the
   nodes.** Given your cluster files, `minosctl attach` refuses a node below

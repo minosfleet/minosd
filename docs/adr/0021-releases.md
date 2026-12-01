@@ -42,3 +42,5 @@ November 2026:
 Later: how the binaries, archives, checksums and SBOMs are built so that
 two builds match, and the workflow that turns a tag into a draft release,
 are in [ADR-0028](0028-release-build.md).
+
+Later: the images and the chart of a release are published as [ADR-0089](0089-published-images-and-chart.md) says.

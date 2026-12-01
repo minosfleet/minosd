@@ -136,6 +136,8 @@ The main ones. The full list, with the reasons, is in
 - CI runs the end-to-end stand test on Talos 1.14 in Docker. Talos 1.13,
   upgrades and the manage mode's stand test run by hand on virtual
   machines ([the stand test in CI](docs/design/stand-ci.md#limits)).
+- Releases publish the hub's image, both agent images and the chart; nothing
+  is signed while the repository is private ([releases](docs/release.md#limits)).
 
 ## Documentation
 
@@ -153,6 +155,14 @@ The main ones. The full list, with the reasons, is in
 | [Contributing](CONTRIBUTING.md) | How to build, run the checks and propose a change |
 | [Security](SECURITY.md) | How to report a vulnerability, and what the design relies on |
 | [Changelog](CHANGELOG.md) | What each release brings, and its upgrade notes |
+
+## Installing
+
+Releases publish the binaries, the images `ghcr.io/minosfleet/minosd`,
+`ghcr.io/minosfleet/minosd-agent` and `ghcr.io/minosfleet/minosd-agent-manage`,
+and the chart `oci://ghcr.io/minosfleet/charts/minosd`. How the hub is
+installed, and how to verify what a release publishes, are described in
+[docs/install.md](docs/install.md) and [docs/release.md](docs/release.md).
 
 ## Licence
 
