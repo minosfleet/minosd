@@ -17,13 +17,18 @@
 #                                              the repository's owner, and sign
 #                                              when MINOSD_RELEASE_SIGN is true
 #
-# The images are pushed by building them again with ko, with the flags of
-# the build that was checked; the push fails unless the digest is the one
-# that build gave. So what is pushed is what make image-build,
-# agent-image-build and agent-manage-image-build checked.
+# What is published is what make image-build, agent-image-build and
+# agent-manage-image-build checked. Before anything is pushed, a release tag
+# that already exists must name the same digest (a re-run), or the release
+# stops: a published tag is never moved. Each image is then built again by
+# ko with the flags of the checked build and pushed under a staging tag,
+# staging-<commit>; only when all three have the checked digests do they get
+# the release tag (docker buildx imagetools create, onto the digest), and
+# then the chart is pushed. Each signature carries the artifact's name and
+# version as annotations.
 #
-# Takes HELM, SYFT, MAKE and MINOSD_VERSION from the environment, and COSIGN
-# when publish signs (the Makefile sets them). publish also reads what
+# Takes HELM, SYFT, MAKE, MINOSD_VERSION and, to push, COSIGN from the
+# environment (the Makefile sets them), and needs docker buildx to push. publish also reads what
 # GitHub Actions sets: GITHUB_ACTIONS, GITHUB_REF_TYPE, GITHUB_REF_NAME,
 # GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER, GITHUB_ACTOR, GITHUB_OUTPUT and
 # GITHUB_TOKEN. The token is passed to the registry logins on standard input
@@ -178,6 +183,18 @@ sed 's/^/  /' "$out/images.txt"
 
 [ "$mode" != snapshot ] || { say "snapshot: nothing pushed, nothing signed"; exit 0; }
 
+: "${COSIGN:?$mode needs COSIGN}"
+command -v docker >/dev/null && docker buildx version >/dev/null 2>&1 ||
+  fail "$mode needs docker buildx, which puts the release tags on the pushed images"
+sign=false
+if [ "$mode" = publish ] && [ "${MINOSD_RELEASE_SIGN:-}" = true ]; then
+  sign=true
+  # Keyless signing takes this run's OIDC token; a runner that also runs
+  # other work could have it taken. Only GitHub's own runners sign.
+  [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] ||
+    fail "the repository is public and this runner is '${RUNNER_ENVIRONMENT:-unknown}': a release is signed on a GitHub-hosted runner only"
+fi
+
 # From here on, a registry is written. The logins go to a directory of their
 # own, removed on exit, so that no credential stays on the runner.
 auth=$(mktemp -d)
@@ -187,62 +204,139 @@ mkdir -p "$DOCKER_CONFIG"
 helm_auth=(--registry-config "$auth/helm-registry.json")
 if [ "$mode" = publish ]; then
   : "${KO:?publish needs KO}"
-  # ko and cosign read the docker configuration; helm keeps its own.
+  # ko, buildx and cosign read the docker configuration; helm keeps its own.
   printf '%s' "$GITHUB_TOKEN" | "$KO" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
   printf '%s' "$GITHUB_TOKEN" | "$HELM" registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin "${helm_auth[@]}" >/dev/null 2>&1 ||
     fail "helm could not sign in to ghcr.io"
 fi
 
+# tag_digest REF: the digest the registry serves under REF, or nothing when
+# the registry says there is none. Anything else it says stops the release.
+tag_digest() {
+  local got
+  if got=$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>"$auth/inspect.err"); then
+    sed -n 's/.*"digest":"\(sha256:[0-9a-f]\{64\}\)".*/\1/p' <<<"$got" | head -1
+  elif grep -q -i 'not found' "$auth/inspect.err"; then
+    echo ""
+  else
+    fail "cannot read $1 from the registry: $(head -c 400 "$auth/inspect.err")"
+  fi
+}
+
+# 1. Before anything is pushed: a release tag that exists names the same
+# image, or the release stops. A published tag is never moved.
+pending=()
 for n in "${names[@]}"; do
-  "$MAKE" --no-print-directory "$(push_target "$n")" IMAGE_PUSH_REPO="$registry/$n" IMAGE_PUSH_TAG="$version" ||
-    fail "ko could not push $n to $registry/$n"
+  have=$(tag_digest "$registry/$n:$version")
+  if [ -z "$have" ]; then
+    pending+=("$n")
+  elif [ "$have" = "$(digest "$n")" ]; then
+    say "$registry/$n:$version is already this build; it is not pushed again"
+  else
+    fail "$registry/$n:$version exists as $have, and this build is $(digest "$n"): a published tag is not moved"
+  fi
+done
+chart_have=""
+pulled=$auth/pulled
+if pull_out=$("$HELM" pull "oci://$registry/charts/minosd" --version "$chart_version" -d "$pulled" "${helm_auth[@]}" ${plain_http[@]+"${plain_http[@]}"} 2>&1); then
+  chart_have=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' <<<"$pull_out")
+  [ -n "$chart_have" ] || fail "helm pulled the chart $chart_version and printed no digest: $pull_out"
+  # The chart that is there must name exactly the images of this build.
+  there=$("$HELM" template minosd "$pulled/minosd-$chart_version.tgz" -f "$chart_src/ci/minimal-values.yaml")
+  grep -q -x -F "          image: \"$registry/minosd@$(digest minosd)\"" <<<"$there" &&
+    grep -q -x -F "              value: \"$(ref minosd-agent)\"" <<<"$there" &&
+    grep -q -x -F "              value: \"$(ref minosd-agent-manage)\"" <<<"$there" ||
+    fail "the chart $chart_version is already published and names other images than this build: a published chart is not replaced"
+  say "the chart $chart_version is already published ($chart_have) and names these images; it is not pushed again"
+elif ! grep -q -i 'not found' <<<"$pull_out"; then
+  fail "cannot read the chart $chart_version from the registry: $(head -c 400 <<<"$pull_out")"
+fi
+
+# 2. Each image goes under a staging tag first, built again with the flags
+# of the checked build; it must have the checked digest.
+staging=staging-$(git rev-parse --short=12 HEAD)
+for n in ${pending[@]+"${pending[@]}"}; do
+  "$MAKE" --no-print-directory "$(push_target "$n")" IMAGE_PUSH_REPO="$registry/$n" IMAGE_PUSH_TAG="$staging" ||
+    fail "ko could not push $n to $registry/$n:$staging"
   pushed=$(cat "$work/$(layout "$n")-push.digest")
   [ "$pushed" = "$(digest "$n")" ] ||
-    fail "$registry/$n:$version was pushed as $pushed, and the build that was checked is $(digest "$n"): the two builds differ, and nothing may sign the pushed one"
-  say "pushed $(ref "$n")"
+    fail "$registry/$n:$staging was pushed as $pushed, and the build that was checked is $(digest "$n"): the two builds differ; nothing is tagged $version"
+  say "staged $registry/$n:$staging@$pushed, the checked build"
 done
 
-push_out=$("$HELM" push "$chart" "oci://$registry/charts" "${helm_auth[@]}" ${plain_http[@]+"${plain_http[@]}"} 2>&1) ||
-  fail "helm could not push the chart: $push_out"
-chart_digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' <<<"$push_out")
-[[ $chart_digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "helm push printed no digest: $push_out"
-say "pushed $registry/charts/minosd:$chart_version@$chart_digest"
-echo "$registry/charts/minosd:$chart_version@$chart_digest" > "$out/chart.ref"
+# 3. Only now the release tags, onto the staged digests, read back.
+for n in ${pending[@]+"${pending[@]}"}; do
+  docker buildx imagetools create --tag "$registry/$n:$version" "$registry/$n@$(digest "$n")" >/dev/null 2>"$auth/create.err" ||
+    fail "could not tag $registry/$n:$version: $(head -c 400 "$auth/create.err")"
+  [ "$(tag_digest "$registry/$n:$version")" = "$(digest "$n")" ] ||
+    fail "$registry/$n:$version does not serve $(digest "$n") after tagging"
+  say "tagged $(ref "$n")"
+done
 
-if [ "$mode" = rehearse ]; then
-  # Read back what the registry holds under each tag: the digest of the
-  # manifest it serves must be the one that was built and pushed.
-  served() {
-    curl -fsS -H 'Accept: application/vnd.oci.image.index.v1+json' -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
-      "http://$registry/v2/$1/manifests/$2" | sha256sum | cut -d' ' -f1
-  }
-  for n in "${names[@]}"; do
-    [ "sha256:$(served "$n" "$version")" = "$(digest "$n")" ] || fail "the registry serves another $n:$version than $(digest "$n")"
-  done
-  [ "sha256:$(served charts/minosd "$chart_version")" = "$chart_digest" ] || fail "the registry serves another chart than $chart_digest"
-  say "rehearse: the registry serves each image and the chart under its tag with the digest that was built; nothing signed"
-  exit 0
+# 4. The chart, which names the three digests.
+if [ -n "$chart_have" ]; then
+  chart_digest=$chart_have
+else
+  push_out=$("$HELM" push "$chart" "oci://$registry/charts" "${helm_auth[@]}" ${plain_http[@]+"${plain_http[@]}"} 2>&1) ||
+    fail "helm could not push the chart: $push_out"
+  chart_digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' <<<"$push_out")
+  [[ $chart_digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "helm push printed no digest: $push_out"
+  say "pushed $registry/charts/minosd:$chart_version@$chart_digest"
 fi
 
 {
-  echo "registry=$registry"
-  for n in "${names[@]}"; do echo "$n=$(digest "$n")"; done
-  echo "chart=$chart_digest"
-} >> "$GITHUB_OUTPUT"
+  for n in "${names[@]}"; do echo "$n $version $(digest "$n")"; done
+  echo "charts/minosd $chart_version $chart_digest"
+} > "$out/published.txt"
+if [ "$mode" = publish ]; then
+  {
+    echo "registry=$registry"
+    for n in "${names[@]}"; do echo "$n=$(digest "$n")"; done
+    echo "chart=$chart_digest"
+    echo "chart-version=$chart_version"
+  } >> "$GITHUB_OUTPUT"
+fi
 
-if [ "${MINOSD_RELEASE_SIGN:-}" != true ]; then
+# 5. Signatures, each naming what it signs: cosign binds a signature to a
+# digest, not to a repository name, so every signature carries the
+# artifact's name and version, and the documented verification asks for
+# them. The rehearsal signs with a key made for the run and never uploads
+# to the transparency log; publish signs keyless.
+if [ "$mode" = rehearse ]; then
+  (cd "$auth" && COSIGN_PASSWORD= "$COSIGN" generate-key-pair >/dev/null 2>&1) || fail "cosign could not make a key for the rehearsal"
+  key=(--key "$auth/cosign.key" --tlog-upload=false --use-signing-config=false --allow-http-registry)
+  check=(--key "$auth/cosign.pub" --insecure-ignore-tlog=true --allow-http-registry)
+  export COSIGN_PASSWORD=
+elif [ "$sign" = true ]; then
+  key=()
+else
   say "the repository is not public; the images and the chart are not signed, and their SBOMs are not attached"
   exit 0
 fi
-: "${COSIGN:?signing needs COSIGN}"
-# Keyless: cosign takes the workflow's OIDC token, and the certificate names
-# this workflow at this tag. Everything is signed by digest.
 for n in "${names[@]}"; do
-  "$COSIGN" sign --yes "$registry/$n@$(digest "$n")"
+  "$COSIGN" sign --yes ${key[@]+"${key[@]}"} -a "image=$n" -a "version=$version" "$registry/$n@$(digest "$n")"
   for arch in amd64 arm64; do
-    "$COSIGN" attest --yes --type spdxjson \
+    "$COSIGN" attest --yes ${key[@]+"${key[@]}"} --type spdxjson \
       --predicate "$out/${n}_${chart_version}_linux_${arch}.image.sbom.json" "$registry/$n@$(digest "$n")"
   done
 done
-"$COSIGN" sign --yes "$registry/charts/minosd@$chart_digest"
-say "signed the three images and the chart, and attached the SBOMs of the images"
+"$COSIGN" sign --yes ${key[@]+"${key[@]}"} -a image=charts/minosd -a "version=$version" "$registry/charts/minosd@$chart_digest"
+
+if [ "$mode" = rehearse ]; then
+  # Read back what was signed, as the documentation tells an owner to: each
+  # signature with its name, and none under another name.
+  for n in "${names[@]}" charts/minosd; do
+    d=$( [ "$n" = charts/minosd ] && echo "$chart_digest" || digest "$n")
+    "$COSIGN" verify "${check[@]}" -a "image=$n" -a "version=$version" "$registry/$n@$d" >/dev/null 2>&1 ||
+      fail "the signature of $n does not verify with image=$n"
+    ! "$COSIGN" verify "${check[@]}" -a image=minosd-other -a "version=$version" "$registry/$n@$d" >/dev/null 2>&1 ||
+      fail "the signature of $n verifies under another name: the annotations bind nothing"
+  done
+  for n in "${names[@]}"; do
+    "$COSIGN" verify-attestation "${check[@]}" --type spdxjson "$registry/$n@$(digest "$n")" >/dev/null 2>&1 ||
+      fail "the SBOM attestations of $n do not verify"
+  done
+  say "rehearse: staged, compared, tagged, read back, signed with a key of the run and verified with each name; nothing went to a public log"
+  exit 0
+fi
+say "signed the three images and the chart, each with its name and version, and attached the SBOMs of the images"
