@@ -196,6 +196,11 @@ the chart will run.
 - **The packages' visibility on ghcr.io is GitHub's setting.** A package a
   workflow creates is linked to its repository; whether it is public is
   set on GitHub, and is to be checked after the first release.
+- **A refused push is already under its tag.** ko pushes and tags in one
+  step, so when a pushed digest differs from the checked build the release
+  stops after that image is in the registry under `vX.Y.Z`: it is not
+  signed, the chart is not pushed, and the chart of the release could not
+  name it. Delete that tag before a new attempt.
 - **The chart's digest is helm's.** helm prints the digest of what it
   pushed; that digest is signed. `helm package` writes each file's
   modification time into the archive, and `images.sh` sets them to the
