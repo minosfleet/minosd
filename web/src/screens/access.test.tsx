@@ -5,7 +5,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import Access from "./Access";
 import AccessUser from "./AccessUser";
@@ -148,6 +148,14 @@ function show(path: string) {
 
 const card = (name: string) => screen.findByRole("region", { name });
 const writes = () => sent.filter((s) => s.method !== "GET");
+
+// The access screen loads its tabs on demand. The first import of a tab's
+// module is transformed and evaluated while the test waits; under load that
+// took longer than a find's one second, and the tab was still the empty
+// Suspense fallback. The modules are loaded here, before any test waits.
+beforeAll(async () => {
+  await Promise.all([import("./AccessCards"), import("./AccessLists"), import("./AccessViews")]);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
