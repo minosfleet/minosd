@@ -32,10 +32,14 @@ concurrency:
 # Caches: actions/setup-go keeps the module and build caches under one key,
 # the hash of the files in cache-dependency-path, and the first job of a run
 # to end saves it when no cache had that key. A pull request's cache is seen
-# only by that pull request's later runs. The jobs share a key by what they
-# build: plain builds (go-static, stores, web, hub: go.sum), the race builds
-# of the shards (go.mod and go.sum), the release's static builds
-# (go.sum and the goreleaser configuration). Modules restored from the cache
+# only by that pull request's later runs; the caches of main are seen by
+# every pull request, and caches.yml fills them after each push to main
+# with everything the jobs below build, so that a first run starts warm.
+# The jobs share a key by what they build: plain builds (go-static, web,
+# hub: go.sum), the race builds (the shards and stores: go.mod and go.sum),
+# the release's static builds (go.sum and the goreleaser configuration).
+# caches.yml sets up each key exactly as the jobs here do: a change to a
+# key here is made there too. Modules restored from the cache
 # are those the go command checked against go.sum when it downloaded them.
 #
 # Timeouts: twice the longest time measured for the job on a hosted runner
@@ -180,7 +184,10 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
+          # Its tests build under the race detector: the shards' cache.
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - run: make check-stores
 

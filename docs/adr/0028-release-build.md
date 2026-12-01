@@ -63,3 +63,9 @@ Later (2026-12-01): CI runs on pull requests only, not on a push to `main`;
 `make release-reproducible` runs when a change touches the code or the
 interface (`tools/ci-changes.sh`). Its first build may take a restored Go
 build cache; the second still starts from an empty one.
+
+Later (2026-12-02): a workflow on `main` (`caches.yml`) builds what the
+checks build, runs no test, and fills the Go and npm caches under the keys
+the pull-request jobs use, so that a pull request's first run restores them
+instead of starting cold. The release build's first build may take that
+cache; its second still starts from an empty one.
