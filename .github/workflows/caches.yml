@@ -1,0 +1,141 @@
+# Fills, after every push to main, the caches that the jobs of ci.yml
+# restore. A pull request can restore the caches of main, the base branch,
+# so its first run starts warm instead of building every dependency. The
+# keys are those of ci.yml: each job below sets up Go and Node exactly as
+# the jobs that read its cache do, and actions/setup-go and
+# actions/setup-node save a cache when no cache had its key yet. A cache
+# that already exists for the key is kept as it is.
+#
+# It builds and nothing else. No test runs: "go test -exec /bin/true"
+# compiles each test binary and runs /bin/true in its place. Nothing waits
+# for it and nothing reads its result; it holds no secret and no write
+# permission. A newer push to main cancels the run it supersedes.
+name: caches
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  # The key of ci.yml's go-static, web and hub jobs (go.sum), and the npm
+  # cache of the interface's lock file.
+  plain:
+    name: Go and the interface, plain builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # An exact release, raised by hand (see docs/dependencies.md).
+          node-version: "26.13.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # What make check-go-static, check-web-main, web-timing and check-hub
+      # compile: the code and its tests, the tagged variants, the go tools
+      # of go.mod, the hub with the interface embedded (web/dist is built
+      # first, with "npm ci --ignore-scripts" from the lock file).
+      - name: Build
+        run: |
+          make web-build
+          go build ./... tool
+          go vet ./...
+          go vet -tags stand ./internal/attach/ ./internal/agent/apply/
+          go vet -tags manage ./cmd/minosd-agent/
+          go test -exec /bin/true -count=1 ./...
+          go test -exec /bin/true -count=1 -tags webui ./web/ ./internal/hub/
+          go build -tags devserver -o "$RUNNER_TEMP/devserver" ./web/devserver
+          CGO_ENABLED=0 go build -tags webui -o "$RUNNER_TEMP/minosd" ./cmd/minosd
+
+  # The key of ci.yml's shards and stores jobs (go.mod and go.sum): every
+  # package under the race detector, and the tests the shards run without
+  # it.
+  race:
+    name: Go, race builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
+
+      - name: Build
+        run: |
+          CGO_ENABLED=1 go test -exec /bin/true -count=1 -race ./...
+          go test -exec /bin/true -count=1 ./...
+          go test -exec /bin/true -count=1 -tags devserver ./web/devserver
+          go test -exec /bin/true -count=1 -tags devtool ./build/chart/netpol ./tools/unpackzip ./build/image/agentcheck
+          go test -exec /bin/true -count=1 -tags manage ./cmd/minosd-agent/
+
+  # The key of ci.yml's release-reproducible job (go.sum and the goreleaser
+  # configuration): one snapshot build of every platform of the release,
+  # which the first of that job's two builds takes. Its second build still
+  # starts from an empty build cache.
+  release:
+    name: Release, snapshot build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The snapshot version is "<last tag>-snapshot.<commit>".
+          fetch-depth: 0
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            build/release/goreleaser.yaml
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # An exact release, raised by hand (see docs/dependencies.md).
+          node-version: "26.13.0"
+          package-manager-cache: false
+
+      - run: make release-snapshot
+
+  # The npm cache of the contract's lock file (ci.yml's contract job).
+  api-npm:
+    name: The contract's Node tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # An exact release, raised by hand (see docs/dependencies.md).
+          node-version: "26.13.0"
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - run: cd api && npm ci --ignore-scripts --no-audit --no-fund
