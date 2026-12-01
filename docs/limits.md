@@ -107,8 +107,8 @@ In this version:
   which Talos refuses beside `KubeNodeConfig`; a lost role label Talos only
   warns of, and a lost taint it does not check
   ([format and rewrite](hub.md#format-and-rewrite-of-an-intents-text)).
-- **CI runs the stand test on Talos 1.14 only**, in Docker, on every push
-  to `main`. Talos 1.13, the upgrade from 1.13 to 1.14 and the lost store
+- **CI runs the stand test on Talos 1.14 only**, in Docker, when started
+  by hand. Talos 1.13, the upgrade from 1.13 to 1.14 and the lost store
   run by hand on virtual machines
   ([the stand test in CI](design/stand-ci.md#limits)). None of the stand
   tests is part of `make check`.

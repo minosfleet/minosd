@@ -2,7 +2,8 @@
 
 `make stand-ci` runs `make stand-e2e` (see [attach.md](../attach.md)) on a
 Talos cluster that is made for the run and destroyed after it. The workflow
-`stand` runs it on every push to `main` and by hand.
+`stand` runs it when started by hand (`workflow_dispatch`), before a merge
+that needs it; it does not run on pull requests or on pushes.
 
 ## What a run does
 
