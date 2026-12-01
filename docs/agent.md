@@ -781,7 +781,7 @@ cluster's other unused tokens. It rests on tokens being single use.
   so the whole configuration, keys included, goes from the agent to the
   machine (inside the cluster, over the Talos API's mutual TLS).
 - **The fields the manage mode may change are read from Talos v1.13.12
-  and v1.14.5** (the machinery this agent is built with). A later patch
+  and v1.14.6** (the machinery this agent is built with). A later patch
   release of a line may change what Talos can do without a reboot; the
   engine's lists change with the machinery it is built with, and a test
   turns red when the machinery moves before they are read again.
