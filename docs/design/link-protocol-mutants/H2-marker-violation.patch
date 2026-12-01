@@ -1,0 +1,10 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -372,7 +372,6 @@
+       new == [st |-> snap.st, seq |-> snap.asOf, kg |-> snap.kg]
+       why ==
+         IF prev = None THEN "NoPreviousView"
+-        ELSE IF db.await # None THEN db.await
+         ELSE IF prev.st # new.st THEN "NewStream"
+         ELSE IF prev.kg # new.kg THEN "KeyChanged"
+         ELSE IF prev.seq # new.seq THEN snap.why

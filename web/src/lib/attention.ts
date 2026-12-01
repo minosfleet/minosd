@@ -1,0 +1,128 @@
+// What needs the owner's attention in a cluster, read from the cluster as
+// the API returns it. One plain sentence per kind, with its next step, and
+// commands that check the same thing without minosd.
+
+import type { Cluster } from "../api/gen/minosd.schemas";
+import { plural } from "./format";
+import type { Tone } from "./tone";
+
+export { agentTone, healthTone, isLive, lastKnown, machineTone, type Tone } from "./tone";
+
+
+export type IssueKind = "unhealthy" | "agent-offline" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent";
+
+export interface Issue {
+  kind: IssueKind;
+  tone: Tone;
+  cluster: Cluster;
+  /** A few words, for the list. */
+  title: string;
+  /** The facts of this cluster, for the list. */
+  detail: string;
+  /** What it means, in one sentence. */
+  sentence: string;
+  /** What to do next. */
+  next: string;
+  /** How to check it with the standard tools alone. */
+  commands: string[];
+  /** A short tag for the Attention column of the clusters list. */
+  tag: string;
+  /** Where the next step is done, when it is a screen of the console. */
+  to?: { path: string; text: string };
+}
+
+const rank: Record<Tone, number> = { crit: 0, warn: 1, acc: 2, off: 3 };
+
+/** The issues of one cluster, most severe first. */
+export function issuesOf(c: Cluster): Issue[] {
+  const out: Issue[] = [];
+  const o = c.observed;
+  const add = (i: Omit<Issue, "cluster">) => out.push({ ...i, cluster: c });
+
+  if (c.attachment.state === "pending") {
+    add({
+      kind: "waiting", tone: "off", title: "Waiting for its agent", tag: "no agent yet",
+      detail: "created in the hub; no agent has joined",
+      sentence: "The cluster is known to the hub, but no agent has joined it yet, so nothing is observed.",
+      next: "Create a join token and install the agent in the cluster.",
+      commands: ["kubectl get namespace minosd-system"],
+    });
+    return out;
+  }
+  // Detached by the owner: the owner's own act, nothing to attend to. The
+  // last report is history, so nothing of it is raised either.
+  if (c.attachment.state === "detached") {
+    return out;
+  }
+  if (c.attachment.state === "disconnected") {
+    add({
+      kind: "agent-offline", tone: "crit", title: "Agent offline", tag: "agent offline",
+      detail: "no report from the agent; the view is stale",
+      sentence: "The agent stopped reporting. What the hub shows is the last report, and it may be out of date.",
+      next: "Check the agent's pod in the minosd-system namespace.",
+      commands: ["kubectl -n minosd-system get deployments,pods", "kubectl -n minosd-system describe pods"],
+    });
+  }
+  if (!o) {
+    return out;
+  }
+  if (o.health === "unhealthy") {
+    add({
+      kind: "unhealthy", tone: "crit", title: "Cluster unhealthy", tag: "unhealthy",
+      detail: "health conditions are failing",
+      sentence: "The agent reports failing health conditions. minosd only observes; it changes nothing.",
+      next: "Check etcd and the control plane with talosctl.",
+      commands: ["talosctl health", "talosctl etcd members", "kubectl get nodes"],
+    });
+  } else if (o.health === "degraded") {
+    add({
+      kind: "degraded", tone: "warn", title: "Cluster degraded", tag: "degraded",
+      detail: "some health conditions are not met",
+      sentence: "Some health conditions are not met; the cluster still serves.",
+      next: "Look at the conditions that are not met, then at the machines they name.",
+      commands: ["talosctl health", "kubectl get nodes"],
+    });
+  }
+  const notReady = o.machines.total - o.machines.ready;
+  if (notReady > 0) {
+    add({
+      kind: "not-ready", tone: "warn", title: "Machines not ready", tag: `${notReady} not ready`,
+      detail: `${notReady} of ${plural(o.machines.total, "machine")} not ready`,
+      sentence: "Some machines are not ready: Kubernetes does not schedule work on them.",
+      next: "Find the machines that are not ready and read their services.",
+      commands: ["kubectl get nodes", "talosctl services"],
+    });
+  }
+  if (o.talosVersions.length > 1) {
+    add({
+      kind: "mixed-versions", tone: "warn", title: "Mixed Talos versions", tag: "mixed versions",
+      detail: `machines run ${o.talosVersions.join(" and ")}`,
+      sentence: "Machines of the cluster run different Talos versions: an upgrade in progress, or one that stopped half way.",
+      next: "Finish or undo the upgrade with talosctl.",
+      commands: ["talosctl version", "kubectl get nodes -o wide"],
+    });
+  }
+  return out.sort((a, b) => rank[a.tone] - rank[b.tone]);
+}
+
+/** The issues of a fleet, most severe first, then by cluster name. */
+export function fleetIssues(clusters: Cluster[]): Issue[] {
+  return clusters
+    .flatMap(issuesOf)
+    .sort((a, b) => rank[a.tone] - rank[b.tone] || a.cluster.name.localeCompare(b.cluster.name));
+}
+
+/**
+ * How a health condition is shown: "Holds" when it is true; when it is
+ * false, "Failing" in an unhealthy cluster and "Not met" otherwise.
+ */
+export function conditionWord(status: string, clusterHealth: string | undefined): { tone: Tone | "ok"; word: string } {
+  if (status === "true") {
+    return { tone: "ok", word: "Holds" };
+  }
+  if (status === "false") {
+    return clusterHealth === "unhealthy" ? { tone: "crit", word: "Failing" } : { tone: "warn", word: "Not met" };
+  }
+  return { tone: "off", word: "Unknown" };
+}
+

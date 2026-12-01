@@ -1,0 +1,80 @@
+# name|patch or -|configuration|property left to check|expected TLC exit|changed constant or -|what it covers|what is broken
+H1-binding|H1-binding|MClink_protocol.safety-two-faults.cfg|INVARIANT S7|12|-|S7 H1.1|Hello does not look at the binding
+H1-busy|H1-busy|MClink_protocol.safety-two-faults.cfg|INVARIANT S14|12|-|S14 H1.2|a live session is given to a Hello of another stream
+S16-busy|H1-busy-refresh|MClink_protocol.safety-two-faults.cfg|INVARIANT S16|12|-|S16 H1.2|Busy refreshes the session timer
+H1-busy-refresh|H1-busy-refresh|MClink_protocol.liveness.cfg|PROPERTY L1|13|-|L1 H1.2|the same broken rule seen by L1: a restarted pod that asks more often than the session timeout is shut out for good
+H1-own-stream|H1-own-stream|MClink_protocol.liveness-no-timer.cfg|PROPERTY L1|13|-|L1 H1.3|the stream that holds the session gets Busy as well and waits for a timer that never fires
+H1-epoch|H1-epoch|MClink_protocol.safety-two-faults.cfg|INVARIANT S1|12|-|S1 H1.4|a session is granted without a new epoch
+H1-disclose|H1-disclose|MClink_protocol.safety-adversary.cfg|INVARIANT S12|12|-|S12 H1.6|Session names the hub's stream to a Hello of another stream
+H2-binding|H2-binding|MClink_protocol.safety-two-faults.cfg|INVARIANT S7|12|-|S7 H2.0|the chunk path does not look at the binding
+H2-epoch|H2-epoch|MClink_protocol.safety-two-faults.cfg|INVARIANT S2|12|-|S2 H2.1|the chunk path is not fenced
+H2-stream|H2-stream|MClink_protocol.safety-adversary.cfg|INVARIANT S12|12|-|S12 H2.2|a chunk of another stream than the session's is taken
+H2-last-snap|H2-last-snap|MClink_protocol.safety-two-faults.cfg|INVARIANT S15|12|-|S15 H2.3|a repeated chunk of the snapshot published last is not acknowledged again
+H2-asof|H2-asof|MClink_protocol.safety-two-faults.cfg|INVARIANT S13|12|-|S13 H2.4 N1|a snapshot below the mark of its stream is taken: a duplicated chunk takes the view back
+N1-no-duplicates|H2-asof|MClink_protocol.safety-two-faults.cfg|INVARIANT S13|0|MaxDup = 0;MaxLate = 0;MaxAdv = 0|N1|the same broken rule on a network that never duplicates a request and never delays a reply: nothing is noticed, which is why the model's network does both
+H2-left-stream|H2-left-stream|MClink_protocol.safety-adversary.cfg|INVARIANT S8|12|MaxNetFail = 0|S8 H2.4|only the committed stream is guarded: a stream the view has left is taken back and a delta is committed twice
+H2-mark-history|H2-mark-history|MClink_protocol.safety-adversary.cfg|INVARIANT S8|12|-|S8 H2.4|the rule against snapshots that go back reads the history and not the mark: after retention a stream the view has left is taken back and a delta is committed twice
+H2-mark-left|H2-mark-left|MClink_protocol.safety-adversary.cfg|INVARIANT S8|12|-|S8 H2.4|the same broken rule when retention deletes only the history of streams the view has left: a lying holder returns to the stream it was given, below its mark, and a delta is committed twice
+H2-mark-retention|H2-mark-retention|MClink_protocol.safety-adversary.cfg|INVARIANT S13|12|-|S13 H2.4|retention deletes the mark of a stream with its history
+H2-stale-position|H2-stale-position|MClink_protocol.liveness-adversary-four.cfg|PROPERTY L1|13|-|L1 H2.4|Stale tells no position for a stream the view has left and the agent sends the same snapshot again, for ever (two guards: the hub's reply and the agent's reaction to a Stale without a position)
+H2-chunk-order|H2-chunk-order|MClink_protocol.safety-two-faults.cfg|INVARIANT S4|12|-|S4 H2.5|chunks are taken in any order
+H2-snap|H2-snap|MClink_protocol.safety-two-faults.cfg|INVARIANT S3|12|-|S3 H2.5|a chunk of another snapshot continues the assembly
+S3-assembly|H2-snap|MClink_protocol.safety-three-chunks.cfg|INVARIANT S3|12|-|S3|the same broken rule with three chunks: the assembly itself holds chunks of two snapshots before anything is published
+H2-window-reset|H2-window-reset|MClink_protocol.safety-two-faults.cfg|INVARIANT S8|12|-|S8 H2.6|publication keeps the dedup window: a repeated delta of the next stream is called a second payload
+TypeOK-window|H2-window-reset|MClink_protocol.safety-two-faults.cfg|INVARIANT TypeOK|12|-|TypeOK|the same broken rule seen by the type invariant: the window grows beyond its size
+H2-mark|H2-mark|MClink_protocol.safety-two-faults.cfg|INVARIANT S13|12|-|S13 H2.6|publication does not raise the mark of its stream
+H2-marker-jump|H2-marker-jump|MClink_protocol.safety-two-faults.cfg|INVARIANT S5|12|-|S5 H2.7|no gap marker for a jump within a stream
+H2-marker-key|H2-marker-key|MClink_protocol.safety-two-faults.cfg|INVARIANT S5|12|-|S5 H2.7|a key change at the same position leaves no marker
+H2-marker-violation|H2-marker-violation|MClink_protocol.safety-adversary.cfg|INVARIANT S5|12|-|S5 H2.7|the snapshot after a Violation does not say so in its marker
+H2-compare|H2-compare|MClink_protocol.safety-two-faults.cfg|INVARIANT S6|12|-|S6 H2.8|a snapshot is held against a view of another key generation
+H3-binding|H3-binding|MClink_protocol.safety-two-faults.cfg|INVARIANT S7|12|-|S7 H3.0|the delta path does not look at the binding
+H3-epoch|H3-epoch|MClink_protocol.safety-two-faults.cfg|INVARIANT S2|12|-|S2 H3.1|the delta path is not fenced
+S1-commit|H3-epoch|MClink_protocol.safety-two-faults.cfg|INVARIANT S1|12|-|S1|the same broken rule seen by S1: a commit that did not carry the active epoch
+H3-stream|H3-stream|MClink_protocol.safety-adversary.cfg|INVARIANT S12|12|-|S12 H3.2|a delta of another stream than the session's is taken
+H3-await|H3-await|MClink_protocol.safety-adversary.cfg|INVARIANT S8|12|-|S8 H3.3|after a Violation the view is continued by deltas, with no snapshot (two guards: Hello and the delta path)
+H3-violation-open|H3-violation-open|MClink_protocol.safety-adversary.cfg|INVARIANT S8|12|-|S8 H3.6|a Violation does not close the session
+S4-view|S4-view|MClink_protocol.safety-adversary.cfg|INVARIANT S4|12|-|S4|a Violation throws the view away: the view changed by something that is no commit
+H3-unknown-stream|H3-unknown-stream|MClink_protocol.safety-adversary.cfg|INVARIANT S4|12|-|S4 H3.4|a delta of a stream that is not the committed one is applied
+H3-key-gen|H3-key-gen|MClink_protocol.safety-adversary.cfg|INVARIANT S6|12|MaxKeyChanges = 1|S6 H3.5|a delta of another key generation is applied
+A7-key-change|A7-key-change|MClink_protocol.safety-two-faults.cfg|INVARIANT S6|12|-|S6 A7|the agent streams on after a key change and the hub does not compare (two guards)
+H3-duplicate|H3-duplicate|MClink_protocol.safety-two-faults.cfg|INVARIANT S8|12|-|S8 H3.6|the duplicate check is off by one
+H3-hash|H3-hash|MClink_protocol.safety-adversary.cfg|INVARIANT S9|12|-|S9 H3.6|a second payload is answered Duplicate: the agent holds an acknowledgement for a payload that is not in the history
+S9-ack|S9-ack|MClink_protocol.safety.cfg|INVARIANT S9|12|-|S9 H3.7|a delta that was not committed is acknowledged
+H3-resend|H3-resend|MClink_protocol.safety.cfg|INVARIANT S15|12|-|S15 H3.8|a delta ahead of the committed position costs a snapshot
+H3-mark|H3-mark|MClink_protocol.safety-two-faults.cfg|INVARIANT S13|12|-|S13 H3.7|a commit does not raise the mark of its stream
+H3-gap|H3-gap|MClink_protocol.safety.cfg|INVARIANT S4|12|-|S4 H3.7|a delta beyond the next one is applied
+S5-history|H3-gap|MClink_protocol.safety.cfg|INVARIANT S5|12|-|S5|the same broken rule seen in the history: a delta with nothing before it and no marker
+H4-binding|H4-binding|MClink_protocol.safety-two-faults.cfg|INVARIANT S7|12|-|S7 H4.0|the heartbeat path does not look at the binding
+H4-epoch|H4-epoch|MClink_protocol.liveness-adversary.cfg|PROPERTY L4|13|-|L4 H4.1|a heartbeat of a stale epoch is answered Alive: an agent with nothing to send never learns that it is fenced
+H4-refresh|H4-refresh|MClink_protocol.safety-two-faults.cfg|INVARIANT S14|12|-|S14 H4.2|a committed delta does not count as heard: the session times out under a holder that writes
+H5-detach|H5-detach|MClink_protocol.safety-two-faults.cfg|INVARIANT S11|12|-|S11 H5.1|a detach leaves the binding active
+H5-detach-epoch|H5-detach-epoch|MClink_protocol.safety-two-faults.cfg|INVARIANT S11|12|-|S11 H5.2|a detach leaves the epoch and the delta path looks only at the number of the binding (two guards)
+H5-new-binding|H5-new-binding|MClink_protocol.safety-two-faults.cfg|INVARIANT S11|12|-|S11 H5.3|an attach after a detach gives the old binding again
+H5-epoch-restart|H5-epoch-restart|MClink_protocol.safety-two-faults.cfg|INVARIANT S1|12|-|S1 H5.4|an attach starts the epochs again: an epoch is granted twice
+S11-revoked|S11-revoked|MClink_protocol.safety-two-faults.cfg|INVARIANT S11|12|-|S11 H0|a binding the hub does not know is called revoked
+S16-refusal|S16-refusal|MClink_protocol.safety-two-faults.cfg|INVARIANT S16|12|-|S16 H0|a request of a binding that is not the active one keeps the session alive
+S16-fenced|S16-fenced|MClink_protocol.safety-two-faults.cfg|INVARIANT S16|12|-|S16|a fenced request keeps the session alive
+A3-reply-stream|A3-reply-stream|MClink_protocol.safety-two-faults.cfg|INVARIANT S9|12|-|S9 A3|a late reply is applied on another stream or connection than that of its request
+A4-position|A4-position|MClink_protocol.safety-adversary.cfg|INVARIANT S9|12|-|S9 A4|the agent does not hold the hub's position against what it sent: it drops observations someone else wrote over
+A4-duplicate|A4-position|MClink_protocol.liveness-adversary.cfg|PROPERTY L2|13|-|L2 A4|the same broken rule seen by L2: the agent takes Duplicate for delivery of what someone else wrote over
+A4-session|A4-session|MClink_protocol.safety-adversary.cfg|INVARIANT S9|12|-|S9 A4|the position check switched off at Session alone
+A4-stale|A4-stale|MClink_protocol.safety-adversary.cfg|INVARIANT S9|12|-|S9 A4|the position check switched off at a refused snapshot alone
+A4-ack|A4-ack|MClink_protocol.safety-adversary.cfg|INVARIANT S9|12|-|S9 A4|the position check switched off at Ack and Duplicate alone
+A4-alive|A4-alive|MClink_protocol.safety-adversary.cfg|INVARIANT S9|12|-|S9 A4|the position check switched off at Alive alone
+A5-stops|A5-stops|MClink_protocol.liveness-adversary.cfg|PROPERTY L1|13|-|L1 A5|the agent stops for good on a Violation
+A6-resend|A6-resend|MClink_protocol.safety.cfg|INVARIANT S15|12|-|S15 A6|the agent answers Resend with a snapshot although its buffer holds the delta
+A6-late-resend|A6-late-resend|MClink_protocol.safety.cfg|INVARIANT S15|12|-|S15 A6|a Resend that arrives after a later acknowledgement costs a snapshot: the agent does not ignore a from at or below an acknowledged position
+A8-restart|A8-restart|MClink_protocol.liveness-overflow.cfg|PROPERTY L1|13|-|L1 A8|an overflow starts the snapshot in hand again: with collection that never ends no snapshot is ever published
+L1|L1|MClink_protocol.liveness-no-timer.cfg|PROPERTY L1|13|-|L1 A1|the agent never sends a snapshot
+L2|L2|MClink_protocol.liveness.cfg|PROPERTY L2|13|-|L2 A3|the agent ignores acknowledgements
+L3|L3|MClink_protocol.liveness.cfg|PROPERTY L3|13|-|L3|the session timer never ticks
+L4|L4|MClink_protocol.liveness-two-claims.cfg|PROPERTY L4|13|-|L4 A2|the agent ignores Fenced
+S10|-|MClink_protocol.safety.cfg|INVARIANT TypeOK|10|Window = 1|S10|the window is smaller than the number of deltas in flight
+Headroom|-|MClink_protocol.liveness-no-timer.cfg|INVARIANT Headroom|12|MaxEpoch = 2|Headroom|the configuration leaves no room for another epoch
+S1-not-durable|-|MClink_protocol.safety-two-faults.cfg|INVARIANT S1|12|DurableCommit = FALSE|S1 not-durable|a crash undoes the commit of an epoch: the epoch is granted twice
+S4-not-durable|-|MClink_protocol.safety-two-faults.cfg|INVARIANT S4|12|DurableCommit = FALSE|S4 not-durable|a crash changes the view, and no snapshot or delta did
+S8-not-durable|-|MClink_protocol.safety-two-faults.cfg|INVARIANT S8|12|DurableCommit = FALSE|S8 not-durable|a crash undoes a commit and the same delta is committed again: twice ever, once in what is left
+S9-not-durable|-|MClink_protocol.safety-two-faults.cfg|INVARIANT S9|12|DurableCommit = FALSE|S9 not-durable|a crash undoes commits that were acknowledged
+S11-not-durable|-|MClink_protocol.safety-two-faults.cfg|INVARIANT S11|12|DurableCommit = FALSE|S11 not-durable|a crash undoes a detach: the detached binding is served again
+S13-not-durable|-|MClink_protocol.safety-two-faults.cfg|INVARIANT S13|12|DurableCommit = FALSE|S13 not-durable|a crash takes the committed position back
+S15-not-durable|-|MClink_protocol.safety-two-faults.cfg|INVARIANT S15|12|DurableCommit = FALSE;MaxRestarts = 0;MaxLostReply = 0;MaxDup = 0;MaxAdv = 0;MaxSteal = 0;MaxDbLoss = 0;MaxKeyChanges = 0;MaxNetFail = 1;MaxEpoch = 4|S15 not-durable|a crash loses what was committed: the agent is made to send a snapshot it did not owe

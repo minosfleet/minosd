@@ -1,0 +1,871 @@
+// Clusters: the attachment record and the observed view, join tokens, and the
+// observed health of each cluster.
+
+import "@typespec/http";
+import "@typespec/openapi";
+
+using Http;
+using OpenAPI;
+
+namespace Minosd;
+
+/** State of the agent's link to the hub. */
+enum AttachmentState {
+  /** Created in the hub; no agent has joined yet. */
+  pending,
+
+  /** The agent has joined and reported within the last minutes. */
+  connected,
+
+  /**
+   * The agent has joined but its last report is late: a few periods have
+   * passed without one, fewer than make it disconnected. What it reported
+   * is shown as last known.
+   */
+  stale,
+
+  /** The agent has joined before but has not reported recently. */
+  disconnected,
+
+  /**
+   * The agent said goodbye: it saw its own Deployment being deleted in the
+   * cluster, by the owner's detach or by hand. Shown until the cluster's
+   * agent is granted a session again, enrols or reports.
+   */
+  detached,
+}
+
+/**
+ * What the agent may do in the cluster, as it said in its last session. The owner sets it on the
+ * agent's Deployment in the cluster; the hub cannot change it.
+ */
+enum AgentMode {
+  /** The agent changes no machine. Also an agent that has not said its mode (an earlier version, or none yet). */
+  observe,
+
+  /** The owner switched the agent to the manage mode: it applies the cluster's intent when an apply request asks. */
+  manage,
+}
+
+/** Whether the hub takes apply requests for a cluster. */
+enum ApplySetting {
+  /** The hub only reports how the cluster stands against its intent, and takes no apply request. */
+  report,
+
+  /** The hub takes apply requests; each one is an explicit request through the API. */
+  onRequest,
+}
+
+/** How the cluster is attached to the hub. Set by the server. */
+model Attachment {
+  state: AttachmentState;
+  mode: AgentMode;
+
+  /** Version of the agent, from its last report. */
+  agentVersion?: string;
+
+  /** When the agent first joined. */
+  attachedAt?: utcDateTime;
+
+  /** When the agent last reported. */
+  lastSeenAt?: utcDateTime;
+}
+
+/** Number of machines by role and readiness. */
+model MachineCounts {
+  @minValue(0) total: int32;
+  @minValue(0) controlPlane: int32;
+  @minValue(0) worker: int32;
+  @minValue(0) ready: int32;
+}
+
+/** A summary of what the agent last reported. A cache: it is rebuilt from the cluster. */
+model ClusterObserved {
+  observedAt: utcDateTime;
+
+  /** The distinct Talos versions of the machines, sorted. More than one means the cluster is mid-upgrade or skewed. */
+  talosVersions: string[];
+
+  kubernetesVersion?: string;
+  health: HealthStatus;
+  machines: MachineCounts;
+}
+
+/** A cluster known to the hub: what the owner wrote, the attachment, and the observed view. */
+model Cluster {
+  /** Identifier assigned by the server; stable for the life of the object. */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  /** Name, unique in the hub. A client that lost the response of a create finds the cluster by it. */
+  @minLength(1)
+  @maxLength(63)
+  @pattern("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+  name: string;
+
+  /** Free text; null or absent means none. */
+  @maxLength(1024)
+  description?: string | null;
+
+  /** Owner-defined labels. */
+  labels?: Labels;
+
+  /**
+   * Whether the hub takes apply requests for the cluster. Absent in a create or a replace means
+   * report: a client that does not send it switches requests off, never on. The agent applies
+   * only in the manage mode, which the owner sets in the cluster.
+   */
+  apply?: ApplySetting = ApplySetting.report;
+
+  @visibility(Lifecycle.Read)
+  createdAt: utcDateTime;
+
+  /**
+   * Version tag of the fields a client writes (name, description, labels, apply). The observed view
+   * changes without changing it. To replace, send it back in If-Match in double quotes, exactly as
+   * the ETag header carries it.
+   */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  etag: string;
+
+  @visibility(Lifecycle.Read)
+  attachment: Attachment;
+
+  /** Absent until the agent has reported once. */
+  @visibility(Lifecycle.Read)
+  observed?: ClusterObserved;
+}
+
+/** The fields a client sends to create a cluster. */
+model ClusterCreate is Create<Cluster, "ClusterCreate">;
+
+/** The fields a client sends to replace a cluster. */
+model ClusterReplace is Replace<Cluster, "ClusterReplace">;
+
+enum ClusterSort {
+  name: "name",
+  nameDesc: "-name",
+  createdAt: "createdAt",
+  createdAtDesc: "-createdAt",
+}
+
+alias ClusterPath = {
+  @path clusterId: string;
+};
+
+@route("/clusters")
+@tag("Clusters")
+interface Clusters {
+  /**
+   * Create a cluster in the pending state. Nothing changes in any cluster: the owner attaches a
+   * cluster by creating a join token and installing the agent with it. A name already in use gets
+   * 409. A create with labels needs admin on the fleet (403 otherwise), as a change of labels does.
+   */
+  @operationId("createCluster")
+  @post
+  create(...IdempotencyKeyHeader, @bodyRoot cluster: ClusterCreate):
+    | ETaggedCreated<Cluster>
+    | CommonErrors
+    | ProblemResponse<409>
+    | ProblemResponse<422>;
+
+  /** List clusters. */
+  @operationId("listClusters")
+  @get
+  list(
+    ...PageParams,
+    @query sort?: ClusterSort = ClusterSort.name,
+
+    /** Exact name. */
+    @query(#{ explode: true }) name?: string[],
+
+    @query label?: LabelSelector,
+    @query(#{ explode: true }) attachmentState?: AttachmentState[],
+    @query(#{ explode: true }) health?: HealthStatus[],
+
+    /** The agent's mode, as in `attachment.mode`; a cluster with no agent yet is `observe`. */
+    @query(#{ explode: true }) mode?: AgentMode[],
+
+    /** Clusters where at least one machine runs this Talos version. */
+    @query(#{ explode: true }) talosVersion?: string[],
+
+    /**
+     * A search: words separated by spaces, each found as a part, ignoring case, in the cluster's
+     * name, description, labels written as key=value, Talos and Kubernetes versions, health, agent
+     * state or mode.
+     */
+    @query @maxLength(200) q?: string,
+  ): PageResponse<Cluster> | CommonErrors;
+
+  /** Read one cluster. */
+  @operationId("getCluster")
+  @get
+  @route("/{id}")
+  get(@path id: string): ETagged<200, Cluster> | CommonErrors | ProblemResponse<404>;
+
+  /**
+   * Replace the fields a client writes. If-Match must carry the current etag. A replace that changes
+   * the labels needs admin on the fleet (403 otherwise), because labels decide which clusters a role
+   * binding of scope labels covers; one that keeps them needs operator on the cluster.
+   */
+  @operationId("replaceCluster")
+  @put
+  @route("/{id}")
+  replace(@path id: string, ...IfMatchHeader, @bodyRoot cluster: ClusterReplace):
+    | ETagged<200, Cluster>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<409>
+    | ProblemResponse<412>
+    | ProblemResponse<422>;
+
+  /**
+   * Detach the cluster from the hub side: the hub revokes the agent's access and its join tokens and
+   * forgets the cluster and what it observed. Nothing changes in the cluster; removing the agent
+   * from it is done on the cluster side. Deleting a cluster that does not exist, also a second
+   * time, gives 404. A cluster with an apply request that is not finished gets 409: cancel it and
+   * wait for its end (the agent's word, or ten minutes without one), so that no run goes on in the
+   * cluster that the hub no longer records.
+   */
+  @operationId("deleteCluster")
+  @delete
+  @route("/{id}")
+  delete(@path id: string): NoContent | CommonErrors | ProblemResponse<404> | ProblemResponse<409>;
+
+  /** Start a refresh of what the hub knows about the cluster. Returns at once with an operation to poll. */
+  @operationId("refreshCluster")
+  @post
+  @route("/{clusterId}/refresh")
+  refresh(...ClusterPath, ...IdempotencyKeyHeader):
+    | {
+        @statusCode statusCode: 202;
+        @header("Location") location: string;
+        @body body: Operation;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<422>;
+}
+
+// ---------------------------------------------------------------------------
+// Join tokens
+
+enum JoinTokenState {
+  /** Not used and not expired. */
+  active,
+
+  /** An agent has joined with it; it cannot be used again. */
+  used,
+
+  expired,
+}
+
+/**
+ * A single-use token with which an agent joins the hub for one cluster. Its secret value is
+ * returned once, in the response that creates it, and never again: the hub keeps only a hash.
+ */
+model JoinToken {
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  @visibility(Lifecycle.Read)
+  clusterId: string;
+
+  /** When the token stops working: at least one minute and at most 24 hours after it is created. */
+  @visibility(Lifecycle.Read, Lifecycle.Create)
+  expiresAt: utcDateTime;
+
+  @visibility(Lifecycle.Read)
+  createdAt: utcDateTime;
+
+  @visibility(Lifecycle.Read)
+  state: JoinTokenState;
+
+  /** When an agent joined with it. */
+  @visibility(Lifecycle.Read)
+  usedAt?: utcDateTime;
+}
+
+/** The fields a client sends to create a join token. */
+model JoinTokenCreate is Create<JoinToken, "JoinTokenCreate">;
+
+/** A join token as it is created: the only response that carries its secret value. */
+model JoinTokenIssued {
+  ...JoinToken;
+
+  /** The value the agent presents once. Shown only here; no read returns it. */
+  @visibility(Lifecycle.Read)
+  secret: string;
+}
+
+enum JoinTokenSort {
+  createdAt: "createdAt",
+  createdAtDesc: "-createdAt",
+  expiresAt: "expiresAt",
+  expiresAtDesc: "-expiresAt",
+}
+
+@route("/clusters/{clusterId}/join-tokens")
+@tag("Join tokens")
+interface JoinTokens {
+  /**
+   * Create a join token for the cluster. The response is the only place its secret value appears.
+   * A retry with the same Idempotency-Key and body creates nothing and gets 409, naming the token
+   * the first request created: the secret is not shown a second time, so the client revokes that
+   * token and creates another.
+   */
+  @operationId("createJoinToken")
+  @post
+  create(...ClusterPath, ...IdempotencyKeyHeader, @bodyRoot token: JoinTokenCreate):
+    | CreatedOnce<JoinTokenIssued>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<409>
+    | ProblemResponse<422>;
+
+  /** List the join tokens of the cluster. */
+  @operationId("listJoinTokens")
+  @get
+  list(
+    ...ClusterPath,
+    ...PageParams,
+    @query sort?: JoinTokenSort = JoinTokenSort.createdAt,
+    @query(#{ explode: true }) state?: JoinTokenState[],
+  ): PageResponse<JoinToken> | CommonErrors | ProblemResponse<404>;
+
+  /** Read one join token, without its secret value. */
+  @operationId("getJoinToken")
+  @get
+  @route("/{id}")
+  get(...ClusterPath, @path id: string): {
+    @statusCode statusCode: 200;
+    @body body: JoinToken;
+  } | CommonErrors | ProblemResponse<404>;
+
+  /** Revoke a join token. Revoking one that does not exist, also a second time, gives 404. */
+  @operationId("deleteJoinToken")
+  @delete
+  @route("/{id}")
+  delete(...ClusterPath, @path id: string): NoContent | CommonErrors | ProblemResponse<404>;
+}
+
+// ---------------------------------------------------------------------------
+// Attach links
+
+// The Go names say whose values they are: join tokens have the same three.
+@extension("x-enum-varnames", #["AttachLinkActive", "AttachLinkUsed", "AttachLinkExpired"])
+enum AttachLinkState {
+  /** Not fetched and not expired. */
+  active,
+
+  /** Fetched once; every later fetch gets 404. */
+  used,
+
+  expired,
+}
+
+/**
+ * A one-time link that serves the agent's manifest of a cluster to the first fetch: the objects
+ * `minosctl attach` writes, with a new single-use join token in their Secret. The link's address is
+ * returned once, in the response that creates it, and never again: the hub keeps only a hash of it.
+ *
+ * The fetch is not an operation of this API. It is `GET /attach/{value}` on the hub's public
+ * address, outside /api, without a credential: the value is the credential. The first fetch of a
+ * link that is active marks it used and issues the join token in one write; every other fetch,
+ * of a used, expired, revoked or unknown link, or of a link whose cluster has an agent bound to
+ * the hub, gets the same 404. The fetch reads no query parameter and never redirects. An agent's
+ * enrolment revokes the links of its cluster that were not fetched.
+ */
+model AttachLink {
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  @visibility(Lifecycle.Read)
+  clusterId: string;
+
+  /** When the link stops working. */
+  @visibility(Lifecycle.Read)
+  expiresAt: utcDateTime;
+
+  @visibility(Lifecycle.Read)
+  createdAt: utcDateTime;
+
+  @visibility(Lifecycle.Read)
+  state: AttachLinkState;
+
+  /** When the link was fetched. */
+  @visibility(Lifecycle.Read)
+  usedAt?: utcDateTime;
+}
+
+/** The fields a client sends to create an attach link. */
+model AttachLinkCreate {
+  /** For how long the link works: from 900 seconds (15 minutes) to 86400 (24 hours). */
+  @minValue(900)
+  @maxValue(86400)
+  expiresInSeconds?: int32 = 3600;
+}
+
+/** How a fetch of the link can trust the certificate of the hub's public address. */
+model FetchTrust {
+  /**
+   * The operator said that the certificate is one a system's default authorities trust:
+   * `kubectl apply -f <url>` checks it.
+   */
+  publiclyTrusted: boolean;
+
+  /**
+   * The SHA-256 of the public key of the certificate, as the whole argument of curl's
+   * --pinnedpubkey: `sha256//` and base64. Absent when the hub does not know it: then the link can be fetched
+   * only where the certificate is trusted.
+   */
+  @pattern("^sha256//[A-Za-z0-9+/]{43}=$")
+  pin?: string;
+}
+
+/** The Talos patch that switches on "Talos API access from Kubernetes" for the agent. */
+model TalosPatch {
+  /** The Talos minor line it is for, "1.13" or "1.14". */
+  line: string;
+
+  /** The patch as YAML, for `talosctl patch machineconfig` on every control plane machine. */
+  patch: string;
+}
+
+/**
+ * An attach link as it is created: the only response that carries its address, with what a client
+ * needs to show the two commands of an attach.
+ */
+model AttachLinkIssued {
+  ...AttachLink;
+
+  /** The link, https://<the hub's public address>/attach/<value>. Shown only here; no read returns it. */
+  @visibility(Lifecycle.Read)
+  secretUrl: string;
+
+  @visibility(Lifecycle.Read)
+  fetchTrust: FetchTrust;
+
+  /** The image of the agent the manifest runs, pinned by digest. */
+  @visibility(Lifecycle.Read)
+  agentImage: string;
+
+  /** The Talos patch of every supported line, oldest first. */
+  @visibility(Lifecycle.Read)
+  talosPatches: TalosPatch[];
+
+  /** The cluster's attachment state when the link was created. */
+  @visibility(Lifecycle.Read)
+  clusterState: AttachmentState;
+
+  /** The Talos versions the cluster's agent last reported; empty when it never has. */
+  @visibility(Lifecycle.Read)
+  talosVersions: string[];
+}
+
+enum AttachLinkSort {
+  createdAt: "createdAt",
+  createdAtDesc: "-createdAt",
+  expiresAt: "expiresAt",
+  expiresAtDesc: "-expiresAt",
+}
+
+@route("/clusters/{clusterId}/attach-links")
+@tag("Attach links")
+interface AttachLinks {
+  /**
+   * Create a one-time attach link for the cluster. The response is the only place its address
+   * appears. A retry with the same Idempotency-Key and body creates nothing and gets 409, naming
+   * the link the first request created: the address is not shown a second time, so the client
+   * revokes that link and creates another. A hub that was not given the agent's image, the link's
+   * public address or its link CA cannot serve a manifest and answers 422. A cluster whose agent is
+   * bound to the hub gets 409: the link's join token would replace that agent, so the cluster is
+   * detached first. A new link revokes the cluster's links that were not fetched.
+   */
+  @operationId("createAttachLink")
+  @post
+  create(...ClusterPath, ...IdempotencyKeyHeader, @bodyRoot link: AttachLinkCreate):
+    | CreatedOnce<AttachLinkIssued>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<409>
+    | ProblemResponse<422>;
+
+  /** List the attach links of the cluster. */
+  @operationId("listAttachLinks")
+  @get
+  list(
+    ...ClusterPath,
+    ...PageParams,
+    @query sort?: AttachLinkSort = AttachLinkSort.createdAt,
+    @query(#{ explode: true }) state?: AttachLinkState[],
+  ): PageResponse<AttachLink> | CommonErrors | ProblemResponse<404>;
+
+  /** Read one attach link, without its address. */
+  @operationId("getAttachLink")
+  @get
+  @route("/{id}")
+  get(...ClusterPath, @path id: string): {
+    @statusCode statusCode: 200;
+    @body body: AttachLink;
+  } | CommonErrors | ProblemResponse<404>;
+
+  /**
+   * Revoke an attach link: a later fetch gets 404. A join token the link already issued is not
+   * revoked with it. Revoking one that does not exist, also a second time, gives 404.
+   */
+  @operationId("deleteAttachLink")
+  @delete
+  @route("/{id}")
+  delete(...ClusterPath, @path id: string): NoContent | CommonErrors | ProblemResponse<404>;
+}
+
+/** The Talos patches of one Talos line: the one change attach makes, and the patch that removes it. */
+model TalosLinePatches {
+  /** The Talos minor line, "1.13" or "1.14". */
+  line: string;
+
+  /** Switches on "Talos API access from Kubernetes" for the agent's namespace, with the role os:admin. */
+  attach: string;
+
+  /** Removes what the attach patch added. */
+  detach: string;
+}
+
+/** The Talos patches of every supported line, oldest first. */
+model TalosAccessPatches {
+  lines: TalosLinePatches[];
+}
+
+@route("/talos-access-patches")
+@tag("Attach links")
+interface TalosAccessPatchesRead {
+  /**
+   * Read the Talos patches that attach and detach a cluster by hand, for every supported Talos
+   * line: the files `minosctl attach` writes. They hold no secret and are the same for every
+   * cluster.
+   */
+  @operationId("getTalosAccessPatches")
+  @get
+  get(): {
+    @statusCode statusCode: 200;
+    @body body: TalosAccessPatches;
+  } | CommonErrors;
+}
+
+/** The images of the agent this hub was given, each pinned by digest; a field is absent when the hub was not given it. */
+model AgentImages {
+  /** The agent's image of the observe mode, the hub's `agent-image`: what attach links serve. */
+  agentImage?: string;
+
+  /** The agent's image of the manage mode, the hub's `agent-manage-image`. */
+  agentManageImage?: string;
+}
+
+@route("/agent-images")
+@tag("Attach links")
+interface AgentImagesRead {
+  /**
+   * Read the agent's images this hub was given: the observe image and the manage image, for the
+   * owner's commands that install or switch the agent. They hold no secret and are the same for
+   * every cluster.
+   */
+  @operationId("getAgentImages")
+  @get
+  get(): {
+    @statusCode statusCode: 200;
+    @body body: AgentImages;
+  } | CommonErrors;
+}
+
+// ---------------------------------------------------------------------------
+// Health
+
+enum ConditionStatus {
+  `true`,
+  `false`,
+  `unknown`,
+}
+
+enum ConditionSource {
+  talos,
+  kubernetes,
+}
+
+/** One health condition, as Talos or Kubernetes reports it. */
+model HealthCondition {
+  source: ConditionSource;
+
+  /** The name of the check, for example "etcd" or "nodes-ready". */
+  type: string;
+
+  status: ConditionStatus;
+  reason?: string;
+  message?: string;
+
+  /** The machine the condition is about; absent for the cluster as a whole. */
+  machineId?: string;
+
+  /** When the status last changed. */
+  since?: utcDateTime;
+}
+
+/** A member of the cluster's etcd. */
+model EtcdMember {
+  /** The etcd member id, in hexadecimal. */
+  memberId: string;
+
+  name: string;
+
+  /** The machine that runs this member, when known. */
+  machineId?: string;
+
+  learner: boolean;
+  peerUrls: string[];
+  healthy?: boolean;
+}
+
+/** The observed health of a cluster. A cache: it is rebuilt from the cluster. */
+model ClusterHealth {
+  clusterId: string;
+
+  /** Absent until the agent has reported once. */
+  observedAt?: utcDateTime;
+
+  status: HealthStatus;
+  conditions: HealthCondition[];
+  etcdMembers: EtcdMember[];
+}
+
+// ---------------------------------------------------------------------------
+// System components
+
+/** What a system component is. */
+enum ComponentKind {
+  /** A static pod of the control plane on each control plane machine: kube-apiserver, kube-controller-manager, kube-scheduler. */
+  staticPod,
+
+  /** A service of Talos on the machines: etcd, kubelet. */
+  service,
+
+  /** A Deployment of the namespace kube-system. */
+  deployment,
+
+  /** A DaemonSet of the namespace kube-system. */
+  daemonSet,
+}
+
+/** One system component of a cluster, as the agent last reported it. */
+model Component {
+  /** The component's name: a static pod or a service by its name, a workload of kube-system by its name. A name that is not in the form of a Kubernetes name is not sent in clear, and stands here as "#" and the first 16 hex digits of its digest. */
+  name: string;
+
+  kind: ComponentKind;
+
+  /** Who reports it: Talos for the static pods and services, Kubernetes for the workloads of kube-system. */
+  source: ConditionSource;
+
+  /** The distinct versions it runs, sorted: the tags of its images that have the form of a version, and the version etcd reports. Empty when none is known. */
+  versions: string[];
+
+  /** The distinct image references it runs, sorted, at most 8. An image not in the form of one is not sent in clear and is left out. */
+  images: string[];
+
+  /** It runs more images than are shown: more than 8 distinct ones, or a workload or static pod with more than the 16 images the agent sends. */
+  moreImages: boolean;
+
+  /** How many are ready: control plane machines (static pods, etcd) or machines (kubelet) on which it runs ready, or pods ready. */
+  @minValue(0)
+  ready: int32;
+
+  /** How many are wanted: the control plane members of the cluster (static pods, etcd) or all its members (kubelet), also those that did not answer; or the pods a workload desires. */
+  @minValue(0)
+  desired: int32;
+
+  /** healthy: all wanted are ready, which a workload that desires none is too; degraded: some; unhealthy: none; unknown: a machine answered and the read of this component on it failed (see talosNotRead), so how many are ready is not known. */
+  state: HealthStatus;
+}
+
+/** Whether the workloads of kube-system could be read. */
+enum KubernetesComponentsRead {
+  /** Both lists were read. */
+  read,
+
+  /** The cluster refused a list: the agent runs with the Roles of an earlier attach, without its Role in kube-system. Attaching again adds it. */
+  denied,
+
+  /** A list could not be read. */
+  failed,
+
+  /** A list holds more than the 256 Deployments or 256 DaemonSets the agent reads: the first 256 of it are shown. */
+  tooMany,
+
+  /** The agent sent no system components: an agent image older than this hub (a cluster attached with an earlier minosctl runs the image it was attached with; attaching again updates it), or no report yet. Then only etcd and the kubelet are shown, from Talos's services. */
+  notReported,
+}
+
+/** A part of what Talos reports of the system components. */
+enum TalosComponentPart {
+  /** The status of the control plane's static pods. */
+  staticPods,
+
+  /** The version etcd reports. */
+  etcdStatus,
+
+  /** The kubelet's image (Talos 1.14 and later). */
+  kubeletStatus,
+
+  /** Talos's services, which say whether etcd and the kubelet run. */
+  services,
+}
+
+/** The system components of a cluster. A cache: it is rebuilt from the cluster at every report of its agent. */
+model ClusterComponents {
+  clusterId: string;
+
+  /** When the agent reported them; absent until it has reported once. Whether that is current is said by the cluster's attachment state. */
+  observedAt?: utcDateTime;
+
+  kubernetes: KubernetesComponentsRead;
+
+  /** The parts of what Talos reports that Talos did not answer for on some machine that otherwise answered, sorted; empty when all were read. staticPods makes the three control plane rows unknown, services makes etcd (on a control plane machine) or the kubelet unknown; etcdStatus and kubeletStatus leave only etcd's version or the kubelet's image missing. A list longer than the agent sends is not counted here. */
+  talosNotRead: TalosComponentPart[];
+
+  /** Sorted: Talos's static pods and services first, then the workloads of kube-system, each by name: at most 256 Deployments and 256 DaemonSets. Components outside kube-system are not shown. A single document, not a list: all of them, never paged. */
+  components: Component[];
+}
+
+// Settings
+
+/** What a setting is by type. Only bool, number, enum, duration, address, prefix, label and taint are shown: their type alone says no secret can be in them. Any other value (a string, a file, a free-form part, a whole list) is "set" and never shown; the hub knows only whether two machines have the same one. secret is a value Talos itself counts as a secret. */
+enum SettingKind {
+  bool,
+  number,
+  `enum`,
+  duration,
+  address,
+  prefix,
+  label,
+  taint,
+  text,
+  list,
+  secret,
+}
+
+/** One value of a setting, and how many machines have it. */
+model SettingVariant {
+  /** The value; absent when the kind is never shown. */
+  value?: string;
+
+  /** How many machines have this value. */
+  machines: int32;
+
+  /** Which: given for every variant but the first, at most 16 ids, sorted. */
+  machineIds: string[];
+}
+
+/** A field the manage mode may change on a running machine, as the machines that have it set have it. */
+model Setting {
+  /** The document of the configuration: v1alpha1 (the machine configuration) or KubeNodeConfig. */
+  document: string;
+
+  /** Field names joined by "."; a map key as {=name}, or as {#...} (a digest) when it is not in the form of a name. A list is one setting, at the list's path. */
+  path: string;
+
+  kind: SettingKind;
+
+  /** How many machines have it set. */
+  machines: int32;
+
+  /** How many of those have another value than the first variant's. */
+  differs: int32;
+
+  /** The values, the most common first (then shown values in order), at most 8. */
+  variants: SettingVariant[];
+
+  /** More values than are listed. */
+  moreVariants: boolean;
+}
+
+/** The settings of one part of a document. */
+model SettingsSection {
+  /** The document and the first two names of the path ("v1alpha1 machine.kubelet"), or the document and its first name ("KubeNodeConfig labels"). */
+  name: string;
+
+  /** Sorted by path. */
+  settings: Setting[];
+}
+
+/** Whether the agent sends the settings. */
+enum SettingsRead {
+  /** The agent sent them in its last report. */
+  reported,
+
+  /** The agent sent none: an agent image older than this hub (attaching again, or minosctl manage, updates it), or no report yet. */
+  notReported,
+}
+
+/** The fields of a cluster's configuration that the manage mode may change on a running machine, read from every machine by its agent: a value only where its type says no secret can be in it. Fields Talos changes only with a reboot are not here. A cache: it is rebuilt from the cluster at every report of its agent. */
+model ClusterSettings {
+  clusterId: string;
+
+  /** When the agent reported them; absent until it has reported once. */
+  observedAt?: utcDateTime;
+
+  read: SettingsRead;
+
+  /** How many machines' settings were read. */
+  machines: int32;
+
+  /** Machines whose settings could not be read (their configuration not read, or a Talos line the manage mode does not manage), sorted, at most 64. */
+  notRead: string[];
+
+  /** Some machine had more settings than its agent sends, or the cluster more than the hub keeps: the rest are not here. */
+  tooMany: boolean;
+
+  /** Sorted by name. A single document, not a list: all of them, never paged. */
+  sections: SettingsSection[];
+}
+
+@route("/clusters/{clusterId}")
+@tag("Clusters")
+interface ClusterObservations {
+  /** Read the system components of the cluster: the control plane, etcd and the kubelet as Talos reports them, and the Deployments and DaemonSets of kube-system. */
+  @operationId("getClusterComponents")
+  @get
+  @route("/components")
+  getComponents(...ClusterPath): {
+    @statusCode statusCode: 200;
+    @body body: ClusterComponents;
+  } | CommonErrors | ProblemResponse<404>;
+
+  /** Read the cluster's settings: the fields the manage mode may change on a running machine, per field its value where it is safe by type (or only that it is set), on how many machines, and where they differ. */
+  @operationId("getClusterSettings")
+  @get
+  @route("/settings")
+  getSettings(...ClusterPath): {
+    @statusCode statusCode: 200;
+    @body body: ClusterSettings;
+  } | CommonErrors | ProblemResponse<404>;
+
+  /** Read the observed health of the cluster. */
+  @operationId("getClusterHealth")
+  @get
+  @route("/health")
+  getHealth(...ClusterPath): {
+    @statusCode statusCode: 200;
+    @body body: ClusterHealth;
+  } | CommonErrors | ProblemResponse<404>;
+
+  /** List the machines of the cluster: the same items as the fleet-wide list filtered by this cluster. */
+  @operationId("listClusterMachines")
+  @get
+  @route("/machines")
+  listMachines(...ClusterPath, ...PageParams, ...MachineFilters): PageResponse<Machine>
+    | CommonErrors
+    | ProblemResponse<404>;
+}

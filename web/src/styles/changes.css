@@ -1,0 +1,5 @@
+/* The changes timelines in a card (ADR 0088): the filter and the marker as its bands. */
+.tlp > .gaps { height: auto; margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.tlp > .bar { margin: 0; padding: 10px 16px 2px; }
+.tlp > .ferr { margin: 0; padding: 0 16px; height: 26px; border-bottom: 1px solid var(--line); }
+.tlp > .tw { border: 0; border-radius: 0; box-shadow: none; }

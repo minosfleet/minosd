@@ -1,0 +1,19 @@
+# name|configuration|expected TLC exit|what it checks
+safety|MClink_protocol.safety.cfg|0|S1-S16 at the full buffer sizes: one rare fault of any kind, and beside it a pod restart, a lost reply or a duplicate
+safety-two-faults|MClink_protocol.safety-two-faults.cfg|0|S1-S16 at small bounds with any two faults in one behaviour, rare or not; most broken variants run here
+safety-two-agents|MClink_protocol.safety-two-agents.cfg|0|S1-S16 with two agents of one binding that both follow the protocol
+safety-unreduced|MClink_protocol.safety-unreduced.cfg|0|S1-S16 at small bounds with nothing forgotten by the checker, re-attach and database loss included
+safety-three-chunks|MClink_protocol.safety-three-chunks.cfg|0|S1-S16 with snapshots of three chunks, so that a middle chunk exists, and any two faults
+safety-overflow|MClink_protocol.safety-overflow.cfg|0|S1-S16 where deltas follow a snapshot that an overflow caused, with one fault of any kind
+safety-adversary|MClink_protocol.safety-adversary.cfg|0|S1-S16 against a holder of the key that lies: four requests of any kind, on a stream of its own or on the agent's
+liveness|MClink_protocol.liveness.cfg|0|L1-L4 at the full buffer sizes with a pod restart and a broken connection
+liveness-retries|MClink_protocol.liveness-retries.cfg|0|L1-L4 at the full buffer sizes with a lost reply, a duplicate and a broken connection
+liveness-late|MClink_protocol.liveness-late.cfg|0|L1-L4 with two deltas in flight and a reply that arrives late, after the replies to requests the hub handled later
+liveness-faults|MClink_protocol.liveness-faults.cfg|0|L1-L4 at small bounds with one rare fault (a key change, a database loss or a hub crash), a lost reply and a broken connection
+liveness-two-claims|MClink_protocol.liveness-two-claims.cfg|0|S1, L3 and L4 with a second agent of the binding that connects twice
+liveness-no-timer|MClink_protocol.liveness-no-timer.cfg|0|L1 and L2 when the session timer never fires and the pod does not restart: a broken connection is recovered without it
+liveness-overflow|MClink_protocol.liveness-overflow.cfg|0|L1 when collection never ends: a snapshot is published although the buffer keeps overflowing
+liveness-adversary|MClink_protocol.liveness-adversary.cfg|0|L1-L4 for the agent after a lying holder of the key has sent two requests and stopped
+liveness-adversary-four|MClink_protocol.liveness-adversary-four.cfg|0|L1-L4 for the agent after a lying holder has sent four requests and stopped, at the smallest sizes: enough to write on the agent's stream and then leave it for a stream of its own
+limit-held-session|MClink_protocol.limit-held-session.cfg|13|the stated limit: a second holder that connects first and keeps the session alive; S1 holds, L1 is expected to fail
+limit-older-key|MClink_protocol.limit-older-key.cfg|13|the stated limit: a view returns to the digests of an older key generation at the same position; NoOlderKey is expected to fail

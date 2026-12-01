@@ -1,0 +1,17 @@
+# Settings of sqlc for the PostgreSQL dialect of the store. "make store-gen"
+# regenerates db/ from migrations/ and queries/; do not edit db/ by hand.
+# The code is for database/sql, as the SQLite dialect's is, so that a row of
+# either has the shape of the store's own; pgx serves as its driver.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries: queries
+    gen:
+      go:
+        package: db
+        out: db
+        sql_package: database/sql
+        emit_interface: false
+        emit_empty_slices: true
+        emit_json_tags: false

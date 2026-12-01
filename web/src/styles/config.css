@@ -1,0 +1,81 @@
+/* The configuration pages (ADR 0088): the base and its layers and the
+   editor. Loaded with those screens; an apply's own page adds apply.css. */
+
+.cfg, .ap, .cm > div { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.cm { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+@media (max-width: 1279px) { .cm { grid-template-columns: minmax(0, 1fr); } }
+.ptitle h2 { margin: 0; font-size: 18px; }
+.stw, .stline, .cnts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.acts.body, .panel > .acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
+.cbody, .chg { margin: 12px 16px; }
+pre.cbody { white-space: pre-wrap; }
+
+/* Tables of two-line rows; a problem tints the row, the chosen or running one is blue. */
+.t.tall, .mr { table-layout: auto; }
+.t.tall td, .mr td { height: 44px; padding: 6px 12px; white-space: normal; }
+.t .sub, .t .wy { display: block; color: var(--fg-3); font-size: 12px; }
+.t .bad td, .paths .bad > summary, .gut .crit { background: var(--err-soft); }
+.t .warnr td, .paths .warnr > summary, .gut .warn { background: var(--warn-soft); }
+.t .on td, .mr .now td { background: var(--primary-soft); }
+.t .on td:first-child, .mr .now td:first-child, .tlr.now td { box-shadow: inset 3px 0 0 var(--primary); }
+.parts tr { cursor: pointer; }
+.parts .pn { font-weight: 600; color: var(--fg); }
+.parts .lst { display: flex; flex-wrap: wrap; gap: 0 10px; margin: 0; }
+/* The part's name keeps one line in a fixed share; Target and Saved are narrow, and the state takes the rest, wrapping in its own column. */
+.t.parts { table-layout: fixed; }
+.parts td.pc, .parts td.pc .sub, .parts td.sv, .parts td.sv .sub { white-space: nowrap; }
+.parts td.pc > *, .parts td.sv .sub { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.t.parts th, .t.parts td { padding-left: 8px; padding-right: 8px; }
+.t.parts th { white-space: normal; line-height: 14px; }
+.parts .w-rk { width: 54px; }
+.parts .w-pt { width: 38%; }
+.parts .w-tg { width: 108px; }
+.parts .w-sv { width: 116px; }
+.parts .w-mn { width: 36px; }
+.parts .tg { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.parts .lst .mono { overflow-wrap: anywhere; }
+.rk, .dot { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line-2); background: var(--panel); font-size: 11px; font-weight: 700; }
+.tg { font: 12px var(--mono); padding: 1px 6px; border-radius: var(--r-s); background: var(--surface-3); }
+.chain .i { width: 13px; color: var(--fg-3); }
+
+/* A text: its file header, numbered lines, a difference with the changed part marked. */
+.fileh { display: flex; gap: 8px; align-items: center; padding: 8px 16px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+.fileh .vv { margin-left: auto; font-family: var(--mono); color: var(--fg-3); }
+.src { font: 12.5px/22px var(--mono); padding: 6px 0; overflow-x: auto; }
+.src > div { display: grid; grid-template-columns: 48px 20px 1fr; white-space: pre; }
+.src .no { text-align: right; padding-right: 12px; color: var(--fg-3); }
+.src .del, .src .td, .pm .d { background: color-mix(in srgb, var(--err) 14%, var(--panel)); }
+.src .add, .src .ta, .pm .a { background: color-mix(in srgb, var(--ok) 14%, var(--panel)); }
+.src mark { color: inherit; filter: saturate(3); }
+.dbox { border: 1px solid var(--line); max-height: 50vh; overflow: auto; }
+.pm { font: 600 12px var(--mono); }
+.pm span { padding: 1px 6px; }
+
+/* The paths of a version, a row each, open on its nodes. */
+.paths .hdr, .paths summary { display: grid; grid-template-columns: minmax(0, 1fr) 150px 210px; gap: 10px; align-items: center; padding: 0 16px; min-height: 38px; }
+.paths .hdr { background: var(--panel-2); font-size: 12px; font-weight: 600; }
+.paths details, .paths .hdr { border-bottom: 1px solid var(--line); }
+.paths summary { cursor: pointer; list-style: none; }
+.paths summary > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paths .wy { color: var(--err); }
+.paths .in { padding: 6px 16px 12px 32px; display: grid; gap: 6px; }
+.paths .in > div { display: flex; gap: 10px; flex-wrap: wrap; }
+.paths .load, .paths .empty { margin: 0; padding: 12px 16px; }
+@media (max-width: 720px) { .paths .hdr { display: none; } .paths summary { grid-template-columns: minmax(0, 1fr); padding: 6px 12px; } .paths .in { padding: 6px 12px; } }
+
+/* The editor: line numbers marked where the hub found a problem, its problems. */
+.edw { display: flex; background: var(--panel); }
+.lpc .edw { border: 1px solid var(--field); }
+.edw .ed { border: 0; box-shadow: none; white-space: pre; }
+.gut { flex: none; overflow: hidden; padding: 8px 0; min-width: 40px; border-right: 1px solid var(--line); color: var(--fg-3); font: 12.5px/20px var(--mono); text-align: right; user-select: none; }
+.gut span { display: block; padding: 0 8px 0 4px; }
+.vstat { margin: 0 0 8px; font-size: 12px; }
+.probs { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.probs li { display: grid; grid-template-columns: 36px 64px 1fr; gap: 8px; padding: 3px 0; border-top: 1px solid var(--line); }
+.hint, .moved { display: block; color: var(--fg-2); }
+.lp .acts, .lt, .apb, .cmdrow, .ctxf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.fmt .fchg { color: var(--fg-2); }
+.no { color: var(--err); }
+
+.reach td:first-child { white-space: nowrap; }
+.click { cursor: pointer; }

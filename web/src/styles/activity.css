@@ -1,0 +1,37 @@
+/* A cluster's Activity (ADR 0088): one row per entry, its details opened below it. */
+.act .note { border-bottom: 1px solid var(--line); }
+.act-t col.w-when { width: 160px; }
+.act-t col.w-ver { width: 56px; }
+.act-t col.w-mc { width: 116px; }
+.act-t col.w-by { width: 104px; }
+.act-t col.w-res { width: 150px; }
+.act-t col.w-xp { width: 48px; }
+.act-t td.r { padding: 0 10px; }
+.act-t th { position: static; }
+.act-t td { height: 52px; }
+.act-t tr.ev:focus-visible { outline: none; }
+.act-t tr:is(.ev:focus-visible, .on) td:first-child, .act-t tr.xrow > td { box-shadow: inset 3px 0 var(--accent-solid); }
+.act-t small { display: block; color: var(--fg-3); font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; }
+.act-t time { display: block; line-height: 18px; }
+.act-t .what { display: flex; align-items: center; gap: 10px; }
+.act-t .evt { min-width: 0; overflow: hidden; }
+.act-t .evt b { display: block; overflow: hidden; text-overflow: ellipsis; }
+.evi { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: var(--r); background: var(--surface-3); color: var(--fg-2); }
+.evi .i { width: 14px; height: 14px; }
+.evi.err { background: var(--err-soft); color: var(--crit); }
+.evi.warn { background: var(--warn-soft); color: var(--warn); }
+.act-t tr.hl td { background: color-mix(in srgb, var(--warn-soft) 70%, var(--panel)); }
+.act-t tr.on td, .act-t tr.xrow > td { background: var(--primary-soft); border-bottom: 0; }
+.act-t tr.xrow > td { height: auto; padding: 0 16px 14px; white-space: normal; }
+.act-t tr.more td { text-align: center; }
+.xp { all: unset; cursor: pointer; width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: var(--r); color: var(--fg-3); }
+.xp:hover { background: var(--surface-3); color: var(--fg); }
+.xp:focus-visible { outline: 2px solid var(--accent); }
+.xin { padding: 10px 14px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r-l); }
+.xin .chg { margin: 0 0 10px; padding-left: 18px; overflow-wrap: anywhere; }
+.xin .ok { color: var(--ok); }
+.xin .crit { color: var(--crit); }
+.xacts { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; }
+.xin pre.code { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Narrow: the version is in the entry's own words; its column gives way to them. */
+@media (max-width: 1279px) { .act-t col.w-ver { width: 0; } .act-t tr > :nth-child(3) { padding: 0; visibility: hidden; } .act-t col.w-res { width: 130px; } }

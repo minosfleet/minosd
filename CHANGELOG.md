@@ -1,0 +1,111 @@
+# Changelog
+
+Each release upgrades in place from the previous one. Every version has
+**Upgrade notes**, even if they say "None".
+
+## Unreleased
+
+### Upgrade notes
+
+None.
+
+## 0.2.0-alpha.1 (first public release)
+
+The first public release of minosd, an alpha. It observes clusters by
+default, and manages them where their owner switches the manage mode on in
+the cluster. The manage mode is experimental: do not switch it on in
+production yet ([limits](docs/limits.md#the-manage-mode-experimental)).
+The API is `v1alpha1` and may change between pre-releases.
+
+### Attach and detach
+
+- `minosctl attach` adds the agent to a Talos cluster (Talos 1.13 from
+  1.13.10, and 1.14) and `minosctl detach` removes it, also when the hub
+  is gone. Both talk to the Kubernetes and Talos APIs themselves, print
+  their plan and ask before they change anything; `--dry-run` only prints
+  it.
+- Attach records in which form each control plane held the Talos feature
+  it switches on, in the cluster and in a file on the owner's machine;
+  detach puts every machine back to exactly that.
+- Everything attach adds is listed in one inventory, generated from the
+  code ([attach](docs/attach.md)). Detach removes it, apart from the
+  objects Talos itself creates for its feature, which the inventory names.
+- The console attaches a cluster with a one-time link the hub serves once.
+
+### Observation
+
+- The agent dials out to the hub and sends whole snapshots: machines,
+  Talos and Kubernetes versions, health, etcd, the kubelet, the control
+  plane's static pods, and the Deployments and DaemonSets of
+  `kube-system`.
+- Secrets are removed in the cluster with Talos's own redaction; other
+  values leave in clear only on a reviewed allow-list generated from the
+  Talos machinery's types, and otherwise as keyed digests whose key stays
+  in the cluster ([how minosd works](docs/concepts.md)).
+- The hub checks every report and refuses one that holds key material. It
+  keeps the history of changes of each cluster, and shows a silent agent as
+  stale after two minutes and disconnected after three.
+- The agent reports the fields of the configuration that the manage mode
+  may change, with a value only where it is safe by type
+  ([ADR-0084](docs/adr/0084-cluster-settings.md)).
+
+### The owner's intent
+
+- A cluster can have an intent: Talos patches that say what its machines
+  should hold, with targeted layers for a role, for node labels or for one
+  machine ([ADR-0057](docs/adr/0057-cluster-intent.md),
+  [ADR-0076](docs/adr/0076-targeted-intent-layers.md)).
+- The hub refuses key material and the places where secrets usually live,
+  validates the text against each supported Talos line, keeps the newest
+  100 versions, and lays a text out or rewrites it for Talos 1.14 on
+  request (`minosctl intent format`, `minosctl intent rewrite`).
+- The agent compares every machine with the intent and reports per path
+  `matches`, `differs`, `absent` or `invalid`, never a value.
+
+### The manage mode (experimental)
+
+- The owner switches it on and off in the cluster, with `minosctl manage
+  on` and `off` or with `manage.yaml`; the hub cannot. It runs a separate
+  agent image; the observe image holds no code that applies a
+  configuration ([the manage mode](docs/agent.md#the-manage-mode)).
+- An apply request applies the current intent to every machine or to
+  chosen ones, when the cluster's setting `apply` is `onRequest`. The agent
+  builds each configuration from the one the machine holds, applies it in
+  Talos's try mode behind health gates on every control plane, and keeps
+  it only when they pass. Control planes go one at a time, workers in
+  batches after the first.
+- Each machine reports its steps as they happen; an apply can be called
+  off. The revert of an apply makes a new version of the intent that takes
+  it back ([ADR-0082](docs/adr/0082-revert-of-an-apply.md)).
+- Nothing of a configuration, of the intent or of Talos's answers leaves
+  the agent: reports, Events and logs carry addresses, paths, states and
+  reasons from closed lists.
+
+### Access
+
+- Sign-in with OpenID Connect at your own identity provider; tested with
+  Dex and Keycloak.
+- Three roles, viewer, operator and admin, bound to people or groups for
+  the whole fleet, for chosen clusters or for clusters by label. Who
+  reaches a cluster, and through which grant, is an API read.
+- Tokens issued by the hub, which never grant more than their creator
+  holds; `minosctl login`, `whoami` and `token`. An append-only audit log.
+
+### The hub and the console
+
+- One static binary with the API, the console and the background jobs,
+  and its own store: SQLite, or PostgreSQL with several API replicas. A
+  Helm chart.
+- The console is built into the binary and calls only the public API.
+  Lists are searched, sorted and paged by the hub.
+- Structured logs, Prometheus metrics, health endpoints and optional
+  trace export over OTLP.
+
+### Releases
+
+- What a release holds and how to verify it is in
+  [docs/release.md](docs/release.md).
+
+### Upgrade notes
+
+None: the first public release.

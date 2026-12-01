@@ -1,0 +1,630 @@
+package auth_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// The refresh of a person's groups through the provider's refresh token. The
+// stands read groups again at 10 minutes and believe them for an hour; the
+// hub's clock is moved, the provider's is real.
+const (
+	refreshAge = 10 * time.Minute
+	clusters   = "/api/v1alpha1/clusters"
+)
+
+// clock is a hub clock a test moves forward.
+type clock struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
+}
+
+// refreshStand is a stand whose hub reads groups again at refreshAge, whose
+// provider lists offline_access, with a binding of the group ops to viewer of
+// the fleet, and alice signed in as a member of dev only.
+func refreshStand(t *testing.T) (*stand, *clock, *http.Cookie) {
+	t.Helper()
+	s := newStand(t)
+	s.opts.Auth.GroupsRefresh = refreshAge
+	s.restart()
+	c := &clock{at: time.Now().UTC()}
+	auth.SetNow(s.api.SignIn, c.now)
+	s.idp.set(func(p *idp) {
+		p.offline = true
+		p.extra = map[string]any{"groups": []string{"dev"}}
+	})
+	ctx := context.Background()
+	if err := s.store.Write(ctx, func(q store.Queries) error {
+		return q.InsertRoleBinding(ctx, store.RoleBinding{ID: "rb-ops", SubjectKind: "group", SubjectID: "ops", Role: "viewer", Scope: "fleet", ClusterIds: "[]", Etag: "1"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f := s.signIn()
+	if got := s.api_(http.MethodGet, clusters, f.session); got != http.StatusForbidden {
+		t.Fatalf("a member of dev only: %d, want 403", got)
+	}
+	return s, c, f.session
+}
+
+func (s *stand) refreshed() int {
+	s.idp.mu.Lock()
+	defer s.idp.mu.Unlock()
+	return s.idp.refreshed
+}
+
+// noProviderTokenInLog fails when the log holds any token the provider gave
+// out, refresh tokens included.
+func (s *stand) noProviderTokenInLog() {
+	s.t.Helper()
+	logs := s.logs.String()
+	s.idp.mu.Lock()
+	defer s.idp.mu.Unlock()
+	for i, tok := range s.idp.issued {
+		if strings.Contains(logs, tok) {
+			s.t.Errorf("the hub's log holds token %d the provider gave out", i)
+		}
+	}
+	if strings.Contains(logs, "never logged") {
+		s.t.Error("the hub's log holds the provider's error description")
+	}
+}
+
+// TestGroupsAreReadAgainAfterTheirAge: offline_access is asked for when the
+// provider lists it; a request after the refresh age reads the groups again,
+// and a group the person joined meanwhile grants at once; requests before
+// the age do not ask the provider.
+func TestGroupsAreReadAgainAfterTheirAge(t *testing.T) {
+	s, c, session := refreshStand(t)
+	s.idp.mu.Lock()
+	scope := s.idp.scopes[len(s.idp.scopes)-1]
+	s.idp.mu.Unlock()
+	if !strings.Contains(" "+scope+" ", " offline_access ") {
+		t.Errorf("the sign-in did not ask for offline_access: scope %q", scope)
+	}
+
+	s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"dev", "ops"}} })
+	c.add(refreshAge - time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusForbidden || s.refreshed() != 0 {
+		t.Fatalf("before the refresh age: %d, %d refreshes", got, s.refreshed())
+	}
+	c.add(2 * time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusOK {
+		t.Fatalf("after the refresh age, a new member of ops: %d, want 200; log:\n%s", got, s.logs)
+	}
+	if got := s.me(session).Person; !slices.Equal(got.Groups, []string{"dev", "ops"}) {
+		t.Errorf("groups after the refresh: %q", got.Groups)
+	}
+	if u := s.userOf("alice"); !u.GroupsReadAt.Valid || u.GroupsReadAt.Int64 <= u.LastSignInAt.Int64 {
+		t.Errorf("the time the groups were read is not after the sign-in")
+	}
+	if n := s.refreshed(); n != 1 {
+		t.Errorf("%d refreshes, want 1", n)
+	}
+
+	// The rotated refresh token is used next, and a group taken away
+	// stops granting at the next refresh.
+	s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"dev"}} })
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusForbidden {
+		t.Errorf("after a second refresh without ops: %d, want 403", got)
+	}
+	if n := s.refreshed(); n != 2 {
+		t.Errorf("%d refreshes, want 2", n)
+	}
+	s.noProviderTokenInLog()
+}
+
+// TestARefreshAlsoServesTokens: a token of the person reads the groups again
+// as a session does.
+func TestARefreshAlsoServesTokens(t *testing.T) {
+	s, c, _ := refreshStand(t)
+	ctx := context.Background()
+	u := s.userOf("alice")
+	value, hash := auth.NewSecret(auth.TokenPrefix)
+	if err := s.store.Write(ctx, func(q store.Queries) error {
+		return q.InsertToken(ctx, store.Token{ID: "tk-alice", SecretHash: hash, Role: "viewer", Scope: "fleet", ClusterIds: "[]",
+			ExpiresAt: store.Micros(c.now().Add(48 * time.Hour)), CreatedAt: store.Micros(c.now()), CreatedBy: u.ID, Kind: store.TokenKindAPI})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	call := func() int {
+		req, _ := http.NewRequest(http.MethodGet, s.hub.URL+clusters, nil)
+		req.Header.Set("Authorization", "Bearer "+value)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if got := call(); got != http.StatusForbidden {
+		t.Fatalf("the token of a member of dev only: %d", got)
+	}
+	s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+	c.add(refreshAge + time.Minute)
+	if got := call(); got != http.StatusOK || s.refreshed() != 1 {
+		t.Errorf("the token after the refresh age: %d, %d refreshes", got, s.refreshed())
+	}
+}
+
+// TestARefusedRefreshEndsTheSessions: invalid_grant, an ID token for another
+// subject, or one that does not verify: the person's groups are dropped and
+// every session of theirs ends; the log says so at info, with no token.
+func TestARefusedRefreshEndsTheSessions(t *testing.T) {
+	for _, wrong := range []string{"invalid_grant", "subject", "signature"} {
+		t.Run(wrong, func(t *testing.T) {
+			s, c, session := refreshStand(t)
+			s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+			second := s.signIn().session // signs in as a member of ops
+			if got := s.api_(http.MethodGet, clusters, second); got != http.StatusOK {
+				t.Fatalf("a member of ops: %d", got)
+			}
+			s.idp.set(func(p *idp) { p.refreshWrong = wrong })
+			c.add(refreshAge + time.Minute)
+			if got := s.api_(http.MethodGet, clusters, second); got != http.StatusUnauthorized {
+				t.Errorf("after a refused refresh: %d, want 401", got)
+			}
+			if got := s.api_(http.MethodGet, clusters, session); got != http.StatusUnauthorized {
+				t.Errorf("the person's other session after a refused refresh: %d, want 401", got)
+			}
+			u := s.userOf("alice")
+			var groups []string
+			_ = s.store.Read(context.Background(), func(q store.Queries) (err error) {
+				groups, err = q.ListUserGroups(context.Background(), u.ID)
+				return err
+			})
+			if u.GroupsReadAt.Valid || len(groups) != 0 {
+				t.Errorf("after a refused refresh: groups read at %v, groups %q", u.GroupsReadAt, groups)
+			}
+			if !strings.Contains(s.logs.String(), "refused to renew the sign-in") {
+				t.Errorf("the log does not say that the provider refused")
+			}
+			s.noProviderTokenInLog()
+		})
+	}
+}
+
+// TestAnUnreachableProviderKeepsTheGroups: a provider that answers 503 or
+// does not answer at all: the groups stay, bounded by their maximum age; the
+// request is not held past a few seconds; requests in the pause after the
+// failure do not ask the provider again.
+func TestAnUnreachableProviderKeepsTheGroups(t *testing.T) {
+	for _, wrong := range []string{"unavailable", "hang"} {
+		t.Run(wrong, func(t *testing.T) {
+			s, c, _ := refreshStand(t)
+			s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+			session := s.signIn().session
+			s.idp.set(func(p *idp) { p.refreshWrong = wrong })
+			c.add(refreshAge + time.Minute)
+			start := time.Now()
+			if got := s.api_(http.MethodGet, clusters, session); got != http.StatusOK {
+				t.Errorf("while the provider cannot renew: %d, want 200", got)
+			}
+			if took := time.Since(start); took > 6*time.Second {
+				t.Errorf("the request waited %s for the provider", took)
+			}
+			for range 5 {
+				if got := s.api_(http.MethodGet, clusters, session); got != http.StatusOK {
+					t.Errorf("while the provider cannot renew: %d, want 200", got)
+				}
+			}
+			if n := s.refreshed(); n != 1 {
+				t.Errorf("%d refreshes, want 1: the hub asks again on every request", n)
+			}
+			if wrong == "unavailable" && !strings.Contains(s.logs.String(), "could not renew the sign-in") {
+				t.Error("the log does not say that the provider could not renew")
+			}
+			// The maximum age still holds (and the session is not idle).
+			c.add(50 * time.Minute)
+			if got := s.api_(http.MethodGet, clusters, session); got != http.StatusForbidden {
+				t.Errorf("past the maximum age with the provider still down: %d, want 403", got)
+			}
+			s.noProviderTokenInLog()
+		})
+	}
+}
+
+// TestWithoutARefreshTokenTheMaximumAgeBounds: after a restart the hub holds
+// no refresh token; the groups count until their maximum age, as before.
+func TestWithoutARefreshTokenTheMaximumAgeBounds(t *testing.T) {
+	s, _, _ := refreshStand(t)
+	s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+	session := s.signIn().session
+	s.restart()
+	c := &clock{at: time.Now().UTC()}
+	auth.SetNow(s.api.SignIn, c.now)
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusOK || s.refreshed() != 0 {
+		t.Errorf("after a restart, past the refresh age: %d, %d refreshes", got, s.refreshed())
+	}
+	c.add(50 * time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusForbidden {
+		t.Errorf("past the maximum age: %d, want 403", got)
+	}
+}
+
+// TestNoOfflineAccessUnlessListed: a provider whose discovery document does
+// not list offline_access is not asked for it.
+func TestNoOfflineAccessUnlessListed(t *testing.T) {
+	s := newStand(t)
+	s.signIn()
+	s.idp.mu.Lock()
+	defer s.idp.mu.Unlock()
+	if scope := s.idp.scopes[len(s.idp.scopes)-1]; strings.Contains(scope, "offline_access") {
+		t.Errorf("offline_access asked of a provider that does not list it: %q", scope)
+	}
+}
+
+// revokedSoon waits a moment for the revocations, which run on their own,
+// and returns what the provider was sent.
+func (s *stand) revokedSoon(n int) []string {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.idp.mu.Lock()
+		got := slices.Clone(s.idp.revoked)
+		s.idp.mu.Unlock()
+		if len(got) >= n || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// issuedRefresh returns the refresh tokens the provider has given out, in
+// order (each answer adds an ID token, an access token and a refresh token).
+func (s *stand) issuedRefresh() []string {
+	s.idp.mu.Lock()
+	defer s.idp.mu.Unlock()
+	var out []string
+	for i := 2; i < len(s.idp.issued); i += 3 {
+		out = append(out, s.idp.issued[i])
+	}
+	return out
+}
+
+// TestAnOfflineTokenLetGoIsRevoked: the hub revokes the offline refresh
+// token it lets go, at the provider's revocation endpoint: when a newer
+// sign-in replaces it, and when the person signs out and has no session and
+// no token left.
+func TestAnOfflineTokenLetGoIsRevoked(t *testing.T) {
+	s, _, session := refreshStand(t)
+	first := s.issuedRefresh()
+	if got := s.revokedSoon(0); len(got) != 0 {
+		t.Fatalf("%d revoked before anything was let go", len(got))
+	}
+	second := s.signIn().session
+	if got := s.revokedSoon(1); len(got) != 1 || got[0] != first[len(first)-1] {
+		t.Errorf("a newer sign-in: %d revoked, the replaced token among them: %v", len(got), len(got) == 1 && got[0] == first[len(first)-1])
+	}
+	held := s.issuedRefresh()
+	s.signOut(session)
+	if got := s.revokedSoon(2); len(got) != 1 {
+		t.Errorf("a sign-out that leaves a session: %d revoked, want 1", len(got))
+	}
+	s.signOut(second)
+	if got := s.revokedSoon(2); len(got) != 2 || got[1] != held[len(held)-1] {
+		t.Errorf("the last sign-out: %d revoked, the held token last: %v", len(got), len(got) == 2 && got[1] == held[len(held)-1])
+	}
+	s.noProviderTokenInLog()
+}
+
+// TestWithoutOfflineAccess: with the setting off the hub does not ask for
+// offline_access, refreshes with the token the code exchange gave, and a
+// refusal of that token ends nothing: the session stays and the groups count
+// until their maximum age. Nothing is revoked.
+func TestWithoutOfflineAccess(t *testing.T) {
+	s := newStand(t)
+	s.opts.Auth.GroupsRefresh = refreshAge
+	s.opts.OIDC.OfflineAccess = false
+	s.restart()
+	c := &clock{at: time.Now().UTC()}
+	auth.SetNow(s.api.SignIn, c.now)
+	s.idp.set(func(p *idp) {
+		p.offline = true
+		p.extra = map[string]any{"groups": []string{"ops"}}
+	})
+	ctx := context.Background()
+	if err := s.store.Write(ctx, func(q store.Queries) error {
+		return q.InsertRoleBinding(ctx, store.RoleBinding{ID: "rb-ops", SubjectKind: "group", SubjectID: "ops", Role: "viewer", Scope: "fleet", ClusterIds: "[]", Etag: "1"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	session := s.signIn().session
+	s.idp.mu.Lock()
+	scope := s.idp.scopes[len(s.idp.scopes)-1]
+	s.idp.mu.Unlock()
+	if strings.Contains(scope, "offline_access") {
+		t.Errorf("offline_access asked with the setting off: %q", scope)
+	}
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusOK || s.refreshed() != 1 {
+		t.Fatalf("a refresh with the online token: %d, %d refreshes", got, s.refreshed())
+	}
+	s.idp.set(func(p *idp) { p.refreshWrong = "invalid_grant" })
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusOK {
+		t.Errorf("after a refused online token: %d, want 200 (the groups count until their maximum age)", got)
+	}
+	if !strings.Contains(s.logs.String(), "got without offline_access") {
+		t.Error("the log does not say that an online token was refused")
+	}
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusOK || s.refreshed() != 2 {
+		t.Errorf("after the online token was forgotten: %d, %d refreshes, want 200 and no new refresh", got, s.refreshed())
+	}
+	// The groups were last read by the refresh at 11 minutes: an hour
+	// after that they stop counting.
+	c.add(40 * time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusForbidden {
+		t.Errorf("past the maximum age: %d, want 403", got)
+	}
+	s.signOut(session)
+	if got := s.revokedSoon(1); len(got) != 0 {
+		t.Errorf("%d online tokens revoked", len(got))
+	}
+}
+
+func (s *stand) signOut(session *http.Cookie) {
+	s.t.Helper()
+	if resp := s.do(http.MethodPost, s.hub.URL+auth.LogoutPath, session); resp.StatusCode != http.StatusSeeOther {
+		s.t.Fatalf("sign-out: %d", resp.StatusCode)
+	}
+}
+
+// TestASessionBeyondTheMemoryKeepsTheRefreshToken: the memory holds only a
+// person's newest sessions; whether the hub still needs their refresh token
+// is read from the store. A person with six sessions who signs out of the
+// five newest keeps it for the sixth, whose groups are then read again.
+func TestASessionBeyondTheMemoryKeepsTheRefreshToken(t *testing.T) {
+	s, c, first := refreshStand(t)
+	s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+	var later []*http.Cookie
+	for range 5 {
+		later = append(later, s.signIn().session)
+	}
+	if got := s.api_(http.MethodGet, clusters, first); got != http.StatusOK {
+		t.Fatalf("the first session, a member of ops: %d", got)
+	}
+	held := s.issuedRefresh()
+	for _, se := range later {
+		s.signOut(se)
+	}
+	if got := s.revokedSoon(6); slices.Contains(got, held[len(held)-1]) {
+		t.Error("the refresh token was revoked while the first session lives in the store")
+	}
+	s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"dev"}} })
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, clusters, first); got != http.StatusForbidden || s.refreshed() != 1 {
+		t.Errorf("removed from ops, past the refresh age: %d after %d refreshes, want 403 after 1", got, s.refreshed())
+	}
+}
+
+// dropFails is a store whose writes that end sessions fail while fail is
+// above zero, as a busy or failing store would.
+type dropFails struct {
+	store.Store
+	fail atomic.Int32
+}
+
+type dropFailsQ struct {
+	store.Queries
+	s *dropFails
+}
+
+func (q dropFailsQ) DeleteSessionsOfUser(ctx context.Context, userID string) (int64, error) {
+	if q.s.fail.Add(-1) >= 0 {
+		return 0, errors.New("the store is busy (a fault of the test)")
+	}
+	return q.Queries.DeleteSessionsOfUser(ctx, userID)
+}
+
+func (d *dropFails) Write(ctx context.Context, fn func(store.Queries) error) error {
+	return d.Store.Write(ctx, func(q store.Queries) error { return fn(dropFailsQ{q, d}) })
+}
+
+// TestARefusalOutlivesAFailingStore: when recording a refusal fails, the
+// refusal is kept: the token is not revoked, and the person's next request
+// records it without asking the provider again.
+func TestARefusalOutlivesAFailingStore(t *testing.T) {
+	s := newStand(t)
+	fs := &dropFails{Store: s.opts.Store}
+	s.opts.Store = fs
+	s.opts.Auth.GroupsRefresh = refreshAge
+	s.restart()
+	c := &clock{at: time.Now().UTC()}
+	auth.SetNow(s.api.SignIn, c.now)
+	s.idp.set(func(p *idp) {
+		p.offline = true
+		p.extra = map[string]any{"groups": []string{"ops"}}
+	})
+	session := s.signIn().session
+	s.idp.set(func(p *idp) { p.refreshWrong = "invalid_grant" })
+	fs.fail.Store(1)
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, clusters, session); got == http.StatusUnauthorized {
+		t.Fatalf("the drop was to fail once, and the session ended at once")
+	}
+	if got := s.revokedSoon(1); len(got) != 0 {
+		t.Errorf("%d tokens revoked before the refusal was recorded", len(got))
+	}
+	if got := s.api_(http.MethodGet, clusters, session); got != http.StatusUnauthorized {
+		t.Errorf("the next request after a refusal that failed to be recorded: %d, want 401", got)
+	}
+	if n := s.refreshed(); n != 1 {
+		t.Errorf("%d refreshes, want 1: the refusal is recorded without asking again", n)
+	}
+	if !strings.Contains(s.logs.String(), "tried again at their next request") {
+		t.Error("the log does not say that the refusal is to be recorded later")
+	}
+	s.noProviderTokenInLog()
+}
+
+// TestNoCredentialFollowsARedirect: a revocation endpoint that answers 307
+// to another server: the hub does not follow it, so the refresh token and
+// the client secret reach nobody else.
+func TestNoCredentialFollowsARedirect(t *testing.T) {
+	var got atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got.Add(1) }))
+	t.Cleanup(other.Close)
+	s, _, _ := refreshStand(t)
+	s.idp.set(func(p *idp) { p.revokeTo = other.URL + "/steal" })
+	s.signIn() // replaces the first sign-in's refresh token, which is revoked
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(s.logs.String(), "could not be revoked") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := got.Load(); n != 0 {
+		t.Errorf("the server a revocation was redirected to got %d requests", n)
+	}
+	if !strings.Contains(s.logs.String(), "a redirect the hub does not follow") {
+		t.Error("the log does not say that the revocation was redirected")
+	}
+}
+
+// cliRefreshStand is a hub that reads groups again at refreshAge, with a
+// provider that lists offline_access and a binding of ops to viewer, and
+// nobody signed in yet.
+func cliRefreshStand(t *testing.T, wrap func(store.Store) store.Store) (*stand, *clock) {
+	t.Helper()
+	s := newStand(t)
+	if wrap != nil {
+		s.opts.Store = wrap(s.opts.Store)
+	}
+	s.opts.Auth.GroupsRefresh = refreshAge
+	s.restart()
+	c := &clock{at: time.Now().UTC()}
+	auth.SetNow(s.api.SignIn, c.now)
+	s.idp.set(func(p *idp) {
+		p.offline = true
+		p.extra = map[string]any{"groups": []string{"dev"}}
+	})
+	ctx := context.Background()
+	if err := s.store.Write(ctx, func(q store.Queries) error {
+		return q.InsertRoleBinding(ctx, store.RoleBinding{ID: "rb-ops", SubjectKind: "group", SubjectID: "ops", Role: "viewer", Scope: "fleet", ClusterIds: "[]", Etag: "1"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return s, c
+}
+
+// TestAWaitingLoginKeepsTheRefreshToken: between minosctl login's callback
+// and the person's click no session and no token exist; a sweep then must
+// not let the refresh token go, or the login token's groups would not be
+// read again.
+func TestAWaitingLoginKeepsTheRefreshToken(t *testing.T) {
+	s, c := cliRefreshStand(t, nil)
+	start := newCLIStart(49153)
+	_, link := s.cliSignIn(start.query())
+	s.api.SignIn.Sweep(context.Background())
+	if got := s.revokedSoon(1); len(got) != 0 {
+		t.Errorf("a sweep while the login waited revoked %d tokens", len(got))
+	}
+	status, body, _ := s.exchange(link.Query().Get("code"), start.verifier, start.port)
+	token, _ := body["secret"].(string)
+	if status != http.StatusOK || token == "" {
+		t.Fatalf("the exchange: %d", status)
+	}
+	s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+	c.add(refreshAge + time.Minute)
+	if got := s.bearer(http.MethodGet, clusters, token, ""); got != http.StatusOK || s.refreshed() != 1 {
+		t.Errorf("the login token after the refresh age, a new member of ops: %d after %d refreshes, want 200 after 1", got, s.refreshed())
+	}
+}
+
+// readHook runs hook once, after the next read of the store ends.
+type readHook struct {
+	store.Store
+	hook atomic.Pointer[func()]
+}
+
+func (r *readHook) Read(ctx context.Context, fn func(store.Queries) error) error {
+	err := r.Store.Read(ctx, fn)
+	if h := r.hook.Swap(nil); h != nil {
+		(*h)()
+	}
+	return err
+}
+
+// TestASignInDuringTheSweepKeepsItsToken: a person signs in again while the
+// sweep reads the store; what the sweep read is from before the sign-in, and
+// the new refresh token is not let go.
+func TestASignInDuringTheSweepKeepsItsToken(t *testing.T) {
+	rh := &readHook{}
+	s, c := cliRefreshStand(t, func(st store.Store) store.Store { rh.Store = st; return rh })
+	s.signIn()
+	ctx := context.Background()
+	u := s.userOf("alice")
+	if err := s.store.Write(ctx, func(q store.Queries) error { _, err := q.DeleteSessionsOfUser(ctx, u.ID); return err }); err != nil {
+		t.Fatal(err)
+	}
+	var second *http.Cookie
+	hook := func() { second = s.signIn().session }
+	rh.hook.Store(&hook)
+	s.api.SignIn.Sweep(ctx)
+	if second == nil {
+		t.Fatal("the sign-in did not run during the sweep")
+	}
+	held := s.issuedRefresh()
+	if got := s.revokedSoon(2); slices.Contains(got, held[len(held)-1]) {
+		t.Error("the sweep revoked the refresh token of the sign-in that came while it read the store")
+	}
+	s.idp.set(func(p *idp) { p.extra = map[string]any{"groups": []string{"ops"}} })
+	c.add(refreshAge + time.Minute)
+	if got := s.api_(http.MethodGet, clusters, second); got != http.StatusOK || s.refreshed() != 1 {
+		t.Errorf("after the refresh age, a new member of ops: %d after %d refreshes, want 200 after 1", got, s.refreshed())
+	}
+}
+
+// TestNoCodeOrRefreshTokenFollowsARedirect: a token endpoint that answers
+// 307 to another server: neither the code exchange nor a refresh follows it.
+func TestNoCodeOrRefreshTokenFollowsARedirect(t *testing.T) {
+	var got atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got.Add(1) }))
+	t.Cleanup(other.Close)
+
+	t.Run("exchange", func(t *testing.T) {
+		s := newStand(t)
+		s.idp.set(func(p *idp) { p.tokenTo = other.URL + "/steal" })
+		f := s.finish(s.start("/"))
+		if f.session != nil || got.Load() != 0 {
+			t.Errorf("a redirecting token endpoint: session %v, the other server got %d requests", f.session != nil, got.Load())
+		}
+		if !strings.Contains(s.logs.String(), "the token endpoint answered with a redirect") {
+			t.Error("the log does not say that the token endpoint redirected")
+		}
+	})
+	t.Run("refresh", func(t *testing.T) {
+		s, c, session := refreshStand(t)
+		s.idp.set(func(p *idp) { p.tokenTo = other.URL + "/steal" })
+		c.add(refreshAge + time.Minute)
+		if code := s.api_(http.MethodGet, clusters, session); code != http.StatusForbidden || got.Load() != 0 {
+			t.Errorf("a redirecting token endpoint at a refresh: %d, the other server got %d requests", code, got.Load())
+		}
+		if !strings.Contains(s.logs.String(), "answered with a redirect, which the hub does not follow") {
+			t.Error("the log does not say that the token endpoint redirected")
+		}
+	})
+}

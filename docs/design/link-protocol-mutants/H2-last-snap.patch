@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -475,7 +475,7 @@
+   ELSE IF db.sst # m.st THEN Fenced
+   \* Every chunk of the snapshot published last is acknowledged again,
+   \* and no assembly is opened for it.
+-  ELSE IF snap = db.last
++  ELSE IF FALSE
+     THEN Out(db, "Live", [t |-> "ChunkAck", i |-> m.i], audit)
+   \* A snapshot cannot take a stream back: not the committed stream, and
+   \* not a stream the view has left, whatever the history still holds.

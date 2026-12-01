@@ -1,0 +1,82 @@
+# The output of talosctl 1.13.12 gen config (controlplane) with every part the hub refuses
+# taken out: certificates and keys, tokens, the cluster secret and the
+# untyped configuration objects. Nothing random is left: the cluster id is
+# a fixed name.
+version: v1alpha1
+debug: false
+persist: true
+machine:
+    type: controlplane
+    certSANs: []
+    kubelet:
+        image: ghcr.io/siderolabs/kubelet:v1.36.3
+        defaultRuntimeSeccompProfileEnabled: true
+        disableManifestsDirectory: true
+    install:
+        disk: /dev/sda
+        image: ghcr.io/siderolabs/installer:v1.13.12
+        wipe: false
+        grubUseUKICmdline: true
+    features:
+        diskQuotaSupport: true
+        kubePrism:
+            enabled: true
+            port: 7445
+        hostDNS:
+            enabled: true
+            forwardKubeDNSToHost: true
+    nodeLabels:
+        node.kubernetes.io/exclude-from-external-load-balancers: ""
+cluster:
+    id: example-cluster-id
+    controlPlane:
+        endpoint: https://10.0.0.1:6443
+    clusterName: throwaway
+    network:
+        dnsDomain: cluster.local
+        podSubnets:
+            - 10.244.0.0/16
+        serviceSubnets:
+            - 10.96.0.0/12
+    aggregatorCA:
+    apiServer:
+        image: registry.k8s.io/kube-apiserver:v1.36.3
+        admissionControl:
+            - name: PodSecurity
+              configuration:
+                apiVersion: pod-security.admission.config.k8s.io/v1alpha1
+                defaults:
+                    audit: restricted
+                    audit-version: latest
+                    enforce: baseline
+                    enforce-version: latest
+                    warn: restricted
+                    warn-version: latest
+                exemptions:
+                    namespaces:
+                        - kube-system
+                    runtimeClasses: []
+                    usernames: []
+                kind: PodSecurityConfiguration
+        auditPolicy:
+            apiVersion: audit.k8s.io/v1
+            kind: Policy
+            rules:
+                - level: Metadata
+    controllerManager:
+        image: registry.k8s.io/kube-controller-manager:v1.36.3
+    proxy:
+        image: registry.k8s.io/kube-proxy:v1.36.3
+    scheduler:
+        image: registry.k8s.io/kube-scheduler:v1.36.3
+    discovery:
+        enabled: true
+        registries:
+            kubernetes:
+                disabled: true
+            service: {}
+    etcd:
+---
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: stable

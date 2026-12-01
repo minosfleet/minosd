@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -485,7 +485,7 @@
+              [t |-> "NeedSnapshot", why |-> "Stale", pos |-> Mark(m.st)],
+              audit)
+   \* The first chunk opens an assembly; the others come in order.
+-  ELSE IF ~(m.i = 1 \/ m.i = got + 1)
++  ELSE IF FALSE
+     THEN Out(db, "Live",
+              [t |-> "NeedSnapshot", why |-> "ChunkOrder", pos |-> None],
+              audit)

@@ -1,0 +1,12 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -210,7 +210,8 @@
+ React(r, m, rep) ==
+   CASE rep.t = "Unknown" -> Stopped(r, "Orphaned")
+     [] rep.t = "Revoked" -> Stopped(r, "Revoked")
+-    [] rep.t \in {"Busy", "Fenced"} -> Disconnected(r)
++    [] rep.t = "Busy" -> Disconnected(r)
++    [] rep.t = "Fenced" -> r
+     [] rep.t = "Violation" -> NewStream(r)
+     [] rep.t = "Session" -> OnSession(r, rep)
+     [] rep.t = "Alive" -> IF Foreign(r, rep.at) THEN NewStream(r) ELSE r

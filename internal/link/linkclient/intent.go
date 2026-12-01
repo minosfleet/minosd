@@ -1,0 +1,262 @@
+package linkclient
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"regexp"
+	"slices"
+
+	"connectrpc.com/connect"
+
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+)
+
+var (
+	// ErrUnimplemented says that the hub has no such call: it is of a
+	// version before it. The agent asks no more until its next session.
+	ErrUnimplemented = errors.New("linkclient: the hub does not have this call")
+	// ErrIntentChanged says that the hub holds another version of the
+	// intent than the report names, or none: the report was not kept, and
+	// the intent is read again.
+	ErrIntentChanged = errors.New("linkclient: the hub holds another version of the intent")
+)
+
+// Intent is the owner's intent for this agent's cluster, as the hub holds
+// it: the text that reaches every machine and the targeted layers, in the
+// order they take effect. The agent compares each machine with the parts
+// that reach it, and in the manage mode applies them on the owner's
+// request.
+type Intent struct {
+	// Patches is the text; empty for an intent of layers only.
+	Patches string
+	Version uint64
+	// Digest names the whole set with the version: the text's digest when
+	// there is no layer.
+	Digest string
+	Layers []Layer
+	// Removals are the fields the text removes (the revert of an apply);
+	// given only to an agent that said in its Hello that it takes them.
+	Removals []Removal
+}
+
+// Removal is a field an intent removes (the revert of an apply): the
+// document's identity, all empty for the machine configuration, and the
+// field names from the document's root. The agent checks each one before
+// it compares or applies (intent.RemovalLeaves).
+type Removal struct {
+	APIVersion, Kind, Name string
+	Names                  []string
+}
+
+// The ranks of a layer's target.
+const (
+	RankRole    = 1
+	RankLabels  = 2
+	RankMachine = 3
+)
+
+// Layer is a targeted layer of the intent. Exactly one of Role, Labels and
+// Machine says what it reaches: by Rank, a role ("controlplane" or
+// "worker"), node labels (every one equal), or the machine the agent's
+// snapshots name by the address Machine; a machine layer with no address
+// reaches no machine.
+type Layer struct {
+	ID       string
+	Rank     int
+	Position int32
+	Role     string
+	Labels   map[string]string
+	Machine  string
+	Patches  string
+	// Removals are the fields the layer removes; Patches may then be
+	// empty.
+	Removals []Removal
+}
+
+// readRemovals takes removals of the hub's answer, only in their form:
+// each names at least one field. The agent checks them whole before it
+// compares or applies.
+func readRemovals(rs []*linkv1alpha1.IntentRemoval) ([]Removal, bool) {
+	if len(rs) == 0 {
+		return nil, true
+	}
+	out := make([]Removal, 0, len(rs))
+	for _, r := range rs {
+		if len(r.GetNames()) == 0 {
+			return nil, false
+		}
+		out = append(out, Removal{APIVersion: r.GetApiVersion(), Kind: r.GetKind(), Name: r.GetName(), Names: slices.Clone(r.GetNames())})
+	}
+	return out, true
+}
+
+// layerForm is the form of a layer's id.
+var layerForm = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// readLayer takes a layer of the hub's answer, only in its form: its text
+// is there and is the one its digest names, its rank is that of its target.
+func readLayer(l *linkv1alpha1.IntentLayer) (Layer, bool) {
+	out := Layer{ID: l.GetId(), Rank: int(l.GetRank()), Position: l.GetPosition(), Patches: l.GetPatches()}
+	removals, ok := readRemovals(l.GetRemovals())
+	if !ok || !layerForm.MatchString(out.ID) || (out.Patches == "" && len(removals) == 0) || len(out.Patches) > maxLayerBytes || l.GetDigest() != textDigest(out.Patches) {
+		return Layer{}, false
+	}
+	out.Removals = removals
+	switch t := l.GetTarget().(type) {
+	case *linkv1alpha1.IntentLayer_Role:
+		out.Role = t.Role.GetRole()
+		if out.Rank != RankRole || (out.Role != "controlplane" && out.Role != "worker") {
+			return Layer{}, false
+		}
+	case *linkv1alpha1.IntentLayer_Labels:
+		out.Labels = t.Labels.GetLabels()
+		if out.Rank != RankLabels || len(out.Labels) == 0 {
+			return Layer{}, false
+		}
+	case *linkv1alpha1.IntentLayer_Machine:
+		out.Machine = t.Machine.GetAddress()
+		if out.Rank != RankMachine {
+			return Layer{}, false
+		}
+	default:
+		return Layer{}, false
+	}
+	return out, true
+}
+
+// maxLayerBytes is the contract's bound on a text.
+const maxLayerBytes = 256 << 10
+
+func textDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// PathState is how a field path of the intent stands on a machine.
+type PathState int
+
+// The four states, as the link numbers them.
+const (
+	Matches PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_MATCHES)
+	Differs PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS)
+	Absent  PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_ABSENT)
+	Invalid PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID)
+)
+
+func (s PathState) String() string {
+	switch s {
+	case Matches:
+		return "matches"
+	case Differs:
+		return "differs"
+	case Absent:
+		return "absent"
+	case Invalid:
+		return "invalid"
+	}
+	return "unknown"
+}
+
+// PathResult is one field path of the intent on one machine; Message only
+// with Invalid.
+type PathResult struct {
+	Document, Path string
+	State          PathState
+	Message        string
+	// Layer is the id of the layer the path came from, "" for the text.
+	Layer string
+}
+
+// IntentReport is how one machine stands against a version of the intent.
+type IntentReport struct {
+	Machine       string
+	IntentVersion uint64
+	IntentDigest  string
+	TalosVersion  string
+	Paths         []PathResult
+	// NotCompared says that the machine could not be compared with this
+	// version: the hub then keeps no report of it. Paths is empty.
+	NotCompared bool
+}
+
+var digestForm = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// unimplemented turns the answer of a hub without the call into
+// ErrUnimplemented; every other failure is the attempt's.
+func unimplemented(try *attempt, call string, err error) error {
+	if try.reason == "" && connect.CodeOf(err) == connect.CodeUnimplemented {
+		return ErrUnimplemented
+	}
+	return try.failed(call, true, err)
+}
+
+// Intent reads the intent of this agent's cluster in the session of the
+// epoch and the stream. ok is false when the cluster has none. ErrFenced:
+// the session is not the active one. ErrUnimplemented: the hub has no
+// such call.
+func (c *Client) Intent(ctx context.Context, epoch uint64, stream string) (in Intent, ok bool, err error) {
+	if _, err := c.ready(); err != nil {
+		return Intent{}, false, err
+	}
+	ctx, try := newAttempt(ctx)
+	resp, err := c.intentLink.Intent(ctx, connect.NewRequest(&linkv1alpha1.IntentRequest{Epoch: epoch, Stream: stream}))
+	if err != nil {
+		return Intent{}, false, unimplemented(try, "intent", err)
+	}
+	switch r := resp.Msg.GetReply().(type) {
+	case *linkv1alpha1.IntentResponse_None:
+		return Intent{}, false, nil
+	case *linkv1alpha1.IntentResponse_Fenced:
+		return Intent{}, false, ErrFenced
+	case *linkv1alpha1.IntentResponse_Intent:
+		i := r.Intent
+		removals, ok := readRemovals(i.GetRemovals())
+		if !ok || i.GetVersion() == 0 || (i.GetPatches() == "" && len(i.GetLayers()) == 0 && len(removals) == 0) || !digestForm.MatchString(i.GetDigest()) {
+			return Intent{}, false, ErrBadAnswer
+		}
+		in := Intent{Patches: i.GetPatches(), Version: i.GetVersion(), Digest: i.GetDigest(), Removals: removals}
+		seen := map[string]bool{}
+		for _, l := range i.GetLayers() {
+			ly, ok := readLayer(l)
+			if !ok || seen[ly.ID] {
+				return Intent{}, false, ErrBadAnswer
+			}
+			seen[ly.ID] = true
+			in.Layers = append(in.Layers, ly)
+		}
+		return in, true, nil
+	}
+	return Intent{}, false, ErrBadAnswer
+}
+
+// ReportIntent sends one machine's comparison in the session of the epoch
+// and the stream. nil: kept. ErrIntentChanged: the hub holds another
+// version. ErrReportRefused: the hub refused what it carries. ErrFenced and
+// ErrUnimplemented as for Intent.
+func (c *Client) ReportIntent(ctx context.Context, epoch uint64, stream string, r IntentReport) error {
+	if _, err := c.ready(); err != nil {
+		return err
+	}
+	req := &linkv1alpha1.IntentReportRequest{Epoch: epoch, Stream: stream, Machine: r.Machine,
+		IntentVersion: r.IntentVersion, IntentDigest: r.IntentDigest, TalosVersion: r.TalosVersion, NotCompared: r.NotCompared}
+	for _, p := range r.Paths {
+		req.Paths = append(req.Paths, &linkv1alpha1.IntentPathResult{Document: p.Document, Path: p.Path,
+			State: linkv1alpha1.IntentPathState(p.State), Message: p.Message, Layer: p.Layer})
+	}
+	ctx, try := newAttempt(ctx)
+	resp, err := c.link.IntentReport(ctx, connect.NewRequest(req))
+	if err != nil {
+		return unimplemented(try, "intent report", err)
+	}
+	switch resp.Msg.GetReply().(type) {
+	case *linkv1alpha1.IntentReportResponse_Taken:
+		return nil
+	case *linkv1alpha1.IntentReportResponse_Changed:
+		return ErrIntentChanged
+	case *linkv1alpha1.IntentReportResponse_Fenced:
+		return ErrFenced
+	}
+	return ErrBadAnswer
+}

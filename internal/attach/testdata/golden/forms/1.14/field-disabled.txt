@@ -1,0 +1,61 @@
+Talos v1.14.5, prior form: field-disabled
+
+before attach: the field, "enabled: false"
+
+attach:
+  call 1 of talosctl patch machineconfig --mode=no-reboot, 2 patch(es) in this order:
+  --- patch 1
+  | # Talos 1.13: removes what talos-attach-patch.yaml added. Apply it to every
+  | # control plane machine; it needs no reboot. Do not apply it if anything
+  | # else in the cluster uses "Talos API access from Kubernetes".
+  | machine:
+  |   features:
+  |     kubernetesTalosAPIAccess:
+  |       $patch: delete
+  --- patch 2
+  | # Talos 1.14: switches on "Talos API access from Kubernetes" for the
+  | # namespace minosd-system only, with the role os:admin. Apply it to every
+  | # control plane machine; it needs no reboot. This document is the one change
+  | # attach makes to the Talos configuration.
+  | apiVersion: v1alpha1
+  | kind: KubeTalosAPIAccessConfig
+  | allowedRoles:
+  |   - os:admin
+  | allowedKubernetesNamespaces:
+  |   - minosd-system
+
+attached: the document, roles ["os:admin"], namespaces ["minosd-system"]
+
+record:
+  | {
+  |   "version": 1,
+  |   "machines": [
+  |     {
+  |       "name": "cp-1",
+  |       "address": "10.6.0.2",
+  |       "talos": "v1.14.5",
+  |       "prior": {
+  |         "form": "field",
+  |         "enabled": false
+  |       },
+  |       "wrote": "document"
+  |     }
+  |   ]
+  | }
+
+detach:
+  call 1 of talosctl patch machineconfig --mode=no-reboot, 2 patch(es) in this order:
+  --- patch 1
+  | # Talos 1.14: removes the document talos-attach-patch.yaml added. Apply it
+  | # to every control plane machine; it needs no reboot. Do not apply it if
+  | # anything else in the cluster uses "Talos API access from Kubernetes".
+  | apiVersion: v1alpha1
+  | kind: KubeTalosAPIAccessConfig
+  | $patch: delete
+  --- patch 2
+  | machine:
+  |   features:
+  |     kubernetesTalosAPIAccess:
+  |       enabled: false
+
+after detach: the field, "enabled: false"

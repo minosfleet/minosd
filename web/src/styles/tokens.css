@@ -1,0 +1,163 @@
+/* Design tokens of the "Admin" look (ADR 0088): a dark top bar, a light
+   navigation, white surfaces with tinted headers on a grey page, one blue for
+   what runs and what can be clicked, green, amber and red for state. System
+   fonts only. Light by default, dark when the system asks for it, and either
+   one when the viewer chooses it (html[data-theme]).
+
+   The names of the earlier look (--panel, --line, --accent, --crit ...) stay
+   as aliases at the end, so that every screen takes the new colours until it
+   is redrawn. --fg is written as a colour in each theme: the favicons are
+   drawn in it (scripts/brand.test.ts). */
+:root {
+  color-scheme: light;
+  --bg: #eef1f5;
+  --surface: #ffffff;
+  --surface-2: #f6f7f9;
+  --surface-3: #eceff3;
+  --border: #d5dae1;
+  --border-soft: #e5e8ed;
+  --fg: #151a21;
+  --text-2: #464f5c;
+  --text-3: #5f6874;
+  --primary: #0b5fd0;
+  --primary-hover: #094fae;
+  --primary-solid: #0b5fd0;
+  --primary-soft: #e7effc;
+  --primary-line: #a9c5f0;
+  --ok: #18743a;
+  --ok-soft: #e5f3e9;
+  --ok-line: #a9d6b5;
+  --warn: #9a5200;
+  --warn-soft: #fcf1df;
+  --warn-line: #ecc68a;
+  --err: #c2242c;
+  --err-soft: #fcebeb;
+  --err-line: #eeb0b3;
+  --muted: #8a929d;
+  --top: #161d28;
+  --top-2: #222b39;
+  --top-border: #2d3747;
+  --top-text: #e4e8ee;
+  --top-text-2: #9aa5b5;
+  --nav: #ffffff;
+  --nav-active: #e7effc;
+  --nav-active-text: #0b5fd0;
+  --code-bg: #f4f6f8;
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.06);
+  --shadow-lg: 0 20px 50px rgb(16 24 40 / 0.28);
+  --scrim: rgb(18 24 33 / 0.48);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0e1218;
+    --surface: #161b23;
+    --surface-2: #1b212b;
+    --surface-3: #232a35;
+    --border: #2e3744;
+    --border-soft: #252c37;
+    --fg: #e5e9ef;
+    --text-2: #b1b9c6;
+    --text-3: #8a94a3;
+    --primary: #4d8df5;
+    --primary-hover: #6a9ff7;
+    --primary-solid: #2f6fe0;
+    --primary-soft: #172843;
+    --primary-line: #2d4c80;
+    --ok: #46b768;
+    --ok-soft: #12291a;
+    --ok-line: #24532f;
+    --warn: #e09a3e;
+    --warn-soft: #2f2210;
+    --warn-line: #5e431b;
+    --err: #ef6a70;
+    --err-soft: #331618;
+    --err-line: #6a2a2e;
+    --muted: #6f7886;
+    --top: #090c11;
+    --top-2: #161c26;
+    --top-border: #232b38;
+    --top-text: #e4e8ee;
+    --top-text-2: #8f9aab;
+    --nav: #12161d;
+    --nav-active: #1a2944;
+    --nav-active-text: #8ab4ff;
+    --code-bg: #12171e;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-lg: 0 24px 60px rgb(0 0 0 / 0.6);
+    --scrim: rgb(0 0 0 / 0.6);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1218;
+  --surface: #161b23;
+  --surface-2: #1b212b;
+  --surface-3: #232a35;
+  --border: #2e3744;
+  --border-soft: #252c37;
+  --fg: #e5e9ef;
+  --text-2: #b1b9c6;
+  --text-3: #8a94a3;
+  --primary: #4d8df5;
+  --primary-hover: #6a9ff7;
+  --primary-solid: #2f6fe0;
+  --primary-soft: #172843;
+  --primary-line: #2d4c80;
+  --ok: #46b768;
+  --ok-soft: #12291a;
+  --ok-line: #24532f;
+  --warn: #e09a3e;
+  --warn-soft: #2f2210;
+  --warn-line: #5e431b;
+  --err: #ef6a70;
+  --err-soft: #331618;
+  --err-line: #6a2a2e;
+  --muted: #6f7886;
+  --top: #090c11;
+  --top-2: #161c26;
+  --top-border: #232b38;
+  --top-text: #e4e8ee;
+  --top-text-2: #8f9aab;
+  --nav: #12161d;
+  --nav-active: #1a2944;
+  --nav-active-text: #8ab4ff;
+  --code-bg: #12171e;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 24px 60px rgb(0 0 0 / 0.6);
+  --scrim: rgb(0 0 0 / 0.6);
+}
+
+/* Sizes, fonts, and the names of the earlier look, resolved per theme. */
+:root {
+  --font: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --r-s: 3px;
+  --r: 4px;
+  --r-l: 6px;
+  --r-xl: 8px;
+  --row: 32px;
+  --text: var(--fg);
+  --side: var(--nav);
+  --panel: var(--surface);
+  --panel-2: var(--surface-2);
+  --hover: var(--surface-2);
+  --line: var(--border-soft);
+  --line-2: var(--border);
+  --field: var(--muted);
+  --fg-2: var(--text-2);
+  --fg-3: var(--text-3);
+  --accent: var(--primary);
+  --accent-solid: var(--primary-solid);
+  --accent-ink: #ffffff;
+  --accent-2: var(--primary);
+  --crit: var(--err);
+  --off: var(--text-3);
+  --sel: var(--primary-soft);
+  --tint: 13%;
+  --pop: var(--shadow-lg);
+  --kg: 0%;
+  --nb: 0px;
+}

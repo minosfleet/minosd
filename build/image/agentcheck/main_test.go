@@ -1,0 +1,157 @@
+//go:build devtool
+
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// image is one platform's image of a layout made for the test.
+type image struct {
+	arch       string
+	user       string
+	entrypoint []string
+	files      map[string][]byte
+}
+
+// put writes a blob and returns its digest.
+func put(t *testing.T, layout string, raw []byte) string {
+	t.Helper()
+	sum := sha256.Sum256(raw)
+	name := hex.EncodeToString(sum[:])
+	if err := os.WriteFile(filepath.Join(layout, "blobs", "sha256", name), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return "sha256:" + name
+}
+
+func marshal(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// layoutOf writes an OCI layout in the shape ko writes: an index that names
+// one index of the platforms' images.
+func layoutOf(t *testing.T, images ...image) string {
+	t.Helper()
+	layout := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(layout, "blobs", "sha256"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var platforms []map[string]any
+	for _, im := range images {
+		var layer bytes.Buffer
+		zw := gzip.NewWriter(&layer)
+		tw := tar.NewWriter(zw)
+		for name, body := range im.files {
+			if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o555, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tw.Write(body); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tw.Close() != nil || zw.Close() != nil {
+			t.Fatal("the layer cannot be written")
+		}
+		cfg := put(t, layout, marshal(t, map[string]any{"architecture": im.arch, "os": "linux",
+			"config": map[string]any{"User": im.user, "Entrypoint": im.entrypoint}}))
+		m := put(t, layout, marshal(t, map[string]any{"config": map[string]any{"digest": cfg},
+			"layers": []map[string]any{{"digest": put(t, layout, layer.Bytes())}}}))
+		platforms = append(platforms, map[string]any{"digest": m, "platform": map[string]any{"architecture": im.arch, "os": "linux"}})
+	}
+	top := put(t, layout, marshal(t, map[string]any{"manifests": platforms}))
+	if err := os.WriteFile(filepath.Join(layout, "index.json"), marshal(t, map[string]any{"manifests": []map[string]any{{"digest": top}}}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return layout
+}
+
+// staticBinary builds a small static program for linux and the
+// architecture.
+func staticBinary(t *testing.T, arch string) []byte {
+	t.Helper()
+	return binaryOf(t, arch)
+}
+
+// binaryOf builds a small program for linux and the architecture, with
+// the flags given.
+func binaryOf(t *testing.T, arch string, flags ...string) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.test/static\n\ngo 1.24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "static")
+	cmd := exec.Command("go", append(append([]string{"build"}, flags...), "-o", out, ".")...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0", "GOFLAGS=", "GOWORK=off")
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, msg)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// The check passes the image ko builds of the agent, and names everything
+// that would make it another image.
+func TestTheAgentsImage(t *testing.T) {
+	amd, arm := staticBinary(t, "amd64"), staticBinary(t, "arm64")
+	good := func() []image {
+		return []image{
+			{arch: "amd64", user: "65532", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": amd, "etc/passwd": []byte("nonroot")}},
+			{arch: "arm64", user: "65532", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": arm}},
+		}
+	}
+	if problems, n, err := check(layoutOf(t, good()...), "65532"); err != nil || len(problems) != 0 || n != 2 {
+		t.Fatalf("the agent's image: %q, %d, %v", problems, n, err)
+	}
+	cases := map[string]struct {
+		change func(ims []image) []image
+		want   string
+	}{
+		"root":              {func(ims []image) []image { ims[0].user = "0"; return ims }, `linux/amd64 runs as the user "0"`},
+		"no user":           {func(ims []image) []image { ims[1].user = ""; return ims }, `linux/arm64 runs as the user ""`},
+		"another command":   {func(ims []image) []image { ims[0].entrypoint = []string{"/bin/sh", "-c"}; return ims }, "linux/amd64 starts"},
+		"a shell":           {func(ims []image) []image { ims[0].files["bin/sh"] = []byte("x"); return ims }, "linux/amd64 holds bin/sh"},
+		"busybox":           {func(ims []image) []image { ims[1].files["usr/bin/busybox"] = []byte("x"); return ims }, "linux/arm64 holds usr/bin/busybox"},
+		"the hub beside":    {func(ims []image) []image { ims[0].files["ko-app/minosd"] = amd; return ims }, "linux/amd64 holds ko-app/minosd beside the agent"},
+		"no binary":         {func(ims []image) []image { delete(ims[0].files, "ko-app/minosd-agent"); return ims }, "linux/amd64 holds /ko-app/minosd-agent 0 times"},
+		"not a program":     {func(ims []image) []image { ims[0].files["ko-app/minosd-agent"] = []byte("#!/bin/sh\n"); return ims }, "not an ELF file"},
+		"the wrong machine": {func(ims []image) []image { ims[0].files["ko-app/minosd-agent"] = arm; return ims }, "built for EM_AARCH64"},
+		// A position-independent executable has a dynamic section, and is
+		// loaded by an interpreter where it names one: not what "static"
+		// means for an image without a loader.
+		"not static": {func(ims []image) []image {
+			ims[0].files["ko-app/minosd-agent"] = binaryOf(t, "amd64", "-buildmode=pie")
+			return ims
+		}, "not static"},
+		"one platform": {func(ims []image) []image { return ims[:1] }, `the image is built for "linux/amd64"`},
+	}
+	for name, c := range cases {
+		problems, _, err := check(layoutOf(t, c.change(good())...), "65532")
+		if err != nil || len(problems) != 1 || !strings.Contains(problems[0], c.want) {
+			t.Errorf("%s: the check said %q, %v; want %q", name, problems, err, c.want)
+		}
+	}
+}

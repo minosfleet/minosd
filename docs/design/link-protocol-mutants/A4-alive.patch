@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -224,7 +224,7 @@
+     [] rep.t \in {"Busy", "Fenced"} -> Disconnected(r)
+     [] rep.t = "Violation" -> NewStream(r)
+     [] rep.t = "Session" -> OnSession(r, rep)
+-    [] rep.t = "Alive" -> IF Foreign(r, rep.at) THEN NewStream(r) ELSE r
++    [] rep.t = "Alive" -> r
+     [] rep.t = "ChunkAck" ->
+          IF ~CurrentChunk(r, m) THEN r
+          ELSE IF m.i < Chunks THEN [r EXCEPT !.chunk = m.i + 1]

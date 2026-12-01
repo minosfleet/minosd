@@ -1,0 +1,138 @@
+package apply
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+)
+
+// chosenRun runs the 1.13 label change on the machines named by addrs.
+func chosenRun(t *testing.T, c *cluster, addrs ...string) Report {
+	t.Helper()
+	return c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), addrs, nil)
+}
+
+// A rollout limited to chosen machines changes them, in the usual order,
+// and no other: the others are not chosen. A worker not chosen is not even
+// read; a control plane's configuration is read once before each chosen
+// machine's try, for the controller manager's node monitor, and never for
+// a change.
+func TestARolloutOfChosenMachinesChangesOnlyThem(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker", "worker", "worker")
+	r := chosenRun(t, c, c.byHost("worker-d").addr, c.byHost("worker-b").addr)
+	wantOutcome(t, c, r, "cp-a notChosen", "worker-b confirmed", "worker-c notChosen", "worker-d confirmed")
+	wantApplies(t, c, "worker-b try", "worker-b no-reboot", "worker-d try", "worker-d no-reboot")
+	if n := c.byHost("worker-c"); n.reads != 0 {
+		t.Errorf("worker-c was not chosen and its configuration was read %d times", n.reads)
+	}
+	if n := c.byHost("cp-a"); n.reads != 2 {
+		t.Errorf("cp-a was not chosen and its configuration was read %d times, want once for each of the 2 chosen machines", n.reads)
+	}
+}
+
+// Choosing a worker does not weaken the gates: every control plane of the
+// cluster is still gated before the worker is begun, chosen or not.
+func TestAChosenWorkerWaitsForEveryControlPlane(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "cp", "worker")
+	c.byHost("cp-b").sickBefore = true
+	r := chosenRun(t, c, c.byHost("worker-c").addr)
+	wantOutcome(t, c, r, "cp-a notChosen", "cp-b notChosen", "worker-c skipped controlPlanesUnhealthy")
+	wantApplies(t, c)
+}
+
+// A chosen control plane is gated as in a rollout of every machine: every
+// control plane of the cluster, chosen or not, before it; it is kept when
+// they all pass, and refused when one that is not chosen does not.
+func TestAChosenControlPlaneWaitsForTheOthers(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "cp", "worker")
+	r := chosenRun(t, c, c.byHost("cp-b").addr)
+	wantOutcome(t, c, r, "cp-a notChosen", "cp-b confirmed", "worker-c notChosen")
+	wantApplies(t, c, "cp-b try", "cp-b no-reboot")
+
+	c = newCluster(t, "1.13", "cp", "cp", "worker")
+	c.byHost("cp-a").sickBefore = true
+	r = chosenRun(t, c, c.byHost("cp-b").addr)
+	wantOutcome(t, c, r, "cp-a notChosen", "cp-b refused notHealthyBefore", "worker-c notChosen")
+	wantApplies(t, c)
+}
+
+// A chosen machine that is no member by that name refuses the rollout
+// before any machine is read for a change: the owner chose it, and the
+// machines that are left are not what was confirmed.
+func TestAChosenMachineThatIsGoneRefusesTheRollout(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker")
+	r := chosenRun(t, c, c.byHost("worker-b").addr, "10.99.0.99")
+	if r.Refused != ReasonChosenGone || len(r.Machines) != 0 {
+		t.Errorf("a chosen machine that is gone: %q %+v", r.Refused, r.Machines)
+	}
+	wantApplies(t, c)
+	for _, n := range c.nodes {
+		if n.reads != 0 {
+			t.Errorf("%s was read for a change in a refused rollout", n.hostname)
+		}
+	}
+}
+
+// A machine on two networks is named and read at its node IP, as the
+// agent's snapshots name it, not at the first address Talos lists; a
+// choice of its other address names no machine.
+func TestAMachineIsNamedByItsNodeIP(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker")
+	w := c.byHost("worker-b")
+	w.lower = "10.7.0.2"
+	r := chosenRun(t, c, w.addr)
+	wantOutcome(t, c, r, "cp-a notChosen", "worker-b confirmed")
+	if w.nodeIPs == 0 {
+		t.Error("the worker's node IP was not read")
+	}
+
+	c = newCluster(t, "1.13", "cp", "worker")
+	c.byHost("worker-b").lower = "10.7.0.2"
+	if r := chosenRun(t, c, "10.7.0.2"); r.Refused != ReasonChosenGone {
+		t.Errorf("a machine chosen by an address it is not named by: %q", r.Refused)
+	}
+	wantApplies(t, c)
+}
+
+// A node IP that names none of the member's addresses names the member by
+// its first address; a node IP that cannot be read does too, but then the
+// member cannot be told apart from a chosen machine at another of its
+// addresses, and the rollout is refused rather than guess.
+func TestANodeIPNotReadIsNotAGuessForAChoice(t *testing.T) {
+	c := newCluster(t, "1.13", "worker", "worker")
+	a := c.byHost("worker-a")
+	a.lower, a.nodeIPNone = "10.7.0.1", true
+	r := chosenRun(t, c, "10.7.0.1")
+	if r.Refused != "" || len(r.Machines) != 2 || r.Machines[0].Machine != "10.7.0.1" || r.Machines[0].State != Confirmed {
+		t.Errorf("a node IP of no member's address: %q %+v", r.Refused, r.Machines)
+	}
+
+	c = newCluster(t, "1.13", "worker", "worker")
+	a = c.byHost("worker-a")
+	a.lower, a.nodeIPErr = "10.7.0.1", true
+	if r := chosenRun(t, c, a.addr); r.Refused != ReasonMembers {
+		t.Errorf("a chosen address of a member whose node IP was not read: %q", r.Refused)
+	}
+	wantApplies(t, c)
+
+	// A member whose node IP was not read and that none of the choice
+	// could name does not hold the rollout of another; the read that
+	// failed is said in one line.
+	c = newCluster(t, "1.13", "worker", "worker")
+	c.byHost("worker-a").nodeIPErr = true
+	var log bytes.Buffer
+	r = c.engine(t, &events{}, &log).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, nil)
+	wantOutcome(t, c, r, "worker-a notChosen", "worker-b confirmed")
+	if n := strings.Count(log.String(), `"msg":"agent: apply: naming the machines by their node IP"`); n != 1 || !strings.Contains(log.String(), `"notRead":1`) {
+		t.Errorf("the naming pass with a read that failed was said %d times:\n%s", n, log.String())
+	}
+}
+
+// A rollout of every machine still takes every machine: nothing is not
+// chosen.
+func TestARolloutOfEveryMachineHasNoneNotChosen(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker")
+	r := chosenRun(t, c)
+	wantOutcome(t, c, r, "cp-a confirmed", "worker-b confirmed")
+}

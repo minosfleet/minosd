@@ -1,0 +1,284 @@
+{{- $root := . -}}
+{{- $fullname := include "minosd.fullname" . -}}
+{{- range $role := splitList "," (include "minosd.roles" .) }}
+{{- $r := index $root.Values.roles $role }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ if eq $role "all" }}{{ $fullname }}{{ else }}{{ printf "%s-%s" $fullname $role }}{{ end }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "minosd.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+spec:
+  replicas: {{ $r.replicas }}
+  revisionHistoryLimit: 3
+  # SQLite is one file that one process writes: the old pod stops before
+  # the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "minosd.selectorLabels" $root | nindent 6 }}
+      app.kubernetes.io/component: {{ $role }}
+  template:
+    metadata:
+      labels:
+        {{- with $root.Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- include "minosd.selectorLabels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $role }}
+        minosd.io/serves-api: {{ include "minosd.servesAPI" $role | quote }}
+        minosd.io/serves-link: {{ include "minosd.servesLink" $role | quote }}
+      {{- with $root.Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "minosd.serviceAccountName" $root }}
+      # The hub does not call the Kubernetes API.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ $root.Values.terminationGracePeriodSeconds }}
+      {{- with $root.Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      # Pod Security Standards "restricted". The chart has no value that
+      # loosens any of this.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        # Not "Always": that gives every file of the data volume the
+        # group's read and write bits at each start, and the hub refuses
+        # a link CA key that anyone but its own user can read.
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: minosd
+          image: {{ include "minosd.image" $root | quote }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          args:
+            - --role={{ $role }}
+          env:
+            - name: MINOSD_LISTEN
+              value: ":8080"
+            - name: MINOSD_OPS_LISTEN
+              value: ":9090"
+            - name: MINOSD_STORE_PATH
+              value: /var/lib/minosd/minosd.db
+            {{- if eq (include "minosd.servesLink" $role) "true" }}
+            - name: MINOSD_LINK_LISTEN
+              value: ":8443"
+            - name: MINOSD_LINK_PUBLIC_ADDRESS
+              value: {{ $root.Values.hub.link.publicAddress | quote }}
+            # The link CA is on the data volume, beside the store: the hub
+            # creates it there at its first start, as its own user and with
+            # mode 0600, and loads it at every start after. It cannot come
+            # from a Secret volume: the files of one are links, owned by
+            # root and readable by the pod's group, and the hub refuses
+            # each of the three for this key.
+            - name: MINOSD_LINK_CA_CERT_FILE
+              value: /var/lib/minosd/link-ca.crt
+            - name: MINOSD_LINK_CA_KEY_FILE
+              value: /var/lib/minosd/link-ca.key
+            {{- end }}
+            - name: MINOSD_PUBLIC_URL
+              value: {{ $root.Values.hub.publicURL | quote }}
+            - name: MINOSD_OIDC_ISSUER
+              value: {{ $root.Values.hub.oidc.issuer | quote }}
+            - name: MINOSD_OIDC_CLIENT_ID
+              value: {{ $root.Values.hub.oidc.clientID | quote }}
+            {{- if $root.Values.hub.oidc.clientSecret.existingSecret }}
+            - name: MINOSD_OIDC_CLIENT_SECRET_FILE
+              value: /run/secrets/minosd/oidc/client-secret
+            {{- end }}
+            - name: MINOSD_OIDC_SCOPES
+              value: {{ join "," $root.Values.hub.oidc.scopes | quote }}
+            - name: MINOSD_OIDC_GROUPS_CLAIM
+              value: {{ $root.Values.hub.oidc.groupsClaim | quote }}
+            - name: MINOSD_OIDC_OFFLINE_ACCESS
+              value: {{ $root.Values.hub.oidc.offlineAccess | quote }}
+            {{- if $root.Values.hub.oidc.caConfigMap.name }}
+            - name: MINOSD_OIDC_CA_FILE
+              value: /etc/minosd/oidc-ca/ca.crt
+            {{- end }}
+            {{- with $root.Values.hub.bootstrapAdminSubject }}
+            - name: MINOSD_BOOTSTRAP_ADMIN_SUBJECT
+              value: {{ . | quote }}
+            {{- end }}
+            - name: MINOSD_SESSION_LIFETIME
+              value: {{ $root.Values.hub.sessionLifetime | quote }}
+            - name: MINOSD_SESSION_IDLE
+              value: {{ $root.Values.hub.sessionIdle | quote }}
+            - name: MINOSD_GROUPS_MAX_AGE
+              value: {{ $root.Values.hub.groupsMaxAge | quote }}
+            - name: MINOSD_GROUPS_REFRESH
+              value: {{ $root.Values.hub.groupsRefresh | quote }}
+            - name: MINOSD_AGENT_STALE
+              value: {{ $root.Values.hub.agentStale | quote }}
+            - name: MINOSD_AGENT_SILENCE
+              value: {{ $root.Values.hub.agentSilence | quote }}
+            {{- with $root.Values.hub.agentImage }}
+            - name: MINOSD_AGENT_IMAGE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $root.Values.hub.agentManageImage }}
+            - name: MINOSD_AGENT_MANAGE_IMAGE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $root.Values.hub.publicTLSPin }}
+            - name: MINOSD_PUBLIC_TLS_PIN
+              value: {{ . | quote }}
+            {{- end }}
+            - name: MINOSD_PUBLIC_TLS_TRUSTED
+              value: {{ $root.Values.hub.publicTLSTrusted | quote }}
+            - name: MINOSD_LOG_LEVEL
+              value: {{ $root.Values.hub.logLevel | quote }}
+            {{- with $root.Values.hub.otlpEndpoint }}
+            - name: MINOSD_OTLP_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            - name: MINOSD_DRAIN_DELAY
+              value: {{ printf "%ds" (int $root.Values.hub.drainDelaySeconds) | quote }}
+            - name: MINOSD_SHUTDOWN_GRACE
+              value: {{ printf "%ds" (int $root.Values.hub.shutdownGraceSeconds) | quote }}
+            {{- if $root.Values.hub.tls.existingSecret }}
+            - name: MINOSD_TLS_CERT_FILE
+              value: /run/secrets/minosd/tls/tls.crt
+            - name: MINOSD_TLS_KEY_FILE
+              value: /run/secrets/minosd/tls/tls.key
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: ops
+              containerPort: 9090
+              protocol: TCP
+            {{- if eq (include "minosd.servesLink" $role) "true" }}
+            - name: link
+              containerPort: 8443
+              protocol: TCP
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: ops
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: ops
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: ops
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ $root.Values.preStopSleepSeconds }}
+          {{- with $root.Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/minosd
+            - name: tmp
+              mountPath: /tmp
+            {{- if $root.Values.hub.oidc.clientSecret.existingSecret }}
+            - name: oidc-client-secret
+              mountPath: /run/secrets/minosd/oidc
+              readOnly: true
+            {{- end }}
+            {{- if $root.Values.hub.oidc.caConfigMap.name }}
+            - name: oidc-ca
+              mountPath: /etc/minosd/oidc-ca
+              readOnly: true
+            {{- end }}
+            {{- if $root.Values.hub.tls.existingSecret }}
+            - name: tls
+              mountPath: /run/secrets/minosd/tls
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: data
+          {{- if $root.Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "minosd.claimName" $root }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- if $root.Values.hub.oidc.clientSecret.existingSecret }}
+        - name: oidc-client-secret
+          secret:
+            secretName: {{ $root.Values.hub.oidc.clientSecret.existingSecret }}
+            # Readable by the group of fsGroup only; the hub runs in it.
+            defaultMode: 0440
+            items:
+              - key: {{ $root.Values.hub.oidc.clientSecret.key }}
+                path: client-secret
+        {{- end }}
+        {{- if $root.Values.hub.oidc.caConfigMap.name }}
+        - name: oidc-ca
+          configMap:
+            name: {{ $root.Values.hub.oidc.caConfigMap.name }}
+            items:
+              - key: {{ $root.Values.hub.oidc.caConfigMap.key }}
+                path: ca.crt
+        {{- end }}
+        {{- if $root.Values.hub.tls.existingSecret }}
+        - name: tls
+          secret:
+            secretName: {{ $root.Values.hub.tls.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        {{- end }}
+      {{- with $root.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

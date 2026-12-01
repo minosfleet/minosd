@@ -1,0 +1,16 @@
+# oapi-codegen settings for the Go client of the API. Run by `make api-gen`.
+package: client
+generate:
+  models: true
+  client: true
+# Never follow a $ref to a URL: generate only from our own committed file.
+allow-remote-refs-from: []
+compatibility:
+  # Request bodies have their own schemas without the server-set fields, so
+  # the read model can carry them as plain values instead of pointers.
+  disable-required-readonly-as-pointer: true
+output-options:
+  # Keep component schemas that no operation references: the payloads of the
+  # event stream (ResourceEvent, ResetEvent) are such schemas, because OpenAPI
+  # 3.1 cannot type a text/event-stream body.
+  skip-prune: true

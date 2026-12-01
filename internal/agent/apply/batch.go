@@ -1,0 +1,44 @@
+package apply
+
+// Batch is how many workers a rollout takes at once after its first
+// worker: Count machines, or Percent of the rollout's chosen workers
+// (rounded up, never below one). The zero Batch, and one out of bounds, is
+// one at a time. However large, a batch holds at most MaxBatch machines.
+type Batch struct {
+	Count   int
+	Percent int
+}
+
+// MaxBatch is the most machines of one batch, and the largest Count and
+// Percent.
+const MaxBatch = 50
+
+// valid says whether b is the zero Batch or one in bounds: at most one of
+// Count and Percent, from 1 to MaxBatch.
+func (b Batch) valid() bool {
+	switch {
+	case b.Count == 0 && b.Percent == 0:
+		return true
+	case b.Count != 0 && b.Percent != 0:
+		return false
+	case b.Count != 0:
+		return b.Count >= 1 && b.Count <= MaxBatch
+	}
+	return b.Percent >= 1 && b.Percent <= MaxBatch
+}
+
+// size is the number of machines of a batch for a rollout of workers
+// chosen workers.
+func (b Batch) size(workers int) int {
+	if !b.valid() {
+		return 1
+	}
+	n := 1
+	switch {
+	case b.Count > 0:
+		n = b.Count
+	case b.Percent > 0:
+		n = (b.Percent*workers + 99) / 100
+	}
+	return max(1, min(n, MaxBatch))
+}

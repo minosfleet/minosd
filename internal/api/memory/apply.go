@@ -1,0 +1,337 @@
+package memory
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+)
+
+// Apply requests. There is no agent here: SetAgentMode stands in for the
+// mode an agent says in its Hello, and ReportApply for what it reports of a
+// request. A request that nobody reports stays as it is: this server does
+// not fail a request the agent did not take in time.
+
+func applyProblem(detail string, why server.ApplyConflict) server.ApplyProblem {
+	p := problem(409, detail)
+	return server.ApplyProblem{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, Conflict: why}
+}
+
+func applyFinal(s server.ApplyRequestState) bool {
+	return s == server.ApplyDone || s == server.ApplyFailed || s == server.ApplyCanceled
+}
+
+func applyLocation(clusterID, id string) string {
+	return apiPrefix + "/clusters/" + clusterID + "/apply-requests/" + id
+}
+
+// applySettingOf is a cluster's setting; absent is report.
+func applySettingOf(c *server.Cluster) server.ApplySetting {
+	if c.Apply == nil {
+		return server.Report
+	}
+	return *c.Apply
+}
+
+// SetAgentMode records the mode the cluster's agent says, and whether it
+// takes a request limited to chosen machines; an agent that observes fails
+// the cluster's unfinished requests.
+func (s *Server) SetAgentMode(clusterID string, manage, chooses bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.clusters[clusterID]
+	if !ok {
+		return errors.New("no cluster " + clusterID)
+	}
+	mode := server.Observe
+	if manage {
+		mode = server.Manage
+	}
+	if c.Attachment.Mode != mode {
+		c.Attachment.Mode = mode
+		s.events.publish(server.ResourceKindCluster, c.Id, server.Updated, c.Id)
+	}
+	s.agentChooses[clusterID] = manage && chooses
+	s.agentLayers[clusterID] = true
+	if !manage {
+		for _, r := range s.applyRequests {
+			if r.ClusterId == clusterID && !applyFinal(r.State) {
+				s.endApply(r, server.ApplyFailed, server.ApplyReasonAgentObserves)
+			}
+		}
+	}
+	return nil
+}
+
+// ReportApply stands in for the agent's report of a request: its state
+// and machines as given.
+func (s *Server) ReportApply(id string, state server.ApplyRequestState, reason *server.ApplyRequestReason, machines []server.MachineApplyProgress) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.applyRequests[id]
+	if !ok {
+		return errors.New("no apply request " + id)
+	}
+	// Nothing of a final request changes: this server ends a request
+	// without the agent only by a cancel of one that was not given.
+	if applyFinal(r.State) {
+		return nil
+	}
+	now := s.now()
+	r.Machines = clone(machines)
+	if r.Machines == nil {
+		r.Machines = []server.MachineApplyProgress{}
+	}
+	// A machine of the cluster's view is named by its id too, as the hub
+	// names it.
+	for i := range r.Machines {
+		r.Machines[i].MachineId = nil
+		if id := MachineID(r.ClusterId, r.Machines[i].Machine); s.machines[id] != nil {
+			r.Machines[i].MachineId = &id
+		}
+	}
+	if r.StartedAt == nil && state != server.ApplyPending && state != server.ApplySent {
+		r.StartedAt = &now
+	}
+	r.UpdatedAt = now
+	if applyFinal(state) {
+		s.endApply(r, state, "")
+		r.Reason = reason
+		return nil
+	}
+	r.State = state
+	if r.SentAt == nil {
+		r.SentAt = &now
+	}
+	s.events.publish(server.ResourceKindApplyRequest, r.Id, server.Updated, r.ClusterId)
+	return nil
+}
+
+func (s *Server) endApply(r *server.ApplyRequest, state server.ApplyRequestState, reason server.ApplyRequestReason) {
+	now := s.now()
+	r.State, r.UpdatedAt, r.EndedAt = state, now, &now
+	r.Reason = nil
+	if reason != "" {
+		r.Reason = ptr(reason)
+	}
+	s.events.publish(server.ResourceKindApplyRequest, r.Id, server.Updated, r.ClusterId)
+}
+
+// cancelOpen cancels a cluster's unfinished requests: its setting went to
+// report.
+func (s *Server) cancelOpen(clusterID string) {
+	for _, r := range s.applyRequests {
+		if r.ClusterId == clusterID {
+			s.cancelOne(r)
+		}
+	}
+}
+
+func (s *Server) cancelOne(r *server.ApplyRequest) {
+	if applyFinal(r.State) || r.CancelRequested {
+		return
+	}
+	r.CancelRequested = true
+	r.CanceledBy = &server.Actor{Kind: server.ActorKindAnonymous}
+	if r.State == server.ApplyPending {
+		s.endApply(r, server.ApplyCanceled, server.ApplyReasonCanceled)
+		return
+	}
+	r.UpdatedAt = s.now()
+	s.events.publish(server.ResourceKindApplyRequest, r.Id, server.Updated, r.ClusterId)
+}
+
+// CreateApplyRequest records an apply request, pending.
+func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyRequestRequestObject) (server.CreateApplyRequestResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	c, ok := s.clusters[req.ClusterId]
+	if !ok {
+		return server.CreateApplyRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	scope := "createApplyRequest/" + req.ClusterId
+	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, req.Body)
+	if mismatch {
+		p := problem(422, idempotencyMismatch)
+		return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}, nil
+	}
+	if prev != nil {
+		return prev.response.(server.CreateApplyRequest201JSONResponse), nil
+	}
+	var chosen []string
+	if ids := req.Body.MachineIds; ids != nil {
+		if len(*ids) == 0 {
+			// No choice: never a request of every machine.
+			rule := server.ApplyMachinesNone
+			p := problem(422, "the machines are refused: "+string(rule))
+			return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, Rule: &rule}, nil
+		}
+		seen := map[string]bool{}
+		for _, id := range *ids {
+			rule := server.ApplyMachinesRule("")
+			switch m := s.machines[id]; {
+			case seen[id]:
+				rule = server.ApplyMachinesTwice
+			case m == nil || m.ClusterId != req.ClusterId:
+				rule = server.ApplyMachinesUnknown
+			}
+			if rule != "" {
+				p := problem(422, "the machines are refused: "+string(rule))
+				return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, Rule: &rule}, nil
+			}
+			seen[id] = true
+			chosen = append(chosen, id)
+		}
+	}
+	if w := req.Body.WorkersAtOnce; w != nil && !workersForm.MatchString(*w) {
+		p := problem(422, "workersAtOnce is a number of machines from 1 to 50 or a percentage of the chosen workers from 1 to 50")
+		return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}, nil
+	}
+	in := s.intents[req.ClusterId]
+	switch {
+	case applySettingOf(c) != server.OnRequest:
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's setting apply is report: the hub takes no apply request for it", server.ApplyConflictApplyOff)), nil
+	case c.Attachment.Mode != server.Manage:
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.ApplyConflictAgentObserves)), nil
+	case chosen != nil && !s.agentChooses[req.ClusterId]:
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes a request limited to chosen machines (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotChoose)), nil
+	case in == nil || in.Version != req.Body.IntentVersion:
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent)), nil
+	case textOf(in) == "" && len(s.intentLayers[req.ClusterId]) == 0:
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused)), nil
+	case len(s.intentLayers[req.ClusterId]) > 0 && !s.agentLayers[req.ClusterId]:
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has targeted layers and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer)), nil
+	case !s.layersServed(req.ClusterId) || (textOf(in) != "" && !intent.Serves(textOf(in))):
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused)), nil
+	}
+	for _, r := range s.applyRequests {
+		if r.ClusterId == req.ClusterId && !applyFinal(r.State) {
+			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen)), nil
+		}
+	}
+	now := s.now()
+	r := &server.ApplyRequest{
+		Id: s.nextID("ar"), ClusterId: req.ClusterId, IntentVersion: in.Version, State: server.ApplyPending,
+		RequestedBy: server.Actor{Kind: server.ActorKindAnonymous}, CreatedAt: now, UpdatedAt: now,
+		Machines: []server.MachineApplyProgress{},
+	}
+	if chosen != nil {
+		r.MachineIds = &chosen
+	}
+	if w := req.Body.WorkersAtOnce; w != nil {
+		v := *w
+		r.WorkersAtOnce = &v
+	}
+	s.applyRequests[r.Id] = r
+	s.keepNewest(r.ClusterId)
+	s.events.publish(server.ResourceKindApplyRequest, r.Id, server.Created, r.ClusterId)
+	resp := server.CreateApplyRequest201JSONResponse{Body: clone(*r), Headers: server.CreateApplyRequest201ResponseHeaders{Location: applyLocation(r.ClusterId, r.Id)}}
+	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, r.Id)
+	return resp, nil
+}
+
+// workersForm is the form of workersAtOnce: 1 to 50, or 1 % to 50 %.
+var workersForm = regexp.MustCompile(`^([1-9]|[1-4][0-9]|50)%?$`)
+
+var applySorts = map[server.ApplyRequestSort]sortSpec[server.ApplyRequest]{
+	server.ApplyRequestSortCreatedAt:      {key: func(r server.ApplyRequest) string { return timeKey(r.CreatedAt) }},
+	server.ApplyRequestSortMinusCreatedAt: {key: func(r server.ApplyRequest) string { return timeKey(r.CreatedAt) }, desc: true},
+}
+
+// ListApplyRequests lists a cluster's requests.
+func (s *Server) ListApplyRequests(_ context.Context, req server.ListApplyRequestsRequestObject) (server.ListApplyRequestsResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.ListApplyRequests404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.ApplyRequestSortMinusCreatedAt)
+	}
+	spec, ok := applySorts[*p.Sort]
+	if !ok {
+		return server.ListApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
+	}
+	var items []server.ApplyRequest
+	for _, r := range s.applyRequests {
+		if r.ClusterId != req.ClusterId {
+			continue
+		}
+		if p.State != nil {
+			keep := false
+			for _, st := range *p.State {
+				keep = keep || st == r.State
+			}
+			if !keep {
+				continue
+			}
+		}
+		items = append(items, clone(*r))
+	}
+	page, next, err := paginate(items, func(r server.ApplyRequest) string { return r.Id }, spec, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListApplyRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+// GetApplyRequest reads one request of a cluster.
+func (s *Server) GetApplyRequest(_ context.Context, req server.GetApplyRequestRequestObject) (server.GetApplyRequestResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.applyRequests[req.Id]
+	if !ok || r.ClusterId != req.ClusterId {
+		return server.GetApplyRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request")), nil
+	}
+	return server.GetApplyRequest200JSONResponse(clone(*r)), nil
+}
+
+// CancelApplyRequest cancels a request.
+func (s *Server) CancelApplyRequest(_ context.Context, req server.CancelApplyRequestRequestObject) (server.CancelApplyRequestResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.applyRequests[req.Id]
+	if !ok || r.ClusterId != req.ClusterId {
+		return server.CancelApplyRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request")), nil
+	}
+	s.cancelOne(r)
+	if applyFinal(r.State) && r.State != server.ApplyCanceled {
+		return server.CancelApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the request has ended: it can no longer be canceled", server.ApplyConflictEnded)), nil
+	}
+	return server.CancelApplyRequest200JSONResponse(clone(*r)), nil
+}
+
+// applyRequestsKept is how many requests of a cluster are kept, as the
+// hub's store keeps them.
+const applyRequestsKept = 100
+
+// keepNewest deletes the cluster's ended requests beyond the newest kept.
+func (s *Server) keepNewest(clusterID string) {
+	var of []*server.ApplyRequest
+	for _, r := range s.applyRequests {
+		if r.ClusterId == clusterID {
+			of = append(of, r)
+		}
+	}
+	slices.SortFunc(of, func(a, b *server.ApplyRequest) int {
+		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(b.Id, a.Id)
+	})
+	for i, r := range of {
+		if i >= applyRequestsKept && applyFinal(r.State) {
+			delete(s.applyRequests, r.Id)
+			s.events.publish(server.ResourceKindApplyRequest, r.Id, server.Deleted, clusterID)
+		}
+	}
+}

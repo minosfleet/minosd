@@ -1,0 +1,84 @@
+# Runs the same checks as "make check" on a developer machine.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the run it supersedes. On main a run
+# in progress is not cancelled, but a queued one is replaced by a newer push,
+# so of several pushes in quick succession the middle ones may get no run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The project's own runner: while the repository variable MINOSD_HEAVY_RUNNER
+# is "button", the jobs of a run from a branch of this repository run on the
+# project's own machine, each on a one-job runner registered for it from the
+# maintainer's machine; otherwise on hosted runners. Pull requests from forks
+# and from Dependabot always run on hosted runners: a job there runs the code
+# of a new dependency, and the project's machine gives its jobs the Docker
+# socket.
+jobs:
+  check:
+    name: make check
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    # make check takes 12-18 min on the project's runner; with three pull
+    # requests at once it passed 20 min there and was cancelled. A hosted
+    # runner has four cores and has not been measured yet: it gets more.
+    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 35 || 75 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The breaking-change gate compares with the last release tag and
+          # refuses a shallow clone.
+          fetch-depth: 0
+
+      # The toolchain directive of go.mod selects the Go version.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # An exact release, raised by hand (see docs/dependencies.md).
+          node-version: "26.13.0"
+          package-manager-cache: false
+
+      # Installs the Node tools with "npm ci --ignore-scripts" from the lock file.
+      - run: make check
+
+  # Builds the release archives and SBOMs twice, the second time with an
+  # empty Go build cache, and fails when they differ: the check behind the
+  # word "reproducible" in docs/release.md. Nothing is signed or published.
+  release-reproducible:
+    name: make release-reproducible
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 20 || 40 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The history and the tags: the snapshot version is
+          # "<last tag>-snapshot.<commit>", as docs/release.md says.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The hub embeds the web interface, built with Node from the lock file.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # An exact release, raised by hand (see docs/dependencies.md).
+          node-version: "26.13.0"
+          package-manager-cache: false
+
+      - run: make release-reproducible

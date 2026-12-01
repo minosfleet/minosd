@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -475,7 +475,7 @@
+ \* H3
+ HubDelta(m) ==
+   LET v == db.view IN
+-  IF ~BindingActive(m.b) THEN Refuse(m)
++  IF FALSE THEN Refuse(m)
+   ELSE IF m.e # db.e THEN Fenced
+   ELSE IF db.sst # m.st THEN Fenced
+   \* After a second payload nothing but a snapshot is taken.

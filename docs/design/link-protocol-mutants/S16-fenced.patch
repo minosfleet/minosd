@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -363,7 +363,7 @@
+   Out(db, sess,
+       [t |-> IF m.b \in db.revoked THEN "Revoked" ELSE "Unknown"], audit)
+ 
+-Fenced == Out(db, sess, [t |-> "Fenced"], audit)
++Fenced == Out(db, "Live", [t |-> "Fenced"], audit)
+ 
+ \* The highest of the positions that the set of (stream, position) pairs
+ \* holds for the stream x, or -1.

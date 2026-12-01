@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -789,7 +789,7 @@
+   /\ hubUp
+   /\ db.att \in {"None", "Detached"}
+   /\ used.bind < MaxBindings
+-  /\ LET d == [db EXCEPT !.att = "Pending", !.b = used.bind + 1,
++  /\ LET d == [db EXCEPT !.att = "Pending", !.b = used.bind + 1, !.e = 0,
+                          !.sst = None, !.asm = None, !.win = {},
+                          !.marks = {}]
+      IN db' = d /\ disk' = (IF DurableCommit THEN d ELSE disk)

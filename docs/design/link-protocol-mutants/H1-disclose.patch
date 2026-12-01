@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -357,7 +357,7 @@
+            [t |-> "Session", e |-> e,
+             resume |-> IF resume THEN "Deltas" ELSE "Snapshot",
+             pos |-> IF same THEN v.seq ELSE None,
+-            hub |-> IF same THEN v.st ELSE None],
++            hub |-> IF v # None THEN v.st ELSE None],
+            [audit EXCEPT
+               !.s1 = @ /\ e > audit.maxe,
+               !.maxe = Max(@, e),

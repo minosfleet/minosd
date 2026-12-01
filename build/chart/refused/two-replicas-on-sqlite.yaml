@@ -1,0 +1,12 @@
+# expect: would share one SQLite file
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+roles:
+  all:
+    enabled: true
+    replicas: 2

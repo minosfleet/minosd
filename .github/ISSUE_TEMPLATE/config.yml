@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/minosfleet/minosd/security/advisories/new
+    about: Report it privately, never in a public issue. SECURITY.md says how and what is in scope.
+  - name: Security policy
+    url: https://github.com/minosfleet/minosd/blob/main/SECURITY.md
+    about: What the design relies on, and which versions get fixes.

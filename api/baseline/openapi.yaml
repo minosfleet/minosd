@@ -1,0 +1,4317 @@
+openapi: 3.1.0
+info:
+  title: minosd API
+  version: v1alpha1
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  description: |-
+    The API of minosd, a hub for Kubernetes clusters on Talos Linux. This version observes: it attaches
+    clusters and shows their machines, versions, health and changes, and manages who may
+    see them. It changes nothing in a cluster.
+
+    Every path starts with the API version, /api/v1alpha1. An alpha version may still change in ways
+    that break clients.
+
+    Enum values in responses are open: a later version may add a value to any of them without a new
+    API version, and a client must handle a value it does not know (show it as it is, or fall back to a
+    neutral default). Removing or renaming a value is a breaking change.
+tags:
+  - name: Clusters
+  - name: Join tokens
+  - name: Machines
+  - name: Changes
+  - name: Access
+  - name: Operations
+  - name: Events
+paths:
+  /api/v1alpha1/audit-events:
+    get:
+      operationId: listAuditEvents
+      description: List the audit log, newest first by default.
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AuditEventSort'
+            default: -time
+          explode: false
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: actorId
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: resourceType
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: resourceId
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: outcome
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/AuditOutcome'
+        - name: since
+          in: query
+          required: false
+          description: Entries at or after this time.
+          schema:
+            type: string
+            format: date-time
+          explode: false
+        - name: until
+          in: query
+          required: false
+          description: Entries before this time.
+          schema:
+            type: string
+            format: date-time
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+  /api/v1alpha1/audit-events/{id}:
+    get:
+      operationId: getAuditEvent
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEvent'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+  /api/v1alpha1/changes:
+    get:
+      operationId: listChanges
+      description: List observed changes, newest first by default.
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ChangeSort'
+            default: -observedAt
+          explode: false
+        - name: clusterId
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: machineId
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/ChangeKind'
+        - name: pathPrefix
+          in: query
+          required: false
+          description: Paths that start with this prefix.
+          schema:
+            type: string
+          explode: false
+        - name: since
+          in: query
+          required: false
+          description: Changes observed at or after this time.
+          schema:
+            type: string
+            format: date-time
+          explode: false
+        - name: until
+          in: query
+          required: false
+          description: Changes observed before this time.
+          schema:
+            type: string
+            format: date-time
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangePage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Changes
+  /api/v1alpha1/changes/{id}:
+    get:
+      operationId: getChange
+      description: Read one change.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Change'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Changes
+  /api/v1alpha1/clusters:
+    post:
+      operationId: createCluster
+      description: |-
+        Create a cluster in the pending state. Nothing changes in any cluster: the owner attaches a
+        cluster by creating a join token and installing the agent with it. A name already in use gets
+        409.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              description: The address of the new object.
+              schema:
+                type: string
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cluster'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Clusters
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterCreate'
+    get:
+      operationId: listClusters
+      description: List clusters.
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ClusterSort'
+            default: name
+          explode: false
+        - name: name
+          in: query
+          required: false
+          description: Exact name.
+          schema:
+            type: array
+            items:
+              type: string
+        - name: label
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/LabelSelector'
+          explode: false
+        - name: attachmentState
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/AttachmentState'
+        - name: health
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/HealthStatus'
+        - name: talosVersion
+          in: query
+          required: false
+          description: Clusters where at least one machine runs this Talos version.
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Clusters
+  /api/v1alpha1/clusters/{clusterId}/health:
+    get:
+      operationId: getClusterHealth
+      description: Read the observed health of the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterHealth'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Clusters
+  /api/v1alpha1/clusters/{clusterId}/join-tokens:
+    post:
+      operationId: createJoinToken
+      description: |-
+        Create a join token for the cluster. The response is the only place its secret value appears.
+        A retry with the same Idempotency-Key and body creates nothing and gets 409, naming the token
+        the first request created: the secret is not shown a second time, so the client revokes that
+        token and creates another.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              description: The address of the new object.
+              schema:
+                type: string
+            Cache-Control:
+              required: true
+              description: 'The body carries a value that is shown once: no cache, shared or private, may keep it.'
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinTokenIssued'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Join tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinTokenCreate'
+    get:
+      operationId: listJoinTokens
+      description: List the join tokens of the cluster.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/JoinTokenSort'
+            default: createdAt
+          explode: false
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/JoinTokenState'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinTokenPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Join tokens
+  /api/v1alpha1/clusters/{clusterId}/join-tokens/{id}:
+    get:
+      operationId: getJoinToken
+      description: Read one join token, without its secret value.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinToken'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Join tokens
+    delete:
+      operationId: deleteJoinToken
+      description: Revoke a join token. Revoking one that does not exist, also a second time, gives 404.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Join tokens
+  /api/v1alpha1/clusters/{clusterId}/machines:
+    get:
+      operationId: listClusterMachines
+      description: 'List the machines of the cluster: the same items as the fleet-wide list filtered by this cluster.'
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - $ref: '#/components/parameters/MachineFilters.sort'
+        - $ref: '#/components/parameters/MachineFilters.hostname'
+        - $ref: '#/components/parameters/MachineFilters.role'
+        - $ref: '#/components/parameters/MachineFilters.stage'
+        - $ref: '#/components/parameters/MachineFilters.ready'
+        - $ref: '#/components/parameters/MachineFilters.talosVersion'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MachinePage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Clusters
+  /api/v1alpha1/clusters/{clusterId}/refresh:
+    post:
+      operationId: refreshCluster
+      description: Start a refresh of what the hub knows about the cluster. Returns at once with an operation to poll.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Clusters
+  /api/v1alpha1/clusters/{id}:
+    get:
+      operationId: getCluster
+      description: Read one cluster.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cluster'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Clusters
+    put:
+      operationId: replaceCluster
+      description: Replace the fields a client writes. If-Match must carry the current etag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IfMatchHeader'
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cluster'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '412':
+          description: Precondition failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Clusters
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterReplace'
+    delete:
+      operationId: deleteCluster
+      description: |-
+        Detach the cluster from the hub side: the hub revokes the agent's access and its join tokens and
+        forgets the cluster and what it observed. Nothing changes in the cluster; removing the agent
+        from it is done on the cluster side. Deleting a cluster that does not exist, also a second
+        time, gives 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Clusters
+  /api/v1alpha1/events:
+    get:
+      operationId: streamEvents
+      description: |-
+        A stream of server-sent events (text/event-stream) with live updates; one per browser tab.
+
+        Each event has an `id`, an `event` name and one `data` line of JSON:
+
+        - `event: resource`, data a ResourceEvent: an object was created, changed or deleted;
+        - `event: reset`, data a ResetEvent: events were missed, read everything again.
+
+        A comment line (": keep-alive") is sent every 15 seconds while nothing happens. To resume after
+        a dropped connection, send the id of the last event received in Last-Event-ID; the hub keeps
+        recent events and sends a reset when it no longer has the ones after that id.
+
+        Event ids are opaque strings, and an id belongs to one run of the hub: after the hub restarts,
+        an id it sent before is answered with a reset, never with a resume that would skip events. So
+        is an id it never sent.
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          description: Only events about these kinds of object.
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/ResourceKind'
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: The id of the last event the client received.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Events
+  /api/v1alpha1/groups:
+    get:
+      operationId: listGroups
+      description: List the groups of users' last sign-ins, by name by default. Ties are broken by name.
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/GroupSort'
+            default: name
+          explode: false
+        - name: namePrefix
+          in: query
+          required: false
+          description: Groups whose name starts with this prefix, compared byte for byte.
+          schema:
+            type: string
+            maxLength: 255
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+  /api/v1alpha1/login-tokens:
+    post:
+      operationId: exchangeLoginCode
+      description: |-
+        Finish `minosctl login`: exchange the one-time code of a browser sign-in, with the verifier of
+        its PKCE challenge, for a token of the kind login. It takes no credential: the code and the
+        verifier are the credential. A code works once, for about two minutes, only with the verifier and
+        the port it was issued for. Every request whose body the contract accepts uses the code up, and a
+        code that does not work, for whatever reason, gets 400 with one fixed detail; a body the contract
+        refuses gets the contract's 400 and leaves the code as it was. The response is the only place the
+        token's secret value appears.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            Cache-Control:
+              required: true
+              description: 'The body carries a value that is shown once: no cache, shared or private, may keep it.'
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenIssued'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginCodeExchange'
+      security:
+        - {}
+  /api/v1alpha1/machines:
+    get:
+      operationId: listMachines
+      description: List the machines of every attached cluster.
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - $ref: '#/components/parameters/MachineFilters.sort'
+        - $ref: '#/components/parameters/MachineFilters.hostname'
+        - $ref: '#/components/parameters/MachineFilters.role'
+        - $ref: '#/components/parameters/MachineFilters.stage'
+        - $ref: '#/components/parameters/MachineFilters.ready'
+        - $ref: '#/components/parameters/MachineFilters.talosVersion'
+        - name: clusterId
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MachinePage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Machines
+  /api/v1alpha1/machines/{id}:
+    get:
+      operationId: getMachine
+      description: Read one machine.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Machine'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Machines
+  /api/v1alpha1/me:
+    get:
+      operationId: getMe
+      description: |-
+        Read who the caller is and what they may do. Any accepted credential may call it, also one that
+        is granted nothing. Without one the answer is 401: there is no anonymous caller.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Caller'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+  /api/v1alpha1/operations:
+    get:
+      operationId: listOperations
+      description: List operations, newest first by default.
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/OperationSort'
+            default: -createdAt
+          explode: false
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/OperationKind'
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/OperationState'
+        - name: targetId
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Operations
+  /api/v1alpha1/operations/{id}:
+    get:
+      operationId: getOperation
+      description: Read the state of an operation.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Operations
+  /api/v1alpha1/role-bindings:
+    post:
+      operationId: createRoleBinding
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              description: The address of the new object.
+              schema:
+                type: string
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleBinding'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleBindingCreate'
+    get:
+      operationId: listRoleBindings
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RoleBindingSort'
+            default: createdAt
+          explode: false
+        - name: subjectKind
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/SubjectKind'
+        - name: subjectId
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/Role'
+        - name: clusterId
+          in: query
+          required: false
+          description: 'Bindings that cover any of these clusters: by scope fleet, which covers every cluster, or by listing it.'
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleBindingPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+  /api/v1alpha1/role-bindings/{id}:
+    get:
+      operationId: getRoleBinding
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleBinding'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+    put:
+      operationId: replaceRoleBinding
+      description: Replace role and scope. If-Match must carry the current etag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IfMatchHeader'
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleBinding'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '412':
+          description: Precondition failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleBindingReplace'
+    delete:
+      operationId: deleteRoleBinding
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+  /api/v1alpha1/tokens:
+    post:
+      operationId: createToken
+      description: |-
+        Issue a token. The response is the only place its secret value appears. A retry with the same
+        Idempotency-Key and body creates nothing and gets 409, naming the token the first request
+        created: the secret is not shown a second time.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              description: The address of the new object.
+              schema:
+                type: string
+            Cache-Control:
+              required: true
+              description: 'The body carries a value that is shown once: no cache, shared or private, may keep it.'
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenIssued'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenCreate'
+    get:
+      operationId: listTokens
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TokenSort'
+            default: createdAt
+          explode: false
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/Role'
+        - name: createdBy
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+  /api/v1alpha1/tokens/{id}:
+    get:
+      operationId: getToken
+      description: Read one token, without its secret value.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Token'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+    delete:
+      operationId: deleteToken
+      description: Revoke a token. A second delete gives 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+  /api/v1alpha1/users:
+    post:
+      operationId: createUser
+      description: |-
+        Create a user before their first sign-in. 409 has two causes, which its detail tells apart:
+        a user with the same issuer and subject exists; or the user would be disabled and is the hub's
+        configured bootstrap admin, which no request makes disabled.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              description: The address of the new object.
+              schema:
+                type: string
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+    get:
+      operationId: listUsers
+      description: List users.
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UserSort'
+            default: createdAt
+          explode: false
+        - name: issuer
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: subject
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: disabled
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+  /api/v1alpha1/users/{id}:
+    get:
+      operationId: getUser
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+    put:
+      operationId: replaceUser
+      description: |-
+        Replace the fields a client writes. If-Match must carry the current etag. Disabling one's own
+        user, or the user of the hub's configured bootstrap admin, is refused with 409: the hub never
+        lets a change shut out the person making it or the way back it was configured with.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IfMatchHeader'
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            ETag:
+              required: true
+              description: The etag field of the body, in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '412':
+          description: Precondition failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserReplace'
+    delete:
+      operationId: deleteUser
+      description: |-
+        Delete a user, their role bindings and their tokens. A second delete gives 404. Deleting one's
+        own user is refused with 409.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Access
+security:
+  - BearerAuth: []
+  - SessionCookie: []
+components:
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |-
+        Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
+        first response again and creates nothing new; the replay is the first response as it was, even
+        if the object has changed or been deleted since. A create that issues a secret answers a replay
+        with 409 instead, because the secret is shown only once. The same key with another body is
+        refused with 422. Keys are kept per operation and, for a sub-resource, per parent object.
+
+        A key belongs to the caller that sent it: the same key sent by another caller is another key,
+        and whether a caller may make the request is decided before its key is looked up, so a key
+        never returns one caller's response, or the id of what it created, to another.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+    IfMatchHeader:
+      name: If-Match
+      in: header
+      required: true
+      description: |-
+        The ETag header of the last read: the etag field in double quotes, or "*". Compared strongly:
+        a weak tag (W/"...") never matches. A stale tag gets 412, unless the object already is what the
+        request asks for: then the request has in effect succeeded and gets 200.
+      schema:
+        type: string
+    MachineFilters.hostname:
+      name: hostname
+      in: query
+      required: false
+      schema:
+        type: array
+        items:
+          type: string
+    MachineFilters.ready:
+      name: ready
+      in: query
+      required: false
+      schema:
+        type: boolean
+      explode: false
+    MachineFilters.role:
+      name: role
+      in: query
+      required: false
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/MachineRole'
+    MachineFilters.sort:
+      name: sort
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/MachineSort'
+        default: hostname
+      explode: false
+    MachineFilters.stage:
+      name: stage
+      in: query
+      required: false
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/MachineStage'
+    MachineFilters.talosVersion:
+      name: talosVersion
+      in: query
+      required: false
+      schema:
+        type: array
+        items:
+          type: string
+    PageParams.cursor:
+      name: cursor
+      in: query
+      required: false
+      description: The nextCursor of the previous page. Valid only with the same sort and filters.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 2048
+      explode: false
+    PageParams.pageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: Maximum number of items on the page.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 200
+        default: 50
+      explode: false
+  schemas:
+    Actor:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          $ref: '#/components/schemas/ActorKind'
+        id:
+          type: string
+          maxLength: 128
+          description: The user or token id; absent for system and anonymous.
+      unevaluatedProperties:
+        not: {}
+      description: Who did something.
+    ActorKind:
+      type: string
+      enum:
+        - user
+        - token
+        - system
+        - anonymous
+    AgentMode:
+      type: string
+      enum:
+        - observe
+      description: What the agent may do in the cluster. This release only observes.
+    Attachment:
+      type: object
+      required:
+        - state
+        - mode
+      properties:
+        state:
+          $ref: '#/components/schemas/AttachmentState'
+        mode:
+          $ref: '#/components/schemas/AgentMode'
+        agentVersion:
+          type: string
+          description: Version of the agent, from its last report.
+        attachedAt:
+          type: string
+          format: date-time
+          description: When the agent first joined.
+        lastSeenAt:
+          type: string
+          format: date-time
+          description: When the agent last reported.
+      unevaluatedProperties:
+        not: {}
+      description: How the cluster is attached to the hub. Set by the server.
+    AttachmentState:
+      type: string
+      enum:
+        - pending
+        - connected
+        - disconnected
+        - detached
+      description: State of the agent's link to the hub.
+    AuditEvent:
+      type: object
+      required:
+        - id
+        - time
+        - actor
+        - action
+        - outcome
+        - status
+      properties:
+        id:
+          type: string
+          minLength: 1
+          readOnly: true
+        time:
+          type: string
+          format: date-time
+        actor:
+          $ref: '#/components/schemas/Actor'
+        sourceAddress:
+          type: string
+          maxLength: 64
+          description: The client address as the hub saw it.
+        userAgent:
+          type: string
+          maxLength: 256
+          description: The User-Agent of the request, cut to 256 bytes.
+        action:
+          type: string
+          maxLength: 64
+          description: 'What was done: the operationId of the API call, or "signIn", "signOut".'
+        resource:
+          $ref: '#/components/schemas/AuditResource'
+        requestId:
+          type: string
+          maxLength: 128
+          description: The request id, for matching with the hub's logs.
+        outcome:
+          $ref: '#/components/schemas/AuditOutcome'
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status of the response.
+        reason:
+          type: string
+          maxLength: 256
+          description: Why it was denied or failed.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        One entry of the audit log: a change, a sign-in or sign-out, or an attempt that failed or was
+        denied. The log is append-only: no operation changes or deletes an entry. Request bodies are never
+        recorded.
+
+        Only a caller with an accepted credential leaves an entry. A request without one (401), one whose
+        credential could not be checked (503), and a request that matches no operation, are not recorded,
+        so that nobody can write to the log without a credential. Every string of an entry is bounded.
+    AuditEventPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    AuditEventSort:
+      type: string
+      enum:
+        - time
+        - -time
+    AuditOutcome:
+      type: string
+      enum:
+        - success
+        - denied
+        - failed
+    AuditResource:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          maxLength: 64
+          description: The resource collection, for example "clusters".
+        id:
+          type: string
+          maxLength: 128
+          description: |-
+            The object, when the call made or found one. The id in the path of a call that found nothing is
+            not recorded: it is something the caller typed.
+      unevaluatedProperties:
+        not: {}
+      description: The object an audited action was about.
+    Caller:
+      type: object
+      required:
+        - kind
+        - userId
+        - grants
+        - expiresAt
+      properties:
+        kind:
+          $ref: '#/components/schemas/CallerKind'
+        userId:
+          type: string
+          description: 'The user id: the signed-in person, or the user who created the token.'
+        person:
+          $ref: '#/components/schemas/CallerPerson'
+          description: Present when kind is user.
+        issued:
+          $ref: '#/components/schemas/CallerIssued'
+          description: Present when kind is token.
+        grants:
+          type: array
+          items:
+            $ref: '#/components/schemas/Grant'
+          description: |-
+            What the caller may do. A person holds their role bindings, those of their groups, and any grant
+            the hub is configured with. A token holds what both its own grant and its creator allow now,
+            never more than its creator. Empty when the caller may do nothing yet.
+        expiresAt:
+          type: string
+          format: date-time
+          description: |-
+            When the credential stops working by itself: for a token its expiry; for a session the earlier of
+            its fixed end and the end of its idle time, counted from its last recorded use. The hub records a
+            use at most once a minute, so between recordings this may be up to a minute early.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Who the caller is and what they may do, as the hub established it for this one request. It
+        carries no credential: no session, no token value, nothing of the identity provider's tokens.
+    CallerIssued:
+      type: object
+      required:
+        - id
+        - description
+      properties:
+        id:
+          type: string
+        description:
+          type: string
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The hub-issued token that made the call, by its id: never its secret value. (Named "issued"
+        because no property of a response is named like a credential.)
+    CallerKind:
+      type: string
+      enum:
+        - user
+        - token
+      description: How the caller presented themselves.
+    CallerPerson:
+      type: object
+      required:
+        - issuer
+        - subject
+        - groups
+      properties:
+        issuer:
+          type: string
+          description: The issuer URL of the identity provider.
+        subject:
+          type: string
+          description: The subject (the "sub" claim) at that issuer.
+        displayName:
+          type: string
+        email:
+          type: string
+        groups:
+          type: array
+          items:
+            type: string
+          description: |-
+            The groups of the person's last sign-in that the hub still takes into account. The hub learns of
+            groups only at a sign-in, and stops believing them after a time it is configured with: the list
+            is then empty until the person signs in again.
+        groupsClaim:
+          $ref: '#/components/schemas/GroupsClaimState'
+          description: |-
+            The state of the groups claim at the last sign-in, which says why groups may be empty. Not given
+            when the hub has no record of it: the person has not signed in since the hub began to keep it.
+            It describes that sign-in also after its groups have stopped counting.
+        groupsLeftOut:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            How many values of a present claim the hub left out: not text, empty, longer than 255 bytes, or
+            past the first 200. Given together with groupsClaim.
+      unevaluatedProperties:
+        not: {}
+      description: The signed-in person, as the identity provider described them at their last sign-in.
+    Change:
+      type: object
+      required:
+        - id
+        - clusterId
+        - observedAt
+        - path
+        - kind
+      properties:
+        id:
+          type: string
+          minLength: 1
+          readOnly: true
+        clusterId:
+          type: string
+        machineId:
+          type: string
+          description: Absent for a change of the cluster as a whole.
+        observedAt:
+          type: string
+          format: date-time
+        path:
+          type: string
+          description: The field path in the machine configuration.
+        kind:
+          $ref: '#/components/schemas/ChangeKind'
+        before:
+          $ref: '#/components/schemas/ObservedValue'
+          description: Absent when kind is added.
+        after:
+          $ref: '#/components/schemas/ObservedValue'
+          description: Absent when kind is removed.
+      unevaluatedProperties:
+        not: {}
+      description: "A change of one configuration field on one machine, as the agent observed it. The hub's own history, like the audit log: a new hub starts it again from its first report and cannot read earlier changes back from the cluster."
+    ChangeKind:
+      type: string
+      enum:
+        - added
+        - removed
+        - modified
+    ChangePage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Change'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    ChangeSort:
+      type: string
+      enum:
+        - observedAt
+        - -observedAt
+    ClearValue:
+      type: object
+      required:
+        - kind
+        - text
+      properties:
+        kind:
+          type: string
+          enum:
+            - clear
+        text:
+          type: string
+          maxLength: 4096
+          description: 'The value as text: a string as it is, a number or a boolean in its JSON form.'
+      unevaluatedProperties:
+        not: {}
+      description: A value seen in clear, because its field path is on the allow-list.
+    Cluster:
+      type: object
+      required:
+        - id
+        - name
+        - createdAt
+        - etag
+        - attachment
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier assigned by the server; stable for the life of the object.
+          readOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          description: Name, unique in the hub. A client that lost the response of a create finds the cluster by it.
+        description:
+          anyOf:
+            - type: string
+            - type: 'null'
+          maxLength: 1024
+          description: Free text; null or absent means none.
+        labels:
+          $ref: '#/components/schemas/Labels'
+          description: Owner-defined labels.
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        etag:
+          type: string
+          minLength: 1
+          description: |-
+            Version tag of the fields a client writes (name, description, labels). The observed view
+            changes without changing it. To replace, send it back in If-Match in double quotes, exactly as
+            the ETag header carries it.
+          readOnly: true
+        attachment:
+          $ref: '#/components/schemas/Attachment'
+          readOnly: true
+        observed:
+          $ref: '#/components/schemas/ClusterObserved'
+          description: Absent until the agent has reported once.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: 'A cluster known to the hub: what the owner wrote, the attachment, and the observed view.'
+    ClusterCreate:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          description: Name, unique in the hub. A client that lost the response of a create finds the cluster by it.
+        description:
+          anyOf:
+            - type: string
+            - type: 'null'
+          maxLength: 1024
+          description: Free text; null or absent means none.
+        labels:
+          $ref: '#/components/schemas/Labels'
+          description: Owner-defined labels.
+      unevaluatedProperties:
+        not: {}
+      description: The fields a client sends to create a cluster.
+    ClusterHealth:
+      type: object
+      required:
+        - clusterId
+        - status
+        - conditions
+        - etcdMembers
+      properties:
+        clusterId:
+          type: string
+        observedAt:
+          type: string
+          format: date-time
+          description: Absent until the agent has reported once.
+        status:
+          $ref: '#/components/schemas/HealthStatus'
+        conditions:
+          type: array
+          items:
+            $ref: '#/components/schemas/HealthCondition'
+        etcdMembers:
+          type: array
+          items:
+            $ref: '#/components/schemas/EtcdMember'
+      unevaluatedProperties:
+        not: {}
+      description: 'The observed health of a cluster. A cache: it is rebuilt from the cluster.'
+    ClusterObserved:
+      type: object
+      required:
+        - observedAt
+        - talosVersions
+        - health
+        - machines
+      properties:
+        observedAt:
+          type: string
+          format: date-time
+        talosVersions:
+          type: array
+          items:
+            type: string
+          description: The distinct Talos versions of the machines, sorted. More than one means the cluster is mid-upgrade or skewed.
+        kubernetesVersion:
+          type: string
+        health:
+          $ref: '#/components/schemas/HealthStatus'
+        machines:
+          $ref: '#/components/schemas/MachineCounts'
+      unevaluatedProperties:
+        not: {}
+      description: 'A summary of what the agent last reported. A cache: it is rebuilt from the cluster.'
+    ClusterPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cluster'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    ClusterReplace:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          description: Name, unique in the hub. A client that lost the response of a create finds the cluster by it.
+        description:
+          anyOf:
+            - type: string
+            - type: 'null'
+          maxLength: 1024
+          description: Free text; null or absent means none.
+        labels:
+          $ref: '#/components/schemas/Labels'
+          description: Owner-defined labels.
+      unevaluatedProperties:
+        not: {}
+      description: The fields a client sends to replace a cluster.
+    ClusterSort:
+      type: string
+      enum:
+        - name
+        - -name
+        - createdAt
+        - -createdAt
+    ConditionSource:
+      type: string
+      enum:
+        - talos
+        - kubernetes
+    ConditionStatus:
+      type: string
+      enum:
+        - 'true'
+        - 'false'
+        - unknown
+    Digest:
+      type: object
+      required:
+        - algorithm
+        - hex
+      properties:
+        algorithm:
+          type: string
+          enum:
+            - hmac-sha256
+          description: The digest function. The key is generated in the cluster and never leaves it.
+        hex:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: |-
+            The digest, as 64 lower-case hexadecimal digits. Two equal digests from one cluster mean equal
+            values; digests from different clusters cannot be compared, because each cluster has its own key.
+      unevaluatedProperties:
+        not: {}
+      description: A value that left the cluster only as a keyed digest.
+    DigestValue:
+      type: object
+      required:
+        - kind
+        - digest
+      properties:
+        kind:
+          type: string
+          enum:
+            - digest
+        digest:
+          $ref: '#/components/schemas/Digest'
+      unevaluatedProperties:
+        not: {}
+      description: A value known only by its digest.
+    EtcdMember:
+      type: object
+      required:
+        - memberId
+        - name
+        - learner
+        - peerUrls
+      properties:
+        memberId:
+          type: string
+          description: The etcd member id, in hexadecimal.
+        name:
+          type: string
+        machineId:
+          type: string
+          description: The machine that runs this member, when known.
+        learner:
+          type: boolean
+        peerUrls:
+          type: array
+          items:
+            type: string
+        healthy:
+          type: boolean
+      unevaluatedProperties:
+        not: {}
+      description: A member of the cluster's etcd.
+    Grant:
+      type: object
+      required:
+        - role
+        - scope
+        - clusterIds
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+        scope:
+          $ref: '#/components/schemas/Scope'
+        clusterIds:
+          type: array
+          items:
+            type: string
+          description: The clusters the grant covers when scope is clusters; empty when scope is fleet.
+      unevaluatedProperties:
+        not: {}
+      description: A role on every cluster or on the listed ones, as the hub decides it for this caller now.
+    Group:
+      type: object
+      required:
+        - name
+        - users
+        - lastSignInAt
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: 'The group exactly as the identity provider sent it: never shortened, folded or rewritten.'
+        users:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            How many users the group grants access to now: users whose last sign-in carried it, who are not
+            disabled, and whose groups the hub still believes. It is 0 when every user who carries it is
+            disabled or signed in too long ago.
+        lastSignInAt:
+          type: string
+          format: date-time
+          description: The latest sign-in of a user whose last sign-in carried the group.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A group the hub has seen in the groups claim of a user's last sign-in. The hub keeps only each
+        user's last sign-in, so a group that no user's last sign-in carried is not listed, however often
+        it was seen before.
+    GroupPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Group'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    GroupSort:
+      type: string
+      enum:
+        - name
+        - -name
+        - users
+        - -users
+        - lastSignInAt
+        - -lastSignInAt
+    GroupsClaimState:
+      type: string
+      enum:
+        - present
+        - absent
+        - distributed
+        - malformed
+      description: |-
+        What the hub found in the ID token's groups claim (the claim the hub is configured to read) at the
+        person's last sign-in. Only a present claim gives groups.
+    HealthCondition:
+      type: object
+      required:
+        - source
+        - type
+        - status
+      properties:
+        source:
+          $ref: '#/components/schemas/ConditionSource'
+        type:
+          type: string
+          description: The name of the check, for example "etcd" or "nodes-ready".
+        status:
+          $ref: '#/components/schemas/ConditionStatus'
+        reason:
+          type: string
+        message:
+          type: string
+        machineId:
+          type: string
+          description: The machine the condition is about; absent for the cluster as a whole.
+        since:
+          type: string
+          format: date-time
+          description: When the status last changed.
+      unevaluatedProperties:
+        not: {}
+      description: One health condition, as Talos or Kubernetes reports it.
+    HealthStatus:
+      type: string
+      enum:
+        - healthy
+        - degraded
+        - unhealthy
+        - unknown
+      description: Health of a cluster or of a machine, as last observed.
+    JoinToken:
+      type: object
+      required:
+        - id
+        - clusterId
+        - expiresAt
+        - createdAt
+        - state
+      properties:
+        id:
+          type: string
+          minLength: 1
+          readOnly: true
+        clusterId:
+          type: string
+          readOnly: true
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When the token stops working: at least one minute and at most 24 hours after it is created.'
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        state:
+          $ref: '#/components/schemas/JoinTokenState'
+          readOnly: true
+        usedAt:
+          type: string
+          format: date-time
+          description: When an agent joined with it.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A single-use token with which an agent joins the hub for one cluster. Its secret value is
+        returned once, in the response that creates it, and never again: the hub keeps only a hash.
+    JoinTokenCreate:
+      type: object
+      required:
+        - expiresAt
+      properties:
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When the token stops working: at least one minute and at most 24 hours after it is created.'
+      unevaluatedProperties:
+        not: {}
+      description: The fields a client sends to create a join token.
+    JoinTokenIssued:
+      type: object
+      required:
+        - id
+        - clusterId
+        - expiresAt
+        - createdAt
+        - state
+        - secret
+      properties:
+        id:
+          type: string
+          minLength: 1
+          readOnly: true
+        clusterId:
+          type: string
+          readOnly: true
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When the token stops working: at least one minute and at most 24 hours after it is created.'
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        state:
+          $ref: '#/components/schemas/JoinTokenState'
+          readOnly: true
+        usedAt:
+          type: string
+          format: date-time
+          description: When an agent joined with it.
+          readOnly: true
+        secret:
+          type: string
+          description: The value the agent presents once. Shown only here; no read returns it.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: 'A join token as it is created: the only response that carries its secret value.'
+    JoinTokenPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JoinToken'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    JoinTokenSort:
+      type: string
+      enum:
+        - createdAt
+        - -createdAt
+        - expiresAt
+        - -expiresAt
+    JoinTokenState:
+      type: string
+      enum:
+        - active
+        - used
+        - expired
+    LabelSelector:
+      type: string
+      maxLength: 4096
+      pattern: ^[A-Za-z0-9]([A-Za-z0-9._/-]{0,251}[A-Za-z0-9])?(=[A-Za-z0-9._-]{0,63})?(,[A-Za-z0-9]([A-Za-z0-9._/-]{0,251}[A-Za-z0-9])?(=[A-Za-z0-9._-]{0,63})?)*$
+      description: |-
+        A label selector: requirements separated by commas, all of which must hold. "key" matches objects
+        that have the label, "key=value" those where it has that value.
+    LabelValue:
+      type: string
+      pattern: ^[A-Za-z0-9._-]{0,63}$
+      description: 'The value of a label: up to 63 letters, digits, dots, dashes and underscores; may be empty.'
+    Labels:
+      type: object
+      additionalProperties:
+        $ref: '#/components/schemas/LabelValue'
+      maxProperties: 64
+      description: |-
+        Labels the owner gives an object: at most 64, each a key and a value that a label selector can
+        name. A key is 1 to 253 letters, digits, dots, dashes, underscores and slashes, and starts and
+        ends with a letter or a digit; a request with any other key gets 422. (The rule for keys is
+        stated here and enforced by the server: the schema below cannot carry it.)
+    LoginCodeExchange:
+      type: object
+      required:
+        - code
+        - codeVerifier
+        - port
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The one-time code the hub sent to minosctl's loopback address at the end of the sign-in.
+        codeVerifier:
+          type: string
+          minLength: 43
+          maxLength: 128
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: The PKCE code verifier (RFC 7636) whose S256 challenge minosctl sent when it started the sign-in.
+        port:
+          type: integer
+          format: int32
+          minimum: 1024
+          maximum: 65535
+          description: The port on 127.0.0.1 that minosctl listened on and named when it started the sign-in.
+      unevaluatedProperties:
+        not: {}
+      description: What minosctl sends to turn the one-time code of a browser sign-in into a token.
+    Machine:
+      type: object
+      required:
+        - id
+        - clusterId
+        - hostname
+        - role
+        - versions
+        - stage
+        - ready
+        - addresses
+        - lastSeenAt
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier assigned by the hub; stable while the cluster stays attached.
+          readOnly: true
+        clusterId:
+          type: string
+        hostname:
+          type: string
+        role:
+          $ref: '#/components/schemas/MachineRole'
+        versions:
+          $ref: '#/components/schemas/MachineVersions'
+        stage:
+          $ref: '#/components/schemas/MachineStage'
+        ready:
+          type: boolean
+        addresses:
+          type: array
+          items:
+            type: string
+        bootedAt:
+          type: string
+          format: date-time
+          description: When the machine last booted; uptime is the time since.
+        lastSeenAt:
+          type: string
+          format: date-time
+      unevaluatedProperties:
+        not: {}
+      description: 'A machine of an attached cluster, as last observed. A cache: it is rebuilt from the cluster.'
+    MachineCounts:
+      type: object
+      required:
+        - total
+        - controlPlane
+        - worker
+        - ready
+      properties:
+        total:
+          type: integer
+          format: int32
+          minimum: 0
+        controlPlane:
+          type: integer
+          format: int32
+          minimum: 0
+        worker:
+          type: integer
+          format: int32
+          minimum: 0
+        ready:
+          type: integer
+          format: int32
+          minimum: 0
+      unevaluatedProperties:
+        not: {}
+      description: Number of machines by role and readiness.
+    MachineExtension:
+      type: object
+      required:
+        - name
+        - version
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+      unevaluatedProperties:
+        not: {}
+      description: A system extension installed on a machine.
+    MachinePage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Machine'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    MachineRole:
+      type: string
+      enum:
+        - controlplane
+        - worker
+    MachineSort:
+      type: string
+      enum:
+        - hostname
+        - -hostname
+        - lastSeenAt
+        - -lastSeenAt
+    MachineStage:
+      type: string
+      enum:
+        - booting
+        - installing
+        - maintenance
+        - running
+        - rebooting
+        - shuttingDown
+        - upgrading
+        - resetting
+        - unknown
+      description: The machine stage, as Talos reports it.
+    MachineVersions:
+      type: object
+      required:
+        - talos
+        - extensions
+      properties:
+        talos:
+          type: string
+        kernel:
+          type: string
+        kubelet:
+          type: string
+        extensions:
+          type: array
+          items:
+            $ref: '#/components/schemas/MachineExtension'
+      unevaluatedProperties:
+        not: {}
+      description: Versions of what runs on a machine.
+    ObservedValue:
+      type: object
+      oneOf:
+        - $ref: '#/components/schemas/ClearValue'
+        - $ref: '#/components/schemas/DigestValue'
+      discriminator:
+        propertyName: kind
+        mapping:
+          clear: '#/components/schemas/ClearValue'
+          digest: '#/components/schemas/DigestValue'
+      description: A value of a field of a machine's configuration, in clear or as a digest.
+    Operation:
+      type: object
+      required:
+        - id
+        - kind
+        - targetType
+        - targetId
+        - state
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          minLength: 1
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/OperationKind'
+        targetType:
+          type: string
+          description: The collection of the object the operation works on, for example "clusters".
+        targetId:
+          type: string
+        state:
+          $ref: '#/components/schemas/OperationState'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        error:
+          $ref: '#/components/schemas/Problem'
+          description: Present when state is failed.
+      unevaluatedProperties:
+        not: {}
+      description: A long-running piece of work started by an action on a resource. Poll it until its state is final.
+    OperationKind:
+      type: string
+      enum:
+        - refresh
+    OperationPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Operation'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    OperationSort:
+      type: string
+      enum:
+        - createdAt
+        - -createdAt
+    OperationState:
+      type: string
+      enum:
+        - pending
+        - running
+        - succeeded
+        - failed
+    Problem:
+      type: object
+      required:
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          description: A URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: A short summary of the problem type.
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: An explanation specific to this occurrence.
+      unevaluatedProperties:
+        not: {}
+      description: An error, as RFC 9457 problem details.
+    ResetEvent:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The data of an event named "reset": the stream cannot resume from the Last-Event-ID the client
+        sent, so events were missed. The client reads again whatever it shows.
+    ResourceAction:
+      type: string
+      enum:
+        - created
+        - updated
+        - deleted
+    ResourceEvent:
+      type: object
+      required:
+        - kind
+        - id
+        - action
+      properties:
+        kind:
+          $ref: '#/components/schemas/ResourceKind'
+        id:
+          type: string
+          description: The object's id; for clusterHealth, the cluster's id.
+        action:
+          $ref: '#/components/schemas/ResourceAction'
+        clusterId:
+          type: string
+          description: The cluster the object belongs to, when it belongs to one.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The data of an event named "resource": an object was created, changed or deleted. It carries no
+        field of the object: the client reads the object again if it shows it.
+    ResourceKind:
+      type: string
+      enum:
+        - cluster
+        - joinToken
+        - machine
+        - clusterHealth
+        - change
+        - user
+        - roleBinding
+        - token
+        - auditEvent
+        - operation
+      description: The kinds of object an event can be about.
+    Role:
+      type: string
+      enum:
+        - viewer
+        - operator
+        - admin
+      description: 'Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes, admin also manages access.'
+    RoleBinding:
+      type: object
+      required:
+        - id
+        - subject
+        - role
+        - scope
+        - clusterIds
+        - createdAt
+        - etag
+      properties:
+        id:
+          type: string
+          minLength: 1
+          readOnly: true
+        subject:
+          $ref: '#/components/schemas/Subject'
+          description: Set on create; to grant to someone else, create another binding.
+        role:
+          $ref: '#/components/schemas/Role'
+        scope:
+          $ref: '#/components/schemas/Scope'
+        clusterIds:
+          type: array
+          items:
+            type: string
+          maxItems: 1000
+          description: The clusters the grant covers when scope is clusters; empty when scope is fleet.
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        etag:
+          type: string
+          minLength: 1
+          description: Version tag of the fields a client writes. Send it back in If-Match, in double quotes.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: A grant of a role to a user or a group. Without one, a signed-in user has no access.
+    RoleBindingCreate:
+      type: object
+      required:
+        - subject
+        - role
+        - scope
+        - clusterIds
+      properties:
+        subject:
+          $ref: '#/components/schemas/Subject'
+          description: Set on create; to grant to someone else, create another binding.
+        role:
+          $ref: '#/components/schemas/Role'
+        scope:
+          $ref: '#/components/schemas/Scope'
+        clusterIds:
+          type: array
+          items:
+            type: string
+          maxItems: 1000
+          description: The clusters the grant covers when scope is clusters; empty when scope is fleet.
+      unevaluatedProperties:
+        not: {}
+      description: A grant of a role to a user or a group. Without one, a signed-in user has no access.
+    RoleBindingPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleBinding'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    RoleBindingReplace:
+      type: object
+      required:
+        - role
+        - scope
+        - clusterIds
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+        scope:
+          $ref: '#/components/schemas/Scope'
+        clusterIds:
+          type: array
+          items:
+            type: string
+          maxItems: 1000
+          description: The clusters the grant covers when scope is clusters; empty when scope is fleet.
+      unevaluatedProperties:
+        not: {}
+      description: A grant of a role to a user or a group. Without one, a signed-in user has no access.
+    RoleBindingSort:
+      type: string
+      enum:
+        - createdAt
+        - -createdAt
+    Scope:
+      type: string
+      enum:
+        - fleet
+        - clusters
+      description: Which clusters a grant covers.
+    Subject:
+      type: object
+      required:
+        - kind
+        - id
+      properties:
+        kind:
+          $ref: '#/components/schemas/SubjectKind'
+        id:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The id of a user, or the name of a group as the identity provider sends it.
+      unevaluatedProperties:
+        not: {}
+      description: Who a role binding grants to.
+    SubjectKind:
+      type: string
+      enum:
+        - user
+        - group
+    Token:
+      type: object
+      required:
+        - id
+        - description
+        - role
+        - scope
+        - clusterIds
+        - expiresAt
+        - createdAt
+        - kind
+      properties:
+        id:
+          type: string
+          minLength: 1
+          readOnly: true
+        description:
+          type: string
+          minLength: 1
+          maxLength: 255
+        role:
+          $ref: '#/components/schemas/Role'
+        scope:
+          $ref: '#/components/schemas/Scope'
+        clusterIds:
+          type: array
+          items:
+            type: string
+          maxItems: 1000
+          description: The clusters the token covers when scope is clusters; empty when scope is fleet.
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When the token stops working: at most 366 days after it is created.'
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        createdBy:
+          type: string
+          description: The user who created it.
+          readOnly: true
+        lastUsedAt:
+          type: string
+          format: date-time
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/TokenKind'
+          description: What issued the token.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A token issued by the hub for minosctl, Terraform or CI. Its secret value is returned once, in the
+        response that creates it; the hub keeps only a hash. Every token expires. A token never grants
+        more than the user who created it holds. All fields are set on create; to change one, create a
+        new token and delete the old one.
+    TokenCreate:
+      type: object
+      required:
+        - description
+        - role
+        - scope
+        - clusterIds
+        - expiresAt
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 255
+        role:
+          $ref: '#/components/schemas/Role'
+        scope:
+          $ref: '#/components/schemas/Scope'
+        clusterIds:
+          type: array
+          items:
+            type: string
+          maxItems: 1000
+          description: The clusters the token covers when scope is clusters; empty when scope is fleet.
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When the token stops working: at most 366 days after it is created.'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A token issued by the hub for minosctl, Terraform or CI. Its secret value is returned once, in the
+        response that creates it; the hub keeps only a hash. Every token expires. A token never grants
+        more than the user who created it holds. All fields are set on create; to change one, create a
+        new token and delete the old one.
+    TokenIssued:
+      type: object
+      required:
+        - id
+        - description
+        - role
+        - scope
+        - clusterIds
+        - expiresAt
+        - createdAt
+        - kind
+        - secret
+      properties:
+        id:
+          type: string
+          minLength: 1
+          readOnly: true
+        description:
+          type: string
+          minLength: 1
+          maxLength: 255
+        role:
+          $ref: '#/components/schemas/Role'
+        scope:
+          $ref: '#/components/schemas/Scope'
+        clusterIds:
+          type: array
+          items:
+            type: string
+          maxItems: 1000
+          description: The clusters the token covers when scope is clusters; empty when scope is fleet.
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When the token stops working: at most 366 days after it is created.'
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        createdBy:
+          type: string
+          description: The user who created it.
+          readOnly: true
+        lastUsedAt:
+          type: string
+          format: date-time
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/TokenKind'
+          description: What issued the token.
+          readOnly: true
+        secret:
+          type: string
+          description: The bearer value. Shown only here; no read returns it.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: 'A token as it is created: the only response that carries its secret value.'
+    TokenKind:
+      type: string
+      enum:
+        - api
+        - login
+      description: What issued a token.
+    TokenPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Token'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    TokenSort:
+      type: string
+      enum:
+        - createdAt
+        - -createdAt
+        - expiresAt
+        - -expiresAt
+    User:
+      type: object
+      required:
+        - id
+        - issuer
+        - subject
+        - disabled
+        - createdAt
+        - etag
+      properties:
+        id:
+          type: string
+          minLength: 1
+          readOnly: true
+        issuer:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The issuer URL of the identity provider. Set on create.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The subject (the "sub" claim) at that issuer. Set on create.
+        displayName:
+          type: string
+          maxLength: 255
+        disabled:
+          type: boolean
+          description: A disabled user cannot sign in, and their tokens stop working.
+        email:
+          type: string
+          description: The e-mail address from the last sign-in, if the provider gave one.
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        lastSignInAt:
+          type: string
+          format: date-time
+          readOnly: true
+        groups:
+          type: array
+          items:
+            type: string
+          description: |-
+            The groups of the user's last sign-in that the hub would believe, by the rule of /me: the hub
+            learns of groups only at a sign-in and stops believing them after a time it is configured with,
+            and the list is then empty until the user signs in again. For a disabled user they are listed and
+            grant nothing until the user is enabled. Absent means none.
+          readOnly: true
+        groupsClaim:
+          $ref: '#/components/schemas/GroupsClaimState'
+          description: |-
+            The state of the groups claim at the last sign-in, which says why groups may be empty. Not given
+            when the hub has no record of it: the user has not signed in since the hub began to keep it.
+          readOnly: true
+        groupsLeftOut:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            How many values of a present claim the hub left out at the last sign-in. Given together with
+            groupsClaim.
+          readOnly: true
+        etag:
+          type: string
+          minLength: 1
+          description: Version tag of the fields a client writes. Send it back in If-Match, in double quotes.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A person known to the hub, identified by the issuer and subject of their OpenID Connect identity.
+        A user is recorded at first sign-in, or created beforehand so that role bindings can name them.
+    UserCreate:
+      type: object
+      required:
+        - issuer
+        - subject
+        - disabled
+      properties:
+        issuer:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The issuer URL of the identity provider. Set on create.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The subject (the "sub" claim) at that issuer. Set on create.
+        displayName:
+          type: string
+          maxLength: 255
+        disabled:
+          type: boolean
+          description: A disabled user cannot sign in, and their tokens stop working.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A person known to the hub, identified by the issuer and subject of their OpenID Connect identity.
+        A user is recorded at first sign-in, or created beforehand so that role bindings can name them.
+    UserPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    UserReplace:
+      type: object
+      required:
+        - disabled
+      properties:
+        displayName:
+          type: string
+          maxLength: 255
+        disabled:
+          type: boolean
+          description: A disabled user cannot sign in, and their tokens stop working.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A person known to the hub, identified by the issuer and subject of their OpenID Connect identity.
+        A user is recorded at first sign-in, or created beforehand so that role bindings can name them.
+    UserSort:
+      type: string
+      enum:
+        - displayName
+        - -displayName
+        - createdAt
+        - -createdAt
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: Bearer
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-minosd-session
+      description: The session cookie the hub sets after sign-in in the browser.

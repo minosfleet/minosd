@@ -1,0 +1,83 @@
+// The words of applying: every state and reason of the contract has its
+// own words, an unknown one is shown by its own word, and the small
+// arithmetic of a request (its tally, its try window, how long it took).
+
+import { describe, expect, it } from "vitest";
+
+import { ApplyConflict, ApplyRequestReason, ApplyRequestState, MachineApplyReason, MachineApplyState } from "../api/gen/minosd.schemas";
+import type { MachineApplyProgress } from "../api/gen/minosd.schemas";
+import { clock, conflictWords, hms, machineWhy, machineWord, requestWhy, requestWord, stoppedOn, tally, took, underFor, WINDOW } from "./apply";
+
+const m = (state: string, reason?: string): MachineApplyProgress => ({ machine: "10.0.0.1", controlPlane: false, state: state as MachineApplyProgress["state"], ...(reason ? { reason: reason as MachineApplyProgress["reason"] } : {}) });
+
+describe("the words of applying", () => {
+  it("has words of its own for every machine state and reason, request state and reason, and conflict of the contract", () => {
+    expect(Object.values(MachineApplyState).map((s) => machineWord(s))).toEqual([
+      ["off", "pending"],
+      ["acc", "applying"],
+      ["ok", "confirmed"],
+      ["warn", "rolled back"],
+      ["warn", "refused"],
+      ["off", "skipped"],
+      ["crit", "failed"],
+      ["off", "not chosen"],
+    ]);
+    for (const r of Object.values(MachineApplyReason)) {
+      // A reason the console knows is a sentence of its own, never "Reason: x." (the words of an unknown one).
+      // canceled is said per state (rolled back, skipped, failed): it is never a refusal.
+      const st = r === "canceled" ? "skipped" : "refused";
+      expect(machineWhy(st, r), r).not.toMatch(/^Reason: /);
+      expect(machineWhy(st, r), r).toMatch(/\.$/);
+    }
+    expect(Object.values(ApplyRequestState).map((s) => requestWord(s)[0])).toEqual(["off", "acc", "acc", "ok", "crit", "off"]);
+    for (const r of Object.values(ApplyRequestReason)) {
+      expect(requestWhy(r)[0], r).not.toMatch(/^Ended: /);
+    }
+    for (const c of Object.values(ApplyConflict)) {
+      expect(conflictWords(c), c).not.toMatch(/^The hub refused it/);
+    }
+  });
+
+  it("shows a value the contract adds later by its own word", () => {
+    expect(machineWord("paused")).toEqual(["off", "paused"]);
+    expect(machineWhy("refused", "tooHot")).toBe("Reason: tooHot.");
+    expect(requestWord("queued")).toEqual(["off", "queued"]);
+    expect(requestWhy("asleep")[0]).toBe("Ended: asleep.");
+    expect(conflictWords("quota")).toBe("The hub refused it (quota).");
+  });
+
+  it("calls a machine that met the intent already no change, not refused", () => {
+    expect(machineWord("refused", "noChange")).toEqual(["ok", "no change"]);
+    expect(machineWord("refused", "fieldNotLive")).toEqual(["warn", "refused"]);
+    expect(machineWhy("rolledBack", "canceled")).toMatch(/^Canceled under its try/);
+    expect(machineWhy("skipped", "canceled")).toBe("Not reached: canceled.");
+  });
+
+  it("adds a request's machines up in a fixed order, and finds the one it stopped on", () => {
+    const ms = [m("confirmed"), m("rolledBack", "gatesFailed"), m("skipped", "halted"), m("skipped", "halted"), m("refused", "noChange")];
+    expect(tally(ms)).toBe("1 confirmed, 1 no change, 1 rolled back, 2 not reached");
+    expect(tally([m("skipped", "canceled"), m("skipped", "halted")])).toBe("1 skipped, 1 not reached");
+    expect(machineWord("skipped", "halted")).toEqual(["off", "not reached"]);
+    expect(stoppedOn(ms)).toBe(ms[1]);
+    expect(stoppedOn([m("refused", "noChange"), m("confirmed")])).toBeUndefined();
+    expect(tally([m("paused")])).toBe("1 paused");
+  });
+
+  it("says how long a machine has been under its try, never how long is left, and how long a request took", () => {
+    const start = "2026-11-26T09:32:24Z";
+    // The window is 2 min, or 5 when the change restarts a control-plane pod: the console cannot know which, so it counts up.
+    expect(underFor(start, Date.parse("2026-11-26T09:35:42Z"))).toBe(198);
+    expect(clock(198)).toBe("3:18");
+    expect(underFor(start, Date.parse("2026-11-26T09:30:00Z"))).toBe(0);
+    expect(underFor(undefined, 0)).toBe(0);
+    expect(underFor("not a time", 0)).toBe(0);
+    expect(WINDOW).toBe("2 min, or 5 when a control-plane pod restarts");
+    expect(machineWhy("rolledBack", "gatesFailed")).not.toContain("2 min");
+    expect(machineWhy("rolledBack", "windowExpired")).not.toContain("2 min");
+    expect(hms("2026-11-26T09:32:24.5+01:00")).toBe("08:32:24");
+    expect(hms("garbage")).toBe("–");
+    expect(took("2026-11-26T09:30:58Z", "2026-11-26T09:34:33Z")).toBe("3 min 35 s");
+    expect(took("2026-11-26T09:30:58Z", "2026-11-26T09:31:06Z")).toBe("8 s");
+    expect(took("2026-11-26T09:30:58Z", undefined)).toBe("");
+  });
+});

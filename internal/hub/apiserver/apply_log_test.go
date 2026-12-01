@@ -1,0 +1,315 @@
+package apiserver
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/apply"
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/store/sqlite"
+)
+
+// logStand is a hub with one cluster in the manage mode, its intent, and a
+// request given to its agent.
+type logStand struct {
+	t       *testing.T
+	ctx     context.Context
+	db      store.Store
+	s       *Server
+	link    *ApplyLink
+	clock   time.Time
+	request string
+	path    intent.Path
+}
+
+const logIntent = "machine:\n  nodeLabels:\n    example.com/apply: \"1\"\n"
+
+func newLogStand(t *testing.T) *logStand {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	st := &logStand{t: t, ctx: ctx, db: db, link: &ApplyLink{}, clock: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)}
+	st.putIntent(1, logIntent)
+	if err := db.Write(ctx, func(q store.Queries) error {
+		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
+			return err
+		}
+		_, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.s.now = func() time.Time { return st.clock }
+	created, err := st.s.CreateApplyRequest(ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: &server.ApplyRequestCreate{IntentVersion: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := created.(server.CreateApplyRequest201JSONResponse)
+	if !ok {
+		t.Fatalf("create: %T", created)
+	}
+	st.request = r.Body.Id
+	if err := db.Write(ctx, func(q store.Queries) error { _, _, err := st.link.Offer(ctx, q, "cl-1", 1, st.clock); return err }); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := intent.SetPaths(logIntent)
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("the intent's paths: %v %v", paths, err)
+	}
+	st.path = paths[0]
+	return st
+}
+
+func (st *logStand) putIntent(version int64, text string) {
+	st.t.Helper()
+	if err := st.db.Write(st.ctx, func(q store.Queries) error {
+		if version == 1 {
+			if err := q.InsertCluster(st.ctx, store.Cluster{ID: "cl-1", Name: "one", Etag: "e", CreatedAt: store.Micros(st.clock), AttachmentState: "connected"}); err != nil {
+				return err
+			}
+		}
+		return q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: version, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+	}); err != nil {
+		st.t.Fatal(err)
+	}
+}
+
+func (st *logStand) report(steps ...*linkv1alpha1.ApplyLogStep) error {
+	req := &linkv1alpha1.ApplyProgressRequest{Epoch: 1, Stream: "s", Request: st.request, Phase: linkv1alpha1.ApplyPhase_APPLY_PHASE_RUNNING,
+		Machines: []*linkv1alpha1.MachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "applying", Steps: steps, StepsLeftOut: 2}}}
+	return st.db.Write(st.ctx, func(q store.Queries) error {
+		_, _, _, err := st.link.Progress(st.ctx, q, "cl-1", req, st.clock)
+		return err
+	})
+}
+
+func (st *logStand) read() server.MachineApplyProgress {
+	st.t.Helper()
+	got, err := st.s.GetApplyRequest(st.ctx, server.GetApplyRequestRequestObject{ClusterId: "cl-1", Id: st.request})
+	if err != nil {
+		st.t.Fatal(err)
+	}
+	v, ok := got.(server.GetApplyRequest200JSONResponse)
+	if !ok || len(v.Machines) != 1 {
+		st.t.Fatalf("read: %T %+v", got, got)
+	}
+	return v.Machines[0]
+}
+
+func (st *logStand) at(s int) int64 {
+	return store.Micros(st.clock.Add(time.Duration(s) * time.Second))
+}
+
+func (st *logStand) fullLog() []*linkv1alpha1.ApplyLogStep {
+	return []*linkv1alpha1.ApplyLogStep{
+		{Step: "planned", Outcome: "done", AtMicros: st.at(-60)},
+		{Step: "built", Outcome: "done", AtMicros: st.at(-50), Paths: []*linkv1alpha1.ApplyLogPath{{Document: st.path.Document, Path: st.path.Path}}, PathsLeftOut: 1},
+		{Step: "sentTry", Outcome: "done", AtMicros: st.at(-40), Seconds: 150},
+		{Step: "checksAfter", Outcome: "failed", AtMicros: st.at(-10), Reason: "gatesFailed", Gate: "kubeletNotReady", GateMachine: "10.5.0.3"},
+	}
+}
+
+// A machine's log is kept with the request and served on its read as it
+// was sent; the store gives it back after the hub is gone.
+func TestTheLogIsKeptAndServed(t *testing.T) {
+	st := newLogStand(t)
+	if err := st.report(st.fullLog()...); err != nil {
+		t.Fatal(err)
+	}
+	check := func(m server.MachineApplyProgress) {
+		t.Helper()
+		if m.Steps == nil || len(*m.Steps) != 4 || m.StepsLeftOut == nil || *m.StepsLeftOut != 2 {
+			t.Fatalf("the machine's log reads %+v", m)
+		}
+		s := *m.Steps
+		if s[0].Step != server.ApplyStepPlanned || s[0].Outcome != server.ApplyStepDone || !s[0].At.Equal(st.clock.Add(-60*time.Second)) {
+			t.Errorf("step 0 reads %+v", s[0])
+		}
+		if s[1].Paths == nil || len(*s[1].Paths) != 1 || (*s[1].Paths)[0].Path != st.path.Path || (*s[1].Paths)[0].Document != st.path.Document ||
+			s[1].PathsLeftOut == nil || *s[1].PathsLeftOut != 1 {
+			t.Errorf("step 1 reads %+v", s[1])
+		}
+		if s[2].Seconds == nil || *s[2].Seconds != 150 {
+			t.Errorf("step 2 reads %+v", s[2])
+		}
+		if s[3].Gate == nil || *s[3].Gate != server.ApplyGateKubeletNotReady || s[3].GateMachine == nil || *s[3].GateMachine != "10.5.0.3" ||
+			s[3].Reason == nil || *s[3].Reason != server.MachineApplyReasonGatesFailed || s[3].Outcome != server.ApplyStepFailed {
+			t.Errorf("step 3 reads %+v", s[3])
+		}
+	}
+	check(st.read())
+	// A fresh hub on the same store reads the same log.
+	s2, err := New(Options{Store: st.db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2.now = st.s.now
+	st.s = s2
+	check(st.read())
+}
+
+// An older agent sends no log: the machine has its state only.
+func TestAMachineWithoutALog(t *testing.T) {
+	st := newLogStand(t)
+	if err := st.report(); err != nil {
+		t.Fatal(err)
+	}
+	if m := st.read(); m.Steps != nil || m.State != server.MachineApplyApplying {
+		t.Errorf("a machine without a log reads %+v", m)
+	}
+}
+
+// A log with a word outside its closed list, past its bounds, or a path
+// that is not the intent's is refused whole, and nothing of it is kept.
+func TestALogOutsideItsListsIsRefused(t *testing.T) {
+	ok := func(st *logStand) *linkv1alpha1.ApplyLogStep {
+		return &linkv1alpha1.ApplyLogStep{Step: "checksAfter", Outcome: "failed", AtMicros: st.at(-1), Gate: "etcdUnhealthy", GateMachine: "10.5.0.2"}
+	}
+	cases := []struct {
+		name string
+		edit func(st *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep
+	}{
+		{"an unknown step", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.Step = "rebooted"
+			return nil
+		}},
+		{"an unknown outcome", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.Outcome = "maybe"
+			return nil
+		}},
+		{"an unknown gate", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.Gate = "diskFull"
+			return nil
+		}},
+		{"an unknown reason", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.Reason = "talosSaidSo"
+			return nil
+		}},
+		{"a gate on a step done", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.Outcome = "done"
+			return nil
+		}},
+		{"a gate machine that is no address", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.GateMachine = "node-a"
+			return nil
+		}},
+		{"a gate machine without a gate", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.Gate = ""
+			return nil
+		}},
+		{"no time", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.AtMicros = 0
+			return nil
+		}},
+		{"paths on a step that builds nothing", func(st *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.Paths = []*linkv1alpha1.ApplyLogPath{{Document: st.path.Document, Path: st.path.Path}}
+			return nil
+		}},
+		{"a path that is not the intent's", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.Step, s.Outcome, s.Gate, s.GateMachine = "built", "done", "", ""
+			s.Paths = []*linkv1alpha1.ApplyLogPath{{Document: "v1alpha1", Path: "machine.token"}}
+			return nil
+		}},
+		{"too many paths", func(st *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			s.Step, s.Outcome, s.Gate, s.GateMachine = "built", "done", "", ""
+			for range apply.MaxStepPaths + 1 {
+				s.Paths = append(s.Paths, &linkv1alpha1.ApplyLogPath{Document: st.path.Document, Path: st.path.Path})
+			}
+			return nil
+		}},
+		{"too many steps", func(st *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
+			var out []*linkv1alpha1.ApplyLogStep
+			for range apply.MaxSteps + 1 {
+				out = append(out, ok(st))
+			}
+			return out
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			st := newLogStand(t)
+			if err := st.report(ok(st)); err != nil {
+				t.Fatalf("the log before the case is refused: %v", err)
+			}
+			s := ok(st)
+			steps := c.edit(st, s)
+			if steps == nil {
+				steps = []*linkv1alpha1.ApplyLogStep{s}
+			}
+			err := st.report(steps...)
+			if !errors.Is(err, ErrApplyReportRefused) {
+				t.Fatalf("the report is taken: %v", err)
+			}
+			if strings.Contains(err.Error(), "machine.token") || strings.Contains(err.Error(), "talosSaidSo") {
+				t.Error("the refusal quotes what the agent sent")
+			}
+			if m := st.read(); m.Steps == nil || len(*m.Steps) != 1 || (*m.Steps)[0].Gate == nil || *(*m.Steps)[0].Gate != server.ApplyGateEtcdUnhealthy {
+				t.Errorf("the log kept after the refusal reads %+v", m.Steps)
+			}
+		})
+	}
+}
+
+// When the cluster's intent is no longer the version the request applies,
+// the hub cannot hold the paths to it: they are not kept, only counted.
+func TestPathsOfAnotherVersionAreCountedNotKept(t *testing.T) {
+	st := newLogStand(t)
+	st.putIntent(2, "machine:\n  nodeLabels:\n    example.com/other: \"1\"\n")
+	if err := st.report(st.fullLog()...); err != nil {
+		t.Fatal(err)
+	}
+	m := st.read()
+	if m.Steps == nil || len(*m.Steps) != 4 {
+		t.Fatalf("the log reads %+v", m.Steps)
+	}
+	b := (*m.Steps)[1]
+	if b.Paths != nil || b.PathsLeftOut == nil || *b.PathsLeftOut != 2 {
+		t.Errorf("the built step of another version reads %+v", b)
+	}
+}
+
+// The hub's bounds of a log are the agent's.
+func TestTheHubsLogBoundsAreTheAgents(t *testing.T) {
+	if maxLogSteps != apply.MaxSteps || maxLogStepPaths != apply.MaxStepPaths {
+		t.Errorf("the hub keeps %d steps of %d paths, the agent sends %d of %d", maxLogSteps, maxLogStepPaths, apply.MaxSteps, apply.MaxStepPaths)
+	}
+}
+
+// A machine reported notChosen carries no log: a report that gives it
+// steps is refused, as one that changed it would be.
+func TestStepsOnAMachineNotChosenAreRefused(t *testing.T) {
+	r := &linkv1alpha1.ApplyProgressRequest{}
+	chosen := []string{"10.5.0.3"}
+	steps := []applyStep{
+		{Machine: "10.5.0.2", State: string(server.MachineApplyNotChosen)},
+		{Machine: "10.5.0.3", State: string(server.MachineApplyApplying), Steps: []applyLogStep{{Step: "planned", Outcome: "done"}}},
+	}
+	if err := chosenSteps(r, steps, chosen); err != nil {
+		t.Fatalf("a notChosen machine without steps: %v", err)
+	}
+	steps[0].Steps = []applyLogStep{{Step: "planned", Outcome: "done"}}
+	if err := chosenSteps(r, steps, chosen); err == nil {
+		t.Error("steps on a machine not chosen were taken")
+	}
+	steps[0].Steps, steps[0].StepsLeftOut = nil, 3
+	if err := chosenSteps(r, steps, chosen); err == nil {
+		t.Error("steps left out on a machine not chosen were taken")
+	}
+}

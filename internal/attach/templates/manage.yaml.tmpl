@@ -1,0 +1,50 @@
+# Written by minosctl attach for the cluster {{.ClusterID}}: the switch of
+# the agent to the manage mode, in which it may apply the cluster's intent
+# to its machines when it is asked to. Nothing here is applied by attach:
+# you apply it, in this cluster, when you want the manage mode:
+#
+#   kubectl apply --server-side --field-manager=minosctl -f manage.yaml
+#
+# It holds the agent's Deployment again, with the manage image and
+# --mode=manage, and a Role and RoleBinding that let the agent create
+# Events in this namespace, its record of each step. The agent of
+# agent.yaml observes, holds no code that changes a machine, and has no
+# right to create anything. The way back:
+#
+#   kubectl -n minosd-system delete rolebinding,role minosd-agent-manage
+#   kubectl apply --server-side --field-manager=minosctl -f agent.yaml
+#
+# Detach removes the Role and the RoleBinding as well, by their names.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: minosd-agent-manage
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+rules:
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: minosd-agent-manage
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: minosd-agent-manage
+subjects:
+  - kind: ServiceAccount
+    name: minosd-agent
+    namespace: minosd-system
+---
+{{template "deployment" .}}

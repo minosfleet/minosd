@@ -1,0 +1,20 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -537,7 +537,7 @@
+     THEN Out(db, "Live",
+              [t |-> "NeedSnapshot", why |-> "KeyChanged", pos |-> None],
+              audit)
+-  ELSE IF m.seq <= v.seq
++  ELSE IF m.seq < v.seq
+     THEN IF \E w \in db.win : w.seq = m.seq /\ w.h # m.h
+          \* A second payload.  The session is closed by ending its epoch,
+          \* and the view is not continued.
+@@ -552,7 +552,7 @@
+                   [t |-> "Duplicate", pos |-> \E w \in db.win : w.seq = m.seq,
+                    at |-> v.seq],
+                   audit)
+-  ELSE IF m.seq = v.seq + 1
++  ELSE IF m.seq <= v.seq + 1
+     THEN Commit(m)
+   \* Ahead of the committed position: the agent is told where to go on.
+   ELSE Out(db, "Live", [t |-> "Resend", from |-> v.seq + 1], audit)

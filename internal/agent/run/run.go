@@ -1,0 +1,993 @@
+// Package run is the agent's loop: it gets the agent its identity for the
+// hub, opens a session, reads the cluster and sends what it read as a full
+// snapshot, every period and whenever the hub asks for one.
+//
+// What the loop does is decided here and by the cluster's owner, never by
+// the hub: an answer of the hub can make the agent send a snapshot, wait,
+// or stop reporting, and nothing else. The loop reads the cluster through a
+// function it is given and writes to no machine.
+//
+// The agent of this version sends no deltas. With a hub that says in its
+// session that it takes numbered snapshots, every read of the cluster takes
+// the next sequence number of the stream, so that the hub's mark of the
+// stream refuses a late copy of a snapshot older than the view; with a hub
+// that does not say so, every snapshot reflects position 0 of its stream,
+// as before.
+package run
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	"math/big"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/allowlist"
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agent/report"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+// Link is the agent's end of the link: *linkclient.Client.
+type Link interface {
+	Load(ctx context.Context) (bool, error)
+	Enrol(ctx context.Context, joinTokenFile string) error
+	RenewalDue() bool
+	// NotAfter is the end of the certificate held; zero for none.
+	NotAfter() time.Time
+	Renew(ctx context.Context) error
+	Hello(ctx context.Context, h linkclient.Hello) (linkclient.Session, error)
+	SendSnapshot(ctx context.Context, epoch uint64, s linkclient.Snapshot, from int) (int, error)
+	// Leave says goodbye in the session of the epoch and the stream.
+	Leave(ctx context.Context, epoch uint64, stream string) error
+	// Intent reads the cluster's intent in the session; ok is false when
+	// there is none.
+	Intent(ctx context.Context, epoch uint64, stream string) (in linkclient.Intent, ok bool, err error)
+	// ReportIntent sends one machine's comparison in the session.
+	ReportIntent(ctx context.Context, epoch uint64, stream string, r linkclient.IntentReport) error
+	// ApplyPoll asks for the next apply request in the session; ok is
+	// false when none waits.
+	ApplyPoll(ctx context.Context, epoch uint64, stream string) (offer linkclient.ApplyOffer, ok bool, err error)
+	// ReportApply reports the request the agent runs; stop says that the
+	// run stops.
+	ReportApply(ctx context.Context, epoch uint64, stream string, p linkclient.ApplyProgress) (stop bool, err error)
+	// ApplyWait waits for the hub's word that an apply request of the
+	// cluster was made or canceled; mark is the last answer's, 0 for none.
+	ApplyWait(ctx context.Context, epoch uint64, stream string, mark uint64) (word bool, next uint64, err error)
+	// Binding names the binding of the identity held; empty for none.
+	Binding() string
+	// Close ends the idle connections: the next call dials anew, with the
+	// identity in use.
+	Close()
+}
+
+// The defaults.
+const (
+	// DefaultPeriod is how often a snapshot is sent. A snapshot is the only
+	// thing this agent sends, so the period is how old the hub's view of a
+	// cluster may be; and the hub keeps a session for its stream only while
+	// it hears of it within its session timeout of 90 seconds, so a period
+	// below that keeps the session with the agent that reports. A pass
+	// reads every machine once.
+	DefaultPeriod = 60 * time.Second
+	MinPeriod     = 10 * time.Second
+	MaxPeriod     = time.Hour
+
+	// MaxMachines is the most machines of one cluster the agent reads: the
+	// hub takes no more of one view. A cluster with more is reported up to
+	// here, with a problem that says so; a test holds the figure to the
+	// hub's.
+	MaxMachines = 256
+
+	defaultBackoffMin = time.Second
+	defaultBackoffMax = 5 * time.Minute
+	defaultBusyMin    = 5 * time.Second
+	defaultBusyMax    = 30 * time.Second
+	// defaultStoppedPoll is how often a stopped agent looks whether the
+	// owner put another join token into its file.
+	defaultStoppedPoll = 30 * time.Second
+	// repeatStatus is how often a state that lasts is said again.
+	repeatStatus = 10 * time.Minute
+	// maxAtOnce is how many steps may follow each other without a pause.
+	maxAtOnce = 4
+
+	// GoodbyeTimeout bounds a goodbye from its start to its end: the read
+	// of the Deployment and the Leave together. The pod's grace period is
+	// far longer; the goodbye must not take it.
+	GoodbyeTimeout = 2 * time.Second
+	// goingTimeout bounds the read of the Deployment within it.
+	goingTimeout = time.Second
+)
+
+// Config is what an Agent is made from.
+type Config struct {
+	Link Link
+	// Collect reads the cluster once: (*observe.Collector).Collect.
+	Collect func(ctx context.Context) (observe.Snapshot, error)
+	// KeyGeneration names the digest key in use, for Hello.
+	KeyGeneration func(ctx context.Context) (string, error)
+	// Version is the version of the agent's program, told to the hub in
+	// every Hello. One without the form of a version (a development build,
+	// "(devel)", a Go pseudo-version) is not sent: the hub would take it
+	// as none, and free text is not what it shows.
+	Version string
+	// JoinTokenFile is the path of the file with the join token. The loop
+	// never reads it: it hands the path to the link and looks at the
+	// file's time and size to see that the owner replaced it.
+	JoinTokenFile string
+	// CanKeepIdentity, when set, is asked before a join token is spent:
+	// whether a new identity can be kept. A token spent for an identity
+	// that cannot be kept is lost.
+	CanKeepIdentity func(ctx context.Context) error
+	// Going, when set, reads whether the agent's own Deployment is going
+	// for good: kube.Going. Only Goodbye asks it.
+	Going func(ctx context.Context) (bool, error)
+	// Period is how often a snapshot is sent; zero for DefaultPeriod.
+	Period time.Duration
+	Log    *slog.Logger
+
+	// What tests shorten; zero for the defaults.
+	BackoffMin, BackoffMax time.Duration
+	BusyMin, BusyMax       time.Duration
+	StoppedPoll            time.Duration
+	// Now is the clock; nil for time.Now.
+	Now func() time.Time
+	// Compare, when set, compares the machines named by their addresses
+	// with the intent and returns a report for each machine it could
+	// decide. It reads and never writes. Without it the agent never asks
+	// for the intent.
+	Compare func(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport
+	// ApplyPoll and ApplyBeat override how often a request is asked for
+	// and how often a run is reported when nothing changed; tests shorten
+	// them.
+	ApplyPoll, ApplyBeat time.Duration
+	// ApplySilence overrides how long a run goes on without a report the
+	// hub took; ApplyLastWord how long the end of a term waits for a run.
+	ApplySilence, ApplyLastWord time.Duration
+	// Apply, when set, runs apply requests: the agent is in the manage
+	// mode, which the owner set on its Deployment, and says so in every
+	// Hello. Only the manage build sets it. Without it the agent says
+	// observe and never asks for a request.
+	Apply Applier
+}
+
+// The states an agent says it is in.
+const (
+	StateStarting   = "starting"
+	StateEnrolling  = "enrolling"
+	StateConnecting = "connecting"
+	StateWaiting    = "waiting"
+	StateReporting  = "reporting"
+	StateStopped    = "stopped"
+)
+
+// Status is what the agent says of itself.
+type Status struct {
+	State string
+	// Why names the reason of a state that is not reporting.
+	Why string
+	// Published counts the snapshots the hub published since the start.
+	Published int
+}
+
+// tokenStamp tells one content of the join token file from the next
+// without reading it.
+type tokenStamp struct {
+	mod  time.Time
+	size int64
+	ok   bool
+}
+
+// Agent is the loop and its state. It is used by one goroutine at a time.
+type Agent struct {
+	cfg Config
+	log *slog.Logger
+	now func() time.Time
+	// version is cfg.Version when it has the form of a version, else "".
+	version string
+
+	// identity: the link holds an identity that was loaded or enrolled in
+	// this term.
+	identity bool
+	// stopped is why the agent does not report, when the hub's answer was
+	// final for its certificate; empty otherwise.
+	stopped string
+	// tried is the join token file as it was when the hub last answered an
+	// enrolment with it, taken or refused: that token is spent.
+	tried tokenStamp
+
+	// binding is the binding of the identity the stream was begun under;
+	// deadBinding the one the link held when the agent stopped.
+	binding     string
+	deadBinding string
+	stream      string
+	highestSent uint64
+	session     bool
+	epoch       uint64
+	// numbered says that the hub of the session takes numbered snapshots:
+	// each read then takes the next sequence number of the stream.
+	numbered bool
+	// components says that the hub of the session takes the system
+	// components; another hub is sent snapshots without them.
+	components bool
+	// settings says that the hub of the session takes the cluster's
+	// settings; another hub is sent snapshots without them.
+	settings bool
+	// noIntent says that the hub of the session has no intent calls: the
+	// agent asks no more until its next session. intent is the last intent
+	// read, in memory only; nil for none.
+	noIntent bool
+	intent   *linkclient.Intent
+
+	// applyRequests says that the hub of the session takes apply requests;
+	// noApply that it answered them "unimplemented" in this session.
+	// nextPoll is when the next request is asked for; run is the request
+	// being run, until the hub took the report of its end.
+	applyRequests bool
+	noApply       bool
+	nextPoll      time.Time
+	run           *applyRun
+	// applyWaits says that the hub of the session takes ApplyWait. words
+	// receives the epoch of a word the waiter heard, at most one held;
+	// woken says that a word of this session came and the next apply step
+	// asks at once. waiter is the goroutine that waits in this session,
+	// also after it ended by itself.
+	applyWaits bool
+	words      chan uint64
+	woken      bool
+	waiter     *wordWaiter
+
+	// pending is the snapshot being sent, next the number of its first
+	// chunk that was not acknowledged, collectedAt when it was read.
+	pending     *linkclient.Snapshot
+	next        int
+	collectedAt time.Time
+	// nextAt is when the next pass is due; owed says that a snapshot is to
+	// be sent before that.
+	nextAt time.Time
+	owed   bool
+	again  int
+
+	renewAfter time.Time
+	renewWait  time.Duration
+	backoff    time.Duration
+	busy       time.Duration
+
+	// status is read by other goroutines; statusAt is when it was logged.
+	mu       sync.Mutex
+	status   Status
+	statusAt time.Time
+}
+
+// New returns an agent. It dials nothing and reads nothing.
+func New(cfg Config) (*Agent, error) {
+	if cfg.Link == nil || cfg.Collect == nil || cfg.KeyGeneration == nil || cfg.JoinTokenFile == "" || cfg.Log == nil {
+		return nil, errors.New("run: the agent needs a link, a collector, the digest key's generation, the join token file and a log")
+	}
+	if cfg.Period == 0 {
+		cfg.Period = DefaultPeriod
+	}
+	if cfg.Period < 0 {
+		return nil, errors.New("run: the period must be positive")
+	}
+	def := func(d *time.Duration, v time.Duration) {
+		if *d <= 0 {
+			*d = v
+		}
+	}
+	def(&cfg.BackoffMin, defaultBackoffMin)
+	def(&cfg.BackoffMax, defaultBackoffMax)
+	def(&cfg.BusyMin, defaultBusyMin)
+	def(&cfg.BusyMax, defaultBusyMax)
+	def(&cfg.StoppedPoll, defaultStoppedPoll)
+	def(&cfg.ApplyPoll, applyPoll)
+	def(&cfg.ApplyBeat, applyBeat)
+	def(&cfg.ApplySilence, applySilence)
+	def(&cfg.ApplyLastWord, applyLastWord)
+	a := &Agent{cfg: cfg, log: cfg.Log, now: cfg.Now, words: make(chan uint64, 1)}
+	if allowlist.HasForm(allowlist.FormatVersion, cfg.Version) {
+		a.version = cfg.Version
+	}
+	if a.now == nil {
+		a.now = time.Now
+	}
+	a.status = Status{State: StateStarting}
+	a.newStream()
+	return a, nil
+}
+
+// Status returns what the agent last said of itself. It may be called from
+// another goroutine than the loop's.
+func (a *Agent) Status() Status {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.status
+}
+
+// say records the state, and logs it when it changed or lasted.
+func (a *Agent) say(level slog.Level, state, why string, attrs ...any) {
+	a.mu.Lock()
+	changed := a.status.State != state || a.status.Why != why
+	a.status.State, a.status.Why = state, why
+	if !changed && a.now().Sub(a.statusAt) < repeatStatus {
+		a.mu.Unlock()
+		return
+	}
+	a.statusAt = a.now()
+	a.mu.Unlock()
+	msg := "agent: " + state
+	if why != "" {
+		msg += ": " + why
+	}
+	a.log.Log(context.Background(), level, msg, append([]any{"state", state}, attrs...)...)
+}
+
+// name returns a random name in the form the link takes for a stream and a
+// snapshot.
+func name() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// The system's random source does not fail on a supported
+		// platform; without it nothing here can be done safely.
+		panic("run: no random bytes from the system")
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// newStream gives the stream up and starts another: no session, nothing
+// sent, a snapshot owed (A1, A7).
+func (a *Agent) newStream() {
+	a.stream, a.highestSent = name(), 0
+	a.session, a.epoch, a.numbered, a.components, a.settings, a.applyRequests, a.applyWaits = false, 0, false, false, false, false, false
+	a.pending, a.owed = nil, true
+}
+
+// jitter returns a time between half of d and d.
+func jitter(d time.Duration) time.Duration {
+	if d <= 1 {
+		return d
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(d/2)+1))
+	if err != nil {
+		return d
+	}
+	return d/2 + time.Duration(n.Int64())
+}
+
+// fail returns how long to wait after something failed: twice as long as
+// the time before, between the bounds, with jitter.
+func (a *Agent) fail() time.Duration {
+	a.backoff = grow(a.backoff, a.cfg.BackoffMin, a.cfg.BackoffMax)
+	return jitter(a.backoff)
+}
+
+func grow(d, lo, hi time.Duration) time.Duration {
+	switch {
+	case d < lo:
+		return lo
+	case d*2 > hi:
+		return hi
+	}
+	return d * 2
+}
+
+// Run is the loop. It is called while this process is the one agent of the
+// cluster (it holds the Lease), and returns when ctx ends. Called again, it
+// starts from what the Secret holds: another pod may have renewed the
+// identity meanwhile.
+func (a *Agent) Run(ctx context.Context) {
+	a.identity, a.session, a.stopped = false, false, ""
+	a.owed = true
+	// A run of this term ends with it: its context is this one. So does
+	// the wait for the hub's words.
+	defer a.endRun(ctx)
+	defer a.unfollow()
+	atOnce := 0
+	for ctx.Err() == nil {
+		wait := a.step(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		a.follow(ctx)
+		// Never a tight loop, whatever the steps answer.
+		if wait <= 0 {
+			if atOnce++; atOnce < maxAtOnce {
+				continue
+			}
+			wait = a.cfg.BackoffMin
+		}
+		atOnce = 0
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		case epoch := <-a.words:
+			t.Stop()
+			a.heard(epoch)
+		}
+	}
+}
+
+// step does the one next thing and returns how long to wait before the
+// step after it.
+func (a *Agent) step(ctx context.Context) time.Duration {
+	switch {
+	case a.stopped != "":
+		// A stopped agent reports to nobody: its run is called off.
+		if a.run != nil {
+			a.log.Warn("agent: the agent stopped reporting; the apply request it runs is called off", "request", a.run.request)
+			a.drop(a.run)
+		}
+		return a.whileStopped(ctx)
+	case !a.identity:
+		// A run is not kept alive by a step that has no session.
+		a.applySilent()
+		return a.applyWait(a.identify(ctx))
+	}
+	// A renewal that ends the step leaves the identity unread (the next
+	// step is the one above) or stops the agent: the silence is judged
+	// there.
+	if a.cfg.Link.RenewalDue() && !a.held() {
+		if wait, ended := a.renew(ctx); ended {
+			return a.applyWait(wait)
+		}
+	}
+	if !a.session {
+		a.applySilent()
+		return a.applyWait(a.hello(ctx))
+	}
+	// The run is reported first, and its silence judged after: a report
+	// the hub takes now counts.
+	wait, ended := a.applyStep(ctx)
+	a.applySilent()
+	if ended {
+		return wait
+	}
+	return a.applyWait(a.snapshot(ctx))
+}
+
+// final reports whether the hub's answer is final for the certificate the
+// agent holds: it stops reporting (A2).
+func final(err error) bool {
+	return errors.Is(err, linkclient.ErrRevoked) || errors.Is(err, linkclient.ErrUnknown) ||
+		errors.Is(err, linkclient.ErrCertificate) || errors.Is(err, linkclient.ErrExpired)
+}
+
+// call makes a call of the link. An answer that would be final is asked
+// for once more on a fresh connection before it is taken: a connection that
+// was made before a renewal or a new enrolment still shows the certificate
+// of before, and the hub's refusal of that one says nothing about the
+// certificate in use.
+func (a *Agent) call(fn func() error) error {
+	err := fn()
+	if errors.Is(err, linkclient.ErrRevoked) || errors.Is(err, linkclient.ErrUnknown) || errors.Is(err, linkclient.ErrCertificate) {
+		a.cfg.Link.Close()
+		a.log.Info("agent: the hub refused this agent's certificate; asking once more on a fresh connection", "answer", err.Error())
+		err = fn()
+	}
+	return err
+}
+
+// stop ends the reporting after an answer that is final for the
+// certificate. The process stays: it waits for the owner's next join
+// token.
+func (a *Agent) stop(ctx context.Context, err error) time.Duration {
+	// Nobody will follow a run of this agent's certificate.
+	if a.run != nil {
+		a.log.Warn("agent: the hub's answer is final for this agent's certificate; the apply request it runs is called off", "request", a.run.request)
+		a.drop(a.run)
+	}
+	a.session, a.pending = false, nil
+	a.deadBinding = a.cfg.Link.Binding()
+	switch {
+	case errors.Is(err, linkclient.ErrRevoked):
+		a.stopped = "the hub has revoked this agent's binding: the cluster was enrolled again, by another agent or with another join token"
+	case errors.Is(err, linkclient.ErrUnknown):
+		a.stopped = "the hub does not know this agent's binding: it lost its records, or the cluster was detached there"
+	case errors.Is(err, linkclient.ErrCertificate):
+		a.stopped = "the hub did not accept this agent's certificate: it has ended by the hub's clock"
+	default:
+		a.stopped = "this agent's certificate has ended"
+	}
+	return a.whileStopped(ctx)
+}
+
+const stoppedHint = "the agent does not report and reads nothing; the pod stays up. To report again: attach the cluster again, or issue a join token for it and put it into the Secret minosd-agent-join-token; the agent enrols with it by itself. To remove the agent: minosctl detach"
+
+// whileStopped says that the agent is stopped, and enrols again when the
+// owner has put another join token into the file.
+func (a *Agent) whileStopped(ctx context.Context) time.Duration {
+	// The Secret is read again at every look: another pod may have put an
+	// identity there, also after this one had begun to wait (a pod that
+	// lost the Lease while the hub's answer to its enrolment was on its
+	// way writes it late). An identity of another binding than the one
+	// this agent stopped with is taken, and no token is spent.
+	if ok, err := a.cfg.Link.Load(ctx); err == nil && ok {
+		if b := a.cfg.Link.Binding(); b != "" && b != a.deadBinding {
+			a.stopped, a.identity, a.backoff = "", true, 0
+			if b != a.binding {
+				a.newStream()
+				a.binding = b
+			}
+			a.log.Info("agent: the agent's Secret holds another identity for the hub than the one this agent stopped with; reporting again with it")
+			return 0
+		}
+	}
+	if stamp := a.stamp(); stamp.ok && stamp != a.tried && ctx.Err() == nil {
+		a.identity = false
+		return a.enrol(ctx)
+	}
+	a.say(slog.LevelError, StateStopped, a.stopped, "hint", stoppedHint)
+	return a.cfg.StoppedPoll
+}
+
+// stamp looks at the join token file without reading it.
+func (a *Agent) stamp() tokenStamp {
+	fi, err := os.Stat(a.cfg.JoinTokenFile)
+	if err != nil {
+		return tokenStamp{}
+	}
+	return tokenStamp{mod: fi.ModTime(), size: fi.Size(), ok: true}
+}
+
+// identify takes the identity the Secret holds, or enrols when it holds
+// none, or one that has ended.
+func (a *Agent) identify(ctx context.Context) time.Duration {
+	ok, err := a.cfg.Link.Load(ctx)
+	switch {
+	case err == nil && ok:
+		a.identity = true
+		// A stream belongs to one binding: when another pod enrolled anew
+		// while this one did not hold the Lease, the stream of before is
+		// given up.
+		if b := a.cfg.Link.Binding(); b != a.binding {
+			if a.binding != "" {
+				a.newStream()
+			}
+			a.binding = b
+		}
+		a.log.Info("agent: the identity for the hub was read from the agent's Secret")
+		return 0
+	case err == nil, errors.Is(err, linkclient.ErrExpired):
+		return a.enrol(ctx)
+	}
+	// Anything else is not overwritten: the Secret cannot be read, or holds
+	// what is not this cluster's identity of the pinned CA.
+	a.say(slog.LevelError, StateEnrolling, "the identity kept for the hub cannot be used, and nothing is enrolled over it", "error", err.Error())
+	return a.fail()
+}
+
+// enrol spends the join token in the file for a new identity, which the
+// link keeps in the Secret before it uses it.
+func (a *Agent) enrol(ctx context.Context) time.Duration {
+	stamp := a.stamp()
+	if !stamp.ok {
+		a.say(slog.LevelError, StateEnrolling, "the join token file cannot be seen; the agent has no identity for the hub")
+		return a.fail()
+	}
+	if stamp == a.tried {
+		// That token is spent. Wait for another.
+		if a.stopped == "" {
+			a.stopped = "the join token in the agent's file was already used or refused, and the agent has no identity for the hub"
+			a.deadBinding = a.cfg.Link.Binding()
+		}
+		a.say(slog.LevelError, StateStopped, a.stopped, "hint", stoppedHint)
+		return a.cfg.StoppedPoll
+	}
+	if a.cfg.CanKeepIdentity != nil {
+		if err := a.cfg.CanKeepIdentity(ctx); err != nil {
+			a.say(slog.LevelError, StateEnrolling, "a new identity could not be kept, so the join token is not spent", "error", err.Error())
+			return a.fail()
+		}
+	}
+	err := a.cfg.Link.Enrol(ctx, a.cfg.JoinTokenFile)
+	switch {
+	case err == nil:
+		a.tried = stamp
+		a.identity, a.stopped = true, ""
+		// A stream belongs to one binding.
+		a.newStream()
+		a.binding = a.cfg.Link.Binding()
+		a.backoff = 0
+		a.log.Info("agent: enrolled with the join token; the new identity is kept in the agent's Secret")
+		return 0
+	case errors.Is(err, linkclient.ErrJoinRefused):
+		a.tried = stamp
+		// Why the agent stopped before stays in what it says.
+		refused := "the hub refused the join token in the agent's file: it is unknown, used, expired or revoked"
+		if a.stopped != "" {
+			refused = a.stopped + "; and " + refused
+		} else {
+			a.deadBinding = a.cfg.Link.Binding()
+		}
+		a.stopped = refused
+		a.say(slog.LevelError, StateStopped, a.stopped, "hint", stoppedHint)
+		return a.cfg.StoppedPoll
+	}
+	a.say(slog.LevelWarn, StateEnrolling, "the enrolment failed; trying again", "error", err.Error(), "hint", enrolHint(err))
+	return a.fail()
+}
+
+// enrolHint is hint for an enrolment. The hub refuses the request of an
+// enrolment whose token counts when the certificate request is not for
+// the token's cluster: in practice, the cluster id the agent was given is
+// not the one the token was issued for. A request of another form (an
+// agent and a hub of different versions) gets the same answer, so the
+// hint says "most often" and ends with the versions.
+func enrolHint(err error) string {
+	if errors.Is(err, linkclient.ErrRequest) {
+		return "the hub refused the enrolment request. Most often the cluster id the agent was given is not the one the join token was issued for. Attach the cluster again with the id the hub gave the cluster (minosctl attach --cluster-id) and a join token issued for it. If both are right, compare the agent's version with the hub's"
+	}
+	return hint(err)
+}
+
+// hint is what the owner can do about an answer that is not final.
+func hint(err error) string {
+	switch {
+	case errors.Is(err, linkclient.ErrHubNotPinned):
+		return "what answers at the hub's address did not show a certificate of the pinned CA for the hub's name, inside its dates by this node's clock. Check the node's clock. If the hub's CA was replaced, attach the cluster again and then restart the agent's pod: a running agent reads the CA once, at its start. If neither, something else answers at that address"
+	case errors.Is(err, linkclient.ErrHandshakeRefused):
+		return "the hub refused this agent's certificate at the handshake. If this lasts, attach the cluster again and then restart the agent's pod: a running agent takes another join token only after the hub has answered that its certificate no longer counts"
+	case errors.Is(err, linkclient.ErrReportRefused):
+		return "the hub does not take what the snapshot carries: the agent's version and the hub's disagree about what may be sent. Compare the two versions"
+	case errors.Is(err, linkclient.ErrSnapshotTooLarge):
+		return "the cluster's snapshot is larger than the hub takes"
+	case errors.Is(err, linkclient.ErrRequest), errors.Is(err, linkclient.ErrBadAnswer):
+		return "the agent's version and the hub's may not speak the same protocol. Compare the two versions"
+	}
+	return ""
+}
+
+// clockAheadHint is what the owner can do about a node's clock ahead of the
+// hub's.
+const clockAheadHint = "check the clock of the node the agent runs on, and the hub's: one of them is off by days. Until they agree, the agent renews its certificate more often than usual, at half of what is left of each certificate by this node's clock. A clock ahead by the certificate's whole life (seven days) or more makes every certificate ended on arrival, and the agent stops"
+
+// held reports whether a renewal is held: the time set for it has not come
+// by the monotonic reading, nor by the wall clock. Either one ends the
+// hold: a clock set back ends it by the first, a clock set forward, which
+// brings the certificate's end nearer by this node's clock, by the second.
+func (a *Agent) held() bool {
+	now := a.now()
+	return now.Before(a.renewAfter) && now.Round(0).Before(a.renewAfter.Round(0))
+}
+
+// skewHold is how long a renewal waits after a certificate that was due on
+// arrival: half of what is left of it by this node's clock, so that it is
+// renewed before this node's clock calls it ended, and never below floor,
+// so that a certificate about to end is not asked for in a loop. While a
+// certificate is due on arrival, what is left of it by this node's clock is
+// at most two thirds of its life, so half of that is at most the third
+// after which a right clock renews.
+func skewHold(left, floor time.Duration) time.Duration {
+	return max(left/2, floor)
+}
+
+// renew asks for a new certificate when a third of the life of the one in
+// use has passed. ended says that the step is over. A certificate that is
+// due again as soon as it arrives means a clock ahead of the hub's: the
+// next renewal is held for half of what is left of it by this node's clock.
+func (a *Agent) renew(ctx context.Context) (wait time.Duration, ended bool) {
+	// A certificate that could not be kept is not asked for: the hub
+	// would sign one at every try.
+	if a.cfg.CanKeepIdentity != nil {
+		if err := a.cfg.CanKeepIdentity(ctx); err != nil {
+			if ctx.Err() != nil {
+				return 0, true
+			}
+			a.renewWait = grow(a.renewWait, a.cfg.BackoffMin, a.cfg.BackoffMax)
+			a.renewAfter = a.now().Add(jitter(a.renewWait))
+			a.log.Warn("agent: a renewed certificate could not be kept, so none is asked for; the agent goes on with the one it has and looks again", "error", err.Error())
+			// The Secret may hold another identity than this agent read:
+			// it is read again at the next step.
+			a.identity = false
+			return 0, true
+		}
+	}
+	err := a.call(func() error { return a.cfg.Link.Renew(ctx) })
+	switch {
+	case err == nil:
+		a.renewAfter, a.renewWait = time.Time{}, 0
+		a.log.Info("agent: the certificate for the hub was renewed and is kept in the agent's Secret")
+		if a.cfg.Link.RenewalDue() {
+			// The hub dated the certificate by its own clock, just now: it
+			// is due already only by a clock ahead of the hub's by more than
+			// a third of its life. By this node's clock the certificate ends
+			// sooner than by the hub's, so the hold is half of what is left
+			// by this node's clock: renewed after that, it is renewed before
+			// this node's clock calls it ended (which would stop the agent),
+			// and before the hub's does.
+			hold := skewHold(a.cfg.Link.NotAfter().Sub(a.now()), a.cfg.BackoffMin)
+			a.renewAfter = a.now().Add(hold)
+			a.log.Warn("agent: the certificate the hub has just signed is already due for renewal by this node's clock, so the node's clock is ahead of the hub's; the next renewal waits half of what is left of the certificate by this clock",
+				"wait", hold.String(), "hint", clockAheadHint)
+		}
+		return 0, false
+	case ctx.Err() != nil:
+		return 0, true
+	case final(err):
+		return a.stop(ctx, err), true
+	}
+	// The agent goes on with the certificate it has, and asks again later.
+	a.renewWait = grow(a.renewWait, a.cfg.BackoffMin, a.cfg.BackoffMax)
+	a.renewAfter = a.now().Add(jitter(a.renewWait))
+	a.log.Warn("agent: the certificate for the hub was not renewed; the agent goes on with the one it has and asks again", "error", err.Error(), "hint", hint(err))
+	return 0, false
+}
+
+// hello asks for a session.
+func (a *Agent) hello(ctx context.Context) time.Duration {
+	gen, err := a.cfg.KeyGeneration(ctx)
+	if err != nil {
+		a.say(slog.LevelError, StateConnecting, "the digest key cannot be read; without it nothing is sent", "error", err.Error())
+		return a.fail()
+	}
+	var sess linkclient.Session
+	err = a.call(func() (err error) {
+		// The buffer is empty: this agent buffers nothing. An empty
+		// buffer is one above the highest position sent.
+		sess, err = a.cfg.Link.Hello(ctx, linkclient.Hello{Stream: a.stream, KeyGeneration: gen,
+			BufferedLow: a.highestSent + 1, BufferedHigh: a.highestSent, AgentVersion: a.version, Manage: a.manage()})
+		return err
+	})
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return 0
+	case errors.Is(err, linkclient.ErrBusy):
+		// A2. Another stream holds the session: another pod of the agent,
+		// or this one before it started again, until the hub's session
+		// timeout.
+		a.busy = grow(a.busy, a.cfg.BusyMin, a.cfg.BusyMax)
+		a.say(slog.LevelInfo, StateWaiting, "another stream holds the cluster's session at the hub; waiting for it to end")
+		return jitter(a.busy)
+	case final(err):
+		return a.stop(ctx, err)
+	default:
+		if errors.Is(err, linkclient.ErrNoIdentity) {
+			a.identity = false
+		}
+		a.say(slog.LevelWarn, StateConnecting, "no session with the hub; trying again", "error", err.Error(), "hint", hint(err))
+		return a.fail()
+	}
+	a.busy = 0
+	// A4: a position the hub tells is held against what this agent sent,
+	// before anything else is done with the answer.
+	if sess.HasPosition && sess.Position > a.highestSent {
+		a.taken("in the answer to Hello")
+		return a.fail()
+	}
+	if !sess.Numbered && a.highestSent > 0 {
+		// This stream was numbered for a hub that took numbered snapshots,
+		// and this hub does not (an older version of it answers now). Its
+		// view of the stream may stand below what this agent numbered, and
+		// it refuses a jump it is not told the reason of: a new stream
+		// starts at 0. It waits for the session just granted to end.
+		a.log.Warn("agent: the hub no longer takes numbered snapshots; starting a new stream", "stream", a.stream)
+		a.newStream()
+		return a.fail()
+	}
+	// The hub may say that deltas can go on; this agent has none, and a
+	// snapshot is what follows either way.
+	a.session, a.epoch, a.owed, a.numbered, a.components, a.settings = true, sess.Epoch, true, sess.Numbered, sess.Components, sess.Settings
+	// A hub of the new session may have the intent calls that the last
+	// one had not, and may take apply requests.
+	a.noIntent = false
+	a.applyRequests, a.noApply = sess.ApplyRequests, false
+	a.applyWaits, a.woken = sess.ApplyWait, false
+	// A snapshot read before this session is not sent in it: it is read
+	// anew. Another process of the agent may have published a newer one
+	// while this one did not hold the session, and a snapshot of another
+	// stream is not ordered against it.
+	a.pending, a.next = nil, 1
+	a.log.Info("agent: the hub granted a session", "epoch", sess.Epoch, "stream", a.stream, "numbered", sess.Numbered, "components", sess.Components, "settings", sess.Settings,
+		"manage", a.manage(), "applyRequests", sess.ApplyRequests, "applyWait", sess.ApplyWait)
+	return 0
+}
+
+// taken is A4: someone else wrote on the agent's stream. The agent raises
+// an alert and starts a new stream with a snapshot.
+func (a *Agent) taken(where string) {
+	a.log.Error("agent: ALERT: the hub holds this agent's stream at a position beyond everything this agent sent on it, "+where+
+		": someone else wrote on the stream with this agent's certificate. The agent starts a new stream with a snapshot. "+
+		"If no second agent of this cluster is known to you, detach the cluster and attach it again: that ends the certificate", "stream", a.stream)
+	a.newStream()
+}
+
+// snapshot reads the cluster when a pass is due and sends what it read.
+func (a *Agent) snapshot(ctx context.Context) time.Duration {
+	now := a.now()
+	// A snapshot that could not be sent is tried again as it is while it
+	// is younger than a period; after that the cluster is read anew.
+	if a.pending != nil && now.Sub(a.collectedAt) >= a.cfg.Period {
+		a.pending, a.owed = nil, true
+	}
+	if a.pending == nil {
+		if !a.owed && now.Before(a.nextAt) {
+			return a.nextAt.Sub(now)
+		}
+		observed, err := a.cfg.Collect(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return 0
+			}
+			a.say(slog.LevelError, StateReporting, "the cluster could not be read; nothing is sent", "error", err.Error())
+			return a.fail()
+		}
+		if !a.components {
+			// A hub that does not take the system components refuses a
+			// chunk that holds one: it is sent the rest.
+			observed = observe.WithoutComponents(observed)
+		}
+		if !a.settings {
+			// Nor does a hub that does not take the settings.
+			observed = observe.WithoutSettings(observed)
+		}
+		chunks, err := report.Chunks(observed)
+		if err != nil {
+			a.say(slog.LevelError, StateReporting, "what was read cannot be put into chunks; nothing is sent", "error", err.Error())
+			return a.fail()
+		}
+		// For a hub that takes numbered snapshots, each read is the next
+		// position of the stream, declared a whole re-read: a late copy of
+		// an older one is then below the hub's mark. For another hub the
+		// snapshot reflects the position the stream is at.
+		snap := &linkclient.Snapshot{Stream: a.stream, ID: name(), KeyGeneration: observed.KeyGen}
+		if a.numbered {
+			a.highestSent++
+			snap.Reason = linkclient.ReasonReRead
+		}
+		snap.AsOf, snap.HighestSent = a.highestSent, a.highestSent
+		for _, c := range chunks {
+			snap.Chunks = append(snap.Chunks, linkclient.SnapshotChunk{Objects: c.Objects, Problems: c.Problems})
+		}
+		// The snapshot's age counts from the end of the read: a pass that
+		// takes longer than a period is not thrown away at its first
+		// failure. The next pass is due a period after this one began.
+		a.pending, a.next, a.collectedAt = snap, 1, a.now()
+		a.owed, a.nextAt = false, now.Add(a.cfg.Period)
+		for _, p := range observed.Problems {
+			if p.Code == observe.ProblemTooMany && p.What == observe.KindMember {
+				a.log.Warn("agent: the cluster has more machines than one snapshot holds; the rest is not read and not reported", "most", MaxMachines)
+				break
+			}
+		}
+	}
+
+	var next int
+	err := a.call(func() (err error) {
+		next, err = a.cfg.Link.SendSnapshot(ctx, a.epoch, *a.pending, a.next)
+		if next >= 1 && next <= len(a.pending.Chunks) {
+			a.next = next
+		}
+		return err
+	})
+	var stale *linkclient.StaleError
+	switch {
+	case err == nil:
+		chunks := len(a.pending.Chunks)
+		machines := machinesOf(a.pending)
+		a.pending, a.again, a.backoff = nil, 0, 0
+		a.mu.Lock()
+		a.status.Published++
+		a.mu.Unlock()
+		a.say(slog.LevelInfo, StateReporting, "", "chunks", chunks)
+		a.log.Debug("agent: the hub published a snapshot", "chunks", chunks)
+		// Once a period, after the snapshot that put the machines into
+		// the hub's view: the intent is read and compared.
+		if wait, ended := a.compareIntent(ctx, machines); ended {
+			return wait
+		}
+		if wait := a.nextAt.Sub(a.now()); wait > a.cfg.BackoffMin {
+			return wait
+		}
+		// A pass that took longer than the period is not followed by the
+		// next at once.
+		return a.cfg.BackoffMin
+	case ctx.Err() != nil:
+		return 0
+	case errors.Is(err, linkclient.ErrFenced):
+		// A2: disconnect, back off, say Hello again. The snapshot is kept
+		// for the next session.
+		a.session = false
+		a.cfg.Link.Close()
+		a.say(slog.LevelInfo, StateConnecting, "the hub answered Fenced: the session is no longer this agent's; asking for a new one")
+		return a.fail()
+	case errors.Is(err, linkclient.ErrSnapshotAgain):
+		// The hub asks for the snapshot from its first chunk: once at
+		// once, then with pauses.
+		a.next = 1
+		if a.again++; a.again == 1 {
+			return 0
+		}
+		a.say(slog.LevelInfo, StateReporting, "the hub asks for the snapshot from its first chunk again")
+		return a.fail()
+	case errors.As(err, &stale) && a.numbered:
+		// The hub's mark of the stream is above the snapshot and within
+		// what this agent sent (the link held it against that, A4): the
+		// next read is numbered above everything sent, so it follows on
+		// this stream.
+		a.pending, a.owed = nil, true
+		a.log.Info("agent: the hub holds this agent's stream above the snapshot; reading the cluster again", "stream", a.stream)
+		return a.fail()
+	case errors.As(err, &stale):
+		// The hub's mark of the stream is above the snapshot and within
+		// what this agent sent (the link held it against that, A4): a
+		// snapshot of where the agent is now follows. This agent is never
+		// above the snapshot it just sent, so it cannot follow on this
+		// stream and starts another.
+		a.log.Warn("agent: the hub holds this agent's stream above the snapshot; starting a new stream with a snapshot", "stream", a.stream)
+		a.newStream()
+		return a.fail()
+	case errors.Is(err, linkclient.ErrStreamTaken):
+		a.taken("in the answer to a snapshot")
+		return a.fail()
+	case errors.Is(err, linkclient.ErrReportRefused), errors.Is(err, linkclient.ErrSnapshotTooLarge):
+		// Sending the same again does not help: the cluster is read anew
+		// after a pause.
+		a.pending, a.owed = nil, true
+		a.say(slog.LevelError, StateReporting, "the hub refused the snapshot; the cluster is read again later", "error", err.Error(), "hint", hint(err))
+		return a.fail()
+	case final(err):
+		return a.stop(ctx, err)
+	case errors.Is(err, linkclient.ErrRequest) && a.pending.Reason == linkclient.ReasonReRead:
+		// A hub that refuses a numbered snapshot for its form may be an
+		// older version than the one that granted the session: it kept the
+		// session in its store and does not know the reason. A new stream
+		// asks for a session, and its answer says whether to number.
+		a.say(slog.LevelWarn, StateReporting, "the hub refused a numbered snapshot; starting a new stream", "error", err.Error(), "hint", hint(err))
+		a.newStream()
+		return a.fail()
+	}
+	if errors.Is(err, linkclient.ErrNoIdentity) {
+		a.identity = false
+	}
+	// The hub could not answer, or the network failed: the chunk whose
+	// answer did not come is sent again (A3).
+	a.say(slog.LevelWarn, StateReporting, "a snapshot was not taken; sending again", "error", err.Error(), "hint", hint(err))
+	return a.fail()
+}
+
+// Goodbye is said once, when the process ends while it holds the Lease: if
+// the agent's own Deployment is going for good (Config.Going), the agent
+// ends its session with one Leave, so that the hub shows the cluster as
+// detached at once and not only after its silence. Anything else, and any
+// error, says nothing: a restart, a rollout and a drain leave the
+// Deployment as it was, and an answer that cannot be read is no answer.
+//
+// It is a courtesy and never a mechanism: it is sent once, not retried,
+// and the whole of it, the read included, ends within GoodbyeTimeout
+// whatever ctx says, which may have ended already. It reports whether the
+// hub took the goodbye. Called after Run has returned, by the goroutine
+// that ran it.
+func (a *Agent) Goodbye(ctx context.Context) bool {
+	if a.cfg.Going == nil || !a.session || a.stopped != "" || a.epoch == 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), GoodbyeTimeout)
+	defer cancel()
+	readCtx, readCancel := context.WithTimeout(ctx, goingTimeout)
+	going, err := a.cfg.Going(readCtx)
+	readCancel()
+	switch {
+	case err != nil:
+		a.log.Info("agent: no goodbye to the hub: whether the agent's Deployment is being deleted could not be read", "why", err.Error())
+		return false
+	case !going:
+		a.log.Info("agent: no goodbye to the hub: the agent's Deployment stays, so this is a restart")
+		return false
+	}
+	epoch, stream := a.epoch, a.stream
+	a.session = false
+	if err := a.cfg.Link.Leave(ctx, epoch, stream); err != nil {
+		a.log.Info("agent: the agent's Deployment is being deleted; the goodbye to the hub was not taken, and the hub will see the agent silent instead", "why", err.Error())
+		return false
+	}
+	a.log.Info("agent: the agent's Deployment is being deleted; the hub took the goodbye and shows the cluster as detached")
+	return true
+}

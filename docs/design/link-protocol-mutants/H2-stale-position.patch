@@ -1,0 +1,21 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -238,7 +238,7 @@
+          THEN IF ~CurrentChunk(r, m) THEN r
+               \* The hub holds the stream at a position and does not say
+               \* which: the agent cannot know that it is its own.
+-              ELSE IF rep.why = "Stale" /\ rep.pos = None THEN NewStream(r)
++              ELSE IF FALSE THEN NewStream(r)
+               ELSE Resnap(r)
+          ELSE IF r.sync = "Streaming" /\ r.kg = m.kg THEN Resnap(r) ELSE r
+     [] rep.t = "Resend" ->
+@@ -482,7 +482,8 @@
+   \* The sender named the stream, so it is told the mark of that stream.
+   ELSE IF m.asOf < Mark(m.st)
+     THEN Out(db, "Live",
+-             [t |-> "NeedSnapshot", why |-> "Stale", pos |-> Mark(m.st)],
++             [t |-> "NeedSnapshot", why |-> "Stale",
++              pos |-> IF v # None /\ v.st = m.st THEN v.seq ELSE None],
+              audit)
+   \* The first chunk opens an assembly; the others come in order.
+   ELSE IF ~(m.i = 1 \/ m.i = got + 1)

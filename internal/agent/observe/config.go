@@ -1,0 +1,226 @@
+package observe
+
+import (
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/siderolabs/talos/pkg/machinery/config"
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+
+	"github.com/minosfleet/minosd/internal/agent/allowlist"
+)
+
+// ConfigKindPrefix starts the kind of an object that is a document of the
+// machine configuration.
+const ConfigKindPrefix = "config/"
+
+// ErrConfigNotUnderstood is returned when this build's Talos machinery
+// cannot decode a machine configuration. The machinery's own error is
+// dropped on purpose: it quotes the lines it could not decode.
+var ErrConfigNotUnderstood = errors.New("observe: the machine configuration cannot be decoded by the Talos machinery of this build; nothing of it is sent")
+
+// redactedText is what the machinery's redaction puts in place of a secret.
+// The pipeline never looks for it: it compares each field before and after
+// the redaction.
+const redactedText = "REDACTED"
+
+// configPipeline turns the bytes of a machine configuration into objects.
+// The order is fixed: the Talos machinery's redaction, then the allow-list,
+// then digests for everything the allow-list does not let through in clear.
+type configPipeline struct {
+	list *allowlist.List
+	key  *Key
+
+	// The two steps that keep values in the cluster. They are fields so that
+	// the marker test can show what leaves when one of them is missing; no
+	// code outside the tests sets them.
+	redact func(config.Provider) config.Provider
+	decide func(p *configPipeline, objectKind, docKind string, leaf allowlist.ValueLeaf) Value
+}
+
+// ConfigObjects returns one object per document of the machine configuration
+// in raw. list is the allow-list of the machine's Talos line, or nil when
+// the line has none: then every value is a digest. On any error nothing of
+// the configuration is returned.
+func ConfigObjects(machine string, raw []byte, list *allowlist.List, key *Key) ([]Object, error) {
+	if key == nil {
+		return nil, errors.New("observe: no digest key; nothing is sent without one")
+	}
+	p := &configPipeline{list: list, key: key}
+	return p.objects(machine, raw)
+}
+
+func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, err error) {
+	// A panic anywhere below (a type of the machinery that behaves in a way
+	// this code did not foresee) must not leave half a result behind.
+	defer func() {
+		if recover() != nil {
+			objects, err = nil, errors.New("observe: reading the machine configuration failed unexpectedly; nothing of it is sent")
+		}
+	}()
+	redact := p.redact
+	if redact == nil {
+		redact = func(c config.Provider) config.Provider { return c.RedactSecrets(redactedText) }
+	}
+	decide := p.decide
+	if decide == nil {
+		decide = (*configPipeline).allowListed
+	}
+
+	// The node has accepted this configuration; it is read here, not judged,
+	// so the loader's validation is off. Decoding stays strict: an unknown
+	// kind or field is an error.
+	loaded, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+	if err != nil {
+		return nil, ErrConfigNotUnderstood
+	}
+	redacted := redact(loaded)
+	before, after := loaded.Documents(), redacted.Documents()
+	if len(before) != len(after) {
+		return nil, errors.New("observe: the redacted configuration has another number of documents; nothing of it is sent")
+	}
+
+	objects = make([]Object, 0, len(after))
+	for i, doc := range after {
+		docKind := doc.Kind()
+		if docKind == "" {
+			docKind = allowlist.LegacyKind
+		}
+		if k := before[i].Kind(); k != doc.Kind() {
+			return nil, errors.New("observe: the redacted configuration has its documents in another order; nothing of it is sent")
+		}
+		objectKind := ConfigKindPrefix + docKind
+
+		// What each field held before the redaction, to compare with only.
+		original := map[string][]byte{}
+		err := allowlist.WalkValue(reflect.ValueOf(before[i]), func(l allowlist.ValueLeaf) {
+			c, err := allowlist.Canonical(l.Shape, l.Value)
+			if err != nil {
+				c = nil
+			}
+			original[rawPath(l.Steps)] = c
+		})
+		if err != nil {
+			return nil, errors.New("observe: a document of the configuration cannot be walked; nothing of it is sent")
+		}
+
+		obj := Object{Machine: machine, Kind: objectKind}
+		seen := map[string]bool{}
+		err = allowlist.WalkValue(reflect.ValueOf(doc), func(l allowlist.ValueLeaf) {
+			rp := rawPath(l.Steps)
+			seen[rp] = true
+			f := Field{Path: p.path(objectKind, l.Steps)}
+			was, existed := original[rp]
+			now, cerr := allowlist.Canonical(l.Shape, l.Value)
+			switch {
+			case !existed || was == nil || (cerr == nil && !bytes.Equal(was, now)):
+				// The redaction made or changed this field: it is a secret.
+				f.Value = Value{Kind: KindWithheld, Withheld: WithheldSecret}
+			default:
+				f.Value = decide(p, objectKind, docKind, l)
+			}
+			obj.Fields = append(obj.Fields, f)
+		})
+		if err != nil {
+			return nil, errors.New("observe: a document of the configuration cannot be walked; nothing of it is sent")
+		}
+		// A field the redaction removed altogether is a secret as well.
+		err = allowlist.WalkValue(reflect.ValueOf(before[i]), func(l allowlist.ValueLeaf) {
+			if !seen[rawPath(l.Steps)] {
+				obj.Fields = append(obj.Fields, Field{Path: p.path(objectKind, l.Steps), Value: Value{Kind: KindWithheld, Withheld: WithheldSecret}})
+			}
+		})
+		if err != nil {
+			return nil, errors.New("observe: a document of the configuration cannot be walked; nothing of it is sent")
+		}
+
+		sort.SliceStable(obj.Fields, func(a, b int) bool { return obj.Fields[a].Path < obj.Fields[b].Path })
+		if docKind != allowlist.LegacyKind {
+			for _, f := range obj.Fields {
+				if f.Path == "name" {
+					obj.Name = f.Value
+				}
+			}
+		}
+		objects = append(objects, obj)
+	}
+	return objects, nil
+}
+
+// allowListed is the decision for one field that the redaction left as it
+// was: clear when the list of the machine's line says so and the value has
+// the form the list names, a digest in every other case.
+func (p *configPipeline) allowListed(objectKind, docKind string, l allowlist.ValueLeaf) Value {
+	if e, ok := p.list.Lookup(docKind, l.Template); ok && e.Class == allowlist.Clear && e.Shape == l.Shape {
+		if s, ok := allowlist.Render(e.Format, l.Shape, l.Value); ok {
+			return Value{Kind: KindClear, Clear: s}
+		}
+	}
+	c, err := allowlist.Canonical(l.Shape, l.Value)
+	if err != nil {
+		return Value{Kind: KindWithheld, Withheld: WithheldUnreadable}
+	}
+	return p.key.Digest(objectKind, l.Template, c)
+}
+
+// rawPath names a leaf inside this process, to match a field before and
+// after the redaction. It holds map keys as they are and is never sent.
+func rawPath(steps []allowlist.Step) string {
+	var b strings.Builder
+	for _, s := range steps {
+		switch {
+		case s.IsIndex:
+			b.WriteString("[" + strconv.Itoa(s.Index) + "]")
+		case s.IsKey:
+			b.WriteString("{" + strconv.Quote(s.Key) + "}")
+		default:
+			b.WriteString("." + strconv.Quote(s.Field))
+		}
+	}
+	return b.String()
+}
+
+// path is the path of a field as it is sent. Field names come from the
+// Talos types. The key of a map entry is the owner's text: it is shown as a
+// digest, cut to 128 bits, unless the list allows that map's keys in clear.
+func (p *configPipeline) path(objectKind string, steps []allowlist.Step) string {
+	var b strings.Builder
+	template := ""
+	for _, s := range steps {
+		switch {
+		case s.IsIndex:
+			template += "[]"
+			b.WriteString("[" + strconv.Itoa(s.Index) + "]")
+		case s.IsKey:
+			keyTemplate := template + "{}" + allowlist.KeySuffix
+			template += "{}"
+			b.WriteString("{" + p.keyRef(objectKind, keyTemplate, s.Key) + "}")
+		default:
+			if template == "" {
+				template = s.Field
+			} else {
+				template += "." + s.Field
+				b.WriteString(".")
+			}
+			b.WriteString(s.Field)
+		}
+	}
+	return b.String()
+}
+
+func (p *configPipeline) keyRef(objectKind, keyTemplate, key string) string {
+	docKind := strings.TrimPrefix(objectKind, ConfigKindPrefix)
+	kv := reflect.ValueOf(key)
+	if e, ok := p.list.Lookup(docKind, keyTemplate); ok && e.Class == allowlist.Clear && e.Shape == allowlist.ShapeMapKey {
+		if s, ok := allowlist.Render(e.Format, allowlist.ShapeMapKey, kv); ok {
+			return "=" + s
+		}
+	}
+	d := p.key.Digest(objectKind, keyTemplate, []byte("s:"+key))
+	return "#" + hex.EncodeToString(d.Digest[:16])
+}

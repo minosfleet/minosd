@@ -1,0 +1,317 @@
+{
+  "generated": "from internal/attach/inventory.go by make web-inventory-gen; do not edit",
+  "namespace": "minosd-system",
+  "lines": [
+    {
+      "line": "1.13",
+      "change": "the field `machine.features.kubernetesTalosAPIAccess` (enabled, role `os:admin`, namespace `minosd-system`) in the configuration of every control plane machine, applied without a reboot. A field `machine.features.kubernetesTalosAPIAccess` that is there and switched off is replaced, not merged into; a feature that is on already and lets the agent in is not changed at all. `minosctl attach --apply` records what it found, per machine, in the ConfigMap `minosd-system/minosd-attach-record` before it changes a machine",
+      "undo": "`minosctl detach`, given `--record-file` once for every `attach-record.yaml` that `attach --apply` wrote on your machine, puts every machine back to exactly what the record says, where the record in the cluster and those files say the same: the form attach wrote is removed, and a field that was there before is written back as it was (an empty field, `enabled: false`, its lists), in one apply of the whole configuration through the Talos API without a reboot. A machine that is no longer as attach left it is not changed. Without the files, or where they and the record differ, no machine is changed and the patch is printed. Without a record (attach by hand) detach does not change the Talos configuration: it never switches off a feature it cannot prove it switched on, and prints the patch to apply by hand. An upgrade to Talos 1.14 keeps the field; detach finds it there",
+      "forms": [
+        {
+          "form": "field",
+          "name": "the field `machine.features.kubernetesTalosAPIAccess`",
+          "attachedOn": "1.13"
+        }
+      ]
+    },
+    {
+      "line": "1.14",
+      "change": "the document `KubeTalosAPIAccessConfig` (role `os:admin`, namespace `minosd-system`) in the configuration of every control plane machine, applied without a reboot. A field `machine.features.kubernetesTalosAPIAccess` that is there and switched off is replaced, not merged into; a feature that is on already and lets the agent in is not changed at all. `minosctl attach --apply` records what it found, per machine, in the ConfigMap `minosd-system/minosd-attach-record` before it changes a machine",
+      "undo": "`minosctl detach`, given `--record-file` once for every `attach-record.yaml` that `attach --apply` wrote on your machine, puts every machine back to exactly what the record says, where the record in the cluster and those files say the same: the form attach wrote is removed, and a field that was there before is written back as it was (an empty field, `enabled: false`, its lists), in one apply of the whole configuration through the Talos API without a reboot. A machine that is no longer as attach left it is not changed. Without the files, or where they and the record differ, no machine is changed and the patch is printed. Without a record (attach by hand) detach does not change the Talos configuration: it never switches off a feature it cannot prove it switched on, and prints the patch to apply by hand. On a cluster that was attached on Talos 1.13 and upgraded since, the change is still the field of Talos 1.13, and that is what detach removes",
+      "forms": [
+        {
+          "form": "document",
+          "name": "the document `KubeTalosAPIAccessConfig`",
+          "attachedOn": "1.14"
+        },
+        {
+          "form": "field",
+          "name": "the field `machine.features.kubernetesTalosAPIAccess`",
+          "attachedOn": "1.13"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "ref": "Namespace minosd-system",
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "namespace": "",
+      "name": "minosd-system",
+      "by": "attach",
+      "why": "holds everything else attach creates; enforces the Pod Security Standard \"restricted\"",
+      "removal": "last"
+    },
+    {
+      "ref": "Deployment.apps minosd-system/minosd-agent",
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "namespace": "minosd-system",
+      "name": "minosd-agent",
+      "by": "attach",
+      "why": "the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`",
+      "removal": "by-name"
+    },
+    {
+      "ref": "RoleBinding.rbac.authorization.k8s.io minosd-system/minosd-agent-manage",
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-manage",
+      "by": "attach",
+      "why": "only in the manage mode, from `manage.yaml`, which the owner applies: gives the Role below to the agent's service account",
+      "removal": "by-name"
+    },
+    {
+      "ref": "Role.rbac.authorization.k8s.io minosd-system/minosd-agent-manage",
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-manage",
+      "by": "attach",
+      "why": "only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine, and nothing else",
+      "removal": "by-name"
+    },
+    {
+      "ref": "NetworkPolicy.networking.k8s.io minosd-system/minosd-agent",
+      "apiVersion": "networking.k8s.io/v1",
+      "kind": "NetworkPolicy",
+      "namespace": "minosd-system",
+      "name": "minosd-agent",
+      "by": "attach",
+      "why": "allows no connection into the agent's pod: its list of rules is written out empty, and attach reads it back. It does not limit connections out",
+      "removal": "by-name"
+    },
+    {
+      "ref": "ServiceAccount.talos.dev minosd-system/minosd-agent-talos-secrets",
+      "apiVersion": "talos.dev/v1alpha1",
+      "kind": "ServiceAccount",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-talos-secrets",
+      "by": "attach",
+      "why": "asks Talos for a Talos API certificate with the role `os:admin`",
+      "removal": "by-name"
+    },
+    {
+      "ref": "Secret minosd-system/minosd-agent-talos-secrets",
+      "apiVersion": "v1",
+      "kind": "Secret",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-talos-secrets",
+      "by": "Talos",
+      "why": "the Talos API certificate and key of the agent, issued for six hours and renewed by Talos; goes when the object above is deleted",
+      "removal": "by-name"
+    },
+    {
+      "ref": "Secret minosd-system/minosd-agent-link",
+      "apiVersion": "v1",
+      "kind": "Secret",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-link",
+      "by": "attach",
+      "why": "for the agent's own key and its certificate for the hub. Attach creates it empty; the agent's account may read and update it, by its name, and has no right to create or delete it",
+      "removal": "by-name"
+    },
+    {
+      "ref": "Secret minosd-system/minosd-agent-digest-key",
+      "apiVersion": "v1",
+      "kind": "Secret",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-digest-key",
+      "by": "attach",
+      "why": "the digest key of the cluster. Attach creates it empty; the agent fills it once with the key under which it digests every value it does not send in clear. The key never leaves the cluster",
+      "removal": "by-name"
+    },
+    {
+      "ref": "Secret minosd-system/minosd-agent-join-token",
+      "apiVersion": "v1",
+      "kind": "Secret",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-join-token",
+      "by": "attach",
+      "why": "the join token, created from the owner's file; single use",
+      "removal": "by-name"
+    },
+    {
+      "ref": "Lease.coordination.k8s.io minosd-system/minosd-agent",
+      "apiVersion": "coordination.k8s.io/v1",
+      "kind": "Lease",
+      "namespace": "minosd-system",
+      "name": "minosd-agent",
+      "by": "attach",
+      "why": "makes sure one agent pod works at a time. Attach creates it held by nobody; the agent's account may read and update it, by its name, and has no right to create or delete it",
+      "removal": "by-name"
+    },
+    {
+      "ref": "ConfigMap minosd-system/minosd-agent-hub",
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-hub",
+      "by": "attach",
+      "why": "the hub's CA certificate, the only authority the agent trusts for the hub",
+      "removal": "by-name"
+    },
+    {
+      "ref": "RoleBinding.rbac.authorization.k8s.io minosd-system/minosd-agent-digest-key",
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-digest-key",
+      "by": "attach",
+      "why": "gives the Role below to the agent's service account",
+      "removal": "by-name"
+    },
+    {
+      "ref": "Role.rbac.authorization.k8s.io minosd-system/minosd-agent-digest-key",
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-digest-key",
+      "by": "attach",
+      "why": "lets the agent read and fill the digest key Secret, by its name, and nothing else",
+      "removal": "by-name"
+    },
+    {
+      "ref": "RoleBinding.rbac.authorization.k8s.io minosd-system/minosd-agent",
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "namespace": "minosd-system",
+      "name": "minosd-agent",
+      "by": "attach",
+      "why": "gives the Role below to the agent's service account",
+      "removal": "by-name"
+    },
+    {
+      "ref": "Role.rbac.authorization.k8s.io minosd-system/minosd-agent",
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "namespace": "minosd-system",
+      "name": "minosd-agent",
+      "by": "attach",
+      "why": "lets the agent's account read and update the Secret for its key for the hub and its Lease, by their names, and read its own Deployment, by its name, to say goodbye to the hub when the Deployment is being deleted; nothing else: no create, no list, no delete",
+      "removal": "by-name"
+    },
+    {
+      "ref": "ServiceAccount minosd-system/minosd-agent",
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "namespace": "minosd-system",
+      "name": "minosd-agent",
+      "by": "attach",
+      "why": "the Kubernetes identity of the agent",
+      "removal": "by-name"
+    },
+    {
+      "ref": "ConfigMap minosd-system/minosd-attach-record",
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "namespace": "minosd-system",
+      "name": "minosd-attach-record",
+      "by": "attach",
+      "why": "the record of `minosctl attach --apply`: the form in which the configuration of every control plane machine held the Talos feature before attach. Detach puts each machine back to it, then removes it; it stays, with the namespace, while a machine could not be put back. It holds no key, certificate or token",
+      "removal": "after-talos"
+    },
+    {
+      "ref": "ReplicaSet.apps minosd-system/minosd-agent-*",
+      "apiVersion": "apps/v1",
+      "kind": "ReplicaSet",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-*",
+      "by": "Kubernetes",
+      "why": "made for the Deployment, as `minosd-agent-<hash>`. Detach knows it by that generated name together with the labels attach's Deployment gives the agent's pods and `pod-template-hash` equal to the hash in the name. It deletes it after the Deployment and waits until it is gone, also when nothing owns it any more. Any other ReplicaSet whose name begins with `minosd-agent-` is not attach's and is left",
+      "removal": "with-owner"
+    },
+    {
+      "ref": "Pod minosd-system/minosd-agent-*",
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "namespace": "minosd-system",
+      "name": "minosd-agent-*",
+      "by": "Kubernetes",
+      "why": "the agent's pod, made for the Deployment, as `minosd-agent-<hash>-<5 characters>`. Detach knows it as it knows the ReplicaSet, deletes it after the Deployment and waits until it is gone, also when nothing owns it any more. Any other pod whose name begins with `minosd-agent-` is not attach's and is left",
+      "removal": "with-owner"
+    },
+    {
+      "ref": "ConfigMap minosd-system/kube-root-ca.crt",
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "namespace": "minosd-system",
+      "name": "kube-root-ca.crt",
+      "by": "Kubernetes",
+      "why": "made in every namespace; goes with the namespace",
+      "removal": "with-owner"
+    },
+    {
+      "ref": "ServiceAccount minosd-system/default",
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "namespace": "minosd-system",
+      "name": "default",
+      "by": "Kubernetes",
+      "why": "made in every namespace; goes with the namespace",
+      "removal": "with-owner"
+    },
+    {
+      "ref": "Event minosd-system/*",
+      "apiVersion": "v1",
+      "kind": "Event",
+      "namespace": "minosd-system",
+      "name": "*",
+      "by": "Kubernetes",
+      "why": "records about the objects above, and in the manage mode the agent's record of each step of an apply on a machine (its reason is the state, its message the machine, the state and the reason); expire after the cluster's time to live for Events, an hour by default, and go with the namespace",
+      "removal": "with-owner"
+    },
+    {
+      "ref": "RoleBinding.rbac.authorization.k8s.io kube-system/minosd-agent-components",
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "namespace": "kube-system",
+      "name": "minosd-agent-components",
+      "by": "attach",
+      "why": "gives the Role below to the agent's service account. Not in the namespace: it does not go with it, and detach deletes it by its name",
+      "removal": "by-name"
+    },
+    {
+      "ref": "Role.rbac.authorization.k8s.io kube-system/minosd-agent-components",
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "namespace": "kube-system",
+      "name": "minosd-agent-components",
+      "by": "attach",
+      "why": "lets the agent list the Deployments and DaemonSets of `kube-system`, and nothing else: no get, no watch, no other kind or namespace. The agent asks only for their Table form without the objects (name, ready, desired, images), so no pod template and no environment value reaches it; that is the agent's request, not a bound of the cluster: whoever holds the agent's ServiceAccount token can list them whole, environment values included. Not in the namespace: detach deletes it by its name",
+      "removal": "by-name"
+    }
+  ],
+  "remains": [
+    {
+      "what": "CustomResourceDefinition `serviceaccounts.talos.dev`",
+      "note": "the kind of the Talos ServiceAccount"
+    },
+    {
+      "what": "APIService `v1alpha1.talos.dev`",
+      "note": "registered by the API server itself for that kind"
+    },
+    {
+      "what": "Service `default/talos`",
+      "note": "the address of the Talos API inside the cluster"
+    },
+    {
+      "what": "EndpointSlices of the Service `default/talos` (seen: `default/talos-ipv4`)",
+      "note": "the control plane machines behind that Service"
+    },
+    {
+      "what": "IPAddress of the Service `default/talos`",
+      "note": "the cluster address Kubernetes allocated for it"
+    },
+    {
+      "what": "key `_serviceaccounts.talos.dev_apiextensions.k8s.io_CustomResourceDefinition` in ConfigMap `kube-system/talos-bootstrap-manifests-inventory`",
+      "note": "Talos's own record that it created the kind; the ConfigMap is Talos's"
+    },
+    {
+      "what": "the stored configuration file of each control plane machine, rewritten",
+      "note": "any change through the Talos API rewrites the file: its comments are gone, and empty lists may be added or dropped. The configuration itself is the same as before attach"
+    }
+  ]
+}

@@ -1,0 +1,190 @@
+# How goreleaser builds the binaries of a release: make release-snapshot and
+# make release-reproducible locally, make release-publish in the release
+# workflow on a tag. Run it through build/release/goreleaser.sh, which sets
+# the tools and the environment this file expects.
+#
+# Nothing here may depend on the time or the place of the build: make
+# release-reproducible builds twice and compares the checksums. The version,
+# the file times and the archive entries come from the commit.
+version: 2
+
+project_name: minosd
+
+builds:
+  # The hub, with the web interface embedded (the tag webui): the Makefile
+  # builds it into web/dist first. The hook fails the release when a binary
+  # holds the page that says the interface is not built in, or a build of
+  # the interface other than the one in web/dist.
+  - id: minosd
+    main: ./cmd/minosd
+    binary: minosd
+    targets: [linux_amd64, linux_arm64, darwin_arm64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    tags: [webui]
+    hooks:
+      post:
+        - cmd: build/interface-check.sh web/dist "{{ .Path }}"
+          output: true
+    # The same flags as the image (build/image/.ko.yaml). No build time: the
+    # version is the tag, or the snapshot version, both from the commit.
+    ldflags: ["-s -w -buildid= -X main.version=v{{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+  # The command-line client.
+  - id: minosctl
+    main: ./cmd/minosctl
+    binary: minosctl
+    targets: [linux_amd64, linux_arm64, darwin_arm64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -buildid= -X main.version=v{{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+  # The agent runs in a cluster, so it is built for Linux only.
+  - id: minosd-agent
+    main: ./cmd/minosd-agent
+    binary: minosd-agent
+    targets: [linux_amd64, linux_arm64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -buildid= -X main.version=v{{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+  # The agent of the manage mode: the same command with the tag "manage",
+  # which adds the apply engine. The agent above holds no code that changes
+  # a machine.
+  - id: minosd-agent-manage
+    main: ./cmd/minosd-agent
+    binary: minosd-agent-manage
+    targets: [linux_amd64, linux_arm64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    tags: [manage]
+    ldflags: ["-s -w -buildid= -X main.version=v{{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# One archive per command and platform, holding the binary, the licence and
+# the README. Owner, group, mode and time of every entry are fixed, so that
+# the archive does not depend on the checkout it was built from.
+archives:
+  - id: minosd
+    ids: [minosd]
+    formats: [tar.gz]
+    name_template: "minosd_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info: &entry
+      owner: root
+      group: root
+      mtime: "{{ .CommitDate }}"
+    files: &files
+      - src: LICENSE
+        info:
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+      - src: README.md
+        info:
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+  - id: minosctl
+    ids: [minosctl]
+    formats: [tar.gz]
+    name_template: "minosctl_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info: *entry
+    files: *files
+  - id: minosd-agent
+    ids: [minosd-agent]
+    formats: [tar.gz]
+    name_template: "minosd-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info: *entry
+    files: *files
+  - id: minosd-agent-manage
+    ids: [minosd-agent-manage]
+    formats: [tar.gz]
+    name_template: "minosd-agent-manage_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info: *entry
+    files: *files
+
+# checksums.txt lists every archive and every SBOM. It is what the signature
+# and the provenance attestation cover, and what make release-reproducible
+# compares.
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# One SPDX SBOM per archive, from syft, through sbom.sh, which replaces the
+# random namespace and the run time syft writes with values from the
+# archive and the commit. syft looks for no update and fetches no data:
+# the default arguments of goreleaser add "--enrich all", which reads
+# package data from the network. goreleaser.sh sets the two paths.
+sboms:
+  - artifacts: archive
+    cmd: bash
+    args:
+      - "{{ .Env.MINOSD_RELEASE_SBOM }}"
+      - "{{ .Env.SYFT }}"
+      - "$artifact"
+      - "$document"
+      - "{{ .CommitDate }}"
+    env:
+      - SYFT_CHECK_FOR_APP_UPDATE=false
+      - SYFT_FILE_METADATA_CATALOGER_ENABLED=true
+
+# Keyless cosign, only in the release workflow and only while the repository
+# is public (goreleaser.sh passes --skip=sign otherwise): the certificate
+# names the workflow at the tag and is written to the public transparency
+# log. Signing the checksums file covers every archive and SBOM.
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "--yes", "${artifact}"]
+
+snapshot:
+  # A tree with uncommitted changes is marked, so that a build of it is not
+  # named after the clean commit.
+  version_template: "{{ .Version }}-snapshot.{{ .ShortCommit }}{{ if .IsGitDirty }}-dirty{{ end }}"
+
+# The release notes are written by hand: the release is created as a draft,
+# and the author publishes it.
+changelog:
+  disable: true
+
+release:
+  draft: true
+  prerelease: auto
+  # The verification steps depend on whether this run signs: goreleaser.sh
+  # sets MINOSD_RELEASE_SIGNED only then. A release built while the
+  # repository is private says that it has no signature and no attestation.
+  footer: |
+    ## Verifying
+
+    `checksums.txt` lists the sha256 of every archive and every SBOM.
+    {{- if isEnvSet "MINOSD_RELEASE_SIGNED" }}
+    `checksums.txt.sigstore.json` is a keyless cosign bundle over it:
+
+    ```sh
+    cosign verify-blob checksums.txt \
+      --bundle checksums.txt.sigstore.json \
+      --certificate-identity 'https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/{{ .Tag }}' \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com
+    sha256sum --ignore-missing -c checksums.txt
+    ```
+
+    and each of these files has a provenance attestation:
+
+    ```sh
+    gh attestation verify minosd_{{ .Version }}_linux_amd64.tar.gz --repo minosfleet/minosd
+    ```
+    {{- else }}
+
+    ```sh
+    sha256sum --ignore-missing -c checksums.txt
+    ```
+
+    This release is not signed and has no provenance attestation: it was
+    built while the repository was private.
+    {{- end }}

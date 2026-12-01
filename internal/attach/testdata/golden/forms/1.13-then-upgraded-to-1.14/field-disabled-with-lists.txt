@@ -1,0 +1,76 @@
+Talos v1.13.12, prior form: field-disabled-with-lists
+
+before attach: the field, "enabled: false", roles ["os:reader"], namespaces ["monitoring"]
+
+attach:
+  call 1 of talosctl patch machineconfig --mode=no-reboot, 2 patch(es) in this order:
+  --- patch 1
+  | # Talos 1.13: removes what talos-attach-patch.yaml added. Apply it to every
+  | # control plane machine; it needs no reboot. Do not apply it if anything
+  | # else in the cluster uses "Talos API access from Kubernetes".
+  | machine:
+  |   features:
+  |     kubernetesTalosAPIAccess:
+  |       $patch: delete
+  --- patch 2
+  | # Talos 1.13: switches on "Talos API access from Kubernetes" for the
+  | # namespace minosd-system only, with the role os:admin. Apply it to every
+  | # control plane machine; it needs no reboot. This is the one change attach
+  | # makes to the Talos configuration.
+  | machine:
+  |   features:
+  |     kubernetesTalosAPIAccess:
+  |       enabled: true
+  |       allowedRoles:
+  |         - os:admin
+  |       allowedKubernetesNamespaces:
+  |         - minosd-system
+
+attached: the field, switched on, roles ["os:admin"], namespaces ["minosd-system"]
+
+record:
+  | {
+  |   "version": 1,
+  |   "machines": [
+  |     {
+  |       "name": "cp-1",
+  |       "address": "10.6.0.2",
+  |       "talos": "v1.13.12",
+  |       "prior": {
+  |         "form": "field",
+  |         "enabled": false,
+  |         "allowedRoles": [
+  |           "os:reader"
+  |         ],
+  |         "allowedKubernetesNamespaces": [
+  |           "monitoring"
+  |         ]
+  |       },
+  |       "wrote": "field"
+  |     }
+  |   ]
+  | }
+
+upgraded to Talos v1.14.5: the configuration is kept as it is
+
+detach:
+  call 1 of talosctl patch machineconfig --mode=no-reboot, 2 patch(es) in this order:
+  --- patch 1
+  | # Talos 1.13: removes what talos-attach-patch.yaml added. Apply it to every
+  | # control plane machine; it needs no reboot. Do not apply it if anything
+  | # else in the cluster uses "Talos API access from Kubernetes".
+  | machine:
+  |   features:
+  |     kubernetesTalosAPIAccess:
+  |       $patch: delete
+  --- patch 2
+  | machine:
+  |   features:
+  |     kubernetesTalosAPIAccess:
+  |       enabled: false
+  |       allowedRoles:
+  |         - "os:reader"
+  |       allowedKubernetesNamespaces:
+  |         - "monitoring"
+
+after detach: the field, "enabled: false", roles ["os:reader"], namespaces ["monitoring"]

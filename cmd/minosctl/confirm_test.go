@@ -1,0 +1,213 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/minosfleet/minosd/internal/attach"
+)
+
+// asTerminal makes stdin a terminal that holds what the owner types.
+func asTerminal(t *testing.T, typed string) {
+	t.Helper()
+	f := withStdin(t, typed)
+	old := isTerminal
+	isTerminal = func(g *os.File) bool { return g == f }
+	t.Cleanup(func() { isTerminal = old })
+}
+
+func testPlan() *attach.ChangePlan {
+	return &attach.ChangePlan{What: "attach",
+		Machines: []attach.MachineChange{{Address: "10.6.0.2", Name: "cp-1", Change: "add the document KubeTalosAPIAccessConfig"}},
+		Objects:  []attach.ObjectChange{{Verb: "create", APIVersion: "v1", Kind: "Secret", Namespace: "minosd-system", Name: "minosd-agent-join-token"}}}
+}
+
+// TestTheQuestion: only y or yes, typed on a terminal, goes on; anything
+// else, an empty line or the end of input stops with nothing changed;
+// without a terminal it refuses unless --yes; --dry-run prints the plan on
+// standard output and stops.
+func TestTheQuestion(t *testing.T) {
+	for typed, want := range map[string]error{"y\n": nil, "yes\n": nil, " YES \n": nil, "n\n": attach.ErrDeclined, "\n": attach.ErrDeclined,
+		"": attach.ErrDeclined, "yess\n": attach.ErrDeclined, "y es\n": attach.ErrDeclined} {
+		asTerminal(t, typed)
+		var out, errOut bytes.Buffer
+		started := false
+		err := (&askFlags{}).confirm(&out, &errOut, func() { started = true }, nil)(testPlan())
+		if !errors.Is(err, want) && !(want == nil && err == nil) || started != (want == nil) {
+			t.Errorf("%q: %v, started %v", typed, err, started)
+		}
+		if !strings.Contains(errOut.String(), "Plan of attach:") || !strings.Contains(errOut.String(), "Apply these changes? [y/N]") || out.Len() != 0 {
+			t.Errorf("%q: stdout %q, stderr %q", typed, out.String(), errOut.String())
+		}
+	}
+
+	withStdin(t, "yes\n") // a file, not a terminal
+	if err := (&askFlags{}).confirm(&bytes.Buffer{}, &bytes.Buffer{}, nil, nil)(testPlan()); !errors.Is(err, errNoTerminal) {
+		t.Errorf("no terminal: %v", err)
+	}
+	var errOut bytes.Buffer
+	if err := (&askFlags{yes: true}).confirm(&bytes.Buffer{}, &errOut, nil, nil)(testPlan()); err != nil || !strings.Contains(errOut.String(), "Plan of attach:") {
+		t.Errorf("--yes: %v %s", err, errOut.String())
+	}
+	var out bytes.Buffer
+	if err := (&askFlags{dryRun: true, yes: true}).confirm(&out, &bytes.Buffer{}, nil, nil)(testPlan()); !errors.Is(err, errDryRun) || !strings.Contains(out.String(), "create Secret minosd-system/minosd-agent-join-token") {
+		t.Errorf("--dry-run: %v %s", err, out.String())
+	}
+}
+
+// TestAttachWithoutATerminalOrYesChangesNothing: attach --apply, --link and
+// detach refuse before they read the cluster when nobody can be asked.
+func TestAttachWithoutATerminalOrYesChangesNothing(t *testing.T) {
+	r := withRunner(t)
+	withStdin(t, "")
+	files := withoutFlag(clusterFiles(t), "--yes")
+	full, _ := attachArgs(t)
+	link := []string{"attach", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--link", "https://hub.example/attach/minosd_attach_" + strings.Repeat("A", 43)}
+	for name, args := range map[string][]string{
+		"attach --apply": append(append(withoutFlag(full, "--talos-line"), files...), "--apply"),
+		"attach --link":  append(link, files...),
+		"detach":         append([]string{"detach"}, files...),
+	} {
+		code, _, stderr := minosctl(args...)
+		if code != 2 || !strings.Contains(stderr, "is not a terminal") {
+			t.Errorf("%s: exit %d: %s", name, code, stderr)
+		}
+	}
+	if r.calls != 0 {
+		t.Errorf("%d commands were run", r.calls)
+	}
+}
+
+// withoutFlag takes a flag, and its value when it has one, out of args.
+func withoutFlag(args []string, flag string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		if args[i] == flag {
+			if flag != "--yes" && flag != "--apply" {
+				i++
+			}
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
+}
+
+// TestAttachByLinkFetchesOnlyAfterTheYes: the link is fetched once, and only
+// once the plan was confirmed; a dry run or a no leaves it unfetched.
+func TestAttachByLinkFetchesOnlyAfterTheYes(t *testing.T) {
+	var fetches atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
+	pin := "sha256//" + base64.StdEncoding.EncodeToString(sum[:])
+	link := srv.URL + "/attach/minosd_attach_" + strings.Repeat("A", 43)
+	args := func(t *testing.T) []string {
+		_, detachArgs := withScript(t, "v1.14.5", false)
+		files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
+		return append([]string{"attach", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--link", link, "--pin", pin}, files...)
+	}
+	code, stdout, stderr := minosctl(append(args(t), "--dry-run")...)
+	if code != 0 || fetches.Load() != 0 || !strings.Contains(stdout, "Plan of attach:") || !strings.Contains(stdout, "the link was not fetched") {
+		t.Fatalf("--dry-run: exit %d, %d fetches\n%s\n%s", code, fetches.Load(), stdout, stderr)
+	}
+	asTerminal(t, "n\n")
+	code, _, stderr = minosctl(args(t)...)
+	if code != 1 || fetches.Load() != 0 || !strings.Contains(stderr, "not confirmed: nothing was changed") || !strings.Contains(stderr, "The link was not fetched") {
+		t.Fatalf("no: exit %d, %d fetches\n%s", code, fetches.Load(), stderr)
+	}
+	asTerminal(t, "y\n")
+	code, _, stderr = minosctl(args(t)...)
+	if code != 1 || fetches.Load() != 1 || !strings.Contains(stderr, "no such attach link") || strings.Contains(stderr, "minosd_attach_A") {
+		t.Fatalf("yes: exit %d, %d fetches\n%s", code, fetches.Load(), stderr)
+	}
+}
+
+// TestADryRunShowsWhatWouldBeApplied: --dry-run prints the plan and then,
+// in full, the Talos patch, the record and the manifests, with the join
+// token's value replaced; nothing is changed and no directory is written.
+func TestADryRunShowsWhatWouldBeApplied(t *testing.T) {
+	s, detachArgs := withScript(t, "v1.14.5", true)
+	s.disabled = true // the feature is off: attach would switch it on
+	files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
+	full, out := attachArgs(t)
+	code, stdout, stderr := minosctl(append(append(withoutFlag(full, "--talos-line"), files...), "--dry-run")...)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"Plan of attach:", "What would be applied, in full:", "--- the Talos patch 1 of 10.6.0.2", "kind: KubeTalosAPIAccessConfig",
+		"--- the record of attach", "--- namespace.yaml", "--- agent.yaml", "kind: Deployment", "--- the join token Secret", "token: (the join token, not shown)"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the dry run does not say %q", want)
+		}
+	}
+	if strings.Contains(stdout+stderr, tokenMarker) || strings.Contains(stdout+stderr, configMarker) {
+		t.Error("the dry run shows a secret")
+	}
+	for _, c := range s.cmds {
+		if strings.Contains(c, " apply ") || strings.Contains(c, " patch ") || strings.Contains(c, " label ") {
+			t.Errorf("a dry run changed something: %s", c)
+		}
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("a dry run wrote the directory")
+	}
+}
+
+// TestAttachByLinkAsksAgainForTheHubsValues: after the fetch the values the
+// hub chose are shown and asked about; a no then changes nothing and says
+// that the link is spent.
+func TestAttachByLinkAsksAgainForTheHubsValues(t *testing.T) {
+	ca, err := os.ReadFile("../../internal/attach/testdata/hub-ca.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "cl-7f7f7f7f7f7f7f7f7f7f7f7f"
+	image := "registry.example/minosd-agent@sha256:" + strings.Repeat("cd", 32)
+	token := "minosd_join_" + strings.Repeat("T", 43)
+	served, err := attach.RenderServed(attach.Served{ClusterID: id, HubURL: "https://hub.example:8443", HubCAPEM: ca, AgentImage: image, JoinToken: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fetches atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		w.Write(served)
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
+	s, detachArgs := withScript(t, "v1.14.5", false)
+	files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
+	t.Setenv(attach.StateHomeEnv, t.TempDir())
+	asTerminal(t, "y\nn\n")
+	code, stdout, stderr := minosctl(append([]string{"attach", "--cluster-id", id, "--link", srv.URL + "/attach/minosd_attach_" + strings.Repeat("A", 43),
+		"--pin", "sha256//" + base64.StdEncoding.EncodeToString(sum[:])}, files...)...)
+	if code != 1 || fetches.Load() != 1 {
+		t.Fatalf("exit %d, %d fetches\n%s\n%s", code, fetches.Load(), stdout, stderr)
+	}
+	for _, want := range []string{"Apply these changes? [y/N]", "the address the agent dials: https://hub.example:8443", "the agent's image: " + image,
+		"the hub's link CA, SHA-256 ", "Apply with these? [y/N]", "not confirmed: nothing in the cluster was changed", "is spent"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not say %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stdout+stderr, strings.Repeat("T", 43)) {
+		t.Error("the join token was shown")
+	}
+	for _, c := range s.cmds {
+		if strings.Contains(c, " apply ") || strings.Contains(c, " patch ") {
+			t.Errorf("a no changed something: %s", c)
+		}
+	}
+}

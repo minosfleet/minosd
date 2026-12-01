@@ -1,0 +1,12 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -722,7 +722,8 @@
+   /\ p \in HistoryOf(x)
+   /\ LET d == [db EXCEPT
+                  !.log = {en \in @ : ~(en.st = x /\ en.seq <= p)},
+-                 !.gaps = {g \in @ : ~(g.st = x /\ g.seq <= p)}]
++                 !.gaps = {g \in @ : ~(g.st = x /\ g.seq <= p)},
++                 !.marks = {k \in @ : k[1] # x}]
+      IN db' = d /\ disk' = (IF DurableCommit THEN d ELSE disk)
+   /\ used' = Spend("retention", MaxRetention)
+   /\ audit' = [audit EXCEPT !.cut = Raise(@, x, p)]

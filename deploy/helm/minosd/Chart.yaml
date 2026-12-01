@@ -1,0 +1,18 @@
+apiVersion: v2
+name: minosd
+description: The minosd hub for Talos Linux clusters, as one Deployment of the minosd binary
+type: application
+# Nothing is released yet. The chart and the image are versioned together
+# from the first release on.
+version: 0.0.0-dev
+appVersion: "0.0.0-dev"
+# The preStop hook is a sleep action of the kubelet (the image has no
+# shell); it is generally available from Kubernetes 1.34.
+kubeVersion: ">=1.34.0-0"
+home: https://github.com/minosfleet/minosd
+sources:
+  - https://github.com/minosfleet/minosd
+keywords:
+  - talos
+  - kubernetes
+  - fleet

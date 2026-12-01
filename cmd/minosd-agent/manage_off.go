@@ -1,0 +1,21 @@
+//go:build !manage
+
+package main
+
+import (
+	"errors"
+	"log/slog"
+
+	"github.com/minosfleet/minosd/internal/agent/run"
+)
+
+// buildKind names this build in the start line.
+const buildKind = "observe"
+
+// errObserveOnly is why this build refuses the manage mode.
+var errObserveOnly = errors.New("this image of the agent observes only and holds no code that changes a machine: --mode=manage needs the manage image, minosd-agent-manage")
+
+// newEngine refuses: this build has no engine. The agent does not start,
+// so that an owner who asked for the manage mode is not left with an
+// agent that silently observes.
+func newEngine(*slog.Logger) (run.Applier, error) { return nil, errObserveOnly }

@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -421,7 +421,7 @@
+   LET snap == SnapOf(m)
+       v == db.view
+       \* How many chunks of this snapshot the assembly holds.
+-      got == IF db.asm # None /\ db.asm.snap = snap THEN db.asm.got ELSE 0
++      got == IF db.asm # None THEN db.asm.got ELSE 0
+       parts ==
+         IF m.i = 1 \/ db.asm = None THEN {snap} ELSE db.asm.parts \cup {snap}
+   IN

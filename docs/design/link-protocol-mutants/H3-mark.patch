@@ -1,0 +1,10 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -504,7 +504,6 @@
+             !.view = new,
+             !.win = {w \in @ : w.seq > m.seq - Window}
+                       \cup {[seq |-> m.seq, h |-> m.h]},
+-            !.marks = Raise(@, m.st, m.seq),
+             !.log = @ \cup {entry}],
+          "Live", [t |-> "Ack", seq |-> m.seq, at |-> m.seq],
+          [audit EXCEPT

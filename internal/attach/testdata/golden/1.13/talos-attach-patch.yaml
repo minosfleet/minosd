@@ -1,0 +1,12 @@
+# Talos 1.13: switches on "Talos API access from Kubernetes" for the
+# namespace minosd-system only, with the role os:admin. Apply it to every
+# control plane machine; it needs no reboot. This is the one change attach
+# makes to the Talos configuration.
+machine:
+  features:
+    kubernetesTalosAPIAccess:
+      enabled: true
+      allowedRoles:
+        - os:admin
+      allowedKubernetesNamespaces:
+        - minosd-system

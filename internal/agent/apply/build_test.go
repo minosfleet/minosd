@@ -1,0 +1,475 @@
+package apply
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"maps"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/siderolabs/talos/pkg/machinery/config"
+	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
+	"github.com/siderolabs/talos/pkg/machinery/config/generate"
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
+
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+var contracts = map[string]*config.VersionContract{
+	"1.13": config.TalosVersion1_13,
+	"1.14": config.TalosVersion1_14,
+}
+
+var tags = map[string]string{"1.13": "v1.13.12", "1.14": "v1.14.5"}
+
+// node is a generated machine configuration of a line, with a patch of the
+// owner's own on top.
+func node(t *testing.T, line string, mt machine.Type, own string) []byte {
+	t.Helper()
+	in, err := generate.NewInput("minosd-apply", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion,
+		generate.WithVersionContract(contracts[line]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := in.Config(mt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := p.EncodeBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if own == "" {
+		return raw
+	}
+	return patched(t, raw, own)
+}
+
+func patched(t *testing.T, raw []byte, patch string) []byte {
+	t.Helper()
+	p, err := configpatcher.LoadPatch([]byte(patch))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := configpatcher.Apply(configpatcher.WithBytes(raw), []configpatcher.Patch{p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := o.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func leaves(t *testing.T, text string) []intent.Leaf {
+	t.Helper()
+	l, err := intent.Leaves(text)
+	if err != nil {
+		t.Fatalf("the intent is refused by the hub's checks: %q", text)
+	}
+	return l
+}
+
+// labels is the harmless intent of each line: a node label, in the
+// document the line keeps labels in.
+var labels = map[string]string{
+	"1.13": "machine:\n  nodeLabels:\n    minosd.io/apply-test: \"1\"\n",
+	"1.14": "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  minosd.io/apply-test: \"1\"\n",
+}
+
+// cutFor is the intent the stand trial takes a worker off its network
+// with: on its one physical link, still by DHCP, the two halves of its own
+// /24 routed through an address of that /24 that no machine holds. Each
+// half is more specific than the link's own route, so every answer the
+// worker sends, to the control plane and to the host alike, goes to a
+// gateway that never answers. (A static address with DHCP off, tried
+// first, did not cut a 1.13 worker within the gates' time: the engine
+// confirmed it.)
+func cutFor(worker netip.Addr) string {
+	b := worker.As4()
+	net := fmt.Sprintf("%d.%d.%d", b[0], b[1], b[2])
+	return fmt.Sprintf(`machine:
+  network:
+    interfaces:
+      - deviceSelector:
+          physical: true
+        dhcp: true
+        routes:
+          - network: %[1]s.0/25
+            gateway: %[1]s.250
+          - network: %[1]s.128/25
+            gateway: %[1]s.250
+`, net)
+}
+
+// cutByAddress is the intent the end-to-end stand run (internal/attach,
+// standapply_test.go) cuts the worker off with through the API: the stand
+// trial's two routes, on the link of the worker's hardware address only. A
+// control plane has no such link: the patch changes its configuration and
+// nothing it does, and it is confirmed; the worker is cut off and its try
+// window takes it back.
+func cutByAddress(worker netip.Addr, mac string) string {
+	b := worker.As4()
+	net := fmt.Sprintf("%d.%d.%d", b[0], b[1], b[2])
+	return fmt.Sprintf(`machine:
+  network:
+    interfaces:
+      - deviceSelector:
+          hardwareAddr: %[2]s
+        dhcp: true
+        routes:
+          - network: %[1]s.0/25
+            gateway: %[1]s.250
+          - network: %[1]s.128/25
+            gateway: %[1]s.250
+`, net, mac)
+}
+
+// The end-to-end run's breaking intent passes every check of Build on both
+// kinds of machine and both lines: what stops it is the gates alone.
+func TestTheEndToEndBreakingIntentIsBuilt(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
+			if _, why := Build(node(t, line, mt, ""), tags[line], leaves(t, cutByAddress(netip.MustParseAddr("10.99.0.3"), "52:54:00:12:34:56"))); why != "" {
+				t.Errorf("%s %s: refused: %s", line, mt, why)
+			}
+		}
+	}
+}
+
+// The stand trial's breaking intent passes every check of Build: what
+// stops it on a stand is the gates alone.
+func TestTheStandsBreakingIntentIsBuilt(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		if _, why := Build(node(t, line, machine.TypeWorker, ""), tags[line], leaves(t, cutFor(netip.MustParseAddr("10.99.0.3")))); why != "" {
+			t.Errorf("%s: the cut is refused: %s", line, why)
+		}
+	}
+}
+
+func TestBuildAppliesTheIntentAndKeepsTheRest(t *testing.T) {
+	for _, line := range []string{"1.13", "1.14"} {
+		for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
+			raw := node(t, line, mt, "")
+			l := leaves(t, labels[line])
+			out, why := Build(raw, tags[line], l)
+			if why != "" {
+				t.Fatalf("%s %s: refused: %s", line, mt, why)
+			}
+			before, _ := loadQuiet(raw)
+			after, _ := loadQuiet(out)
+			fb, _ := flatten(before)
+			fa, _ := flatten(after)
+			ch := changes(fb, fa)
+			if len(ch) != 1 || !strings.HasSuffix(ch[0], "minosd.io/apply-test") {
+				t.Errorf("%s %s: the result changes %q, want the one label", line, mt, ch)
+			}
+			// What is built is met: built again, nothing changes.
+			if _, why := Build(out, tags[line], l); why != ReasonNoChange {
+				t.Errorf("%s %s: the result built again gives %q, want %q", line, mt, why, ReasonNoChange)
+			}
+		}
+	}
+}
+
+func TestBuildRefuses(t *testing.T) {
+	cases := []struct {
+		name, line, own, intent string
+		controlPlane            bool
+		widenRegistries         bool
+		tag                     string
+		raw                     func([]byte) []byte
+		leaf                    *intent.Leaf
+		want                    Reason
+	}{
+		{name: "a line before 1.13", line: "1.13", tag: "v1.12.9", intent: labels["1.13"], want: ReasonLine},
+		{name: "a line after 1.14", line: "1.14", tag: "v1.15.0", intent: labels["1.14"], want: ReasonLine},
+		{name: "a version that is no Talos version", line: "1.14", tag: "1.14.5", intent: labels["1.14"], want: ReasonLine},
+		{name: "what the machine meets already", line: "1.13", own: labels["1.13"], intent: labels["1.13"], want: ReasonNoChange},
+		{name: "the legacy labels on 1.14", line: "1.14", intent: labels["1.13"], want: ReasonInvalid},
+		// The hub refuses machine.env and machine.files as text where
+		// secrets live; the engine refuses them on its own.
+		{name: "machine.env on 1.14", line: "1.14", leaf: legacyLeaf([]string{"machine", "env", "MINOSD_TEST"}, "1"), want: ReasonNotLive},
+		{name: "machine.env on 1.13", line: "1.13", leaf: legacyLeaf([]string{"machine", "env", "MINOSD_TEST"}, "1"), want: ReasonNotLive},
+		{name: "machine.files", line: "1.14", leaf: legacyLeaf([]string{"machine", "files"},
+			[]any{map[string]any{"path": "/var/minosd-test", "op": "create", "content": "x", "permissions": 0o644}}), want: ReasonNotLive},
+		{name: "machine.install", line: "1.13", intent: "machine:\n  install:\n    wipe: true\n", want: ReasonNotLive},
+		{name: "etcd's arguments", line: "1.13", controlPlane: true, intent: "cluster:\n  etcd:\n    extraArgs:\n      log-level: info\n", want: ReasonNotLive},
+		{name: "the cluster's network", line: "1.13", intent: "cluster:\n  network:\n    dnsDomain: other.local\n", want: ReasonNotLive},
+		{name: "the cluster's name", line: "1.13", intent: "cluster:\n  clusterName: other\n", want: ReasonNotLive},
+		{name: "the agent's own access", line: "1.13", intent: "machine:\n  features:\n    kubernetesTalosAPIAccess:\n      enabled: false\n", want: ReasonNotLive},
+		{name: "another 1.14 document", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeletConfig\nextraArgs:\n  v: \"2\"\n", want: ReasonNotLive},
+		{name: "a 1.13 document", line: "1.13", intent: "apiVersion: v1alpha1\nkind: TimeSyncConfig\nenabled: false\n", want: ReasonNotLive},
+		{name: "the marker in the machine's text", line: "1.13", intent: labels["1.13"], own: "machine:\n  nodeAnnotations:\n    note: REDACTED\n", want: ReasonRedaction},
+		{name: "the marker in a value of bytes", line: "1.13", intent: labels["1.13"],
+			own: "machine:\n  nodeAnnotations:\n    note: " + base64.StdEncoding.EncodeToString([]byte("..REDACTED..")) + "\n", want: ReasonRedaction},
+		// The machine's own marker, even where the intent writes over it.
+		{name: "the marker under the intent's path", line: "1.13", intent: labels["1.13"],
+			own: "machine:\n  nodeLabels:\n    minosd.io/apply-test: REDACTED\n", want: ReasonRedaction},
+		{name: "the marker set by the intent", line: "1.13", intent: "machine:\n  nodeLabels:\n    minosd.io/apply-test: REDACTED\n", want: ReasonRedaction},
+		{name: "a configuration the machinery cannot read", line: "1.13", intent: labels["1.13"],
+			raw: func([]byte) []byte { return []byte("version: v1alpha1\nmachine:\n  notAField: 1\n") }, want: ReasonUnreadable},
+		{name: "a secret changed through an allowed field", line: "1.13",
+			leaf:            legacyLeaf([]string{"machine", "registries", "config", "example.com", "auth", "password"}, "hunter2"),
+			widenRegistries: true, want: ReasonSecret},
+		{name: "a taint on 1.13", line: "1.13", intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n", want: ""},
+		{name: "a taint on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n", want: ""},
+		{name: "the legacy annotations on 1.14", line: "1.14", intent: "machine:\n  nodeAnnotations:\n    a: b\n", want: ReasonInvalid},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			mt := machine.TypeWorker
+			if c.controlPlane {
+				mt = machine.TypeControlPlane
+			}
+			raw := node(t, c.line, mt, c.own)
+			if c.raw != nil {
+				raw = c.raw(raw)
+			}
+			tag := c.tag
+			if tag == "" {
+				tag = tags[c.line]
+			}
+			var l []intent.Leaf
+			if c.leaf != nil {
+				l = []intent.Leaf{*c.leaf}
+			} else {
+				l = leaves(t, c.intent)
+			}
+			if c.widenRegistries {
+				widen(t, f(legacy, "machine", "registries"))
+			}
+			out, why := Build(raw, tag, l)
+			if why != c.want {
+				t.Errorf("Build gives %q, want %q", why, c.want)
+			}
+			if why != "" && out != nil {
+				t.Error("a refusal returned a configuration")
+			}
+		})
+	}
+}
+
+// legacyLeaf is a leaf of the machine configuration made by hand, past the
+// hub's checks.
+func legacyLeaf(names []string, v any) *intent.Leaf {
+	return &intent.Leaf{Path: intent.Path{Path: strings.Join(names, ".")}, Names: names, Value: v,
+		Identity: map[string]string{"version": "v1alpha1"}}
+}
+
+// A change of an argument that would cut the owner or the agent off, or
+// break the cluster's identity, is refused for each such argument, of each
+// component: set, and removed.
+func TestBuildRefusesWhatLocksOut(t *testing.T) {
+	raw := node(t, "1.13", machine.TypeControlPlane, "")
+	for _, x := range lockOut {
+		comp, flag := x.path[1], x.path[3]
+		// Made by hand: the hub's own checks refuse some of these names
+		// already, and the engine must refuse each on its own.
+		l := []intent.Leaf{*legacyLeaf(x.path, "x")}
+		if _, why := Build(raw, "v1.13.12", l); why != ReasonLocksOut {
+			t.Errorf("%s %s: Build gives %q, want %q", comp, flag, why, ReasonLocksOut)
+		}
+		// Already set by the owner: changing it is refused too.
+		own := patched(t, raw, "cluster:\n  "+comp+":\n    extraArgs:\n      "+flag+": \"y\"\n")
+		if _, why := Build(own, "v1.13.12", l); why != ReasonLocksOut {
+			t.Errorf("%s %s over the owner's value: Build gives %q, want %q", comp, flag, why, ReasonLocksOut)
+		}
+	}
+	if len(lockOut) != 12 {
+		t.Errorf("%d arguments lock out; the list was read with twelve", len(lockOut))
+	}
+	// Another argument of the same component is the owner's to set.
+	if _, why := Build(raw, "v1.13.12", leaves(t, "cluster:\n  apiServer:\n    extraArgs:\n      v: \"2\"\n")); why != "" {
+		t.Errorf("an ordinary argument of the API server is refused: %s", why)
+	}
+}
+
+// The check that the result meets the intent is its own: with a
+// comparison that never finds the result met, Build refuses.
+func TestBuildRefusesAResultTheComparisonDoesNotMeet(t *testing.T) {
+	raw := node(t, "1.13", machine.TypeWorker, "")
+	calls := 0
+	saved := judge
+	judge = func(raw []byte, tag string, l []intent.Leaf) (out []linkclient.PathResult, err error) {
+		calls++
+		out, err = saved(raw, tag, l)
+		if calls == 2 {
+			for i := range out {
+				out[i].State = linkclient.Differs
+			}
+		}
+		return out, err
+	}
+	defer func() { judge = saved }()
+	if _, why := Build(raw, "v1.13.12", leaves(t, labels["1.13"])); why != ReasonNotMatched {
+		t.Errorf("Build gives %q, want %q", why, ReasonNotMatched)
+	}
+}
+
+func TestMarkerFormsFindTheMarkerInsideBase64(t *testing.T) {
+	for pad := range 3 {
+		for tail := range 3 {
+			v := append(append(bytes.Repeat([]byte{'x'}, pad), marker...), bytes.Repeat([]byte{'y'}, tail)...)
+			for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding} {
+				s := enc.EncodeToString(v)
+				if !holdsMarker([]byte("key: " + s + "\n")) {
+					t.Errorf("the marker after %d bytes and before %d is not found in %q", pad, tail, s)
+				}
+			}
+		}
+	}
+	if holdsMarker([]byte("key: " + base64.StdEncoding.EncodeToString([]byte("REDACTEX")) + "\n")) {
+		t.Error("a value that is not the marker is taken for it")
+	}
+}
+
+// sameSecrets sees a secret changed, added and removed, and lets a change
+// of anything else pass.
+func TestSameSecrets(t *testing.T) {
+	raw := node(t, "1.13", machine.TypeControlPlane, "")
+	for _, c := range []struct {
+		patch string
+		same  bool
+	}{
+		{"machine:\n  nodeLabels:\n    a: b\n", true},
+		{"machine:\n  token: abcdef.0123456789abcdef\n", false},
+		{"cluster:\n  secretboxEncryptionSecret: c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI=\n", false},
+		{"machine:\n  registries:\n    config:\n      example.com:\n        auth:\n          password: hunter2\n", false},
+	} {
+		out := patched(t, raw, c.patch)
+		b, _ := loadQuiet(raw)
+		a, _ := loadQuiet(out)
+		fb, _ := flatten(b)
+		fa, _ := flatten(a)
+		got, err := sameSecrets(b, a, fb, fa)
+		if err != nil || got != c.same {
+			t.Errorf("%q: sameSecrets = %v, %v; want %v", c.patch, got, err, c.same)
+		}
+		// Removed: the same pair the other way round.
+		if got, _ := sameSecrets(a, b, fa, fb); got != c.same {
+			t.Errorf("%q, the other way round: sameSecrets = %v; want %v", c.patch, got, c.same)
+		}
+	}
+}
+
+func TestSameConfigIsParsed(t *testing.T) {
+	raw := node(t, "1.14", machine.TypeWorker, "")
+	p, _ := loadQuiet(raw)
+	again, err := p.EncodeBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameConfig(raw, again) {
+		t.Error("a configuration encoded again is not the same")
+	}
+	if sameConfig(raw, patched(t, raw, labels["1.14"])) {
+		t.Error("a changed configuration is the same")
+	}
+	if sameConfig(raw, nil) || sameConfig(raw, []byte("not: [a config")) {
+		t.Error("a configuration equals one that cannot be read")
+	}
+}
+
+// The decoded check finds the marker inside a value of bytes, which a
+// configuration writes as base64, and nothing in a clean configuration.
+func TestLeafHoldsMarker(t *testing.T) {
+	clean := node(t, "1.13", machine.TypeWorker, "")
+	p, _ := loadQuiet(clean)
+	if leafHoldsMarker(p) {
+		t.Error("a clean configuration holds the marker")
+	}
+	enc := base64.StdEncoding.EncodeToString([]byte("..." + marker + "..."))
+	p, _ = loadQuiet(patched(t, clean, "machine:\n  nodeAnnotations:\n    note: "+enc+"\n"))
+	if !leafHoldsMarker(p) {
+		t.Error("the marker inside a base64 value is not found")
+	}
+	p, _ = loadQuiet(patched(t, clean, "machine:\n  nodeAnnotations:\n    note: x-"+marker+"-x\n"))
+	if !leafHoldsMarker(p) {
+		t.Error("the marker in a value is not found")
+	}
+}
+
+// Every argument Talos denies is refused, set and over the owner's value,
+// with its own reason; on 1.14 also tls-min-version and
+// authentication-config.
+func TestBuildRefusesWhatTalosDenies(t *testing.T) {
+	for _, x := range lines["1.13"].denied {
+		mt := machine.TypeControlPlane
+		if x.path[1] == "kubelet" {
+			mt = machine.TypeWorker
+		}
+		raw := node(t, "1.13", mt, "")
+		l := []intent.Leaf{*legacyLeaf(x.path, "x")}
+		if _, why := Build(raw, "v1.13.12", l); why != ReasonDeniedByTalos {
+			t.Errorf("%s: Build gives %q, want %q", strings.Join(x.path, "."), why, ReasonDeniedByTalos)
+		}
+	}
+	want := map[string]int{"1.13": 32, "1.14": 34}
+	for line, n := range want {
+		if got := len(lines[line].denied); got != n {
+			t.Errorf("%s denies %d arguments; the sources read deny %d", line, got, n)
+		}
+	}
+	for _, flag := range []string{"tls-min-version", "authentication-config"} {
+		p := []string{"cluster", "apiServer", "extraArgs", flag}
+		if !lines["1.14"].deniedBy(legacy, p) || lines["1.13"].deniedBy(legacy, p) {
+			t.Errorf("%s is denied on 1.14 only", flag)
+		}
+	}
+}
+
+// Where Talos's own sources of the versions read are in the module cache,
+// the names denied there are the names denied here.
+func TestTheDeniedArgumentsAreTalossOwn(t *testing.T) {
+	out, err := exec.Command("go", "env", "GOMODCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := strings.TrimSpace(string(out))
+	files := map[string][]string{
+		"1.13": {"talos@v1.13.12/internal/app/machined/pkg/controllers/k8s/control_plane_static_pod.go", "talos@v1.13.12/internal/app/machined/pkg/controllers/k8s/kubelet_spec.go"},
+		"1.14": {"talos@v1.14.5/internal/app/machined/pkg/controllers/k8s/control_plane_final.go", "talos@v1.14.5/internal/app/machined/pkg/controllers/k8s/kubelet_spec.go"},
+	}
+	re := regexp.MustCompile(`"([a-z0-9-]+)"\]?\s*[:=]\s*argsbuilder\.MergeDenied`)
+	checked := 0
+	for line, fs := range files {
+		theirs := map[string]bool{}
+		missing := false
+		for _, f := range fs {
+			b, err := os.ReadFile(filepath.Join(cache, "github.com/siderolabs", f))
+			if err != nil {
+				missing = true
+				break
+			}
+			for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+				theirs[m[1]] = true
+			}
+		}
+		if missing {
+			t.Logf("%s: Talos's sources are not in the module cache; not compared", line)
+			continue
+		}
+		checked++
+		ours := map[string]bool{}
+		for _, flags := range talosDenied[line] {
+			for _, fl := range flags {
+				ours[fl] = true
+			}
+		}
+		if !maps.Equal(ours, theirs) {
+			t.Errorf("%s: Talos denies %v, the engine %v", line, slices.Sorted(maps.Keys(theirs)), slices.Sorted(maps.Keys(ours)))
+		}
+	}
+	t.Logf("%d of 2 lines compared with Talos's sources", checked)
+}

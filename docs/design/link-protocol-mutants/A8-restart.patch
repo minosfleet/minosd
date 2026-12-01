@@ -1,0 +1,14 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -808,10 +808,7 @@
+ \* a snapshot.  While a snapshot is being sent it is not started again:
+ \* it completes, and another follows.
+ Overflowed(r) ==
+-  IF r.sync = "SendingSnapshot"
+-  THEN [r EXCEPT !.lo = r.collected + 1, !.next = r.collected + 1,
+-                 !.again = TRUE]
+-  ELSE Resnap([r EXCEPT !.ovf = (r.sync = "Streaming") \/ @])
++  Resnap([r EXCEPT !.ovf = (r.sync # "NeedSnapshot") \/ @])
+ 
+ \* Collection never stops.  A full buffer overflows.  With CollectForever
+ \* an observation beyond the last number of the model is one that the

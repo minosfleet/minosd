@@ -1,0 +1,48 @@
+# The output of talosctl 1.13.12 gen config (worker) with every part the hub refuses
+# taken out: certificates and keys, tokens, the cluster secret and the
+# untyped configuration objects. Nothing random is left: the cluster id is
+# a fixed name.
+version: v1alpha1
+debug: false
+persist: true
+machine:
+    type: worker
+    certSANs: []
+    kubelet:
+        image: ghcr.io/siderolabs/kubelet:v1.36.3
+        defaultRuntimeSeccompProfileEnabled: true
+        disableManifestsDirectory: true
+    install:
+        disk: /dev/sda
+        image: ghcr.io/siderolabs/installer:v1.13.12
+        wipe: false
+        grubUseUKICmdline: true
+    features:
+        diskQuotaSupport: true
+        kubePrism:
+            enabled: true
+            port: 7445
+        hostDNS:
+            enabled: true
+            forwardKubeDNSToHost: true
+cluster:
+    id: example-cluster-id
+    controlPlane:
+        endpoint: https://10.0.0.1:6443
+    clusterName: throwaway
+    network:
+        dnsDomain: cluster.local
+        podSubnets:
+            - 10.244.0.0/16
+        serviceSubnets:
+            - 10.96.0.0/12
+    discovery:
+        enabled: true
+        registries:
+            kubernetes:
+                disabled: true
+            service: {}
+---
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: stable

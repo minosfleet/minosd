@@ -1,0 +1,18 @@
+-- name: PutIntentReport :exec
+INSERT INTO intent_reports (machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (machine_id) DO UPDATE SET
+    cluster_id = excluded.cluster_id, intent_version = excluded.intent_version, intent_digest = excluded.intent_digest,
+    talos_version = excluded.talos_version, reported_at = excluded.reported_at, paths = excluded.paths;
+
+-- name: GetIntentReport :one
+SELECT * FROM intent_reports WHERE machine_id = ?;
+
+-- name: ListIntentReports :many
+SELECT * FROM intent_reports WHERE cluster_id = ? ORDER BY machine_id;
+
+-- name: DeleteIntentReports :execrows
+DELETE FROM intent_reports WHERE cluster_id = ?;
+
+-- name: DeleteIntentReport :execrows
+DELETE FROM intent_reports WHERE machine_id = ?;

@@ -1,0 +1,37 @@
+Talos v1.14.5, prior form: document-wider-and-lets-the-agent-in
+
+before attach: the document, roles ["os:reader" "os:admin"], namespaces ["backup" "minosd-system"]
+
+attach:
+  no call of talosctl patch: the configuration is not changed
+
+attached: the document, roles ["os:reader" "os:admin"], namespaces ["backup" "minosd-system"]
+
+record:
+  | {
+  |   "version": 1,
+  |   "machines": [
+  |     {
+  |       "name": "cp-1",
+  |       "address": "10.6.0.2",
+  |       "talos": "v1.14.5",
+  |       "prior": {
+  |         "form": "document",
+  |         "allowedRoles": [
+  |           "os:reader",
+  |           "os:admin"
+  |         ],
+  |         "allowedKubernetesNamespaces": [
+  |           "backup",
+  |           "minosd-system"
+  |         ]
+  |       },
+  |       "wrote": "nothing"
+  |     }
+  |   ]
+  | }
+
+detach:
+  no call of talosctl patch: the configuration is not changed
+
+after detach: the document, roles ["os:reader" "os:admin"], namespaces ["backup" "minosd-system"]

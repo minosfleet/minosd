@@ -1,0 +1,181 @@
+// The live stream marks what an event can change as stale, except the reads
+// of an object being deleted: read again after the delete, they would answer
+// 404 while the panel that showed the object is still going.
+
+import { QueryClient } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { holdReads, isHeld, releaseReads, useLiveUpdates } from "./live";
+
+class FakeSource {
+  static last: FakeSource | null = null;
+  static readonly CLOSED = 2;
+  readyState = 1;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  private handlers = new Map<string, ((e: MessageEvent<string>) => void)[]>();
+  constructor() {
+    FakeSource.last = this;
+  }
+  addEventListener(type: string, fn: (e: MessageEvent<string>) => void) {
+    this.handlers.set(type, [...(this.handlers.get(type) ?? []), fn]);
+  }
+  emit(type: string, data: string) {
+    for (const fn of this.handlers.get(type) ?? []) {
+      fn(new MessageEvent(type, { data }));
+    }
+  }
+  close() {}
+}
+
+const gone = "/api/v1alpha1/clusters/cl-gone";
+const keys = {
+  gone: [gone],
+  goneMachines: [`${gone}/machines`, { role: ["controlplane"] }],
+  other: ["/api/v1alpha1/clusters/cl-other"],
+  list: ["/api/v1alpha1/clusters", { pageSize: 50 }],
+};
+
+function stale(client: QueryClient): Record<keyof typeof keys, boolean> {
+  const out = {} as Record<keyof typeof keys, boolean>;
+  for (const [name, key] of Object.entries(keys) as [
+    keyof typeof keys,
+    unknown[],
+  ][]) {
+    out[name] = client.getQueryState(key)?.isInvalidated ?? false;
+  }
+  return out;
+}
+
+describe("the live stream and a delete in flight", () => {
+  let client: QueryClient;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", FakeSource);
+    client = new QueryClient();
+    for (const key of Object.values(keys)) {
+      client.setQueryData(key, {});
+    }
+  });
+  afterEach(() => {
+    releaseReads(gone);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  for (const [what, send] of [
+    [
+      "an event",
+      () =>
+        FakeSource.last?.emit(
+          "resource",
+          JSON.stringify({ kind: "cluster", id: "cl-other", type: "updated" }),
+        ),
+    ],
+    ["a reset", () => FakeSource.last?.emit("reset", "")],
+  ] as const) {
+    it(`does not read again the object being deleted, or anything under it, on ${what}`, () => {
+      renderHook(() => useLiveUpdates(client));
+      holdReads(gone);
+      act(() => {
+        send();
+        vi.advanceTimersByTime(1000);
+      });
+      expect(stale(client)).toEqual({
+        gone: false,
+        goneMachines: false,
+        other: true,
+        list: true,
+      });
+    });
+  }
+
+  it("reads it again once the delete failed and the hold is let go", () => {
+    renderHook(() => useLiveUpdates(client));
+    holdReads(gone);
+    releaseReads(gone);
+    act(() => {
+      FakeSource.last?.emit(
+        "resource",
+        JSON.stringify({ kind: "cluster", id: "cl-gone", type: "updated" }),
+      );
+      vi.advanceTimersByTime(1000);
+    });
+    expect(stale(client)).toEqual({
+      gone: true,
+      goneMachines: true,
+      other: true,
+      list: true,
+    });
+  });
+
+  it("holds a path and what is under it, not a path that only starts the same", () => {
+    holdReads(gone);
+    expect(isHeld([gone])).toBe(true);
+    expect(isHeld([`${gone}/intent/paths`])).toBe(true);
+    expect(isHeld([`${gone}0`])).toBe(false);
+    expect(isHeld(["/api/v1alpha1/clusters"])).toBe(false);
+  });
+});
+
+describe("a stream the browser closed", () => {
+  let client: QueryClient;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", FakeSource);
+    client = new QueryClient();
+    client.setQueryData(keys.other, {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("is offline, then opened again after a pause, and what it missed is read again", () => {
+    const { result } = renderHook(() => useLiveUpdates(client));
+    const first = FakeSource.last;
+    act(() => first?.onopen?.());
+    expect(result.current).toBe("live");
+
+    act(() => {
+      if (first) {
+        first.readyState = FakeSource.CLOSED;
+      }
+      first?.onerror?.();
+    });
+    expect(result.current).toBe("offline");
+    expect(FakeSource.last).toBe(first);
+
+    act(() => void vi.advanceTimersByTime(2000));
+    const second = FakeSource.last;
+    expect(second).not.toBe(first);
+    expect(client.getQueryState(keys.other)?.isInvalidated).toBe(false);
+
+    act(() => second?.onopen?.());
+    expect(result.current).toBe("live");
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(client.getQueryState(keys.other)?.isInvalidated).toBe(true);
+  });
+
+  it("waits twice as long each time it fails again, up to a minute", () => {
+    renderHook(() => useLiveUpdates(client));
+    const fail = () =>
+      act(() => {
+        const s = FakeSource.last;
+        if (s) {
+          s.readyState = FakeSource.CLOSED;
+        }
+        s?.onerror?.();
+      });
+    const waits = [2000, 4000, 8000, 16000, 32000, 60000, 60000];
+    for (const w of waits) {
+      fail();
+      const before = FakeSource.last;
+      act(() => void vi.advanceTimersByTime(w - 1));
+      expect(FakeSource.last).toBe(before);
+      act(() => void vi.advanceTimersByTime(1));
+      expect(FakeSource.last).not.toBe(before);
+    }
+  });
+});

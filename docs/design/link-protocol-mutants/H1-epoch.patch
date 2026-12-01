@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -346,7 +346,7 @@
+   ELSE IF sess # "NoSession" /\ db.sst # m.st
+     THEN Out(db, sess, [t |-> "Busy"], audit)
+   ELSE
+-    LET e == db.e + 1
++    LET e == Max(db.e, 1)
+         v == db.view
+         same == v # None /\ v.st = m.st
+         resume ==

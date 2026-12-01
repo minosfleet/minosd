@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+
+import type { Cluster } from "../api/gen/minosd.schemas";
+import { fleetIssues, issuesOf } from "./attention";
+import { ago, minorLine } from "./format";
+import { movedFields, movedFor, movedText } from "./intent";
+import { parseClusterFilter } from "./query";
+
+describe("parseClusterFilter", () => {
+  it("turns words into the API's query parameters", () => {
+    expect(parseClusterFilter("name:prod-eu-core health:degraded health:unhealthy agent:connected mode:manage talos:v1.14.5 env=prod label:team")).toEqual({
+      params: {
+        name: ["prod-eu-core"],
+        health: ["degraded", "unhealthy"],
+        attachmentState: ["connected"],
+        mode: ["manage"],
+        talosVersion: ["v1.14.5"],
+        label: "env=prod,team",
+      },
+    });
+    expect(parseClusterFilter("   ")).toEqual({ params: {} });
+  });
+
+  it("sends the bare words together as the search q, beside the other filters", () => {
+    expect(parseClusterFilter("13")).toEqual({ params: { q: "13" } });
+    expect(parseClusterFilter("  Stand   13 health:degraded ")).toEqual({ params: { q: "Stand 13", health: ["degraded"] } });
+    expect(parseClusterFilter("Köln =x")).toEqual({ params: { q: "Köln =x" } });
+    expect(parseClusterFilter("a".repeat(200))).toEqual({ params: { q: "a".repeat(200) } });
+    expect(parseClusterFilter(`${"a".repeat(100)} ${"b".repeat(100)}`).error).toBeTruthy();
+  });
+
+  it("refuses what the API would refuse, before sending it", () => {
+    for (const bad of ["health:sick", "agent:gone", "mode:own", "colour:red", "name:Prod", "talos:", "label:=x"]) {
+      expect(parseClusterFilter(bad).error, bad).toBeTruthy();
+    }
+  });
+});
+
+describe("ago", () => {
+  const now = Date.parse("2026-11-22T12:00:00Z");
+  it("says how long ago in at most two units", () => {
+    expect(ago("2026-11-22T11:59:18Z", now)).toBe("42s");
+    expect(ago("2026-11-22T11:43:00Z", now)).toBe("17m");
+    expect(ago("2026-11-22T08:48:00Z", now)).toBe("3h 12m");
+    expect(ago("2026-11-20T08:00:00Z", now)).toBe("2d 4h");
+    expect(ago("2026-11-23T00:00:00Z", now)).toBe("0s");
+    expect(ago(undefined, now)).toBe("—");
+  });
+  it("names the minor line of a version", () => {
+    expect(minorLine("v1.14.5")).toBe("v1.14");
+    expect(minorLine("1.13.0-alpha.1")).toBe("1.13");
+  });
+});
+
+function cluster(name: string, over: Partial<Cluster> = {}, observed: Partial<NonNullable<Cluster["observed"]>> | null = {}): Cluster {
+  return {
+    id: `cl-${name}`,
+    name,
+    createdAt: "2026-11-01T00:00:00Z",
+    etag: "1",
+    attachment: { state: "connected", mode: "observe" },
+    ...(observed === null
+      ? {}
+      : {
+          observed: {
+            observedAt: "2026-11-22T00:00:00Z",
+            talosVersions: ["v1.14.5"],
+            health: "healthy",
+            machines: { total: 3, controlPlane: 3, worker: 0, ready: 3 },
+            ...observed,
+          },
+        }),
+    ...over,
+  };
+}
+
+describe("issues", () => {
+  it("finds nothing in a healthy cluster", () => {
+    expect(issuesOf(cluster("ok"))).toEqual([]);
+  });
+
+  it("names every kind, most severe first", () => {
+    const kinds = issuesOf(
+      cluster("bad", { attachment: { state: "disconnected", mode: "observe" } }, {
+        health: "unhealthy",
+        talosVersions: ["v1.13.12", "v1.14.5"],
+        machines: { total: 5, controlPlane: 3, worker: 2, ready: 4 },
+      }),
+    ).map((i) => i.kind);
+    expect(kinds).toEqual(["agent-offline", "unhealthy", "not-ready", "mixed-versions"]);
+  });
+
+  it("gives every issue a sentence, a next step and commands of the standard tools", () => {
+    const all = [
+      ...issuesOf(cluster("p", { attachment: { state: "pending", mode: "observe" } }, null)),
+      ...issuesOf(cluster("d", {}, { health: "degraded" })),
+      ...issuesOf(cluster("b", { attachment: { state: "disconnected", mode: "observe" } }, { health: "unhealthy", talosVersions: ["a", "b"], machines: { total: 2, controlPlane: 1, worker: 1, ready: 1 } })),
+    ];
+    expect(new Set(all.map((i) => i.kind)).size).toBe(6);
+    for (const i of all) {
+      expect(i.sentence).toMatch(/\.$/);
+      expect(i.next).toMatch(/\.$/);
+      expect(i.commands.length).toBeGreaterThan(0);
+      for (const c of i.commands) {
+        expect(c).toMatch(/^(talosctl|kubectl) /);
+      }
+    }
+  });
+
+  it("orders a fleet by severity, then by name", () => {
+    const issues = fleetIssues([
+      cluster("b", { attachment: { state: "pending", mode: "observe" } }, null),
+      cluster("a", {}, { health: "degraded" }),
+      cluster("c", { attachment: { state: "disconnected", mode: "observe" } }),
+    ]);
+    expect(issues.map((i) => `${i.cluster.name}:${i.kind}`)).toEqual(["c:agent-offline", "a:degraded", "b:waiting"]);
+  });
+});
+
+describe("moved fields", () => {
+  const at = (p: string) => `the patched configuration fails Talos validation at ${p}`;
+  it("names the move from the agent's message on the line that made it, never before", () => {
+    expect(movedFor(at("machine.nodeTaints"), "v1.14.5")).toEqual({ field: movedFields[2], line: "1.14" });
+    expect(movedFor(at("machine.kubelet.nodeIP.validSubnets"), "v1.15.0")?.field.to).toBe("nodeIP");
+    expect(movedFor(at("machine.nodeLabels"), "v1.13.12")).toBeUndefined();
+    expect(movedFor(at("machine.nodeLabelsX"), "v1.14.5")).toBeUndefined();
+    expect(movedFor("the patched configuration fails Talos validation", "v1.14.5")).toBeUndefined();
+    expect(movedFor(at("machine.nodeLabels"), undefined)).toBeUndefined();
+  });
+
+  it("writes the owner's block as the new document, only under the field's own parents", () => {
+    const nodeIP = movedFields.find((f) => f.to === "nodeIP")!;
+    const text = "machine:\n  kubelet:\n    nodeIP:\n      validSubnets:\n        - 10.0.0.0/8\n  network: {}\n";
+    expect(movedText(text, nodeIP)).toBe("apiVersion: v1alpha1\nkind: KubeNodeConfig\nnodeIP:\n  validSubnets:\n    - 10.0.0.0/8");
+    expect(movedText("machine:\n  nodeIP:\n    x: y\n", nodeIP)).toBeUndefined();
+    expect(movedText("machine:\n  nodeTaints: {a: b:NoSchedule}\n", movedFields[2]!)).toBe("apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints: {a: b:NoSchedule}");
+    expect(movedText("---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: b\n", movedFields[0]!)).toBeUndefined();
+  });
+});

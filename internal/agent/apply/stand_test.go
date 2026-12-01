@@ -1,0 +1,543 @@
+//go:build stand
+
+package apply
+
+// The stand trial of the engine: run by "make stand-apply" against
+// clusters of virtual machines made for it (one control plane and one
+// worker each, one on Talos 1.13 and one on 1.14), from the host, with the
+// clusters' own talosconfig and kubeconfig. Not part of "make check".
+//
+// On each stand:
+//
+//  1. It keeps every machine's configuration in memory, and a fingerprint
+//     of it (a hash per path), and of the Kubernetes nodes' labels and
+//     annotations. It creates the namespace minosd-system for the Events,
+//     and refuses to run when it exists already (an attached cluster).
+//  2. A harmless intent (one node label): every machine must end confirmed,
+//     the label must reach the Kubernetes nodes, and an Event must stand
+//     for each step.
+//     The Events are written as the agent's own account (impersonated),
+//     under the Role and RoleBinding of manage.yaml.tmpl, which the test
+//     creates after it saw the account refused without them. Then the
+//     owner's try on the worker (an annotation, one minute): the engine
+//     must refuse the worker as pending, and the try must go back.
+//  3. An intent that cuts the worker off its network (cutFor: its subnet's
+//     two halves routed through an address nobody holds), aimed at the
+//     worker alone: the worker must end rolled back by its try window,
+//     and hold again what it held after step 2.
+//  4. Every machine gets its configuration from step 1 back, and must equal
+//     it, parsed, with the nodes' labels and annotations as they were; the
+//     gates must pass on every machine. This also runs when a step fails.
+//
+// It prints no value of a configuration: states, reasons, counts and short
+// hashes. It also searches what the engine logged and the Events it wrote
+// for the machines' secrets, and prints only how many it found.
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"log/slog"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/yaml"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+)
+
+func TestStandApply(t *testing.T) {
+	ran := 0
+	for _, s := range []struct{ env, line string }{{"MINOSD_STAND_113", "1.13"}, {"MINOSD_STAND_114", "1.14"}} {
+		dir := os.Getenv(s.env)
+		if dir == "" {
+			continue
+		}
+		ran++
+		t.Run(s.line, func(t *testing.T) { standApply(t, filepath.Clean(dir), s.line) })
+	}
+	if ran == 0 {
+		t.Fatal("no stand given: set MINOSD_STAND_113 and MINOSD_STAND_114 (make stand-apply)")
+	}
+}
+
+// fingerprint is a hash per path of a configuration, and one short hash of
+// all of them; never a value.
+func fingerprint(t *testing.T, raw []byte) (map[string]string, string) {
+	t.Helper()
+	p, err := loadQuiet(raw)
+	if err != nil {
+		t.Fatal("a machine's configuration cannot be read")
+	}
+	fl, err := flatten(p)
+	if err != nil {
+		t.Fatal("a machine's configuration cannot be flattened")
+	}
+	out := map[string]string{}
+	var lines []string
+	for k, e := range fl {
+		h := sha256.Sum256([]byte(e.value))
+		out[k] = hex.EncodeToString(h[:6])
+		lines = append(lines, k+"="+out[k])
+	}
+	sort.Strings(lines)
+	all := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return out, hex.EncodeToString(all[:6])
+}
+
+func nodesHash(t *testing.T, cs kubernetes.Interface) string {
+	t.Helper()
+	// After a control plane's configuration changes, its API server
+	// restarts: the list is asked again for up to five minutes.
+	var nodes *corev1.NodeList
+	var err error
+	for end := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		nodes, err = cs.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+		cancel()
+		if err == nil || time.Now().After(end) {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatal("the nodes cannot be listed for five minutes")
+	}
+	var lines []string
+	for _, n := range nodes.Items {
+		for k, v := range n.Labels {
+			lines = append(lines, n.Name+" label "+k+"="+v)
+		}
+		for k, v := range n.Annotations {
+			// Kubernetes and the network plugin keep these moving.
+			if strings.HasPrefix(k, "node.alpha.kubernetes.io/ttl") || strings.HasPrefix(k, "volumes.kubernetes.io/") {
+				continue
+			}
+			lines = append(lines, n.Name+" annotation "+k+"="+v)
+		}
+	}
+	sort.Strings(lines)
+	h := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(h[:6])
+}
+
+func standApply(t *testing.T, dir, line string) {
+	name := filepath.Base(dir)
+	if !strings.HasPrefix(name, "minosd-") {
+		t.Fatalf("%q is not a stand of this project; the test touches nothing else", name)
+	}
+	talosconfig := filepath.Join(dir, "talosconfig")
+	open := func(ctx context.Context) (Talos, error) { return OpenTalos(ctx, talosconfig, name) }
+
+	kcfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
+		&clientcmd.ClientConfigLoadingRules{ExplicitPath: filepath.Join(dir, "kubeconfig")},
+		&clientcmd.ConfigOverrides{CurrentContext: "admin@" + name}).ClientConfig()
+	if err != nil {
+		t.Fatal("the stand's kubeconfig cannot be read")
+	}
+	cs, err := kubernetes.NewForConfig(kcfg)
+	if err != nil {
+		t.Fatal("no Kubernetes client for the stand")
+	}
+	// The agent's own account, as the cluster sees it: Events are written
+	// with its rights, which only the switch's Role gives.
+	acfg := rest.CopyConfig(kcfg)
+	acfg.Impersonate = rest.ImpersonationConfig{UserName: "system:serviceaccount:" + namespace + ":" + deployment}
+	agentCS, err := kubernetes.NewForConfig(acfg)
+	if err != nil {
+		t.Fatal("no Kubernetes client for the stand")
+	}
+	ctx := context.Background()
+
+	// 1. What the stand is now.
+	tc, err := open(ctx)
+	if err != nil {
+		t.Fatal("the stand's Talos API cannot be opened")
+	}
+	members, err := tc.Members(ctx)
+	if err != nil || len(members) < 2 {
+		t.Fatalf("the stand's members cannot be read (%d)", len(members))
+	}
+	original := map[string][]byte{}
+	prints := map[string]map[string]string{}
+	var secrets []string
+	var workers []string
+	for _, m := range members {
+		addr := m.Addresses[0].String()
+		raw, err := tc.MachineConfig(ctx, addr)
+		if err != nil {
+			t.Fatalf("%s: the configuration cannot be read", addr)
+		}
+		original[addr] = raw
+		var all string
+		prints[addr], all = fingerprint(t, raw)
+		secrets = append(secrets, secretsOf(t, raw)...)
+		t.Logf("%s (control plane %v): configuration %s, %d paths", addr, m.ControlPlane, all, len(prints[addr]))
+		if !m.ControlPlane {
+			workers = append(workers, addr)
+		}
+	}
+	// A machine without a kept configuration resource (after a boot) and
+	// with any apply since is refused as pending, rightly: the stand's own
+	// configuration is applied to keep it, which changes nothing in it.
+	for addr, raw := range original {
+		_, found, err := tc.StoredConfig(ctx, addr)
+		if err != nil {
+			t.Fatalf("%s: the kept configuration cannot be read", addr)
+		}
+		if !found {
+			if err := tc.Apply(ctx, addr, raw, ModeNoReboot, 0); err != nil {
+				t.Fatalf("%s: its own configuration was not taken: %v", addr, err)
+			}
+			t.Logf("%s had no kept configuration resource: its own configuration applied to keep it", addr)
+		}
+	}
+	_ = tc.Close()
+	if len(workers) == 0 || len(secrets) < 4 {
+		t.Fatalf("%d workers and %d secrets found: not a stand this test was written for", len(workers), len(secrets))
+	}
+	nodesBefore := nodesHash(t, cs)
+	t.Logf("nodes' labels and annotations: %s", nodesBefore)
+
+	if _, err := cs.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{}); err == nil {
+		t.Fatalf("%s exists on the stand: it is attached, or a run was left; the test refuses to share it", namespace)
+	} else if !apierrors.IsNotFound(err) {
+		t.Fatalf("%s cannot be read", namespace)
+	}
+	if _, err := cs.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace,
+		Labels: map[string]string{"app.kubernetes.io/part-of": "minosd-stand-test"}}}, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("%s cannot be created", namespace)
+	}
+
+	// 4, whatever happens before it.
+	restored := false
+	defer func() {
+		if !restored {
+			restore(t, open, original, prints)
+		}
+		dctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+		defer cancel()
+		for dctx.Err() == nil {
+			// Asked again until the API server answers: it may be
+			// restarting after the restore.
+			_ = cs.CoreV1().Namespaces().Delete(dctx, namespace, metav1.DeleteOptions{})
+			if _, err := cs.CoreV1().Namespaces().Get(dctx, namespace, metav1.GetOptions{}); apierrors.IsNotFound(err) {
+				return
+			}
+			time.Sleep(5 * time.Second)
+		}
+		t.Errorf("%s was not gone in six minutes", namespace)
+	}()
+
+	var log bytes.Buffer
+	// Without the switch the agent's account may create no Event.
+	probe := &KubeEvents{Client: agentCS.CoreV1().Events(namespace)}
+	if err := probe.Record(ctx, Step{Machine: "0.0.0.0", State: Pending}); err == nil {
+		t.Fatal("the agent's account created an Event without the manage mode's Role")
+	}
+	applySwitchRBAC(t, ctx, cs)
+	t.Log("the switch's Role and RoleBinding applied from manage.yaml.tmpl; Events are written as the agent's account")
+
+	newEngine := func() *Engine {
+		e, err := New(Config{Open: open, Events: &KubeEvents{Client: agentCS.CoreV1().Events(namespace)},
+			// The stand has no agent and no Lease: the test's own namespace,
+			// read with the stand's credential, stands for the request.
+			APIAnswers: func(ctx context.Context) error {
+				_, err := cs.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
+				return err
+			},
+			Log: slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	say := func(what string, r Report, took time.Duration) {
+		if r.Refused != "" {
+			t.Errorf("%s: the rollout was refused: %s", what, r.Refused)
+			return
+		}
+		for _, m := range r.Machines {
+			t.Logf("%s: %s (control plane %v): %s %s", what, m.Machine, m.ControlPlane, m.State, m.Reason)
+		}
+		t.Logf("%s: %s", what, took.Round(time.Second))
+	}
+
+	// 2. The harmless intent.
+	start := time.Now()
+	r := newEngine().Run(ctx, leaves(t, labels[line]))
+	say("label", r, time.Since(start))
+	for _, m := range r.Machines {
+		if m.State != Confirmed {
+			t.Fatalf("label: %s ended %s %s, want confirmed", m.Machine, m.State, m.Reason)
+		}
+	}
+	labelled := 0
+	if nodes, err := cs.CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err == nil {
+		for _, n := range nodes.Items {
+			if n.Labels["minosd.io/apply-test"] == "1" {
+				labelled++
+			}
+		}
+	}
+	t.Logf("label: %d of %d nodes carry it", labelled, len(members))
+	if labelled != len(members) {
+		t.Errorf("label: %d of %d nodes carry it", labelled, len(members))
+	}
+	afterLabel := map[string]map[string]string{}
+	tc, err = open(ctx)
+	if err != nil {
+		t.Fatal("the stand's Talos API cannot be opened")
+	}
+	for addr := range original {
+		raw, err := tc.MachineConfig(ctx, addr)
+		if err != nil {
+			t.Fatalf("%s: the configuration cannot be read", addr)
+		}
+		var all string
+		afterLabel[addr], all = fingerprint(t, raw)
+		t.Logf("label: %s holds %s", addr, all)
+	}
+	_ = tc.Close()
+
+	// The owner's try on the worker, pending: the engine refuses the
+	// worker, and its window takes the try back.
+	worker := workers[0]
+	tc, err = open(ctx)
+	if err != nil {
+		t.Fatal("the stand's Talos API cannot be opened")
+	}
+	cur, err := tc.MachineConfig(ctx, worker)
+	if err != nil {
+		t.Fatal("the worker's configuration cannot be read")
+	}
+	ownersTry := map[string]string{
+		"1.13": "machine:\n  nodeAnnotations:\n    minosd.io/owners-try: \"1\"\n",
+		"1.14": "apiVersion: v1alpha1\nkind: KubeNodeConfig\nannotations:\n  minosd.io/owners-try: \"1\"\n",
+	}[line]
+	if err := tc.Apply(ctx, worker, patched(t, cur, ownersTry), ModeTry, time.Minute); err != nil {
+		t.Fatalf("the owner's try was not taken: %v", err)
+	}
+	cur = nil
+	_ = tc.Close()
+	start = time.Now()
+	r = newEngine().Run(ctx, leaves(t, labels[line]))
+	say("pending", r, time.Since(start))
+	for _, m := range r.Machines {
+		if m.Machine == worker && (m.State != Refused || m.Reason != ReasonPending) {
+			t.Errorf("pending: the worker ended %s %s, want refused tryPending", m.State, m.Reason)
+		}
+	}
+	time.Sleep(90 * time.Second)
+	tc, err = open(ctx)
+	if err != nil {
+		t.Fatal("the stand's Talos API cannot be opened")
+	}
+	if raw, err := tc.MachineConfig(ctx, worker); err != nil {
+		t.Error("pending: the worker cannot be read after the owner's window")
+	} else if fp, all := fingerprint(t, raw); !sameFingerprint(fp, afterLabel[worker]) {
+		t.Errorf("pending: the worker holds %s after the owner's window, not what it held after the label", all)
+	} else {
+		t.Logf("pending: the owner's try was taken back; the worker holds %s again", all)
+	}
+	_ = tc.Close()
+
+	// 3. The worker cut off.
+	// The rollout is limited to the worker, as a request of chosen
+	// machines is: every other machine is not chosen.
+	e := newEngine()
+	start = time.Now()
+	r = e.RunGated(ctx, leaves(t, cutFor(netip.MustParseAddr(worker))), []string{worker}, nil)
+	say("cut", r, time.Since(start))
+	var cut []MachineResult
+	for _, m := range r.Machines {
+		if m.State != NotChosen {
+			cut = append(cut, m)
+		}
+	}
+	if len(cut) != 1 || cut[0].Machine != worker || cut[0].State != RolledBack || cut[0].Reason != ReasonGates {
+		t.Errorf("cut: want the worker rolled back by its failed gates, and no other machine chosen")
+	}
+	tc, err = open(ctx)
+	if err != nil {
+		t.Fatal("the stand's Talos API cannot be opened")
+	}
+	if raw, err := tc.MachineConfig(ctx, worker); err != nil {
+		t.Errorf("cut: the worker cannot be read after its rollback")
+	} else if fp, all := fingerprint(t, raw); !sameFingerprint(fp, afterLabel[worker]) {
+		t.Errorf("cut: the worker holds %s, not what it held after the label", all)
+	} else {
+		t.Logf("cut: the worker holds %s again", all)
+	}
+	_ = tc.Close()
+
+	// The Events, and what left the engine.
+	evs, err := cs.CoreV1().Events(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal("the Events cannot be listed")
+	}
+	reasons := map[string]int{}
+	var evText strings.Builder
+	for _, ev := range evs.Items {
+		reasons[ev.Reason]++
+		evText.WriteString(ev.Message + "\n")
+		if ev.InvolvedObject.Kind != "Deployment" || ev.InvolvedObject.Name != deployment || !strings.HasPrefix(ev.Message, "minosd-agent apply: machine ") {
+			t.Errorf("an Event of another form: reason %s", ev.Reason)
+		}
+	}
+	t.Logf("Events in %s: %v", namespace, reasons)
+	// A refusal writes its Event too: the pending run's two.
+	if reasons["ApplyApplying"] != len(members)+1 || reasons["ApplyConfirmed"] != len(members) || reasons["ApplyRolledBack"] != 1 {
+		t.Errorf("Events: %v, want an Applying per try, a Confirmed per machine of the label and one RolledBack", reasons)
+	}
+	found := 0
+	for _, s := range secrets {
+		if strings.Contains(log.String(), s) || strings.Contains(evText.String(), s) {
+			found++
+		}
+	}
+	t.Logf("secrets of the machines in the engine's log and Events: %d of %d looked for; log lines: %d", found, len(secrets), strings.Count(log.String(), "\n"))
+	if found != 0 {
+		t.Errorf("%d secrets of the machines left the engine", found)
+	}
+
+	// 4. Back as it was.
+	restore(t, open, original, prints)
+	restored = true
+	deadline := time.Now().Add(3 * time.Minute)
+	for nodesHash(t, cs) != nodesBefore && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Second)
+	}
+	if got := nodesHash(t, cs); got != nodesBefore {
+		t.Errorf("restore: the nodes' labels and annotations are %s, were %s", got, nodesBefore)
+	} else {
+		t.Logf("restore: the nodes' labels and annotations are %s again", got)
+	}
+}
+
+func sameFingerprint(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// restore applies every machine's configuration from the start, workers
+// first, and holds each to its fingerprint and to the gates.
+func restore(t *testing.T, open func(context.Context) (Talos, error), original map[string][]byte, prints map[string]map[string]string) {
+	t.Helper()
+	ctx := context.Background()
+	tc, err := open(ctx)
+	if err != nil {
+		t.Error("restore: the stand's Talos API cannot be opened")
+		return
+	}
+	defer tc.Close() //nolint:errcheck // nothing to lose
+	members, err := tc.Members(ctx)
+	if err != nil {
+		t.Error("restore: the members cannot be read")
+		return
+	}
+	var cps []target
+	sort.SliceStable(members, func(i, j int) bool { return !members[i].ControlPlane && members[j].ControlPlane })
+	for _, m := range members {
+		if m.ControlPlane {
+			cps = append(cps, target{addr: m.Addresses[0].String(), controlPlane: true})
+		}
+	}
+	e, err := New(Config{Open: open, Events: &events{}, Log: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+		APIAnswers: func(context.Context) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range members {
+		addr := m.Addresses[0].String()
+		raw := original[addr]
+		deadline := time.Now().Add(4 * time.Minute)
+		for {
+			// The worker may still be in its window, or coming back.
+			now, rerr := tc.MachineConfig(ctx, addr)
+			if rerr == nil && sameConfig(now, raw) {
+				break
+			}
+			if rerr == nil {
+				if err := tc.Apply(ctx, addr, raw, ModeNoReboot, 0); err != nil {
+					t.Logf("restore: %s: the apply was refused (%v); trying again", addr, err)
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("restore: %s does not hold its configuration from the start", addr)
+				break
+			}
+			time.Sleep(5 * time.Second)
+		}
+		now, err := tc.MachineConfig(ctx, addr)
+		if err != nil {
+			t.Errorf("restore: %s cannot be read", addr)
+			continue
+		}
+		fp, all := fingerprint(t, now)
+		if !sameFingerprint(fp, prints[addr]) {
+			t.Errorf("restore: %s holds %s, not its configuration from the start", addr, all)
+		} else {
+			t.Logf("restore: %s holds %s, its configuration from the start", addr, all)
+		}
+		healthy := false
+		for end := time.Now().Add(3 * time.Minute); time.Now().Before(end); time.Sleep(5 * time.Second) {
+			if e.healthy(ctx, tc, target{addr: addr, controlPlane: m.ControlPlane}, cps) {
+				healthy = true
+				break
+			}
+		}
+		if !healthy {
+			t.Errorf("restore: %s does not pass the gates", addr)
+		}
+	}
+}
+
+// applySwitchRBAC creates the Role and RoleBinding of the manage mode as
+// manage.yaml.tmpl writes them: its first two documents, which hold no
+// value of a cluster.
+func applySwitchRBAC(t *testing.T, ctx context.Context, cs kubernetes.Interface) {
+	t.Helper()
+	raw, err := os.ReadFile("../../attach/templates/manage.yaml.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := strings.Split(string(raw), "\n---\n")
+	if len(docs) != 3 {
+		t.Fatalf("manage.yaml.tmpl holds %d documents, want the Role, the RoleBinding and the Deployment", len(docs))
+	}
+	var role rbacv1.Role
+	var binding rbacv1.RoleBinding
+	if err := yaml.Unmarshal([]byte(docs[0]), &role); err != nil || role.Kind != "Role" {
+		t.Fatal("the first document of manage.yaml.tmpl is not the Role")
+	}
+	if err := yaml.Unmarshal([]byte(docs[1]), &binding); err != nil || binding.Kind != "RoleBinding" {
+		t.Fatal("the second document of manage.yaml.tmpl is not the RoleBinding")
+	}
+	if _, err := cs.RbacV1().Roles(namespace).Create(ctx, &role, metav1.CreateOptions{}); err != nil {
+		t.Fatal("the switch's Role cannot be created")
+	}
+	if _, err := cs.RbacV1().RoleBindings(namespace).Create(ctx, &binding, metav1.CreateOptions{}); err != nil {
+		t.Fatal("the switch's RoleBinding cannot be created")
+	}
+	// RBAC is read by the API server from a cache: wait until it lets the
+	// account create.
+	time.Sleep(3 * time.Second)
+}

@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# The checks of the Helm chart (make chart-check).
+#
+#   build/chart/check.sh <chart directory>
+#
+# Besides lint and schema validation it holds the chart to its promises: the
+# pods are "restricted", no Secret is rendered, and the hub's link CA is on
+# the data volume and nowhere else.
+#
+# Takes HELM, KUBECONFORM, KUBE_VERSIONS, KUBE_SCHEMAS and KUBECONFORM_CACHE
+# from the environment (the Makefile sets them). Fails on the first problem
+# and says which values file and which check it was.
+set -euo pipefail
+
+chart=${1:?usage: $0 <chart directory>}
+: "${HELM:?}" "${KUBECONFORM:?}" "${KUBE_VERSIONS:?}" "${KUBE_SCHEMAS:?}" "${KUBECONFORM_CACHE:?}"
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$KUBECONFORM_CACHE"
+
+fail() { echo "chart-check: $*" >&2; exit 1; }
+
+shopt -s nullglob
+valuesFiles=("$chart"/ci/*-values.yaml)
+refused=("$here"/refused/*.yaml)
+[ ${#valuesFiles[@]} -gt 0 ] || fail "no values files in $chart/ci"
+[ ${#refused[@]} -gt 0 ] || fail "no refused values files in $here/refused"
+
+# count <pattern> <text>: how many lines of the text are exactly the pattern,
+# leading spaces aside.
+count() { grep -cxE "[[:space:]]*$1" <<<"$2" || true; }
+
+for values in "${valuesFiles[@]}"; do
+  name=$(basename "$values")
+  "$HELM" lint --strict --quiet "$chart" -f "$values" >/dev/null ||
+    fail "helm lint --strict fails with $name"
+  for k in $KUBE_VERSIONS; do
+    rendered=$("$HELM" template minosd "$chart" --namespace minosd --kube-version "$k" -f "$values") ||
+      fail "helm template fails with $name for Kubernetes $k"
+    "$KUBECONFORM" -strict -summary -kubernetes-version "$k" -schema-location "$KUBE_SCHEMAS" \
+      -cache "$KUBECONFORM_CACHE" <<<"$rendered" || fail "kubeconform refuses what $name renders for Kubernetes $k"
+  done
+
+  # Pod Security Standards "restricted", and the rest of the chart's promises,
+  # for every Deployment rendered. The API server's own check of "restricted"
+  # runs in make chart-test-stand.
+  pods=$("$HELM" template minosd "$chart" --namespace minosd -f "$values" --show-only templates/deployment.yaml)
+  n=$(count 'kind: Deployment' "$pods")
+  [ "$n" -ge 1 ] || fail "$name renders no Deployment"
+  for line in 'runAsNonRoot: true' 'allowPrivilegeEscalation: false' 'privileged: false' \
+      'readOnlyRootFilesystem: true' 'automountServiceAccountToken: false' '- ALL' \
+      'path: /healthz' 'path: /readyz' 'sleep:' 'type: Recreate'; do
+    got=$(count "$line" "$pods")
+    case "$line" in
+      runAsNonRoot*) want=$((2 * n)) ;;   # pod and container
+      path:\ /healthz) want=$((2 * n)) ;; # startup and liveness
+      *) want=$n ;;
+    esac
+    [ "$got" -eq "$want" ] || fail "$name: \"$line\" appears $got times in $n Deployments, expected $want"
+  done
+  [ "$(count 'type: RuntimeDefault' "$pods")" -eq $((2 * n)) ] || fail "$name: seccomp RuntimeDefault missing"
+  [ "$(count 'drop:' "$pods")" -eq "$n" ] || fail "$name: capabilities are not all dropped"
+  ! grep -qE '^[[:space:]]*(hostNetwork|hostPID|hostIPC|hostPath|add):' <<<"$pods" ||
+    fail "$name: a host namespace, a host path or an added capability"
+
+  # The agent link and its CA. A pod that serves the link has the link port,
+  # the address agents reach it at, and the two files of the link CA on the
+  # data volume, where the hub creates them itself at its first start. The
+  # hub refuses a CA key that is a link, that root owns or that the group
+  # can read, so the files must not come from a Secret, a ConfigMap or a
+  # projected volume, and the kubelet must not give the volume's files the
+  # group's bits at every start.
+  links=$(count 'minosd.io/serves-link: "true"' "$pods")
+  [ $((links + $(count 'minosd.io/serves-link: "false"' "$pods"))) -eq "$n" ] ||
+    fail "$name: not every pod says whether it serves the agent link"
+  for line in '- name: MINOSD_LINK_LISTEN' '- name: MINOSD_LINK_PUBLIC_ADDRESS' '- name: MINOSD_LINK_CA_CERT_FILE' \
+      '- name: MINOSD_LINK_CA_KEY_FILE' 'value: /var/lib/minosd/link-ca.crt' 'value: /var/lib/minosd/link-ca.key' \
+      'containerPort: 8443'; do
+    [ "$(count "$line" "$pods")" -eq "$links" ] ||
+      fail "$name: \"$line\" appears $(count "$line" "$pods") times for $links pods that serve the agent link"
+  done
+  [ "$(grep -c 'link-ca' <<<"$pods" || true)" -eq $((2 * links)) ] ||
+    fail "$name: the link CA is named somewhere besides its two paths on the data volume"
+  [ "$(count 'fsGroupChangePolicy: OnRootMismatch' "$pods")" -eq "$n" ] && ! grep -q 'fsGroupChangePolicy: Always' <<<"$pods" ||
+    fail "$name: fsGroupChangePolicy is not OnRootMismatch: the link CA key would get the group's bits at each start"
+  # Exactly one mount at or below the data directory: the volume "data",
+  # whole, and that volume is a claim or an emptyDir.
+  [ "$(grep -cE '^[[:space:]]*mountPath: /var/lib/minosd(/.*)?$' <<<"$pods" || true)" -eq "$n" ] &&
+    [ "$(count 'mountPath: /var/lib/minosd' "$pods")" -eq "$n" ] && ! grep -q 'subPath' <<<"$pods" ||
+    fail "$name: something besides the whole data volume is mounted at or below /var/lib/minosd, where the link CA is"
+  after=$(awk '/^[[:space:]]*- name: data$/ { getline; sub(/^[[:space:]]+/, ""); print }' <<<"$pods" | sort | uniq -c | sed 's/^ *//')
+  case "$after" in
+    "$n mountPath: /var/lib/minosd"$'\n'"$n persistentVolumeClaim:") ;;
+    "$n emptyDir: {}"$'\n'"$n mountPath: /var/lib/minosd") ;;
+    *) fail "$name: the volume \"data\" is not a claim or an emptyDir mounted at /var/lib/minosd: $after" ;;
+  esac
+  all=$("$HELM" template minosd "$chart" --namespace minosd -f "$values")
+  # The NetworkPolicy, when there is one, read as YAML (build/chart/netpol):
+  # every ingress rule names one port; one rule for the API port, one for the
+  # link port where a pod serves the link, and the ops port only for peers
+  # that are pod or namespace selectors.
+  linkFlag=false; [ "$links" -eq 0 ] || linkFlag=true
+  policy=$(cd "$here/../.." && go run -tags devtool ./build/chart/netpol -link="$linkFlag" <<<"$all" 2>&1) ||
+    fail "$name: the NetworkPolicy is not what the chart promises: $policy"
+  services=$("$HELM" template minosd "$chart" --namespace minosd -f "$values" --show-only templates/service.yaml)
+  want=0; [ "$links" -eq 0 ] || want=1
+  [ "$(count 'name: minosd-link' "$services")" -eq "$want" ] && [ "$(count 'targetPort: link' "$services")" -eq "$want" ] &&
+    [ "$(count 'minosd.io/serves-link: "true"' "$services")" -eq "$want" ] ||
+    fail "$name: the Service of the agent link is not there once for pods that serve the link, or is there without them"
+  # The chart never carries a secret: it only mounts Secrets that exist.
+  [ "$(count 'kind: Secret' "$all")" -eq 0 ] || fail "$name renders a Secret"
+  # One pod, so no disruption budget.
+  [ "$(count 'kind: PodDisruptionBudget' "$all")" -eq 0 ] || fail "$name renders a PodDisruptionBudget for one pod"
+  echo "chart-check: $name: lint, kubeconform ($KUBE_VERSIONS) and restricted pods pass; $policy"
+done
+
+# Each refused file names, in its first line, a part of the message it must
+# be refused with: a refusal for another reason does not count.
+for values in "${refused[@]}"; do
+  name=$(basename "$values")
+  expect=$(sed -n '1s/^# expect: //p' "$values")
+  [ -n "$expect" ] || fail "$name has no '# expect: <message>' first line"
+  if out=$("$HELM" template minosd "$chart" --namespace minosd -f "$values" 2>&1); then
+    fail "$name is accepted; it must be refused with: $expect"
+  fi
+  grep -qF -- "$expect" <<<"$out" || fail "$name is refused, but not with \"$expect\": $out"
+done
+echo "chart-check: ${#refused[@]} refused values files are refused with their messages"

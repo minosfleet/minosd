@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -435,7 +435,7 @@
+         ELSE IF prev.kg # new.kg THEN "KeyChanged"
+         ELSE IF prev.seq # new.seq THEN m.why
+         ELSE None
+-  IN Out([db EXCEPT !.view = new, !.asm = None, !.win = {}, !.last = snap,
++  IN Out([db EXCEPT !.view = new, !.asm = None, !.last = snap,
+                     !.await = None, !.gaps = @ \cup gaps,
+                     !.marks = Raise(@, new.st, new.seq)],
+          "Live", [t |-> "ChunkAck", i |-> m.i],

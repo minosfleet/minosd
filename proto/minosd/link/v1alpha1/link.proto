@@ -1,0 +1,767 @@
+// The agent link: what the agent in a cluster says to the hub.
+//
+// The agent dials out and makes every call. Each call is unary, and no
+// method streams from the hub. A response holds only a certificate, the
+// number of a session, the receipt of a chunk, "send a snapshot", the
+// receipt of a goodbye, the owner's intent for the agent's own cluster (data
+// the agent compares against), the receipt of a comparison, or a refusal;
+// and, for an agent that said in its Hello that the owner switched it to the
+// manage mode, an apply request the owner made through the API and "stop"
+// for the request it runs. Only those two ask the agent to do something, and
+// the agent does it only in the manage mode, which the owner sets in the
+// cluster and the hub cannot. One call is answered late, on purpose:
+// ApplyWait, whose answer is only a mark that something of the cluster's
+// apply requests changed, so that the agent asks for them now rather than
+// at its next poll.
+// A test (internal/link/protocol_test.go) fails when a method, a stream or a
+// response field is added without being reviewed there.
+//
+// The rules of the calls are in docs/design/README-link-protocol.md; the
+// names here are the names there.
+syntax = "proto3";
+
+package minosd.link.v1alpha1;
+
+option go_package = "github.com/minosfleet/minosd/internal/link/linkv1alpha1;linkv1alpha1";
+
+// The one call the hub answers without a client certificate.
+service AgentEnrolment {
+  // Enrol spends a join token and returns a certificate for the token's
+  // cluster, of a new binding. The binding the cluster had is ended.
+  rpc Enrol(EnrolRequest) returns (EnrolResponse);
+}
+
+// What an enrolled agent calls. Every call needs the client certificate of
+// the binding that is active for its cluster.
+service AgentLink {
+  // Renew returns a new certificate for the cluster and the binding of the
+  // certificate that authenticated the call, and for no other.
+  rpc Renew(RenewRequest) returns (RenewResponse);
+
+  // Hello asks for a session (H1 of the protocol).
+  rpc Hello(HelloRequest) returns (HelloResponse);
+
+  // SnapshotChunk sends one chunk of a full snapshot (H2 of the protocol).
+  rpc SnapshotChunk(SnapshotChunkRequest) returns (SnapshotChunkResponse);
+
+  // Leave ends the agent's session early: the agent saw that its own
+  // Deployment is being deleted, so it goes for good. It is a courtesy:
+  // nothing waits for it, and without it the session ends by its timeout.
+  rpc Leave(LeaveRequest) returns (LeaveResponse);
+
+  // Intent reads the owner's intent for the agent's own cluster, as the
+  // hub holds it now. It is data to compare against: the agent applies
+  // nothing of it. A hub without this call answers "unimplemented", and the
+  // agent asks no more until its next session.
+  rpc Intent(IntentRequest) returns (IntentResponse);
+
+  // IntentReport sends how one machine stands against a version of the
+  // intent: a state per field path the intent names, and never a value of
+  // the machine's configuration.
+  rpc IntentReport(IntentReportRequest) returns (IntentReportResponse);
+
+  // ApplyPoll asks for the next apply request of the agent's own cluster.
+  // Only an agent in the manage mode asks, and only a hub whose Session
+  // said apply_requests is asked. A hub answers an offer only to a session
+  // whose Hello said the manage mode.
+  rpc ApplyPoll(ApplyPollRequest) returns (ApplyPollResponse);
+
+  // ApplyProgress reports the machines of the request the agent runs, and
+  // its end: states and reasons from closed lists, never a configuration
+  // or a text of Talos.
+  rpc ApplyProgress(ApplyProgressRequest) returns (ApplyProgressResponse);
+
+  // ApplyWait waits, for a few seconds at most, for a word that an apply
+  // request of the agent's own cluster was made or canceled. The answer
+  // carries no request and asks nothing: the agent then polls (or reports
+  // the run it has) as it would at its next poll, through the calls above
+  // and their checks. A word that is lost costs only the wait for that
+  // poll. Only an agent in the manage mode asks, and only a hub whose
+  // Session said apply_wait is asked.
+  rpc ApplyWait(ApplyWaitRequest) returns (ApplyWaitResponse);
+}
+
+// The agent's mode, as the owner set it on the agent's Deployment.
+enum AgentMode {
+  // An agent that does not say its mode: taken as observe.
+  AGENT_MODE_UNSPECIFIED = 0;
+  // No call of the agent changes a machine.
+  AGENT_MODE_OBSERVE = 1;
+  // The owner allowed the agent to apply the cluster's intent when an
+  // apply request asks.
+  AGENT_MODE_MANAGE = 2;
+}
+
+message EnrolRequest {
+  // The value of a join token, as the hub's API issued it once.
+  string join_token = 1;
+
+  // A PKCS #10 certificate request in DER, signed with a key the agent made
+  // in its cluster. It must be the one request the hub expects for the
+  // token's cluster; the hub takes the public key from it and nothing else.
+  bytes certificate_request = 2;
+}
+
+message EnrolResponse {
+  // The agent's client certificate in DER.
+  bytes certificate = 1;
+}
+
+message RenewRequest {
+  // A PKCS #10 certificate request in DER, for the cluster of the
+  // certificate that authenticated the call.
+  bytes certificate_request = 1;
+}
+
+message RenewResponse {
+  // The agent's new client certificate in DER.
+  bytes certificate = 1;
+}
+
+message HelloRequest {
+  // The stream the agent process numbers its observations in: 1 to 64
+  // characters of A-Z, a-z, 0-9, "-" and "_", chosen at random.
+  string stream = 1;
+
+  // Which digest key produced the agent's digests: the same form as a
+  // stream.
+  string key_generation = 2;
+
+  // The range of sequence numbers the agent still holds in its buffer. An
+  // empty buffer is low = high + 1.
+  uint64 buffered_low = 3;
+  uint64 buffered_high = 4;
+
+  // The version of the agent's program, in the form Talos prints its own
+  // version: "v0.2.0", "v0.2.0-3-gabc1234", with no part of free text. An
+  // agent that cannot say its version in that form leaves it empty; a hub
+  // takes a version of another form as none, keeps nothing of it, and
+  // grants the Hello as it would without it. The hub shows the version
+  // with every snapshot of the session. A hub that does not know the field
+  // ignores it.
+  string agent_version = 5;
+
+  // The agent's mode. A hub offers apply requests only to a session whose
+  // Hello said AGENT_MODE_MANAGE; a Hello that says another fails the
+  // cluster's unfinished requests. A hub that does not know the field
+  // ignores it.
+  AgentMode mode = 6;
+
+  // The agent takes an apply request limited to chosen machines
+  // (ApplyPollResponse.chosen). A hub gives such a request only to a
+  // session whose Hello said so, and fails it otherwise; an agent that
+  // does not know the field never says it. A hub that does not know the
+  // field ignores it.
+  bool chosen_machines = 7;
+
+  // The agent compares and applies an intent's targeted layers
+  // (ClusterIntent.layers), in either mode. A hub gives an intent that has
+  // layers only to the session whose Hello said so (it keeps the epoch
+  // that Hello opened; a later Hello without it takes it back), and to any
+  // other answers
+  // NoIntent, so that an agent of an earlier version never compares or
+  // applies the text without its layers; it refuses or fails an apply
+  // request on such an intent for that agent (agentCannotLayer). A hub that
+  // does not know the field ignores it.
+  bool intent_layers = 8;
+
+  // The agent compares and applies an intent's removals
+  // (ClusterIntent.removals, IntentLayer.removals): fields the intent says
+  // a machine does not have, which only the revert of an apply writes. A
+  // hub gives an intent that has removals only to the session whose Hello
+  // said so (it keeps the epoch, as for intent_layers), and to any other
+  // answers NoIntent, so that an agent of an earlier version never
+  // compares or applies the rest without them; it refuses or fails an
+  // apply request on such an intent for that agent (agentCannotRemove). A
+  // hub that does not know the field ignores it.
+  bool intent_removals = 9;
+
+  // The agent takes an apply request's workers in batches
+  // (ApplyOffer.batch_count, batch_percent). A hub gives a request with a
+  // batch only to the session whose Hello said so (it keeps the epoch, as
+  // for intent_layers), and refuses or fails it otherwise
+  // (agentCannotBatch), so that an agent of an earlier version never runs
+  // one machine at a time a request the owner was told runs in batches. A
+  // hub that does not know the field ignores it.
+  bool apply_batches = 10;
+}
+
+message HelloResponse {
+  oneof reply {
+    Session session = 1;
+    Busy busy = 2;
+  }
+}
+
+// How the agent goes on in a new session.
+enum Resume {
+  RESUME_UNSPECIFIED = 0;
+  // Send a snapshot.
+  RESUME_SNAPSHOT = 1;
+  // Go on with deltas from the position told.
+  RESUME_DELTAS = 2;
+}
+
+// A session was granted to the stream of the Hello.
+message Session {
+  // The number of the session. It is higher than every number the cluster
+  // was given before, under this binding or an earlier one.
+  uint64 epoch = 1;
+
+  Resume resume = 2;
+
+  // The committed position of the stream, told only to a Hello of the
+  // stream the hub's view is of.
+  optional uint64 position = 3;
+
+  // The hub takes numbered snapshots: an agent may give each whole read of
+  // its cluster the next sequence number of its stream and declare it
+  // DECLARED_REASON_RE_READ. A hub that does not say so refuses that
+  // reason, and an agent sends it only when told this in its session.
+  bool numbered_snapshots = 4;
+
+  // The hub takes the system components in a snapshot: objects and
+  // problems of the kinds "talos/static-pod", "talos/kubelet-status",
+  // "talos/etcd-status", "kube/deployment" and "kube/daemonset". A hub that
+  // does not say so refuses a chunk that holds one, and an agent sends them
+  // only when told this in its session.
+  bool components = 5;
+
+  // The hub takes ApplyPoll and ApplyProgress. An agent asks them only
+  // when told this in its session, and only in the manage mode.
+  bool apply_requests = 6;
+
+  // The hub takes the cluster's settings in a snapshot: objects of the
+  // kinds "settings/<document kind>", whose fields name what each value is
+  // by type, and problems of "settings". A hub that does not say so refuses
+  // a chunk that holds one, and an agent sends them only when told this in
+  // its session.
+  bool settings = 7;
+
+  // The hub takes ApplyWait. An agent asks it only when told this in its
+  // session, and only in the manage mode and when the session also says
+  // apply_requests.
+  bool apply_wait = 8;
+}
+
+// A live session belongs to another stream. Nothing changed; the agent
+// backs off and says Hello again.
+message Busy {}
+
+// Why a snapshot jumps within its stream, as the agent declares it.
+enum DeclaredReason {
+  // The snapshot follows what the agent sent before it on the stream.
+  DECLARED_REASON_UNSPECIFIED = 0;
+  // The agent's buffer was full and was emptied.
+  DECLARED_REASON_OVERFLOW = 1;
+  // The agent was told that its reports arrived out of order.
+  DECLARED_REASON_OUT_OF_ORDER = 2;
+  // The snapshot is a whole new read of the cluster, numbered with the next
+  // sequence number of the stream. Nothing lies between it and the
+  // snapshot before it on the stream. Sent only to a hub whose Session
+  // said numbered_snapshots.
+  DECLARED_REASON_RE_READ = 3;
+}
+
+message SnapshotChunkRequest {
+  // The session the chunk is sent in.
+  uint64 epoch = 1;
+  // The stream of the session's Hello.
+  string stream = 2;
+  // Which snapshot the chunk belongs to: chosen at random per snapshot, in
+  // the form of a stream.
+  string snapshot = 3;
+  // The sequence number the snapshot reflects.
+  uint64 as_of = 4;
+  // Which digest key produced the digests of the snapshot.
+  string key_generation = 5;
+  // The chunk is number index of count, from 1. Every chunk of a snapshot
+  // names the same count.
+  uint32 index = 6;
+  uint32 count = 7;
+  DeclaredReason reason = 8;
+
+  repeated ObservedObject objects = 9;
+  repeated Problem problems = 10;
+}
+
+// One observed thing of a machine: a document of its configuration, its
+// version, one of its services.
+message ObservedObject {
+  // The address the machine was read at.
+  string machine = 1;
+  // "config/<document kind>", or one of the kinds of what Talos reports
+  // about itself.
+  string kind = 2;
+  // Tells apart objects of one kind on one machine; not set for a kind
+  // that exists once.
+  ObservedValue name = 3;
+  // Sorted by path, each path once.
+  repeated ObservedField fields = 4;
+}
+
+message ObservedField {
+  string path = 1;
+  ObservedValue value = 2;
+  // Only in an object of the kind "settings/<document kind>", and there
+  // always: what the value is by type, one word of a closed list. Only
+  // "bool", "number", "enum", "duration", "address", "prefix", "label" and
+  // "taint" stand in clear; "text" and "list" are digests; "secret" is
+  // withheld.
+  string setting = 3;
+}
+
+// A value in exactly one of three forms.
+message ObservedValue {
+  oneof form {
+    // The text of a value whose place is on the allow-list and that has
+    // the form the list names there.
+    string clear = 1;
+    // HMAC-SHA256 of the value under the cluster's digest key: 32 bytes.
+    // The key generation is that of the chunk.
+    bytes digest = 2;
+    // The field is set and nothing derived from its value is carried.
+    Withheld withheld = 3;
+  }
+}
+
+enum Withheld {
+  WITHHELD_UNSPECIFIED = 0;
+  // A secret that Talos itself defines.
+  WITHHELD_SECRET = 1;
+  // The value could not be put into a form to digest.
+  WITHHELD_UNREADABLE = 2;
+}
+
+// Something that could not be observed, by its class.
+message Problem {
+  // The machine, or empty for the cluster as a whole.
+  string machine = 1;
+  // What was being read: a kind, or "config".
+  string what = 2;
+  // One word of a closed list.
+  string code = 3;
+}
+
+message SnapshotChunkResponse {
+  oneof reply {
+    ChunkAck chunk_ack = 1;
+    NeedSnapshot need_snapshot = 2;
+    Fenced fenced = 3;
+  }
+}
+
+// The chunk was taken. For the last chunk of a snapshot: the snapshot is
+// published and durably committed.
+message ChunkAck {
+  uint32 index = 1;
+}
+
+enum NeedSnapshotReason {
+  NEED_SNAPSHOT_REASON_UNSPECIFIED = 0;
+  // The snapshot is below the hub's mark of its stream.
+  NEED_SNAPSHOT_REASON_STALE = 1;
+  // The chunk is not the next one of the snapshot being assembled.
+  NEED_SNAPSHOT_REASON_CHUNK_ORDER = 2;
+}
+
+// The hub cannot go on from this chunk. This asks for nothing but what the
+// protocol has the agent do anyway: send a snapshot.
+message NeedSnapshot {
+  NeedSnapshotReason why = 1;
+  // With STALE: the hub's mark of the stream the chunk named.
+  optional uint64 position = 2;
+}
+
+// The request is not of the active session: another epoch is active, or
+// the session belongs to another stream. Nothing changed; the agent says
+// Hello again.
+message Fenced {}
+
+message LeaveRequest {
+  // The session that ends: its number and the stream of its Hello.
+  uint64 epoch = 1;
+  string stream = 2;
+}
+
+message LeaveResponse {
+  oneof reply {
+    Left left = 1;
+    Fenced fenced = 2;
+  }
+}
+
+// The session is ended and the hub shows the cluster as detached by its
+// owner until the cluster's agent is granted a session again, enrols or
+// reports.
+message Left {}
+
+message IntentRequest {
+  // The session the request is made in: its number and the stream of its
+  // Hello.
+  uint64 epoch = 1;
+  string stream = 2;
+}
+
+message IntentResponse {
+  oneof reply {
+    ClusterIntent intent = 1;
+    NoIntent none = 2;
+    Fenced fenced = 3;
+  }
+}
+
+// The intent of the cluster of the agent's binding, as the API saved it.
+message ClusterIntent {
+  // The text: Talos strategic-merge patches as YAML, at most 256 KiB.
+  string patches = 1;
+  // Its version: one more for each save that changes the text, never given
+  // twice for a cluster.
+  uint64 version = 2;
+  // Without layers: "sha256:" and the hex SHA-256 of the text. With
+  // layers: the digest of the whole set (the text and every layer, as the
+  // hub keeps them), in the same form; the agent does not compute it, it
+  // names the set with the version in a report and an apply offer.
+  string digest = 3;
+  // The targeted layers, in the order they take effect: by rank, then
+  // position, then id. Only to a session whose Hello said intent_layers;
+  // the text may then be empty (an intent of layers only).
+  repeated IntentLayer layers = 4;
+  // The fields the text removes, after the text: only to a session whose
+  // Hello said intent_removals. The text may then be empty.
+  repeated IntentRemoval removals = 5;
+}
+
+// A field an intent removes: Talos's "$patch: delete" on that field of
+// that document, never a document whole and never inside a list element.
+// Only the revert of an apply writes one. Met when the machine's
+// configuration does not have the field.
+message IntentRemoval {
+  // The document's identity: all empty for the machine configuration
+  // (v1alpha1), apiVersion and kind (and name for a named document) for
+  // the others.
+  string api_version = 1;
+  string kind = 2;
+  string name = 3;
+  // The field names from the document's root to the field, at least one.
+  repeated string names = 4;
+}
+
+// A targeted layer of the intent: Talos patches, as the text, that reach
+// only the machines of its target, after the text and after every layer
+// before it, so that a narrower one wins on the same field.
+message IntentLayer {
+  // The layer's id, as the API names it: 1 to 64 characters.
+  string id = 1;
+  // 1 a role, 2 node labels, 3 one machine: the rank of the target.
+  uint32 rank = 2;
+  // The order among the layers of one rank: lower first.
+  int32 position = 3;
+  oneof target {
+    IntentLayerRole role = 4;
+    IntentLayerLabels labels = 5;
+    IntentLayerMachine machine = 6;
+  }
+  // The text, at most 256 KiB; empty only for a layer of removals only.
+  string patches = 7;
+  // "sha256:" and the hex SHA-256 of the layer's text; of "" for a layer
+  // of removals only.
+  string digest = 8;
+  // The fields the layer removes, after its text: only to a session whose
+  // Hello said intent_removals. The text may then be empty.
+  repeated IntentRemoval removals = 9;
+}
+
+// Reaches the machines of a role.
+message IntentLayerRole {
+  // "controlplane" or "worker", as the machine's configuration says its
+  // type.
+  string role = 1;
+}
+
+// Reaches the machines whose Kubernetes node has every label given, with
+// the value given, as the agent read the node's labels before the
+// comparison or the rollout began: a layer never selects machines by
+// labels the same rollout sets.
+message IntentLayerLabels {
+  map<string, string> labels = 1;
+}
+
+// Reaches one machine.
+message IntentLayerMachine {
+  // The address a snapshot names the machine by (its node IP), resolved by
+  // the hub from the machine the layer names; empty when the hub could not
+  // resolve it: the layer then reaches no machine in a comparison, and the
+  // hub gives no apply request on the intent (machineLayerUnresolved).
+  string address = 1;
+}
+
+// The cluster has no intent: nothing is compared.
+message NoIntent {}
+
+// How a field path of the intent stands on a machine.
+enum IntentPathState {
+  INTENT_PATH_STATE_UNSPECIFIED = 0;
+  // The machine has what the intent sets; for a list, every element the
+  // intent names.
+  INTENT_PATH_STATE_MATCHES = 1;
+  // The machine has the field with something else, or a list lacks an
+  // element the intent names.
+  INTENT_PATH_STATE_DIFFERS = 2;
+  // The machine's configuration does not have the field.
+  INTENT_PATH_STATE_ABSENT = 3;
+  // The intent cannot be applied to the machine: the patched configuration
+  // fails validation, or the machine's Talos version does not know the
+  // document.
+  INTENT_PATH_STATE_INVALID = 4;
+}
+
+// One field path of the intent: named as the hub's API names it.
+message IntentPathResult {
+  // The document: its kind, "kind/name" for a named one, "v1alpha1" for the
+  // machine configuration.
+  string document = 1;
+  string path = 2;
+  IntentPathState state = 3;
+  // Only with INVALID: one of the fixed messages, which name a field path
+  // of the intent or a document kind and never a value.
+  string message = 4;
+  // The id of the layer the path came from: the last that reaches the
+  // machine and names the path, whose value takes effect. Empty for the
+  // text. A hub that does not know the field refuses a report of an intent
+  // with layers, which it never gives.
+  string layer = 5;
+}
+
+message IntentReportRequest {
+  // The session the report is sent in.
+  uint64 epoch = 1;
+  string stream = 2;
+  // The address the machine was read at, as in a snapshot.
+  string machine = 3;
+  // The version and the digest of the intent compared against.
+  uint64 intent_version = 4;
+  string intent_digest = 5;
+  // The machine's Talos version, as it reported it: "v1.14.5".
+  string talos_version = 6;
+  // One entry per field path of the intent, each once; none when
+  // not_compared.
+  repeated IntentPathResult paths = 7;
+  // The agent could not compare the machine with this version: its Talos
+  // version or configuration cannot be judged, or the hub refused its
+  // report. The hub then keeps no report of the machine, which shows "not
+  // compared". A hub that does not know the field refuses a report without
+  // paths.
+  bool not_compared = 8;
+}
+
+message IntentReportResponse {
+  oneof reply {
+    IntentReportTaken taken = 1;
+    // The intent is no longer of that version (or the cluster has none):
+    // the report was not kept. Nothing changed.
+    IntentChanged changed = 2;
+    Fenced fenced = 3;
+  }
+}
+
+// The report is kept as the machine's newest.
+message IntentReportTaken {}
+
+// The hub holds another version of the intent than the report names, or
+// none.
+message IntentChanged {}
+
+message ApplyPollRequest {
+  // The session the request is made in.
+  uint64 epoch = 1;
+  string stream = 2;
+}
+
+message ApplyPollResponse {
+  oneof reply {
+    // A request of every machine of the cluster: machines is empty.
+    ApplyOffer offer = 1;
+    NoApply none = 2;
+    Fenced fenced = 3;
+    // A request limited to the machines it names: machines is not empty.
+    // It is a reply of its own so that an agent that does not know it
+    // never runs it as a request of every machine: such an agent takes the
+    // reply for an answer it cannot read and runs nothing.
+    ApplyOffer chosen = 4;
+  }
+}
+
+// An apply request of the agent's own cluster, made by the owner through
+// the API: apply this version of the intent. The agent runs it only when
+// the intent it reads with Intent is that version with that digest.
+message ApplyOffer {
+  // The request's id: "ar-" and 24 hex digits.
+  string request = 1;
+  uint64 intent_version = 2;
+  string intent_digest = 3;
+  // Only in the reply chosen: the machines the request is limited to, by
+  // the address a snapshot names each machine by (its node IP), each once,
+  // at most 256. The agent changes no other machine and reads none of the
+  // others for a change; it refuses the rollout (chosenMachineGone) when
+  // one of them is not a member of the cluster by that name.
+  repeated string machines = 4;
+  // How many workers go at once after the first worker: a number of
+  // machines (batch_count) or a percentage of the chosen workers, rounded
+  // up (batch_percent), each from 1 to 50, at most one of them; both 0 is
+  // one at a time. Only to a session whose Hello said apply_batches.
+  uint32 batch_count = 5;
+  uint32 batch_percent = 6;
+}
+
+// No request waits for the cluster.
+message NoApply {}
+
+// Where a rollout is.
+enum ApplyPhase {
+  APPLY_PHASE_UNSPECIFIED = 0;
+  // The agent runs the request: the machines so far.
+  APPLY_PHASE_RUNNING = 1;
+  // The run ended: every machine as it ended, or refused with why.
+  APPLY_PHASE_ENDED = 2;
+}
+
+// One machine of a rollout.
+message MachineStep {
+  // The address the machine is read at, as in a snapshot.
+  string machine = 1;
+  bool control_plane = 2;
+  // One word of the closed list of states: pending, applying, confirmed,
+  // rolledBack, refused, skipped, failed, notChosen (a machine a request
+  // limited to chosen machines does not name; only in such a request).
+  string state = 3;
+  // One word of the closed list of reasons, or empty.
+  string reason = 4;
+  // When the machine's step began and ended, in microseconds since the
+  // Unix epoch by the agent's clock; 0 for not yet.
+  int64 started_micros = 5;
+  int64 ended_micros = 6;
+  // The machine's log: the agent's own steps, in the order they happened;
+  // at most 16. None from an agent that keeps no log.
+  repeated ApplyLogStep steps = 7;
+  // How many steps were left out past the bound: the last step is always
+  // the newest.
+  uint32 steps_left_out = 8;
+}
+
+// One step of a machine's log. Every word is of a closed list of the
+// agent; nothing in a step is a value, a configuration or a text of Talos
+// or Kubernetes.
+message ApplyLogStep {
+  // One word of the closed list of steps: planned, checksBefore,
+  // readConfig, built, readAgain, sentTry, settled or nodeShows,
+  // checksAfter, kept, rolledBack. A hub that does not know a word refuses
+  // the report: the hub is upgraded before the agents.
+  string step = 1;
+  // done, failed or skipped.
+  string outcome = 2;
+  // When the step ended, in microseconds since the Unix epoch by the
+  // agent's clock.
+  int64 at_micros = 3;
+  // One word of the closed list of reasons, or empty.
+  string reason = 4;
+  // For a failed check: one word of the closed list of gates
+  // (machineUnreachable, machineNotRunning, machineNotReady,
+  // kubeletNotReady, kubeletUnhealthy, etcdUnhealthy, etcdMembersWrong,
+  // etcdMemberUnhealthy, apiServerNotReady, staticPodNotRestarted,
+  // kubernetesApiRefused, nodeNotShown), and the address of the machine it
+  // read (empty when it read none).
+  string gate = 5;
+  string gate_machine = 6;
+  // sentTry: the try's window; settled: the wait; nodeShows: how long
+  // after the try the Node showed the change, or was given up. In seconds.
+  uint32 seconds = 7;
+  // built: the intent's paths the change touches, at most 16, each a path
+  // of the intent the request applies; and how many more there are.
+  repeated ApplyLogPath paths = 8;
+  uint32 paths_left_out = 9;
+}
+
+// A field path of the intent, as the hub's API names it.
+message ApplyLogPath {
+  string document = 1;
+  string path = 2;
+}
+
+message ApplyProgressRequest {
+  // The session the report is sent in.
+  uint64 epoch = 1;
+  string stream = 2;
+  // The request, as its offer named it.
+  string request = 3;
+  ApplyPhase phase = 4;
+  // Control planes first, then workers, in the order of the rollout; at
+  // most 256.
+  repeated MachineStep machines = 5;
+  // Only with APPLY_PHASE_ENDED, when the run did not reach the machines:
+  // one word of a closed list (unreachable, membersUnknown,
+  // tooManyMachines, busy, unexpected, intentChanged, intentUnreadable,
+  // chosenMachineGone, the last only for a request limited to chosen
+  // machines).
+  string refused = 6;
+}
+
+message ApplyProgressResponse {
+  oneof reply {
+    ApplyProgressTaken taken = 1;
+    Fenced fenced = 2;
+    // The hub has no such request of this cluster: the agent stops the
+    // run, and reports it no more.
+    ApplyUnknown unknown = 3;
+  }
+}
+
+// The report was kept.
+message ApplyProgressTaken {
+  // The request was canceled, or the hub no longer follows it: the agent
+  // stops the run (a machine in its try is not confirmed and returns to its
+  // configuration from before when its window ends), and reports its end.
+  bool stop = 1;
+}
+
+message ApplyUnknown {}
+
+message ApplyWaitRequest {
+  // The session the wait is made in.
+  uint64 epoch = 1;
+  string stream = 2;
+  // The mark of the hub's last answer to a wait, 0 for none. The hub
+  // answers at once when a word came for the cluster after the answer that
+  // gave this mark, so that a word made between two waits is not lost; 0
+  // asks only for a mark, answered at once.
+  uint64 mark = 3;
+}
+
+message ApplyWaitResponse {
+  oneof reply {
+    // An apply request of the cluster was made or canceled: ask now.
+    ApplyWord word = 1;
+    // No word came while the hub waited: wait again.
+    ApplyQuiet quiet = 2;
+    Fenced fenced = 3;
+  }
+}
+
+// Something of the cluster's apply requests changed. The mark is a number
+// of the hub's process, to be sent with the next wait; it says nothing of
+// what changed.
+message ApplyWord {
+  uint64 mark = 1;
+}
+
+// Nothing came while the hub waited.
+message ApplyQuiet {
+  uint64 mark = 1;
+}
+
+// Not sent by anybody: the form in which the hub keeps what it took of one
+// machine of a published snapshot.
+message StoredObjects {
+  repeated ObservedObject objects = 1;
+  repeated Problem problems = 2;
+}

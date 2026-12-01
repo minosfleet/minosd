@@ -1,0 +1,327 @@
+# What the agent observes, and what may leave the cluster
+
+The agent reads its cluster with an `os:admin` credential
+([ADR-0012](../adr/0012-agent-holds-os-admin.md)), so it sees every secret
+the cluster has. This page says what it reads, how each value is decided
+before it may leave, and which test fails when a control is removed. The
+decisions are [ADR-0015](../adr/0015-allow-list-and-digests.md),
+[ADR-0018](../adr/0018-allow-list-from-machinery-types.md) and, for what was
+fixed while building it, [ADR-0025](../adr/0025-agent-observation.md).
+
+Not on this page: the link to the hub, which is on
+[the link protocol](README-link-protocol.md) and
+[the link's certificates](link-certificates.md). The observation hands the link a `Snapshot` through the `Sink` interface
+and sends nothing by itself.
+
+## Where the code is
+
+| Package | What it does |
+|---|---|
+| `internal/agent/allowlist` | The walk over the Talos configuration types, the rules that classify a path, the forms a clear value must have, and the committed lists in `data/` |
+| `internal/agent/allowlist/gen`, `tools/allowlist-gen` | Generate the list of a Talos line from that line's Talos machinery |
+| `internal/agent/observe` | The reads from the Talos API, the pipeline for the machine configuration, the digest key and its Secret, the `Snapshot` |
+
+## What is read
+
+All through the Talos API at the address in the credential file (in a pod:
+`talos.default`, with the credential the cluster issues and mounts at
+`/var/run/secrets/talos.dev/config`). The file is read for each pass and
+never written; a pass opens a client, reads and closes it, so a renewed
+certificate is picked up by the next pass.
+
+| What | Call | In the snapshot as |
+|---|---|---|
+| The machines of the cluster | resource `Members` | `talos/member` |
+| What each machine runs | `Version` | `talos/version` |
+| Its stage and what keeps it from ready | resource `MachineStatus` | `talos/machine-status` |
+| Its services and their health | `ServiceList` | `talos/service` |
+| etcd members, on control plane machines | `EtcdMemberList` | `talos/etcd-member` |
+| Its machine configuration | resource `MachineConfig` (needs `os:admin`) | one `config/<kind>` object per document |
+| The settings the manage mode may change, from the same configuration | none of its own | one `settings/<kind>` object per document that has any, each field with its kind ([ADR-0084](../adr/0084-cluster-settings.md)) |
+
+Nothing else is called. The agent of the observe mode has no call that
+changes a machine, and one call that writes to Kubernetes: filling its own,
+empty digest key Secret (below). The manage mode is another image, built
+with the tag `manage`, and is described in [the agent](../agent.md#the-manage-mode).
+
+A pass has limits of its own. All reads of one machine share a deadline
+(30 seconds unless the collector is told otherwise), so a machine that
+accepts a call and never answers costs that long and the pass goes on with
+the next. One pass reads at most 1,024 machines (the package's default;
+the shipped agent asks for at most 256, the most the hub takes of one
+view: `internal/agent/run`), 256 services and 64 etcd
+members per machine, and a configuration of at most 8 MiB; what is over a
+limit is not in the snapshot, and a problem (`too-many`, `too-large`) says
+so. A pass that is called off gives no snapshot at all. The machines are
+read one after another.
+
+## A value has three possible forms
+
+- **clear**: the text of the value. Only for a path on the allow-list, and
+  only when the value has the form the list names for that path.
+- **digest**: HMAC-SHA256 of the value under the cluster's digest key, with
+  the key's generation. The default for everything.
+- **withheld**: the field is set, and nothing derived from it is carried,
+  not even a digest. For every field that the Talos machinery's own
+  redaction changes: the secrets Talos itself defines.
+
+The zero value is none of the three, so a value that was never decided is
+not in clear.
+
+## The pipeline for the machine configuration
+
+In this order, in `observe.ConfigObjects`:
+
+1. **Decode** with the Talos machinery, strictly. A configuration that this
+   build cannot decode (a machine newer than the agent, for example) sends
+   nothing of itself: the snapshot carries the problem
+   `config-not-understood`. The machinery's error is dropped, because it
+   quotes the lines it could not read.
+2. **Redact** with the machinery's `RedactSecrets`. Each field is compared
+   before and after: one that the redaction changed, added or removed is
+   **withheld**. The pipeline does not look for a replacement text.
+3. **Allow-list.** Each remaining leaf is looked up by document kind and
+   path in the list of the machine's Talos line. It is **clear** when the
+   entry says so and the value has the entry's form.
+4. **Digest** in every other case: no entry, a digest entry, a value that
+   does not have the form, a machine whose Talos line has no list.
+
+A free-form subtree (kubelet `extraConfig`, an audit policy, a static pod)
+is one value: one digest for all of it. The key of a map entry is the
+owner's text; it appears in a field's path as a digest, `{#...}`.
+
+The digest covers the document kind and the path as well as the value.
+Equal values at the same place on two machines have the same digest, so
+machines can be grouped; equal values at different places have not, so a
+password used twice does not show.
+
+## The allow-list
+
+One list per supported Talos line, committed in
+`internal/agent/allowlist/data/`: every leaf path of every document kind
+that line's Talos machinery registers (746 paths for v1.13.12, 1,098 for
+v1.14.5, the keys of maps counted as paths of their own).
+
+A path is classified by rules, in this order:
+
+1. **By its Go type alone.** Booleans, numbers and durations are clear. So
+   is a type of an integer kind that writes itself as text: an enumeration,
+   whose text comes from code. A type that writes itself in any other way is
+   classified by name in a table in `rules.go`: clear only for addresses,
+   subnets, hardware addresses, port ranges and sizes, which are parsed
+   again before they are sent; a digest for URLs, expressions, arguments and
+   certificates. **A self-writing type that is not in the table stops the
+   generator.**
+2. **Strings are digests**, unless the path is on the reviewed list,
+   `data/reviewed.tsv` (266 entries: the kind and name of each document,
+   image references, a few words of fixed sets, addresses and subnets that
+   Talos keeps as strings). A reviewed path also names a form.
+3. **Everything else is a digest**: bytes, free-form subtrees, map keys.
+
+The forms of reviewed strings:
+
+| Form | What passes |
+|---|---|
+| `kind` | a document kind that the Talos machinery registers, and nothing else |
+| `apiversion` | `v1alpha1`, and nothing else |
+| `name` | at most 63 lower-case letters, digits, `-`, `.` and `_` |
+| `keyword` | one of a closed list of words that Talos defines (`controlplane`, `nftables`, `flannel`, ...) |
+| `image` | an image reference with a registry host |
+| `ip`, `cidr` | an address, a subnet; parsed, and printed from the parsed value |
+
+The fields that select a document's type are closed in this way because
+Talos does not check all of them: the `version` of the legacy document can
+hold any text on a running machine. It is in clear only as `v1alpha1`. A
+document with another `apiVersion` or `kind` is not loaded, and then nothing
+of the configuration is sent.
+
+### What the reviewed list can never hold
+
+No test can tell a well-chosen row of the reviewed list from a badly chosen
+one, so the list has a fixed part that it cannot grow past (`NeverClear` in
+`rules.go`). The generator stops at such a row, and a committed list that
+holds one does not load, which leaves that Talos line with digests only:
+
+- nothing under a map, keys included;
+- no path that names a host name, an argument, a command, the environment,
+  a file or its content, a manifest, a patch, a URL, an endpoint, a
+  certificate or key, a credential, a label, an annotation or a taint; nor
+  the cluster's name or identifier;
+- the name of a registry document (a host name) and of an `EtcFileConfig`
+  (a file name);
+- each form only where it belongs: `name` is the name of a document and
+  never of something inside one, `image` is a field called `image`, `kind`
+  and `apiversion` are the selecting fields.
+
+Inside these rules a row is still right only because someone read what the
+field holds. `TestCommittedLists` therefore pins the sha256 of
+`reviewed.tsv`: a change of the list fails until the sum is replaced in the
+same change, where a reviewer sees it.
+
+### What this does not hide
+
+- **A document's name, an image reference and an address are sent as they
+  are.** A reviewed path sends whatever has its form. Someone who names a
+  volume `hunter2` has sent that name, and a secret written as the tag of an
+  image reference leaves with the reference. The fields were chosen because
+  they are structural; a name is still the owner's text.
+- **A secret that Talos does not treat as one is a digest, not withheld.**
+  "Withheld" covers what the machinery's redaction changes. The URL of a
+  `SideroLinkConfig` (it can carry a join token), a registry mirror URL, a
+  KMS endpoint and the cluster's identifier are not redacted by Talos; they
+  leave as keyed digests, like every other value. The digest key never
+  leaves the cluster, so the digest tells equal from different and nothing
+  else.
+- **Existence and position.** The hub sees which paths are set, how long
+  lists are, and that a value changed.
+- **Equality inside one cluster.** Two machines with the same value at the
+  same path have the same digest. That is the purpose.
+- **A certificate that shares a leaf with its key is withheld with it.** The
+  machinery keeps a certificate and its key as one value, so the public
+  certificate of a CA is not shown either.
+
+## The digest key
+
+- 32 random bytes, generated by the agent in the cluster, with a random
+  16-character generation name that is not derived from the key.
+- Kept in one Secret of the agent's namespace. The attach manifest creates
+  the Secret empty; the agent fills it once; detach removes it. That is
+  done by attach and detach, not by this package: see "What attach and
+  detach owe" below.
+- The agent never creates, replaces or deletes the Secret, and never
+  overwrites a key. It refuses a missing Secret, half a key, a key of the
+  wrong size and a Secret that holds anything else.
+- Two agents starting together agree on one key: the update names the
+  version that was read, the API server refuses the second one, and the
+  loser reads the winner's key.
+- Every digest carries the generation. Digests of two generations cannot be
+  compared, and the hub must not try.
+- The key has no path into a snapshot: its type has no method that returns
+  the bytes, and it prints as its generation, with every verb, as a pointer
+  and as a copy of the value.
+- A request for the Secret times out after 30 seconds.
+
+### What attach and detach owe
+
+The agent of the observe mode creates nothing in a cluster (the manage
+mode's image creates Events, under a Role of its own), and refuses a missing
+Secret instead of making one: an agent that could create its Secret would create it again
+after a detach that left the agent running for a moment. That puts three
+things outside this package, and all three are built:
+
+- the attach manifest creates the empty Secret, a Role that allows `get` and
+  `update` on that one Secret by name and nothing else, and its RoleBinding;
+- all three are in the published [attach inventory](../attach.md);
+- `make stand-check` and `make stand-e2e` find none of them after detach
+  ([how this is checked](../attach.md#how-this-is-checked)).
+
+Without a key there is no snapshot.
+
+## What Talos reports about itself
+
+Versions, service states and stages are not the configuration, but the same
+rule holds: a text is clear only in the form expected at its place (a
+version as Talos prints its own, the name of a service, one short word), and
+a digest otherwise. Health messages and the reasons of unmet conditions are
+sentences and always digests. An error of a read enters a snapshot as a code
+(`read-failed`, `permission-denied`), never as its text.
+
+**Host names are digests**, in the member list and the etcd member list as
+in the configuration: a host name is the owner's text. A machine is named
+by its node IP, the address Talos gives the kubelet and Kubernetes shows as
+the node's `InternalIP` (the resource `NodeIPs.kubernetes.talos.dev`, read
+at the member's first address), when that is one of the addresses the
+member's object sends in clear; otherwise by the first of its addresses
+that has no zone. A read that fails keeps the node IP of the last read
+that answered, held in the agent's memory by member id. A second member at
+an address already named sends no member object (the hub refuses a machine
+with two): the problem `too-many` of the kind member stands at that machine
+([ADR-0068](../adr/0068-machine-named-by-node-ip.md)). **An address
+with a zone is a digest** and is never the address a machine is read at:
+the zone is free text. A member without such an address is not in the snapshot, and the
+problem `no-usable-address` says that one is missing.
+
+## Controls and their tests
+
+Each test was seen failing once with the control removed.
+
+| Control | Test | Seen red by |
+|---|---|---|
+| No free text and no secret leaves the pipeline, for each Talos line | `TestMarkers`: a configuration from `talosctl gen config` of the line and one from the machinery, a document of every kind added, a distinct marker in every place the types take a string (401 to 744 markers per configuration); the output is searched as bytes for every marker, for PEM blocks and for the value of every field the machinery redacts, and every such field must be withheld | a pipeline that sends every value in clear; a pipeline that skips `RedactSecrets`; while it was being built, a `keyword` form that took any word |
+| The checks of that test can fail | `TestMarkerChecksSeeLeaks` runs them on both broken pipelines in every run | - |
+| The fields that select a document's type are in clear only with the values Talos knows | the selector check in `TestMarkers`, which plants the legacy `version` like any other field; `TestSelectorFields` | an `apiversion` form that took any word |
+| The reviewed list cannot hold a path of the fixed "never" rules, and does not change unread | `TestReviewedRefuses`; the pinned sha256 in `TestCommittedLists`; the generator | host name, cluster name, environment and file path rows added to the list; a row added without the new sum |
+| No host name and no zone of an address in clear; a member without a usable address is a problem | `TestCollectMembers` | host names by form again; zones allowed |
+| A member is named by its node IP when that is one of its own addresses without a zone, by its first address otherwise; nothing of a node IP that is not the member's leaves | `TestCollectNamesAMachineByItsNodeIP`, `TestCollectNamesOnlyBySentAddresses` | the node IP not read; a node IP taken that is not the member's, has a zone, or is past the sent addresses |
+| A failed node IP read does not rename a machine; a kept node IP is used only while the member has it, forgotten when the member leaves the list, kept when the list cannot be read; the read has a quarter of the machine's deadline | `TestAMachineKeepsItsNameWhenItsNodeIPCannotBeRead`, `TestTheKeptNodeIPs`, `TestASlowNodeIPLeavesTheMachineItsDeadline` | the kept node IP not used; used without the member's addresses; never forgotten; forgotten on a failed list; the whole deadline |
+| Two members at one address: one machine, one member object, the problem `too-many` of the kind member there; the hub takes the snapshot whole | `TestTwoMembersAtOneNodeIP`, `TestTheHubTakesTwoMembersAtOneAddress` | the second member read at its first address; a second member object |
+| One silent machine does not hold a pass; answers are bounded | `TestCollectLimits` | no deadline per machine (the test does not end) |
+| Text of an allowed form leaves only at paths the list allows | `TestShapedMarkers` | - |
+| Every path that can hold text got a marker | the coverage check in `TestMarkers` | a planter that skipped self-reading lists |
+| A new or changed path is noticed | `make allowlist-check` for both lines; `TestCommittedListMatchesLinkedMachinery` for the newest | a path deleted from a committed list; a self-writing type removed from the table |
+| The lists are consistent | `TestCommittedLists`: no clear string outside the reviewed list, no free-form subtree in clear, the two lines agree on shared paths | - |
+| The observe code makes no write call | `TestObserveMakesNoWriteCall`, on this package and the packages of this module it imports. Five lists, and anything outside its list fails: every import; every use of a function of a watched package (the Talos client, the resource API, gRPC, client-go, `net`, `net/http`, `os`, `os/exec`), read calls only; every interface with methods that this module declares, with its exact methods, none without a name; every call of an interface method and every type assertion to an interface. A method called by name through reflection is refused. The Secret update must be used once, in `keystore.go` | a planted `Reboot`; a second Secret update; a `Reboot`, a `Reset` and a Secret `Delete` behind interfaces declared in the package and behind a type assertion |
+| That check can fail | `TestNoWriteCheckSeesWrites` on `testdata/writes` (direct calls), `TestNoWriteCheckSeesIndirectWrites` on `testdata/sneaks` (interfaces, assertions, reflection, an unlisted package) | - |
+| The key store refuses what it cannot be sure of | `TestSecretKeyStore` | - |
+| A failed read, an undecodable configuration and a panic send nothing of the configuration | `TestCollectFailsClosed` | - |
+| All of it on real machines | `make stand-test` (below) | the pipeline that sends every value in clear |
+
+### The stand test
+
+`make stand-test` is not part of `make check`: it needs two local Talos
+clusters in Docker, v1.13 and v1.14, and their `talosconfig` and
+`kubeconfig` files under `$(STAND_DIR)/<name>/`. From the host it:
+
+- makes a namespace and an empty Secret, and gets the digest key through
+  the real API server, including the refused stale update;
+- collects a snapshot of each stand and holds it to the checks of the
+  marker test;
+- plants markers with `talosctl patch machineconfig --mode=no-reboot` (a
+  `StaticHostConfig` document on both lines, and a node annotation in the
+  legacy document on v1.13), collects again, and requires the markers'
+  digests in the snapshot and the markers nowhere;
+- removes the patch and the namespace, and requires the configuration
+  objects to be what they were.
+
+`talosctl patch` rewrites a machine's stored configuration without its
+comments. That is the tool's behaviour, and it stays after the test.
+
+The test refuses a stand whose name does not start with `minosd`, and names
+the context on every call: `<name>` in the `talosconfig` file for `talosctl`
+and for the Talos client, `admin@<name>` in the `kubeconfig` file. A file
+that does not hold that context gives no client. A run that was killed
+leaves the test's host entry and namespace behind; the next run removes
+both, which are its own by address and by name, before it compares
+anything. A leftover node annotation on the v1.13 stand is not recognised:
+the test then plants none and still passes.
+
+## Limits
+
+- **A machine newer than the agent's Talos machinery** may have a
+  configuration the agent cannot decode. Nothing of it is sent, and the
+  machine's other data is. There is no fallback that reads the raw text.
+- **A Talos line without a list** (older than 1.13, newer than 1.14) has its
+  configuration sent as digests and withheld fields only.
+- **Kubernetes is read for one thing only**: the Deployments and DaemonSets
+  of `kube-system`, as Tables without the objects (name, ready and desired
+  counts, images; [ADR-0063](../adr/0063-system-components.md)). Node
+  conditions are not in the snapshot. The kubelet's image reference is, as
+  part of the configuration, and on Talos 1.14 from Talos's kubelet status.
+- **Deltas are not computed here.** A snapshot is the whole view.
+- **The marker test ends at the `Snapshot`.** That no marker is in the bytes
+  the link sends, its error texts and its log lines included, has to be
+  shown where the link turns a snapshot into its messages. Until that test
+  exists, "no marker in the agent's outbound traffic" is shown for the
+  snapshot only.
+- **The digest key Secret, its Role and their removal on detach are not in
+  this package.** See "What attach and detach owe".
+- **The no-write test does not see** a value handed to a function of a
+  listed, unwatched package that calls the value's methods itself (as
+  `io.Copy` calls `Write`), nor code reached through `unsafe` or a linker
+  directive. The package does neither, and `io` and `unsafe` are not on its
+  list of imports.
+- **A snapshot of a cluster without host names** tells machines apart by
+  address and by the digest of the host name. Showing host names is a
+  decision about what leaves a cluster, not a change of form.
+- **`make test` downloads `talosctl` of both lines** (about 100 MB each),
+  once, into `.tools/`, checked against the releases' sha256 sums.

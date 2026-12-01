@@ -1,0 +1,44 @@
+// The minosd API contract, written in TypeSpec.
+//
+// This file and the files it imports are the source; openapi.yaml next to it
+// is generated from them by `make api-gen` and is the contract every other
+// tool reads. See README.md.
+
+import "@typespec/http";
+import "@typespec/openapi";
+import "./common.tsp";
+import "./clusters.tsp";
+import "./machines.tsp";
+import "./access.tsp";
+import "./intent.tsp";
+import "./apply.tsp";
+import "./history.tsp";
+import "./operations.tsp";
+
+using Http;
+using OpenAPI;
+
+/**
+ * The API of minosd, a hub for Kubernetes clusters on Talos Linux. It attaches clusters and shows
+ * their machines, versions, health and changes, and manages who may see them. It changes a cluster
+ * only through an apply request, and only where the cluster's owner switched its agent to the
+ * manage mode in the cluster.
+ *
+ * Every path starts with the API version, /api/v1alpha1. An alpha version may still change in ways
+ * that break clients.
+ *
+ * Enum values in responses are open: a later version may add a value to any of them without a new
+ * API version, and a client must handle a value it does not know (show it as it is, or fall back to a
+ * neutral default). Removing or renaming a value is a breaking change.
+ */
+@service(#{ title: "minosd API" })
+@info(#{
+  version: "v1alpha1",
+  license: #{ name: "Apache-2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" },
+})
+@useAuth(BearerAuth | SessionCookie)
+@route("/api/v1alpha1")
+namespace Minosd;
+
+/** The session cookie the hub sets after sign-in in the browser. */
+model SessionCookie is ApiKeyAuth<ApiKeyLocation.cookie, "__Host-minosd-session">;

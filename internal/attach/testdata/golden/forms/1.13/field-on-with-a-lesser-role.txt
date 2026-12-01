@@ -1,0 +1,6 @@
+Talos v1.13.12, prior form: field-on-with-a-lesser-role
+
+before attach: the field, switched on, roles ["os:reader"], namespaces ["minosd-system"]
+
+attach:
+  refused, nothing changed: on 10.6.0.2 (cp-1) Talos API access from Kubernetes is already on and does not let the agent in (it is the field, switched on, roles ["os:reader"], namespaces ["minosd-system"]). Someone else switched it on, and attach does not edit it: add the namespace minosd-system and the role os:admin to it yourself, then run attach again

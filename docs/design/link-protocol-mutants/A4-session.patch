@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -204,7 +204,7 @@
+ 
+ OnSession(r, rep) ==
+   LET c == [r EXCEPT !.conn = "Connected", !.e = rep.e] IN
+-  IF Foreign(r, rep.pos) THEN NewStream(r)
++  IF FALSE THEN NewStream(r)
+   ELSE IF rep.resume = "Deltas" /\ r.sync # "NeedSnapshot" /\ rep.pos + 1 >= r.lo
+   THEN [c EXCEPT !.sync = "Streaming", !.asOf = 0, !.chunk = 0,
+                  !.lo = rep.pos + 1, !.next = rep.pos + 1,

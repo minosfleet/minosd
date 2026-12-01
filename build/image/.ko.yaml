@@ -1,0 +1,38 @@
+# How ko builds the image of the hub (make image-build) and the image of
+# the agent (make agent-image-build).
+#
+# The base is distroless "static" as the user nonroot (65532): no shell, no
+# package manager, only CA certificates, time zone data and /etc/passwd.
+# It is pinned by the digest of its multi-platform index.
+defaultBaseImage: gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
+defaultPlatforms:
+  - linux/amd64
+  - linux/arm64
+
+builds:
+  - id: minosd
+    main: ./cmd/minosd
+    env:
+      - CGO_ENABLED=0
+    # webui embeds the web interface; the Makefile builds it into web/dist
+    # first and checks the binary in each layer afterwards.
+    flags:
+      - -trimpath
+      - -tags=webui
+    # MINOSD_VERSION is set by the Makefile from the commit. Nothing here may
+    # depend on the time of the build: make image-reproducible compares two
+    # builds of one commit.
+    ldflags:
+      - -s -w -buildid= -X main.version={{.Env.MINOSD_VERSION}}
+
+  # The agent runs in other people's clusters, as the user nonroot (65532)
+  # of the base, on a read-only root file system, with no volume to write.
+  # A static binary and nothing beside it.
+  - id: minosd-agent
+    main: ./cmd/minosd-agent
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -buildid= -X main.version={{.Env.MINOSD_VERSION}}

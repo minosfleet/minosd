@@ -1,0 +1,109 @@
+package link
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+)
+
+// fieldsOf lists every field of a message, with the fields of the messages
+// in it, by name.
+func fieldsOf(prefix string, m protoreflect.MessageDescriptor, out *[]string) {
+	for i := range m.Fields().Len() {
+		f := m.Fields().Get(i)
+		if f.Message() != nil && f.Message().Fields().Len() > 0 {
+			fieldsOf(prefix+string(f.Name())+".", f.Message(), out)
+			continue
+		}
+		*out = append(*out, prefix+string(f.Name()))
+	}
+}
+
+// Every call is made by the agent and is unary, and an answer holds a
+// certificate, the number of a session and how to go on in it, "busy", the
+// receipt of a chunk, "send a snapshot" with the reason and the hub's mark
+// of the stream the agent named, the receipt of a goodbye, the owner's
+// intent (data the comparison reads), the receipt of a comparison, or
+// "fenced"; and two answers that ask the agent to do something: an apply
+// request, and "stop" for the one it runs. Only an agent in the manage mode
+// asks for those, the observe build has no code that runs one
+// (TestAnAgentThatObservesNeverAsksForARequest in internal/agent/run, the
+// command's TestTheEngineIsOnlyInTheManageBuild), and the hub offers one
+// only to a session whose Hello said the manage mode
+// (TestAnOfferGoesOnlyToAnAgentThatManages). A method, a stream or a field
+// of an answer that is added fails here until it is written down below,
+// which is where it is asked whether the hub could now make an agent do
+// something.
+func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
+	want := map[string]string{
+		"AgentEnrolment.Enrol": "certificate",
+		"AgentLink.Renew":      "certificate",
+		// That the hub takes numbered snapshots is what the agent may send,
+		// not something it must do: an agent that numbers nothing is
+		// served as before.
+		// That it takes the system components is likewise what the agent may
+		// send, never a command.
+		// That it takes apply requests is likewise what a manage agent may
+		// ask, never a command, and so is that it takes waits for their
+		// words.
+		"AgentLink.Hello": "busy session.apply_requests session.apply_wait session.components session.epoch session.numbered_snapshots session.position session.resume session.settings",
+		// "Send a snapshot" is the one thing an answer asks for, and it is
+		// what the protocol has the agent do by itself after any break.
+		"AgentLink.SnapshotChunk": "chunk_ack.index fenced need_snapshot.position need_snapshot.why",
+		// The receipt of a goodbye, or "fenced": neither asks anything of
+		// the agent, which is going anyway.
+		"AgentLink.Leave": "fenced left",
+		// The owner's intent for the agent's own cluster, "none", or
+		// "fenced". The intent is data the agent compares the machines
+		// with; nothing in the agent applies it, and the observe mode has
+		// no write call (the no-write tests of observe and compare).
+		// The layers are data to compare and to apply on the owner's
+		// request, as the text is: each with its target, which machines it
+		// reaches, and nothing the agent is asked to do.
+		"AgentLink.Intent": "fenced intent.digest intent.layers.digest intent.layers.id intent.layers.labels.labels.key intent.layers.labels.labels.value intent.layers.machine.address intent.layers.patches intent.layers.position intent.layers.rank intent.layers.removals.api_version intent.layers.removals.kind intent.layers.removals.name intent.layers.removals.names intent.layers.role.role intent.patches intent.removals.api_version intent.removals.kind intent.removals.name intent.removals.names intent.version none",
+		// The receipt of a comparison, "the intent changed" (read it again
+		// in the next period, which the agent does anyway), or "fenced".
+		"AgentLink.IntentReport": "changed fenced taken",
+		// An apply request the owner made through the API, "none", or
+		// "fenced": asked only by an agent in the manage mode, which runs
+		// it only when the intent it reads is the version named. A request
+		// limited to chosen machines ("chosen", with its machines) narrows
+		// what the agent may change, never widens it: it is a reply of its
+		// own, which an agent that does not know it runs nothing on, and
+		// "offer" with machines is refused by the agent.
+		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request",
+		// The receipt of a report with "stop" (the owner canceled, or the
+		// hub no longer follows the request), "fenced", or "unknown"
+		// (stop and report no more).
+		"AgentLink.ApplyProgress": "fenced taken.stop unknown",
+		// A word that an apply request of the cluster was made or
+		// canceled, "quiet", or "fenced": a mark and nothing else. It asks
+		// the agent only to make now the poll or the report it makes
+		// anyway, whose answers are the ones above, with their checks.
+		"AgentLink.ApplyWait": "fenced quiet.mark word.mark",
+	}
+	got := map[string]string{}
+	services := linkv1alpha1.File_minosd_link_v1alpha1_link_proto.Services()
+	for i := range services.Len() {
+		svc := services.Get(i)
+		for j := range svc.Methods().Len() {
+			m := svc.Methods().Get(j)
+			name := string(svc.Name()) + "." + string(m.Name())
+			if m.IsStreamingClient() || m.IsStreamingServer() {
+				t.Errorf("%s is a stream; the link has unary calls only", name)
+			}
+			var fields []string
+			fieldsOf("", m.Output(), &fields)
+			slices.Sort(fields)
+			got[name] = strings.Join(fields, " ")
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the calls of the link and what their answers hold:\n got %v\nwant %v", got, want)
+	}
+}

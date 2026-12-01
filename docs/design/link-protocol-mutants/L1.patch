@@ -1,0 +1,10 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -927,6 +927,7 @@
+                      !.sent = Max(@, r.collected), !.again = FALSE]
+   IN
+   /\ r.id = "Registered" /\ r.conn = "Connected" /\ r.sync = "NeedSnapshot"
++  /\ FALSE
+   /\ ag' = [ag EXCEPT ![a] = s]
+   /\ net' = net \cup {ChunkMsg(a, s)}
+   /\ UNCHANGED <<adv, db, disk, sess, late, hubUp, used, ackd, audit>>

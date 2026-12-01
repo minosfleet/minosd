@@ -1,0 +1,369 @@
+package observe
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+
+	"github.com/cosi-project/runtime/pkg/safe"
+	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
+	"github.com/siderolabs/talos/pkg/machinery/client"
+	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
+	"github.com/siderolabs/talos/pkg/machinery/resources/cluster"
+	"github.com/siderolabs/talos/pkg/machinery/resources/config"
+	"github.com/siderolabs/talos/pkg/machinery/resources/k8s"
+	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
+)
+
+// MountedTalosConfig is where a pod finds the credential that its cluster
+// issues for the Talos API ("Talos API access from Kubernetes").
+const MountedTalosConfig = "/var/run/secrets/talos.dev/config"
+
+// TalosReader is everything the agent asks of the Talos API. Every method
+// reads; there is nothing here that could change a machine.
+type TalosReader interface {
+	// Members lists the machines of the cluster, as the machine that
+	// answers knows them.
+	Members(ctx context.Context) ([]Member, error)
+	Version(ctx context.Context, node string) (Version, error)
+	MachineStatus(ctx context.Context, node string) (MachineStatus, error)
+	Services(ctx context.Context, node string) ([]Service, error)
+	// EtcdMembers lists the etcd members as a control plane machine sees
+	// them.
+	EtcdMembers(ctx context.Context, node string) ([]EtcdMember, error)
+	// MachineConfig returns the machine configuration as the machine holds
+	// it, secrets included. It never leaves the process in that form.
+	MachineConfig(ctx context.Context, node string) ([]byte, error)
+	// StaticPodStatuses lists the status of each static pod the kubelet of
+	// the machine runs: the resource StaticPodStatuses.kubernetes.talos.dev.
+	// Never the static pods themselves (StaticPods), which hold the
+	// owner's arguments and environment.
+	StaticPodStatuses(ctx context.Context, node string) ([]StaticPodStatus, error)
+	// KubeletImage reads the image of the kubelet from the resource
+	// KubeletStatuses.kubernetes.talos.dev, which Talos 1.14 has and 1.13
+	// has not. Never KubeletSpec, which holds the kubelet's arguments.
+	KubeletImage(ctx context.Context, node string) (string, error)
+	// EtcdVersion reads the version of the etcd server of a control plane
+	// machine through MachineService/EtcdStatus.
+	EtcdVersion(ctx context.Context, node string) (string, error)
+	// NodeIP reads the addresses Talos picks for the kubelet's node IP
+	// (NodeIPs.kubernetes.talos.dev, id "kubelet"): those the node registers
+	// in Kubernetes as its InternalIP, unless the owner passes the kubelet a
+	// node-ip argument of their own.
+	NodeIP(ctx context.Context, node string) ([]netip.Addr, error)
+	Close() error
+}
+
+// StaticPodStatus is what is read of one static pod: its id, as Talos
+// names the resource ("<namespace>/<pod name>"), whether its Ready
+// condition is true, and the images of its containers. Nothing else of the
+// status is read, its messages and reasons least of all.
+type StaticPodStatus struct {
+	ID     string
+	Ready  bool
+	Images []string
+}
+
+// Member is a machine of the cluster.
+type Member struct {
+	ID           string
+	Hostname     string
+	MachineType  string
+	Addresses    []netip.Addr
+	ControlPlane bool
+}
+
+// Version is what a machine runs.
+type Version struct {
+	Tag  string
+	OS   string
+	Arch string
+}
+
+// MachineStatus is the stage of a machine and what keeps it from ready.
+type MachineStatus struct {
+	Stage string
+	Ready bool
+	Unmet []UnmetCondition
+}
+
+// UnmetCondition is one thing that keeps a machine from ready.
+type UnmetCondition struct {
+	Name   string
+	Reason string
+}
+
+// Service is a Talos service on a machine.
+type Service struct {
+	ID            string
+	State         string
+	HealthUnknown bool
+	Healthy       bool
+	LastMessage   string
+}
+
+// EtcdMember is a member of etcd.
+type EtcdMember struct {
+	ID       uint64
+	Hostname string
+	Learner  bool
+}
+
+// talosClient reads through the Talos machinery client.
+type talosClient struct {
+	c *client.Client
+}
+
+// OpenTalos returns a reader that uses the credential in the talosconfig
+// file at path. The file is read once: the certificate in it is short-lived
+// and renewed by the cluster, so a reader is opened for one pass and closed
+// after it. The file is never written or created.
+func OpenTalos(ctx context.Context, path, contextName string) (TalosReader, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		// The error of the system names the path and nothing of the file.
+		return nil, fmt.Errorf("observe: the Talos credential cannot be read: %w", err)
+	}
+	cfg, err := clientconfig.FromBytes(raw)
+	if err != nil {
+		return nil, errors.New("observe: the Talos credential file is not a talosconfig")
+	}
+	opts := []client.OptionFunc{client.WithConfig(cfg)}
+	if contextName != "" {
+		opts = append(opts, client.WithContextName(contextName))
+	}
+	c, err := client.New(ctx, opts...)
+	if err != nil {
+		return nil, errors.New("observe: no Talos client can be made from the credential file")
+	}
+	return &talosClient{c: c}, nil
+}
+
+func (t *talosClient) Close() error { return t.c.Close() }
+
+func (t *talosClient) Members(ctx context.Context) ([]Member, error) {
+	list, err := safe.StateListAll[*cluster.Member](ctx, t.c.COSI)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Member, 0, list.Len())
+	for m := range list.All() {
+		spec := m.TypedSpec()
+		out = append(out, Member{
+			ID:           m.Metadata().ID(),
+			Hostname:     spec.Hostname,
+			MachineType:  spec.MachineType.String(),
+			Addresses:    spec.Addresses,
+			ControlPlane: spec.ControlPlane != nil,
+		})
+	}
+	return out, nil
+}
+
+func (t *talosClient) Version(ctx context.Context, node string) (Version, error) {
+	resp, err := t.c.Version(client.WithNode(ctx, node))
+	if err != nil {
+		return Version{}, err
+	}
+	for _, m := range resp.GetMessages() {
+		if v := m.GetVersion(); v != nil {
+			return Version{Tag: v.GetTag(), OS: v.GetOs(), Arch: v.GetArch()}, nil
+		}
+	}
+	return Version{}, errors.New("observe: a version answer without a version")
+}
+
+func (t *talosClient) MachineStatus(ctx context.Context, node string) (MachineStatus, error) {
+	st, err := safe.StateGetByID[*runtime.MachineStatus](client.WithNode(ctx, node), t.c.COSI, runtime.MachineStatusID)
+	if err != nil {
+		return MachineStatus{}, err
+	}
+	spec := st.TypedSpec()
+	out := MachineStatus{Stage: spec.Stage.String(), Ready: spec.Status.Ready}
+	for _, u := range spec.Status.UnmetConditions {
+		out.Unmet = append(out.Unmet, UnmetCondition{Name: u.Name, Reason: u.Reason})
+	}
+	return out, nil
+}
+
+func (t *talosClient) Services(ctx context.Context, node string) ([]Service, error) {
+	resp, err := t.c.ServiceList(client.WithNode(ctx, node))
+	if err != nil {
+		return nil, err
+	}
+	var out []Service
+	for _, m := range resp.GetMessages() {
+		for _, s := range m.GetServices() {
+			h := s.GetHealth()
+			out = append(out, Service{ID: s.GetId(), State: s.GetState(), HealthUnknown: h.GetUnknown(), Healthy: h.GetHealthy(), LastMessage: h.GetLastMessage()})
+		}
+	}
+	return out, nil
+}
+
+func (t *talosClient) EtcdMembers(ctx context.Context, node string) ([]EtcdMember, error) {
+	resp, err := t.c.EtcdMemberList(client.WithNode(ctx, node), &machineapi.EtcdMemberListRequest{QueryLocal: true})
+	if err != nil {
+		return nil, err
+	}
+	var out []EtcdMember
+	for _, m := range resp.GetMessages() {
+		for _, e := range m.GetMembers() {
+			out = append(out, EtcdMember{ID: e.GetId(), Hostname: e.GetHostname(), Learner: e.GetIsLearner()})
+		}
+	}
+	return out, nil
+}
+
+func (t *talosClient) NodeIP(ctx context.Context, node string) ([]netip.Addr, error) {
+	r, err := safe.StateGetByID[*k8s.NodeIP](client.WithNode(ctx, node), t.c.COSI, k8s.KubeletID)
+	if err != nil {
+		return nil, err
+	}
+	return r.TypedSpec().Addresses, nil
+}
+
+// LabelReader reads the labels of a machine's Kubernetes node. The agent
+// reads them only to tell which targeted layers of the intent reach the
+// machine; they never leave it.
+type LabelReader interface {
+	NodeLabels(ctx context.Context, node string) (map[string]string, error)
+}
+
+// ErrNodeLabels says that a machine's node labels could not be told: Talos
+// holds no status of its node, or more than one.
+var ErrNodeLabels = errors.New("observe: the machine does not hold exactly one status of its node")
+
+// NodeLabels are the labels of the machine's Kubernetes node as Talos
+// itself last read the Node (the NodeStatus resource of the machine's own
+// node): read through the Talos API the agent holds, with no right in
+// Kubernetes. Annotations, the other part of the status, are not kept.
+func (t *talosClient) NodeLabels(ctx context.Context, node string) (map[string]string, error) {
+	list, err := safe.StateListAll[*k8s.NodeStatus](client.WithNode(ctx, node), t.c.COSI)
+	if err != nil {
+		return nil, err
+	}
+	if list.Len() != 1 {
+		return nil, ErrNodeLabels
+	}
+	out := map[string]string{}
+	for r := range list.All() {
+		for k, v := range r.TypedSpec().Labels {
+			out[k] = v
+		}
+	}
+	return out, nil
+}
+
+// NodeMetaReader reads the labels and annotations of a machine's
+// Kubernetes node. Only the manage mode's engine reads them, to see that a
+// change of node metadata it applied shows on the node; they never leave
+// the agent.
+type NodeMetaReader interface {
+	NodeMeta(ctx context.Context, node string) (labels, annotations map[string]string, err error)
+}
+
+// NodeMeta are the labels and annotations of the machine's Kubernetes node
+// as Talos itself last read the Node (the NodeStatus resource of the
+// machine's own node, which Talos keeps from its watch of the Node through
+// the Kubernetes API): read through the Talos API the agent holds, with no
+// right in Kubernetes. Taints are not in that resource.
+func (t *talosClient) NodeMeta(ctx context.Context, node string) (map[string]string, map[string]string, error) {
+	list, err := safe.StateListAll[*k8s.NodeStatus](client.WithNode(ctx, node), t.c.COSI)
+	if err != nil {
+		return nil, nil, err
+	}
+	if list.Len() != 1 {
+		return nil, nil, ErrNodeLabels
+	}
+	labels, annotations := map[string]string{}, map[string]string{}
+	for r := range list.All() {
+		for k, v := range r.TypedSpec().Labels {
+			labels[k] = v
+		}
+		for k, v := range r.TypedSpec().Annotations {
+			annotations[k] = v
+		}
+	}
+	return labels, annotations, nil
+}
+
+func (t *talosClient) MachineConfig(ctx context.Context, node string) ([]byte, error) {
+	mc, err := safe.StateGetByID[*config.MachineConfig](client.WithNode(ctx, node), t.c.COSI, config.ActiveID)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := mc.Provider().Bytes()
+	if err != nil {
+		return nil, errors.New("observe: the machine configuration has no bytes")
+	}
+	return raw, nil
+}
+
+// podStatus is the part of a pod's status the agent reads. Talos keeps the
+// whole status of the pod as Kubernetes reports it; everything else in it,
+// messages and reasons included, is never decoded.
+type podStatus struct {
+	Conditions []struct {
+		Type   string `json:"type"`
+		Status string `json:"status"`
+	} `json:"conditions"`
+	ContainerStatuses []struct {
+		Image string `json:"image"`
+	} `json:"containerStatuses"`
+}
+
+func (t *talosClient) StaticPodStatuses(ctx context.Context, node string) ([]StaticPodStatus, error) {
+	list, err := safe.StateListAll[*k8s.StaticPodStatus](client.WithNode(ctx, node), t.c.COSI)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]StaticPodStatus, 0, list.Len())
+	for r := range list.All() {
+		raw, err := json.Marshal(r.TypedSpec().PodStatus)
+		if err != nil {
+			return nil, errors.New("observe: a static pod status cannot be read")
+		}
+		var st podStatus
+		if err := json.Unmarshal(raw, &st); err != nil {
+			return nil, errors.New("observe: a static pod status cannot be read")
+		}
+		s := StaticPodStatus{ID: r.Metadata().ID()}
+		for _, c := range st.Conditions {
+			if c.Type == "Ready" {
+				s.Ready = c.Status == "True"
+			}
+		}
+		for _, c := range st.ContainerStatuses {
+			s.Images = append(s.Images, c.Image)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func (t *talosClient) KubeletImage(ctx context.Context, node string) (string, error) {
+	st, err := safe.StateGetByID[*k8s.KubeletStatus](client.WithNode(ctx, node), t.c.COSI, k8s.KubeletID)
+	if err != nil {
+		return "", err
+	}
+	return st.TypedSpec().Image, nil
+}
+
+func (t *talosClient) EtcdVersion(ctx context.Context, node string) (string, error) {
+	resp, err := t.c.EtcdStatus(client.WithNode(ctx, node))
+	if err != nil {
+		return "", err
+	}
+	for _, m := range resp.GetMessages() {
+		// The version etcd's own status reports as its version, which
+		// Talos passes on as the protocol version.
+		if v := m.GetMemberStatus().GetProtocolVersion(); v != "" {
+			return v, nil
+		}
+	}
+	return "", errors.New("observe: an etcd status answer without a version")
+}

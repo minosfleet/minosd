@@ -1,0 +1,450 @@
+// The fleet overview: four summary cards, the alerts across the fleet with
+// the next step of each, and the clusters, worst first; with nothing wrong,
+// a calm line in place of the alerts. The recent changes close the page.
+//
+// The contract has no fleet summary yet, so the counts are made from the
+// first page of clusters (up to 200, the largest page the API gives); when
+// there are more, the screen says so. Styles in styles/fleet.css.
+
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router";
+
+import { getListChangesQueryOptions, getListClustersQueryOptions } from "../api/gen/minosd";
+import type { Change, Cluster } from "../api/gen/minosd.schemas";
+import { fleetIssues, isLive, type Issue, type IssueKind, type Tone } from "../lib/attention";
+import { ago, count, minorLine, plural } from "../lib/format";
+import { useNow } from "../lib/useNow";
+import { Icon, type IconName } from "../shell/icons";
+import { useListKeys } from "../shell/keys";
+import "../styles/fleet.css";
+import { Known, Value } from "../ui/bits";
+import { clusterTint, knownOf, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell } from "../ui/clusterCells";
+import { NO_CLUSTER, NOT_OBSERVED, sentence, useFleetEmpty } from "../ui/observed";
+import { PageHeader, StateBadge } from "../ui/page";
+import { Card } from "../ui/parts";
+
+const FLEET_PAGE = 200;
+/** The alerts shown, and a row that says how many more. */
+const ALERT_ROWS = 9;
+/** The clusters shown here, worst first; the list has the rest. */
+const CLUSTER_ROWS = 15;
+/** The recent changes shown, as many as the room kept for them (.chg). */
+const RECENT_CHANGES = 10;
+
+const toneWord: Record<Tone, string> = { crit: "Critical", warn: "Warning", acc: "Notice", off: "Waiting" };
+const toneBadge: Record<Tone, string> = { crit: "crit", warn: "warn", acc: "acc", off: "off" };
+
+/** Where the next step of an issue is taken, and its button's words. */
+function nextStep(i: Issue): [string, string] {
+  const at = `/clusters/${i.cluster.id}`;
+  const by: Partial<Record<IssueKind, [string, string]>> = {
+    "agent-offline": [`${at}/attachment`, "Check the agent"],
+    "not-ready": [`${at}/machines`, "Machines"],
+    "mixed-versions": [`${at}/machines`, "Machines"],
+    waiting: [`/clusters?wizard=connect&cluster=${i.cluster.id}`, "Attach steps"],
+  };
+  return by[i.kind] ?? [at, "Investigate"];
+}
+
+/** The order of a cluster's state, worst first. */
+const worst: Record<string, number> = { "hl-err": 0, hl: 1 };
+
+export default function Overview() {
+  const now = useNow();
+  const [since] = useState(() => new Date(Math.floor((Date.now() - 86_400_000) / 60_000) * 60_000).toISOString());
+  const clusters = useQuery(getListClustersQueryOptions({ pageSize: FLEET_PAGE }));
+  const changes24 = useQuery(getListChangesQueryOptions({ since, pageSize: 200 }));
+  const recent = useQuery(getListChangesQueryOptions({ sort: "-observedAt", pageSize: RECENT_CHANGES }));
+
+  const list = useMemo(() => clusters.data?.items ?? [], [clusters.data]);
+  const loaded = Boolean(clusters.data);
+  const partial = Boolean(clusters.data?.nextCursor);
+  const issues = useMemo(() => fleetIssues(list), [list]);
+  const names = useMemo(() => new Map(list.map((c) => [c.id, c.name])), [list]);
+  const machines = list.reduce((n, c) => n + (c.observed?.machines.total ?? 0), 0);
+  const plus = partial ? "+" : "";
+
+  const changes = <RecentChanges items={recent.data?.items} names={names} now={now} />;
+  const table = <ClusterTable clusters={list} partial={partial} now={now} />;
+  return (
+    <>
+      <PageHeader
+        title="Fleet overview"
+        facts={loaded ? `${plural(list.length, "cluster")}${plus} · ${plural(machines, "machine")}${plus}` : clusters.isError ? "the hub did not answer" : ""}
+        actions={
+          <Link className="btn primary" to="/clusters?wizard=add">
+            <Icon name="plus" />
+            Attach cluster
+          </Link>
+        }
+      />
+      <Summary clusters={list} loaded={loaded} partial={partial} changes={changes24.data} />
+      {/* What follows is drawn once the clusters are read, so that nothing below the alerts moves when they arrive. */}
+      {loaded ? (
+        issues.length ? (
+          <>
+            <Alerts issues={issues} partial={partial} counted={list.length} now={now} />
+            {table}
+            {changes}
+          </>
+        ) : (
+          <>
+            <section className="panel calm">
+              <span className="big">
+                <Icon name="check" />
+              </span>
+              <div>
+                <h2>Nothing needs attention</h2>
+                <p>{partial ? `No alert in the first ${plural(list.length, "cluster")} by name.` : list.length ? "No alert in any cluster." : sentence(NO_CLUSTER)}</p>
+              </div>
+            </section>
+            {changes}
+            {table}
+          </>
+        )
+      ) : (
+        <Card title="Alerts">
+          <p className="load">Loading…</p>
+        </Card>
+      )}
+    </>
+  );
+}
+
+function Summary({ clusters, loaded, partial, changes }: { clusters: Cluster[]; loaded: boolean; partial: boolean; changes?: { items: Change[]; nextCursor?: string } | undefined }) {
+  const plus = partial ? "+" : "";
+  const by = (f: (c: Cluster) => boolean) => clusters.filter(f).length;
+  // Health is counted only where it is current: a cluster that is not
+  // connected has a last known health, and is counted by its agent's state.
+  const health = (h: string) => by((c) => isLive(c.attachment.state) && c.observed?.health === h);
+  const silent = by((c) => c.attachment.state === "stale" || c.attachment.state === "disconnected");
+  const pending = by((c) => c.attachment.state === "pending");
+  const sum = (f: (c: Cluster) => number) => clusters.reduce((n, c) => n + f(c), 0);
+  const total = sum((c) => c.observed?.machines.total ?? 0);
+  const ready = sum((c) => c.observed?.machines.ready ?? 0);
+  const lastKnown = sum((c) => (c.observed && !isLive(c.attachment.state) ? c.observed.machines.total : 0));
+  const versions = new Map<string, number>();
+  for (const c of clusters) {
+    for (const v of c.observed?.talosVersions ?? []) {
+      versions.set(v, (versions.get(v) ?? 0) + 1);
+    }
+  }
+  const lines = new Set([...versions.keys()].map(minorLine)).size;
+  const mixed = by((c) => (c.observed?.talosVersions.length ?? 0) > 1);
+  const manage = by((c) => c.attachment.state !== "pending" && c.attachment.mode === "manage");
+  const nChanges = changes ? `${count(changes.items.length)}${changes.nextCursor ? "+" : ""}` : "…";
+  // Machines and versions are counted only where an agent reported. Where
+  // none of the counted clusters was observed, nothing was counted: those
+  // cards show no number, and say why.
+  const unobserved = loaded && !clusters.some((c) => c.observed);
+  const why = useFleetEmpty(
+    unobserved,
+    partial ? `Nothing observed in the first ${plural(clusters.length, "cluster")} by name.` : clusters.length ? NOT_OBSERVED : NO_CLUSTER,
+  );
+  const v = (n: number) => (loaded ? count(n) + plus : "…");
+  /** Lines of counts, only once the clusters are read: before, they would state zeros nobody counted. */
+  const rows = (r: [number, ReactNode, string?][], all = false) => (loaded ? r.filter(([n], i) => all || i === 0 || n > 0).map(([n, text, tone], i) => <Line key={i} n={n} tone={tone}>{text}</Line>) : null);
+  const seen = (r: ReactNode) => (unobserved ? <li className="why">{sentence(why)}</li> : r);
+
+  return (
+    <div className="sums">
+      <SumCard icon="layers" title="Clusters" to="/clusters" fig={v(clusters.length)}>
+        {rows([
+          [health("healthy"), "healthy", "ok"],
+          [health("degraded"), "degraded", "warn"],
+          [health("unhealthy"), "unhealthy", "crit"],
+          [silent, "agent silent", "warn"],
+          [pending, "waiting for an agent", "off"],
+        ])}
+      </SumCard>
+      <SumCard icon="server" title="Machines" to="/machines" fig={unobserved ? "—" : v(ready)} small={unobserved ? "" : `of ${v(total)} ready`}>
+        {seen(
+          rows([
+            [sum((c) => c.observed?.machines.controlPlane ?? 0), "control planes", undefined],
+            [sum((c) => c.observed?.machines.worker ?? 0), "workers", undefined],
+            [total - ready, "not ready", "crit"],
+            [lastKnown, "last known", "warn"],
+          ]),
+        )}
+      </SumCard>
+      <SumCard icon="layers" title="Versions" fig={unobserved ? "—" : v(lines)} small={unobserved ? "" : lines === 1 ? "Talos line" : "Talos lines"}>
+        {seen(
+          loaded && (
+            <>
+              {[...versions.entries()]
+                .sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0], "en", { numeric: true }))
+                .slice(0, mixed ? 2 : 3)
+                .map(([ver, n]) => (
+                  <li key={ver}>
+                    <b className="mono">{ver}</b>on {plural(n, "cluster")}
+                  </li>
+                ))}
+              {mixed > 0 && <Line n={mixed} tone="warn">mixed Talos versions</Line>}
+            </>
+          ),
+        )}
+      </SumCard>
+      <SumCard icon="history" title="Changes" to="/changes" fig={nChanges} small="in 24 h">
+        <li>observed in the clusters</li>
+        {loaded && (
+          <li>
+            <b>{count(manage)}</b>manage ·&nbsp;<b>{count(clusters.length - pending - manage)}</b>observe
+          </li>
+        )}
+      </SumCard>
+    </div>
+  );
+}
+
+function SumCard({ icon, title, to, fig, small, children }: { icon: IconName; title: string; to?: string; fig: string; small?: string; children: ReactNode }) {
+  return (
+    <section className="panel sum" aria-label={title}>
+      <div className="st-t">
+        <Icon name={icon} />
+        {title}
+        {to && (
+          <Link to={to} aria-label={`View all ${title.toLowerCase()}`}>
+            View all
+          </Link>
+        )}
+      </div>
+      <div className="fig">
+        {/* The words after the figure come with it, so that nothing moves when it is counted. */}
+        <b>{fig}</b> {small && fig !== "…" && <small>{small}</small>}
+      </div>
+      <ul>{children}</ul>
+    </section>
+  );
+}
+
+const lineIcon: Record<string, IconName> = { ok: "circle-check", warn: "triangle-alert", crit: "circle-x", off: "circle" };
+
+function Line({ n, tone, children }: { n: number; tone?: string | undefined; children: ReactNode }) {
+  return (
+    <li>
+      {tone && (
+        <span className={`s st ${tone}`}>
+          <Icon name={lineIcon[tone] ?? "circle"} />
+        </span>
+      )}
+      <b>{count(n)}</b> {children}
+    </li>
+  );
+}
+
+function Alerts({ issues, partial, counted, now }: { issues: Issue[]; partial: boolean; counted: number; now: number }) {
+  const [cursor, setCursor] = useState(0);
+  const shown = issues.slice(0, ALERT_ROWS);
+  const crit = issues.filter((i) => i.tone === "crit").length;
+
+  useListKeys({
+    move(d) {
+      const next = Math.min(shown.length - 1, Math.max(0, cursor + d));
+      setCursor(next);
+      document.querySelector<HTMLElement>(`#att tr[data-index="${next}"] a`)?.focus();
+    },
+    open() {
+      document.querySelector<HTMLElement>(`#att tr[data-index="${cursor}"] a.btn`)?.click();
+    },
+  });
+
+  return (
+    <Card
+      title="Alerts"
+      className="alerts"
+      actions={
+        <>
+          <span className={crit ? "tag crit" : "tag warn"}>
+            {count(issues.length)}
+            {partial ? "+" : ""} need attention
+          </span>
+          {partial && <span className="dim">in the first {plural(counted, "cluster")} by name</span>}
+        </>
+      }
+    >
+      <table className="t" id="att" aria-label="Alerts">
+        <thead>
+          <tr>
+            <th className="sev">Severity</th>
+            <th>Alert</th>
+            <th className="cl">Cluster</th>
+            <th className="since">Last report</th>
+            <th className="go">
+              <span className="vh">Next step</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((i, n) => {
+            const [to, verb] = nextStep(i);
+            return (
+              <tr key={`${i.cluster.id}:${i.kind}`} data-index={n} aria-current={n === cursor || undefined} className={i.tone === "crit" ? "hl-err" : i.tone === "warn" ? "hl" : undefined}>
+                <td>
+                  <StateBadge tone={toneBadge[i.tone]} word={toneWord[i.tone]} />
+                </td>
+                <td className="c2">
+                  {i.title}
+                  <small>{i.detail}</small>
+                </td>
+                <td>
+                  <Link className="cl" to={`/clusters/${i.cluster.id}`} tabIndex={n === cursor ? 0 : -1}>
+                    {i.cluster.name}
+                  </Link>
+                </td>
+                <td>{i.cluster.attachment.lastSeenAt ? `${ago(i.cluster.attachment.lastSeenAt, now)} ago` : <span className="dim">never</span>}</td>
+                <td className="r">
+                  <Link className="btn sm" to={to}>
+                    {verb}
+                    <Icon name="chevron-right" />
+                  </Link>
+                </td>
+              </tr>
+            );
+          })}
+          {issues.length > shown.length && (
+            <tr>
+              <td colSpan={5} className="dim">
+                and {count(issues.length - shown.length)} more: <Link to="/clusters?q=health%3Adegraded+health%3Aunhealthy">open the clusters list</Link>
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+/** The clusters worst first, as many as fit here; the list has filters and the rest. */
+function ClusterTable({ clusters, partial, now }: { clusters: Cluster[]; partial: boolean; now: number }) {
+  const rows = [...clusters].sort((a, b) => (worst[clusterTint(a) ?? ""] ?? 2) - (worst[clusterTint(b) ?? ""] ?? 2) || a.name.localeCompare(b.name)).slice(0, CLUSTER_ROWS);
+  const more = clusters.length > rows.length || partial;
+  return (
+    <Card
+      title="Clusters"
+      actions={
+        <Link className="btn sm" to="/clusters">
+          Open the list
+          <Icon name="chevron-right" />
+        </Link>
+      }
+      footer={more ? <span>The {plural(rows.length, "cluster")} that need attention most, then by name; the list has all of them.</span> : undefined}
+    >
+      <table className="t rows2" aria-label="Clusters">
+        <thead>
+          <tr>
+            <th className="nm">Name</th>
+            <th>State</th>
+            <th className="md">Mode</th>
+            <th className="ver">Talos</th>
+            <th className="ver">Kubernetes</th>
+            <th className="rd r">Ready</th>
+            <th className="rp">Reported</th>
+            <th>Labels</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length ? (
+            rows.map((c) => (
+              <tr key={c.id} className={clusterTint(c)}>
+                <td>
+                  <Link className="cl" to={`/clusters/${c.id}`}>
+                    {c.name}
+                  </Link>
+                </td>
+                <td>
+                  <StateCell c={c} now={now} />
+                </td>
+                <td>
+                  <ModeBox c={c} />
+                </td>
+                <td>
+                  <TalosCell c={c} now={now} />
+                </td>
+                <td>
+                  <Known known={knownOf(c, now)} className="mono">
+                    {c.observed?.kubernetesVersion ?? "—"}
+                  </Known>
+                </td>
+                <td className="r">
+                  <ReadyCell c={c} now={now} />
+                </td>
+                <td>
+                  <Reported c={c} now={now} />
+                </td>
+                <td>
+                  <LabelChips labels={c.labels} />
+                </td>
+              </tr>
+            ))
+          ) : (
+            <tr>
+              <td colSpan={8} className="empty">
+                {sentence(NO_CLUSTER)}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+function RecentChanges({ items, names, now }: { items: Change[] | undefined; names: Map<string, string>; now: number }) {
+  const empty = useFleetEmpty(Boolean(items) && !items?.length, "No change observed yet.");
+  return (
+    <Card
+      title="Recent changes"
+      className="chg"
+      actions={
+        <Link className="btn sm" to="/changes">
+          All changes
+          <Icon name="chevron-right" />
+        </Link>
+      }
+    >
+      <table className="t" aria-label="Recent changes">
+        <thead>
+          <tr>
+            <th className="when">When</th>
+            <th className="cl">Cluster</th>
+            <th className="path">Path</th>
+            <th className="kind">Change</th>
+            <th>Before</th>
+            <th>After</th>
+          </tr>
+        </thead>
+        <tbody>
+          {!items ? (
+            <tr>
+              <td colSpan={6} className="load">
+                Loading…
+              </td>
+            </tr>
+          ) : !items.length ? (
+            <tr>
+              <td colSpan={6} className="empty">
+                {sentence(empty)}
+              </td>
+            </tr>
+          ) : (
+            items.map((c) => (
+              <tr key={c.id}>
+                <td className="mono">{ago(c.observedAt, now)} ago</td>
+                <td>
+                  <Link className="cl" to={`/clusters/${c.clusterId}`}>
+                    {names.get(c.clusterId) ?? c.clusterId}
+                  </Link>
+                </td>
+                <td className="mono">{c.path}</td>
+                <td>{c.kind}</td>
+                <td>{c.kind === "added" ? <span className="dim">—</span> : <Value v={c.before} digestWord="stays in cluster" />}</td>
+                <td>{c.kind === "removed" ? <span className="dim">—</span> : <Value v={c.after} digestWord="stays in cluster" />}</td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </Card>
+  );
+}

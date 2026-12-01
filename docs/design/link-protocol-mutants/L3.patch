@@ -1,0 +1,10 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -611,6 +611,7 @@
+ \* The session timer.  Two ticks with no request of the session between
+ \* them are the session timeout.
+ Tick ==
++  /\ FALSE
+   /\ hubUp /\ sess # "NoSession"
+   /\ sess' = IF sess = "Live" THEN "Idle" ELSE "NoSession"
+   /\ audit' = [audit EXCEPT !.ticks = IF @ < 2 THEN @ + 1 ELSE @]

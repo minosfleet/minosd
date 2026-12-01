@@ -1,0 +1,456 @@
+// Targeted layers of a cluster's intent in the console: the order they take
+// effect in, the Intent tab's list, a machine's Patches tab, the panel of a
+// layer (observe: save only; manage: save and apply to that machine alone),
+// and the hub's validation asked as the text is typed, a moment after the
+// last key, with the call before it called off.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { checked, inOrder, marksByLine, parseLabels, partStates, reaches } from "../lib/layers";
+import { machinePartState } from "../lib/machinepart";
+import { useValidation } from "../ui/validation";
+import ClusterIntent from "./ClusterIntent";
+import ClusterIntentLayer from "./ClusterIntentLayer";
+import MachineDetail from "./MachineDetail";
+import MachinePatches from "./MachinePatches";
+
+const api = "/api/v1alpha1";
+const now = "2026-11-29T10:00:00Z";
+
+const observe = {
+  id: "cl-a",
+  name: "alpha",
+  labels: {},
+  etag: "1",
+  createdAt: now,
+  updatedAt: now,
+  apply: "onRequest",
+  attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
+  observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 } },
+};
+const manage = { ...observe, attachment: { ...observe.attachment, mode: "manage" } };
+let cluster: object = observe;
+const machine = { id: "mc-2", clusterId: "cl-a", hostname: "alpha-w-001", addresses: [], role: "worker", stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } };
+
+let version = 4;
+const intent = () => ({
+  id: "in-1",
+  clusterId: "cl-a",
+  patches: "machine:\n  time:\n    servers: [time.example]\n",
+  version,
+  digest: `sha256:${"0".repeat(64)}`,
+  savedBy: { kind: "user", id: "us-1" },
+  savedAt: now,
+  createdAt: now,
+  etag: `e-${version}`,
+});
+const layer = (id: string, target: object, position = 0, patches = `# ${id}\nmachine: {}\n`) => ({
+  id,
+  clusterId: "cl-a",
+  target,
+  patches,
+  position,
+  savedBy: { kind: "user", id: "us-1" },
+  savedAt: now,
+  etag: `le-${id}`,
+});
+// Given out of order: the screens put them in the order they take effect.
+const allLayers = [
+  layer("ly-m", { kind: "machine", machineId: "mc-2" }),
+  layer("ly-other", { kind: "machine", machineId: "mc-9" }),
+  layer("ly-lab", { kind: "labels", labels: { pool: "gpu" } }),
+  layer("ly-w2", { kind: "role", role: "worker" }, 2),
+  layer("ly-cp", { kind: "role", role: "controlplane" }),
+  layer("ly-w1", { kind: "role", role: "worker" }, 1),
+];
+let layers = allLayers;
+/** The intent holds only layers: no text, so no paths of a text. */
+let layersOnly = false;
+/** A test's path summaries and reports, with the layer each path is of; null for the plain ones. */
+let byLayer: { paths: object[]; reports: object[]; mine: object } | null = null;
+
+interface Sent {
+  method: string;
+  path: string;
+  headers: Headers;
+  body: unknown;
+  signal?: AbortSignal | null;
+}
+let sent: Sent[] = [];
+let validations: Sent[] = [];
+let validation: object = { lines: [{ line: "1.14", validated: true, problems: [] }] };
+const me = { kind: "user", grants: [{ role: "operator", scope: "fleet", clusterIds: [] }] };
+
+function json(status: number, body: unknown): Response {
+  return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
+}
+
+function hub() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url), location.origin);
+      const method = init?.method ?? "GET";
+      if (method !== "GET") {
+        const s = { method, path: u.pathname, headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined, signal: init?.signal };
+        if (u.pathname.endsWith("/intent/validation")) {
+          validations.push(s);
+          return json(200, validation);
+        }
+        sent.push(s);
+        if (s.path === `${api}/clusters/cl-a/intent/layers` && method === "POST") {
+          version++;
+          return json(201, { ...layer("ly-new", (s.body as { target: object }).target), patches: (s.body as { patches: string }).patches });
+        }
+        if (s.path.startsWith(`${api}/clusters/cl-a/intent/layers/`) && method === "PUT") {
+          version++;
+          return json(200, { ...layer(s.path.split("/").pop() ?? "", (s.body as { target: object }).target), patches: (s.body as { patches: string }).patches });
+        }
+        if (s.path === `${api}/clusters/cl-a/apply-requests`) {
+          return json(201, { id: "ar-1", clusterId: "cl-a", intentVersion: (s.body as { intentVersion: number }).intentVersion, state: "pending", machines: [], askedBy: { kind: "user", id: "us-1" }, askedAt: now });
+        }
+        return json(204, null);
+      }
+      switch (u.pathname) {
+        case `${api}/me`:
+          return json(200, me);
+        case `${api}/clusters/cl-a`:
+          return json(200, cluster);
+        case `${api}/clusters/cl-a/intent`:
+          return json(200, layersOnly ? { ...intent(), patches: undefined } : intent());
+        case `${api}/clusters/cl-a/intent/reports`:
+          return json(200, { items: byLayer?.reports ?? [] });
+        case `${api}/clusters/cl-a/intent/paths`:
+          if (byLayer) {
+            return json(200, { items: byLayer.paths });
+          }
+          return json(200, { items: layersOnly ? [] : [{ position: 1, document: "v1alpha1", path: "machine.time.servers", matches: 3, differs: 0, absent: 0, invalid: 0, notCompared: 0 }] });
+        case `${api}/clusters/cl-a/intent/layers`:
+          return json(200, { items: layers });
+        case `${api}/machines/mc-2`:
+          return json(200, machine);
+        case `${api}/machines/mc-2/intent-report`:
+          if (byLayer) {
+            return json(200, byLayer.mine);
+          }
+          return json(200, { machineId: "mc-2", clusterId: "cl-a", hostname: "alpha-w-001", comparison: "current", intentVersion: version, talosVersion: "v1.14.5", reportedAt: now, paths: [{ document: "v1alpha1", path: "machine.time.servers", state: "differs" }] });
+      }
+      if (u.pathname.startsWith(`${api}/clusters/cl-a/intent/layers/`)) {
+        const l = layers.find((x) => x.id === u.pathname.split("/").pop());
+        return l ? json(200, l) : json(404, { title: "Not Found", status: 404 });
+      }
+      return json(200, { items: [] });
+    }),
+  );
+}
+
+function Where() {
+  const l = useLocation();
+  return <p data-testid="where">{l.pathname + l.search}</p>;
+}
+
+function show(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/clusters/:id/intent" element={<ClusterIntent />} />
+          <Route path="/clusters/:id/intent/layers/:layerId" element={<ClusterIntentLayer />} />
+          <Route path="/clusters/:id/intent/requests/:rid" element={<Where />} />
+          <Route path="/machines/:id" element={<MachineDetail />} />
+          <Route path="/machines/:id/patches" element={<MachinePatches />} />
+        </Routes>
+        <Where />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  sent = [];
+  validations = [];
+  validation = { lines: [{ line: "1.14", validated: true, problems: [] }] };
+  layers = allLayers;
+  layersOnly = false;
+  byLayer = null;
+  cluster = observe;
+  version = 4;
+});
+
+const area = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
+
+describe("the order of layers", () => {
+  it("is by rank (roles, labels, a machine), then position, then id", () => {
+    expect(inOrder(allLayers as never as Parameters<typeof inOrder>[0]).map((l) => l.id)).toEqual(["ly-cp", "ly-w1", "ly-w2", "ly-lab", "ly-m", "ly-other"]);
+  });
+
+  it("says which layers reach a machine, and that labels are the agent's to match", () => {
+    const m = { id: "mc-2", role: "worker" };
+    expect(allLayers.map((l) => [l.id, reaches(l.target as never, m)])).toEqual([
+      ["ly-m", "yes"],
+      ["ly-other", "no"],
+      ["ly-lab", "labels"],
+      ["ly-w2", "yes"],
+      ["ly-cp", "no"],
+      ["ly-w1", "yes"],
+    ]);
+    expect(parseLabels("pool=gpu, zone = a")).toEqual({ pool: "gpu", zone: "a" });
+    expect(parseLabels("pool")).toBeNull();
+  });
+
+  it("puts the hub's problems at their lines, the worst severity on each", () => {
+    const c = checked({
+      lines: [
+        { line: "1.13", validated: true, problems: [{ line: 3, severity: "warning", kind: "deprecated", message: "w" }] },
+        { line: "1.14", validated: true, problems: [{ line: 3, severity: "error", kind: "unknownField", message: "e" }, { severity: "error", kind: "conflict", message: "x" }] },
+        { line: "1.12", validated: false, problems: [] },
+      ],
+    });
+    expect([c.errors, c.warnings, c.notValidated]).toEqual([2, 1, ["1.12"]]);
+    expect(c.problems.at(-1)?.message).toBe("x");
+    expect([...marksByLine(c.problems)]).toEqual([[3, "error"]]);
+  });
+});
+
+/** A path summary of the intent, of a layer or of the text. */
+const sum = (position: number, path: string, counts: Partial<Record<"matches" | "differs" | "absent" | "invalid" | "notCompared", number>>, layerId?: string) => ({
+  position, document: "v1alpha1", path, matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, ...counts, ...(layerId ? { layerId } : {}),
+});
+/** A machine's current report, its paths as [path, state, layer]. */
+const rep = (machineId: string, paths: [string, string, string?][], comparison = "current") => ({
+  machineId, clusterId: "cl-a", hostname: machineId, comparison, intentVersion: 4, talosVersion: "v1.14.5", reportedAt: now,
+  paths: paths.map(([path, state, layerId]) => ({ document: "v1alpha1", path, state, ...(layerId ? { layerId } : {}) })),
+});
+// Three machines: mc-1 a control plane, mc-2 and mc-3 workers, mc-4 not compared yet. The workers'
+// first layer sets two paths; the second overrides one of them on mc-3 only.
+const cases = {
+  paths: [
+    sum(1, "machine.time.servers", { matches: 3, notCompared: 1 }),
+    sum(2, "machine.kubelet.image", { matches: 1, differs: 1, notCompared: 1 }, "ly-w1"),
+    sum(3, "machine.kubelet.nodeIP", { matches: 1, notCompared: 1 }, "ly-w1"),
+    sum(4, "machine.kubelet.nodeIP", { invalid: 1, notCompared: 1 }, "ly-w2"),
+  ],
+  reports: [
+    rep("mc-1", [["machine.time.servers", "matches"]]),
+    rep("mc-2", [["machine.time.servers", "matches"], ["machine.kubelet.image", "differs", "ly-w1"], ["machine.kubelet.nodeIP", "matches", "ly-w1"]]),
+    rep("mc-3", [["machine.time.servers", "matches"], ["machine.kubelet.image", "matches", "ly-w1"], ["machine.kubelet.nodeIP", "invalid", "ly-w2"]]),
+    rep("mc-4", [], "outdated"),
+  ],
+};
+
+describe("how each part of the intent stands", () => {
+  it("counts a machine once per part, by the worst of that part's paths its report names", () => {
+    const s = partStates(cases.paths as never, cases.reports as never);
+    expect(s.get("")).toEqual({ nodes: { matches: 3 }, notCompared: 1 });
+    expect(s.get("ly-w1")).toEqual({ nodes: { differs: 1, matches: 1 }, notCompared: 1, first: { document: "v1alpha1", path: "machine.kubelet.image", state: "differs" } });
+    expect(s.get("ly-w2")).toEqual({ nodes: { invalid: 1 }, notCompared: 1, first: { document: "v1alpha1", path: "machine.kubelet.nodeIP", state: "invalid" } });
+    expect(s.get("ly-cp")).toBeUndefined();
+  });
+
+  it("on one machine: the part's own paths, none of them, or no current report", () => {
+    const r = cases.reports[2] as never;
+    expect(machinePartState(r, "")).toEqual({ state: "matches", bad: 0 });
+    expect(machinePartState(r, "ly-w2")).toEqual({ state: "invalid", bad: 1, first: { document: "v1alpha1", path: "machine.kubelet.nodeIP", state: "invalid" } });
+    expect(machinePartState(r, "ly-lab")).toEqual({ state: "none", bad: 0 });
+    expect(machinePartState(cases.reports[3] as never, "")).toEqual({ state: "notCompared", bad: 0 });
+    expect(machinePartState(undefined, "")).toEqual({ state: "notCompared", bad: 0 });
+  });
+});
+
+describe("the Intent tab", () => {
+  it("says per part how its paths stand on the machines, with the first path not matched", async () => {
+    byLayer = { ...cases, mine: cases.reports[1] as object };
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await waitFor(() => expect(container.querySelectorAll(".parts .lst")).toHaveLength(7));
+    const lines = Object.fromEntries([...container.querySelectorAll(".parts tbody tr")].map((tr) => [tr.querySelector(".pn")?.textContent, tr.querySelector(".lst")?.textContent]));
+    const ordered = [...container.querySelectorAll(".parts tbody tr .lst")].map((x) => x.textContent);
+    expect(lines.Base).toBe("matches on 31 not compared");
+    expect(ordered).toEqual([
+      "matches on 31 not compared",
+      "not compared",
+      "differs on 1matches on 11 not comparedfirst differs: machine.kubelet.image",
+      "invalid on 11 not comparedfirst invalid: machine.kubelet.nodeIP",
+      "not compared",
+      "not compared",
+      "not compared",
+    ]);
+    expect(container.querySelector(".parts tbody tr:nth-child(3) .lst .s")?.className).toBe("s warn");
+  });
+
+  it("lists the cluster's text, then each layer in the order it takes effect, with its target", async () => {
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await screen.findByText("Layer · Machines with pool=gpu");
+    const rows = [...container.querySelectorAll(".parts .pn")].map((b) => b.textContent);
+    expect(rows).toEqual(["Base", "Layer · Control planes", "Layer · Workers", "Layer · Workers", "Layer · Machines with pool=gpu", "Layer · Machine mc-2", "Layer · Machine mc-9"]);
+  });
+
+  it("shows an intent that holds only layers as declared, with its layers", async () => {
+    layersOnly = true;
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await screen.findByText("Layer · Machines with pool=gpu");
+    expect(screen.queryByText("No intent declared")).toBeNull();
+    expect(container.querySelector(".parts tbody tr .sub")?.textContent).toBe("no text: the layers carry the intent");
+  });
+
+  it("adds a layer for a role from its panel, and replaces one with its etag", async () => {
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await screen.findByRole("button", { name: "Add a patch…" }));
+    await screen.findByRole("heading", { level: 1, name: "Add a patch" });
+    const dialog = document.querySelector("section.lpc") as HTMLElement;
+    expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent/layers/new");
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Role" }), { target: { value: "controlplane" } });
+    fireEvent.change(await area(), { target: { value: "cluster:\n  apiServer: {}\n" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({ target: { kind: "role", role: "controlplane" }, patches: "cluster:\n  apiServer: {}\n", position: 0 });
+    expect(sent[0]?.headers.get("Idempotency-Key")).toBeTruthy();
+    // The observed cluster: nothing of applying in the panel.
+    expect(dialog.textContent).not.toMatch(/[Aa]ppl/);
+  });
+
+  it("replaces a layer with If-Match", async () => {
+    hub();
+    show("/clusters/cl-a/intent/layers/ly-w1");
+    await screen.findByRole("heading", { level: 1, name: "Edit a patch" });
+    const dialog = document.querySelector("section.lpc") as HTMLElement;
+    const a = await area();
+    await waitFor(() => expect(a.value).toBe("# ly-w1\nmachine: {}\n"));
+    fireEvent.change(a, { target: { value: "machine:\n  install: {}\n" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", `${api}/clusters/cl-a/intent/layers/ly-w1`, '"le-ly-w1"']);
+  });
+});
+
+describe("a machine's Patches tab", () => {
+  it("lists the parts that reach the machine in order, and the machine's state against the intent", async () => {
+    hub();
+    const { container } = show("/machines/mc-2/patches");
+    await screen.findByText("This machine");
+    const rows = [...container.querySelectorAll(".layers > li .lh")].map((b) => b.querySelector("b")?.textContent);
+    expect(rows).toEqual(["All machines", "Workers", "Workers", "Machines with pool=gpu", "This machine"]);
+    expect(container.querySelector(".layers")?.textContent).toContain("if its node has pool=gpu");
+    expect(screen.getByText("Differs on 1 path")).toBeTruthy();
+  });
+
+  it("says per part how its paths stand on this machine", async () => {
+    byLayer = { ...cases, mine: cases.reports[2] as object };
+    hub();
+    const { container } = show("/machines/mc-2/patches");
+    await waitFor(() => expect(container.querySelectorAll(".layers .lst")).toHaveLength(5));
+    expect([...container.querySelectorAll(".layers > li .lst")].map((x) => x.textContent)).toEqual([
+      "matches",
+      "matches",
+      "invalid on 1 pathfirst invalid: machine.kubelet.nodeIP",
+      "none of its paths here",
+      "none of its paths here",
+    ]);
+  });
+
+  it("says not compared for every part while the machine's report is of an older version", async () => {
+    byLayer = { ...cases, mine: cases.reports[3] as object };
+    hub();
+    const { container } = show("/machines/mc-2/patches");
+    await waitFor(() => expect(container.querySelectorAll(".layers .lst")).toHaveLength(5));
+    expect(new Set([...container.querySelectorAll(".layers > li .lst")].map((x) => x.textContent))).toEqual(new Set(["not compared"]));
+  });
+});
+
+describe("Patch this machine", () => {
+  it("opens with p on the machine's own layer; on an observed cluster it saves only", async () => {
+    hub();
+    show("/machines/mc-2");
+    await screen.findByRole("button", { name: /Patch this machine/ });
+    fireEvent.keyDown(document.body, { key: "p" });
+    const dialog = await screen.findByRole("dialog", { name: "Patch alpha-w-001" });
+    expect(screen.getAllByTestId("where").at(-1)?.textContent).toBe("/machines/mc-2/patches?patch");
+    const a = await area();
+    await waitFor(() => expect(a.value).toBe("# ly-m\nmachine: {}\n"));
+    expect(dialog.textContent).not.toMatch(/[Aa]ppl/);
+    fireEvent.change(a, { target: { value: "machine:\n  install: {}\n" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", `${api}/clusters/cl-a/intent/layers/ly-m`, '"le-ly-m"']);
+    expect(sent[0]?.body).toEqual({ target: { kind: "machine", machineId: "mc-2" }, patches: "machine:\n  install: {}\n", position: 0 });
+  });
+
+  it("on a manage cluster saves a new machine layer and applies the version it made to that machine alone", async () => {
+    cluster = manage;
+    layers = allLayers.filter((l) => l.id !== "ly-m");
+    hub();
+    show("/machines/mc-2/patches?patch");
+    const dialog = await screen.findByRole("dialog", { name: "Patch alpha-w-001" });
+    fireEvent.change(await area(), { target: { value: "machine:\n  install: {}\n" } });
+    const go = within(dialog).getByRole("button", { name: "Save and apply to alpha-w-001" });
+    await waitFor(() => expect((go as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(go);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect([sent[0]?.method, sent[0]?.path]).toEqual(["POST", `${api}/clusters/cl-a/intent/layers`]);
+    expect(sent[0]?.body).toEqual({ target: { kind: "machine", machineId: "mc-2" }, patches: "machine:\n  install: {}\n", position: 0 });
+    expect(sent[1]?.path).toBe(`${api}/clusters/cl-a/apply-requests`);
+    expect(sent[1]?.body).toEqual({ intentVersion: 5, machineIds: ["mc-2"] });
+    await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent/requests/ar-1"));
+  });
+
+  it("shows the hub's problems at their lines, keeps Save and holds the apply while there are errors", async () => {
+    cluster = manage;
+    validation = { lines: [{ line: "1.14", validated: true, problems: [{ line: 2, document: "v1alpha1", path: "machine.kubelet.nodeIp", severity: "error", kind: "unknownField", message: "unknown field nodeIp", hint: "nodeIP" }] }] };
+    hub();
+    const { container } = show("/machines/mc-2/patches?patch");
+    const dialog = await screen.findByRole("dialog", { name: "Patch alpha-w-001" });
+    fireEvent.change(await area(), { target: { value: "machine:\n  kubelet: {nodeIp: x}\n" } });
+    await within(dialog).findByText("unknown field nodeIp");
+    expect(within(dialog).getByRole("button", { name: "Go to line 2" })).toBeTruthy();
+    expect(within(dialog).getByText("nodeIP")).toBeTruthy();
+    expect(container.ownerDocument.querySelector(".gut .m.crit")?.textContent).toBe("2");
+    expect((within(dialog).getByRole("button", { name: "Save and apply to alpha-w-001" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(dialog).getByText(/The hub finds 1 error/)).toBeTruthy();
+    const save = within(dialog).getByRole("button", { name: /^Save only/ }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.method).toBe("PUT");
+  });
+});
+
+describe("the validation while typing", () => {
+  it("asks once a moment after the last key, and calls off the call for a text that changed", async () => {
+    vi.useFakeTimers();
+    hub();
+    const client = new QueryClient();
+    const wrap = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { rerender, result } = renderHook(({ text }: { text: string }) => useValidation("cl-a", text), { wrapper: wrap, initialProps: { text: "a: 1\n" } });
+    rerender({ text: "a: 12\n" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    rerender({ text: "a: 123\n" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(499);
+    });
+    expect(validations).toHaveLength(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(validations.map((v) => (v.body as { patches: string }).patches)).toEqual(["a: 123\n"]);
+    // A new text while that call is out calls it off.
+    rerender({ text: "a: 1234\n" });
+    expect(validations[0]?.signal?.aborted).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(validations).toHaveLength(2);
+    expect(result.current.v.state).toBe("done");
+  });
+});

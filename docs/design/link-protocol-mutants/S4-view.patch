@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -542,7 +542,7 @@
+          \* A second payload.  The session is closed by ending its epoch,
+          \* and the view is not continued.
+          THEN Out([db EXCEPT !.e = @ + 1, !.sst = None, !.asm = None,
+-                             !.await = "Violation"],
++                             !.await = "Violation", !.view = None],
+                   "NoSession", [t |-> "Violation"],
+                   [audit EXCEPT
+                      !.s8 = @ /\ \E k \in audit.done :

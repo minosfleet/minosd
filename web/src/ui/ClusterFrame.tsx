@@ -1,0 +1,196 @@
+// The frame of a cluster's pages: the page header and, on the Overview, the
+// cluster's facts. The pages themselves are the cluster's tree in the left
+// navigation (shell/clusterTree.ts): each is a screen of its own
+// (/clusters/:id, /clusters/:id/machines …; the intent's edit mode is under
+// Configuration), loaded on demand; the digits switch between them.
+//
+// The Overview's header is the cluster's: its name and health, the agent's
+// state, the management slider and Remove. Every other page's header is the
+// page's own (crumbs "Clusters › <cluster> › <page>", the page's title), and
+// the page fills in its badges, its line of facts and its actions from
+// anywhere inside it with <PageHead> (portals into the header), so that the
+// state those depend on stays where it is. Everything shown is read from the
+// cluster by its agent; nothing here changes the cluster. The management
+// slider opens a panel with the owner's command (ui/ManagePanel.tsx).
+
+import { useQuery } from "@tanstack/react-query";
+import { Fragment, lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
+
+import { ApiError } from "../api/fetcher";
+import { getGetClusterQueryOptions } from "../api/gen/minosd";
+import type { AgentMode, Cluster } from "../api/gen/minosd.schemas";
+import { agentTone, healthTone, lastKnown } from "../lib/tone";
+import { ago, count, plural, utc } from "../lib/format";
+import { useNow } from "../lib/useNow";
+import { Icon } from "../shell/icons";
+import { clusterTree } from "../shell/clusterTree";
+import { useTabKeys } from "../shell/keys";
+import { Known, Status } from "./bits";
+import { ManageSwitch, switchable } from "./ManageSwitch";
+import { HeadSlots, type Head, type TrailCrumb } from "./head";
+import { PageHeader, StateBadge, type Crumb } from "./page";
+
+// The panel of the management switch, loaded when first opened; its address is ?manage=on or ?manage=off.
+const ManagePanel = lazy(() => import("./ManagePanel"));
+
+/** A cluster's page: the frame, and the page's content once the cluster is read. */
+export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) {
+  const { id = "" } = useParams();
+  const base = `/clusters/${id}`;
+  const cluster = useQuery(getGetClusterQueryOptions(id));
+  const c = cluster.data;
+  const rest = useLocation().pathname.slice(base.length);
+  const tree = clusterTree(c?.attachment.mode === "manage");
+  // Named before the cluster is read, so that the title does not change when it arrives.
+  const page = clusterTree(true).find((t) => t.holds(rest));
+  const overview = !page || page.slug === "";
+  // The cluster's own actions (the management slider, Remove) are on its Overview and on its Attachment page, where its mode is.
+  const own = overview || page.slug === "/attachment";
+  const [badgeEl, setBadgeEl] = useState<HTMLElement | null>(null);
+  const [factsEl, setFactsEl] = useState<HTMLElement | null>(null);
+  const [actsEl, setActsEl] = useState<HTMLElement | null>(null);
+  const [named, setNamed] = useState<{ title?: string; trail?: TrailCrumb[] } | undefined>(undefined);
+  const head = useMemo<Head>(() => ({ badge: badgeEl, facts: factsEl, actions: actsEl, name: setNamed }), [badgeEl, factsEl, actsEl]);
+  useTabKeys(
+    tree.map((t) => base + t.slug),
+    Math.max(0, tree.findIndex((t) => t === page)),
+  );
+  const now = useNow();
+  const [search, setSearch] = useSearchParams();
+  const m = search.get("manage");
+  const towards: AgentMode | undefined = m === "on" ? "manage" : m === "off" ? "observe" : undefined;
+  const setTowards = useCallback(
+    (to: AgentMode | undefined) =>
+      setSearch(
+        (cur) => {
+          const n = new URLSearchParams(cur);
+          n.delete("manage");
+          if (to) {
+            n.set("manage", to === "manage" ? "on" : "off");
+          }
+          return n;
+        },
+        { replace: true },
+      ),
+    [setSearch],
+  );
+  const closePanel = useCallback(() => setTowards(undefined), [setTowards]);
+  // What the agent reported is last known when its cluster is not connected.
+  const known = c?.observed ? lastKnown(c.attachment.state, c.attachment.lastSeenAt, now) : undefined;
+
+  // A read that fails while the cluster is already shown keeps the screen: a
+  // dialog open on it (a secret shown once, a confirmation) is not taken
+  // away by a read in the background. The failure is said in a line instead.
+  if (cluster.isError && !c) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Clusters", to: "/clusters" }]} title="Cluster" />
+        <section className="panel">
+          <p className="note">
+            {cluster.error instanceof ApiError && cluster.error.status === 404
+              ? "The hub has no cluster with this id: it may have been removed from the hub."
+              : `The hub did not answer: ${cluster.error.message}.`}{" "}
+            <Link to="/clusters">Open the clusters list</Link>.
+          </p>
+        </section>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <PageHeader
+        frame={overview ? "all" : "name"}
+        crumbs={c ? crumbs(c, base, overview ? "Overview" : (page?.title ?? ""), named?.trail ?? []) : []}
+        title={named?.title ?? (overview ? (c?.name ?? "Cluster") : (page?.title ?? ""))}
+        badge={
+          <>
+            {overview && c && (
+              <>
+                <StateBadge tone={healthTone(c.observed?.health)} word={c.observed?.health ?? "unknown"} known={known} full />
+                <span className="sub">
+                  agent <Status tone={agentTone(c.attachment.state)} word={c.attachment.state} />
+                </span>
+              </>
+            )}
+            <span className="slot" ref={setBadgeEl} />
+          </>
+        }
+        facts={overview ? undefined : <span ref={setFactsEl} />}
+        actions={
+          <span className="slot" ref={setActsEl}>
+            {own && (
+              <>
+                {c && <ManageSwitch c={c} towards={towards} onOpen={setTowards} />}
+                {/* The remove wizard is on the Clusters screen, where the cluster's row changes beside it. */}
+                <Link className="btn danger" to={`/clusters?wizard=remove&cluster=${encodeURIComponent(id)}`}>
+                  <Icon name="log-out" />
+                  Remove…
+                </Link>
+              </>
+            )}
+          </span>
+        }
+      />
+      {overview && <FactsRow c={c} known={known} now={now} />}
+      {c && cluster.isError && (
+        <p className="note stale" role="status">
+          {cluster.error instanceof ApiError && cluster.error.status === 404
+            ? "The hub no longer has this cluster: it was removed from the hub. What is shown is the last read."
+            : `The hub did not answer the last read (${cluster.error.message}): what is shown may be out of date.`}
+        </p>
+      )}
+      {/* Keyed by the cluster: nothing a tab holds (an issued token, an open confirmation) moves to another cluster with the address. */}
+      {c && (
+        <HeadSlots.Provider value={head}>
+          <Fragment key={c.id}>{children(c)}</Fragment>
+        </HeadSlots.Provider>
+      )}
+      {c && towards && switchable(c) && (
+        <Suspense fallback={null}>
+          <ManagePanel c={c} to={towards} onClose={closePanel} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+/** Clusters › the cluster › the page, and what the page adds after it (the page's crumb then leads to the page). */
+function crumbs(c: Cluster, base: string, page: string, trail: TrailCrumb[]): Crumb[] {
+  const slug = clusterTree(true).find((t) => t.title === page)?.slug ?? "";
+  return [{ label: "Clusters", to: "/clusters" }, { label: c.name, to: base }, { label: page, to: trail.length ? base + slug : undefined }, ...trail];
+}
+
+function FactsRow({ c, known, now }: { c: Cluster | undefined; known: string | undefined; now: number }) {
+  const o = c?.observed;
+  const items: [string, React.ReactNode][] = [
+    ["Talos", o ? <Known known={known} className="mono">{o.talosVersions.join(", ")}</Known> : "—"],
+    ["Kubernetes", o?.kubernetesVersion ? <Known known={known} className="mono">{o.kubernetesVersion}</Known> : "—"],
+    // The split in short beside the count, whole in its title: a label this long was cut in a cell.
+    [
+      "Machines",
+      o ? (
+        <>
+          <Known known={known}>{`${count(o.machines.ready)} of ${count(o.machines.total)} ready`}</Known>{" "}
+          <span className="dim" title={`${plural(o.machines.controlPlane, "control plane")}, ${plural(o.machines.worker, "worker")}`}>
+            · {count(o.machines.controlPlane)} + {count(o.machines.worker)}
+          </span>
+        </>
+      ) : (
+        "—"
+      ),
+    ],
+    ["Last report", c?.attachment.lastSeenAt ? `${ago(c.attachment.lastSeenAt, now)} ago` : "—"],
+    ["Attached", c?.attachment.attachedAt ? utc(c.attachment.attachedAt) : "not yet"],
+  ];
+  return (
+    <div className="facts" data-frame>
+      {items.map(([k, v]) => (
+        <div key={k}>
+          <small>{k}</small>
+          <b>{c ? v : "…"}</b>
+        </div>
+      ))}
+    </div>
+  );
+}

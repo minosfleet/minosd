@@ -1,0 +1,65 @@
+{{- $roles := splitList "," (include "minosd.roles" .) }}
+{{- if or (has "all" $roles) (has "api" $roles) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "minosd.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "minosd.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "minosd.selectorLabels" . | nindent 4 }}
+    minosd.io/serves-api: "true"
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- if or (has "all" $roles) (has "gateway" $roles) }}
+---
+# The agent link. The hub ends the TLS of agents itself, with a certificate
+# of its own CA: whatever publishes this Service must pass TLS through.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "minosd.fullname" . }}-link
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "minosd.labels" . | nindent 4 }}
+  {{- with .Values.service.link.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.link.type }}
+  selector:
+    {{- include "minosd.selectorLabels" . | nindent 4 }}
+    minosd.io/serves-link: "true"
+  ports:
+    - name: link
+      port: {{ .Values.service.link.port }}
+      targetPort: link
+      protocol: TCP
+{{- end }}
+---
+# /healthz, /readyz and /metrics of every hub pod. Always ClusterIP: these
+# endpoints have no authentication.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "minosd.fullname" . }}-ops
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "minosd.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "minosd.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: ops
+      port: {{ .Values.service.opsPort }}
+      targetPort: ops
+      protocol: TCP

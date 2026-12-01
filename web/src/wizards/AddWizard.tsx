@@ -1,0 +1,573 @@
+// The add wizard (a right-side panel): the cluster's Talos line, name and
+// labels, then one minosctl command with a one-time link, on the owner's
+// own files and contexts, and the steps the hub sees as the one live stream
+// shows them: the link fetched, the agent joined, its first report.
+//
+// The link's address is a secret until something fetches it. It is held in
+// this component's state only: the create is called directly, never through
+// the query or mutation cache, and closing the panel, or leaving the page,
+// drops it. A link that expires, or a new expiry, makes a new link; a new
+// link ends the cluster's links that were not fetched. The four fields of
+// the command are kept in this browser per cluster; the link never is.
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router";
+
+import { ApiError } from "../api/fetcher";
+import { createAttachLink, createCluster, getGetAttachLinkQueryOptions, getGetClusterQueryOptions, getGetTalosAccessPatchesQueryOptions, getListJoinTokensQueryOptions, listAttachLinks } from "../api/gen/minosd";
+import type { AttachLink, AttachLinkIssued, Cluster } from "../api/gen/minosd.schemas";
+import { defaultLine, NS } from "../lib/attachcmds";
+import { addState, countdown, DEFAULT_EXPIRY, EXPIRIES, linkRefusal, stepsSeen, type AddState } from "../lib/attachlink";
+import { parseLabels } from "../lib/labels";
+import { answerLost, idempotent } from "../lib/issue";
+import { attachCommand, kubeFlags, loadFiles, saveFiles, type Files } from "../lib/minosctl";
+import { ago } from "../lib/format";
+import { useNow } from "../lib/useNow";
+import { Icon } from "../shell/icons";
+import "../styles/attach.css";
+import { DocRef, Facts } from "../ui/bits";
+import { LabelChips } from "../ui/clusterCells";
+import { Checklist, Command, FilesFields, Pick } from "./parts";
+
+const namePattern = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+
+const listsOfClusters = (q: { queryKey: readonly unknown[] }) => String(q.queryKey[0]).startsWith("/api/v1alpha1/clusters");
+
+/** Link unused: its address cannot be shown again once the panel closes. */
+export const KEEP_LINK = "The link is unused: close with ✕ to end it.";
+/** A name or labels typed and not yet sent. */
+export const KEEP_TYPED = "What you typed is not saved: close with ✕ to drop it.";
+
+/**
+ * onKeep is told what closing the panel would lose, or "" when nothing:
+ * a link nothing has fetched yet, or a name or labels typed and not sent.
+ * The panel then closes only by its close button.
+ */
+export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose(): void; onKeep?(keep: string): void }) {
+  const client = useQueryClient();
+  const [cluster, setCluster] = useState<Cluster | null>(start ?? null);
+  const [issued, setIssued] = useState<AttachLinkIssued | null>(null);
+  const [expiry, setExpiry] = useState(DEFAULT_EXPIRY);
+  const [line, setLine] = useState("");
+  const [files, setFiles] = useState<Files | null>(() => (start ? loadFiles(start.id, start.name) : null));
+  const [linkError, setLinkError] = useState("");
+  const [making, setMaking] = useState(false);
+  // A link of this cluster that something fetched before the panel opened: it cannot be shown again.
+  const [spent, setSpent] = useState<AttachLink | null>(null);
+  const now = useNow(1000);
+
+  // The page is left: the link goes with it, as a secret shown once does.
+  useEffect(() => {
+    window.addEventListener("pagehide", onClose);
+    return () => window.removeEventListener("pagehide", onClose);
+  }, [onClose]);
+
+  const id = cluster?.id ?? "";
+  const live = useQuery({ ...getGetClusterQueryOptions(id), enabled: Boolean(cluster) });
+  const c = live.data ?? cluster ?? undefined;
+  const link = useQuery({ ...getGetAttachLinkQueryOptions(id, issued?.id ?? ""), enabled: Boolean(issued) });
+  const linkNow = link.data ?? issued ?? undefined;
+  const used = linkNow?.state === "used";
+  // A cluster opened again whose agent is bound gets no link (the hub answers 409): said at once.
+  const [bound] = useState(() => start?.attachment.state === "connected" || start?.attachment.state === "stale");
+  const joined = c?.attachment.state === "connected" || c?.attachment.state === "stale";
+  // The join token the fetch issued is read again while the agent is awaited (live events, and a poll: no event says it expired).
+  const tokens = useQuery({ ...getListJoinTokensQueryOptions(id, { sort: "-createdAt", pageSize: 20 }), enabled: Boolean(issued) && used, refetchInterval: used && !joined ? 15_000 : false });
+  const state: AddState = addState({ cluster: c, link: linkNow, tokens: tokens.data?.items, now });
+  const seen = stepsSeen({ cluster: c, link: spent ?? linkNow, tokens: tokens.data?.items });
+
+  // The Talos lines the hub knows; the cluster's own line first when it reported one.
+  const patches = useQuery(getGetTalosAccessPatchesQueryOptions());
+  const lines = (patches.data?.lines ?? []).map((l) => l.line);
+  const shownLine = line || defaultLine(lines, [...(c?.observed?.talosVersions ?? [])]);
+
+  // One request at a time; the newest asked for wins.
+  const asked = useRef(0);
+  const makeLink = useCallback(async (clusterId: string, seconds: number) => {
+    const n = ++asked.current;
+    setMaking(true);
+    setLinkError("");
+    setSpent(null);
+    try {
+      const l = await createAttachLink(clusterId, { expiresInSeconds: seconds }, idempotent(crypto.randomUUID()));
+      if (n === asked.current) {
+        setIssued(l);
+      }
+    } catch (e) {
+      if (n === asked.current) {
+        setIssued(null);
+        setLinkError(
+          answerLost(e)
+            ? "The answer was lost. Make a new link: it ends any the hub made."
+            : (e instanceof ApiError && linkRefusal(e.status)) || `Not made: ${e instanceof Error ? e.message : "the hub refused"}`,
+        );
+      }
+    } finally {
+      if (n === asked.current) {
+        setMaking(false);
+      }
+    }
+  }, []);
+
+  // Entering the command makes the link: for a new cluster when it is added,
+  // for one opened again here. A cluster opened again whose last link was
+  // fetched shows that link as spent first.
+  const entered = useRef("");
+  useEffect(() => {
+    if (!start || bound || entered.current === start.id) {
+      return;
+    }
+    entered.current = start.id;
+    const cluster = start;
+    void (async () => {
+      try {
+        const last = (await listAttachLinks(cluster.id, { sort: "-createdAt", pageSize: 1 })).items[0];
+        if (last?.state === "used") {
+          setSpent(last);
+          return;
+        }
+      } catch {
+        // Nothing known of earlier links: a new one is made.
+      }
+      void makeLink(cluster.id, expiry);
+    })();
+  }, [start, bound, expiry, makeLink]);
+
+  const [typed, setTyped] = useState(false);
+  const holding = Boolean(issued) && state === "unused";
+  const keep = holding ? KEEP_LINK : !cluster && typed ? KEEP_TYPED : "";
+  useEffect(() => onKeep?.(keep), [keep, onKeep]);
+
+  const newLink = (seconds = expiry) => {
+    if (cluster) {
+      setExpiry(seconds);
+      void makeLink(cluster.id, seconds);
+    }
+  };
+  const changeFiles = (f: Files) => {
+    setFiles(f);
+    if (cluster) {
+      saveFiles(cluster.id, f);
+    }
+  };
+
+  // The focus follows the steps: the first field when the command appears, the outcome after.
+  const panel = useRef<HTMLDivElement>(null);
+  const focusKey = !cluster ? "name" : `${state}:${issued ? "cmd" : spent ? "spent" : "wait"}`;
+  const lastFocus = useRef("");
+  useEffect(() => {
+    if (lastFocus.current === focusKey || focusKey.endsWith(":wait") || focusKey.startsWith("waiting")) {
+      return;
+    }
+    const first = lastFocus.current === "";
+    lastFocus.current = focusKey;
+    if (first && focusKey === "name") {
+      return; // The dialog puts the focus on the name itself.
+    }
+    panel.current?.querySelector<HTMLElement>("[data-step-focus]")?.focus();
+  }, [focusKey]);
+
+  const f = files ?? loadFiles(id, c?.name ?? "");
+  const ticks = [
+    { title: "Command ran", done: seen.ran },
+    { title: "Talos access switched on", done: seen.talos, hint: "Ticks when the agent reads Talos through it." },
+    { title: "Agent installed", done: seen.agent },
+    { title: "Connected", done: seen.joined, hint: "The agent reached the hub and sent its first report." },
+  ];
+  const ranAt = (spent ?? linkNow)?.usedAt;
+  return (
+    <div className="pw add" ref={panel}>
+      <div className="pb">
+        <Step n={1} title="Cluster" done={Boolean(cluster && c)}>
+          {/* Drawn before the lines are read, empty, so that nothing below it moves when they arrive. */}
+          <Pick<string> label="Talos version of the cluster" name="line" options={lines.map((l): [string, string] => [l, l])} value={shownLine} onChange={setLine} />
+          {!cluster || !c ? (
+            <NameStep
+              onTyped={setTyped}
+              onAdded={(added) => {
+                setCluster(added);
+                setFiles(loadFiles(added.id, added.name));
+                void makeLink(added.id, expiry);
+                void client.invalidateQueries({ predicate: listsOfClusters });
+              }}
+            />
+          ) : (
+            <p className="asum">
+              <b className="data">{c.name}</b>
+              <LabelChips labels={c.labels} />
+              <span className="mono dim">{c.id}</span>
+            </p>
+          )}
+        </Step>
+        {cluster && c && (
+          <>
+            <Step
+              n={2}
+              title="Run one command"
+              done={seen.ran}
+              aside={
+                ranAt && (
+                  <>
+                    ran <span className="mono">{ranAt.slice(11, 19)}</span>
+                  </>
+                )
+              }
+            >
+              <p className="fhint">
+                <b>You need</b> the cluster's admin <code>kubeconfig</code> and <code>talosconfig</code>, and <code>minosctl</code> of this hub's release: <DocRef page="release.md" section="What a release holds" />.
+              </p>
+              <Run
+                issued={issued}
+                link={linkNow}
+                spent={spent}
+                joined={joined}
+                making={making}
+                error={bound ? linkRefusal(409) : linkError}
+                bound={bound}
+                expiry={expiry}
+                clusterId={c.id}
+                files={f}
+                now={now}
+                onFiles={changeFiles}
+                onExpiry={newLink}
+                onNewLink={() => newLink()}
+              />
+            </Step>
+            <Step n={3} title="Waiting for the agent" done={seen.joined} aside={`${ticks.filter((t) => t.done).length} of 4`}>
+              <Checklist items={ticks} />
+              {state !== "unused" && <Connect state={state} cluster={c} link={linkNow} issued={issued} files={f} now={now} onNewLink={() => newLink()} />}
+              <WithoutMinosctl line={shownLine} />
+            </Step>
+          </>
+        )}
+      </div>
+      <div className="df acts">
+        {holding && <span className="fhint">The link is shown only while this panel is open.</span>}
+        <span className="sp" />
+        {!cluster ? (
+          <>
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" form="add-name" className="btn primary">
+              Next
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn" onClick={onClose}>
+              Close
+            </button>
+            {state === "connected" && c && (
+              <Link className="btn primary" to={`/clusters/${c.id}`} data-step-focus onClick={onClose}>
+                Open <span className="data">{c.name}</span>
+              </Link>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A step of the panel: its number, or a tick once done, its title, and what it holds. */
+function Step({ n, title, done, aside, children }: { n: number; title: string; done: boolean; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className={done ? "astep done" : "astep"}>
+      <span className="anum" aria-hidden="true">
+        {done ? <Icon name="check" /> : n}
+      </span>
+      <div className="wz">
+        <h3>
+          {title}
+          {done && <span className="vh">, done</span>}
+          {aside && <span className="r">{aside}</span>}
+        </h3>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/** The way by hand, in the documentation: it works also when the hub is gone. */
+function WithoutMinosctl({ line }: { line: string }) {
+  return (
+    <details className="fold">
+      <summary>Without minosctl</summary>
+      <div className="in">
+        <p className="fhint">
+          talosctl and kubectl by hand: <DocRef page="attach.md" section="From the console: a one-time link" />
+          {line && (
+            <>
+              ; what goes in: <DocRef page="attach.md" section={`The inventory, Talos ${line}`} />
+            </>
+          )}
+          .
+        </p>
+      </div>
+    </details>
+  );
+}
+
+function NameStep({ onAdded, onTyped }: { onAdded(c: Cluster): void; onTyped(typed: boolean): void }) {
+  const [name, setName] = useState("");
+  const [labels, setLabels] = useState("");
+  const typed = name !== "" || labels !== "";
+  useEffect(() => onTyped(typed), [typed, onTyped]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const nameError = name && !namePattern.test(name) ? "Lower-case letters, digits and dashes; a letter or digit at each end." : "";
+  const parsed = parseLabels(labels);
+  const labelError = "error" in parsed ? parsed.error : "";
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name || nameError || "error" in parsed || inFlight.current) {
+      return;
+    }
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      onAdded(await createCluster({ name, ...(Object.keys(parsed.labels).length ? { labels: parsed.labels } : {}) }));
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 409 ? `${name} is in the hub already.` : `Not added: ${err instanceof Error ? err.message : "the hub did not answer"}`);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+  const shownError = error || nameError;
+  return (
+    <form id="add-name" className="wz" onSubmit={(e) => void submit(e)} noValidate aria-busy={busy || undefined}>
+      <div className="f">
+        <label htmlFor="add-n">Name</label>
+        <input
+          id="add-n"
+          className="filter plain"
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value.trim());
+            setError("");
+          }}
+          placeholder="edge-ams-2"
+          aria-invalid={shownError ? true : undefined}
+          aria-describedby="add-n-e"
+          autoComplete="off"
+          spellCheck={false}
+          data-focus
+        />
+        <span id="add-n-e" className="ferr" role="status">
+          {shownError}
+        </span>
+      </div>
+      <div className="f">
+        <label htmlFor="add-l">
+          Labels <span className="dim">optional</span>
+        </label>
+        <input
+          id="add-l"
+          className="filter plain"
+          value={labels}
+          onChange={(e) => setLabels(e.target.value)}
+          placeholder="env=prod, region=eu"
+          aria-invalid={labelError ? true : undefined}
+          aria-describedby="add-l-e"
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <span id="add-l-e" className="ferr" role="status">
+          {labelError}
+        </span>
+      </div>
+      <ul className="how">
+        <li>The agent dials out to the hub and only observes: it changes nothing.</li>
+        <li>Only versions, health, addresses and names leave the cluster in clear; other values leave as keyed digests. No secrets, no application data.</li>
+        <li>Remove it any time; the cluster keeps working.</li>
+      </ul>
+    </form>
+  );
+}
+
+/** Step 1: the files and contexts, the command with the link, and the link's state. */
+function Run(p: {
+  issued: AttachLinkIssued | null;
+  link: AttachLink | undefined;
+  spent: AttachLink | null;
+  joined: boolean;
+  making: boolean;
+  error: string;
+  bound: boolean;
+  expiry: number;
+  clusterId: string;
+  files: Files;
+  now: number;
+  onFiles(f: Files): void;
+  onExpiry(s: number): void;
+  onNewLink(): void;
+}) {
+  if (p.error) {
+    return (
+      <Live tone="bad" role="alert" onNewLink={p.bound ? undefined : p.onNewLink}>
+        {p.error}
+      </Live>
+    );
+  }
+  const spentAt = p.spent?.usedAt ?? (p.link?.state === "used" ? p.link.usedAt : undefined);
+  if (p.spent || (p.link && p.link.state !== "active")) {
+    const expired = p.link?.state === "expired" && !p.spent;
+    return (
+      <>
+        <p className="stl">
+          <b>{expired ? "Link expired" : "Link used"}</b>
+          {spentAt && (
+            <span>
+              at <span className="data">{spentAt.slice(11, 19)}</span>
+              {p.joined ? ", the agent joined" : ", no agent yet"}
+            </span>
+          )}
+        </p>
+        {/* A link fetched before the panel opened: something may have used it first. An expired one is said under Connected. */}
+        {p.spent && !p.joined && (
+          <Live tone="warn" role="status" onNewLink={p.onNewLink}>
+            <b>This link is spent.</b> Command got 404? Something else used it first (a chat preview, a proxy).
+          </Live>
+        )}
+      </>
+    );
+  }
+  if (!p.issued) {
+    return (
+      <p className="stl" aria-busy="true">
+        <b>Making a link…</b>
+      </p>
+    );
+  }
+  const cmd = attachCommand({ url: p.issued.secretUrl, trust: p.issued.fetchTrust, clusterId: p.clusterId, files: p.files });
+  return (
+    <>
+      <p className="stl" aria-busy={p.making || undefined}>
+        <b>Link unused</b>
+        <span>
+          ends in <span className="data">{countdown(Date.parse(p.issued.expiresAt) - p.now)}</span>
+        </span>
+        <span>works once</span>
+      </p>
+      <FilesFields value={p.files} onChange={p.onFiles} focus />
+      <Command label="the command" lines={cmd} />
+      {cmd.length === 0 && <p className="fwarn">The hub gave an address no command can carry.</p>}
+      <p className="fhint">Shows what it changes in Talos and Kubernetes, then asks. Paste the link only into a terminal.</p>
+      <div className="picks">
+        <Pick label="Link expires in" name="exp" options={EXPIRIES} value={p.expiry} onChange={p.onExpiry} />
+      </div>
+    </>
+  );
+}
+
+function Connect({ state, cluster, link, issued, files, now, onNewLink }: { state: AddState; cluster: Cluster | undefined; link: AttachLink | undefined; issued: AttachLinkIssued | null; files: Files; now: number; onNewLink(): void }) {
+  const usedAt = link?.usedAt;
+  const kube = kubeFlags(files);
+  switch (state) {
+    case "connected": {
+      const o = cluster?.observed;
+      const a = cluster?.attachment;
+      return (
+        <>
+          <div className="live-s ok big" role="status">
+            <b>Connected ✓</b>
+            <span className="sp" />
+            {a?.attachedAt && (
+              <span className="dim small">
+                joined <span className="data">{a.attachedAt.slice(11, 19)}</span>
+              </span>
+            )}
+          </div>
+          <Facts
+            items={[
+              ["Agent", a && `${a.agentVersion ?? "—"} · ${a.mode}`],
+              ["Talos", o?.talosVersions.join(", ")],
+              ["Kubernetes", o?.kubernetesVersion],
+              ["Machines", o && `${o.machines.total} · ${o.machines.controlPlane} cp`],
+            ]}
+          />
+        </>
+      );
+    }
+    case "expired":
+      return (
+        <Live tone="bad" role="alert" onNewLink={onNewLink}>
+          <b>The link expired unused.</b> Make a new one; the command changes.
+        </Live>
+      );
+    case "noAgent":
+      return (
+        <>
+          <div className="live-s warn" role="alert">
+            <span>
+              <b>No agent yet</b>, <span className="data">{ago(usedAt, now)}</span> after the link was used.
+            </span>
+          </div>
+          <ul className="how">
+            <li>
+              <code data-cmd>
+                kubectl {kube} -n {NS} get pods
+              </code>{" "}
+              shows <code>ImagePullBackOff</code>: let the cluster reach <code className="data">{issued?.agentImage.replace(/@.*/, "").replace(/\/[^/]*$/, "") ?? "the agent's registry"}</code> or mirror the image.
+            </li>
+            <li>
+              <code data-cmd>
+                kubectl {kube} -n {NS} logs deploy/minosd-agent
+              </code>{" "}
+              says <code>dial</code> or <code>timeout</code>: allow egress to the hub's link address.
+            </li>
+            <li>
+              Command got 404? Something else used the link first:{" "}
+              <button type="button" className="lnk" data-step-focus onClick={onNewLink}>
+                new link
+              </button>
+            </li>
+          </ul>
+        </>
+      );
+    case "refused":
+      return (
+        <Live tone="bad" role="alert" onNewLink={onNewLink}>
+          <b>The hub refuses the agent:</b> its join token expired before it joined. Make a new link and run the command again.
+        </Live>
+      );
+    default:
+      return (
+        <>
+          <div className="live-s" role="status">
+            <span className="spin" aria-hidden="true" />
+            <span>
+              <b>Waiting for the agent…</b> <span className="dim">usually under a minute</span>
+            </span>
+          </div>
+          <p className="fhint">
+            Link used at <span className="data">{usedAt?.slice(11, 19) ?? "—"}</span>. Command got 404? Something else used it first:{" "}
+            <button type="button" className="lnk" onClick={onNewLink}>
+              new link
+            </button>
+            .
+          </p>
+        </>
+      );
+  }
+}
+
+/** A state of the link with the button that makes a new one. */
+function Live({ tone, role, onNewLink, children }: { tone: string; role: "alert" | "status"; onNewLink?(): void; children: ReactNode }) {
+  return (
+    <div className={`live-s ${tone}`} role={role}>
+      <span>{children}</span>
+      <span className="sp" />
+      {onNewLink && (
+        <button type="button" className="btn sm primary" data-step-focus onClick={onNewLink}>
+          New link
+        </button>
+      )}
+    </div>
+  );
+}

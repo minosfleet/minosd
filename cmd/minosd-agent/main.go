@@ -1,0 +1,340 @@
+// Command minosd-agent is the agent that minosctl attach puts into a
+// cluster. It connects outward to the hub, reads the cluster's machines
+// through the Talos API and sends what it read as snapshots, in clear only
+// what is on its allow-list and everything else as a keyed digest.
+//
+// By default it observes: no call of it changes a machine. In Kubernetes it
+// reads and updates three objects that attach created, by their names (its
+// Secret for the hub, its digest key Secret, its Lease), and creates
+// nothing. It listens on nothing.
+//
+// The manage mode is in another image, built with the tag "manage"
+// (manage_on.go): only that build holds the apply engine (package apply),
+// the one part of the agent that changes a machine and that creates
+// Kubernetes Events in its namespace, and it builds the engine only with
+// --mode=manage, which the cluster's owner sets on the agent's Deployment.
+// This build (manage_off.go) holds no code that writes to a machine, and
+// refuses --mode=manage. In the manage mode the agent says so in every
+// Hello and runs the apply requests the hub offers, one at a time; in the
+// observe mode it says observe and never asks for one.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"syscall"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/kube"
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agent/run"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+// version is set at release time with -ldflags; a build without it reports
+// what the Go toolchain recorded.
+var version = ""
+
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "(devel)"
+}
+
+// options is what the attach manifest passes, and what an owner may add.
+type options struct {
+	hubURL        string
+	hubCAFile     string
+	clusterID     string
+	joinTokenFile string
+	period        time.Duration
+	logLevel      slog.Level
+	mode          string
+	version       bool
+}
+
+// The agent's modes: observe, the default, and manage, which the owner
+// sets in the cluster.
+const (
+	modeObserve = "observe"
+	modeManage  = "manage"
+)
+
+const maxCABytes = 64 << 10
+
+var errHelp = errors.New("help")
+
+func parse(args []string, out io.Writer) (options, error) {
+	var o options
+	var level string
+	fs := flag.NewFlagSet("minosd-agent", flag.ContinueOnError)
+	fs.SetOutput(out)
+	fs.StringVar(&o.hubURL, "hub-url", "", "the address of the hub's agent link: https://host[:port]")
+	fs.StringVar(&o.hubCAFile, "hub-ca-file", "", "the file with the certificate of the hub's link CA, the only authority trusted for the hub")
+	fs.StringVar(&o.clusterID, "cluster-id", "", "the hub's identifier of this cluster")
+	fs.StringVar(&o.joinTokenFile, "join-token-file", "", "the file with the join token; only its path is taken here")
+	fs.DurationVar(&o.period, "snapshot-period", run.DefaultPeriod, "how often the cluster is read and a snapshot is sent, from 10s to 1h")
+	fs.StringVar(&level, "log-level", "info", "debug, info, warn or error")
+	fs.StringVar(&o.mode, "mode", modeObserve, "observe (the default: no call changes a machine) or manage (the owner allows the agent to apply the cluster's intent)")
+	fs.BoolVar(&o.version, "version", false, "print the version and exit")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return o, errHelp
+		}
+		return o, err
+	}
+	if fs.NArg() != 0 {
+		return o, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if o.version {
+		return o, nil
+	}
+	for _, f := range [][2]string{{"hub-url", o.hubURL}, {"hub-ca-file", o.hubCAFile}, {"cluster-id", o.clusterID}, {"join-token-file", o.joinTokenFile}} {
+		if f[1] == "" {
+			return o, fmt.Errorf("--%s is required", f[0])
+		}
+	}
+	if o.period < run.MinPeriod || o.period > run.MaxPeriod {
+		return o, fmt.Errorf("--snapshot-period must be from %s to %s", run.MinPeriod, run.MaxPeriod)
+	}
+	if o.mode != modeObserve && o.mode != modeManage {
+		return o, errors.New("--mode must be observe or manage")
+	}
+	if err := o.logLevel.UnmarshalText([]byte(level)); err != nil {
+		return o, errors.New("--log-level must be debug, info, warn or error")
+	}
+	return o, nil
+}
+
+func main() {
+	os.Exit(start(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func start(args []string, stdout, stderr io.Writer) int {
+	o, err := parse(args, stderr)
+	switch {
+	case errors.Is(err, errHelp):
+		return 0
+	case err != nil:
+		fmt.Fprintln(stderr, "minosd-agent:", err)
+		return 2
+	case o.version:
+		fmt.Fprintln(stdout, buildVersion())
+		return 0
+	}
+	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: o.logLevel}))
+
+	// The first signal starts an orderly end; a second one ends the process
+	// at once.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	if err := serve(ctx, o, log); err != nil {
+		log.Error("agent: cannot start", "error", err.Error())
+		return 1
+	}
+	log.Info("agent: ended")
+	return 0
+}
+
+// serve puts the agent together and runs it until ctx ends.
+func serve(ctx context.Context, o options, log *slog.Logger) error {
+	pin, err := readPin(o.hubCAFile)
+	if err != nil {
+		return err
+	}
+	clients, err := kube.InCluster()
+	if err != nil {
+		return err
+	}
+	secrets, leases := clients.Secrets, clients.Leases
+	store := &kube.IdentityStore{Client: secrets, Name: kube.LinkSecret}
+	client, err := linkclient.New(linkclient.Config{HubURL: o.hubURL, HubCAPEM: pin, ClusterID: o.clusterID, Store: store})
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	keys := &observe.SecretKeyStore{Client: secrets, Name: kube.DigestKeySecret}
+	workloads, err := observe.InClusterSystemWorkloads()
+	if err != nil {
+		return err
+	}
+	collector := newCollector(keys, workloads)
+	// The engine is built before the loop, and only in the manage mode.
+	applier, err := engineFor(o.mode, func() (run.Applier, error) { return newEngine(log) })
+	if err != nil {
+		return err
+	}
+	// The comparison with the owner's intent reads as the collector does,
+	// with the same credential, and writes nothing.
+	comparison := &compare.Pass{Open: collector.Open, Log: log}
+	agent, err := run.New(run.Config{
+		Link:    client,
+		Collect: collector.Collect,
+		Compare: comparison.Compare,
+		KeyGeneration: func(ctx context.Context) (string, error) {
+			key, err := keys.Key(ctx)
+			if err != nil {
+				return "", err
+			}
+			return key.Gen(), nil
+		},
+		Going:           func(ctx context.Context) (bool, error) { return kube.Going(ctx, clients.Deployments) },
+		JoinTokenFile:   o.joinTokenFile,
+		CanKeepIdentity: store.Writable,
+		Version:         buildVersion(),
+		Period:          o.period,
+		Log:             log,
+		Apply:           applier,
+	})
+	if err != nil {
+		return err
+	}
+	identity, err := processIdentity()
+	if err != nil {
+		return err
+	}
+	if applier == nil {
+		log.Info("agent: started; it observes and changes no machine", "version", buildVersion(), "cluster", o.clusterID, "snapshotPeriod", o.period.String(), "mode", o.mode, "build", buildKind)
+	} else {
+		log.Info("agent: started in the manage mode; the apply engine is ready and the apply requests the hub offers are run one at a time", "version", buildVersion(), "cluster", o.clusterID, "snapshotPeriod", o.period.String(), "mode", o.mode, "build", buildKind)
+	}
+	holder := &kube.Holder{
+		Client: leases, Name: kube.Lease, Identity: identity,
+		OnWaiting: waitingLog(log),
+		OnLost:    lostLog(log),
+	}
+	return holder.Run(ctx, func(leading context.Context) {
+		log.Info("agent: this pod holds the agent's Lease and reports")
+		term(ctx, leading, agent)
+		log.Info("agent: this pod no longer reports")
+	})
+}
+
+// engineFor builds the apply engine in the manage mode and nothing in any
+// other: in the observe mode no code that writes to a machine is made. In
+// the observe build (manage_off.go) build fails: that image has no engine.
+func engineFor(mode string, build func() (run.Applier, error)) (run.Applier, error) {
+	if mode != modeManage {
+		return nil, nil
+	}
+	return build()
+}
+
+// reporter is what a term of the Lease runs: *run.Agent.
+type reporter interface {
+	Run(ctx context.Context)
+	Goodbye(ctx context.Context) bool
+}
+
+// term is one term of the Lease: the agent reports until leading ends.
+// Only when the process itself is told to end (process is done), and not
+// when the Lease alone was lost, does it ask for a goodbye: if the agent's
+// Deployment is going, within two seconds, while the Lease is still held.
+func term(process, leading context.Context, a reporter) {
+	a.Run(leading)
+	if process.Err() != nil {
+		a.Goodbye(process)
+	}
+}
+
+// newCollector is the reader of the cluster as the command runs it.
+func newCollector(keys observe.KeyStore, workloads observe.SystemWorkloads) *observe.Collector {
+	return &observe.Collector{
+		// The credential is the one the cluster issues to this pod and
+		// renews; it is read for one pass and stays in this process.
+		Open: func(ctx context.Context) (observe.TalosReader, error) {
+			return observe.OpenTalos(ctx, observe.MountedTalosConfig, "")
+		},
+		Keys: keys,
+		// The hub takes no more machines of one cluster: the rest is not
+		// read, and the snapshot says that there were more.
+		MaxMachines: run.MaxMachines,
+		// The Deployments and DaemonSets of kube-system, as Tables only.
+		Workloads: workloads,
+	}
+}
+
+// waitingLog says why this pod does not report, when that changes and
+// every ten minutes while it lasts. That another pod holds the Lease is
+// the usual thing; that the Lease is missing, or that the API server
+// cannot be asked or refuses, is not, and is logged as such, with the
+// class of the failure.
+func waitingLog(log *slog.Logger) func(kube.Waiting) {
+	var last string
+	var at time.Time
+	return func(w kube.Waiting) {
+		level, msg := slog.LevelInfo, "agent: another pod holds the agent's Lease; this one waits and reports nothing"
+		switch {
+		case w.Missing:
+			level, msg = slog.LevelError, "agent: the Lease minosd-agent is not in the cluster, and the agent cannot create it; this pod reports nothing. Apply agent.yaml again"
+		case w.Failed != "":
+			level, msg = slog.LevelWarn, "agent: the agent's Lease cannot be taken; this pod reports nothing and tries again: "+w.Failed
+		case w.Holder == "":
+			msg = "agent: the agent's Lease is not this pod's yet; it waits and reports nothing"
+		}
+		if msg == last && time.Since(at) < 10*time.Minute {
+			return
+		}
+		last, at = msg, time.Now()
+		log.Log(context.Background(), level, msg, "holder", w.Holder)
+	}
+}
+
+// lostLog says that this pod held the Lease and lost it, and why.
+func lostLog(log *slog.Logger) func(kube.Waiting) {
+	return func(w kube.Waiting) {
+		switch {
+		case w.Missing:
+			log.Error("agent: this pod lost the agent's Lease: it is no longer in the cluster. The pod stops reporting; apply agent.yaml again")
+		case w.Failed != "":
+			log.Warn("agent: this pod lost the agent's Lease: it could not renew it in time. The pod stops reporting and tries to take the Lease again", "why", w.Failed)
+		default:
+			log.Warn("agent: this pod lost the agent's Lease to another holder and stops reporting", "holder", w.Holder)
+		}
+	}
+}
+
+// readPin reads the hub's CA certificate. It is public.
+func readPin(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("the hub's CA file cannot be read")
+	}
+	defer f.Close()
+	pin, err := io.ReadAll(io.LimitReader(f, maxCABytes+1))
+	if err != nil || len(pin) > maxCABytes {
+		return nil, errors.New("the hub's CA file cannot be read, or is larger than a CA certificate")
+	}
+	return pin, nil
+}
+
+// processIdentity names this process in the Lease: the pod's name and a
+// random part, so that no two processes carry the same.
+func processIdentity() (string, error) {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "minosd-agent"
+	}
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", errors.New("no random bytes from the system")
+	}
+	return host + "_" + hex.EncodeToString(b[:]), nil
+}

@@ -1,0 +1,255 @@
+// Starting an apply of a cluster's intent, on its Configuration page: the
+// Apply button with the reason it cannot be pressed beside it, and the
+// confirmation, a dialog that names the cluster, the version, the order and
+// the machines, with the one button that makes the request. What the
+// confirmation says is read from the API; the request itself is followed on
+// its own page (ui/apply.tsx).
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Link, useNavigate } from "react-router";
+
+import { ApiError } from "../api/fetcher";
+import { createApplyRequest, getGetApplyRequestQueryKey, getListMachinesQueryOptions } from "../api/gen/minosd";
+import type { ApplyConflict, ApplyCreateProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
+import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
+import { conflictOf, useApplyList, useRefresh } from "./applyList";
+import { plural, utc } from "../lib/format";
+import { Icon } from "../shell/icons";
+import { Dialog } from "./Dialog";
+import { Alert, Details } from "./parts";
+
+/** How the cluster applies its intent, as a row of the Declared card of a manage cluster; the setting itself is changed with the mode, on the Attachment page. */
+export function applyingRow(c: Cluster): [ReactNode, ReactNode] {
+  return ["Applying", (c.apply ?? "report") === "onRequest" ? "on request" : "report only"];
+}
+
+/** Why applying would change nothing because the intent is invalid on every compared machine, or "". */
+export function invalidEverywhere(invalidNodes: number, compared: number, pathsOnEvery: number): string {
+  if (!compared || invalidNodes < compared) {
+    return "";
+  }
+  return pathsOnEvery
+    ? `${plural(pathsOnEvery, "path")} ${pathsOnEvery === 1 ? "is" : "are"} invalid on every node: nothing would be applied.`
+    : "Every node has a path that is invalid: nothing would be applied.";
+}
+
+/**
+ * The Apply button, key a, naming the version and the machines, with the reason beside it when it
+ * cannot be pressed (invalid: nothing would be applied), or why there is none.
+ */
+export function ApplyButton({ c, intent, operator, allMatch, invalid, onStart, btn }: { c: Cluster; intent: ClusterIntent; operator: boolean; allMatch: boolean; invalid: string; onStart(): void; btn: RefObject<HTMLButtonElement | null> }) {
+  const why = blocked(c, operator) || invalid;
+  if (!operator) {
+    return <p className="fhint">{why}</p>;
+  }
+  const hint = why || (allMatch ? "Every node matches: each would be passed over." : "");
+  const total = c.observed?.machines.total ?? 0;
+  return (
+    <span className="apb">
+      <button ref={btn} type="button" className={why || allMatch ? "btn" : "btn primary"} aria-keyshortcuts="a" disabled={Boolean(why)} aria-describedby={hint ? `apb-${c.id}` : undefined} onClick={onStart}>
+        <Icon name="play" />
+        Apply version {intent.version} to {plural(total, "machine")}… <kbd aria-hidden="true">a</kbd>
+      </button>
+      {hint && (
+        <span id={`apb-${c.id}`} className={invalid && why === invalid ? "no" : "fhint"}>
+          {hint}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The machines listed to choose from: one page of the contract's largest. */
+const LISTED = 200;
+
+/** A 422 that names a rule of the machines: one is no longer the cluster's. */
+const CHOSEN_GONE = "A chosen machine is no longer in the cluster. Choose again.";
+
+/**
+ * The confirmation, a dialog: the cluster, the version, the machines (all, or the ones chosen),
+ * workers at once, the order and the try, the last apply when it failed, and the one button that
+ * names the version and the machines. Esc and Cancel close it without a request.
+ */
+export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: number; meta: boolean; onClose(refocus: boolean): void; onMade(id: string): void }) {
+  const { c, intent } = p;
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const refresh = useRefresh(c.id);
+  // The version shown when the confirmation opened: one saved meanwhile is refused (409), never applied unseen.
+  const [version] = useState(intent.version);
+  // One key per version and choice: the same request sent again is not made twice, another choice is another request.
+  const keys = useRef(new Map<string, string>());
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<{ conflict: ApplyConflict | ""; asked: number; text: string } | null>(null);
+  const [pick, setPick] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [atOnce, setAtOnce] = useState<AtOnce>("1");
+  const group = useId();
+  const batches = useId();
+  const listed = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: LISTED }), enabled: pick });
+  const machines = listed.data?.items ?? [];
+  // The last apply, when it failed: the new one starts from the same first machine.
+  const last = useApplyList(c.id, 3).data?.items[0];
+  const lastBad = last?.state === "failed" ? stoppedOn(last.machines) : undefined;
+
+  const m = c.observed?.machines;
+  const total = m?.total ?? 0;
+  // The machines in the order the agent takes them, as chosen.
+  const picked = machines.filter((x) => chosen.includes(x.id));
+  const cps = picked.filter((x) => x.role === "controlplane").length;
+  const count = pick ? picked.length : total;
+  const cpCount = pick ? cps : (m?.controlPlane ?? 0);
+  const workerCount = pick ? picked.length - cps : (m?.worker ?? 0);
+  const order = pick
+    ? `${plural(cps, "control plane")}, then ${plural(picked.length - cps, "worker")}`
+    : m
+      ? `${plural(m.controlPlane, "control plane")}, then ${plural(m.worker, "worker")}`
+      : "control planes, then workers";
+  const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
+  const start = async () => {
+    if (busy || (pick && picked.length === 0)) {
+      return;
+    }
+    const ids = pick ? picked.map((x) => x.id) : undefined;
+    const choice = `${version}:${atOnce}:${ids?.join(",") ?? ""}`;
+    let key = keys.current.get(choice);
+    if (!key) {
+      key = crypto.randomUUID();
+      keys.current.set(choice, key);
+    }
+    setBusy(true);
+    setRefused(null);
+    try {
+      const r = await createApplyRequest(
+        c.id,
+        { intentVersion: version, ...(ids ? { machineIds: ids } : {}), ...(atOnce === "1" ? {} : { workersAtOnce: atOnce }) },
+        { headers: { "Idempotency-Key": key } },
+      );
+      client.setQueryData(getGetApplyRequestQueryKey(c.id, r.id), r);
+      p.onMade(r.id);
+      void refresh();
+      p.onClose(false);
+      navigate(`/clusters/${c.id}/intent/requests/${r.id}`, { state: { focus: "cancel" } });
+    } catch (e) {
+      const conflict = conflictOf(e);
+      const gone = e instanceof ApiError && e.status === 422 && Boolean((e.problem as ApplyCreateProblem | undefined)?.rule);
+      if (gone) {
+        void listed.refetch();
+      }
+      setRefused({ conflict: conflict ?? "", asked: version, text: gone ? CHOSEN_GONE : conflict === undefined ? failure(e) : "" });
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const machinesRow = (
+    <div className="f">
+      <div className="seg2" role="radiogroup" aria-label="Machines">
+        <label>
+          <input type="radio" name={group} checked={!pick} onChange={() => setPick(false)} data-focus />
+          All machines
+        </label>
+        <label>
+          <input type="radio" name={group} checked={pick} onChange={() => setPick(true)} />
+          Chosen machines
+        </label>
+      </div>
+      {pick && (
+        <div className="picks" role="group" aria-label="Chosen machines">
+          {listed.isPending ? (
+            <p className="note dim">Loading…</p>
+          ) : listed.isError ? (
+            <p className="note stale">The machines were not read: {failure(listed.error)}.</p>
+          ) : (
+            <>
+              {machines.map((x) => (
+                <label key={x.id}>
+                  <input type="checkbox" checked={chosen.includes(x.id)} onChange={(e) => toggle(x.id, e.target.checked)} />
+                  {x.hostname} <span className="dim">{x.role === "controlplane" ? "control plane" : "worker"}</span>
+                </label>
+              ))}
+              {listed.data?.nextCursor && <p className="note dim">The first {LISTED} machines.</p>}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+  const atOnceRow = (
+    <div className="seg2" role="radiogroup" aria-label="Workers at a time, after the first">
+      {AT_ONCE.map((v) => (
+        <label key={v}>
+          <input type="radio" name={batches} checked={atOnce === v} onChange={() => setAtOnce(v)} />
+          {v.replace("%", " %")}
+        </label>
+      ))}
+    </div>
+  );
+
+  return (
+    <Dialog title={`Apply version ${version}?`} onClose={() => p.onClose(true)} wide>
+      <div className="cfg">
+        {refused && (
+          <div className="live-s bad" role="alert">
+            <span>
+              <b>Not applied.</b>{" "}
+              {refused.text === CHOSEN_GONE
+                ? CHOSEN_GONE
+                : refused.conflict || !refused.text
+                  ? conflictWords(refused.conflict, refused.asked, intent.version)
+                  : `Not sent: ${refused.text}. Apply again: it is not made twice.`}
+              {refused.conflict === "requestOpen" && (
+                <>
+                  {" "}
+                  <Link className="inl" to={`/clusters/${c.id}/intent/requests${last && isOpen(last) ? `/${last.id}` : ""}`} onClick={() => p.onClose(false)}>
+                    Open it
+                  </Link>
+                </>
+              )}
+            </span>
+          </div>
+        )}
+        <div className="box">
+          <Details
+            items={[
+              ["Cluster", <span data-row>{c.name} · {c.attachment.mode} · {c.observed?.talosVersions.join(", ") ?? "–"}</span>],
+              ["Version", <span data-row>{version} · {utc(intent.savedAt)}</span>],
+              ["Machines", machinesRow],
+              ["Workers at once", atOnceRow],
+              ["Order", `${order}. Control planes one at a time.`],
+            ]}
+          />
+        </div>
+        <ul className="plan">
+          <li>Each machine gets the change in Talos&apos;s try mode. It keeps it only if it passes its checks within its window: {WINDOW}. Otherwise Talos takes it back.</li>
+          <li>Checks: the node answers, its kubelet Ready; on a control plane also etcd and the API server.</li>
+          <li>A machine not kept stops every later batch; so do Cancel, a new intent version and 2 min without the hub.</li>
+        </ul>
+        {lastBad && last && (
+          <Alert tone="err">
+            <p>
+              The apply of version {last.intentVersion} stopped on <span data-row>{lastBad.machine}</span>. This one starts from the same first machine.
+            </p>
+          </Alert>
+        )}
+        <p className="fhint">
+          {!pick && p.matching > 0 && `${plural(p.matching, "machine")} already ${p.matching === 1 ? "matches" : "match"}: passed over. `}
+          {pick && "Machines not chosen are not changed. "}
+          {rolloutEstimate(cpCount, workerCount, atOnce, p.meta)}
+        </p>
+      </div>
+      <div className="acts">
+        <span className="fhint">You can stop it from the apply request.</span>
+        <button type="button" className="btn" onClick={() => p.onClose(true)}>
+          Back
+        </button>
+        <button type="button" className="btn primary" disabled={busy || (pick && count === 0)} onClick={() => void start()}>
+          <Icon name="play" />
+          Apply version {version} to {plural(count, "machine")}
+        </button>
+      </div>
+    </Dialog>
+  );
+}

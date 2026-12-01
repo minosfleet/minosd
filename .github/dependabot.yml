@@ -1,0 +1,87 @@
+# Version updates once a week, one grouped pull request per ecosystem, and
+# only for releases at least 14 days old. Security updates are not delayed:
+# the cooldown applies to version updates only.
+#
+# Major versions are not proposed: a major is raised by hand after reading
+# its changelog and known issues. Modules that the Talos machinery pins
+# (its gRPC and COSI runtime) follow the machinery and are raised with it,
+# never alone, so that the client keeps speaking the API of the nodes.
+#
+# Every ignore entry names update-types, and none names versions. GitHub
+# documents that an ignore entry with a name alone stops the security
+# updates of that dependency as well. For ignore, only versions applies to
+# security updates; update-types does not (dependabot-core,
+# common/lib/dependabot/config/ignore_condition.rb). A security update of
+# gRPC or the COSI runtime therefore still comes as a pull request, and is
+# reviewed against the machinery's pin like any other. There is no allow
+# list, because one would hold back the security updates of whatever it
+# leaves out. See docs/adr/0032; tools/dependabot checks all of this.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: deps
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "github.com/cosi-project/runtime"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "google.golang.org/grpc"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+    groups:
+      go:
+        patterns: ["*"]
+    commit-message:
+      prefix: deps
+
+  - package-ecosystem: npm
+    directory: /api
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      npm:
+        patterns: ["*"]
+    commit-message:
+      prefix: deps
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      web:
+        patterns: ["*"]
+    commit-message:
+      prefix: deps

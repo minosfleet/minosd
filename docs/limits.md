@@ -1,0 +1,545 @@
+# Limits
+
+Every limit of minosd stated so far, in one place. Each line links to the
+page or decision record that states it, which has the detail. A limit is
+here because it is true, not because it is planned away: where a later
+release is meant to lift one, the line says so.
+
+minosd is in alpha. The first three sections are what this version leaves
+out, what the experimental manage mode does not do, and what is not built
+yet. The rest are limits of the design, which stay true once everything is
+built.
+
+## What this version does not do
+
+- **The hub changes nothing in a cluster unless its owner switches the
+  manage mode on**, in the cluster. In the default observe mode the hub
+  delivers no configuration and the agent changes no machine
+  ([the agent](agent.md#what-it-may-do)).
+- **No upgrades of Talos or Kubernetes, and no reboots, through minosd.**
+  The manage mode changes only what Talos changes on a running machine
+  without a reboot ([the manage mode](agent.md#the-manage-mode)).
+- **No cluster creation and no SideroLink.** Both come later
+  ([ADR-0009](adr/0009-first-release-observes.md),
+  [ADR-0011](adr/0011-sidero-link.md)).
+- **No Terraform provider.** The API is shaped so that one can be built
+  on it later ([ADR-0005](adr/0005-api-first.md)).
+- **No workload dashboard.** Kubernetes workloads are for Headlamp or k9s
+  ([ADR-0008](adr/0008-web-interface.md),
+  [ADR-0009](adr/0009-first-release-observes.md)).
+
+## The manage mode (experimental)
+
+The manage mode is new in this version and has not run on real fleets. Do
+not switch it on in production yet.
+
+- **Whoever controls the hub can change a cluster in the manage mode**,
+  within the fields below, as with any management system: that is what the
+  owner grants by switching it on. A compromised hub can then change the
+  cluster's configuration. The cluster's secrets still never leave it.
+  `minosctl manage off`, or deleting the Role and RoleBinding
+  `minosd-agent-manage` and applying `agent.yaml` again, takes the grant
+  back, also when the hub is gone. A strict mode, in which the agent
+  applies only what the owner signed with a key the hub never holds, is
+  planned and not built ([the manage mode](agent.md#the-manage-mode)).
+- **It was seen on stands of two virtual machines only.** `make
+  stand-e2e-apply` switches the mode on, applies a node label that must be
+  kept and a network change that cuts the worker off, which must roll
+  back, and switches the mode off again. It runs by hand, not in CI.
+  Clusters of more machines, batches of workers and the other fields were
+  seen in tests only.
+- **What it may change is a fixed list**, read from Talos v1.13.12 and
+  v1.14.5: the fields Talos changes on a running machine without a
+  reboot, with `cluster` narrowed to the extra arguments of the API
+  server, the controller manager and the scheduler. It refuses the
+  machine's CAs, the agent's own access, `machine.install`, any value Talos
+  counts as a secret, the arguments Talos sets itself, and arguments that
+  would cut the owner or the agent off. Of the documents other than the
+  machine configuration, only the labels, annotations and taints of
+  `KubeNodeConfig` on Talos 1.14
+  ([the manage mode](agent.md#the-manage-mode)).
+- **It cannot hold off the owner's own `talosctl`.** Talos has no
+  optimistic concurrency: an apply replaces the whole configuration and
+  the last one wins. A `talosctl apply-config` that lands inside the
+  engine's window can be overwritten, or overwrite the engine's change
+  ([the agent](agent.md#limits)).
+- **The health gates see only what Talos and Kubernetes report within the
+  try's window.** Harm that shows after the confirmation, and what a label
+  or annotation does to workloads, are not seen
+  ([the agent](agent.md#limits)).
+- **A request the hub stops hearing of is failed at the hub, not in the
+  cluster**: after ten minutes without a report the hub shows it
+  `agentLost`, also when the rollout went on well
+  ([the agent](agent.md#limits)).
+- **The agent holds the machines' secrets in its memory** while it builds
+  and applies a configuration: Talos has no partial apply, so the whole
+  configuration goes from the agent to the machine, inside the cluster
+  ([the agent](agent.md#limits)).
+- **A revert does not undo an apply on the machines by itself.** It makes a
+  new version of the intent: values the earlier version named come back,
+  and a field only the reverted version set is removed only when it is a
+  scalar and no machine held it before the apply; otherwise it is left and
+  said so. The new version is applied like any other
+  ([the revert of an apply](hub.md#the-revert-of-an-apply)).
+
+## Not built yet
+
+In this version:
+
+- **The agent ran on a stand up to its first snapshot.** `make stand-e2e`
+  runs the hub and the agent's own image on a cluster of two machines (one
+  control plane, one worker) and sees the first snapshot in the API.
+  `make stand-wipe` repeats it with the hub's store lost twice (seen on
+  Talos 1.14), and `make stand-e2e-apply` adds the manage mode. A restart
+  of the pod, a renewal of the certificate and a cluster of more machines
+  were seen in tests only ([the agent](agent.md#limits),
+  [attach](attach.md#how-this-is-checked)).
+- **A rewrite for Talos 1.14 only proposes, and removes nothing from the
+  machines.** It moves six fields to `KubeNodeConfig` in the text, and is
+  refused where the agent is not connected, or its settings report does
+  not show that no machine has the old fields in its own configuration
+  (control planes first configured on 1.13 do) and that every control plane
+  holds its role label in a `KubeNodeConfig` (one without it gets the label
+  and the NoSchedule taint from Talos itself, which a rewrite would lose).
+  The report cannot show a false boolean or an empty map or struct
+  (`registerWithFQDN: false`, `skipNodeRegistration: false`, `nodeIP: {}`,
+  `nodeLabels: {}`), nor `cluster.allowSchedulingOnControlPlanes`, all of
+  which Talos refuses beside `KubeNodeConfig`; a lost role label Talos only
+  warns of, and a lost taint it does not check
+  ([format and rewrite](hub.md#format-and-rewrite-of-an-intents-text)).
+- **CI runs the stand test on Talos 1.14 only**, in Docker, on every push
+  to `main`. Talos 1.13, the upgrade from 1.13 to 1.14 and the lost store
+  run by hand on virtual machines
+  ([the stand test in CI](design/stand-ci.md#limits)). None of the stand
+  tests is part of `make check`.
+- **Full snapshots only.** No deltas and no heartbeats: the hub's view is
+  as old as the agent's period, and a change that came and went between
+  two reports is not seen ([the agent](agent.md#limits)).
+- **What the hub shows of a snapshot is coarse.** A machine is named by
+  its address, not its host name, which leaves the cluster only as a
+  digest. Machines are not compared with each other: the comparison of the
+  machines of a role was removed
+  ([ADR-0051](adr/0051-no-comparison-of-machines-of-a-role.md)). The
+  configuration is compared only with an intent the owner declared through
+  the API, in the agent, and only paths and states leave the cluster
+  ([ADR-0057](adr/0057-cluster-intent.md)). A change is
+  recorded only for a machine that is in two views
+  in a row. Gap markers (where the view jumped, and why) are recorded and
+  not shown by the API ([ADR-0039](adr/0039-snapshot-commits.md)).
+- **A cluster of more than 256 machines, or with more than 50000 fields of
+  configuration over all its machines, is refused for its size.** The
+  bounds keep the worst snapshot inside the memory the chart gives the hub
+  ([ADR-0039](adr/0039-snapshot-commits.md)).
+- **An agent whose lists know a configuration path that the hub's do not
+  has its snapshots refused**: upgrade the hub first
+  ([ADR-0039](adr/0039-snapshot-commits.md)).
+- **Kubernetes itself is barely read.** Node conditions are not in the
+  snapshot; of the cluster's own objects the agent reads only the Tables of `kube-system`'s
+  Deployments and DaemonSets. The versions of the kubelet and of Kubernetes
+  on a machine are the tags of the images the machine configuration names
+  ([what the agent observes](design/agent-observe.md#limits),
+  [the hub](hub.md#limits)).
+- **The agent link has no limit of rate.** At most eight enrolments are
+  at work at once (a request that has not sent its body is not counted and
+  holds a connection for at most 15 seconds); beyond that nothing limits how often a source
+  address tries to enrol, or how often an agent that holds a certificate
+  says `Hello` or renews. Each granted `Hello` is a synced write
+  ([ADR-0038](adr/0038-enrolment-and-sessions.md)).
+- **A join token replaces a cluster's agent when it is used.** Whoever
+  holds a join token that still counts enrols as the agent of its cluster,
+  and the agent before it is refused from then on. An enrolment revokes
+  the cluster's other unused join tokens, so a token left lying cannot do
+  that later; a token issued after the enrolment can, until it is used,
+  revoked or ended (at most 24 hours)
+  ([ADR-0038](adr/0038-enrolment-and-sessions.md)).
+- **Enrolment and renewal are not in the audit log.** They are in the
+  hub's log, with the cluster, the binding and the id of the join token.
+- **No agent image is published.** `make agent-image-build` builds the
+  image of the agent into a local OCI layout and checks it, and `make
+  agent-manage-image-build` the image of the manage mode; nothing pushes
+  it to a registry, so `--agent-image` of `minosctl attach` names an image
+  you have built and pushed yourself, and `make stand-check` still runs a
+  pause image in its place ([attach](attach.md#limits)).
+- **`minosctl` has seven commands besides `version`: `attach`, `detach`,
+  `manage`, `login`, `whoami`, `token` and `intent`.** `attach`, `detach`
+  and `manage` talk to the cluster's Kubernetes and Talos APIs themselves,
+  with your kubeconfig and talosconfig, and not to the hub
+  ([attach](attach.md), [the manage mode](agent.md#the-manage-mode));
+  `login` signs you in to the hub, `whoami` asks it who a token is,
+  `token` lists, creates and revokes tokens, and `intent` formats or
+  rewrites an intent's file through the hub. Everything else on the hub's
+  side (join tokens, users and role bindings, intents, apply requests, and
+  the hub's side of detach, which forgets a cluster and deletes its join
+  tokens) is a call of the hub's API or the console, with no `minosctl`
+  command yet.
+- **`minosctl login` needs a browser on the same computer.** The address it
+  prints must be opened on the machine where it runs: its answer comes back
+  to `127.0.0.1`. There is no device-code sign-in for a machine without a
+  browser, and no `minosctl logout`: revoke the login token with
+  `minosctl token revoke`, or let it end. A sign-in code is held in the
+  memory of one hub process: with several replicas, the exchange must reach
+  the process that showed the page, or it is refused. `minosctl` commands
+  that need a credential do not work on Windows: `login` refuses to run,
+  and a `--token-file` is refused because Windows reports every file as
+  readable by others.
+- **On a shared machine, the page's click is the only barrier.** Another
+  user of the machine can start a sign-in of their own, send you its link
+  and listen on its port: if you sign in and click **Continue**, they get a
+  token that acts as you. Follow the link to `minosctl` only from a
+  `minosctl login` you started yourself; the page names its port.
+- **The API does not return the hub's CA certificate**, which `minosctl
+  attach` needs as a file
+  ([ADR-0026, attach with the owner's tools](adr/0026-attach-with-the-owners-tools.md)).
+- **Refreshing a cluster does not work yet.** `POST
+  /api/v1alpha1/clusters/{clusterId}/refresh` is in the contract, but the
+  agent link has no call that asks an agent for a report: every refresh
+  operation ends failed (503, or 409 when the cluster is not connected).
+  The agent reports on its own period. Neither the console nor `minosctl`
+  offers it.
+- **Some API operations have no screen or command:** renaming and labelling
+  a cluster (`replaceCluster`), refreshing it, reading operations
+  (`listOperations`, `getOperation`) and creating a user.
+- **The console does not create users.** A user is recorded at their
+  first sign-in, or before it through the API (`POST
+  /api/v1alpha1/users`); role bindings are made on the Access screen
+  ([install](install.md#the-first-admin)).
+- **A hub built with a plain `go build`** carries a page that says the
+  interface is not built in, instead of the interface. Release binaries,
+  the image and `make build` carry it, and their checks fail otherwise.
+- **No published image, chart or binary**; the image is not signed and
+  has no SBOM yet. Until the repository is public, releases are not signed
+  and carry no attestations ([install](install.md#limits),
+  [releases](release.md#limits), [ADR-0021](adr/0021-releases.md)).
+- **No published skew policy** ([ADR-0010](adr/0010-talos-versions-and-names.md)).
+- **The safe Talos patch level is checked only where `minosctl` reads the
+  nodes.** Given your cluster files, `minosctl attach` refuses a node below
+  1.13.10. With `--talos-line` alone it does not see the nodes, and files
+  applied by hand are not checked at all ([attach](attach.md)).
+
+## What the hub sees of a cluster
+
+- **Supported Talos lines: 1.13 (from 1.13.10) and 1.14.** Below 1.13.10 the
+  feature the agent relies on is unsafe (GHSA-rjwj-368c-f82r). A line
+  without an allow-list has its configuration sent as digests and withheld
+  fields only ([ADR-0010](adr/0010-talos-versions-and-names.md),
+  [what the agent observes](design/agent-observe.md#limits)).
+- **A machine newer than the agent** may have a configuration the agent
+  cannot decode. Then nothing of that configuration is sent; there is no
+  fallback that reads the raw text
+  ([what the agent observes](design/agent-observe.md#limits)).
+- **For a free-form field the hub shows that machines differ, not how.**
+  Look at the value in the cluster with `talosctl`
+  ([ADR-0015](adr/0015-allow-list-and-digests.md)).
+- **The hub cannot tell that a secret changed**, only that the field is set
+  ([ADR-0025](adr/0025-agent-observation.md)).
+- **Digests of two clusters cannot be compared**: each cluster has its own
+  key ([ADR-0015](adr/0015-allow-list-and-digests.md)). Digests of two
+  generations of one cluster's key cannot be compared either
+  ([what the agent observes](design/agent-observe.md#the-digest-key)).
+- **A CA's public certificate is not shown**: Talos keeps it in one value
+  with its key, which is withheld
+  ([ADR-0025](adr/0025-agent-observation.md)).
+- **Host names are digests.** The hub tells machines apart by address, and
+  sees a digest where a registry's name or a kernel module's name of the
+  legacy document would be ([ADR-0025](adr/0025-agent-observation.md)).
+  The console shows a machine by its node IP, the node's `InternalIP`; a
+  kubelet given its own `node-ip` argument is not followed, and a machine
+  whose node IP has not been read since the agent started is shown by its
+  lowest address. That happens with a failure: when the node running the
+  agent dies, the new agent starts with nothing kept and cannot read that
+  very machine, so on a machine with several networks it shows under its
+  lowest address, as a new machine without versions, until it answers.
+  Two members at one address show as one machine with the problem
+  `too-many`
+  ([ADR-0068](adr/0068-machine-named-by-node-ip.md)).
+- **A word outside a closed list** shows as a digest until the list is
+  extended on review ([ADR-0025](adr/0025-agent-observation.md)).
+
+## What leaves a cluster
+
+- **The owner's text leaves where it has an allowed form**: a document's
+  name, an image reference, an address. A secret written as an image tag
+  leaves with the image reference
+  ([what the agent observes](design/agent-observe.md#what-this-does-not-hide)).
+- **A secret that Talos does not treat as one is a digest, not withheld**:
+  for example the URL of a `SideroLinkConfig`, a registry mirror URL, a KMS
+  endpoint. The digest key stays in the cluster, so a digest tells equal
+  from different and nothing else
+  ([what the agent observes](design/agent-observe.md#what-this-does-not-hide)).
+- **The hub sees structure**: which paths are set, how long lists are, that
+  a value changed, and which machines of one cluster have equal values
+  ([what the agent observes](design/agent-observe.md#what-this-does-not-hide)).
+- **The hub's check of a report is a net, not a rule.** A secret in clear
+  at a path with another name, in a form that is not a key, passes it.
+  What may leave is decided by the agent's allow-list
+  ([ADR-0024](adr/0024-agent-reports-are-checked.md)).
+- **The names and images of `kube-system`'s workloads leave in clear.**
+  A secret written into the name of a Deployment or DaemonSet there, or
+  into an image tag, leaves with it. Their pod templates and environment
+  do not reach the agent: it asks only for the Table form without the
+  objects, and refuses an answer that carries them
+  ([ADR-0063](adr/0063-system-components.md)).
+- **That bound is the agent's request, not the cluster's.** The Role lets
+  the agent's ServiceAccount `list` the Deployments and DaemonSets of
+  `kube-system`, and Kubernetes cannot limit a `list` to some fields:
+  whoever holds that account's token can list them whole, the values of
+  their environment included
+  ([ADR-0063](adr/0063-system-components.md)).
+- **How much of the components is shown**: at most 256 Deployments and 256
+  DaemonSets of `kube-system` (more is said, and the first 256 are shown),
+  at most 16 images of one workload or static pod sent, at most 8 distinct
+  images of one component shown (more is said of that component)
+  ([ADR-0063](adr/0063-system-components.md)).
+- **System components outside `kube-system` are not shown**: a CNI or
+  metrics-server installed in a namespace of its own is not in the list
+  ([ADR-0063](adr/0063-system-components.md)).
+- **A cluster attached with an earlier `minosctl` runs the agent image it
+  was attached with**, which sends no components: the hub shows only etcd
+  and the kubelet, from Talos's services, and the console says that the
+  agent is older than the hub. Attaching again updates the image and adds
+  the Role. An agent of this version on a cluster without the Role shows
+  the control plane, etcd and the kubelet, and says that `kube-system` is
+  not readable ([ADR-0063](adr/0063-system-components.md)).
+- **`minosctl` of an earlier version (v0.1.0) does not know the Role in
+  `kube-system`**: its detach leaves that Role and its RoleBinding and says
+  Detached all the same. Detach with this version, or delete the two by hand
+  ([detach by hand](attach.md#detach-by-hand)).
+- **The marker test ends at the agent's snapshot.** That no planted marker
+  reaches the bytes the link sends is to be shown where the link builds its
+  messages ([what the agent observes](design/agent-observe.md#limits)).
+
+## The agent's credential
+
+- **The agent holds `os:admin`.** The cluster grants admin to the agent;
+  what the agent does with it is held by its code, not by Talos's roles
+  ([ADR-0012](adr/0012-agent-holds-os-admin.md)).
+- **A leaked copy of the agent's Talos certificate is a compromise of the
+  cluster.** The certificate itself works for up to six hours, from
+  anywhere that reaches the nodes, also after detach, and Talos cannot
+  revoke it. Within those hours `os:admin` can make credentials that
+  outlive it: it reads the machine configuration with the cluster's CA
+  keys, and Talos's Kubeconfig call hands it a Kubernetes client
+  certificate in `system:masters`, valid for a year by default, which
+  Kubernetes cannot revoke. After a leak, rotate the Talos and Kubernetes
+  CAs (`talosctl rotate-ca`)
+  ([ADR-0012](adr/0012-agent-holds-os-admin.md)).
+- **Whoever can read Secrets in `minosd-system` can take that copy.** The
+  certificate and its key are in the agent's pod and in the Secret
+  `minosd-system/minosd-agent-talos-secrets`, which Talos creates and keeps
+  for it ([attach](attach.md#what-stays-and-why)). Grant reading Secrets in
+  that namespace as you would grant `os:admin`.
+
+## Attach and detach
+
+- **Detach leaves what Talos itself creates** for its feature: the
+  CustomResourceDefinition `serviceaccounts.talos.dev` and its APIService,
+  the Service `default/talos` with its EndpointSlices and IPAddress, and a
+  key in the ConfigMap `kube-system/talos-bootstrap-manifests-inventory`.
+  Nothing uses them once the feature is off
+  ([ADR-0013](adr/0013-what-detach-leaves.md), [the inventory](attach.md)).
+- **Do not delete the CustomResourceDefinition `serviceaccounts.talos.dev`
+  by hand.** Talos records that it created it and never creates it again
+  while that record is there, so switching the feature on afterwards does
+  not bring it back: the feature is then unusable, for attach and for
+  anything else. `minosctl attach --apply` refuses such a cluster; the
+  repair, which edits Talos's own ConfigMap, is on
+  [the attach page](attach.md#what-stays-and-why)
+  ([ADR-0026, attach with the owner's tools](adr/0026-attach-with-the-owners-tools.md)).
+- **Attach rewrites the stored machine configuration**: comments are lost
+  and empty lists may change. The configuration itself is the same; restore
+  the comments by hand if you want them
+  ([ADR-0013](adr/0013-what-detach-leaves.md)).
+- **Deleting a cluster in the hub changes nothing in the cluster.** The hub
+  forgets the cluster, deletes its join tokens and its record of the
+  agent's binding; an agent that still holds a certificate is answered
+  `unknown` by the hub from then on ([the hub](hub.md#the-agent-link)).
+  The agent, its namespace and the Talos change stay until you run
+  `minosctl detach` or detach by hand ([attach](attach.md)).
+- **Attach by hand writes no record**, so `minosctl detach` then leaves the
+  Talos configuration to you ([ADR-0030](adr/0030-attach-records-what-the-feature-was.md)).
+- **Without the files `attach-record.yaml` detach changes no machine**: the
+  record in the cluster can be edited there, so `minosctl detach` acts on
+  it only where the files attach wrote on your machine say the same. Keep
+  the file of every `attach --apply` and give them all
+  ([ADR-0036](adr/0036-detach-needs-the-owners-record.md)).
+- **An attach link is spent by whatever fetches it first**: a chat that
+  previews the address, a proxy or a scanner burns it, and the owner gets
+  the same 404 as for a link that never existed and makes another. Until it
+  is used, the link is a secret in shell history and in the console's page.
+  The attach from a link records nothing of the Talos feature, like any
+  attach by hand ([ADR-0061](adr/0061-one-time-attach-link.md)).
+- **With an attach link the hub writes what the owner's `kubectl`
+  applies**, with the owner's rights in the cluster. A hub that works as it
+  should serves the inventory and nothing else; a hub someone else controls
+  could serve more. Save and read the manifest before applying it, or use
+  `minosctl attach`, which renders it on the owner's machine
+  ([ADR-0061](adr/0061-one-time-attach-link.md)).
+- **A printed attach command stops working when the pin changes**: a new
+  key of the certificate at the hub's public address (the hub's, or a
+  proxy's) makes curl refuse the hub. Nothing is fetched; a new link carries
+  the new pin ([the hub](hub.md#attach-links)).
+- **A cluster whose agent is bound to the hub gets no attach link**, also
+  after the agent said goodbye: the binding stays until the cluster is
+  removed from the hub. Remove it, then attach again.
+- **curl checks the pin of an attach link only with some TLS libraries**;
+  elsewhere the owner fetches with the hub's certificate authority
+  (`--cacert`) ([attach](attach.md#from-the-console-a-one-time-link)).
+- **Fetches of attach links are limited per address as the hub sees it**
+  (an IPv6 address by its /64): behind a proxy that does not keep the
+  client's address, all fetches share one limit (five at once, then one
+  every six seconds)
+  ([the hub](hub.md#attach-links)).
+- **Used and expired attach links stay in the store**, like join tokens,
+  until their cluster is deleted.
+- **Further limits of attach and detach** are on [the attach page](attach.md#limits).
+
+## The hub's data
+
+- **History is lost with the hub's database.** The current state of every
+  cluster is read again from the cluster; the changes recorded before are
+  not. The same holds for users, role bindings, tokens, join tokens, the
+  intents with their versions, apply requests and the audit log ([the hub](hub.md#limits),
+  [ADR-0023](adr/0023-hub-process.md)).
+- **The hub keeps the newest 10000 changes of a cluster** and deletes older
+  ones ([the hub](hub.md#what-the-hub-takes-from-an-agent)).
+- **The audit log grows without a limit**, and a filtered list of it that
+  matches little reads far ([the hub](hub.md#limits)).
+- **Nothing limits how many** tokens a person, join tokens a cluster or
+  operations a fleet has; expired tokens and used or expired join tokens
+  are not deleted ([the hub](hub.md#limits)).
+- **Lists read their whole collection** from the store and are filtered,
+  searched, sorted and paged in the hub. That fits fleets of some thousands
+  of machines ([the hub](hub.md#limits)). A search ignores case by
+  Unicode's simple folding only: `ß` does not find `ss`
+  ([the hub](hub.md#search-in-lists)).
+- **A committed write survives a power loss only as far as the storage
+  keeps its word.** The hub syncs every commit before it answers
+  ([the hub](hub.md#what-is-in-the-store)); a drive or a network volume
+  that reports a sync it has not done can still lose the last commits. A
+  test reads the setting back from every kind of connection; the test that
+  cuts the power under the store, dropping what was not synced, is not
+  written yet.
+- **No backup or restore command.** The store is one SQLite file; how to
+  copy it is on [install](install.md#the-store-and-its-backup). A restore
+  has not been tested by the project.
+- **The key of the hub's link CA is a file outside the store**, so a
+  backup of the store holds nothing of it. When that key is lost, every
+  cluster is attached again; the clusters lose nothing
+  ([the link's certificates](design/link-certificates.md#where-the-ca-key-is),
+  [ADR-0035](adr/0035-link-ca.md)).
+
+## Sign-in and access
+
+- **Groups can be up to an hour old, or up to 12 hours.** A person who
+  leaves a group at the provider keeps its access until their groups are
+  read again: at their next request after `--groups-refresh` (1 hour by
+  default) while the hub runs and the provider gives it a refresh token.
+  That can take longer, never past `--groups-max-age`: a provider slower
+  than three seconds (the next request after its answer), one that cannot
+  be reached (a pause of up to 15 minutes after each failure), one that
+  answers a refresh without an ID token, or, with
+  `--oidc-offline-access=false`, a refused refresh token (the hub stops
+  refreshing for the person). Otherwise (after a restart of the hub, on
+  another replica, with a provider that gives no refresh token) the groups
+  are read at the next sign-in, and count at most `--groups-max-age`
+  (12 hours by default) after they were last read. So do their tokens and their open sessions
+  ([the hub](hub.md#limits), [ADR-0055](adr/0055-groups-read-again.md)).
+- **A token for automation** whose owner has access only through a group
+  stops working when the owner's groups have not been read for that time. Bind the
+  role to the owner directly ([ADR-0022, permissions](adr/0022-permissions.md)).
+- **A token for automation cannot create a token**: only a signed-in
+  person can (a browser session, or the token of `minosctl login`), so a
+  Terraform provider cannot manage tokens yet
+  ([ADR-0022, permissions](adr/0022-permissions.md)).
+- **Nobody can disable or delete their own user, and the bootstrap admin's
+  user cannot be disabled** (409). Removing or demoting the last fleet
+  admin's role binding is allowed; setting the bootstrap admin and
+  restarting is the way back ([install](install.md#the-way-back)).
+- **A deleted user can come back** with the access of their groups if the
+  provider still signs them in. To keep a person out, disable them
+  ([the hub](hub.md#limits)).
+- **An audit entry is written after its call.** If that write fails, the
+  call may have taken effect; the caller is answered 500 and the failure is
+  logged and counted ([the hub](hub.md#limits)).
+- **Some calls are not in the audit log.** A call without an accepted
+  credential (401), and a refused or failed call of a person or a token
+  that is granted nothing, are only in the hub's log and its counters. A
+  token is granted nothing when its creator no longer holds anything it
+  covers, for example after leaving a group or after `--groups-max-age`
+  has passed. Look for refused attempts in the hub's log ("credential
+  refused", "call denied") and in `minosd_auth_refused_total` and
+  `minosd_auth_denied_total` ([the hub](hub.md#what-it-tells-you)).
+- **The audit log names the address of the connection**, which behind a
+  proxy is the proxy's ([the hub](hub.md#limits)).
+- **Sign-out reaches the provider only when its sign-out endpoint is on
+  the issuer's host.** Otherwise the person is signed out of the hub only,
+  and the page says so. From their published configuration, not tried:
+  Entra ID v1 issuers and Amazon Cognito
+  ([the hub](hub.md#sign-out), [ADR-0046](adr/0046-console-sign-in.md)).
+- **A federated sign-out stops after the first hop.** A provider that
+  sends the browser on to a third origin is stopped there by Chromium; the
+  upstream provider's session may not end
+  ([the hub](hub.md#sign-out)).
+- **An issuer given as an IPv6 address**, and maybe an IPv4 one, gets a
+  local sign-out in effect. Give the issuer a DNS name
+  ([the hub](hub.md#sign-out)).
+- **The console does not name the identity provider** before sign-in: the
+  API does not say which it is ([the hub](hub.md#in-the-console)).
+
+## Running the hub
+
+- **PostgreSQL without the chart.** The hub runs on PostgreSQL when
+  `--store-dsn-file` names a connection string file; the Helm chart runs
+  SQLite only. Tested against PostgreSQL 18 alone
+  ([the hub](hub.md#postgresql)).
+- **On PostgreSQL, several replicas share the API and the jobs, not the
+  agent link.** The link is served by one process, and the link port goes
+  to that one only. All replicas run one version, with no rolling upgrade
+  across a change of the schema; PgBouncer in transaction mode is not
+  supported ([the hub](hub.md#several-replicas)).
+- **Capacity was measured on one machine.** With 10 to 200 clusters the
+  hub took about 225 to 310 snapshots a second on Linux; runs differ by
+  about a third. The first limit is the queue of publications
+  ([the hub](hub.md#capacity)).
+- **Commits are not grouped.** Every write is committed and synced on its
+  own ([the hub](hub.md#capacity)).
+- **No high availability of the agent link.** With SQLite the hub runs as
+  one process, and the chart refuses more than one pod. A node drain or an
+  upgrade stops the hub until the new pod is ready. With PostgreSQL the API
+  can have several replicas, the link still one
+  ([install](install.md#limits), [ADR-0016](adr/0016-roles-and-scaling-seams.md)).
+- **The event stream is served by one process.** With the roles in separate
+  processes, an event made in one is not sent to the streams of another
+  ([the hub](hub.md#limits)).
+- **The ops listener has no authentication** and listens on every
+  interface by default. Keep `/metrics` off networks that are not yours
+  ([the hub](hub.md#limits)).
+- **Without a TLS certificate the hub speaks plain HTTP**, for a proxy in
+  front that ends TLS. The browser accepts the session cookie only over
+  TLS, and tokens must not cross a network in clear
+  ([the hub](hub.md#limits)).
+- **No rate limit** on the API; nothing limits how many event streams a
+  caller holds open ([the hub](hub.md#limits)).
+- **The trace exporter takes no credentials**; reach a collector that needs
+  them through a local one ([the hub](hub.md#limits)).
+- **The replicas' clocks must agree** to within a few seconds, for the lease
+  of the background jobs ([the hub](hub.md#limits)).
+- **The NetworkPolicy of the chart is not tested on a cluster**, and a
+  network plugin that does not enforce NetworkPolicy, such as Flannel,
+  ignores it ([install](install.md#limits)).
+- **The image carries no licence files** of the modules linked into the
+  binary yet ([install](install.md#limits)).
+
+## Decided for later releases
+
+These concern capabilities that are not built yet. They are
+stated now because they shape the design.
+
+- **While a cluster is being created through minosd**, whoever controls the
+  hub at that moment can see that cluster's keys. They pass through the
+  hub's memory and are not stored
+  ([ADR-0004](adr/0004-secrets-of-created-clusters.md)).
+- **A machine that carries the SideroLink setting and has no
+  configuration** (fresh, or reset) can be configured only through minosd;
+  without it, the machine is re-imaged
+  ([ADR-0011](adr/0011-sidero-link.md)).

@@ -1,0 +1,14 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -541,9 +541,8 @@
+     THEN IF \E w \in db.win : w.seq = m.seq /\ w.h # m.h
+          \* A second payload.  The session is closed by ending its epoch,
+          \* and the view is not continued.
+-         THEN Out([db EXCEPT !.e = @ + 1, !.sst = None, !.asm = None,
+-                             !.await = "Violation"],
+-                  "NoSession", [t |-> "Violation"],
++         THEN Out([db EXCEPT !.await = "Violation"],
++                  sess, [t |-> "Violation"],
+                   [audit EXCEPT
+                      !.s8 = @ /\ \E k \in audit.done :
+                                    k[1] = m.st /\ k[2] = m.seq /\ k[3] # m.h,

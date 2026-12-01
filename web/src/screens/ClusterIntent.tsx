@@ -1,0 +1,802 @@
+// A cluster's configuration, the base and its layers (the item
+// "Configuration" of its tree): a band that says how the declared version
+// stands on the machines, and on a manage cluster how its last apply went;
+// the parts of the version in the order they take effect, one chosen with its
+// text, its line numbers and the hub's validation; every path the version
+// names with the machines that match, differ, lack it or cannot take it (a
+// row opens the nodes behind its counts, with the agent's message for an
+// invalid path and where Talos moved that field on the node's line); and what
+// reaches each machine. Beside them: the version's facts and its buttons,
+// the chosen layer's details, which part wins, and the commands that check
+// the same from a terminal. On a manage cluster Apply opens the confirmation
+// (ui/applyConfirm.tsx); the request is followed on its own page under Apply
+// requests (screens/ClusterApply.tsx). A layer opens in its edit mode
+// (/clusters/<id>/intent/layers/<layer>, or .../layers/new to add one).
+
+import "../styles/config.css";
+
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+
+import { getListApplyRequestsQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
+import type { Cluster, ClusterIntent, IntentLayer, IntentPathSummary, IntentReport, Machine } from "../api/gen/minosd.schemas";
+import { canOperate, blocked, isOpen, metadataOnly, stoppedOn } from "../lib/applyStart";
+import { count, plural, utc } from "../lib/format";
+import { movedFor, movedText, pathKey, reasonWords, states, worstOf } from "../lib/intent";
+import { inOrder, partKey, partStates, rankOf, reaches, roleWords, targetWords, labelsText } from "../lib/layers";
+import { Icon } from "../shell/icons";
+import { useListKeys, useScreenKey } from "../shell/keys";
+import { meQuery } from "../shell/session";
+import { ApplyButton, applyingRow, ConfirmApply, invalidEverywhere } from "../ui/applyConfirm";
+import { Who } from "../ui/who";
+import { Rows, Status } from "../ui/bits";
+import { ClusterFrame } from "../ui/ClusterFrame";
+import { PageHead } from "../ui/head";
+import { CodeLines } from "../ui/code";
+import { PartLine, shown as stateOf, useIntent, useIntentLayers, useIntentPaths, useIntentReports } from "../ui/intent";
+import { StateBadge } from "../ui/page";
+import { Alert, Card, Details, RowMenu } from "../ui/parts";
+import { useValidation, ValidationLine } from "../ui/validate";
+
+export default function ClusterIntentTab() {
+  return <ClusterFrame>{(c) => <Intent c={c} />}</ClusterFrame>;
+}
+
+function Intent({ c }: { c: Cluster }) {
+  const navigate = useNavigate();
+  const read = useIntent(c.id);
+  const onLayer = (id: string) => navigate(`/clusters/${c.id}/intent/layers/${encodeURIComponent(id)}`);
+  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: read.state === "none" || read.state === "declared" });
+  return (
+    <>
+      <PageHead title="Base and layers" trail={[{ label: "Base and layers" }]} />
+      <IntentBody c={c} read={read} onLayer={onLayer} />
+    </>
+  );
+}
+
+function IntentBody({ c, read, onLayer }: { c: Cluster; read: ReturnType<typeof useIntent>; onLayer(id: string): void }) {
+  switch (read.state) {
+    case "none":
+      return <Empty c={c} onLayer={onLayer} />;
+    case "error":
+      return <p className="note">The hub did not answer: {read.message}.</p>;
+    case "loading":
+      return <p className="note dim">Loading…</p>;
+    case "declared":
+      return (
+        <>
+          {read.stale && (
+            <p className="note stale" role="status">
+              The hub did not answer the last read ({read.stale}): what is shown may be out of date.
+            </p>
+          )}
+          <Declared c={c} intent={read.intent} onLayer={onLayer} />
+        </>
+      );
+  }
+}
+
+function Empty({ c, onLayer }: { c: Cluster; onLayer(id: string): void }) {
+  return (
+    <div className="cfg">
+      <Alert tone="info" title="No intent declared">
+        <p>nothing is compared</p>
+      </Alert>
+      <Card title="Base" icon="file-text">
+        <div className="empty-st">
+          <p>Declare Talos patches for this cluster. An agent that compares reports, per node, which paths match. Nothing changes in the cluster.</p>
+          <div className="acts">
+            <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
+              Declare patches <kbd aria-hidden="true">e</kbd>
+            </Link>
+            <button type="button" className="btn" onClick={() => onLayer("new")}>
+              <Icon name="plus" />
+              Add a patch…
+            </button>
+          </div>
+        </div>
+        <details className="fold">
+          <summary>What the hub refuses</summary>
+          <p>Key material, credentials, fields Talos hides, files, manifests, environments and JSON patches.</p>
+        </details>
+      </Card>
+    </div>
+  );
+}
+
+/** A part of the version: the cluster's text (key "") or a layer. */
+interface Part {
+  key: string;
+  layer?: IntentLayer;
+  name: string;
+  rank: number;
+}
+
+function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; onLayer(id: string): void }) {
+  const paths = useIntentPaths(c.id);
+  const layers = useIntentLayers(c.id);
+  const reports = useIntentReports(c.id);
+  const machines = useQuery(getListMachinesQueryOptions({ clusterId: [c.id], pageSize: 200 }));
+  const manage = c.attachment.mode === "manage";
+  const newest = useQuery({ ...getListApplyRequestsQueryOptions(c.id, { pageSize: 3 }), enabled: manage });
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [search, setSearch] = useSearchParams();
+  const operator = canOperate(useQuery(meQuery()).data, c.id);
+  const [confirming, setConfirming] = useState(false);
+  const applyBtn = useRef<HTMLButtonElement>(null);
+  const hosts = useMemo(() => new Map((reports.data?.items ?? []).map((r) => [r.machineId, r.hostname])), [reports.data]);
+  const last = newest.data?.items[0];
+  const openReq = Boolean(last && isOpen(last));
+  const closeConfirm = (refocus: boolean) => {
+    setConfirming(false);
+    if (refocus) {
+      setTimeout(() => applyBtn.current?.focus(), 0);
+    }
+  };
+  // Drawn once every read has answered, so that nothing moves when one arrives last.
+  const ready = [paths, reports, layers, machines, ...(manage ? [newest] : [])].every((q) => q.data || q.isError);
+  const nodes = useMemo(() => {
+    const by = { differs: 0, invalid: 0, absent: 0, matches: 0, notCompared: 0 } as Record<string, number>;
+    for (const r of reports.data?.items ?? []) {
+      const w = worstOf(r);
+      by[w] = (by[w] ?? 0) + 1;
+    }
+    return by;
+  }, [reports.data]);
+  const items = paths.data?.items ?? [];
+  const documents = [...new Set(items.map((p) => p.document))];
+  // For the estimate only: the agent decides per machine what its change waits for.
+  const meta = Boolean(paths.data && !paths.data.partial && metadataOnly(items));
+  const total = reports.data?.items.length ?? 0;
+  const compared = total - (nodes.notCompared ?? 0);
+  const refused = items.some((p) => p.refused);
+  const first = states.find((s) => s.state !== "matches" && (nodes[s.state] ?? 0) > 0);
+  // Every compared node invalid for some path: the agent would refuse each, nothing would be applied.
+  const current = (reports.data?.items ?? []).filter((r) => r.comparison === "current").length;
+  const invalid = paths.data && reports.data ? invalidEverywhere(nodes.invalid ?? 0, compared, items.filter((p) => !p.refused && p.invalid > 0 && p.invalid === current).length) : "";
+  const canStart = manage && !blocked(c, operator) && !invalid && !openReq;
+  useScreenKey("a", () => setConfirming(true), { enabled: canStart && !confirming && ready });
+  // "Apply again" on a request's page comes here and opens the confirmation once.
+  const again = (location.state as { apply?: boolean } | null)?.apply === true;
+  const [asked, setAsked] = useState(false);
+  if (again && ready && !asked) {
+    setAsked(true);
+    if (canStart) {
+      setConfirming(true);
+    }
+  }
+  useEffect(() => {
+    if (asked && again) {
+      navigate(location.pathname + location.search, { replace: true, state: null });
+    }
+  }, [asked, again, navigate, location.pathname, location.search]);
+
+  const ordered = useMemo(() => inOrder(layers.data?.items ?? []), [layers.data]);
+  const name = (id: string) => hosts.get(id) ?? id;
+  const parts: Part[] = [{ key: "", name: "Base", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: `Layer · ${targetWords(l.target, name)}`, rank: rankOf(l.target) + 1 }))];
+  const chosen = parts.find((p) => p.key === (search.get("part") ?? "")) ?? (parts[0] as Part);
+  const choose = (key: string) =>
+    setSearch(
+      (cur) => {
+        const n = new URLSearchParams(cur);
+        if (key) {
+          n.set("part", key);
+        } else {
+          n.delete("part");
+        }
+        return n;
+      },
+      { replace: true },
+    );
+  const pstates = paths.data && reports.data ? partStates(items, reports.data.items) : undefined;
+
+  if (!ready) {
+    return <p className="note dim">Loading…</p>;
+  }
+  const stopped = last?.state === "failed" ? stoppedOn(last.machines) : undefined;
+  return (
+    <div className="cfg">
+      <PageHead
+        badge={<span className="tag">v{intent.version} declared</span>}
+        facts={
+          <>
+            Saved {utc(intent.savedAt)} by <Who a={intent.savedBy} />
+          </>
+        }
+        actions={
+          <>
+            <Link className="btn" to={`/clusters/${c.id}/history?kind=version`}>
+              <Icon name="history" />
+              Versions
+            </Link>
+            <button type="button" className="btn" onClick={() => onLayer("new")}>
+              <Icon name="plus" />
+              Add a patch…
+            </button>
+            <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
+              Edit patches <kbd aria-hidden="true">e</kbd>
+            </Link>
+          </>
+        }
+      />
+      {manage && last && openReq ? (
+        <Alert
+          tone="info"
+          title={`Applying version ${last.intentVersion}`}
+          action={
+            <Link className="btn" to={`/clusters/${c.id}/intent/requests/${last.id}`}>
+              Open the apply <Icon name="chevron-right" />
+            </Link>
+          }
+        />
+      ) : manage && last?.state === "failed" && last.intentVersion === intent.version ? (
+        <Alert
+          tone="err"
+          title={`The apply of version ${last.intentVersion} failed`}
+          action={
+            <Link className="btn" to={`/clusters/${c.id}/intent/requests/${last.id}`}>
+              Open the apply request <Icon name="chevron-right" />
+            </Link>
+          }
+        >
+          {stopped && (
+            <p>
+              It stopped on <span data-row>{hosts.get(stopped.machineId ?? "") ?? stopped.machine}</span>.
+            </p>
+          )}
+        </Alert>
+      ) : null}
+      <Alert
+        tone={refused || first?.state === "invalid" ? "err" : first ? "warn" : !compared ? "info" : "ok"}
+        title={
+          refused ? (
+            <b>The hub now refuses part of this intent: replace it</b>
+          ) : !compared ? (
+            <b>Not compared yet</b>
+          ) : first ? (
+            <b>
+              {first.word === "invalid" ? "Invalid" : first.word === "differs" ? "Differs" : "Absent"} on {count(nodes[first.state] ?? 0)} of {count(total)} nodes
+            </b>
+          ) : (
+            <b>Matches on {count(nodes.matches ?? 0)} nodes</b>
+          )
+        }
+      >
+        <p className="stw">
+          {states
+            .filter((s) => s !== first && (nodes[s.state] ?? 0) > 0)
+            .map((s) => (
+              <span key={s.state}>
+                {count(nodes[s.state] ?? 0)} {s.state === "matches" ? "match" : s.word}
+              </span>
+            ))}
+          {(nodes.notCompared ?? 0) > 0 && <span>{count(nodes.notCompared ?? 0)} {compared ? "not compared" : "nodes"}</span>}
+          {reports.data?.partial && <span>of the first 1,000 nodes</span>}
+        </p>
+      </Alert>
+      <div className="cm">
+        <div className="col">
+          <Parts c={c} intent={intent} parts={parts} chosen={chosen} items={items} pstates={pstates} machines={machines.data?.items ?? []} onChoose={choose} onLayer={onLayer} />
+          <PartText c={c} intent={intent} part={chosen} onLayer={onLayer} />
+          <section className="panel" aria-labelledby="ip-h">
+            <div className="ph">
+              <h2 id="ip-h">
+                Version {intent.version} against the machines<span className="pill">{paths.data ? `${count(items.length)}${paths.data.partial ? "+" : ""}` : " "}</span>
+              </h2>
+            </div>
+            <div className="paths">
+              <div className="hdr" aria-hidden="true">
+                <span>Path</span>
+                <span>Part</span>
+                <span>State</span>
+              </div>
+              {!paths.data || !reports.data ? (
+                <p className="load">The hub did not answer.</p>
+              ) : (
+                <PathRows items={items} reports={reports.data.items} patches={intent.patches ?? ""} total={total} partName={(k) => parts.find((p) => p.key === k)?.name ?? k} />
+              )}
+            </div>
+          </section>
+          <Reach parts={parts} machines={machines.data} reports={reports.data?.items ?? []} version={intent.version} />
+        </div>
+        <div className="col">
+          {chosen.layer && <LayerDetails l={chosen.layer} part={chosen} items={items} name={name} machines={machines.data?.items ?? []} onLayer={onLayer} />}
+          <section className="panel" aria-labelledby="id-h">
+            <div className="ph">
+              <h2 id="id-h">Declared</h2>
+            </div>
+            <Rows
+              label="Declared"
+              rows={[
+                ["Version", `${intent.version}, ${utc(intent.savedAt)}`],
+                ["By", <Who a={intent.savedBy} />],
+                ["Documents", documents.length ? <span className="mono">{documents.join(", ")}</span> : "—"],
+                ...(manage ? [applyingRow(c)] : []),
+              ]}
+            />
+            {manage && !openReq && !confirming && (
+              <div className="body acts">
+                <ApplyButton
+                  c={c}
+                  intent={intent}
+                  operator={operator}
+                  allMatch={Boolean(compared && !first && !(nodes.notCompared ?? 0))}
+                  invalid={invalid}
+                  onStart={() => setConfirming(true)}
+                  btn={applyBtn}
+                />
+              </div>
+            )}
+            {!manage && <p className="body fhint">Compared only: this cluster is observed, nothing is applied.</p>}
+          </section>
+          <Wins ordered={ordered} />
+          <Terminal c={c} part={chosen} machines={machines.data?.items ?? []} />
+        </div>
+      </div>
+      {confirming && <ConfirmApply c={c} intent={intent} matching={nodes.matches ?? 0} meta={meta} onClose={closeConfirm} onMade={() => undefined} />}
+    </div>
+  );
+}
+
+/** What a target reaches, for the Target column: all machines, a role, labels or one machine, and how many of the listed machines. */
+function targetCell(l: IntentLayer | undefined, machines: readonly Machine[], name: (id: string) => string): [ReactNode, string] {
+  if (!l) {
+    return ["All machines", plural(machines.length, "machine")];
+  }
+  const t = l.target as { kind: string; role?: string; labels?: Record<string, string>; machineId?: string };
+  switch (t.kind) {
+    case "role":
+      return [<span className="tg">role={t.role}</span>, plural(machines.filter((m) => m.role === t.role).length, "machine")];
+    case "labels":
+      return [<span className="tg">{labelsText(t.labels ?? {})}</span>, "by node labels"];
+    case "machine":
+      return [<span className="tg">{name(t.machineId ?? "")}</span>, "1 machine"];
+  }
+  return [t.kind, ""];
+}
+
+/** The parts of the version in the order they take effect; a row chooses the part whose text is shown below. */
+function Parts(p: {
+  c: Cluster;
+  intent: ClusterIntent;
+  parts: Part[];
+  chosen: Part;
+  items: IntentPathSummary[];
+  pstates: ReturnType<typeof partStates> | undefined;
+  machines: Machine[];
+  onChoose(key: string): void;
+  onLayer(id: string): void;
+}) {
+  const name = (id: string) => p.machines.find((m) => m.id === id)?.hostname ?? id;
+  return (
+    <Card title={`Parts of version ${p.intent.version}`} actions={
+        <span className="dim" data-row>
+          {plural(p.parts.length, "part")} · {plural(p.items.length, "path")}
+        </span>
+      }>
+      <table className="t tall parts" aria-label="Parts, in the order they take effect">
+        <thead>
+          <tr>
+            <th className="w-rk">Rank</th>
+            <th className="w-pt">Part</th>
+            <th className="w-tg">Target</th>
+            <th>Against the machines</th>
+            <th className="w-sv">Saved</th>
+            <th className="w-mn">
+              <span className="vh">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody data-row>
+          {p.parts.map((part) => {
+            const l = part.layer;
+            const n = p.items.filter((x) => partKey(x) === part.key).length;
+            const [target, reach] = targetCell(l, p.machines, name);
+            const on = part.key === p.chosen.key;
+            const s = p.pstates?.get(part.key);
+            return (
+              <tr key={part.key || "base"} className={on ? "on" : undefined} aria-current={on ? "true" : undefined} onClick={() => p.onChoose(part.key)}>
+                <td>
+                  <span className={on ? "rk on" : "rk"}>{part.rank}</span>
+                </td>
+                <td className="pc">
+                  <button type="button" className="lnk pn" onClick={() => p.onChoose(part.key)} aria-pressed={on}>
+                    {part.name}
+                  </button>
+                  <span className="sub">{l ? plural(n, "path") : p.intent.patches ? `the cluster's text · ${plural(n, "path")}` : "no text: the layers carry the intent"}</span>
+                </td>
+                <td>
+                  {target}
+                  <span className="sub">{reach}</span>
+                </td>
+                <td>
+                  {l?.refused ? (
+                    <StateBadge tone="crit" word={`refused: ${reasonWords(l.refused[0]?.reason ?? "")}`} />
+                  ) : !l && !p.intent.patches ? (
+                    <span className="dim">—</span>
+                  ) : (
+                    <PartLine s={s} />
+                  )}
+                </td>
+                <td className="sv">
+                  <span data-row>{utc((l ?? p.intent).savedAt).slice(0, 10)}</span>
+                  <span className="sub">
+                    <span data-row>{utc((l ?? p.intent).savedAt).slice(11, 16)}</span> · <Who a={(l ?? p.intent).savedBy} compact />
+                  </span>
+                </td>
+                <td onClick={(e) => e.stopPropagation()}>
+                  <RowMenu
+                    label={`More for ${part.name}`}
+                    items={[
+                      { label: "Show its text", onSelect: () => p.onChoose(part.key) },
+                      l ? { label: "Edit the layer", onSelect: () => p.onLayer(l.id) } : { label: "Edit the base", to: `/clusters/${p.c.id}/intent/edit` },
+                    ]}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+/** The chosen part's text with its line numbers, and the hub's validation of it at its footer. */
+function PartText({ c, intent, part, onLayer }: { c: Cluster; intent: ClusterIntent; part: Part; onLayer(id: string): void }) {
+  const l = part.layer;
+  const text = (l ? l.patches : intent.patches) ?? "";
+  const { v } = useValidation(c.id, text, l?.target);
+  const lines = text ? text.replace(/\n$/, "").split("\n").length : 0;
+  return (
+    <Card
+      title={
+        <>
+          {part.name} <span className="dim">text of version {intent.version}</span>
+        </>
+      }
+      actions={
+        l ? (
+          <button type="button" className="btn sm" onClick={() => onLayer(l.id)} aria-label={`Edit the patch of ${part.name}`}>
+            Edit layer
+          </button>
+        ) : (
+          <Link className="btn sm" to={`/clusters/${c.id}/intent/edit`}>
+            Edit text
+          </Link>
+        )
+      }
+      footer={
+        <>
+          <ValidationLine v={v} />
+          <span className="sp" />
+          <span data-row>{plural(lines, "line")} · YAML</span>
+        </>
+      }
+    >
+      <div className="fileh">
+        <Icon name="file-text" />
+        <b>{l ? "layer" : "base"}</b>
+        <span className="dim">for {l ? targetWords(l.target).toLowerCase() : "all machines"}</span>
+        <span className="vv" data-row>
+          rank {part.rank} · <b>v{intent.version}</b>
+        </span>
+      </div>
+      {l?.refused || (!l && intent.refused) ? (
+        <p className="wy body">This hub refuses this text ({reasonWords((l?.refused ?? intent.refused)?.[0]?.reason ?? "")}): replace it.</p>
+      ) : text ? (
+        <CodeLines text={text} label={`The text of ${part.name}`} />
+      ) : (
+        <p className="body dim">No text: the layers carry the intent.</p>
+      )}
+    </Card>
+  );
+}
+
+/** A layer's facts: its target, rank, the machines it reaches, its paths, when it was saved and its id. */
+function LayerDetails({ l, part, items, name, machines, onLayer }: { l: IntentLayer; part: Part; items: IntentPathSummary[]; name(id: string): string; machines: Machine[]; onLayer(id: string): void }) {
+  const ps = items.filter((x) => x.layerId === l.id);
+  const reached = machines.filter((m) => reaches(l.target, m) === "yes");
+  return (
+    <Card title={part.name} actions={<RowMenu label={`More for ${part.name}`} items={[{ label: "Edit the layer", onSelect: () => onLayer(l.id) }]} />}>
+      <Details
+        items={[
+          ["Target", targetCell(l, machines, name)[0]],
+          ["Rank", `${part.rank} · ${l.target.kind} · position ${l.position}`],
+          [
+            "Reaches",
+            l.target.kind === "labels" ? (
+              "the machines whose node has these labels"
+            ) : (
+              <span className="mono" data-row>
+                {reached
+                  .slice(0, 6)
+                  .map((m) => m.hostname)
+                  .join(" ") || "no machine listed"}
+                {reached.length > 6 && ` and ${count(reached.length - 6)} more`}
+              </span>
+            ),
+          ],
+          ["Paths", <span data-row>{count(ps.length)}</span>],
+          [
+            "Saved",
+            <span data-row>
+              {utc(l.savedAt)} · <Who a={l.savedBy} compact />
+            </span>,
+          ],
+          ["Id", <span className="mono" data-row>{l.id}</span>],
+        ]}
+      />
+    </Card>
+  );
+}
+
+/** Which part wins on the same path: narrower wins. */
+function Wins({ ordered }: { ordered: IntentLayer[] }) {
+  const of = (kind: string) => ordered.filter((l) => l.target.kind === kind);
+  const rows: [number, string, string][] = [
+    [4, "One machine", of("machine").length ? plural(of("machine").length, "layer") : "no layer"],
+    [3, "Node labels", of("labels").length ? plural(of("labels").length, "layer") : "no layer"],
+    [2, "Role", of("role").length ? `${plural(of("role").length, "layer")} · ${of("role").map((l) => roleWords((l.target as { role: string }).role)).join(", ")}` : "no layer"],
+    [1, "Base", "all machines"],
+  ];
+  return (
+    <Card title="Which part wins" actions={<span className="dim">narrower wins</span>}>
+      <Details items={rows.map(([rk, w, n]) => [`${rk} · ${w}`, <span data-row>{n}</span>])} />
+    </Card>
+  );
+}
+
+/** The commands that read the same with the standard tools: the configuration of a machine the chosen part reaches, and the nodes. */
+function Terminal({ c, part, machines }: { c: Cluster; part: Part; machines: Machine[] }) {
+  const m = machines.find((x) => !part.layer || reaches(part.layer.target, x) === "yes") ?? machines[0];
+  // Only an address goes into a command: a reported text never does.
+  const addr = m?.addresses.find((a) => /^[0-9a-fA-F.:]+$/.test(a));
+  const cmds = [...(addr ? [`talosctl -n ${addr} get machineconfig -o yaml   # prints the machine's keys: not on a shared screen`] : []), "kubectl get nodes -o wide"];
+  return (
+    <Card title="Check from a terminal">
+      <pre className="code cbody" aria-label={`Commands for ${c.name}`} data-cmd>
+        {cmds.map((x) => (
+          <span key={x}>
+            <span className="p">$ </span>
+            {x}
+            {"\n"}
+          </span>
+        ))}
+      </pre>
+    </Card>
+  );
+}
+
+/** What reaches each machine: the parts in the order they apply, how many paths, and how the machine stands against the version. */
+function Reach({ parts, machines, reports, version }: { parts: Part[]; machines: { items: Machine[]; nextCursor?: string } | undefined; reports: IntentReport[]; version: number }) {
+  const by = useMemo(() => new Map(reports.map((r) => [r.machineId, r])), [reports]);
+  const ms = machines?.items ?? [];
+  return (
+    <Card title="What reaches each machine" actions={
+        <span className="dim" data-row>
+          {plural(ms.length, "machine")}
+        </span>
+      }>
+      <table className="t tall reach" aria-label="What reaches each machine">
+        <thead>
+          <tr>
+            <th>Machine</th>
+            <th className="w-role">Role</th>
+            <th>Parts, in the order they apply</th>
+            <th className="w-n">Paths</th>
+            <th>Against version {version}</th>
+          </tr>
+        </thead>
+        <tbody data-row>
+          {ms.map((m) => {
+            const r = by.get(m.id);
+            const named = new Set((r?.paths ?? []).map((x) => partKey(x)));
+            const on = parts.filter((p) => (p.layer ? reaches(p.layer.target, m) === "yes" || named.has(p.key) : true));
+            const w = r ? worstOf(r) : "notCompared";
+            const off = r?.paths.filter((x) => x.state !== "matches") ?? [];
+            const tone = w === "notCompared" ? "off" : stateOf(w).tone;
+            return (
+              <tr key={m.id} className={tone === "crit" ? "bad" : tone === "warn" ? "warnr" : undefined}>
+                <td>
+                  <Link to={`/machines/${m.id}`} data-row>
+                    {m.hostname}
+                  </Link>
+                  {m.addresses[0] && m.addresses[0] !== m.hostname && (
+                    <span className="mono dim sub" data-row>
+                      {m.addresses[0]}
+                    </span>
+                  )}
+                </td>
+                <td>{roleWords(m.role)}</td>
+                <td>
+                  <span className="chain" data-row>
+                    {on.map((p, i) => (
+                      <span key={p.key || "base"}>
+                        {i > 0 && <Icon name="chevron-right" />}
+                        {p.layer ? p.name.replace(/^Layer · /, "") : "Base"}
+                      </span>
+                    ))}
+                  </span>
+                </td>
+                <td className="num">
+                  <span data-row>{r ? count(r.paths.length) : "–"}</span>
+                </td>
+                <td>
+                  {!r || r.comparison === "none" ? (
+                    <Status tone="off" word="not compared" />
+                  ) : r.comparison === "outdated" ? (
+                    <Status tone="off" word={`compared with version ${r.intentVersion ?? "?"}`} />
+                  ) : off.length ? (
+                    <>
+                      <Status tone={tone} word={`${count(off.length)} ${stateOf(w).word}`} />{" "}
+                      <span className="mono dim" data-row>
+                        {off[0]?.path}
+                      </span>
+                    </>
+                  ) : (
+                    <Status tone="ok" word="matches" />
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {machines?.nextCursor && <p className="body fhint">The first 200 machines.</p>}
+    </Card>
+  );
+}
+
+/** How many node names a fold shows before it says how many more. */
+const SHOWN = 12;
+
+/** A path's state on the machines: the worst that some node is in, with its count, and every count for a screen reader. */
+function PathState({ p, total }: { p: IntentPathSummary; total: number }) {
+  const worst = p.invalid ? (["crit", "Invalid", p.invalid] as const) : p.differs ? (["warn", "Differs", p.differs] as const) : p.absent ? (["off", "Absent", p.absent] as const) : null;
+  return (
+    <span className="pst">
+      {worst ? (
+        <StateBadge tone={worst[0]} word={`${worst[1]} on ${count(worst[2])} of ${count(total)}`} />
+      ) : p.matches ? (
+        <StateBadge tone="ok" word={`Matches on ${count(p.matches)}`} />
+      ) : (
+        <StateBadge tone="off" word="Not compared" />
+      )}
+      <span className="vh">
+        , {count(p.matches)} match, {count(p.differs)} differ, {count(p.absent)} absent, {count(p.invalid)} invalid, {count(p.notCompared)} not compared
+      </span>
+    </span>
+  );
+}
+
+function PathRows({ items, reports, patches, total, partName }: { items: IntentPathSummary[]; reports: IntentReport[]; patches: string; total: number; partName(key: string): string }) {
+  // Rows with a node that differs or cannot take the path are open from the start, so that the
+  // agent's message shows under the path; the person opens and closes the rest.
+  const [open, setOpen] = useState<Set<number>>(() => new Set(items.filter((p) => p.differs > 0 || p.invalid > 0).map((p) => p.position)));
+  const box = useRef<HTMLDivElement>(null);
+  const summaries = () => [...(box.current?.querySelectorAll<HTMLElement>("summary") ?? [])];
+  useListKeys({
+    move(d) {
+      const all = summaries();
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      all[Math.min(all.length - 1, Math.max(0, at < 0 ? 0 : at + d))]?.focus();
+    },
+    open() {
+      const s = summaries().find((x) => x === document.activeElement);
+      s?.click();
+    },
+  });
+  if (!items.length) {
+    return <p className="empty">The intent names no path.</p>;
+  }
+  const toggle = (pos: number, on: boolean) =>
+    setOpen((cur) => {
+      const n = new Set(cur);
+      if (on) {
+        n.add(pos);
+      } else {
+        n.delete(pos);
+      }
+      return n;
+    });
+  return (
+    <div ref={box} data-row>
+      {items.map((p) => (
+        <details key={p.position} open={open.has(p.position)} onToggle={(e) => toggle(p.position, e.currentTarget.open)} className={p.refused || p.invalid ? "bad" : p.differs ? "warnr" : undefined}>
+          <summary>
+            <span className="mono pth" title={p.path}>
+              {p.document !== "v1alpha1" && <span className="dim doc">{p.document} </span>}
+              {p.path || "—"}
+            </span>
+            <span className="part">{partName(partKey(p)).replace(/^Layer · /, "")}</span>
+            {p.refused ? <span className="wy">{reasonWords(p.refused)}</span> : <PathState p={p} total={total} />}
+          </summary>
+          <Nodes p={p} reports={reports} patches={patches} />
+        </details>
+      ))}
+    </div>
+  );
+}
+
+/** The nodes behind a row's counts, by state, with their Talos versions and the agent's messages. */
+function Nodes({ p, reports, patches }: { p: IntentPathSummary; reports: IntentReport[]; patches: string }) {
+  const key = pathKey(p);
+  const by = new Map<string, { hosts: { id: string; name: string }[]; versions: Set<string>; messages: Map<string, Set<string>> }>();
+  for (const r of reports) {
+    if (r.comparison !== "current") {
+      continue;
+    }
+    const e = r.paths.find((x) => pathKey(x) === key);
+    if (!e || e.state === "matches") {
+      continue;
+    }
+    const g = by.get(e.state) ?? { hosts: [], versions: new Set<string>(), messages: new Map<string, Set<string>>() };
+    g.hosts.push({ id: r.machineId, name: r.hostname });
+    if (r.talosVersion) {
+      g.versions.add(r.talosVersion);
+    }
+    if (e.message) {
+      // The message with the Talos versions of the nodes that gave it, for the hint of its line.
+      g.messages.set(e.message, (g.messages.get(e.message) ?? new Set()).add(r.talosVersion ?? ""));
+    }
+    by.set(e.state, g);
+  }
+  const known = states.map((s) => s.state as string);
+  const order = [...known, ...[...by.keys()].filter((k) => !known.includes(k))];
+  const lines = order.flatMap((state) => {
+    const g = by.get(state);
+    const s = states.find((x) => x.state === state);
+    return g ? [{ state, tone: s?.tone ?? "off", word: s?.word ?? state, ...g }] : [];
+  });
+  if (!lines.length) {
+    return <div className="in dim">{p.refused ? "Replace the intent: this hub refuses this part." : "No node differs here."}</div>;
+  }
+  return (
+    <div className="in">
+      {lines.map((l) => (
+        <div key={l.state}>
+          <Status tone={l.tone} word={l.word} />
+          <span className="hosts">
+            {l.hosts.slice(0, SHOWN).map((h, i) => (
+              <span key={h.id}>
+                {i > 0 && ", "}
+                <Link to={`/machines/${h.id}`}>{h.name}</Link>
+              </span>
+            ))}
+            {l.hosts.length > SHOWN && ` and ${count(l.hosts.length - SHOWN)} more`}
+          </span>
+          {l.versions.size > 0 && <span className="dim mono">Talos {[...l.versions].sort().join(", ")}</span>}
+          {[...l.messages].map(([m, versions]) => (
+            <span key={m} className="moved">
+              <span className="msg">{m}</span>
+              {l.state === "invalid" && <Moved message={m} versions={versions} patches={patches} />}
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Where Talos moved the field an invalid path's message names, on the nodes' line, with the owner's own block written there. */
+function Moved({ message, versions, patches }: { message: string; versions: Set<string>; patches: string }) {
+  const mv = [...versions].map((v) => movedFor(message, v)).find(Boolean);
+  if (!mv) {
+    return null;
+  }
+  const text = movedText(patches, mv.field);
+  return (
+    <span className="dim">
+      On Talos {mv.line} {mv.field.what} are in the <code>{mv.field.kind}</code> document{text ? ":" : `, under ${mv.field.to}.`}
+      {text && (
+        <pre className="code" data-cmd>
+          {text}
+        </pre>
+      )}
+    </span>
+  );
+}

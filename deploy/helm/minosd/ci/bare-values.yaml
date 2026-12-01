@@ -1,0 +1,15 @@
+# No volume claim, no network policy, an existing service account.
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+persistence:
+  enabled: false
+networkPolicy:
+  enabled: false
+serviceAccount:
+  create: false
+  name: hub

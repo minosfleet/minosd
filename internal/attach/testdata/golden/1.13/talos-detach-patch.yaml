@@ -1,0 +1,7 @@
+# Talos 1.13: removes what talos-attach-patch.yaml added. Apply it to every
+# control plane machine; it needs no reboot. Do not apply it if anything
+# else in the cluster uses "Talos API access from Kubernetes".
+machine:
+  features:
+    kubernetesTalosAPIAccess:
+      $patch: delete

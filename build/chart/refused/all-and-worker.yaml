@@ -1,0 +1,12 @@
+# expect: enable either "all" or the separate roles
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+roles:
+  worker:
+    enabled: true
+    replicas: 1

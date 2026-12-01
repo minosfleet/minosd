@@ -1,0 +1,20 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -392,7 +392,7 @@
+         v == db.view
+         same == v # None /\ v.st = m.st
+         resume ==
+-          /\ same /\ db.await = None /\ v.kg = m.kg
++          /\ same /\ v.kg = m.kg
+           /\ v.seq \in (m.lo - 1)..m.hi
+     IN Out([db EXCEPT !.e = e, !.sst = m.st, !.asm = None], "Live",
+            \* A Hello of another stream learns nothing about the hub's.
+@@ -526,7 +526,7 @@
+   ELSE IF m.e # db.e THEN Fenced
+   ELSE IF db.sst # m.st THEN Fenced
+   \* After a second payload nothing but a snapshot is taken.
+-  ELSE IF db.await # None
++  ELSE IF FALSE
+     THEN Out(db, "Live",
+              [t |-> "NeedSnapshot", why |-> db.await, pos |-> None], audit)
+   ELSE IF v = None \/ v.st # m.st

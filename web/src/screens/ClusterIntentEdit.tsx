@@ -1,0 +1,485 @@
+// The Intent tab in edit mode: the owner's patches as YAML text, saved with
+// the version they were read at. A refused save lists the refused parts by
+// line, path and reason, as the hub sends them, and nothing else; the hub
+// never repeats a value of the text, and neither does this screen. The hub
+// validates the text as it is typed, and again before a save; a save goes
+// with warnings and errors too (the hub does not refuse it for them).
+
+import "../styles/config.css";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
+
+import { ApiError } from "../api/fetcher";
+import { createClusterIntent, deleteClusterIntent, getGetClusterIntentQueryKey, getGetClusterIntentQueryOptions, replaceClusterIntent } from "../api/gen/minosd";
+import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
+import { count, plural, utc } from "../lib/format";
+import { reasonWords } from "../lib/intent";
+import { useLeaveGuard, useScreenKey } from "../shell/keys";
+import { ColGroup, Th, useColumnWidths } from "../table/columns";
+import { ClusterFrame } from "../ui/ClusterFrame";
+import { PageHead } from "../ui/head";
+import { Confirm } from "../ui/Dialog";
+import { useFormat } from "../ui/format";
+import { useIntent } from "../ui/intent";
+import { PatchText, ProblemTable, selectLine, useValidation, ValidationLine } from "../ui/validation";
+import { Who } from "../ui/who";
+import { Counts, DiffLines, diffCounts, useDiff } from "../ui/code";
+import { StateBadge } from "../ui/page";
+import { Alert, Card, Details } from "../ui/parts";
+import { Icon } from "../shell/icons";
+
+export default function ClusterIntentEdit() {
+  return <ClusterFrame>{(c) => <Load c={c} />}</ClusterFrame>;
+}
+
+function Load({ c }: { c: Cluster }) {
+  const read = useIntent(c.id);
+  // The editor takes the version read first and stays: neither a read in the
+  // background nor one that fails replaces or removes the text typed here.
+  const [first, setFirst] = useState<{ intent: ClusterIntent | undefined } | null>(null);
+  if (!first && (read.state === "none" || read.state === "declared")) {
+    setFirst({ intent: read.state === "declared" ? read.intent : undefined });
+  }
+  if (first) {
+    const stale = read.state === "error" ? read.message : read.state === "declared" ? read.stale : "";
+    return (
+      <>
+        {stale && (
+          <p className="note stale" role="status">
+            The hub did not answer the last read ({stale}). Your text is kept.
+          </p>
+        )}
+        <Editor c={c} current={first.intent} />
+      </>
+    );
+  }
+  if (read.state === "error") {
+    return <p className="note">The hub did not answer: {read.message}.</p>;
+  }
+  return <p className="note dim">Loading…</p>;
+}
+
+/** What the last save attempt came to, in the words of this screen. */
+type Outcome =
+  | { kind: "refused"; parts: IntentRefusedPart[] }
+  | { kind: "moved" }
+  | { kind: "lost" }
+  | { kind: "gone" }
+  | { kind: "failed"; text: string }
+  | null;
+
+/** Whether this browser names the command key Cmd. */
+const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined }) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const back = `/clusters/${c.id}/intent`;
+  // The version this text was read at: a save sends it, and the hub refuses the save if another came since.
+  const [base, setBase] = useState(current);
+  const [text, setText] = useState(current?.patches ?? "");
+  const [outcome, setOutcome] = useState<Outcome>(null);
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // The text, or what it changes against the saved version.
+  const [changes, setChanges] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const { v, check } = useValidation(c.id, text);
+  // Format and Rewrite answer a new text; it replaces this one only on the person's word.
+  const fmt = useFormat({
+    clusterId: c.id,
+    text,
+    v,
+    onReplace: (t) => {
+      setText(t);
+      area.current?.focus();
+    },
+  });
+  // One key per text sent: a create whose answer was lost is sent again with the same key.
+  const keys = useRef(new Map<string, string>());
+  // In the commit that draws the field, so that no key typed at once goes past it.
+  useLayoutEffect(() => area.current?.focus(), []);
+  // Leaving with text that differs from the saved version asks first: Esc, a
+  // key or the palette of the console, a link, or closing the page.
+  const dirty = text !== (base?.patches ?? "");
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const ask = (path: string) => {
+    if (dirty) {
+      setLeaving(path);
+    }
+    return dirty;
+  };
+  useScreenKey("Escape", () => {
+    if (!ask(back)) {
+      navigate(back);
+    }
+  });
+  useLeaveGuard(dirty ? ask : null);
+  useEffect(() => {
+    if (!dirty) {
+      return;
+    }
+    const onClick = (e: MouseEvent) => {
+      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!(a instanceof HTMLAnchorElement) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target) {
+        return;
+      }
+      const to = new URL(a.href, location.href);
+      if (to.origin !== location.origin || to.pathname === location.pathname) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      setLeaving(to.pathname + to.search);
+    };
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  }, [dirty]);
+
+  const refresh = () => client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`/api/v1alpha1/clusters/${c.id}/intent`) });
+
+  const save = async () => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    setOutcome(null);
+    try {
+      // The advice of the hub, shown beside the text; the save goes whatever it says.
+      await check();
+      if (base) {
+        await replaceClusterIntent(c.id, { patches: text }, { headers: { "If-Match": `"${base.etag}"` } });
+      } else {
+        let key = keys.current.get(text);
+        if (!key) {
+          key = crypto.randomUUID();
+          keys.current.set(text, key);
+        }
+        await createClusterIntent(c.id, { patches: text }, { headers: { "Idempotency-Key": key } });
+      }
+      await refresh();
+      navigate(back);
+    } catch (e) {
+      setOutcome(outcomeOf(e, Boolean(base)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The version saved meanwhile, read again on the person's word: the text typed here is replaced only then.
+  // A read that fails keeps the text and the version it was read at; only an intent that is gone makes the next save a declaration.
+  const reload = async () => {
+    try {
+      const fresh = await client.fetchQuery({ ...getGetClusterIntentQueryOptions(c.id), staleTime: 0 });
+      setBase(fresh);
+      setText(fresh.patches ?? "");
+      setOutcome(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        setBase(undefined);
+        setOutcome({ kind: "gone" });
+      } else {
+        setOutcome({ kind: "failed", text: "the current version could not be read" });
+      }
+    }
+  };
+
+  const goTo = (line: number) => {
+    if (!changes) {
+      selectLine(area.current, line);
+      return;
+    }
+    setChanges(false);
+    // The text field is back in the next frame.
+    setTimeout(() => selectLine(area.current, line), 0);
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (fmt.onKey(e)) {
+      return;
+    }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void save();
+    }
+  };
+
+  const diff = useDiff(base?.patches ?? "", text);
+  const { add, del } = diffCounts(diff);
+  const lines = text ? text.replace(/\n$/, "").split("\n").length : 0;
+  const errLine = v.state === "done" ? v.result.problems.find((x) => x.severity === "error" && x.line)?.line : undefined;
+  return (
+    <>
+      <PageHead
+        title={`Version ${base ? base.version + 1 : 1}`}
+        trail={[{ label: `v${base ? base.version + 1 : 1} draft` }]}
+        badge={<StateBadge tone="acc" word="Draft" />}
+        facts={
+          base?.refused
+            ? `the hub refuses version ${base.version} and does not show it; write new patches`
+            : base
+              ? `editing the base · version ${base.version} stays until you save`
+              : "nothing is compared until you save"
+        }
+        actions={
+          <>
+            {base && (
+              <button type="button" className="btn danger" onClick={() => setDeleting(true)}>
+                <Icon name="trash-2" />
+                Delete…
+              </button>
+            )}
+            <Link className="btn" to={back} aria-keyshortcuts="Escape">
+              Cancel <kbd aria-hidden="true">Esc</kbd>
+            </Link>
+            {fmt.buttons}
+            <button type="button" className="btn primary" disabled={busy || !text.trim()} onClick={() => void save()} aria-keyshortcuts="Control+Enter Meta+Enter">
+              {base ? `Save as version ${base.version + 1}` : "Declare"} <kbd aria-hidden="true">{mac ? "⌘ Enter" : "Ctrl Enter"}</kbd>
+            </button>
+          </>
+        }
+      />
+      <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
+      {v.state === "done" && v.result.errors > 0 && (
+        <Alert
+          tone="err"
+          title={`${plural(v.result.errors, "error")}${v.result.warnings ? `, ${plural(v.result.warnings, "warning")}` : ""}`}
+          action={
+            errLine ? (
+              <button type="button" className="btn" onClick={() => goTo(errLine)}>
+                Go to line {errLine}
+              </button>
+            ) : undefined
+          }
+        >
+          <p>A save is still possible; an apply waits until they are fixed.</p>
+        </Alert>
+      )}
+      <div className="cm">
+        <div className="col">
+          <section className="panel" aria-labelledby="pe-h">
+            <div className="ph">
+              <h2 id="pe-h">Patches</h2>
+              {base && <Counts add={add} del={del} />}
+              <div className="r">
+                <div className="seg" role="group" aria-label="Show">
+                  <button type="button" className="chip" aria-pressed={!changes} onClick={() => setChanges(false)}>
+                    Text
+                  </button>
+                  <button type="button" className="chip" aria-pressed={changes} disabled={!base} onClick={() => setChanges(true)}>
+                    Changes
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="fileh">
+              <Icon name="file-text" />
+              <b>base</b>
+              <span className="dim">for all machines</span>
+              <span className="vv" data-row>
+                {base ? (
+                  <>
+                    v{base.version} <Icon name="chevron-right" /> <b>v{base.version + 1} draft</b>
+                  </>
+                ) : (
+                  <b>v1 draft</b>
+                )}
+              </span>
+            </div>
+            {changes && base ? (
+              diff ? (
+                <DiffLines diff={diff} label={`Version ${base.version} to the draft`} />
+              ) : (
+                <p className="body dim">The texts are too long to compare here.</p>
+              )
+            ) : (
+              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} />
+            )}
+            <div className="pf">
+              <ValidationLine v={v} />
+              <span className="sp" />
+              <span data-row>{plural(lines, "line")} · YAML</span>
+            </div>
+          </section>
+          <section className="panel" aria-labelledby="pr-h">
+            <div className="ph">
+              <h2 id="pr-h">Problems</h2>
+              <span className="dim">from the hub&apos;s validators</span>
+            </div>
+            {/* Below the text, so that nothing above moves when the hub's answer arrives. */}
+            <div className="body">
+              <ProblemTable v={v} onLine={goTo} />
+            </div>
+          </section>
+        </div>
+        <div className="col">
+          <Card title="Draft">
+            <Details
+              items={[
+                ["Based on", base ? <span data-row>{base.version} · {utc(base.savedAt)}</span> : "nothing declared"],
+                ...(base ? [["Saved by", <Who a={base.savedBy} />] as [ReactNode, ReactNode]] : []),
+                ...(base ? [["Lines", <span data-row>+{add} −{del}</span>] as [ReactNode, ReactNode]] : []),
+              ]}
+            />
+            <p className="body rules">
+              Strategic-merge patches, as <span className="mono">talosctl patch</span> takes them. No secrets or fields Talos hides. Saving changes no node.
+            </p>
+          </Card>
+        </div>
+      </div>
+      {fmt.dialog}
+      {leaving && (
+        <Confirm
+          title="Leave without saving?"
+          text="Your changes to the patches are not saved."
+          action="Leave without saving"
+          onCancel={() => setLeaving(null)}
+          onConfirm={async () => {
+            const to = leaving;
+            setLeaving(null);
+            navigate(to);
+          }}
+        />
+      )}
+      {deleting && (
+        <Confirm
+          title={`Delete the intent of ${c.name}?`}
+          text="The agent stops comparing and the reports go. Nothing changes in the cluster."
+          action="Delete the intent"
+          onCancel={() => setDeleting(false)}
+          onConfirm={async () => {
+            await deleteClusterIntent(c.id);
+            // Gone: its paths are none at once, so that the intent is not asked again (a 404) before they are read.
+            const paths = `/api/v1alpha1/clusters/${c.id}/intent/paths`;
+            client.setQueriesData<{ items: unknown[] }>({ predicate: (q) => q.queryKey[0] === paths }, (old) => (old ? { ...old, items: [], nextCursor: undefined } : old));
+            client.removeQueries({ queryKey: getGetClusterIntentQueryKey(c.id), exact: true });
+            navigate(back);
+            void client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`${paths.slice(0, -"/paths".length)}/`) });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** A save that did not go through, said from the status alone: never the hub's detail of a refused text. */
+function outcomeOf(e: unknown, replace: boolean): Outcome {
+  if (e instanceof ApiError) {
+    const refused = (e.problem as { refused?: IntentRefusedPart[] } | undefined)?.refused;
+    if (e.status === 422 && Array.isArray(refused) && refused.length) {
+      return { kind: "refused", parts: refused };
+    }
+    if (e.status === 412 || e.status === 409) {
+      return { kind: "moved" };
+    }
+    if (e.status === 422) {
+      return { kind: "failed", text: "the hub refused the request" };
+    }
+    if (e.status === 403) {
+      return { kind: "failed", text: "your role does not allow it" };
+    }
+    if (e.status < 500) {
+      return { kind: "failed", text: `the hub answered ${e.status}` };
+    }
+  }
+  // No answer, or not the hub's: a declaration is sent again with the same key and is not made twice; a replace may have gone through.
+  return replace ? { kind: "lost" } : { kind: "failed", text: "the hub's answer was lost; save again to repeat the same request" };
+}
+
+function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: ClusterIntent | undefined; onLine(line: number): void; onReload(): void }) {
+  if (!outcome) {
+    return null;
+  }
+  const stays = base ? `version ${base.version} stays` : "nothing was declared";
+  switch (outcome.kind) {
+    case "refused":
+      return (
+        <div className="refused" role="alert">
+          <p>
+            <b>Not saved.</b> The hub refused {count(outcome.parts.length)} {outcome.parts.length === 1 ? "part" : "parts"}; {stays}.
+          </p>
+          <RefusedParts parts={outcome.parts} onLine={onLine} />
+        </div>
+      );
+    case "moved":
+      return (
+        <div className="refused" role="alert">
+          <p>
+            <b>Not saved.</b> Another version was saved meanwhile. Copy your text if you need it, then{" "}
+            <button type="button" className="lk" onClick={onReload}>
+              load the current version
+            </button>
+            .
+          </p>
+        </div>
+      );
+    case "lost":
+      return (
+        <div className="refused" role="alert">
+          <p>
+            <b>Not known if saved:</b> the hub&apos;s answer was lost.{" "}
+            <button type="button" className="lk" onClick={onReload}>
+              Load the current version
+            </button>{" "}
+            to see.
+          </p>
+        </div>
+      );
+    case "gone":
+      return (
+        <div className="refused" role="alert">
+          <p>
+            <b>Deleted meanwhile:</b> the intent is gone. Declare saves your text as a new one.
+          </p>
+        </div>
+      );
+    case "failed":
+      return (
+        <div className="refused" role="alert">
+          <p>
+            <b>Not saved:</b> {outcome.text}; {stays}.
+          </p>
+        </div>
+      );
+  }
+}
+
+const REFUSED_COLUMNS = [{ id: "line", width: "64px" }, { id: "path", width: "36%" }, { id: "why" }];
+
+function RefusedParts({ parts, onLine }: { parts: IntentRefusedPart[]; onLine(line: number): void }) {
+  const cols = useColumnWidths(REFUSED_COLUMNS, "intent.refused");
+  return (
+    <div className="hx">
+      <table className="t" {...cols.table} aria-label="Refused parts">
+        <ColGroup cols={cols} />
+        <thead>
+          <tr>
+            <Th cols={cols} id="line" label="Line" />
+            <Th cols={cols} id="path" label="Path" />
+            <Th cols={cols} id="why" label="Why" />
+          </tr>
+        </thead>
+        <tbody>
+          {parts.map((p, i) => (
+            <tr key={i}>
+              <td className="num">
+                <button type="button" className="lk" onClick={() => onLine(p.line)} aria-label={`Go to line ${p.line}`}>
+                  {p.line}
+                </button>
+              </td>
+              <td className="mono">{p.path || <span className="dim">—</span>}</td>
+              <td>{reasonWords(p.reason)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

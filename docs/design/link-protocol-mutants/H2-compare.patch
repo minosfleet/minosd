@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -384,7 +384,7 @@
+                st |-> new.st, seq |-> new.seq, why |-> why]}
+       \* The objects of the old view are held against the snapshot only
+       \* when both carry digests of one key generation.
+-      compares == prev # None /\ prev.kg = new.kg
++      compares == prev # None
+       \* The same decisions, made again from the request and the state.
+       expected ==
+         IF prev = None THEN "NoPreviousView"

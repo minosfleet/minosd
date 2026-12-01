@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -672,7 +672,7 @@
+ \* What a detach does to the record: the binding is refused from now on,
+ \* whatever its epoch, and its session is closed.
+ Detached(hub) ==
+-  [hub EXCEPT !.att = "Detached", !.revoked = @ \cup {hub.b},
++  [hub EXCEPT !.revoked = @ \cup {hub.b},
+               !.e = @ + 1, !.sst = None, !.asm = None, !.win = {}]
+ 
+ \* H5: detach.

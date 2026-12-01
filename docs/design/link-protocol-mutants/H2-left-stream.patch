@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -480,7 +480,7 @@
+   \* A snapshot cannot take a stream back: not the committed stream, and
+   \* not a stream the view has left, whatever the history still holds.
+   \* The sender named the stream, so it is told the mark of that stream.
+-  ELSE IF m.asOf < Mark(m.st)
++  ELSE IF v # None /\ v.st = m.st /\ m.asOf < v.seq
+     THEN Out(db, "Live",
+              [t |-> "NeedSnapshot", why |-> "Stale", pos |-> Mark(m.st)],
+              audit)

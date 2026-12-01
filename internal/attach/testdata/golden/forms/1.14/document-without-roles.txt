@@ -1,0 +1,6 @@
+Talos v1.14.5, prior form: document-without-roles
+
+before attach: the document, roles [], namespaces ["minosd-system"]
+
+attach:
+  refused, nothing changed: on 10.6.0.2 (cp-1) Talos API access from Kubernetes is already on and does not let the agent in (it is the document, roles [], namespaces ["minosd-system"]). Someone else switched it on, and attach does not edit it: add the namespace minosd-system and the role os:admin to it yourself, then run attach again

@@ -1,0 +1,90 @@
+# Checks the protocol model of the agent link with TLC. It runs when one of
+# the model's own files changes: the specification and its configurations
+# (docs/design/link_protocol.tla, docs/design/MClink*), its tables, check
+# scripts and pinned tools (docs/design/link-protocol*) and its broken
+# variants. Its README and the other design documents are not among them;
+# the tools are pinned in docs/design/link-protocol.mk, so a change of the
+# Makefile alone does not start it. On a hosted runner it runs "make
+# model-check-selftest" and "make model-check-mutants"; "make model-check"
+# runs there only when started by hand. On the heavy runner (see below) both
+# jobs run. It is a workflow of its own because it takes far longer than
+# "make check".
+#
+# A run that fails prints the whole output of TLC for that run, with the
+# counter-example, into the log of the step.
+name: model-check
+
+on:
+  pull_request:
+    paths:
+      - docs/design/link_protocol.tla
+      - docs/design/link-protocol*
+      - docs/design/link-protocol-mutants/**
+      - docs/design/MClink*
+      - .github/workflows/model-check.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/design/link_protocol.tla
+      - docs/design/link-protocol*
+      - docs/design/link-protocol-mutants/**
+      - docs/design/MClink*
+      - .github/workflows/model-check.yml
+  # The full check by hand only: on a hosted runner it does not fit the
+  # job's time limit. It is run on a large machine before a change of the
+  # model is merged.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The heavy runner: while the repository variable MINOSD_HEAVY_RUNNER is
+# "button", both jobs of a run from a branch of this repository run on the
+# project's own machine, one job at a time, each on a one-job runner
+# registered for it by hand; the full check then also runs on pull
+# requests. Pull requests from forks never run there.
+env:
+  # On a hosted runner one TLC at a time, with the heap below what it has;
+  # on the heavy runner three at a time with eight workers each.
+  TLC_HEAP: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '8g' || '4g' }}
+  TLC_JOBS: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '3' || '1' }}
+  TLC_WORKERS: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '8' || 'auto' }}
+
+jobs:
+  # The broken variants: they show that every property and every rule the
+  # model can turn red does fail when it is broken.
+  mutants:
+    name: make model-check-mutants
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The check script itself must be able to fail: every case breaks one
+      # thing in a copy and requires a refusal. No TLC; about a minute.
+      - run: make model-check-selftest
+
+      # Downloads tla2tools.jar (held against the pinned sha256; on the
+      # heavy runner it is taken from the runner's read-only download
+      # cache, MINOSD_DOWNLOAD_CACHE, when a copy there matches the pin) and
+      # pulls the Java image by digest; TLC itself runs without a network.
+      - run: make model-check-mutants
+
+  model:
+    name: make model-check
+    if: github.event_name == 'workflow_dispatch' || (vars.MINOSD_HEAVY_RUNNER == 'button' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository))
+    needs: mutants
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: make model-check

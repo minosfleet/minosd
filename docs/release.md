@@ -1,0 +1,150 @@
+# Releases
+
+The first release is v0.1.0. This page describes how a release is built
+and what it holds. The decisions behind it are
+[ADR-0021](adr/0021-releases.md) and [ADR-0028](adr/0028-release-build.md).
+
+## What a release holds
+
+| File | What it is |
+|---|---|
+| `minosd_<version>_<os>_<arch>.tar.gz` | the hub, for `linux_amd64`, `linux_arm64` and `darwin_arm64` |
+| `minosctl_<version>_<os>_<arch>.tar.gz` | the command-line client, for the same three |
+| `minosd-agent_<version>_linux_<arch>.tar.gz` | the agent, for `amd64` and `arm64`: the observe mode, built without the apply engine |
+| `minosd-agent-manage_<version>_linux_<arch>.tar.gz` | the agent of the manage mode, for `amd64` and `arm64`: the same command built with the tag `manage` |
+| `<archive>.sbom.json` | the SPDX SBOM of each archive, made by syft from the Go module information in the binary |
+| `checksums.txt` | the sha256 of every archive and every SBOM |
+| `checksums.txt.sigstore.json` | a keyless cosign bundle over `checksums.txt`, once the repository is public |
+
+Each archive holds the binary, `LICENSE` and `README.md`. The binaries are
+built with Go's own toolchain (the version `go.mod` names), without cgo,
+with `-trimpath`, stripped, and with the version of the tag as the only
+value set at link time; `minosd --version` and `minosctl version` print it.
+`minosd` also carries the web interface: the production build of `web/`,
+embedded with the build tag `webui`.
+A provenance attestation of every file in `checksums.txt` is stored by
+GitHub once the repository is public.
+
+## Built from the commit only
+
+Nothing in a release depends on the time or the machine of the build:
+
+- the version comes from the tag, and the snapshot version from the commit;
+- the binaries, and every entry of an archive, carry the commit's time; the
+  entries are owned by `root:root` with fixed modes;
+- syft writes a random document namespace and the time of the run into an
+  SBOM; `build/release/sbom.sh` replaces them with a namespace that names the
+  archive and its sha256, and with the commit's time.
+
+A tree with uncommitted changes is not the commit: its snapshot version
+ends in `-dirty`, as the image's does, and the binaries record the change
+in their Go build information.
+
+After every snapshot build, `build/release/sbomcheck` reads the binary in
+each archive and fails unless the archive's SBOM lists as Go packages
+exactly what the binary records (the standard library, the main module and
+every linked module, each at its version), carries the namespace and the
+time `sbom.sh` writes, and unless the binary was built from `HEAD` and is
+marked as changed exactly when the tree is.
+
+`make release-reproducible` builds everything twice, the second time with
+an empty Go build cache, and fails when the two `checksums.txt` differ. CI
+runs it on every pull request and every push to `main`. It was seen to fail
+with the time of the build put into the version, with the SBOMs as syft
+writes them, and on a checkout without a git remote, where goreleaser
+falls back to a placeholder commit.
+
+## Building one locally
+
+```sh
+make release-snapshot
+```
+
+builds every command for every platform into `dist/`, with the archives,
+the SBOMs and `checksums.txt`. It needs no tag, signs nothing and publishes
+nothing. The version is `0.0.0-snapshot.<commit>` before the first tag, and
+`<last tag>-snapshot.<commit>` after it, with `-dirty` at the end when the
+tree has uncommitted changes. goreleaser and syft are downloaded
+into `.tools/` on the first run and checked against pinned checksums.
+
+## Making a release
+
+A release starts when a tag `vX.Y.Z` (or `vX.Y.Z-suffix`, which is marked as
+a pre-release) is pushed. The workflow `.github/workflows/release.yml` runs
+on that and on nothing else. It:
+
+1. refuses a tag that is not a version, a tag that is not on `main`, and a
+   tree that differs from the tagged commit;
+2. builds as above and uploads the files to a **draft** GitHub release;
+3. while the repository is public: signs `checksums.txt` with keyless cosign
+   and stores a provenance attestation of every file it lists.
+
+The draft is published by hand, with release notes written by hand; the
+workflow writes only the verification steps into it.
+
+The job runs where the jobs of `ci.yml` run: on the project's one-job
+self-hosted runner while the repository variable `MINOSD_HEAVY_RUNNER` is
+`button`, on a hosted runner otherwise. Only a pushed tag starts it.
+
+## Verifying a release
+
+```sh
+cosign verify-blob checksums.txt \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity 'https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/vX.Y.Z' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt
+gh attestation verify minosd_X.Y.Z_linux_amd64.tar.gz --repo minosfleet/minosd
+```
+
+## Limits
+
+- **Signing and attestations wait for a public repository.** Keyless cosign
+  writes the identity of the workflow, which names the repository, into the
+  public transparency log, and GitHub's attestations of a private
+  repository need a paid plan. Until the repository is public a release has
+  checksums and SBOMs and no signature; the workflow decides this from
+  `github.event.repository.private` at the time of the tag.
+- **No image and no chart in a release yet.** `make image-build` builds the
+  image locally (see [installing](install.md)); pushing and signing it, and
+  publishing the chart, come later.
+- **The release build runs Node**: `minosd` embeds the web interface, which
+  `make web-build` builds first with `npm ci --ignore-scripts` from
+  `web/package-lock.json`. `make release-reproducible` builds the interface
+  again from nothing before each of its two builds, so it is part of what
+  is compared. A `minosd` that does not carry the interface just built
+  (built without the tag `webui`, or from another build of it) fails the
+  release, through `build/interface-check.sh` after each build.
+- **Node in the release job is pinned by version only.** The workflow pins
+  `actions/setup-node` by its commit and asks it for an exact Node release
+  (the same as CI), but holds no checksum of Node: what the action installs
+  (from the runner's tool cache or downloaded) is trusted as it is. The
+  README of the action at the pinned commit documents no check of a
+  checksum or a signature of what it downloads. goreleaser, syft and
+  cosign, by contrast, are checked against checksums in the repository.
+- **The SBOMs do not list the interface's packages.** syft reads the Go
+  module information of a binary, and the JavaScript packages built into
+  the interface (React and the rest of `web/package-lock.json`, see
+  [dependencies](dependencies.md)) are not in it.
+- **The comparison is narrower than an independent rebuild**: both builds
+  run in one checkout on one machine. Once, by hand (2026-11-22), a build
+  of one tree on macOS (arm64) and one on Linux (x86_64), in different
+  directories, gave the same `checksums.txt`; no check repeats that. The
+  release itself is built on a GitHub runner, and nothing compares that
+  build with another one.
+- **goreleaser needs a git remote to read the commit.** Without one a
+  snapshot carries a placeholder commit, and two builds differ;
+  `goreleaser.sh` then gives it the project's address for that run, and
+  refuses a build whose commit is not `HEAD`.
+- **The SBOMs list what the binary records**: the Go modules linked into
+  it, the standard library and the binary itself. They name almost no
+  licences (`NOASSERTION`): syft looks a module's licence up only when it is
+  told to search the Go module cache or the network, and the release build
+  does not tell it to. The licences are in
+  [the dependency record](dependencies.md).
+- **The release workflow does not run the checks.** It builds the tagged
+  commit and does not run `make check`, `make release-reproducible` or the
+  SBOM check, and does not look at the commit's CI result: a tag is meant
+  for a commit of `main` whose CI passed, and the release stays a draft
+  until a person publishes it.
+- **No Windows build and no `darwin/amd64` build.**

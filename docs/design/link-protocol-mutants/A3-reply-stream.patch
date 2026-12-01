@@ -1,0 +1,20 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -265,7 +265,7 @@
+ \* A reply on its way counts only while the agent is on the connection of
+ \* its request.  The others are dropped.
+ Pending(replies, agents) ==
+-  {p \in replies : OnConnection(p.m.by, agents[p.m.by], p.m)}
++  replies
+ 
+ ----------------------------------------------------------------------------
+ (* The lying holder *)
+@@ -699,7 +699,7 @@
+               THEN ackd \cup {Acked(a, r, p.m.seq)} ELSE ackd
+   IN
+   /\ p \in late
+-  /\ OnConnection(a, r, p.m)
++  /\ r.id = "Registered" /\ r.conn = "Connected"
+   /\ r2.n <= MaxStreams
+   /\ ag' = [ag EXCEPT ![a] = r2]
+   /\ net' = Gc(net \cup nextChunk, ag', db, used, adv.seen)

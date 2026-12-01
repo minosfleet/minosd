@@ -1,0 +1,443 @@
+// A targeted layer of a cluster's intent: its target, its text with the
+// hub's validation as it is typed, Save, and Delete. On a machine's Patches
+// tab it is a right-side panel, "Patch this machine": the target is that
+// machine and its own layer is the one edited. On the cluster's Intent tab it
+// is the edit mode of any layer or a new one, inline
+// (screens/ClusterIntentLayer.tsx). On a cluster that manages, the machine's
+// panel also applies: "Save and apply" saves the layer, which gives the
+// intent its next version, and asks for an apply request of that version
+// limited to this machine. On an observed cluster nothing of applying is
+// shown: saving changes no node.
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useNavigate } from "react-router";
+
+import { ApiError } from "../api/fetcher";
+import {
+  createApplyRequest,
+  createIntentLayer,
+  deleteIntentLayer,
+  getGetApplyRequestQueryKey,
+  getGetClusterIntentQueryOptions,
+  getGetIntentLayerQueryOptions,
+  getGetMachineIntentReportQueryOptions,
+  getListMachinesQueryOptions,
+  replaceIntentLayer,
+} from "../api/gen/minosd";
+import type { Cluster, IntentLayer, IntentLayerTarget, IntentRefusedPart, MachineRole } from "../api/gen/minosd.schemas";
+import { blocked, canOperate, failure } from "../lib/applyStart";
+import { plural } from "../lib/format";
+import { labelsText, machineLayer, parseLabels, roleWords, targetWords } from "../lib/layers";
+import { useScreenKey } from "../shell/keys";
+import { meQuery } from "../shell/session";
+import { Confirm, Dialog } from "../ui/Dialog";
+import { Card } from "../ui/parts";
+import { PageHead } from "../ui/head";
+import { useIntentLayers } from "../ui/intent";
+import { useFormat } from "../ui/format";
+import { errorsOf, PatchText, Problems, selectLine, useValidation, type Validation } from "../ui/validation";
+
+export interface PanelMachine {
+  id: string;
+  hostname: string;
+  role: MachineRole;
+}
+
+/** Whether this browser names the command key Cmd. */
+const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+export default function LayerPanel(p: { c: Cluster; layerId?: string; machine?: PanelMachine; inline?: boolean; onClose(): void }) {
+  const title = p.machine ? `Patch ${p.machine.hostname}` : p.layerId && p.layerId !== "new" ? "Edit a patch" : "Add a patch";
+  // Typed text that is not saved keeps the panel open on Esc and a click outside; the ✕ drops it.
+  const [dirty, setDirty] = useState(false);
+  const body = p.machine ? <ForMachine c={p.c} m={p.machine} onClose={p.onClose} onDirty={setDirty} /> : <ForId c={p.c} id={p.layerId ?? "new"} onClose={p.onClose} onDirty={setDirty} />;
+  // Inline, Esc goes back to the tab unless typed text would be lost; Cancel drops it.
+  useScreenKey("Escape", () => (dirty ? undefined : p.onClose()), { enabled: Boolean(p.inline) });
+  if (p.inline) {
+    return (
+      <>
+      <PageHead title={title} trail={[{ label: title }]} />
+      <Card
+        title="The patch"
+        icon="file-text"
+        className="lpc"
+        actions={
+          <button type="button" className="btn sm" onClick={p.onClose}>
+            Cancel
+          </button>
+        }
+      >
+        <div className="body">{body}</div>
+      </Card>
+      </>
+    );
+  }
+  return (
+    <Dialog title={title} panel wide onClose={p.onClose} keep={dirty ? "Your text is not saved. Close with ✕ to drop it." : undefined}>
+      {body}
+    </Dialog>
+  );
+}
+
+function ForMachine({ c, m, onClose, onDirty }: { c: Cluster; m: PanelMachine; onClose(): void; onDirty(d: boolean): void }) {
+  const layers = useIntentLayers(c.id);
+  // The layer read first stays: a read in the background does not replace the text typed here.
+  const [first, setFirst] = useState<{ layer: IntentLayer | undefined } | null>(null);
+  if (!first && layers.data) {
+    setFirst({ layer: machineLayer(layers.data.items, m.id) });
+  }
+  if (first) {
+    return <Editor c={c} base={first.layer} machine={m} onClose={onClose} onDirty={onDirty} />;
+  }
+  return layers.isError ? <p className="note">The patches were not read: {failure(layers.error)}.</p> : <p className="note dim">Loading…</p>;
+}
+
+function ForId({ c, id, onClose, onDirty }: { c: Cluster; id: string; onClose(): void; onDirty(d: boolean): void }) {
+  const read = useQuery({ ...getGetIntentLayerQueryOptions(c.id, id), enabled: id !== "new" });
+  const [first, setFirst] = useState<{ layer: IntentLayer | undefined } | null>(id === "new" ? { layer: undefined } : null);
+  if (!first && read.data) {
+    setFirst({ layer: read.data });
+  }
+  if (first) {
+    return <Editor c={c} base={first.layer} onClose={onClose} onDirty={onDirty} />;
+  }
+  if (read.isError) {
+    return <p className="note">{read.error instanceof ApiError && read.error.status === 404 ? "The hub has no such patch: it was deleted." : `The patch was not read: ${failure(read.error)}.`}</p>;
+  }
+  return <p className="note dim">Loading…</p>;
+}
+
+/** What the last save or apply came to. */
+type Outcome =
+  | { kind: "refused"; parts: IntentRefusedPart[] }
+  | { kind: "moved" }
+  | { kind: "failed"; text: string }
+  | { kind: "notApplied"; version: number; text: string }
+  | null;
+
+/** A save that did not go through, in words; never the hub's detail of a refused text. */
+function outcomeOf(e: unknown): Outcome {
+  if (e instanceof ApiError) {
+    const refused = (e.problem as { refused?: IntentRefusedPart[] } | undefined)?.refused;
+    if (e.status === 422 && Array.isArray(refused) && refused.length) {
+      return { kind: "refused", parts: refused };
+    }
+    if (e.status === 412) {
+      return { kind: "moved" };
+    }
+    if (e.status === 409) {
+      return { kind: "failed", text: "the cluster holds as many patches as it may (100), or their texts would pass 1 MiB" };
+    }
+    if (e.status === 422) {
+      return { kind: "failed", text: "the hub refused the target: the machine is no longer in the cluster, or the labels are not valid" };
+    }
+  }
+  return { kind: "failed", text: failure(e) };
+}
+
+/** The target a form gives, or null while it is not one. */
+type Form = { kind: "role"; role: MachineRole } | { kind: "labels"; text: string } | { kind: "machine"; machineId: string };
+
+function formOf(t: IntentLayerTarget | undefined): Form {
+  if (!t) {
+    return { kind: "role", role: "worker" };
+  }
+  switch (t.kind) {
+    case "role":
+      return { kind: "role", role: t.role };
+    case "labels":
+      return { kind: "labels", text: labelsText(t.labels) };
+    default:
+      return { kind: "machine", machineId: (t as { machineId: string }).machineId };
+  }
+}
+
+function targetOf(f: Form): IntentLayerTarget | null {
+  switch (f.kind) {
+    case "role":
+      return { kind: "role", role: f.role };
+    case "labels": {
+      const labels = parseLabels(f.text);
+      return labels ? { kind: "labels", labels } : null;
+    }
+    case "machine":
+      return f.machineId ? { kind: "machine", machineId: f.machineId } : null;
+  }
+}
+
+function Editor({ c, base: start, machine, onClose, onDirty }: { c: Cluster; base: IntentLayer | undefined; machine?: PanelMachine; onClose(): void; onDirty(d: boolean): void }) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [base, setBase] = useState(start);
+  const [text, setText] = useState(start?.patches ?? "");
+  const [form, setForm] = useState<Form>(() => (machine ? { kind: "machine", machineId: machine.id } : formOf(start?.target)));
+  const [outcome, setOutcome] = useState<Outcome>(null);
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const keys = useRef(new Map<string, string>());
+  const ids = useId();
+  const target = targetOf(form);
+  const { v, check } = useValidation(c.id, text, target ?? undefined);
+  // Format and Rewrite answer a new text; it replaces this one only on the person's word.
+  const fmt = useFormat({
+    clusterId: c.id,
+    text,
+    target: target ?? undefined,
+    v,
+    onReplace: (t) => {
+      setText(t);
+      area.current?.focus();
+    },
+  });
+  const intent = useQuery({ ...getGetClusterIntentQueryOptions(c.id), retry: false });
+  const version = intent.data?.version;
+  const me = useQuery(meQuery()).data;
+  const manage = Boolean(machine) && c.attachment.mode === "manage";
+  const report = useQuery({ ...getGetMachineIntentReportQueryOptions(machine?.id ?? ""), enabled: manage });
+  const machines = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: 200 }), enabled: !machine && form.kind === "machine" });
+
+  // A new layer is unsaved once it has text; a saved one once its text or its target moved.
+  const dirty = base ? text !== (base.patches ?? "") || JSON.stringify(target) !== JSON.stringify(base.target) : text.trim() !== "";
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const shown: Validation = outcome?.kind === "refused" ? { state: "refused", parts: outcome.parts } : v;
+
+  // Why this machine cannot be applied to now, or "": the hub's errors for the text, the rules of applying,
+  // and the agent's word that the current version is invalid here (only when the text is the saved one).
+  const errors = errorsOf(v);
+  const invalidHere =
+    !dirty && report.data?.comparison === "current" && report.data.intentVersion === version && report.data.paths.some((x) => x.state === "invalid")
+      ? "The agent finds the intent invalid on this machine: nothing would be applied."
+      : "";
+  const applyWhy = manage ? blocked(c, canOperate(me, c.id)) || (errors ? `The hub finds ${plural(errors, "error")}: fix ${errors === 1 ? "it" : "them"} to apply. Save keeps the text.` : invalidHere) : "";
+  const appliesSaved = manage && Boolean(base) && !dirty;
+
+  const versionNow = async () => {
+    try {
+      return (await client.fetchQuery({ ...getGetClusterIntentQueryOptions(c.id), staleTime: 0 })).version;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        return 0;
+      }
+      throw e;
+    }
+  };
+  const refresh = () => client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`/api/v1alpha1/clusters/${c.id}/intent`) });
+  const keyOf = (what: string) => {
+    let k = keys.current.get(what);
+    if (!k) {
+      k = crypto.randomUUID();
+      keys.current.set(what, k);
+    }
+    return k;
+  };
+
+  const save = async (apply: boolean) => {
+    if (busy || !target || !text.trim()) {
+      return;
+    }
+    setBusy(true);
+    setOutcome(null);
+    try {
+      // Validated again before the save, and an apply waits for it: errors keep it from going.
+      const now = await check();
+      if (apply && errorsOf(now)) {
+        return;
+      }
+      let before = 0;
+      let saved = base;
+      if (!appliesSaved || !apply) {
+        try {
+          before = apply ? await versionNow() : 0;
+          const body = { target, patches: text, position: base?.position ?? 0 };
+          saved = base
+            ? await replaceIntentLayer(c.id, base.id, body, { headers: { "If-Match": `"${base.etag}"` } })
+            : await createIntentLayer(c.id, body, { headers: { "Idempotency-Key": keyOf(JSON.stringify(body)) } });
+          setBase(saved);
+        } catch (e) {
+          setOutcome(outcomeOf(e));
+          return;
+        } finally {
+          await refresh();
+        }
+      }
+      if (!apply || !machine) {
+        onClose();
+        return;
+      }
+      let after = 0;
+      try {
+        after = await versionNow();
+        // The version applied is the one this save made: one saved by someone else meanwhile is never applied unseen.
+        if (!appliesSaved && after !== before + 1) {
+          setOutcome({ kind: "notApplied", version: after, text: "another version was saved meanwhile. Look at it on the cluster's Intent tab before applying" });
+          return;
+        }
+        const r = await createApplyRequest(c.id, { intentVersion: after, machineIds: [machine.id] }, { headers: { "Idempotency-Key": keyOf(`apply:${after}`) } });
+        client.setQueryData(getGetApplyRequestQueryKey(c.id, r.id), r);
+        onClose();
+        navigate(`/clusters/${c.id}/intent/requests/${r.id}`, { state: { focus: "cancel" } });
+      } catch (e) {
+        setOutcome({ kind: "notApplied", version: after, text: failure(e) });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (fmt.onKey(e)) {
+      return;
+    }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void save(false);
+    }
+  };
+  const next = version !== undefined ? version + 1 : 1;
+  const host = machine?.hostname ?? "";
+
+  return (
+    <div className="lp">
+      {machine ? (
+        <p className="dim">
+          A patch of this machine alone, in the cluster&apos;s intent; it wins over the cluster&apos;s text, roles and labels on the same field. {roleWords(machine.role)}.
+        </p>
+      ) : (
+        <Target c={c} form={form} onForm={setForm} machines={machines.data?.items ?? []} ids={ids} />
+      )}
+      <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus />
+      <Said outcome={outcome} />
+      <p className="fhint">
+        {dirty
+          ? `Saving makes version ${next} of the intent.`
+          : base
+            ? `Saved; version ${version ?? "…"} of the intent holds it.`
+            : "Write the patch."}{" "}
+        {manage ? (appliesSaved ? `Applying changes ${host} only, in Talos's try mode.` : `Save and apply changes ${host} only, in Talos's try mode.`) : "Saving changes no node."}
+      </p>
+      {applyWhy && <p className="no">{applyWhy}</p>}
+      <div className="acts">
+        {manage && (
+          <button type="button" className="btn primary" disabled={busy || Boolean(applyWhy) || !target || !text.trim()} onClick={() => void save(true)}>
+            {appliesSaved ? `Apply version ${version ?? ""} to ${host}` : `Save and apply to ${host}`}
+          </button>
+        )}
+        <button
+          type="button"
+          className={manage ? "btn" : "btn primary"}
+          disabled={busy || !target || !text.trim() || (!dirty && Boolean(base))}
+          onClick={() => void save(false)}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+        >
+          {manage ? "Save only" : "Save"} <kbd aria-hidden="true">{mac ? "⌘ Enter" : "Ctrl Enter"}</kbd>
+        </button>
+        {fmt.buttons}
+        <span className="sp" />
+        {base && (
+          <button type="button" className="btn" onClick={() => setDeleting(true)}>
+            Delete…
+          </button>
+        )}
+      </div>
+      {/* Below the buttons, so that nothing above them moves when the hub's answer arrives. */}
+      <Problems v={shown} onLine={(l) => selectLine(area.current, l)} />
+      {fmt.dialog}
+      {deleting && base && (
+        <Confirm
+          title="Delete this patch?"
+          text={`${targetWords(base.target, (id) => (id === machine?.id ? host : id))} lose it; the intent gets its next version. Nothing changes in the cluster until applied.`}
+          action="Delete the patch"
+          onCancel={() => setDeleting(false)}
+          onConfirm={async () => {
+            await deleteIntentLayer(c.id, base.id);
+            await refresh();
+            onClose();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Said({ outcome }: { outcome: Outcome }) {
+  if (!outcome || outcome.kind === "refused") {
+    return outcome ? (
+      <p className="refused" role="alert">
+        <b>Not saved.</b> The hub refused {plural(outcome.parts.length, "part")}, listed above.
+      </p>
+    ) : null;
+  }
+  switch (outcome.kind) {
+    case "moved":
+      return (
+        <p className="refused" role="alert">
+          <b>Not saved.</b> The patch was changed meanwhile. Copy your text, close and open it again.
+        </p>
+      );
+    case "failed":
+      return (
+        <p className="refused" role="alert">
+          <b>Not saved:</b> {outcome.text}.
+        </p>
+      );
+    case "notApplied":
+      return (
+        <p className="refused" role="alert">
+          <b>Saved{outcome.version ? ` as version ${outcome.version}` : ""}, not applied:</b> {outcome.text}.
+        </p>
+      );
+  }
+}
+
+/** The target of a layer opened from the Intent tab: a role, node labels, or one machine. */
+function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; onForm(f: Form): void; machines: { id: string; hostname: string }[]; ids: string }) {
+  const labelsBad = form.kind === "labels" && form.text.trim() !== "" && !parseLabels(form.text);
+  return (
+    <div className="f lt">
+      <label htmlFor={`${ids}-k`}>Reaches</label>
+      <select
+        id={`${ids}-k`}
+        value={form.kind}
+        onChange={(e) => {
+          const k = e.target.value;
+          onForm(k === "role" ? { kind: "role", role: "worker" } : k === "labels" ? { kind: "labels", text: "" } : { kind: "machine", machineId: "" });
+        }}
+      >
+        <option value="role">a role</option>
+        <option value="labels">machines with node labels</option>
+        <option value="machine">one machine</option>
+      </select>
+      {form.kind === "role" && (
+        <select aria-label="Role" value={form.role} onChange={(e) => onForm({ kind: "role", role: e.target.value as MachineRole })}>
+          <option value="controlplane">control planes</option>
+          <option value="worker">workers</option>
+        </select>
+      )}
+      {form.kind === "labels" && (
+        <>
+          <input
+            aria-label="Node labels"
+            className="mono"
+            placeholder="pool=gpu, zone=a"
+            value={form.text}
+            aria-invalid={labelsBad || undefined}
+            onChange={(e) => onForm({ kind: "labels", text: e.target.value })}
+          />
+          <span className={labelsBad ? "no" : "dim"}>{labelsBad ? "Write key=value, joined by commas." : "As the agent reads the Node, before a rollout."}</span>
+        </>
+      )}
+      {form.kind === "machine" && (
+        <select aria-label="Machine" value={form.machineId} onChange={(e) => onForm({ kind: "machine", machineId: e.target.value })}>
+          <option value="">choose a machine of {c.name}</option>
+          {machines.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.hostname}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}

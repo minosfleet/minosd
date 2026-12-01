@@ -1,0 +1,1388 @@
+package apiserver
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/netip"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/audit"
+	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// Apply requests: the owner asks the cluster's agent to apply a version of
+// the cluster's intent. The hub records the request; the agent in the
+// manage mode takes it over its link (ApplyLink), runs the engine in the
+// cluster and reports each machine as a state and a reason from closed
+// lists. Nothing of a configuration reaches the hub.
+//
+// Two switches, both needed: the cluster's setting apply (onRequest), which
+// an operator writes through the API, and the agent's mode (manage), which
+// the owner sets in the cluster and the agent says in its Hello. One
+// request of a cluster is unfinished at a time.
+//
+// A request the agent stops speaking of is not left open: pending for
+// ApplyLost without being taken, it fails notTaken; sent or running for
+// ApplyLost without a word of the agent, it fails agentLost. Reads show
+// that at once; the writes of the API and of the link, and the hub's
+// sweep, record it with an audit entry.
+
+// ApplyLost is how long a request may wait for the agent to take it, or go
+// without a word of the agent while it is sent or running. The agent
+// reports a request it runs at least every 15 seconds, and a machine's step
+// takes at most about eight minutes.
+const ApplyLost = 10 * time.Minute
+
+const applyPrefix = "ar"
+
+// The actions of the audit entries the hub writes itself.
+const auditApplyEnd = "endApplyRequest"
+
+// applyStep is one machine of a request as the hub keeps it.
+type applyStep struct {
+	Machine      string `json:"machine"`
+	ControlPlane bool   `json:"controlPlane"`
+	State        string `json:"state"`
+	Reason       string `json:"reason,omitempty"`
+	StartedAt    int64  `json:"startedAt,omitempty"`
+	EndedAt      int64  `json:"endedAt,omitempty"`
+	// Steps are the agent's log of the machine; none from an agent that
+	// keeps no log.
+	Steps        []applyLogStep `json:"steps,omitempty"`
+	StepsLeftOut int64          `json:"stepsLeftOut,omitempty"`
+}
+
+// applyLogStep is one step of a machine's log as the hub keeps it: words
+// of the contract's closed lists, an address, and paths of the intent.
+type applyLogStep struct {
+	Step         string         `json:"step"`
+	Outcome      string         `json:"outcome"`
+	At           int64          `json:"at"`
+	Reason       string         `json:"reason,omitempty"`
+	Gate         string         `json:"gate,omitempty"`
+	GateMachine  string         `json:"gateMachine,omitempty"`
+	Seconds      int64          `json:"seconds,omitempty"`
+	Paths        []applyLogPath `json:"paths,omitempty"`
+	PathsLeftOut int64          `json:"pathsLeftOut,omitempty"`
+}
+
+type applyLogPath struct {
+	Document string `json:"document"`
+	Path     string `json:"path"`
+}
+
+// agentRefusals are the reasons an agent may give for a run that reached no
+// machine: the engine's own refusals of a rollout and the agent's.
+var agentRefusals = map[string]bool{
+	string(server.ApplyReasonUnreachable):      true,
+	string(server.ApplyReasonMembersUnknown):   true,
+	string(server.ApplyReasonTooManyMachines):  true,
+	string(server.ApplyReasonBusy):             true,
+	string(server.ApplyReasonUnexpected):       true,
+	string(server.ApplyReasonIntentChanged):    true,
+	string(server.ApplyReasonIntentUnreadable): true,
+	// Only of a request limited to chosen machines (chosenSteps).
+	string(server.ApplyReasonChosenMachineGone): true,
+}
+
+// batchOf is how many workers of a request go at once after the first:
+// count machines or percent of the chosen workers; both 0 is one at a time.
+type batchOf struct{ count, percent uint32 }
+
+// set says whether the batch takes more than one worker at a time: "1" is
+// one at a time, which every agent does, and needs no word of the agent.
+func (b batchOf) set() bool { return b.count > 1 || b.percent != 0 }
+
+// maxBatch is the largest count and percentage of a batch.
+const maxBatch = 50
+
+// parseBatch reads workersAtOnce as the contract writes it: a number from 1
+// to maxBatch, with "%" for a percentage, in its plain form (no sign, no
+// leading zero, no space); nil is one at a time. ok is false for any other
+// text.
+func parseBatch(w *string) (b batchOf, ok bool) {
+	if w == nil {
+		return batchOf{}, true
+	}
+	text, percent := strings.CutSuffix(*w, "%")
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 1 || n > maxBatch || strconv.Itoa(n) != text {
+		return batchOf{}, false
+	}
+	if percent {
+		return batchOf{percent: uint32(n)}, true
+	}
+	return batchOf{count: uint32(n)}, true
+}
+
+// chosenOf is the addresses a request is limited to, in the order they were
+// named; nil for every machine of the cluster.
+func chosenOf(r store.ApplyRequest) ([]string, error) {
+	if !r.ChosenMachines.Valid {
+		return nil, nil
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(r.ChosenMachines.String), &out); err != nil || len(out) == 0 {
+		return nil, fmt.Errorf("chosen machines of apply request %s: not a list of machines", r.ID)
+	}
+	return out, nil
+}
+
+// chooseMachines resolves the machine ids a caller named to the addresses
+// the cluster's view names the machines by (the address a machine's id is
+// derived from, MachineID). rule is set when the ids are refused: one named
+// twice, or one that is not a machine of the cluster now.
+func chooseMachines(ctx context.Context, q store.Queries, clusterID string, ids []string) (addrs []string, rule server.ApplyMachinesRule, err error) {
+	// An empty list is no choice: taken as one it would read as nil, a
+	// request of every machine. The contract refuses it too; the hub does
+	// not rest on that.
+	if len(ids) == 0 {
+		return nil, server.ApplyMachinesNone, nil
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			return nil, server.ApplyMachinesTwice, nil
+		}
+		seen[id] = true
+	}
+	machines, err := clusterMachines(ctx, q, clusterID)
+	if err != nil {
+		return nil, "", err
+	}
+	byID := map[string]string{}
+	for _, m := range machines {
+		// The view names a machine by an address, and its id is derived
+		// from it: a machine whose id is not that address's is not taken.
+		a, err := netip.ParseAddr(m.Hostname)
+		if err != nil || a.Zone() != "" || a.String() != m.Hostname || MachineID(clusterID, m.Hostname) != m.Id {
+			continue
+		}
+		byID[m.Id] = m.Hostname
+	}
+	for _, id := range ids {
+		a, ok := byID[id]
+		if !ok {
+			return nil, server.ApplyMachinesUnknown, nil
+		}
+		addrs = append(addrs, a)
+	}
+	return addrs, "", nil
+}
+
+// chosenSteps holds a report of a request to its chosen machines: a machine
+// it names is reported as any machine of a run, every other one notChosen,
+// and the end of the run names every chosen machine; a request of every
+// machine has none notChosen, and only a request of chosen machines may be
+// refused chosenMachineGone. The hub cannot stop an agent that changed a
+// machine it was not given; it refuses to keep a report that says so, and
+// the refusal stops the run.
+func chosenSteps(r *linkv1alpha1.ApplyProgressRequest, steps []applyStep, chosen []string) error {
+	notChosen := string(server.MachineApplyNotChosen)
+	// A machine the run was not given has no log: steps on it would show
+	// work on a machine the owner did not offer.
+	for _, st := range steps {
+		if st.State == notChosen && (len(st.Steps) > 0 || st.StepsLeftOut > 0) {
+			return applyRefused("steps on a machine that was not chosen")
+		}
+	}
+	if chosen == nil {
+		for _, st := range steps {
+			if st.State == notChosen {
+				return applyRefused("a machine not chosen in a request of every machine")
+			}
+		}
+		if r.GetRefused() == string(server.ApplyReasonChosenMachineGone) {
+			return applyRefused("a chosen machine gone in a request of every machine")
+		}
+		return nil
+	}
+	in := map[string]bool{}
+	for _, a := range chosen {
+		in[a] = true
+	}
+	named := 0
+	for _, st := range steps {
+		switch {
+		case in[st.Machine] && st.State == notChosen:
+			return applyRefused("a chosen machine reported not chosen")
+		case !in[st.Machine] && st.State != notChosen:
+			return applyRefused("a machine that was not chosen reported in the run")
+		case in[st.Machine]:
+			named++
+		}
+	}
+	if r.GetPhase() == linkv1alpha1.ApplyPhase_APPLY_PHASE_ENDED && r.GetRefused() == "" && named != len(chosen) {
+		return applyRefused("the end of a run that does not name every chosen machine")
+	}
+	return nil
+}
+
+func applyFinal(state string) bool {
+	switch server.ApplyRequestState(state) {
+	case server.ApplyDone, server.ApplyFailed, server.ApplyCanceled:
+		return true
+	}
+	return false
+}
+
+// applyDue returns the state a request is in at now: an open one that
+// waited too long is failed, at the moment its bound ran out (at). changed
+// says that it differs from the row.
+func applyDue(r store.ApplyRequest, now time.Time, lost time.Duration) (state, reason string, at time.Time, changed bool) {
+	orAt := func(v sql.NullInt64, or int64) time.Time {
+		if v.Valid {
+			return store.Time(v.Int64)
+		}
+		return store.Time(or)
+	}
+	switch server.ApplyRequestState(r.State) {
+	case server.ApplyPending:
+		if end := store.Time(r.CreatedAt).Add(lost); !now.Before(end) {
+			return string(server.ApplyFailed), string(server.ApplyReasonNotTaken), end, true
+		}
+	case server.ApplySent, server.ApplyRunning:
+		heard := orAt(r.HeardAt, r.CreatedAt)
+		if r.SentAt.Valid && store.Time(r.SentAt.Int64).After(heard) {
+			heard = store.Time(r.SentAt.Int64)
+		}
+		if end := heard.Add(lost); !now.Before(end) {
+			return string(server.ApplyFailed), string(server.ApplyReasonAgentLost), end, true
+		}
+	}
+	return r.State, r.Reason.String, time.Time{}, false
+}
+
+// applyEnder writes the end of requests with their audit entries and
+// events, inside a transaction of the caller.
+type applyEnder struct {
+	audit *audit.Recorder
+	batch *events.Batch
+	// announces are the audit entries' announcements, after the commit.
+	announces []func()
+	// woken are the clusters whose agent is told after the commit: a
+	// request was made, or one the agent has was asked to stop.
+	woken []string
+}
+
+// tell tells the agents of the clusters woken, after the commit.
+func (s *Server) tell(e *applyEnder) {
+	if s.applyWord == nil {
+		return
+	}
+	for _, id := range e.woken {
+		s.applyWord(id)
+	}
+}
+
+// end makes r final with state and reason, writes it, and records the end.
+func (e *applyEnder) end(ctx context.Context, q store.Queries, r *store.ApplyRequest, state, reason string, now time.Time) error {
+	return e.endAt(ctx, q, r, state, reason, now, now)
+}
+
+// endAt is end with the time the request ended, which may be before now.
+func (e *applyEnder) endAt(ctx context.Context, q store.Queries, r *store.ApplyRequest, state, reason string, now, ended time.Time) error {
+	r.State, r.UpdatedAt = state, store.Micros(now)
+	r.Reason = sql.NullString{String: reason, Valid: reason != ""}
+	r.EndedAt = sql.NullInt64{Int64: store.Micros(ended), Valid: true}
+	if _, err := q.UpdateApplyRequest(ctx, *r); err != nil {
+		return err
+	}
+	e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, r.ClusterID)
+	if e.audit == nil {
+		return nil
+	}
+	outcome := audit.OutcomeSuccess
+	if state == string(server.ApplyFailed) {
+		outcome = audit.OutcomeFailed
+	}
+	why := state
+	if reason != "" {
+		why += " " + reason
+	}
+	announce, err := e.audit.Within(ctx, q, audit.Entry{ActorKind: audit.ActorSystem, Action: auditApplyEnd, ResourceType: "apply-requests",
+		ResourceID: r.ID, Outcome: outcome, Status: 200, Reason: why})
+	if err != nil {
+		return err
+	}
+	e.announces = append(e.announces, announce)
+	return nil
+}
+
+func (e *applyEnder) flush(p events.Publisher) {
+	if p != nil {
+		e.batch.Flush(p)
+	}
+	for _, a := range e.announces {
+		a()
+	}
+}
+
+// expireOpen records the end of the cluster's open requests that waited
+// too long, and returns the requests of the cluster that are still open.
+// It reads the open rows only.
+func expireOpen(ctx context.Context, q store.Queries, e *applyEnder, clusterID string, now time.Time, lost time.Duration) ([]store.ApplyRequest, error) {
+	rows, err := q.ListOpenApplyRequestsOfCluster(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	var open []store.ApplyRequest
+	for i := range rows {
+		if state, reason, at, changed := applyDue(rows[i], now, lost); changed {
+			if err := e.endAt(ctx, q, &rows[i], state, reason, now, at); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		open = append(open, rows[i])
+	}
+	return open, nil
+}
+
+// requestOf reads a request of the cluster; nil when the cluster has none
+// of that id.
+func requestOf(ctx context.Context, q store.Queries, clusterID, id string) (*store.ApplyRequest, error) {
+	r, err := q.GetApplyRequest(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case r.ClusterID != clusterID:
+		return nil, nil
+	}
+	return &r, nil
+}
+
+// openOf returns the cluster's unfinished request, or nil.
+func openOf(rows []store.ApplyRequest) *store.ApplyRequest {
+	for i := range rows {
+		if !applyFinal(rows[i].State) {
+			return &rows[i]
+		}
+	}
+	return nil
+}
+
+func actorOf(ctx context.Context) (kind string, id sql.NullString) {
+	kind = string(server.ActorKindAnonymous)
+	if p := auth.From(ctx); p != nil {
+		kind = p.Kind
+		id = store.NullString(ptr(p.ActorID()))
+	}
+	return kind, id
+}
+
+// applyView renders a request as the API shows it at now. machines are
+// the ids of the cluster's machines in its view.
+func applyView(r store.ApplyRequest, now time.Time, lost time.Duration, machines map[string]bool) (server.ApplyRequest, error) {
+	state, reason, lostAt, _ := applyDue(r, now, lost)
+	out := server.ApplyRequest{
+		Id:              r.ID,
+		ClusterId:       r.ClusterID,
+		IntentVersion:   r.IntentVersion,
+		State:           server.ApplyRequestState(state),
+		CancelRequested: r.CancelRequested,
+		RequestedBy:     server.Actor{Kind: server.ActorKind(r.RequestedByKind), Id: store.StringPtr(r.RequestedByID)},
+		CreatedAt:       store.Time(r.CreatedAt),
+		UpdatedAt:       store.Time(r.UpdatedAt),
+		SentAt:          store.NullTime(r.SentAt),
+		StartedAt:       store.NullTime(r.StartedAt),
+		EndedAt:         store.NullTime(r.EndedAt),
+		Machines:        []server.MachineApplyProgress{},
+	}
+	chosen, err := chosenOf(r)
+	if err != nil {
+		return out, err
+	}
+	if chosen != nil {
+		ids := make([]string, 0, len(chosen))
+		for _, a := range chosen {
+			ids = append(ids, MachineID(r.ClusterID, a))
+		}
+		out.MachineIds = &ids
+	}
+	if r.WorkersAtOnce.Valid {
+		out.WorkersAtOnce = ptr(r.WorkersAtOnce.String)
+	}
+	if reason != "" {
+		out.Reason = ptr(server.ApplyRequestReason(reason))
+	}
+	if state != r.State {
+		// Shown failed at the read, at the moment its bound ran out; the
+		// end is recorded by the next write, with the same time.
+		out.EndedAt = ptr(lostAt.UTC().Truncate(time.Microsecond))
+	}
+	if r.CanceledByKind.Valid {
+		out.CanceledBy = &server.Actor{Kind: server.ActorKind(r.CanceledByKind.String), Id: store.StringPtr(r.CanceledByID)}
+	}
+	var steps []applyStep
+	if err := json.Unmarshal([]byte(r.Machines), &steps); err != nil {
+		return out, fmt.Errorf("machines of apply request %s: %w", r.ID, err)
+	}
+	for _, st := range steps {
+		m := server.MachineApplyProgress{Machine: st.Machine, ControlPlane: st.ControlPlane, State: server.MachineApplyState(st.State)}
+		if id := MachineID(r.ClusterID, st.Machine); machines[id] {
+			m.MachineId = ptr(id)
+		}
+		if st.Reason != "" {
+			m.Reason = ptr(server.MachineApplyReason(st.Reason))
+		}
+		if st.StartedAt > 0 {
+			m.StartedAt = ptr(store.Time(st.StartedAt))
+		}
+		if st.EndedAt > 0 {
+			m.EndedAt = ptr(store.Time(st.EndedAt))
+		}
+		if len(st.Steps) > 0 {
+			steps := make([]server.MachineApplyStep, 0, len(st.Steps))
+			for _, ls := range st.Steps {
+				steps = append(steps, logStepView(ls))
+			}
+			m.Steps = &steps
+		}
+		if st.StepsLeftOut > 0 {
+			m.StepsLeftOut = ptr(int32(min(st.StepsLeftOut, math.MaxInt32)))
+		}
+		out.Machines = append(out.Machines, m)
+	}
+	return out, nil
+}
+
+// logStepView is a step of a machine's log as the API shows it.
+func logStepView(ls applyLogStep) server.MachineApplyStep {
+	v := server.MachineApplyStep{Step: server.ApplyStepKind(ls.Step), Outcome: server.ApplyStepOutcome(ls.Outcome), At: store.Time(ls.At)}
+	if ls.Reason != "" {
+		v.Reason = ptr(server.MachineApplyReason(ls.Reason))
+	}
+	if ls.Gate != "" {
+		v.Gate = ptr(server.ApplyGate(ls.Gate))
+	}
+	if ls.GateMachine != "" {
+		v.GateMachine = ptr(ls.GateMachine)
+	}
+	if ls.Seconds > 0 {
+		v.Seconds = ptr(int32(min(ls.Seconds, math.MaxInt32)))
+	}
+	if len(ls.Paths) > 0 {
+		paths := make([]server.ApplyStepPath, 0, len(ls.Paths))
+		for _, p := range ls.Paths {
+			paths = append(paths, server.ApplyStepPath{Document: p.Document, Path: p.Path})
+		}
+		v.Paths = &paths
+	}
+	if ls.PathsLeftOut > 0 {
+		v.PathsLeftOut = ptr(int32(min(ls.PathsLeftOut, math.MaxInt32)))
+	}
+	return v
+}
+
+// machineIDs are the ids of the machines in the cluster's view: a machine
+// is named by the address it is read at, as in a snapshot.
+func machineIDs(ctx context.Context, q store.Queries, clusterID string) (map[string]bool, error) {
+	rows, err := q.ListClusterMachines(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, m := range rows {
+		out[m.ID] = true
+	}
+	return out, nil
+}
+
+func applyLocation(clusterID, id string) string {
+	return apiPrefix + "/clusters/" + clusterID + "/apply-requests/" + id
+}
+
+func applyProblem(detail string, why server.ApplyConflict) server.ApplyProblem {
+	p := problem(409, detail)
+	return server.ApplyProblem{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, Conflict: why}
+}
+
+func (s *Server) applyLostAfter() time.Duration {
+	if s.applyLost > 0 {
+		return s.applyLost
+	}
+	return ApplyLost
+}
+
+// CreateApplyRequest records an apply request, pending.
+func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyRequestRequestObject) (resp server.CreateApplyRequestResponseObject, err error) {
+	body := *req.Body
+	scope := idemScope(ctx, "createApplyRequest/"+req.ClusterId)
+	// The stored text is judged outside the transaction, as the intent's
+	// read does; the transaction holds the version and the digest to it.
+	var judged intentSet
+	if err := s.store.Read(ctx, func(q store.Queries) error {
+		set, found, err := readIntentSet(ctx, q, req.ClusterId)
+		if found {
+			judged = set
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	served := !judged.none() && judged.served()
+	ender := &applyEnder{audit: s.audit, batch: &events.Batch{}}
+	now := s.now()
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		ender.batch, ender.announces, ender.woken = ev, nil, nil
+		c, err := q.GetCluster(ctx, req.ClusterId)
+		if errors.Is(err, store.ErrNotFound) {
+			resp = server.CreateApplyRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		prev, reqHash, mismatch, err := s.replay(ctx, q, scope, req.Params.IdempotencyKey, body)
+		if err != nil {
+			return err
+		}
+		if mismatch {
+			p := problem(422, idempotencyMismatch)
+			resp = server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}
+			return nil
+		}
+		if prev != nil {
+			var first server.ApplyRequest
+			if err := json.Unmarshal([]byte(prev.Response), &first); err != nil {
+				return err
+			}
+			// The record keeps no name: it is read now, as on every read.
+			if err := nameRequest(ctx, q, &first); err != nil {
+				return err
+			}
+			resp = server.CreateApplyRequest201JSONResponse{Body: first, Headers: server.CreateApplyRequest201ResponseHeaders{Location: applyLocation(first.ClusterId, first.Id)}}
+			return nil
+		}
+		batch, ok := parseBatch(body.WorkersAtOnce)
+		if !ok {
+			p := problem(422, "workersAtOnce is a number of machines from 1 to 50 (\"5\") or a percentage of the chosen workers from 1 to 50 (\"10%\")")
+			resp = server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}
+			return nil
+		}
+		var chosen []string
+		if body.MachineIds != nil {
+			var rule server.ApplyMachinesRule
+			if chosen, rule, err = chooseMachines(ctx, q, req.ClusterId, *body.MachineIds); err != nil {
+				return err
+			}
+			if rule != "" {
+				detail := "a machine is named twice: name each machine once"
+				switch rule {
+				case server.ApplyMachinesUnknown:
+					detail = "a machine id is not one of the cluster's machines now: read the cluster's machines again"
+				case server.ApplyMachinesNone:
+					detail = "the list of machines is empty: leave it out for a request of every machine"
+				}
+				p := problem(422, detail)
+				resp = server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, Rule: &rule}
+				return nil
+			}
+		}
+		rows, err := expireOpen(ctx, q, ender, req.ClusterId, now, s.applyLostAfter())
+		if err != nil {
+			return err
+		}
+		cur, found, err := readIntentSet(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		takes, err := takesLayers(ctx, q, c)
+		if err != nil {
+			return err
+		}
+		unresolved, err := cur.unresolved(ctx, q)
+		if err != nil {
+			return err
+		}
+		takesRem, err := takesRemovals(ctx, q, c)
+		if err != nil {
+			return err
+		}
+		takesBatch, err := takesBatches(ctx, q, c)
+		if err != nil {
+			return err
+		}
+		switch {
+		case c.ApplySetting != store.ApplyOnRequest:
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's setting apply is report: the hub takes no apply request for it", server.ApplyConflictApplyOff))
+			return nil
+		case c.AgentMode != store.AgentManage:
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.ApplyConflictAgentObserves))
+			return nil
+		case chosen != nil && !c.AgentChooses:
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes a request limited to chosen machines (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotChoose))
+			return nil
+		case batch.set() && !takesBatch:
+			// An agent that does not take batches would run the request one
+			// machine at a time, not as the caller was told.
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes workers in batches (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade; or leave workersAtOnce out", server.ApplyConflictAgentCannotBatch))
+			return nil
+		case !found || cur.Version != body.IntentVersion:
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent))
+			return nil
+		case cur.none():
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused))
+			return nil
+		case len(cur.layers) > 0 && !takes:
+			// An agent that does not take layers would apply the text
+			// without them.
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has targeted layers and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer))
+			return nil
+		case cur.hasRemovals() && !takesRem:
+			// An agent that does not take removals would apply the rest
+			// without them.
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has removals (the revert of an apply) and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotRemove))
+			return nil
+		case unresolved:
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("a layer of the intent is for a machine this hub cannot name now by the address the agent knows it by (it left the cluster's view, or its address changed): replace or delete the layer first", server.ApplyConflictMachineLayerUnresolved))
+			return nil
+		case !sameSet(cur, judged) || !served:
+			if sameSet(cur, judged) {
+				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused))
+			} else {
+				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent changed while the request was made; read it again", server.ApplyConflictIntentNotCurrent))
+			}
+			return nil
+		case openOf(rows) != nil:
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen))
+			return nil
+		}
+		kind, id := actorOf(ctx)
+		row := store.ApplyRequest{
+			ID: newID(applyPrefix), ClusterID: req.ClusterId, IntentVersion: cur.Version, IntentDigest: cur.digest,
+			State: string(server.ApplyPending), RequestedByKind: kind, RequestedByID: id,
+			CreatedAt: store.Micros(now), UpdatedAt: store.Micros(now), Machines: "[]",
+		}
+		if chosen != nil {
+			b, err := json.Marshal(chosen)
+			if err != nil {
+				return err
+			}
+			row.ChosenMachines = sql.NullString{String: string(b), Valid: true}
+		}
+		if body.WorkersAtOnce != nil {
+			row.WorkersAtOnce = sql.NullString{String: *body.WorkersAtOnce, Valid: true}
+		}
+		// What the machines had at the intent's paths now, for a later
+		// revert of this request to tell a field it adds from one it
+		// changes.
+		before, err := pathsBefore(ctx, q, cur, now)
+		if err != nil {
+			return err
+		}
+		row.PathsBefore = sql.NullString{String: before, Valid: true}
+		if err := q.InsertApplyRequest(ctx, row); err != nil {
+			return err
+		}
+		gone, err := q.DeleteApplyRequestsBeyond(ctx, req.ClusterId, store.ApplyRequestsKept)
+		if err != nil {
+			return err
+		}
+		for _, id := range gone {
+			ev.Publish(server.ResourceKindApplyRequest, id, server.Deleted, req.ClusterId)
+		}
+		view, err := applyView(row, now, s.applyLostAfter(), nil)
+		if err != nil {
+			return err
+		}
+		// The idempotency record keeps the view without names.
+		kept := view
+		if err := nameRequest(ctx, q, &view); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindApplyRequest, row.ID, server.Created, row.ClusterID)
+		ender.woken = append(ender.woken, row.ClusterID)
+		resp = server.CreateApplyRequest201JSONResponse{Body: view, Headers: server.CreateApplyRequest201ResponseHeaders{Location: applyLocation(row.ClusterID, row.ID)}}
+		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
+	})
+	if err == nil {
+		ender.flush(nil)
+		s.tell(ender)
+	}
+	return resp, err
+}
+
+// applyRows reads a cluster's requests with the ids of its machines and
+// the names of the users who asked or canceled; found is false when there
+// is no such cluster.
+func (s *Server) applyRows(ctx context.Context, clusterID string) (rows []store.ApplyRequest, machines map[string]bool, names userNames, found bool, err error) {
+	names = userNames{}
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		if found, err = clusterExists(ctx, q, clusterID); err != nil || !found {
+			return err
+		}
+		if rows, err = q.ListApplyRequests(ctx, clusterID); err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if err := names.read(ctx, q, &server.Actor{Kind: server.ActorKind(r.RequestedByKind), Id: store.StringPtr(r.RequestedByID)}); err != nil {
+				return err
+			}
+			if r.CanceledByKind.Valid {
+				if err := names.read(ctx, q, &server.Actor{Kind: server.ActorKind(r.CanceledByKind.String), Id: store.StringPtr(r.CanceledByID)}); err != nil {
+					return err
+				}
+			}
+		}
+		machines, err = machineIDs(ctx, q, clusterID)
+		return err
+	})
+	return rows, machines, names, found, err
+}
+
+// named sets the names of a request's actors from names.
+func named(v *server.ApplyRequest, names userNames) {
+	names.fill(&v.RequestedBy)
+	names.fill(v.CanceledBy)
+}
+
+var applySorts = map[server.ApplyRequestSort]sortSpec[server.ApplyRequest]{
+	server.ApplyRequestSortCreatedAt:      {key: func(r server.ApplyRequest) string { return r.CreatedAt.UTC().Format(sortableTime) }},
+	server.ApplyRequestSortMinusCreatedAt: {key: func(r server.ApplyRequest) string { return r.CreatedAt.UTC().Format(sortableTime) }, desc: true},
+}
+
+const sortableTime = "2006-01-02T15:04:05.000000Z"
+
+// ListApplyRequests lists a cluster's requests.
+func (s *Server) ListApplyRequests(ctx context.Context, req server.ListApplyRequestsRequestObject) (server.ListApplyRequestsResponseObject, error) {
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.ApplyRequestSortMinusCreatedAt)
+	}
+	spec, ok := applySorts[*p.Sort]
+	if !ok {
+		return server.ListApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
+	}
+	rows, machines, names, found, err := s.applyRows(ctx, req.ClusterId)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return server.ListApplyRequests404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	now := s.now()
+	var items []server.ApplyRequest
+	for _, r := range rows {
+		v, err := applyView(r, now, s.applyLostAfter(), machines)
+		if err != nil {
+			return nil, err
+		}
+		named(&v, names)
+		if p.State != nil && !contains(*p.State, v.State) {
+			continue
+		}
+		items = append(items, v)
+	}
+	page, next, err := paginate(items, func(r server.ApplyRequest) string { return r.Id }, spec, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListApplyRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+func contains[T comparable](list []T, v T) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// GetApplyRequest reads one request of a cluster.
+func (s *Server) GetApplyRequest(ctx context.Context, req server.GetApplyRequestRequestObject) (server.GetApplyRequestResponseObject, error) {
+	rows, machines, names, found, err := s.applyRows(ctx, req.ClusterId)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		for _, r := range rows {
+			if r.ID == req.Id {
+				v, err := applyView(r, s.now(), s.applyLostAfter(), machines)
+				if err != nil {
+					return nil, err
+				}
+				named(&v, names)
+				return server.GetApplyRequest200JSONResponse(v), nil
+			}
+		}
+	}
+	return server.GetApplyRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request")), nil
+}
+
+// CancelApplyRequest cancels a request: at once when the agent has not
+// taken it, by asking the agent to stop when it runs.
+func (s *Server) CancelApplyRequest(ctx context.Context, req server.CancelApplyRequestRequestObject) (resp server.CancelApplyRequestResponseObject, err error) {
+	ender := &applyEnder{audit: s.audit, batch: &events.Batch{}}
+	now := s.now()
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		ender.batch, ender.announces, ender.woken = ev, nil, nil
+		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			resp = server.CancelApplyRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request"))
+			return err
+		}
+		if _, err := expireOpen(ctx, q, ender, req.ClusterId, now, s.applyLostAfter()); err != nil {
+			return err
+		}
+		r, err := requestOf(ctx, q, req.ClusterId, req.Id)
+		if err != nil {
+			return err
+		}
+		if r == nil {
+			resp = server.CancelApplyRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request"))
+			return nil
+		}
+		if err := s.cancelOne(ctx, q, ender, r, now); err != nil {
+			return err
+		}
+		if applyFinal(r.State) && r.State != string(server.ApplyCanceled) {
+			resp = server.CancelApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the request has ended: it can no longer be canceled", server.ApplyConflictEnded))
+			return nil
+		}
+		machines, err := machineIDs(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		v, err := applyView(*r, now, s.applyLostAfter(), machines)
+		if err != nil {
+			return err
+		}
+		if err := nameRequest(ctx, q, &v); err != nil {
+			return err
+		}
+		resp = server.CancelApplyRequest200JSONResponse(v)
+		return nil
+	})
+	if err == nil {
+		ender.flush(nil)
+		s.tell(ender)
+	}
+	return resp, err
+}
+
+// cancelOne cancels an open request for the caller: one the agent was not
+// given ends canceled; one it was given (sent or running) is marked for the
+// agent to stop, and ends on its word or by the bound. A final one is left
+// as it is.
+func (s *Server) cancelOne(ctx context.Context, q store.Queries, e *applyEnder, r *store.ApplyRequest, now time.Time) error {
+	if applyFinal(r.State) || r.CancelRequested {
+		return nil
+	}
+	kind, id := actorOf(ctx)
+	r.CanceledByKind, r.CanceledByID = sql.NullString{String: kind, Valid: true}, id
+	r.CancelRequested = true
+	// The bound of a canceled request runs from the cancel; no report of
+	// the agent moves it (Progress), so the request ends within it.
+	r.HeardAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	if server.ApplyRequestState(r.State) == server.ApplyPending {
+		return e.end(ctx, q, r, string(server.ApplyCanceled), string(server.ApplyReasonCanceled), now)
+	}
+	r.UpdatedAt = store.Micros(now)
+	if _, err := q.UpdateApplyRequest(ctx, *r); err != nil {
+		return err
+	}
+	e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, r.ClusterID)
+	// The agent has it, or may: told at once, so that the stop does not
+	// wait for the run's next report.
+	e.woken = append(e.woken, r.ClusterID)
+	return nil
+}
+
+// cancelAll cancels the cluster's open requests for the caller: the
+// cluster's setting went to report.
+func (s *Server) cancelAll(ctx context.Context, q store.Queries, e *applyEnder, clusterID string, now time.Time) error {
+	rows, err := expireOpen(ctx, q, e, clusterID, now, s.applyLostAfter())
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if err := s.cancelOne(ctx, q, e, &rows[i], now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ApplyLink is the hub's side of apply requests on the agent link
+// (link.ApplyHooks). It writes inside the link's transactions.
+type ApplyLink struct {
+	// Audit records the end of a request; nil records nothing.
+	Audit *audit.Recorder
+	// Events gives where the events go; nil for none.
+	Events func() events.Publisher
+	// Lost overrides ApplyLost.
+	Lost time.Duration
+}
+
+func (a *ApplyLink) lost() time.Duration {
+	if a.Lost > 0 {
+		return a.Lost
+	}
+	return ApplyLost
+}
+
+func (a *ApplyLink) ender() *applyEnder { return &applyEnder{audit: a.Audit, batch: &events.Batch{}} }
+
+func (a *ApplyLink) announce(e *applyEnder) func() {
+	if len(e.announces) == 0 && e.batch.Empty() {
+		return nil
+	}
+	return func() {
+		var p events.Publisher
+		if a.Events != nil {
+			p = a.Events()
+		}
+		e.flush(p)
+	}
+}
+
+// Mode records the agent's mode; an agent that observes fails the
+// cluster's unfinished requests.
+func (a *ApplyLink) Mode(ctx context.Context, q store.Queries, clusterID string, manage, chooses bool, layersEpoch, removalsEpoch, batchesEpoch int64, now time.Time) (func(), error) {
+	c, err := q.GetCluster(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	mode := store.AgentObserve
+	if manage {
+		mode = store.AgentManage
+	}
+	e := a.ender()
+	chooses = manage && chooses
+	if !manage {
+		batchesEpoch = 0
+	}
+	if c.AgentMode != mode || c.AgentChooses != chooses || c.AgentLayersEpoch != layersEpoch || c.AgentRemovalsEpoch != removalsEpoch || c.AgentBatchesEpoch != batchesEpoch {
+		if _, err := q.SetClusterAgentMode(ctx, clusterID, mode, chooses, layersEpoch, removalsEpoch, batchesEpoch); err != nil {
+			return nil, err
+		}
+		e.batch.Publish(server.ResourceKindCluster, clusterID, server.Updated, clusterID)
+	}
+	if !manage {
+		rows, err := expireOpen(ctx, q, e, clusterID, now, a.lost())
+		if err != nil {
+			return nil, err
+		}
+		for i := range rows {
+			if !applyFinal(rows[i].State) {
+				if err := e.end(ctx, q, &rows[i], string(server.ApplyFailed), string(server.ApplyReasonAgentObserves), now); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return a.announce(e), nil
+}
+
+// Offer gives the cluster's agent its unfinished request: a pending one,
+// marked sent, or the one sent before, whose answer may have been lost.
+func (a *ApplyLink) Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (*linkv1alpha1.ApplyOffer, func(), error) {
+	c, err := q.GetCluster(ctx, clusterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	e := a.ender()
+	rows, err := expireOpen(ctx, q, e, clusterID, now, a.lost())
+	if err != nil {
+		return nil, nil, err
+	}
+	r := openOf(rows)
+	if r == nil || c.AgentMode != store.AgentManage || server.ApplyRequestState(r.State) == server.ApplyRunning {
+		return nil, a.announce(e), nil
+	}
+	// A request is offered in one session only: asked for from another,
+	// the run it was given to may go on in the cluster unheard, and a
+	// second one must not begin. Offered again in the same session (the
+	// answer may have been lost), it is not heard of: an agent that keeps
+	// asking and never takes it does not keep it open past the bound.
+	switch {
+	case r.State == string(server.ApplySent) && (!r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch):
+		if err := e.end(ctx, q, r, string(server.ApplyFailed), string(server.ApplyReasonAgentLost), now); err != nil {
+			return nil, nil, err
+		}
+		return nil, a.announce(e), nil
+	case r.State == string(server.ApplySent) && r.CancelRequested:
+		// The agent asks in the session it was given the request in: it
+		// runs nothing (it asks only then), so the cancel ends it.
+		if err := e.end(ctx, q, r, string(server.ApplyCanceled), string(server.ApplyReasonCanceled), now); err != nil {
+			return nil, nil, err
+		}
+		return nil, a.announce(e), nil
+	}
+	if c.ApplySetting != store.ApplyOnRequest {
+		// The setting is written with the cancel of the open requests; a
+		// request that is open under report is not given.
+		return nil, a.announce(e), nil
+	}
+	cur, found, err := readIntentSet(ctx, q, clusterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	chosen, err := chosenOf(*r)
+	if err != nil {
+		return nil, nil, err
+	}
+	unresolved, err := cur.unresolved(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	var stored *string
+	if r.WorkersAtOnce.Valid {
+		stored = &r.WorkersAtOnce.String
+	}
+	batch, ok := parseBatch(stored)
+	if !ok {
+		// The store holds only the texts parseBatch reads.
+		return nil, nil, fmt.Errorf("apply request %s: workersAtOnce is not one of the texts the store takes", r.ID)
+	}
+	why := ""
+	switch {
+	case !found || cur.Version != r.IntentVersion || cur.digest != r.IntentDigest:
+		why = string(server.ApplyReasonIntentChanged)
+	case !cur.served():
+		why = string(server.ApplyReasonIntentRefused)
+	case len(cur.layers) > 0 && c.AgentLayersEpoch != epoch:
+		// An agent that did not say in this session that it takes layers
+		// is given no request on an intent that has them: it would apply
+		// the text alone.
+		why = string(server.ApplyReasonAgentCannotLayer)
+	case cur.hasRemovals() && c.AgentRemovalsEpoch != epoch:
+		// Nor one on an intent with removals to an agent that did not say
+		// it takes them: it would apply the rest without them.
+		why = string(server.ApplyReasonAgentCannotRemove)
+	case unresolved:
+		why = string(server.ApplyReasonMachineLayerUnresolved)
+	case chosen != nil && !c.AgentChooses:
+		// An agent that does not take chosen machines is given no such
+		// request: it could run it as a request of every machine.
+		why = string(server.ApplyReasonAgentCannotChoose)
+	case batch.set() && c.AgentBatchesEpoch != epoch:
+		// Nor one with a batch to an agent that did not say in this session
+		// that it takes batches: it would run it one machine at a time.
+		why = string(server.ApplyReasonAgentCannotBatch)
+	}
+	if why != "" {
+		if err := e.end(ctx, q, r, string(server.ApplyFailed), why, now); err != nil {
+			return nil, nil, err
+		}
+		return nil, a.announce(e), nil
+	}
+	switch {
+	case r.State == string(server.ApplyPending):
+		r.State, r.SentAt, r.UpdatedAt = string(server.ApplySent), sql.NullInt64{Int64: store.Micros(now), Valid: true}, store.Micros(now)
+		r.SentEpoch = sql.NullInt64{Int64: epoch, Valid: true}
+		if _, err := q.UpdateApplyRequest(ctx, *r); err != nil {
+			return nil, nil, err
+		}
+		e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, clusterID)
+	}
+	return &linkv1alpha1.ApplyOffer{Request: r.ID, IntentVersion: uint64(r.IntentVersion), IntentDigest: r.IntentDigest, Machines: chosen,
+		BatchCount: batch.count, BatchPercent: batch.percent}, a.announce(e), nil
+}
+
+// ErrApplyReportRefused is wrapped, with content.ErrRefused, by every
+// refusal of an apply report. Its words name a rule, never what the agent
+// sent.
+var ErrApplyReportRefused = errors.New("the apply report is refused")
+
+func applyRefused(rule string) error {
+	return fmt.Errorf("%w: %w: %s", content.ErrRefused, ErrApplyReportRefused, rule)
+}
+
+// timeBound is how far a time the agent reports may be from the hub's
+// clock; one further is not kept.
+const timeBound = 24 * time.Hour
+
+// applySteps holds a report's machines to their closed lists.
+func applySteps(r *linkv1alpha1.ApplyProgressRequest, now time.Time) ([]applyStep, error) {
+	seen := map[string]bool{}
+	out := make([]applyStep, 0, len(r.GetMachines()))
+	keep := func(us int64) int64 {
+		if us <= 0 {
+			return 0
+		}
+		t := store.Time(us)
+		if t.Before(now.Add(-timeBound)) || t.After(now.Add(timeBound)) {
+			return 0
+		}
+		return us
+	}
+	for _, m := range r.GetMachines() {
+		addr, err := netip.ParseAddr(m.GetMachine())
+		if err != nil || addr.Zone() != "" || addr.String() != m.GetMachine() {
+			return nil, applyRefused("a machine that is not an address")
+		}
+		if seen[m.GetMachine()] {
+			return nil, applyRefused("a machine named twice")
+		}
+		seen[m.GetMachine()] = true
+		if !server.MachineApplyState(m.GetState()).Valid() {
+			return nil, applyRefused("a state that is not one of the list")
+		}
+		if m.GetReason() != "" && !server.MachineApplyReason(m.GetReason()).Valid() {
+			return nil, applyRefused("a reason that is not one of the list")
+		}
+		st := applyStep{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
+			StartedAt: keep(m.GetStartedMicros()), EndedAt: keep(m.GetEndedMicros()), StepsLeftOut: int64(m.GetStepsLeftOut())}
+		if len(m.GetSteps()) > maxLogSteps {
+			return nil, applyRefused("more steps of a machine than its bound")
+		}
+		for _, ls := range m.GetSteps() {
+			kept, err := logStep(ls, keep)
+			if err != nil {
+				return nil, err
+			}
+			st.Steps = append(st.Steps, kept)
+		}
+		out = append(out, st)
+	}
+	if r.GetRefused() != "" && !agentRefusals[r.GetRefused()] {
+		return nil, applyRefused("a refusal of the run that is not one of the list")
+	}
+	return out, nil
+}
+
+// Bounds of a machine's log: the agent's (internal/agent/apply).
+const (
+	maxLogSteps     = 16
+	maxLogStepPaths = 16
+)
+
+// logStep holds a step of a machine's log to its closed lists. Its paths
+// are held to the intent's by holdPaths.
+func logStep(ls *linkv1alpha1.ApplyLogStep, keep func(int64) int64) (applyLogStep, error) {
+	out := applyLogStep{Step: ls.GetStep(), Outcome: ls.GetOutcome(), At: keep(ls.GetAtMicros()), Reason: ls.GetReason(),
+		Gate: ls.GetGate(), GateMachine: ls.GetGateMachine(), Seconds: int64(ls.GetSeconds()), PathsLeftOut: int64(ls.GetPathsLeftOut())}
+	switch {
+	case !server.ApplyStepKind(out.Step).Valid():
+		return out, applyRefused("a step that is not one of the list")
+	case !server.ApplyStepOutcome(out.Outcome).Valid():
+		return out, applyRefused("an outcome of a step that is not one of the list")
+	case out.Reason != "" && !server.MachineApplyReason(out.Reason).Valid():
+		return out, applyRefused("a reason of a step that is not one of the list")
+	case out.Gate != "" && !server.ApplyGate(out.Gate).Valid():
+		return out, applyRefused("a gate that is not one of the list")
+	case out.Gate != "" && out.Outcome != string(server.ApplyStepFailed):
+		return out, applyRefused("a gate on a step that did not fail")
+	case out.At == 0:
+		return out, applyRefused("a step without a time in its bound")
+	case len(ls.GetPaths()) > maxLogStepPaths:
+		return out, applyRefused("more paths of a step than its bound")
+	case (len(ls.GetPaths()) > 0 || out.PathsLeftOut > 0) && out.Step != string(server.ApplyStepBuilt):
+		return out, applyRefused("paths on a step that builds nothing")
+	}
+	if out.GateMachine != "" {
+		addr, err := netip.ParseAddr(out.GateMachine)
+		if err != nil || addr.Zone() != "" || addr.String() != out.GateMachine || out.Gate == "" {
+			return out, applyRefused("a machine of a gate that is not an address")
+		}
+	}
+	for _, p := range ls.GetPaths() {
+		out.Paths = append(out.Paths, applyLogPath{Document: p.GetDocument(), Path: p.GetPath()})
+	}
+	return out, nil
+}
+
+// holdPaths holds the paths of the machines' logs to the intent the
+// request applies: a path that is not one of its paths refuses the report.
+// paths is nil when the hub cannot tell the request's paths (the cluster's
+// intent is no longer that version): the paths are then not kept, only
+// counted.
+func holdPaths(steps []applyStep, paths map[intentPathKey]bool) error {
+	for i := range steps {
+		for j := range steps[i].Steps {
+			ls := &steps[i].Steps[j]
+			if paths == nil {
+				ls.PathsLeftOut += int64(len(ls.Paths))
+				ls.Paths = nil
+				continue
+			}
+			for _, p := range ls.Paths {
+				if !paths[intentPathKey{p.Document, p.Path}] {
+					return applyRefused("a path of a step that is not one of the intent's")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// intentPathKey is a path of the intent, its document and its path.
+type intentPathKey struct{ document, path string }
+
+// requestPaths are the paths of the intent a request applies, when the
+// cluster's intent is still that version; nil otherwise.
+func requestPaths(cur intentSet, found bool, r store.ApplyRequest) map[intentPathKey]bool {
+	if !found || cur.Version != r.IntentVersion || cur.digest != r.IntentDigest {
+		return nil
+	}
+	sources, err := cur.reportSources()
+	if err != nil {
+		// The hub's own intent does not read: nothing can be held to it.
+		return nil
+	}
+	out := map[intentPathKey]bool{}
+	for _, src := range sources {
+		for _, p := range src.Paths {
+			out[intentPathKey{p.Document, p.Path}] = true
+		}
+	}
+	return out
+}
+
+// endOf is the state a run that the agent reported ended comes to.
+func endOf(r *linkv1alpha1.ApplyProgressRequest, steps []applyStep, cancel bool) (state, reason string) {
+	if r.GetRefused() != "" {
+		return string(server.ApplyFailed), r.GetRefused()
+	}
+	if len(steps) == 0 {
+		return string(server.ApplyFailed), string(server.ApplyReasonUnexpected)
+	}
+	done := true
+	for _, st := range steps {
+		// A machine the request does not name is not part of it
+		// (chosenSteps holds that only such a request has one).
+		ok := st.State == string(server.MachineApplyConfirmed) || st.State == string(server.MachineApplyNotChosen) ||
+			(st.State == string(server.MachineApplyRefused) && st.Reason == string(server.MachineApplyReasonNoChange))
+		done = done && ok
+	}
+	switch {
+	case done:
+		return string(server.ApplyDone), ""
+	case cancel:
+		return string(server.ApplyCanceled), string(server.ApplyReasonCanceled)
+	}
+	return string(server.ApplyFailed), string(server.ApplyReasonMachineNotConfirmed)
+}
+
+// Progress keeps a report of the cluster's agent.
+func (a *ApplyLink) Progress(ctx context.Context, q store.Queries, clusterID string, req *linkv1alpha1.ApplyProgressRequest, now time.Time) (known, stop bool, announce func(), err error) {
+	steps, err := applySteps(req, now)
+	if err != nil {
+		return false, false, nil, err
+	}
+	e := a.ender()
+	if _, err := expireOpen(ctx, q, e, clusterID, now, a.lost()); err != nil {
+		return false, false, nil, err
+	}
+	r, err := requestOf(ctx, q, clusterID, req.GetRequest())
+	if err != nil {
+		return false, false, nil, err
+	}
+	if r == nil {
+		return false, false, a.announce(e), nil
+	}
+	chosen, err := chosenOf(*r)
+	if err != nil {
+		return false, false, nil, err
+	}
+	if err := chosenSteps(req, steps, chosen); err != nil {
+		return false, false, nil, err
+	}
+	// The paths of the logs are held to the intent the request applies.
+	cur, found, err := readIntentSet(ctx, q, clusterID)
+	if err != nil {
+		return false, false, nil, err
+	}
+	if err := holdPaths(steps, requestPaths(cur, found, *r)); err != nil {
+		return false, false, nil, err
+	}
+	b, err := json.Marshal(steps)
+	if err != nil {
+		return false, false, nil, err
+	}
+	machines := string(b)
+	heard := sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	ended := req.GetPhase() == linkv1alpha1.ApplyPhase_APPLY_PHASE_ENDED
+	if r.State == string(server.ApplyPending) {
+		// Never given to an agent: no run of it can be reported.
+		return false, false, nil, applyRefused("a report of a request that was not given")
+	}
+	if applyFinal(r.State) {
+		// The request is final: the agent stops. Nothing of a final
+		// request changes, except a request the hub ended without the
+		// agent (lost): what the agent says of its machines is kept until
+		// its own report of the end, so that the record says what was done.
+		if r.Reason.String == string(server.ApplyReasonAgentLost) && !r.AgentEnded && (len(steps) > 0 || ended) {
+			if len(steps) > 0 {
+				r.Machines = machines
+			}
+			r.HeardAt, r.UpdatedAt, r.AgentEnded = heard, store.Micros(now), ended
+			if _, err := q.UpdateApplyRequest(ctx, *r); err != nil {
+				return false, false, nil, err
+			}
+			e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, clusterID)
+		}
+		return true, true, a.announce(e), nil
+	}
+	if r.State != string(server.ApplyRunning) {
+		r.State, r.StartedAt = string(server.ApplyRunning), heard
+		if !r.SentAt.Valid {
+			r.SentAt = heard
+		}
+	}
+	r.Machines, r.UpdatedAt = machines, store.Micros(now)
+	if !r.CancelRequested {
+		r.HeardAt = heard
+	}
+	if ended {
+		r.AgentEnded = true
+		state, reason := endOf(req, steps, r.CancelRequested)
+		if err := e.end(ctx, q, r, state, reason, now); err != nil {
+			return false, false, nil, err
+		}
+		return true, true, a.announce(e), nil
+	}
+	if _, err := q.UpdateApplyRequest(ctx, *r); err != nil {
+		return false, false, nil, err
+	}
+	e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, clusterID)
+	// The run stops when it is canceled, and when the intent it applies is
+	// no longer the cluster's (replaced, deleted, or refused by this hub).
+	gone := !found || cur.Version != r.IntentVersion || cur.digest != r.IntentDigest || !cur.served()
+	return true, r.CancelRequested || gone, a.announce(e), nil
+}
+
+// SweepApplyRequests records the end of every open request that waited
+// too long, with its audit entry: the hub's jobs call it, so that a request
+// whose cluster nobody touches still ends.
+func SweepApplyRequests(ctx context.Context, st store.Store, rec *audit.Recorder, p events.Publisher, lost time.Duration, now time.Time) error {
+	if lost <= 0 {
+		lost = ApplyLost
+	}
+	e := &applyEnder{audit: rec, batch: &events.Batch{}}
+	err := st.Write(ctx, func(q store.Queries) error {
+		e.batch, e.announces = &events.Batch{}, nil
+		rows, err := q.ListOpenApplyRequests(ctx)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			if state, reason, at, changed := applyDue(rows[i], now, lost); changed {
+				if err := e.endAt(ctx, q, &rows[i], state, reason, now, at); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		e.flush(p)
+	}
+	return err
+}

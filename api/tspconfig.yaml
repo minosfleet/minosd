@@ -1,0 +1,17 @@
+# TypeSpec build settings. `make api-gen` passes --output-dir.
+emit:
+  - "@typespec/openapi3"
+warn-as-error: true
+options:
+  "@typespec/openapi3":
+    emitter-output-dir: "{output-dir}"
+    output-file: "openapi.yaml"
+    openapi-versions:
+      - "3.1.0"
+    # Every model of the namespace is emitted, also one no operation
+    # references: the event stream's payloads (ResourceEvent, ResetEvent) are
+    # described only in text/event-stream, which OpenAPI 3.1 cannot type, and
+    # must still be in the contract and in the generated code.
+    omit-unreachable-types: false
+    seal-object-schemas: true
+    operation-id-strategy: "explicit-only"

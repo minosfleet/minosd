@@ -1,0 +1,66 @@
+-- name: UpsertClusterObserved :exec
+INSERT INTO cluster_observed (cluster_id, last_seen_at, agent_version, observed)
+VALUES (?, ?, ?, ?)
+ON CONFLICT (cluster_id) DO UPDATE SET
+    last_seen_at = excluded.last_seen_at,
+    agent_version = excluded.agent_version,
+    observed = excluded.observed;
+
+-- name: GetClusterObserved :one
+SELECT * FROM cluster_observed WHERE cluster_id = ?;
+
+-- name: ListClusterObserved :many
+SELECT * FROM cluster_observed ORDER BY cluster_id;
+
+-- name: UpsertMachine :exec
+INSERT INTO machines (id, cluster_id, doc) VALUES (?, ?, ?)
+ON CONFLICT (id) DO UPDATE SET cluster_id = excluded.cluster_id, doc = excluded.doc;
+
+-- name: GetMachine :one
+SELECT * FROM machines WHERE id = ?;
+
+-- name: ListMachines :many
+SELECT * FROM machines ORDER BY id;
+
+-- name: ListClusterMachines :many
+SELECT * FROM machines WHERE cluster_id = ? ORDER BY id;
+
+-- name: DeleteMachine :execrows
+DELETE FROM machines WHERE id = ?;
+
+-- name: UpsertClusterHealth :exec
+INSERT INTO cluster_health (cluster_id, doc) VALUES (?, ?)
+ON CONFLICT (cluster_id) DO UPDATE SET doc = excluded.doc;
+
+-- name: GetClusterHealth :one
+SELECT * FROM cluster_health WHERE cluster_id = ?;
+
+-- name: UpsertClusterComponents :exec
+INSERT INTO cluster_components (cluster_id, doc) VALUES (?, ?)
+ON CONFLICT (cluster_id) DO UPDATE SET doc = excluded.doc;
+
+-- name: GetClusterComponents :one
+SELECT * FROM cluster_components WHERE cluster_id = ?;
+
+-- name: UpsertClusterSettings :exec
+INSERT INTO cluster_settings (cluster_id, doc) VALUES (?, ?)
+ON CONFLICT (cluster_id) DO UPDATE SET doc = excluded.doc;
+
+-- name: GetClusterSettings :one
+SELECT * FROM cluster_settings WHERE cluster_id = ?;
+
+-- name: InsertChange :exec
+INSERT INTO changes (id, cluster_id, observed_at, doc) VALUES (?, ?, ?, ?);
+
+-- name: DeleteChangesBeyond :many
+DELETE FROM changes
+WHERE changes.cluster_id = sqlc.arg(cluster_id) AND changes.id NOT IN (
+    SELECT kept.id FROM changes AS kept WHERE kept.cluster_id = sqlc.arg(cluster_id)
+    ORDER BY kept.observed_at DESC, kept.id DESC LIMIT sqlc.arg(keep))
+RETURNING id;
+
+-- name: GetChange :one
+SELECT * FROM changes WHERE id = ?;
+
+-- name: ListChanges :many
+SELECT * FROM changes ORDER BY id;

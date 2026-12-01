@@ -1,0 +1,74 @@
+# Builds a release when a version tag is pushed, and uploads it to a draft
+# GitHub release. It runs on nothing else: no branch push, no pull request,
+# no manual start. Pushing the tag is the decision to release, and
+# publishing the draft is a second one.
+#
+# Signing and attestations need the repository to be public: keyless cosign
+# writes the workflow's identity, which names the repository, into the public
+# transparency log, and artifact attestations of a private repository need a
+# paid plan. While the repository is private both steps are skipped and the
+# release carries checksums and SBOMs only. See docs/release.md.
+#
+# The job takes the runner rule of ci.yml: while the repository variable
+# MINOSD_HEAVY_RUNNER is "button" it runs on a one-job self-hosted runner
+# labelled minosd-heavy, otherwise on a hosted one. Only a tag push starts
+# it, so no pull request from a fork can reach that runner.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# One release per tag at a time; a second push of the same tag waits.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: build and upload
+    runs-on: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the draft release and upload its files
+      id-token: write # the OIDC token of keyless cosign and of the attestation
+      attestations: write # store the provenance attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The tag must be on main: goreleaser.sh checks it against the
+          # full history.
+          fetch-depth: 0
+
+      # The toolchain directive of go.mod selects the Go version. No cache:
+      # a release is built from nothing a previous run left behind.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The hub embeds the web interface, built with Node from the lock file
+      # ("npm ci --ignore-scripts"), like every check. No cache either.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # An exact release, raised by hand (see docs/dependencies.md).
+          node-version: "26.13.0"
+          package-manager-cache: false
+
+      # goreleaser, syft and cosign are downloaded by the Makefile and
+      # checked against pinned checksums.
+      - name: build and upload to a draft release
+        run: make release-publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MINOSD_RELEASE_SIGN: ${{ !github.event.repository.private }}
+
+      - name: provenance of the archives and SBOMs
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt

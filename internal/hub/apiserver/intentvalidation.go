@@ -1,0 +1,49 @@
+package apiserver
+
+import (
+	"context"
+	"errors"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// ValidateIntentText gives the hub's advice on a text for the cluster's
+// Talos lines. It reads the cluster's machines and stores nothing: the
+// text is held to the intent's rules first, and a refused text is answered
+// as a save would answer it, never validated. The validation runs after
+// the read's transaction, bounded in time.
+func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateIntentTextRequestObject) (server.ValidateIntentTextResponseObject, error) {
+	body := *req.Body
+	if refused := checkText(body.Patches); refused != nil {
+		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
+	}
+	var (
+		found    bool
+		machines []server.Machine
+	)
+	err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			return err
+		}
+		machines, err = clusterMachines(ctx, q, req.ClusterId)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return server.ValidateIntentText404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	out, detail, err := intent.Validate(ctx, body, machines)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		return server.ValidateIntentText503ApplicationProblemPlusJSONResponse(problem(503, "the validation took longer than the hub allows; try a shorter text")), nil
+	case err != nil:
+		return nil, err
+	case detail != "":
+		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intentProblem(422, detail)), nil
+	}
+	return server.ValidateIntentText200JSONResponse(out), nil
+}

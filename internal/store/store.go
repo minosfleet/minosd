@@ -1,0 +1,888 @@
+// Package store is what the hub keeps, behind one interface for every
+// database it can run on. SQLite is the first; PostgreSQL follows with high
+// availability. A dialect lives in its own package (store/sqlite) and must
+// pass the suite in store/storetest.
+//
+// The hub keeps only three kinds of data: a delivery copy of configuration
+// handed to it, a cache that can be read again from the clusters, and what
+// belongs to the hub itself. Every table is named with its class in the table
+// table_classes, and a table that is not fails CheckTableClasses.
+//
+// Secrets are kept as SHA-256 hashes only (SecretHash): a session, a token
+// and a join token are random values of 256 bits, shown once.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"time"
+)
+
+var (
+	// ErrNotFound: the row asked for does not exist.
+	ErrNotFound = errors.New("store: not found")
+	// ErrConflict: the write would break a uniqueness rule.
+	ErrConflict = errors.New("store: conflict")
+)
+
+// Store is one database of the hub.
+type Store interface {
+	// Read runs fn on one consistent view of the database. fn must not
+	// write: a dialect refuses a write made here.
+	Read(ctx context.Context, fn func(Queries) error) error
+
+	// Write runs fn in one transaction, committed when fn returns nil and
+	// rolled back otherwise. Writes do not overlap: a second Write waits for
+	// the first.
+	Write(ctx context.Context, fn func(Queries) error) error
+
+	// Ping reports whether the database answers. It must not wait for a
+	// write in progress: the hub's readiness probe calls it.
+	Ping(ctx context.Context) error
+
+	// TableClasses returns the class of every table, as the database
+	// records it.
+	TableClasses(ctx context.Context) ([]TableClass, error)
+
+	// Tables returns the names of all tables that exist.
+	Tables(ctx context.Context) ([]string, error)
+
+	Close() error
+}
+
+// WriteObserver is told the times of every write: how long it waited for
+// the one writer, and how long its transaction held the writer until the
+// commit returned. It is called on the writing goroutine and must be quick.
+type WriteObserver interface {
+	WriterWaited(time.Duration)
+	Committed(time.Duration)
+}
+
+// The classes a table may have.
+const (
+	ClassDeliveryCopy = "delivery copy"
+	ClassCache        = "cache"
+	ClassOwned        = "minosd-owned"
+)
+
+// CheckTableClasses fails when a table exists that is not marked with one of
+// the three classes, or when a mark names a table that does not exist. The
+// hub runs it at start, and the schema test of each dialect runs it too.
+func CheckTableClasses(ctx context.Context, s Store) error {
+	tables, err := s.Tables(ctx)
+	if err != nil {
+		return err
+	}
+	classes, err := s.TableClasses(ctx)
+	if err != nil {
+		return err
+	}
+	marked := map[string]string{}
+	for _, c := range classes {
+		marked[c.Name] = c.Class
+	}
+	var problems []string
+	for _, t := range tables {
+		class, ok := marked[t]
+		switch {
+		case !ok:
+			problems = append(problems, fmt.Sprintf("table %q has no class", t))
+		case class != ClassDeliveryCopy && class != ClassCache && class != ClassOwned:
+			problems = append(problems, fmt.Sprintf("table %q has the unknown class %q", t, class))
+		}
+		delete(marked, t)
+	}
+	for name := range marked {
+		problems = append(problems, fmt.Sprintf("a class is recorded for %q, which is no table", name))
+	}
+	if len(problems) > 0 {
+		slices.Sort(problems)
+		return fmt.Errorf("store: every table must be marked %q, %q or %q: %v", ClassDeliveryCopy, ClassCache, ClassOwned, problems)
+	}
+	return nil
+}
+
+// Micros renders a time as the store keeps it: whole microseconds since
+// 1970-01-01 UTC.
+func Micros(t time.Time) int64 { return t.UnixMicro() }
+
+// Time is the reverse of Micros.
+func Time(us int64) time.Time { return time.UnixMicro(us).UTC() }
+
+// NullMicros renders an optional time.
+func NullMicros(t *time.Time) sql.NullInt64 {
+	if t == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: Micros(*t), Valid: true}
+}
+
+// NullTime is the reverse of NullMicros.
+func NullTime(us sql.NullInt64) *time.Time {
+	if !us.Valid {
+		return nil
+	}
+	t := Time(us.Int64)
+	return &t
+}
+
+// NullString renders an optional string.
+func NullString(s *string) sql.NullString {
+	if s == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *s, Valid: true}
+}
+
+// StringPtr is the reverse of NullString.
+func StringPtr(s sql.NullString) *string {
+	if !s.Valid {
+		return nil
+	}
+	return &s.String
+}
+
+// ---------------------------------------------------------------------------
+// Rows. A row has the shape of its table in every dialect.
+
+type TableClass struct {
+	Name  string
+	Class string
+	Note  string
+}
+
+type Cluster struct {
+	ID              string
+	Name            string
+	Description     sql.NullString
+	Labels          sql.NullString // a JSON object
+	Etag            string
+	CreatedAt       int64
+	AttachmentState string
+	AttachedAt      sql.NullInt64
+	// ApplySetting is the owner's setting through the API: ApplyReport or
+	// ApplyOnRequest. InsertCluster leaves it at its default, report;
+	// SetClusterApply writes it.
+	ApplySetting string
+	// AgentMode is the agent's mode as its last Hello said it: AgentObserve
+	// or AgentManage. Written by the link only (SetClusterAgentMode).
+	AgentMode string
+	// AgentChooses says that the agent's last Hello said it takes an apply
+	// request limited to chosen machines. Written with AgentMode.
+	AgentChooses bool
+	// AgentLayersEpoch is the session epoch in whose Hello the agent said
+	// it compares and applies an intent's targeted layers, in either mode;
+	// 0 when its last Hello did not. The agent takes layers only while it
+	// is the epoch of the cluster's active session. Written with AgentMode.
+	AgentLayersEpoch int64
+	// AgentRemovalsEpoch is the same for an intent's removals (the revert
+	// of an apply). Written with AgentMode.
+	AgentRemovalsEpoch int64
+	// AgentBatchesEpoch is the same for an apply request's workers in
+	// batches. Written with AgentMode.
+	AgentBatchesEpoch int64
+}
+
+// The values of Cluster.ApplySetting and Cluster.AgentMode.
+const (
+	ApplyReport    = "report"
+	ApplyOnRequest = "onRequest"
+	AgentObserve   = "observe"
+	AgentManage    = "manage"
+)
+
+// ApplyRequest is an owner's request that a cluster's agent apply a
+// version of the cluster's intent. Machines is JSON of the per-machine
+// progress the agent reported, states and reasons from closed lists only.
+type ApplyRequest struct {
+	ID              string
+	ClusterID       string
+	IntentVersion   int64
+	IntentDigest    string
+	State           string
+	Reason          sql.NullString
+	CancelRequested bool
+	RequestedByKind string
+	RequestedByID   sql.NullString
+	CanceledByKind  sql.NullString
+	CanceledByID    sql.NullString
+	CreatedAt       int64
+	UpdatedAt       int64
+	SentAt          sql.NullInt64
+	StartedAt       sql.NullInt64
+	EndedAt         sql.NullInt64
+	HeardAt         sql.NullInt64
+	// SentEpoch is the session the request was offered in; AgentEnded
+	// says that the agent reported the run's end.
+	SentEpoch  sql.NullInt64
+	AgentEnded bool
+	Machines   string
+	// ChosenMachines is JSON of the addresses the request is limited to, in
+	// the order the caller named them; NULL for every machine.
+	ChosenMachines sql.NullString
+	// PathsBefore is what the machines had at the intent's paths when the
+	// request was asked for (JSON, paths and states only); NULL when the
+	// hub kept nothing. The revert of the request reads it.
+	PathsBefore sql.NullString
+	// WorkersAtOnce is how many workers go at once after the first, as the
+	// caller wrote it ("5", "10%"); NULL for one at a time.
+	WorkersAtOnce sql.NullString
+}
+
+// ApplyRequestsKept is how many requests of a cluster the store keeps: a
+// new one deletes the oldest ended ones beyond it.
+const ApplyRequestsKept = 100
+
+type JoinToken struct {
+	ID         string
+	ClusterID  string
+	SecretHash string
+	State      string
+	ExpiresAt  int64
+	CreatedAt  int64
+	UsedAt     sql.NullInt64
+}
+
+// AttachLink is a one-time link that serves the agent's manifest of a
+// cluster once (minosd-owned). The hub keeps the hash of its value only.
+type AttachLink struct {
+	ID            string
+	ClusterID     string
+	SecretHash    string
+	State         string
+	ExpiresAt     int64
+	CreatedAt     int64
+	CreatedByKind string
+	CreatedByID   sql.NullString
+	UsedAt        sql.NullInt64
+	// JoinTokenID is the join token the one fetch issued.
+	JoinTokenID sql.NullString
+	// DeniedFetches counts the refused fetches recorded in the audit log.
+	DeniedFetches int64
+}
+
+// ClusterObserved is the cached part of a cluster: what its agent reported.
+type ClusterObserved struct {
+	ClusterID    string
+	LastSeenAt   sql.NullInt64
+	AgentVersion sql.NullString
+	Observed     sql.NullString // JSON
+}
+
+// ClusterIntent is the intent an owner declared for a cluster through the
+// API (minosd-owned): Talos patches, refused before they are kept when they
+// carry a form of a secret the hub recognises (package intent). The hub
+// cannot prove that free text holds no secret; only viewers of the cluster
+// read it.
+type ClusterIntent struct {
+	ClusterID   string
+	ID          string
+	Patches     string
+	Version     int64
+	Digest      string
+	SavedByKind string
+	SavedByID   sql.NullString
+	SavedAt     int64
+	CreatedAt   int64
+	Etag        string
+	// Removals are the fields the text removes, as JSON
+	// (intent.RemovalsJSON); "" for none. Only the revert of an apply
+	// writes them; a write of the text drops them.
+	Removals string
+}
+
+// IntentVersionsKept is how many versions of a cluster's intent the store
+// keeps: the newest, the current one among them.
+const IntentVersionsKept = 100
+
+// IntentVersion is one saved version of a cluster's intent (minosd-owned):
+// a record of what the owner asked the hub for, written when the version is
+// saved and never changed. It is not the cluster's configuration. A list
+// reads it without Patches.
+type IntentVersion struct {
+	ClusterID   string
+	Version     int64
+	Patches     string
+	Digest      string
+	SavedByKind string
+	SavedByID   sql.NullString
+	SavedAt     int64
+	// Layers are the targeted layers the intent had at this version, as
+	// PutClusterIntent found them; a list reads none.
+	Layers []IntentLayer
+	// Removals are the text's removals at this version (JSON, "" for none);
+	// a list reads none.
+	Removals string
+}
+
+// IntentLayer is a targeted layer of a cluster's intent (minosd-owned):
+// Talos patches that reach the machines of its target, held to the same
+// rules as the intent's text. Target is the API's target as JSON. A kept
+// version holds its layers in this form, as JSON with these names.
+type IntentLayer struct {
+	ID          string         `json:"id"`
+	ClusterID   string         `json:"clusterId"`
+	Target      string         `json:"target"`
+	Patches     string         `json:"patches"`
+	Position    int64          `json:"position"`
+	SavedByKind string         `json:"savedByKind"`
+	SavedByID   sql.NullString `json:"savedById"`
+	SavedAt     int64          `json:"savedAt"`
+	Etag        string         `json:"etag"`
+	// Removals are the fields the layer removes (JSON, "" for none); its
+	// Patches may then be empty. Only the revert of an apply writes them.
+	Removals string `json:"removals,omitempty"`
+}
+
+// IntentLayersKept is how many targeted layers a cluster's intent holds at
+// most; IntentLayerTextsMax how many bytes its layers' texts hold together
+// (the intent's own text has its bound in the contract). With IntentVersionsKept they bound what a cluster's kept
+// versions take.
+const (
+	IntentLayersKept    = 100
+	IntentLayerTextsMax = 1 << 20
+)
+
+// IntentReport is how one machine stood against a version of its cluster's
+// intent, as the agent last reported it (a cache, rebuilt by the agent's
+// next comparison). Paths is JSON: the field paths of the intent with a
+// state each, in the order of the intent; never a value of the machine.
+type IntentReport struct {
+	MachineID     string
+	ClusterID     string
+	IntentVersion int64
+	IntentDigest  string
+	TalosVersion  string
+	ReportedAt    int64
+	Paths         string
+}
+
+// Machine, ClusterDoc and Change are what an agent reported, kept as the
+// JSON the API returns. Machines and cluster documents are a cache, read
+// again from the cluster; changes are the hub's own history and are not.
+type Machine struct {
+	ID        string
+	ClusterID string
+	Doc       string
+}
+
+type ClusterDoc struct {
+	ClusterID string
+	Doc       string
+}
+
+type Change struct {
+	ID         string
+	ClusterID  string
+	ObservedAt int64
+	Doc        string
+}
+
+type User struct {
+	ID           string
+	Issuer       string
+	Subject      string
+	DisplayName  sql.NullString
+	Email        sql.NullString
+	Disabled     bool
+	Etag         string
+	CreatedAt    int64
+	LastSignInAt sql.NullInt64
+	// GroupsClaim is the state of the groups claim at the last sign-in
+	// (present, absent, distributed, malformed); not valid before one.
+	GroupsClaim sql.NullString
+	// GroupsDropped counts the values of that claim that were left out.
+	GroupsDropped int64
+	// GroupsReadAt is when the groups were last read from the identity
+	// provider: at a sign-in or through its refresh token. Not valid when
+	// the hub believes no groups of the user.
+	GroupsReadAt sql.NullInt64
+}
+
+// UserGroup is one group of a user's last sign-in.
+type UserGroup struct {
+	UserID    string
+	GroupName string
+}
+
+type RoleBinding struct {
+	ID          string
+	SubjectKind string
+	SubjectID   string
+	Role        string
+	Scope       string
+	ClusterIds  string // a JSON array
+	Etag        string
+	CreatedAt   int64
+	// ClusterLabels is a JSON object of labels, every one of which a
+	// cluster must have, for scope labels; empty otherwise.
+	ClusterLabels string
+}
+
+type Token struct {
+	ID          string
+	SecretHash  string
+	Description string
+	Role        string
+	Scope       string
+	ClusterIds  string // a JSON array
+	ExpiresAt   int64
+	CreatedAt   int64
+	CreatedBy   string
+	LastUsedAt  sql.NullInt64
+	Kind        string // TokenKindAPI or TokenKindLogin
+}
+
+// What issued a token.
+const (
+	// TokenKindAPI: a person, through the Tokens API.
+	TokenKindAPI = "api"
+	// TokenKindLogin: the hub, at the end of `minosctl login`; it stands for
+	// the person who signed in, as a browser session does.
+	TokenKindLogin = "login"
+)
+
+type Session struct {
+	ID         string
+	SecretHash string
+	UserID     string
+	CreatedAt  int64
+	ExpiresAt  int64
+	LastSeenAt int64
+}
+
+type AuditEvent struct {
+	ID            string
+	Time          int64
+	ActorKind     string
+	ActorID       sql.NullString
+	SourceAddress sql.NullString
+	UserAgent     sql.NullString
+	Action        string
+	ResourceType  sql.NullString
+	ResourceID    sql.NullString
+	RequestID     sql.NullString
+	Outcome       string
+	Status        int64
+	Reason        sql.NullString
+}
+
+// AuditQuery asks for a part of the audit log: the entries with
+// Since <= time < Until, ordered by time (the newest first when NewestFirst)
+// and then by id ascending, starting after the entry at (AfterTime, AfterID)
+// in that order, and at most Limit of them.
+type AuditQuery struct {
+	Since, Until int64
+	NewestFirst  bool
+	AfterTime    int64
+	AfterID      string
+	Limit        int
+}
+
+// AuditFromStart returns a query for the first max entries of the whole log
+// in the given order.
+func AuditFromStart(newestFirst bool, max int) AuditQuery {
+	q := AuditQuery{Since: math.MinInt64, Until: math.MaxInt64, NewestFirst: newestFirst, AfterTime: math.MinInt64, Limit: max}
+	if newestFirst {
+		q.AfterTime = math.MaxInt64
+	}
+	return q
+}
+
+type Operation struct {
+	ID         string
+	Kind       string
+	TargetType string
+	TargetID   string
+	State      string
+	CreatedAt  int64
+	UpdatedAt  int64
+	Error      sql.NullString // JSON problem details
+}
+
+// The states of a binding of the agent link.
+const (
+	// LinkBindingPending: made by an attach; no certificate of it exists.
+	LinkBindingPending = "pending"
+	// LinkBindingActive: the join issued a certificate. The only state in
+	// which the link serves a binding.
+	LinkBindingActive = "active"
+	// LinkBindingRevoked: detached, or replaced by a new attach. Final.
+	LinkBindingRevoked = "revoked"
+)
+
+// LinkBinding is one attach of one cluster, as the agent link knows it. The
+// binding is the 128 random bits the agent's certificate carries; it is not
+// a secret.
+type LinkBinding struct {
+	Binding   string
+	ClusterID string
+	State     string
+	CreatedAt int64
+	RevokedAt sql.NullInt64
+}
+
+// LinkSession is the epoch of the agent link of one cluster and whom the
+// session of that epoch was granted to. Binding and Stream are both null
+// when the epoch was ended by a revoked binding and no session was granted
+// since. Whether the session is still live is not in the store: the session
+// timer is in the memory of the hub process.
+type LinkSession struct {
+	ClusterID string
+	Epoch     int64
+	Binding   sql.NullString
+	Stream    sql.NullString
+}
+
+// LinkView is where the view of a cluster stands on the agent link: its
+// committed position, the generation of the digest key of its digests, and
+// the snapshot that was published last.
+type LinkView struct {
+	ClusterID string
+	// Binding is the binding whose agent published the view.
+	Binding        string
+	Stream         string
+	Position       int64
+	KeyGeneration  string
+	Snapshot       string
+	SnapshotAsOf   int64
+	SnapshotChunks int64
+	PublishedAt    int64
+}
+
+// LinkViewObjects is what the published snapshot holds of one machine, as
+// the encoded message StoredObjects of the link's protocol. Machine is the
+// address the machine was read at, or empty for what is of the cluster as a
+// whole.
+type LinkViewObjects struct {
+	ClusterID string
+	Machine   string
+	Objects   []byte
+}
+
+// The reasons of a gap marker.
+const (
+	LinkGapNoPreviousView = "NoPreviousView"
+	LinkGapViolation      = "Violation"
+	LinkGapNewStream      = "NewStream"
+	LinkGapKeyChanged     = "KeyChanged"
+	LinkGapOverflow       = "Overflow"
+	LinkGapOutOfOrder     = "OutOfOrder"
+)
+
+// LinkGapsKept is how many gap markers the store keeps of one cluster: the
+// write of a marker deletes the older ones in the same transaction. The
+// store's trigger refuses any other delete of a marker of a cluster that
+// exists, with the same number.
+const LinkGapsKept = 1000
+
+// LinkGap is a gap marker: the view of a cluster went from one position to
+// another by a snapshot, and why. FromStream and FromPosition are null when
+// there was no view before, and only then is the reason NoPreviousView.
+type LinkGap struct {
+	ID           int64 // set by the store
+	ClusterID    string
+	Binding      string
+	FromStream   sql.NullString
+	FromPosition sql.NullInt64
+	Stream       string
+	Position     int64
+	Reason       string
+	At           int64
+}
+
+type IdempotencyKey struct {
+	Scope       string
+	Key         string
+	RequestHash string
+	CreatedAt   int64
+	CreatedID   string
+	Response    string
+}
+
+// ---------------------------------------------------------------------------
+
+// Queries is every read and write the hub makes. A Get returns ErrNotFound
+// for a row that is not there; an Insert returns ErrConflict when the row
+// would break a uniqueness rule; an Update, Delete or Touch reports whether a
+// row was there.
+type Queries interface {
+	InsertCluster(ctx context.Context, c Cluster) error
+	GetCluster(ctx context.Context, id string) (Cluster, error)
+	GetClusterByName(ctx context.Context, name string) (Cluster, error)
+	ListClusters(ctx context.Context) ([]Cluster, error)
+	// UpdateCluster writes name, description, labels and etag.
+	UpdateCluster(ctx context.Context, c Cluster) (bool, error)
+	// UpdateClusterAttachment writes the attachment state and time.
+	UpdateClusterAttachment(ctx context.Context, c Cluster) (bool, error)
+	// DeleteCluster deletes a cluster with its join tokens, its attach
+	// links, its apply requests and everything cached of it.
+	DeleteCluster(ctx context.Context, id string) (bool, error)
+	// SetClusterApply writes whether the hub takes apply requests for the
+	// cluster: ApplyReport or ApplyOnRequest.
+	SetClusterApply(ctx context.Context, id, apply string) (bool, error)
+	// SetClusterAgentMode writes the agent's mode as its Hello said it:
+	// AgentObserve or AgentManage, whether it takes a request limited to
+	// chosen machines, and the epoch of the Hello that said it takes an
+	// intent's targeted layers (0 for none).
+	SetClusterAgentMode(ctx context.Context, id, mode string, chooses bool, layersEpoch, removalsEpoch, batchesEpoch int64) (bool, error)
+
+	InsertApplyRequest(ctx context.Context, r ApplyRequest) error
+	GetApplyRequest(ctx context.Context, id string) (ApplyRequest, error)
+	// ListApplyRequests lists a cluster's requests, the oldest first.
+	ListApplyRequests(ctx context.Context, clusterID string) ([]ApplyRequest, error)
+	// ListOpenApplyRequests lists the requests of every cluster that are
+	// pending, sent or running, the oldest first.
+	ListOpenApplyRequests(ctx context.Context) ([]ApplyRequest, error)
+	// ListOpenApplyRequestsOfCluster lists a cluster's requests that are
+	// pending, sent or running, the oldest first.
+	ListOpenApplyRequestsOfCluster(ctx context.Context, clusterID string) ([]ApplyRequest, error)
+	// UpdateApplyRequest writes everything of a request but its id, its
+	// cluster, its intent version and digest, who asked and when.
+	UpdateApplyRequest(ctx context.Context, r ApplyRequest) (bool, error)
+	// DeleteApplyRequestsBeyond deletes the ended requests of a cluster
+	// that are not among its keep newest, and returns their ids.
+	DeleteApplyRequestsBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
+
+	InsertJoinToken(ctx context.Context, t JoinToken) error
+	GetJoinToken(ctx context.Context, id string) (JoinToken, error)
+	GetJoinTokenByHash(ctx context.Context, secretHash string) (JoinToken, error)
+	ListJoinTokens(ctx context.Context, clusterID string) ([]JoinToken, error)
+	// UseJoinToken marks an active join token used; false when it was not
+	// active.
+	UseJoinToken(ctx context.Context, id string, usedAt int64) (bool, error)
+	DeleteJoinToken(ctx context.Context, id string) (bool, error)
+
+	InsertAttachLink(ctx context.Context, l AttachLink) error
+	GetAttachLink(ctx context.Context, id string) (AttachLink, error)
+	GetAttachLinkByHash(ctx context.Context, secretHash string) (AttachLink, error)
+	ListAttachLinks(ctx context.Context, clusterID string) ([]AttachLink, error)
+	// UseAttachLink marks an active attach link used, with the join token
+	// its fetch issued; false when it was not active.
+	UseAttachLink(ctx context.Context, id string, usedAt int64, joinTokenID string) (bool, error)
+	DeleteAttachLink(ctx context.Context, id string) (bool, error)
+	// NoteDeniedAttachLinkFetch counts a refused fetch of the link; false
+	// when it already counts max of them.
+	NoteDeniedAttachLinkFetch(ctx context.Context, id string, max int64) (bool, error)
+
+	GetClusterIntent(ctx context.Context, clusterID string) (ClusterIntent, error)
+	// PutClusterIntent creates or replaces the intent of a cluster. In the
+	// same transaction it keeps the text, with the cluster's layers as they
+	// are now, as the cluster's version i.Version, unless that version is
+	// kept already (a kept version is never changed), and deletes the
+	// cluster's versions beyond the newest IntentVersionsKept. An intent
+	// without a text of its own has empty Patches and Digest.
+	PutClusterIntent(ctx context.Context, i ClusterIntent) error
+	// GetIntentVersion reads one kept version of a cluster's intent, with
+	// its text.
+	GetIntentVersion(ctx context.Context, clusterID string, version int64) (IntentVersion, error)
+	// ListIntentVersions lists the kept versions of a cluster's intent, the
+	// oldest first, without their text.
+	ListIntentVersions(ctx context.Context, clusterID string) ([]IntentVersion, error)
+	// DeleteClusterIntent deletes the intent of a cluster with its layers.
+	DeleteClusterIntent(ctx context.Context, clusterID string) (bool, error)
+	// PutIntentLayer creates or replaces a layer of a cluster's intent; a
+	// layer of another cluster with the same id is left as it is. The
+	// caller then saves the intent's next version (PutClusterIntent), so
+	// that the version keeps the layer.
+	PutIntentLayer(ctx context.Context, l IntentLayer) error
+	GetIntentLayer(ctx context.Context, clusterID, id string) (IntentLayer, error)
+	// ListIntentLayers lists the layers of a cluster's intent by id.
+	ListIntentLayers(ctx context.Context, clusterID string) ([]IntentLayer, error)
+	DeleteIntentLayer(ctx context.Context, clusterID, id string) (bool, error)
+	// NextClusterIntentVersion gives the next version number of the
+	// cluster's intent: one more than the last one given, also when that
+	// intent was deleted, so that no number is given twice.
+	NextClusterIntentVersion(ctx context.Context, clusterID string) (int64, error)
+
+	// PutIntentReport keeps a machine's newest report; the machine's row
+	// must exist, and the report goes with it.
+	PutIntentReport(ctx context.Context, r IntentReport) error
+	GetIntentReport(ctx context.Context, machineID string) (IntentReport, error)
+	ListIntentReports(ctx context.Context, clusterID string) ([]IntentReport, error)
+	// DeleteIntentReports removes every report of a cluster: its intent
+	// was deleted.
+	DeleteIntentReports(ctx context.Context, clusterID string) (int64, error)
+	// DeleteIntentReport removes a machine's report: it is not compared.
+	DeleteIntentReport(ctx context.Context, machineID string) (bool, error)
+
+	UpsertClusterObserved(ctx context.Context, o ClusterObserved) error
+	GetClusterObserved(ctx context.Context, clusterID string) (ClusterObserved, error)
+	ListClusterObserved(ctx context.Context) ([]ClusterObserved, error)
+	UpsertMachine(ctx context.Context, m Machine) error
+	GetMachine(ctx context.Context, id string) (Machine, error)
+	ListMachines(ctx context.Context) ([]Machine, error)
+	ListClusterMachines(ctx context.Context, clusterID string) ([]Machine, error)
+	DeleteMachine(ctx context.Context, id string) (bool, error)
+	UpsertClusterHealth(ctx context.Context, d ClusterDoc) error
+	GetClusterHealth(ctx context.Context, clusterID string) (ClusterDoc, error)
+	// UpsertClusterComponents and GetClusterComponents keep the system
+	// components of a cluster as its agent last reported them: a cache.
+	UpsertClusterComponents(ctx context.Context, d ClusterDoc) error
+	GetClusterComponents(ctx context.Context, clusterID string) (ClusterDoc, error)
+	// UpsertClusterSettings and GetClusterSettings keep the settings of a
+	// cluster as its agent last reported them: a cache.
+	UpsertClusterSettings(ctx context.Context, d ClusterDoc) error
+	GetClusterSettings(ctx context.Context, clusterID string) (ClusterDoc, error)
+	InsertChange(ctx context.Context, c Change) error
+	// DeleteChangesBeyond deletes the changes of a cluster except the
+	// keep newest by the time they were observed, and returns the ids of
+	// those it deleted.
+	DeleteChangesBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
+	GetChange(ctx context.Context, id string) (Change, error)
+	ListChanges(ctx context.Context) ([]Change, error)
+
+	InsertUser(ctx context.Context, u User) error
+	GetUser(ctx context.Context, id string) (User, error)
+	GetUserByIdentity(ctx context.Context, issuer, subject string) (User, error)
+	ListUsers(ctx context.Context) ([]User, error)
+	// UpdateUser writes the display name, disabled and etag.
+	UpdateUser(ctx context.Context, u User) (bool, error)
+	// UpdateUserSignIn writes the e-mail address, the time of the last
+	// sign-in, the state of its groups claim and when the groups were read.
+	UpdateUserSignIn(ctx context.Context, u User) (bool, error)
+	// UpdateUserGroupsRead writes when the groups were read, the state of
+	// the groups claim and how many of its values were left out.
+	UpdateUserGroupsRead(ctx context.Context, u User) (bool, error)
+	// DeleteUser deletes a user with their groups, sessions, tokens and the
+	// role bindings that name them.
+	DeleteUser(ctx context.Context, id string) (bool, error)
+	// ReplaceUserGroups sets the groups of a user.
+	ReplaceUserGroups(ctx context.Context, userID string, groups []string) error
+	ListUserGroups(ctx context.Context, userID string) ([]string, error)
+	// ListAllUserGroups lists the groups of every user, ordered by group
+	// name and then user id.
+	ListAllUserGroups(ctx context.Context) ([]UserGroup, error)
+
+	InsertRoleBinding(ctx context.Context, b RoleBinding) error
+	GetRoleBinding(ctx context.Context, id string) (RoleBinding, error)
+	ListRoleBindings(ctx context.Context) ([]RoleBinding, error)
+	ListRoleBindingsOfSubject(ctx context.Context, kind, id string) ([]RoleBinding, error)
+	// UpdateRoleBinding writes role, scope, cluster ids and etag.
+	UpdateRoleBinding(ctx context.Context, b RoleBinding) (bool, error)
+	DeleteRoleBinding(ctx context.Context, id string) (bool, error)
+
+	InsertToken(ctx context.Context, t Token) error
+	GetToken(ctx context.Context, id string) (Token, error)
+	GetTokenByHash(ctx context.Context, secretHash string) (Token, error)
+	ListTokens(ctx context.Context) ([]Token, error)
+	ListTokensOfUser(ctx context.Context, userID string) ([]Token, error)
+	TouchToken(ctx context.Context, id string, at int64) (bool, error)
+	DeleteToken(ctx context.Context, id string) (bool, error)
+
+	InsertSession(ctx context.Context, s Session) error
+	GetSessionByHash(ctx context.Context, secretHash string) (Session, error)
+	// ListSessionsOfUser lists a user's sessions, ended ones included.
+	ListSessionsOfUser(ctx context.Context, userID string) ([]Session, error)
+	TouchSession(ctx context.Context, id string, at int64) (bool, error)
+	DeleteSession(ctx context.Context, id string) (bool, error)
+	DeleteSessionsOfUser(ctx context.Context, userID string) (int64, error)
+	// DeleteExpiredSessions deletes the sessions that ended at or before
+	// now, or were last used at or before idleBefore.
+	DeleteExpiredSessions(ctx context.Context, now, idleBefore int64) (int64, error)
+
+	// The audit log has an insert and reads, and nothing else.
+	InsertAuditEvent(ctx context.Context, e AuditEvent) error
+	GetAuditEvent(ctx context.Context, id string) (AuditEvent, error)
+	// ListAuditEvents returns at most q.Limit entries of the log, in the
+	// order q asks for. There is no way to read the whole log at once: it
+	// only grows.
+	ListAuditEvents(ctx context.Context, q AuditQuery) ([]AuditEvent, error)
+
+	InsertOperation(ctx context.Context, o Operation) error
+	GetOperation(ctx context.Context, id string) (Operation, error)
+	ListOperations(ctx context.Context) ([]Operation, error)
+	ListOperationsInState(ctx context.Context, state string) ([]Operation, error)
+	// UpdateOperation writes state, the time of the update and the error.
+	UpdateOperation(ctx context.Context, o Operation) (bool, error)
+
+	// PutIdempotencyKey records the answer to a create, replacing an older
+	// record of the same scope and key.
+	PutIdempotencyKey(ctx context.Context, k IdempotencyKey) error
+	GetIdempotencyKey(ctx context.Context, scope, key string) (IdempotencyKey, error)
+	DeleteIdempotencyKeysBefore(ctx context.Context, before int64) (int64, error)
+
+	// The bindings of the agent link. A cluster has at most one that is
+	// not revoked, and no method here makes a revoked one anything else
+	// again. The database refuses a second current binding and any UPDATE
+	// of a revoked one also to a statement that goes around this
+	// interface; it does not stop raw SQL that deletes a row and inserts
+	// it again (the migration lists exactly what is refused).
+	//
+	// InsertLinkBinding records a new binding of the cluster, pending. It
+	// returns ErrConflict while the cluster has a binding that is not
+	// revoked: an attach revokes that one first, in the same Write.
+	InsertLinkBinding(ctx context.Context, binding, clusterID string, createdAt int64) error
+	GetLinkBinding(ctx context.Context, binding string) (LinkBinding, error)
+	// GetCurrentLinkBinding returns the one binding of the cluster that is
+	// not revoked, pending or active.
+	GetCurrentLinkBinding(ctx context.Context, clusterID string) (LinkBinding, error)
+	// ActivateLinkBinding makes a pending binding active; false when it was
+	// not pending.
+	ActivateLinkBinding(ctx context.Context, binding string) (bool, error)
+	// RevokeLinkBindings revokes the binding of the cluster that is not
+	// revoked yet; false when there was none.
+	RevokeLinkBindings(ctx context.Context, clusterID string, revokedAt int64) (bool, error)
+	// RaiseLinkStreamMark records that the position mark was committed for
+	// the stream of the binding. A mark never goes down: a lower one than
+	// the recorded changes nothing. It is an error for a binding that is
+	// not active, and for a stream name that is empty, longer than 64
+	// bytes or holds a NUL byte.
+	RaiseLinkStreamMark(ctx context.Context, binding, stream string, mark int64) error
+	// GetLinkStreamMark returns the highest position ever committed for the
+	// stream of the binding.
+	GetLinkStreamMark(ctx context.Context, binding, stream string) (int64, error)
+
+	// The epoch of the agent link of a cluster. It only goes up, and it is
+	// the cluster's, not a binding's: RevokeLinkBindings ends it (the
+	// database does, in the statement that revokes), and the next session
+	// goes on from there, under whichever binding.
+	//
+	// GetLinkSession returns the epoch of the cluster and whom its session
+	// was granted to; ErrNotFound when the cluster never had one.
+	GetLinkSession(ctx context.Context, clusterID string) (LinkSession, error)
+	// OpenLinkSession raises the epoch of the cluster by one, records that
+	// the session of the new epoch belongs to the stream of the binding,
+	// and returns the new epoch. It is an error for a binding that is not
+	// the active binding of that cluster, and for a stream name that is
+	// empty, longer than 64 bytes or holds a NUL byte.
+	OpenLinkSession(ctx context.Context, clusterID, binding, stream string) (int64, error)
+
+	// The view of a cluster on the agent link.
+	//
+	// GetLinkView returns where the view of the cluster stands; ErrNotFound
+	// when no snapshot of the cluster was ever published.
+	GetLinkView(ctx context.Context, clusterID string) (LinkView, error)
+	// PutLinkView records where the view stands now. It is an error unless
+	// the view names the active binding of the cluster and stands exactly
+	// at the mark of its stream under that binding: the mark is raised
+	// first, in the same Write.
+	PutLinkView(ctx context.Context, v LinkView) error
+	// ReplaceLinkViewObjects makes rows everything the view holds of the
+	// machines of the cluster.
+	ReplaceLinkViewObjects(ctx context.Context, clusterID string, rows []LinkViewObjects) error
+	// ListLinkViewObjects returns what the view holds, ordered by machine.
+	ListLinkViewObjects(ctx context.Context, clusterID string) ([]LinkViewObjects, error)
+	// InsertLinkGap records a gap marker and deletes the markers of its
+	// cluster beyond the newest LinkGapsKept. No method changes one.
+	InsertLinkGap(ctx context.Context, g LinkGap) error
+	// ListLinkGaps returns the gap markers of a cluster, the oldest first.
+	ListLinkGaps(ctx context.Context, clusterID string) ([]LinkGap, error)
+
+	// GetLinkCAFingerprint returns the SHA-256 fingerprint of the
+	// certificate of the link CA this store was first started with.
+	GetLinkCAFingerprint(ctx context.Context) (string, error)
+	// InsertLinkCAFingerprint records it; ErrConflict when one is recorded.
+	// There is no method that changes or removes it; raw SQL can.
+	InsertLinkCAFingerprint(ctx context.Context, fingerprint string, recordedAt int64) error
+
+	// AcquireLease takes or renews the lease name for holder until
+	// expiresAt. It reports false while another holder has it and it has
+	// not expired at now.
+	AcquireLease(ctx context.Context, name, holder string, now, expiresAt int64) (bool, error)
+	ReleaseLease(ctx context.Context, name, holder string) (bool, error)
+}

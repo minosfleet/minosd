@@ -1,0 +1,84 @@
+//go:build !manage
+
+package main
+
+import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The observe build refuses the manage mode: it has no engine to build.
+func TestTheObserveBuildRefusesTheManageMode(t *testing.T) {
+	if ok, err := newEngine(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))); ok != nil || !errors.Is(err, errObserveOnly) {
+		t.Errorf("the observe build's engine: %v, %v", ok, err)
+	}
+	if buildKind != "observe" {
+		t.Errorf("the build says it is %q", buildKind)
+	}
+}
+
+// The observe binary links no code of the engine: its symbols are read
+// from a build of this package as a release builds it, and none is of
+// package apply. It does link the Talos client library for its reads, and
+// the Go linker keeps that library's ApplyConfiguration and its gRPC stub
+// although nothing of the agent calls them (the static tests hold that:
+// TestTheAgentReadsTheReviewedTalosTypes, TestObserveMakesNoWriteCall);
+// they are counted and logged here, and a binary without the library's
+// write is not claimed. The manage binary, built the same way, holds the
+// engine: the check sees what it looks for.
+func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
+	dir := t.TempDir()
+	symbols := func(tags string) []string {
+		t.Helper()
+		out := filepath.Join(dir, "agent-"+tags)
+		args := []string{"build", "-trimpath", "-o", out}
+		if tags != "" {
+			args = append(args, "-tags="+tags)
+		}
+		cmd := exec.Command("go", append(args, ".")...)
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64")
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go build: %v\n%s", err, b)
+		}
+		nm, err := exec.Command("go", "tool", "nm", out).Output()
+		if err != nil {
+			t.Fatalf("go tool nm: %v", err)
+		}
+		var names []string
+		for _, l := range strings.Split(string(nm), "\n") {
+			if f := strings.Fields(l); len(f) >= 3 {
+				names = append(names, f[len(f)-1])
+			}
+		}
+		return names
+	}
+	count := func(names []string, what string) int {
+		n := 0
+		for _, s := range names {
+			if strings.Contains(s, what) {
+				n++
+			}
+		}
+		return n
+	}
+	obs, man := symbols(""), symbols("manage")
+	const engine = module + "/internal/agent/apply."
+	if n := count(obs, engine); n != 0 {
+		t.Errorf("the observe binary holds %d symbols of the engine", n)
+	}
+	if count(man, engine) == 0 {
+		t.Error("the manage binary holds no symbol of the engine: the check is not looking")
+	}
+	for _, lib := range []string{
+		"pkg/machinery/client.(*Client).ApplyConfiguration",
+		"pkg/machinery/api/machine.(*machineServiceClient).ApplyConfiguration",
+	} {
+		t.Logf("the observe binary links %d symbols %q of the Talos library, which nothing of the agent calls", count(obs, lib), lib)
+	}
+}

@@ -1,0 +1,690 @@
+// Package intent reads an owner's intent for a cluster: Talos configuration
+// patches in the strategic-merge form, as YAML text. It decides whether the
+// hub may keep the text and, when it may, which field paths the text names.
+//
+// A text is refused for the forms of a secret the hub recognises: key
+// material anywhere in it, comments included; a credential in a value or a
+// commented-out one; a field where a secret usually lives, whatever it
+// holds; and every field that Talos redacts when it shows a configuration.
+// Which fields Talos redacts is not a list of this package: every document
+// of the text is loaded with the Talos machinery the hub is built with,
+// redacted by Talos's own RedactSecrets, and every field whose value
+// redaction changed is refused. The hub cannot prove that free text holds no
+// secret: the owner keeps secrets out of the intent (forms.go).
+//
+// A refusal names a line, a field path and a reason, never a value, and
+// never a map key that has the form of key material. Nothing of the text
+// reaches an error, a log line or a refusal: the machinery's own error
+// messages may quote a value, so they are dropped and replaced by a reason.
+package intent
+
+import (
+	"cmp"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/siderolabs/talos/pkg/machinery/config"
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
+	"go.yaml.in/yaml/v3"
+)
+
+// Bounds of the contract: a report holds at most MaxPaths paths, a path is
+// at most maxPathBytes long, a document id at most maxDocumentBytes, and a
+// refusal lists at most MaxRefused parts.
+const (
+	MaxPaths         = 1000
+	MaxRefused       = 100
+	maxPathBytes     = 1024
+	maxDocumentBytes = 256
+)
+
+// Path is one field path the intent names, in the order of the text.
+type Path struct {
+	// Document is the configuration document: its kind, "kind/name" for a
+	// named document, "v1alpha1" for the machine configuration.
+	Document string
+	// Path is the field names joined by dots; a name that holds a dot, a
+	// quote or a bracket is in double quotes, and a list element is [n].
+	Path string
+}
+
+// Check reads an intent's text. It returns the field paths the text names
+// when the hub may keep it, and the refused parts, in the order of the text
+// and at most MaxRefused, when it may not. Exactly one of the two is
+// non-empty.
+func Check(text string) ([]Path, []Part) {
+	paths, refused := CheckDetailed(text)
+	if refused == nil {
+		return paths, nil
+	}
+	parts := make([]Part, len(refused))
+	for i, r := range refused {
+		parts[i] = r.Part
+	}
+	return nil, parts
+}
+
+// Refusal is a refused part with the document it is in: "" when the part
+// is not in a document the hub could name (a line of the raw text, a
+// document that is not one).
+type Refusal struct {
+	Part     Part
+	Document string
+}
+
+// CheckDetailed is Check with the document of each refused part, with
+// the redaction of the Talos machinery this program is built with.
+func CheckDetailed(text string) ([]Path, []Refusal) {
+	return CheckDetailedWith(text, TalosRedaction)
+}
+
+// Redaction redacts a loaded configuration as the Talos machinery does when
+// it shows one: it returns a copy with every secret replaced by
+// replacement. The hub and the agent use TalosRedaction, the machinery they
+// are built with; a test gives a later machinery's, which redacts more, to
+// see what a hub built with it says of a text an earlier hub kept.
+type Redaction func(cfg config.Provider, replacement string) config.Provider
+
+// TalosRedaction is the machinery's own RedactSecrets.
+func TalosRedaction(cfg config.Provider, replacement string) config.Provider {
+	return cfg.RedactSecrets(replacement)
+}
+
+// CheckDetailedWith is CheckDetailed with the given redaction in place of
+// the machinery's own.
+func CheckDetailedWith(text string, redact Redaction) ([]Path, []Refusal) {
+	c := checker{redact: redact}
+	c.scanRaw(text)
+	if len(c.refused) == 0 {
+		c.run(text)
+	}
+	if len(c.refused) == 0 && len(c.paths) == 0 {
+		c.refuse(1, "", ReasonEmpty)
+	}
+	if len(c.refused) == 0 && len(c.paths) > MaxPaths {
+		c.refuse(1, "", ReasonLimit)
+	}
+	if len(c.refused) > 0 {
+		slices.SortStableFunc(c.refused, func(a, b Refusal) int { return int(a.Part.Line - b.Part.Line) })
+		if len(c.refused) > MaxRefused {
+			c.refused = c.refused[:MaxRefused]
+		}
+		return nil, c.refused
+	}
+	return c.paths, nil
+}
+
+type checker struct {
+	paths   []Path
+	leaves  []Leaf
+	seen    map[Path]bool
+	docs    map[string]bool
+	refused []Refusal
+	// doc is the document being read, for its refusals.
+	doc string
+	// redact is the redaction whose changes are refused (TalosRedaction).
+	redact Redaction
+	// probes counts the loads spent telling empty values apart, for the
+	// whole text (maxProbes); halt stops the reading at the first limit.
+	probes int
+	halt   bool
+}
+
+func (c *checker) refuse(line int, path string, reason Reason) {
+	part := Part{Line: int32(max(line, 1)), Reason: reason}
+	if path != "" && len(path) <= maxPathBytes {
+		part.Path = &path
+	}
+	c.refused = append(c.refused, Refusal{Part: part, Document: c.doc})
+}
+
+// lineOf is the line a YAML parser names in its error, or 1. The rest of
+// the message is not kept: it may quote the text.
+var lineOf = regexp.MustCompile(`line (\d+)`)
+
+func (c *checker) run(text string) {
+	c.seen, c.docs = map[Path]bool{}, map[string]bool{}
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	for {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return
+		}
+		if err != nil {
+			line := 1
+			if m := lineOf.FindStringSubmatch(err.Error()); m != nil {
+				line, _ = strconv.Atoi(m[1])
+			}
+			c.refuse(line, "", ReasonNotYaml)
+			return
+		}
+		if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 {
+			c.refuse(doc.Line, "", ReasonNotYaml)
+			continue
+		}
+		c.document(doc.Content[0])
+		if c.halt {
+			return
+		}
+	}
+}
+
+// document checks one YAML document of the text.
+func (c *checker) document(root *yaml.Node) {
+	switch {
+	case root.Kind == yaml.ScalarNode && root.Tag == "!!null":
+		return // an empty document, as Talos skips it
+	case root.Kind == yaml.SequenceNode:
+		c.refuse(root.Line, "", ReasonJson6902)
+		return
+	case root.Kind != yaml.MappingNode:
+		c.refuse(root.Line, "", ReasonNotConfigDocument)
+		return
+	}
+
+	kind := scalarAt(root, "kind")
+	name := scalarAt(root, "name")
+	if (kind != "" && !echoable(kind)) || (name != "" && !echoable(name)) {
+		// A kind or a name that carries a credential: the document is
+		// refused, and nothing of it is named.
+		c.refuse(root.Line, "", ReasonKeyMaterial)
+		return
+	}
+	identity := map[string]bool{"version": true}
+	doc := "v1alpha1"
+	if kind != "" {
+		doc = kind
+		if name != "" {
+			doc += "/" + name
+		}
+		identity = map[string]bool{"apiVersion": true, "kind": true, "name": true}
+	}
+	if len(doc) <= maxDocumentBytes {
+		c.doc = doc
+	}
+	defer func() { c.doc = "" }()
+
+	before := len(c.refused)
+	if secretDocuments[kind] {
+		c.refuse(root.Line, "", ReasonSecretField)
+		return
+	}
+	w := walker{c: c, kind: cmp.Or(kind, "v1alpha1")}
+	w.walk(root, nil)
+	if w.stop || len(c.refused) > before {
+		// A directive or an alias: Talos would read the text otherwise
+		// than it is written. Any other refusal: the text is refused
+		// already, and no part of it goes to the machinery.
+		return
+	}
+
+	if len(doc) > maxDocumentBytes || c.docs[doc] {
+		c.refuse(root.Line, "", ReasonNotConfigDocument)
+		return
+	}
+	c.docs[doc] = true
+
+	redacted, outcome := redactedPaths(root, c.redact, &c.probes)
+	switch outcome {
+	case probeRefused:
+		c.refuse(root.Line, "", ReasonNotConfigDocument)
+		return
+	case probeTooMany:
+		c.refuse(root.Line, "", ReasonLimit)
+		c.halt = true
+		return
+	}
+	for _, segs := range redacted {
+		c.refuse(lineAt(root, segs), render(segs), ReasonRedactedPath)
+	}
+	if len(c.refused) > before {
+		return
+	}
+	for _, leaf := range w.leaves {
+		if len(leaf.segs) == 1 && identity[leaf.segs[0].name] {
+			continue
+		}
+		p := Path{Document: doc, Path: render(leaf.segs)}
+		if len(p.Path) > maxPathBytes {
+			c.refuse(leaf.line, "", ReasonLimit)
+			continue
+		}
+		if !c.seen[p] {
+			c.seen[p] = true
+			c.paths = append(c.paths, p)
+			c.leaves = append(c.leaves, newLeaf(p, root, identity, leaf))
+		}
+	}
+}
+
+// seg is one step of a path: a field name, or the index of a list element.
+type seg struct {
+	name  string
+	index int
+	list  bool
+}
+
+type leaf struct {
+	segs []seg
+	line int
+	node *yaml.Node
+}
+
+// walker goes through a document once: it refuses key material and
+// directives, and collects the leaves the intent names. A list is one leaf:
+// it is judged by whether its elements are present, not element by element.
+type walker struct {
+	c      *checker
+	kind   string
+	leaves []leaf
+	stop   bool
+}
+
+func (w *walker) walk(n *yaml.Node, segs []seg) {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		// An alias makes one place of the text stand for several: the
+		// paths and lines would not be those written.
+		w.c.refuse(n.Line, render(segs), ReasonNotYaml)
+		w.stop = true
+		return
+	}
+	if !standardTag(n) {
+		// A tag of its own: the text would not read as YAML's own types.
+		w.c.refuse(n.Line, render(segs), ReasonNotYaml)
+		w.stop = true
+		return
+	}
+	switch n.Kind {
+	case yaml.ScalarNode:
+		w.scalar(n, segs)
+		w.leaves = append(w.leaves, leaf{segs: slices.Clone(segs), line: n.Line, node: n})
+	case yaml.SequenceNode:
+		if len(segs) > 0 {
+			w.leaves = append(w.leaves, leaf{segs: slices.Clone(segs), line: n.Line, node: n})
+		}
+		for i, e := range n.Content {
+			w.walkElement(e, append(slices.Clone(segs), seg{index: i, list: true}))
+		}
+	case yaml.MappingNode:
+		if len(n.Content) == 0 && len(segs) > 0 {
+			w.leaves = append(w.leaves, leaf{segs: slices.Clone(segs), line: n.Line, node: n})
+		}
+		keys := map[string]bool{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := n.Content[i], n.Content[i+1]
+			if k.Kind == yaml.AliasNode || k.Anchor != "" || v.Kind == yaml.AliasNode || v.Anchor != "" {
+				w.c.refuse(k.Line, render(segs), ReasonNotYaml)
+				w.stop = true
+				continue
+			}
+			if k.Kind != yaml.ScalarNode {
+				w.c.refuse(k.Line, render(segs), ReasonNotConfigDocument)
+				continue
+			}
+			if k.Tag != "!!merge" && !standardTag(k) {
+				w.c.refuse(k.Line, render(segs), ReasonNotYaml)
+				w.stop = true
+				continue
+			}
+			if !echoable(k.Value) {
+				// The key itself is never named: the path stops at its parent.
+				w.c.refuse(k.Line, render(segs), ReasonKeyMaterial)
+				continue
+			}
+			if k.Tag == "!!merge" || strings.HasPrefix(k.Value, "$") {
+				path := render(segs)
+				if directives[k.Value] {
+					path = render(append(slices.Clone(segs), seg{name: k.Value}))
+				}
+				w.c.refuse(k.Line, path, ReasonPatchDirective)
+				w.stop = true
+				continue
+			}
+			if keys[k.Value] {
+				w.c.refuse(k.Line, render(segs), ReasonNotYaml)
+				w.stop = true
+				continue
+			}
+			keys[k.Value] = true
+			child := append(slices.Clone(segs), seg{name: k.Value})
+			if secretField(w.kind, child) {
+				// Refused whatever it holds: where a secret usually lives.
+				w.c.refuse(k.Line, render(child), ReasonSecretField)
+				continue
+			}
+			w.walk(v, child)
+		}
+	}
+}
+
+// standardTags are the tags of YAML's own types that a text may carry,
+// written or resolved; !!binary is judged as key material, !!merge as a
+// directive. Any other tag (a local "!foo", another schema's) is refused.
+var standardTags = map[string]bool{
+	"!!str": true, "!!int": true, "!!float": true, "!!bool": true, "!!null": true, "!!timestamp": true,
+	"!!map": true, "!!seq": true, "!!binary": true, "!!merge": true,
+}
+
+func standardTag(n *yaml.Node) bool { return standardTags[n.ShortTag()] }
+
+// walkElement goes into a list element: it is checked like everything else,
+// and none of its leaves is a path of the intent (the list is).
+func (w *walker) walkElement(n *yaml.Node, segs []seg) {
+	saved := len(w.leaves)
+	w.walk(n, segs)
+	w.leaves = w.leaves[:saved]
+}
+
+// directives are the strategic-merge directives that are named in a
+// refusal: fixed words, never data. Any other key that starts with "$" is
+// refused without its name.
+var directives = map[string]bool{
+	"$patch": true, "$setElementOrder": true, "$retainKeys": true, "$deleteFromPrimitiveList": true,
+}
+
+// scalar refuses a value that has the form of key material or of a
+// credential: a PEM block or its base64, a !!binary scalar, a URL with user
+// information, a NAME=value whose NAME is that of a secret, and a text or a
+// number at a field named like a secret, or under one. There only nothing,
+// a boolean, a harmless text (harmlessValue) or a number of a kernel
+// parameter passes; and a name of the machinery's own that holds a
+// structure or a number (machineryNames) is not counted.
+func (w *walker) scalar(n *yaml.Node, segs []seg) {
+	if n.Tag == "!!binary" || credentialIn(n.Value) {
+		w.c.refuse(n.Line, render(segs), ReasonKeyMaterial)
+		return
+	}
+	if n.Value == "" || n.Tag == "!!null" || n.Tag == "!!bool" || harmlessValue(n.Value) {
+		return
+	}
+	if kernelParam(w.kind, segs) && kernelNumber.MatchString(n.Value) {
+		return
+	}
+	// A field, or any field above it, named like a secret.
+	var names []string
+	for _, s := range segs {
+		if s.list {
+			continue
+		}
+		names = append(names, strings.TrimSpace(s.name))
+		if secretName(s.name) && !machineryName(w.kind, names) {
+			w.c.refuse(n.Line, render(segs), ReasonKeyMaterial)
+			return
+		}
+	}
+}
+
+// The outcomes of redactedPaths besides the paths.
+type probeOutcome int
+
+const (
+	// probeOK: the paths are all the paths of the document Talos redacts.
+	probeOK probeOutcome = iota
+	// probeRefused: Talos does not take the document; it is not a
+	// configuration document this hub can read.
+	probeRefused
+	// probeTooMany: the document holds more empty values of other types
+	// than the bound of loads lets the hub tell apart (maxProbes).
+	probeTooMany
+)
+
+// maxProbes bounds how many times the machinery loads the documents of one
+// text to tell which of their empty values are at a place Talos redacts.
+const maxProbes = 64
+
+// probe is the value put at an empty place to see whether Talos redacts
+// it: a text, and the base64 of three bytes, so that a field of bytes takes
+// it too.
+const probe = "AAAA"
+
+// redactedPaths loads one document with the Talos machinery, redacts it
+// with redact (Talos's own RedactSecrets when nil), and returns the paths
+// of the leaves whose value redaction changed or removed. Talos redacts
+// only a value that is not empty, so a place left empty ("", null) is
+// filled with probe and loaded again: an empty value at a place Talos
+// redacts is a path too. Talos's merge skips an empty value, so it says
+// nothing an owner can mean there, and it is refused like a value.
+func redactedPaths(root *yaml.Node, redact Redaction, spent *int) ([][]seg, probeOutcome) {
+	if redact == nil {
+		redact = TalosRedaction
+	}
+	paths, ok := changedByRedaction(root, redact)
+	if !ok {
+		return nil, probeRefused
+	}
+	var empty []emptyPlace
+	emptyPlaces(root, nil, &empty)
+	if len(empty) == 0 {
+		return paths, probeOK
+	}
+	more, outcome := probeEmpty(root, empty, redact, spent)
+	if outcome != probeOK {
+		return nil, outcome
+	}
+	return append(paths, more...), probeOK
+}
+
+// emptyPlace is a scalar of the text that holds nothing, with its path.
+type emptyPlace struct {
+	node *yaml.Node
+	segs []seg
+}
+
+// emptyPlaces collects the values of a document that hold nothing: an
+// empty text or a null, also inside list elements. Map keys are not
+// values.
+func emptyPlaces(n *yaml.Node, segs []seg, out *[]emptyPlace) {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		if len(segs) > 0 && (n.Value == "" || n.ShortTag() == "!!null") {
+			*out = append(*out, emptyPlace{node: n, segs: slices.Clone(segs)})
+		}
+	case yaml.SequenceNode:
+		for i, e := range n.Content {
+			emptyPlaces(e, append(slices.Clone(segs), seg{index: i, list: true}), out)
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			emptyPlaces(n.Content[i+1], append(slices.Clone(segs), seg{name: n.Content[i].Value}), out)
+		}
+	}
+}
+
+// probeEmpty fills the given empty places with probe, loads and redacts
+// the document, and returns those of the places that redaction changed;
+// the document is as it was after. When the machinery does not take the
+// filled document (a place of another type than a text), the places are
+// tried in halves, down to one place, which Talos then cannot redact. Each
+// load adds one to spent, which counts for the whole text; past maxProbes
+// is probeTooMany.
+func probeEmpty(root *yaml.Node, places []emptyPlace, redact Redaction, spent *int) ([][]seg, probeOutcome) {
+	if *spent >= maxProbes {
+		return nil, probeTooMany
+	}
+	*spent++
+	type was struct {
+		tag, value string
+		style      yaml.Style
+	}
+	saved := make([]was, len(places))
+	for i, p := range places {
+		saved[i] = was{p.node.Tag, p.node.Value, p.node.Style}
+		p.node.Tag, p.node.Value, p.node.Style = "!!str", probe, 0
+	}
+	changed, ok := changedByRedaction(root, redact)
+	for i, p := range places {
+		p.node.Tag, p.node.Value, p.node.Style = saved[i].tag, saved[i].value, saved[i].style
+	}
+	if ok {
+		at := map[string]bool{}
+		for _, c := range changed {
+			at[render(c)] = true
+		}
+		var out [][]seg
+		for _, p := range places {
+			if at[render(p.segs)] {
+				out = append(out, p.segs)
+			}
+		}
+		return out, probeOK
+	}
+	if len(places) == 1 {
+		return nil, probeOK
+	}
+	half := len(places) / 2
+	a, outcome := probeEmpty(root, places[:half], redact, spent)
+	if outcome != probeOK {
+		return nil, outcome
+	}
+	b, outcome := probeEmpty(root, places[half:], redact, spent)
+	if outcome != probeOK {
+		return nil, outcome
+	}
+	return append(a, b...), probeOK
+}
+
+// changedByRedaction loads one document with the Talos machinery, redacts
+// it with redact, and returns the paths of the leaves whose value
+// redaction changed or removed. ok is false when Talos does not take the
+// document.
+func changedByRedaction(root *yaml.Node, redact Redaction) (paths [][]seg, ok bool) {
+	defer func() {
+		if recover() != nil {
+			paths, ok = nil, false
+		}
+	}()
+	text, err := yaml.Marshal(root)
+	if err != nil {
+		return nil, false
+	}
+	cfg, err := configloader.NewFromBytes(text, configloader.WithNoValidation())
+	if err != nil || len(cfg.Documents()) != 1 {
+		return nil, false
+	}
+	// A random replacement: a value equal to it would not change.
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return nil, false
+	}
+	red := redact(cfg, "redacted-"+hex.EncodeToString(b))
+	plain, err1 := cfg.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	hidden, err2 := red.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err1 != nil || err2 != nil {
+		return nil, false
+	}
+	var a, z any
+	if yaml.Unmarshal(plain, &a) != nil || yaml.Unmarshal(hidden, &z) != nil {
+		return nil, false
+	}
+	diff(a, z, nil, &paths)
+	return paths, true
+}
+
+// diff collects the paths of the leaves of a that differ in z or are not
+// there.
+func diff(a, z any, segs []seg, out *[][]seg) {
+	switch av := a.(type) {
+	case map[string]any:
+		zv, _ := z.(map[string]any)
+		for _, k := range sortedKeys(av) {
+			var next any
+			if zv != nil {
+				next = zv[k]
+			}
+			diff(av[k], next, append(slices.Clone(segs), seg{name: k}), out)
+		}
+	case []any:
+		zv, _ := z.([]any)
+		for i := range av {
+			var next any
+			if i < len(zv) {
+				next = zv[i]
+			}
+			diff(av[i], next, append(slices.Clone(segs), seg{index: i, list: true}), out)
+		}
+	default:
+		if !reflect.DeepEqual(a, z) {
+			*out = append(*out, slices.Clone(segs))
+		}
+	}
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// scalarAt is the value of a top-level scalar field of a mapping.
+func scalarAt(m *yaml.Node, key string) string {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key && m.Content[i+1].Kind == yaml.ScalarNode {
+			return m.Content[i+1].Value
+		}
+	}
+	return ""
+}
+
+// lineAt is the line of the deepest node of the text on the path.
+func lineAt(n *yaml.Node, segs []seg) int {
+	line := n.Line
+	for _, s := range segs {
+		var next *yaml.Node
+		switch {
+		case s.list && n.Kind == yaml.SequenceNode && s.index < len(n.Content):
+			next = n.Content[s.index]
+		case !s.list && n.Kind == yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				if n.Content[i].Value == s.name {
+					next = n.Content[i+1]
+					line = n.Content[i].Line
+					break
+				}
+			}
+		}
+		if next == nil {
+			return line
+		}
+		n = next
+		if s.list {
+			line = n.Line
+		}
+	}
+	return line
+}
+
+// render writes a path: names joined by dots, a name that holds a dot, a
+// quote, a bracket or nothing in double quotes, a list element as [n].
+func render(segs []seg) string {
+	var b strings.Builder
+	for i, s := range segs {
+		if !s.list && !echoable(s.name) {
+			break // a key that has the form of key material is never named
+		}
+		if s.list {
+			b.WriteString("[" + strconv.Itoa(s.index) + "]")
+			continue
+		}
+		if i > 0 {
+			b.WriteByte('.')
+		}
+		if s.name == "" || strings.ContainsAny(s.name, ".\"[] \t") {
+			b.WriteString(`"` + strings.ReplaceAll(s.name, `"`, `\"`) + `"`)
+		} else {
+			b.WriteString(s.name)
+		}
+	}
+	return b.String()
+}

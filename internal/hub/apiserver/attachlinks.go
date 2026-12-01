@@ -1,0 +1,497 @@
+package apiserver
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/attach"
+	"github.com/minosfleet/minosd/internal/audit"
+	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/jointoken"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// The bounds of an attach link's life, as the contract states them, and the
+// shortest life of the join token its fetch issues.
+const (
+	attachLinkMinTTL     = 15 * time.Minute
+	attachLinkMaxTTL     = 24 * time.Hour
+	attachLinkDefaultTTL = time.Hour
+	attachJoinMinTTL     = 15 * time.Minute
+)
+
+// AttachLinkPath is where the hub serves attach links: the path is this and
+// the link's value.
+const AttachLinkPath = "/attach/"
+
+// AttachLinks is what the hub needs to serve the agent's manifest behind a
+// one-time link. Each value is public. A value left empty makes the hub
+// refuse to create links, and say which.
+type AttachLinks struct {
+	// PublicURL is the https address people reach the hub at; the link is
+	// PublicURL + AttachLinkPath + value.
+	PublicURL string
+	// AgentImage is the agent's image, pinned by digest.
+	AgentImage string
+	// AgentManageImage is the agent's image of the manage mode, pinned by
+	// digest; only read back by getAgentImages, never served in a manifest.
+	AgentManageImage string
+	// LinkURL is the address the agent dials, https://host:port.
+	LinkURL string
+	// LinkCAPEM is the hub's link CA certificate.
+	LinkCAPEM []byte
+	// PubliclyTrusted: the operator said that the certificate of PublicURL
+	// is one a system's default authorities trust.
+	PubliclyTrusted bool
+	// Pin is the SHA-256 of the public key of that certificate, in curl's
+	// form; empty when the hub does not know it.
+	Pin string
+}
+
+// Missing names what the hub lacks to serve a manifest, or nothing.
+func (a AttachLinks) Missing() string { return a.missing() }
+
+// missing names what the hub lacks to serve a manifest, or nothing.
+func (a AttachLinks) missing() string {
+	switch {
+	case a.AgentImage == "":
+		return "this hub was not given the agent's image (agent-image): it cannot serve the agent's manifest"
+	case attach.ValidAgentImage(a.AgentImage) != nil:
+		return "the hub's agent-image is not pinned by digest: it cannot serve the agent's manifest"
+	case a.PublicURL == "":
+		return "this hub was not given its public address (public-url): it cannot make a link"
+	case a.LinkURL == "":
+		return "this hub was not given the address agents reach its link at (link-public-address)"
+	case len(a.LinkCAPEM) == 0:
+		return "this hub could not read its link CA certificate (link-ca-cert-file)"
+	case !a.PubliclyTrusted && a.Pin == "":
+		return "this hub knows no way for a fetch to trust its certificate: give it tls-cert-file, public-tls-pin or public-tls-trusted"
+	}
+	return ""
+}
+
+// attachLinkView is an attach link as reads show it, with its state brought
+// up to date.
+func (s *Server) attachLinkView(l store.AttachLink) server.AttachLink {
+	v := server.AttachLink{
+		Id:        l.ID,
+		ClusterId: l.ClusterID,
+		ExpiresAt: store.Time(l.ExpiresAt),
+		CreatedAt: store.Time(l.CreatedAt),
+		State:     server.AttachLinkState(l.State),
+		UsedAt:    store.NullTime(l.UsedAt),
+	}
+	if v.State == server.AttachLinkActive && !s.now().Before(v.ExpiresAt) {
+		v.State = server.AttachLinkExpired
+	}
+	return v
+}
+
+// talosPatches are the patches of every supported line, oldest first.
+func talosPatches() ([]server.TalosPatch, error) {
+	out := make([]server.TalosPatch, 0, len(attach.Lines))
+	for _, line := range attach.Lines {
+		p, err := attach.AttachPatch(line)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, server.TalosPatch{Line: string(line), Patch: string(p)})
+	}
+	return out, nil
+}
+
+// GetAgentImages reads the agent's images this hub was given; each is
+// absent when it was not given.
+func (s *Server) GetAgentImages(context.Context, server.GetAgentImagesRequestObject) (server.GetAgentImagesResponseObject, error) {
+	var out server.AgentImages
+	if s.attach.AgentImage != "" {
+		out.AgentImage = &s.attach.AgentImage
+	}
+	if s.attach.AgentManageImage != "" {
+		out.AgentManageImage = &s.attach.AgentManageImage
+	}
+	return server.GetAgentImages200JSONResponse(out), nil
+}
+
+// GetTalosAccessPatches reads the Talos patches of attach and detach of every
+// supported line. They are the same for every cluster and hold no secret.
+func (s *Server) GetTalosAccessPatches(context.Context, server.GetTalosAccessPatchesRequestObject) (server.GetTalosAccessPatchesResponseObject, error) {
+	out := server.TalosAccessPatches{Lines: []server.TalosLinePatches{}}
+	for _, line := range attach.Lines {
+		on, err := attach.AttachPatch(line)
+		if err != nil {
+			return nil, err
+		}
+		off, err := attach.DetachPatch(line)
+		if err != nil {
+			return nil, err
+		}
+		out.Lines = append(out.Lines, server.TalosLinePatches{Line: string(line), Attach: string(on), Detach: string(off)})
+	}
+	return server.GetTalosAccessPatches200JSONResponse(out), nil
+}
+
+// CreateAttachLink issues a one-time attach link. Its address is in this
+// response only; the hub keeps the hash of its value.
+func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLinkRequestObject) (resp server.CreateAttachLinkResponseObject, err error) {
+	p := auth.From(ctx)
+	if p == nil {
+		// Nobody could be named as the link's creator, and the fetch
+		// is recorded in the creator's name.
+		return nil, errors.New("apiserver: an attach link without a principal")
+	}
+	scope := idemScope(ctx, "createAttachLink/"+req.ClusterId)
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		view, _, found, err := s.getCluster(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if !found {
+			resp = server.CreateAttachLink404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return nil
+		}
+		prev, reqHash, mismatch, err := s.replay(ctx, q, scope, req.Params.IdempotencyKey, req.Body)
+		if err != nil {
+			return err
+		}
+		if mismatch {
+			resp = server.CreateAttachLink422ApplicationProblemPlusJSONResponse(problem(422, idempotencyMismatch))
+			return nil
+		}
+		if prev != nil {
+			resp = server.CreateAttachLink409ApplicationProblemPlusJSONResponse(problem(409, fmt.Sprintf(
+				"attach link %s was created by the first request with this Idempotency-Key; its address is shown only once, so revoke it and create another", prev.CreatedID)))
+			return nil
+		}
+		if why := s.attach.missing(); why != "" {
+			resp = server.CreateAttachLink422ApplicationProblemPlusJSONResponse(problem(422, why))
+			return nil
+		}
+		// The join token of a link replaces the agent a cluster has: a
+		// cluster with an agent bound to the hub is detached first.
+		if b, err := q.GetCurrentLinkBinding(ctx, req.ClusterId); err == nil && b.State != store.LinkBindingRevoked {
+			resp = server.CreateAttachLink409ApplicationProblemPlusJSONResponse(problem(409,
+				"the cluster has an agent bound to the hub: a link would replace it; detach the cluster (remove it from the hub) first"))
+			return nil
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		ttl := attachLinkDefaultTTL
+		if req.Body != nil && req.Body.ExpiresInSeconds != nil {
+			ttl = time.Duration(*req.Body.ExpiresInSeconds) * time.Second
+		}
+		if ttl < attachLinkMinTTL || ttl > attachLinkMaxTTL {
+			resp = server.CreateAttachLink422ApplicationProblemPlusJSONResponse(problem(422, "expiresInSeconds must be from 900 to 86400"))
+			return nil
+		}
+		patches, err := talosPatches()
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		secret, hash := auth.NewSecret(auth.AttachLinkPrefix)
+		row := store.AttachLink{ID: newID("al"), ClusterID: req.ClusterId, SecretHash: hash, State: string(server.AttachLinkActive),
+			ExpiresAt: store.Micros(now.Add(ttl)), CreatedAt: store.Micros(now),
+			CreatedByKind: p.Kind, CreatedByID: sql.NullString{String: p.ActorID(), Valid: p.ActorID() != ""}}
+		// One link of a cluster can be fetched at a time: a new one ends
+		// the ones before it that were not fetched.
+		older, err := jointoken.RevokeAttachLinks(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		for _, id := range older {
+			ev.Publish(server.ResourceKindAttachLink, id, server.Deleted, req.ClusterId)
+		}
+		if err := q.InsertAttachLink(ctx, row); err != nil {
+			return err
+		}
+		if err := s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, nil, row.ID); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindAttachLink, row.ID, server.Created, row.ClusterID)
+		v := s.attachLinkView(row)
+		versions := []string{}
+		if view.Observed != nil && view.Observed.TalosVersions != nil {
+			versions = view.Observed.TalosVersions
+		}
+		trust := server.FetchTrust{PubliclyTrusted: s.attach.PubliclyTrusted}
+		if s.attach.Pin != "" {
+			trust.Pin = ptr(s.attach.Pin)
+		}
+		resp = server.CreateAttachLink201JSONResponse{
+			Body: server.AttachLinkIssued{Id: v.Id, ClusterId: v.ClusterId, ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, State: v.State,
+				SecretUrl: s.attach.PublicURL + AttachLinkPath + secret, FetchTrust: trust, AgentImage: s.attach.AgentImage,
+				TalosPatches: patches, ClusterState: view.Attachment.State, TalosVersions: versions},
+			Headers: server.CreateAttachLink201ResponseHeaders{CacheControl: "no-store", Location: apiPrefix + "/clusters/" + v.ClusterId + "/attach-links/" + v.Id},
+		}
+		return nil
+	})
+	return resp, err
+}
+
+var attachLinkSorts = map[server.AttachLinkSort]sortSpec[server.AttachLink]{
+	server.AttachLinkSortCreatedAt:      {key: func(l server.AttachLink) string { return timeKey(l.CreatedAt) }},
+	server.AttachLinkSortMinusCreatedAt: {key: func(l server.AttachLink) string { return timeKey(l.CreatedAt) }, desc: true},
+	server.AttachLinkSortExpiresAt:      {key: func(l server.AttachLink) string { return timeKey(l.ExpiresAt) }},
+	server.AttachLinkSortMinusExpiresAt: {key: func(l server.AttachLink) string { return timeKey(l.ExpiresAt) }, desc: true},
+}
+
+// ListAttachLinks lists the attach links of a cluster.
+func (s *Server) ListAttachLinks(ctx context.Context, req server.ListAttachLinksRequestObject) (resp server.ListAttachLinksResponseObject, err error) {
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.AttachLinkSortCreatedAt)
+	}
+	var items []server.AttachLink
+	found := false
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			return err
+		}
+		rows, err := q.ListAttachLinks(ctx, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if v := s.attachLinkView(row); anyOf(p.State, v.State) {
+				items = append(items, v)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return server.ListAttachLinks404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	page, next, err := paginate(items, func(l server.AttachLink) string { return l.Id }, attachLinkSorts[*p.Sort], signature(p, req.ClusterId), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListAttachLinks400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListAttachLinks200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+// GetAttachLink reads one attach link, without its address.
+func (s *Server) GetAttachLink(ctx context.Context, req server.GetAttachLinkRequestObject) (resp server.GetAttachLinkResponseObject, err error) {
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		l, err := q.GetAttachLink(ctx, req.Id)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && l.ClusterID != req.ClusterId) {
+			resp = server.GetAttachLink404ApplicationProblemPlusJSONResponse(problem(404, "no such attach link in this cluster"))
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		resp = server.GetAttachLink200JSONResponse(s.attachLinkView(l))
+		return nil
+	})
+	return resp, err
+}
+
+// DeleteAttachLink revokes an attach link. A join token its fetch issued
+// stays: it is a join token of the cluster like any other.
+func (s *Server) DeleteAttachLink(ctx context.Context, req server.DeleteAttachLinkRequestObject) (resp server.DeleteAttachLinkResponseObject, err error) {
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		l, err := q.GetAttachLink(ctx, req.Id)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && l.ClusterID != req.ClusterId) {
+			resp = server.DeleteAttachLink404ApplicationProblemPlusJSONResponse(problem(404, "no such attach link in this cluster"))
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := q.DeleteAttachLink(ctx, req.Id); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindAttachLink, req.Id, server.Deleted, req.ClusterId)
+		resp = server.DeleteAttachLink204Response{}
+		return nil
+	})
+	return resp, err
+}
+
+// ErrAttachLinkRefused is the one answer to a fetch of a link that is
+// unknown, used, expired or revoked, or whose cluster is gone. They are not
+// told apart: the answer says nothing about a link the caller does not hold.
+var ErrAttachLinkRefused = errors.New("attach link refused")
+
+// ErrAttachLinkUnavailable: the hub cannot serve links now (it lacks a
+// setting, or its store failed). Nothing was spent.
+var ErrAttachLinkUnavailable = errors.New("attach links cannot be served now")
+
+// Fetcher is who fetched a link, as the hub's log and audit log name them.
+type Fetcher struct {
+	SourceAddress string
+	UserAgent     string
+	RequestID     string
+}
+
+// maxDeniedAudits is how many refused fetches of one link the audit log
+// records: enough to show that a link was seen by something else, and no
+// more for whoever holds a spent link to fill the log with.
+const maxDeniedAudits = 5
+
+// spendable reports whether a link could be served now.
+func spendable(l store.AttachLink, now time.Time) bool {
+	return l.State == string(server.AttachLinkActive) && now.Before(store.Time(l.ExpiresAt))
+}
+
+// FetchAttachLink serves an attach link once. The first fetch of a link that
+// is active marks it used, issues a single-use join token for its cluster
+// and returns the agent's manifest with that token inside, all in one
+// write: when anything fails, nothing is spent and nothing is issued. Every
+// other fetch gets ErrAttachLinkRefused. A value the hub does not hold, or a
+// link it has recorded enough refusals of, is refused on a read: only a
+// link the hub holds takes the store's one writer.
+//
+// A link is refused, too, while its cluster has an agent bound to the hub:
+// its join token would replace that agent. Detach first.
+//
+// value is a secret, and so is the manifest. Neither is logged, kept or put
+// into an error; the audit log names the link by its id.
+func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher) ([]byte, error) {
+	if !auth.WellFormed(value, auth.AttachLinkPrefix) {
+		return nil, ErrAttachLinkRefused
+	}
+	hash := auth.HashSecret(value)
+	var (
+		held  store.AttachLink
+		found bool
+	)
+	err := s.store.Read(ctx, func(q store.Queries) error {
+		l, err := q.GetAttachLinkByHash(ctx, hash)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		held, found = l, err == nil
+		return err
+	})
+	if err != nil {
+		s.log.ErrorContext(ctx, "an attach link could not be looked up; nothing was spent", "error", err.Error())
+		return nil, ErrAttachLinkUnavailable
+	}
+	if !found {
+		return nil, ErrAttachLinkRefused
+	}
+	if !spendable(held, s.now()) {
+		if held.DeniedFetches >= maxDeniedAudits || s.audit == nil {
+			return nil, ErrAttachLinkRefused
+		}
+	} else if why := s.attach.missing(); why != "" || s.audit == nil {
+		// A link the hub made and can no longer serve: the hub was
+		// started without what a manifest needs. It is not spent.
+		s.log.WarnContext(ctx, "an attach link was fetched and cannot be served; it is not spent", "reason", why)
+		return nil, ErrAttachLinkUnavailable
+	}
+
+	var (
+		manifest []byte
+		refused  bool
+		announce func()
+	)
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		manifest, refused, announce = nil, false, nil
+		l, err := q.GetAttachLinkByHash(ctx, hash)
+		if errors.Is(err, store.ErrNotFound) {
+			refused = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		entry := audit.Entry{ActorKind: l.CreatedByKind, ActorID: l.CreatedByID.String, Action: "fetchAttachLink",
+			ResourceType: "attach-links", ResourceID: l.ID, SourceAddress: who.SourceAddress, UserAgent: who.UserAgent, RequestID: who.RequestID}
+		// deny records a refused fetch of a link the hub holds, the first
+		// few times: it may have been seen by something it was not meant
+		// for, and the creator's audit trail says so.
+		deny := func(reason string) error {
+			refused = true
+			if s.audit == nil {
+				return nil
+			}
+			if counted, err := q.NoteDeniedAttachLinkFetch(ctx, l.ID, maxDeniedAudits); err != nil || !counted {
+				return err
+			}
+			entry.Outcome, entry.Status, entry.Reason = audit.OutcomeDenied, 404, reason
+			announce, err = s.audit.Within(ctx, q, entry)
+			return err
+		}
+		now := s.now()
+		expiresAt := store.Time(l.ExpiresAt)
+		switch {
+		case l.State != string(server.AttachLinkActive):
+			return deny("the link was already used")
+		case !now.Before(expiresAt):
+			return deny("the link has expired")
+		}
+		if _, err := q.GetCluster(ctx, l.ClusterID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				refused = true
+				return nil
+			}
+			return err
+		}
+		// An agent bound to the hub would be replaced by the enrolment of
+		// the join token this fetch issues.
+		if b, err := q.GetCurrentLinkBinding(ctx, l.ClusterID); err == nil && b.State != store.LinkBindingRevoked {
+			return deny("the cluster has an agent bound to the hub; detach it first")
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		// The join token lives as long as the link would have, and at
+		// least long enough for an agent to start.
+		life := max(expiresAt.Sub(now), attachJoinMinTTL)
+		token, tokenHash := auth.NewSecret(auth.JoinTokenPrefix)
+		jt := store.JoinToken{ID: newID("jt"), ClusterID: l.ClusterID, SecretHash: tokenHash, State: string(server.Active),
+			ExpiresAt: store.Micros(now.Add(life)), CreatedAt: store.Micros(now)}
+		if err := q.InsertJoinToken(ctx, jt); err != nil {
+			return err
+		}
+		if used, err := q.UseAttachLink(ctx, l.ID, store.Micros(now), jt.ID); err != nil {
+			return err
+		} else if !used {
+			refused = true
+			return errAttachLinkRace
+		}
+		m, err := attach.RenderServed(attach.Served{ClusterID: l.ClusterID, HubURL: s.attach.LinkURL, HubCAPEM: s.attach.LinkCAPEM,
+			AgentImage: s.attach.AgentImage, JoinToken: token})
+		if err != nil {
+			// The words of a refusal never quote the token.
+			return fmt.Errorf("the manifest of attach link %s cannot be rendered: %w", l.ID, err)
+		}
+		entry.Outcome, entry.Status = audit.OutcomeSuccess, 200
+		entry.Reason = "served once; issued join token " + jt.ID
+		if announce, err = s.audit.Within(ctx, q, entry); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindAttachLink, l.ID, server.Updated, l.ClusterID)
+		ev.Publish(server.ResourceKindJoinToken, jt.ID, server.Created, l.ClusterID)
+		manifest = m
+		return nil
+	})
+	if errors.Is(err, errAttachLinkRace) {
+		return nil, ErrAttachLinkRefused
+	}
+	if err != nil {
+		s.log.ErrorContext(ctx, "an attach link could not be served; nothing was spent", "error", err.Error())
+		return nil, ErrAttachLinkUnavailable
+	}
+	if announce != nil {
+		announce()
+	}
+	if refused {
+		return nil, ErrAttachLinkRefused
+	}
+	return manifest, nil
+}
+
+// errAttachLinkRace rolls back a fetch that lost the link to another one.
+// The store's one writer makes it unreachable; it is kept so that a store
+// whose writes overlap would still serve a link once.
+var errAttachLinkRace = errors.New("the attach link was used by another fetch")

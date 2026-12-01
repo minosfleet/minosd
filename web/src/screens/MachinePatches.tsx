@@ -1,0 +1,180 @@
+// The Patches tab of a machine: the parts of its cluster's intent that reach
+// it, in the order they take effect (the cluster's text, its role, node
+// labels, the machine itself), and how the machine stands against the
+// intent as its agent last reported it. A labels layer is listed with what
+// it asks of the node: the contract does not give a node's labels, so
+// whether it reaches the machine is the agent's to say. Each part says how
+// its paths stand on the machine, from the report's paths of that part
+// (the text's carry no layer): matches, differs or invalid on how many, or
+// not compared, with the first path not matched. "Patch this machine" (key p,
+// the button and the ⋯ menu of the frame) opens the panel of the machine's
+// own layer here (?patch), loaded on demand.
+
+import { useQuery } from "@tanstack/react-query";
+import { lazy, Suspense } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+
+import { getGetMachineIntentReportQueryOptions } from "../api/gen/minosd";
+import type { Cluster, Machine } from "../api/gen/minosd.schemas";
+import { count, plural, utc } from "../lib/format";
+import { states, worstOf } from "../lib/intent";
+import { inOrder, labelsText, reaches, roleWords, targetWords } from "../lib/layers";
+import { type MachinePartState, machinePartState } from "../lib/machinepart";
+import { Status } from "../ui/bits";
+import { First, MachineIntent, shown, useIntent, useIntentLayers } from "../ui/intent";
+import { MachineFrame } from "../ui/MachineFrame";
+import "../styles/cluster.css";
+
+const LayerPanel = lazy(() => import("./LayerPanel"));
+
+export default function MachinePatchesTab() {
+  return <MachineFrame tab="patches">{(m, c) => (c ? <Tab m={m} c={c} /> : <p className="note dim">Loading…</p>)}</MachineFrame>;
+}
+
+function Tab({ m, c }: { m: Machine; c: Cluster }) {
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
+  const base = `/machines/${m.id}/patches`;
+  const onPatch = () => navigate(`${base}?patch`, { replace: true });
+  return (
+    <>
+      <MachinePatches m={m} c={c} onPatch={onPatch} />
+      {search.has("patch") && (
+        <Suspense fallback={null}>
+          <LayerPanel c={c} machine={{ id: m.id, hostname: m.hostname, role: m.role }} onClose={() => navigate(base, { replace: true })} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): void }) {
+  const read = useIntent(c.id);
+  const layers = useIntentLayers(c.id);
+  const report = useQuery(getGetMachineIntentReportQueryOptions(m.id));
+  if (read.state === "loading" || (read.state === "declared" && !layers.data && !layers.isError)) {
+    return <p className="note dim">Loading…</p>;
+  }
+  if (read.state === "error") {
+    return <p className="note">The hub did not answer: {read.message}.</p>;
+  }
+  const text = read.state === "declared" && read.intent.patches;
+  const parts = inOrder(layers.data?.items ?? []).filter((l) => reaches(l.target, m) !== "no");
+  const r = report.data;
+  const worst = r ? worstOf(r) : "notCompared";
+  const st = states.find((s) => s.state === worst);
+  const bad = r ? r.paths.filter((x) => x.state !== "matches").length : 0;
+  return (
+    <>
+      <p className="stl mp-s">
+        {read.state === "none" ? (
+          <b>No intent declared</b>
+        ) : !st ? (
+          <b>Not compared yet</b>
+        ) : worst === "matches" ? (
+          <b>Matches the intent</b>
+        ) : (
+          <b>
+            {st.word === "invalid" ? "Invalid" : st.word === "differs" ? "Differs" : "Absent"} on {plural(bad, "path")}
+          </b>
+        )}
+        {r && r.comparison !== "none" && <span>version {r.intentVersion}</span>}
+        {r?.comparison === "outdated" && <span>an older version: not compared to the current one yet</span>}
+      </p>
+      <div className="grid">
+        <section className="panel c8" aria-labelledby="mp-h">
+          <div className="ph">
+            <h2 id="mp-h">What reaches this machine</h2>
+            <span className="tag">{count((text ? 1 : 0) + parts.length)}</span>
+            <span className="sub">narrower wins: this machine, then a label, then the role, then the base</span>
+          </div>
+          {!text && !parts.length ? (
+            <div className="empty-st">
+              <p>No patch of the cluster&apos;s intent reaches {m.hostname}.</p>
+              <button type="button" className="btn primary" onClick={onPatch}>
+                Patch this machine
+              </button>
+            </div>
+          ) : (
+            <ol className="layers">
+              {text && (
+                <li>
+                  <div className="lh">
+                    <b>All machines</b>
+                    <span className="dim">the base</span>
+                    <span className="sp" />
+                    <Link className="btn sm" to={`/clusters/${c.id}/intent`}>
+                      Open
+                    </Link>
+                  </div>
+                  {report.data && <MachinePartLine s={machinePartState(r, "")} />}
+                  <details className="fold">
+                    <summary>Text</summary>
+                    <pre className="code">{text}</pre>
+                  </details>
+                </li>
+              )}
+              {parts.map((l) => {
+                const mine = l.target.kind === "machine";
+                return (
+                  <li key={l.id}>
+                    <div className="lh">
+                      <b>{mine ? "This machine" : l.target.kind === "role" ? `${roleWords(m.role, true)}` : targetWords(l.target)}</b>
+                      <span className="dim">
+                        {l.target.kind === "labels" ? `if its node has ${labelsText((l.target as { labels: Record<string, string> }).labels)}; ` : ""}
+                        saved {utc(l.savedAt)}
+                      </span>
+                      <span className="sp" />
+                      {mine ? (
+                        <button type="button" className="btn sm" onClick={onPatch}>
+                          Edit
+                        </button>
+                      ) : (
+                        <Link className="btn sm" to={`/clusters/${c.id}/intent/layers/${encodeURIComponent(l.id)}`}>
+                          Open
+                        </Link>
+                      )}
+                    </div>
+                    {report.data && !l.refused && <MachinePartLine s={machinePartState(r, l.id)} />}
+                    {l.refused ? (
+                      <p className="why">This hub refuses this patch: replace it.</p>
+                    ) : (
+                      <details className="fold" open={mine}>
+                        <summary>Text</summary>
+                        <pre className="code">{l.patches}</pre>
+                      </details>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
+        <section className="panel c4" aria-labelledby="mi-h">
+          {r && r.comparison !== "none" ? (
+            <MachineIntent machineId={m.id} clusterId={c.id} />
+          ) : (
+            <>
+              <h2 id="mi-h">Against the declared configuration</h2>
+              <p className="cl-note">
+                <Status tone="off" word="not compared" /> The agent has not compared this machine yet.
+              </p>
+            </>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+/** One part of the intent on one machine: matches, differs or invalid on how many of its paths, not compared, or none of its paths here. */
+function MachinePartLine({ s }: { s: MachinePartState }) {
+  const x = shown(s.state);
+  const word = s.state === "notCompared" ? "not compared" : s.state === "none" ? "none of its paths here" : s.state === "matches" ? x.word : `${x.word} on ${plural(s.bad, "path")}`;
+  return (
+    <p className="lst">
+      <Status tone={s.state === "notCompared" || s.state === "none" ? "off" : x.tone} word={word} />
+      <First p={s.first} />
+    </p>
+  );
+}

@@ -1,0 +1,388 @@
+package apiserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"slices"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	core "github.com/minosfleet/minosd/internal/intent"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// intentSet is a cluster's intent as an agent is given it and a report and
+// an apply request name it: the text, the targeted layers in the order they
+// take effect, and the digest of the whole (intent.SetDigest).
+type intentSet struct {
+	store.ClusterIntent
+	layers []store.IntentLayer
+	kept   []intent.SetLayer
+	digest string
+	// removals are the text's removals, read from the row.
+	removals []core.Removal
+}
+
+// readIntentSet reads a cluster's intent with its layers; found is false
+// when the cluster has none. A kept target that cannot be read is an
+// error: nothing is given or held against a set the hub cannot order.
+func readIntentSet(ctx context.Context, q store.Queries, clusterID string) (intentSet, bool, error) {
+	row, found, err := getIntent(ctx, q, clusterID)
+	if err != nil || !found {
+		return intentSet{}, found, err
+	}
+	rows, err := q.ListIntentLayers(ctx, clusterID)
+	if err != nil {
+		return intentSet{}, false, err
+	}
+	byID := make(map[string]store.IntentLayer, len(rows))
+	kept := make([]intent.SetLayer, 0, len(rows))
+	for _, l := range rows {
+		_, rank, err := intent.StoredTarget(l.Target)
+		if err != nil {
+			return intentSet{}, false, fmt.Errorf("layer %s: %w", l.ID, err)
+		}
+		byID[l.ID] = l
+		rs, err := core.ParseRemovals(l.Removals)
+		if err != nil {
+			return intentSet{}, false, fmt.Errorf("layer %s: %w", l.ID, err)
+		}
+		kept = append(kept, intent.SetLayer{ID: l.ID, Target: l.Target, Rank: rank, Position: l.Position, Patches: l.Patches, Removals: rs})
+	}
+	intent.OrderLayers(kept)
+	// Removals the hub cannot read stop the set: nothing is given or held
+	// against a set of which a part is not known.
+	removals, err := core.ParseRemovals(row.Removals)
+	if err != nil {
+		return intentSet{}, false, fmt.Errorf("the intent's removals: %w", err)
+	}
+	set := intentSet{ClusterIntent: row, kept: kept, removals: removals}
+	for _, k := range kept {
+		set.layers = append(set.layers, byID[k.ID])
+	}
+	set.digest = intent.SetDigest(row.Patches, removals, kept)
+	return set, true, nil
+}
+
+// none says that the set holds nothing to compare or apply.
+func (s intentSet) none() bool { return s.Patches == "" && len(s.removals) == 0 && len(s.layers) == 0 }
+
+// hasRemovals says whether a part of the set removes a field.
+func (s intentSet) hasRemovals() bool {
+	if len(s.removals) > 0 {
+		return true
+	}
+	for _, k := range s.kept {
+		if len(k.Removals) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// served says whether this hub keeps every text of the set. A text it
+// refuses (an earlier hub kept it) makes the whole set one that no agent
+// is given and no request applies.
+func (s intentSet) served() bool {
+	if s.Patches != "" && !intent.Serves(s.Patches) {
+		return false
+	}
+	for _, l := range s.layers {
+		if l.Patches != "" && !intent.Serves(l.Patches) {
+			return false
+		}
+	}
+	return true
+}
+
+// current is the set as the views of reports hold it, judged after the
+// transaction (Current.Judge); nil for none.
+func (s intentSet) current() *intent.Current {
+	if s.none() {
+		return nil
+	}
+	c := &intent.Current{Version: s.Version, Digest: s.digest, Patches: s.Patches}
+	for _, l := range s.layers {
+		c.Layers = append(c.Layers, l.Patches)
+	}
+	return c
+}
+
+// sameSet says whether two reads are of one set.
+func sameSet(a, b intentSet) bool { return a.Version == b.Version && a.digest == b.digest }
+
+// machineAddresses maps the ids of a cluster's machines to the addresses
+// the cluster's view names them by, as chooseMachines resolves them.
+func machineAddresses(ctx context.Context, q store.Queries, clusterID string) (map[string]string, error) {
+	machines, err := clusterMachines(ctx, q, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]string{}
+	for _, m := range machines {
+		a, err := netip.ParseAddr(m.Hostname)
+		if err != nil || a.Zone() != "" || a.String() != m.Hostname || MachineID(clusterID, m.Hostname) != m.Id {
+			continue
+		}
+		byID[m.Id] = m.Hostname
+	}
+	return byID, nil
+}
+
+// takesLayers says whether the cluster's agent takes an intent's layers
+// now: its Hello said so in the epoch of the cluster's active session. A
+// Hello through a hub that does not write the epoch opens another one, and
+// then the agent is taken not to.
+func takesLayers(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
+	if c.AgentLayersEpoch == 0 {
+		return false, nil
+	}
+	sess, err := q.GetLinkSession(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sess.Epoch == c.AgentLayersEpoch, nil
+}
+
+// takesRemovals says whether the cluster's agent takes an intent's
+// removals now, as takesLayers says it of layers.
+func takesRemovals(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
+	if c.AgentRemovalsEpoch == 0 {
+		return false, nil
+	}
+	sess, err := q.GetLinkSession(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sess.Epoch == c.AgentRemovalsEpoch, nil
+}
+
+// takesBatches says whether the cluster's agent takes an apply request's
+// workers in batches now, as takesLayers says it of layers.
+func takesBatches(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
+	if c.AgentBatchesEpoch == 0 {
+		return false, nil
+	}
+	sess, err := q.GetLinkSession(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sess.Epoch == c.AgentBatchesEpoch, nil
+}
+
+// linkRemovals are removals as the agent is given them.
+func linkRemovals(rs []core.Removal) []*linkv1alpha1.IntentRemoval {
+	var out []*linkv1alpha1.IntentRemoval
+	for _, r := range rs {
+		out = append(out, &linkv1alpha1.IntentRemoval{ApiVersion: r.APIVersion, Kind: r.Kind, Name: r.Name, Names: slices.Clone(r.Names)})
+	}
+	return out
+}
+
+// unresolved says whether a layer of the set is for a machine the hub
+// cannot resolve now to the address the agent names it by: a rollout would
+// leave that layer out, so no request applies the set.
+func (s intentSet) unresolved(ctx context.Context, q store.Queries) (bool, error) {
+	var addrs map[string]string
+	for _, l := range s.layers {
+		m, err := machineOf(l)
+		if err != nil {
+			return false, err
+		}
+		if m == "" {
+			continue
+		}
+		if addrs == nil {
+			if addrs, err = machineAddresses(ctx, q, s.ClusterID); err != nil {
+				return false, err
+			}
+		}
+		if addrs[m] == "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// machineOf is the machine id of a layer for one machine, "" for any other.
+func machineOf(l store.IntentLayer) (string, error) {
+	t, _, err := intent.StoredTarget(l.Target)
+	if err != nil {
+		return "", err
+	}
+	kind, err := t.Discriminator()
+	if err != nil || kind != string(server.IntentLayerTargetMachine) {
+		return "", err
+	}
+	m, err := t.AsIntentLayerMachineTarget()
+	return m.MachineId, err
+}
+
+// linkLayer is a layer as the agent is given it: its target resolved to
+// what the agent can match, a machine to the address the agent's snapshots
+// name it by; a machine the hub cannot resolve gets no address, and the
+// layer reaches no machine.
+func linkLayer(l store.IntentLayer, k intent.SetLayer, addrs map[string]string) (*linkv1alpha1.IntentLayer, error) {
+	t, _, err := intent.StoredTarget(l.Target)
+	if err != nil {
+		return nil, err
+	}
+	out := &linkv1alpha1.IntentLayer{Id: l.ID, Rank: uint32(k.Rank), Position: int32(l.Position), Patches: l.Patches, Digest: intent.Digest(l.Patches), Removals: linkRemovals(k.Removals)}
+	kind, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch kind {
+	case string(server.IntentLayerTargetRole):
+		r, err := t.AsIntentLayerRoleTarget()
+		if err != nil {
+			return nil, err
+		}
+		out.Target = &linkv1alpha1.IntentLayer_Role{Role: &linkv1alpha1.IntentLayerRole{Role: string(r.Role)}}
+	case string(server.IntentLayerTargetLabels):
+		lt, err := t.AsIntentLayerLabelsTarget()
+		if err != nil {
+			return nil, err
+		}
+		out.Target = &linkv1alpha1.IntentLayer_Labels{Labels: &linkv1alpha1.IntentLayerLabels{Labels: lt.Labels}}
+	case string(server.IntentLayerTargetMachine):
+		m, err := t.AsIntentLayerMachineTarget()
+		if err != nil {
+			return nil, err
+		}
+		out.Target = &linkv1alpha1.IntentLayer_Machine{Machine: &linkv1alpha1.IntentLayerMachine{Address: addrs[m.MachineId]}}
+	default:
+		return nil, fmt.Errorf("layer %s: a target of the kind %q", l.ID, kind)
+	}
+	return out, nil
+}
+
+// LinkIntent is the link's IntentSet: in the link's read transaction, the
+// cluster's intent as its agent is given it, the texts the link judges
+// before it gives it, and whether the agent said in its Hello that it takes
+// layers. nil for a cluster with no intent or with nothing in it.
+func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1alpha1.ClusterIntent, []string, bool, error) {
+	set, found, err := readIntentSet(ctx, q, clusterID)
+	if err != nil || !found || set.Version < 1 || set.none() {
+		return nil, nil, false, err
+	}
+	c, err := q.GetCluster(ctx, clusterID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if set.hasRemovals() {
+		// An agent that did not say in this session that it takes removals
+		// is given no intent that has them: it would compare and apply the
+		// rest without them. It is told there is none.
+		takes, err := takesRemovals(ctx, q, c)
+		if err != nil || !takes {
+			return nil, nil, false, err
+		}
+	}
+	out := &linkv1alpha1.ClusterIntent{Patches: set.Patches, Version: uint64(set.Version), Digest: set.digest, Removals: linkRemovals(set.removals)}
+	var texts []string
+	if set.Patches != "" {
+		texts = append(texts, set.Patches)
+	}
+	if len(set.layers) > 0 {
+		addrs, err := machineAddresses(ctx, q, clusterID)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		for i, l := range set.layers {
+			ll, err := linkLayer(l, set.kept[i], addrs)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			out.Layers = append(out.Layers, ll)
+			if l.Patches != "" {
+				texts = append(texts, l.Patches)
+			}
+		}
+	}
+	takes, err := takesLayers(ctx, q, c)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return out, texts, takes, nil
+}
+
+// reportSources are the sources a report of the set is held to, with the
+// paths of each text; an error when this hub refuses one of them.
+func (s intentSet) reportSources() ([]intent.Source, error) {
+	var out []intent.Source
+	if s.Patches != "" {
+		p, err := intent.SetPaths(s.Patches)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, intent.Source{Paths: p})
+	}
+	if len(s.removals) > 0 {
+		if len(out) == 0 {
+			out = append(out, intent.Source{})
+		}
+		out[0].Paths = append(out[0].Paths, intent.RemovalPaths(s.removals)...)
+	}
+	for i, l := range s.layers {
+		p, err := intent.SetPaths(l.Patches)
+		if err != nil {
+			return nil, err
+		}
+		p = append(p, intent.RemovalPaths(s.kept[i].Removals)...)
+		m, err := machineOf(l)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, intent.Source{ID: l.ID, Paths: p, Machine: m, ForMachine: m != ""})
+	}
+	return out, nil
+}
+
+// pathSummaries are the summaries of the set for listIntentPaths, judged
+// outside the store's transaction, counted against the reports.
+func (s intentSet) pathSummaries(reports []server.IntentReport) []server.IntentPathSummary {
+	machines := make(map[string]bool, len(reports))
+	for _, r := range reports {
+		machines[r.MachineId] = true
+	}
+	// The machine each layer for one machine reaches, by its place in the
+	// summaries' sources.
+	forMachine := make([]string, len(s.layers))
+	for i, l := range s.layers {
+		forMachine[i], _ = machineOf(l)
+	}
+	sums := intent.SetSummaries(s.Patches, s.removals, s.kept, func(i int) int {
+		if i >= 0 && forMachine[i] != "" {
+			if machines[forMachine[i]] {
+				return 1
+			}
+			return 0
+		}
+		return len(reports)
+	})
+	byLayer := map[string]string{}
+	for i, l := range s.layers {
+		byLayer[l.ID] = forMachine[i]
+	}
+	intent.CountSet(sums, reports, func(i int, machineID string) bool {
+		m := ""
+		if sums[i].LayerId != nil {
+			m = byLayer[*sums[i].LayerId]
+		}
+		return m == "" || m == machineID
+	})
+	return sums
+}

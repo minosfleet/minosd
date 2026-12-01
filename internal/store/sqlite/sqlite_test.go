@@ -1,0 +1,277 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/store/storetest"
+)
+
+func openTemp(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "minosd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+// TestStore runs the suite every dialect must pass.
+func TestStore(t *testing.T) {
+	storetest.Run(t, storetest.Dialect{
+		Open: func(t *testing.T) store.Store { return openTemp(t) },
+		Exec: func(ctx context.Context, s store.Store, statement string) error {
+			_, err := s.(*Store).write.ExecContext(ctx, statement)
+			return err
+		},
+	})
+}
+
+// TestEveryTableOfTheMigrationsHasAClass opens a store with the real
+// migrations, which Open refuses when a table has no class.
+func TestEveryTableOfTheMigrationsHasAClass(t *testing.T) {
+	s := openTemp(t)
+	classes, err := s.TableClasses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables, err := s.Tables(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(classes) != len(tables) || len(tables) < 10 {
+		t.Errorf("%d tables, %d classes", len(tables), len(classes))
+	}
+	// The first release delivers no configuration, so it keeps no copy of
+	// any: a table of that class would be a surprise worth a look.
+	for _, c := range classes {
+		if c.Class == store.ClassDeliveryCopy {
+			t.Errorf("table %s is a delivery copy; the first release has none", c.Name)
+		}
+	}
+}
+
+// TestOpenRefusesATableWithoutAClass adds a migration that creates a table
+// and does not mark it: the store must not open.
+func TestOpenRefusesATableWithoutAClass(t *testing.T) {
+	first, err := migrations.ReadFile("migrations/00001_init.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys := fstest.MapFS{
+		"migrations/00001_init.sql":     {Data: first},
+		"migrations/00002_unmarked.sql": {Data: []byte("-- +goose Up\nCREATE TABLE cluster_secrets (id TEXT PRIMARY KEY, bundle TEXT NOT NULL);\n")},
+	}
+	s, err := open(context.Background(), filepath.Join(t.TempDir(), "minosd.db"), fsys)
+	if err == nil {
+		_ = s.Close()
+		t.Fatal("a store with a table that has no class was opened")
+	}
+	if !strings.Contains(err.Error(), `table "cluster_secrets" has no class`) {
+		t.Errorf("the refusal does not name the table: %v", err)
+	}
+}
+
+// TestConnectionSettings reads back what every connection is opened with.
+func TestConnectionSettings(t *testing.T) {
+	s := openTemp(t)
+	ctx := context.Background()
+	pragma := func(pool string, name string) string {
+		t.Helper()
+		db := s.write
+		if pool == "read" {
+			db = s.read
+		}
+		var v string
+		if err := db.QueryRowContext(ctx, "PRAGMA "+name).Scan(&v); err != nil {
+			t.Fatalf("PRAGMA %s on the %s connection: %v", name, pool, err)
+		}
+		return v
+	}
+	for _, c := range []struct{ pool, name, want string }{
+		{"write", "journal_mode", "wal"},
+		// FULL: the write-ahead log is synced at every commit. With NORMAL
+		// a commit that was acknowledged can be gone after a power loss.
+		{"write", "synchronous", "2"},
+		{"write", "fullfsync", "1"},
+		{"write", "foreign_keys", "1"},
+		{"write", "busy_timeout", "5000"},
+		{"write", "query_only", "0"},
+		{"read", "journal_mode", "wal"},
+		{"read", "synchronous", "2"},
+		{"read", "fullfsync", "1"},
+		{"read", "foreign_keys", "1"},
+		{"read", "busy_timeout", "5000"},
+		{"read", "query_only", "1"},
+	} {
+		if got := pragma(c.pool, c.name); got != c.want {
+			t.Errorf("%s on the %s connection is %s, want %s", c.name, c.pool, got, c.want)
+		}
+	}
+	if n := s.write.Stats().MaxOpenConnections; n != 1 {
+		t.Errorf("the writer may open %d connections, want 1", n)
+	}
+	if n := s.read.Stats().MaxOpenConnections; n != readers {
+		t.Errorf("the readers may open %d connections, want %d", n, readers)
+	}
+	// A write transaction takes the write lock when it begins.
+	if !strings.Contains(dsn("/x", false), "_txlock=immediate") {
+		t.Errorf("the writer's connection string does not ask for immediate transactions: %s", dsn("/x", false))
+	}
+}
+
+// TestTheFilesAreForTheHubOnly: the database and its write-ahead log are
+// readable by the hub's own user and nobody else, also when the file was
+// there before with a wider mode.
+func TestTheFilesAreForTheHubOnly(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Write(ctx, func(q store.Queries) error {
+		return q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", AttachmentState: "pending"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		info, err := os.Stat(path + suffix)
+		if err != nil {
+			continue
+		}
+		seen++
+		if mode := info.Mode().Perm(); mode&0o077 != 0 {
+			t.Errorf("%s has mode %o: others can read it", filepath.Base(path+suffix), mode)
+		}
+	}
+	if seen < 2 {
+		t.Errorf("only %d of the database's files were found: the test did not see the write-ahead log", seen)
+	}
+}
+
+// TestOpenNeedsAFile: an in-memory database would give each connection a
+// database of its own.
+func TestOpenNeedsAFile(t *testing.T) {
+	for _, path := range []string{"", ":memory:"} {
+		if s, err := Open(context.Background(), path); err == nil {
+			_ = s.Close()
+			t.Errorf("Open(%q) succeeded", path)
+		}
+	}
+}
+
+// TestReopenKeepsTheData: a second start finds what the first one wrote, and
+// applies no migration twice.
+func TestReopenKeepsTheData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "dir with spaces", "minosd.db")
+	if _, err := Open(ctx, path); err == nil {
+		t.Fatal("Open created a directory that was not there")
+	}
+	path = filepath.Join(t.TempDir(), "minosd ?#%.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Write(ctx, func(q store.Queries) error {
+		return q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "kept", AttachmentState: "pending"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Read(ctx, func(q store.Queries) error {
+		c, err := q.GetCluster(ctx, "cl-1")
+		if err != nil || c.Name != "kept" {
+			t.Errorf("after reopening: %+v, %v", c, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// migrationsBefore holds the migrations whose names sort before name.
+func migrationsBefore(t *testing.T, name string) fstest.MapFS {
+	t.Helper()
+	entries, err := fs.ReadDir(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys := fstest.MapFS{}
+	for _, e := range entries {
+		if e.Name() >= name {
+			continue
+		}
+		data, err := migrations.ReadFile("migrations/" + e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fsys["migrations/"+e.Name()] = &fstest.MapFile{Data: data}
+	}
+	return fsys
+}
+
+// TestTheMigrationKeepsTheCurrentIntentAsAVersion: a store made before the
+// versions of an intent were kept gets each cluster's current intent as
+// its first kept version.
+func TestTheMigrationKeepsTheCurrentIntentAsAVersion(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	old, err := open(ctx, path, migrationsBefore(t, "00016"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO clusters (id, name, attachment_state, labels, etag, created_at) VALUES ('cl-1', 'one', 'pending', '{}', 'e', 1), ('cl-2', 'two', 'pending', '{}', 'e', 1)`,
+		`INSERT INTO cluster_intents (cluster_id, id, patches, version, digest, saved_by_kind, saved_by_id, saved_at, created_at, etag)
+		 VALUES ('cl-1', 'in-1', 'machine: {}', 7, 'sha256:x', 'user', 'us-1', 70, 10, 'et')`,
+	} {
+		if _, err := old.write.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Read(ctx, func(q store.Queries) error {
+		got, err := q.GetIntentVersion(ctx, "cl-1", 7)
+		want := store.IntentVersion{ClusterID: "cl-1", Version: 7, Patches: "machine: {}", Digest: "sha256:x", SavedByKind: "user",
+			SavedByID: sql.NullString{String: "us-1", Valid: true}, SavedAt: 70, Layers: []store.IntentLayer{}}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("the current intent as a version: %+v, %v; want %+v", got, err, want)
+		}
+		if rows, err := q.ListIntentVersions(ctx, "cl-2"); err != nil || len(rows) != 0 {
+			t.Errorf("a cluster without an intent: %v, %v", rows, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

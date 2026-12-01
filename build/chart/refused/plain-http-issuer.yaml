@@ -1,0 +1,8 @@
+# expect: at '/hub/oidc/issuer': 'http://idp.example.com' does not match pattern
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: http://idp.example.com
+    clientID: minosd

@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -503,7 +503,7 @@
+   ELSE IF m.seq = v.seq + 1
+     THEN Commit(m)
+   \* Ahead of the committed position: the agent is told where to go on.
+-  ELSE Out(db, "Live", [t |-> "Resend", from |-> v.seq + 1], audit)
++  ELSE Out(db, "Live", [t |-> "Ack", seq |-> m.seq, at |-> m.seq], audit)
+ 
+ \* H4
+ HubHeartbeat(m) ==

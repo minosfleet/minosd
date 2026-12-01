@@ -1,0 +1,20 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -533,7 +533,7 @@
+     THEN Out(db, "Live",
+              [t |-> "NeedSnapshot", why |-> "UnknownStream", pos |-> None],
+              audit)
+-  ELSE IF m.kg # v.kg
++  ELSE IF FALSE
+     THEN Out(db, "Live",
+              [t |-> "NeedSnapshot", why |-> "KeyChanged", pos |-> None],
+              audit)
+@@ -983,7 +983,7 @@
+   LET r == ag[a] IN
+   /\ r.id = "Registered"
+   /\ May("key", MaxKeyChanges)
+-  /\ ag' = [ag EXCEPT ![a] = Resnap([r EXCEPT !.kg = @ + 1])]
++  /\ ag' = [ag EXCEPT ![a] = [r EXCEPT !.kg = @ + 1]]
+   /\ used' = Spend("key", MaxKeyChanges)
+   /\ UNCHANGED <<adv, net, db, disk, sess, late, hubUp, ackd, audit>>
+ 

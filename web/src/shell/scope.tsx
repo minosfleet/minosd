@@ -1,0 +1,48 @@
+// The menu of the scope in the top bar: the whole fleet, or one cluster
+// found by any part of its name (the list's search, on the server). Loaded
+// when the menu first opens.
+
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { getListClustersQueryOptions } from "../api/gen/minosd";
+import { healthTone } from "../lib/tone";
+import { StateBadge } from "../ui/page";
+
+const SHOWN = 12;
+
+export default function ScopeList({ current, onPick }: { current?: string; onPick(): void }) {
+  const [text, setText] = useState("");
+  const q = text.trim();
+  const list = useQuery({
+    ...getListClustersQueryOptions({ pageSize: SHOWN, sort: "name", ...(q ? { q } : {}) }),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+  return (
+    <>
+      <Link to="/" aria-current={current ? undefined : "true"} onClick={onPick}>
+        All clusters
+      </Link>
+      <input
+        className="filter plain"
+        type="search"
+        aria-label="Find a cluster"
+        placeholder="Find a cluster"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        autoFocus
+      />
+      {list.data?.items.map((c) => (
+        <Link key={c.id} to={`/clusters/${c.id}`} aria-current={c.id === current ? "true" : undefined} onClick={onPick}>
+          <span>{c.name}</span>
+          <StateBadge tone={c.observed ? healthTone(c.observed.health) : "off"} word={c.observed?.health ?? c.attachment.state} />
+        </Link>
+      ))}
+      {list.data && list.data.items.length === 0 && <p className="dim">No cluster matches.</p>}
+      {list.data?.nextCursor && <p className="dim">More clusters: type part of a name.</p>}
+      {list.isError && <p className="dim">The hub did not answer.</p>}
+    </>
+  );
+}

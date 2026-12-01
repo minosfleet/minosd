@@ -1,0 +1,14 @@
+# Settings of sqlc for the SQLite dialect of the store. "make store-gen"
+# regenerates db/ from migrations/ and queries/; do not edit db/ by hand.
+version: "2"
+sql:
+  - engine: sqlite
+    schema: migrations
+    queries: queries
+    gen:
+      go:
+        package: db
+        out: db
+        emit_interface: false
+        emit_empty_slices: true
+        emit_json_tags: false

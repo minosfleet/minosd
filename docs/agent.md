@@ -1,0 +1,823 @@
+# The agent
+
+`minosd-agent` is the program that `minosctl attach` puts into a cluster. It
+connects outward to the hub, reads the cluster's machines through the Talos
+API and sends what it read as snapshots. This page says what it does, what
+it does on each answer of the hub, and what it writes.
+
+**Where it stands.** The command and its image are built. It was run
+against the hub's own link listener in tests, with a Talos API and a
+Kubernetes API that answer from memory. In a cluster it has run only in the stand tests
+([how this is checked](attach.md#how-this-is-checked)): `make stand-e2e`
+on two stands of two virtual machines each (one control plane, one
+worker), one on Talos 1.13 and one on 1.14, from its enrolment to its
+first snapshot, and `make stand-wipe` and `make stand-faults` on the 1.14
+stand. CI runs `make stand-e2e` on Talos 1.14 in Docker on every
+push to `main` ([the stand test in CI](design/stand-ci.md)). No image is published.
+
+## What it may do
+
+- **It observes, unless you switch it to the manage mode.** The image
+  attach installs is built without the manage mode's engine: no call of it
+  changes a machine. Only the package that reads the cluster can call the
+  Talos API; a test holds that package to reads
+  (`TestObserveMakesNoWriteCall`), a test of the command holds every other
+  package of the binary to no Talos client at all
+  (`TestTheAgentReachesTalosOnlyThroughObserve`), and a test reads the
+  built binary's symbols for the engine (`TestTheObserveBinaryLinksNoWriteCall`;
+  the Talos library's own `ApplyConfiguration` is linked, and never
+  called). The manage mode is a second
+  image; see [the manage mode](#the-manage-mode).
+- **It compares the machines with the owner's intent**, when the cluster
+  has one in the hub: once a period, after a snapshot the hub published, it
+  reads the intent over its link, reads each machine's version and
+  configuration through the Talos API, removes the secrets from the
+  configuration at once with the Talos machinery's own redaction, and sends
+  per machine a state for each field path the intent names (`matches`,
+  `differs`, `absent`, `invalid`), never a value. Each machine is held to
+  the intent's text and to the targeted layers that reach it (see
+  [targeted layers](#targeted-layers)); each path names the layer whose
+  value the machine is held to. The intent stays in its memory; nothing is
+  written to the cluster or to a machine. The code of the
+  comparison is held to a list of what it may import and call
+  (`TestTheComparisonWritesNothing`), and the leak probe
+  (`TestNoValueOfTheMachineLeavesInAReport`) searches the encoded reports
+  for every value the redaction changes and for markers planted in the
+  owner's own fields. A machine of a Talos line older than 1.13, or whose
+  configuration this agent cannot load, gets no report and stays "not
+  compared".
+- **In Kubernetes it reads and updates three objects that attach created**,
+  by their names, and nothing else: the Secret `minosd-agent-link` (its key
+  and certificate for the hub), the Secret `minosd-agent-digest-key`, and
+  the Lease `minosd-agent`. It also reads its own Deployment
+  `minosd-agent`, by name, once, when it is told to end (below). In the
+  observe mode it creates nothing, lists nothing, deletes nothing and
+  records no Event, and its Roles allow no create; in the manage mode, under
+  the Role `minosd-agent-manage` that `manage.yaml` adds, it creates one
+  Event in `minosd-system` for each step of an apply on a machine, and
+  nothing else. When one of
+  the three is missing it says so and waits; applying `agent.yaml` again is
+  the repair.
+- **It says goodbye when it is removed.** Told to end (SIGTERM), the pod
+  that reports reads its own Deployment. Gone, or being deleted, as at
+  `minosctl detach`: it sends the hub one goodbye in its session, within
+  two seconds, never again, and the hub shows the cluster as detached by
+  its owner. Any other answer, Forbidden or an error included, sends
+  nothing: a restart, a rollout or a drain says no goodbye. Detach never
+  waits for it; a goodbye that is lost leaves the hub to show the cluster
+  disconnected after its silence ([ADR-0047](adr/0047-agent-goodbye.md)).
+  Two limits: a Deployment deleted with `--cascade=orphan` is gone while
+  its pods run on, so a pod ended later says goodbye, and a pod made again
+  for it (by a Deployment applied anew) says Hello and shows the cluster
+  joined again; and with more than one replica, set by hand, a pod that is
+  not the one reporting holds no session and says nothing, while the one
+  that reports says goodbye for all; a second pod that is told to end
+  later may take the Lease in between and say Hello, which shows the
+  cluster connected again until its own goodbye or the silence.
+- **It reads one list outside its namespace**: the Deployments and
+  DaemonSets of `kube-system`, only as Tables without the objects, through
+  the Role attach creates there. An agent of this version without that Role
+  has the lists refused and the snapshot says so; the rest is reported. A
+  cluster attached with an earlier `minosctl` runs the earlier agent image,
+  which reads no components at all: the hub then shows only etcd and the
+  kubelet, and says the agent is older than the hub
+  ([ADR-0063](adr/0063-system-components.md)).
+- **It reports the cluster's settings** to a hub that takes them, in the
+  observe mode as in the manage mode (it is a read): per
+  machine, each field the manage mode may change on the machine's Talos
+  line that is set, by its path, its kind by type, and its value only for
+  the kinds safe by type (a boolean, a number, a word of a Talos type, a
+  duration, an address or a prefix, a node label or taint); every other
+  value as the keyed digest of the snapshot, a secret Talos redacts as
+  withheld, and a map key in clear only when it has the form of a name.
+  They are made from the configuration it reads for the snapshot, so it
+  reads nothing new. A value or a key that looks like key material, and a
+  value the hub's rule of its place would refuse, leaves as a digest. The
+  leak test (`TestSettingsLetNoMarkerOut`) plants a marker in every place
+  that takes a string and finds none outside such a key and a node label's
+  or taint's value at its own place
+  ([ADR-0084](adr/0084-cluster-settings.md)).
+- **It listens on nothing**, and writes no file: the pod has no volume it
+  can write.
+- **What leaves the cluster** is the snapshot, in the form
+  [what the agent observes](design/agent-observe.md) describes, with the
+  settings above, the
+  agent's own version, the certificate request of its own key, and the
+  join token: always to the
+  pinned hub and nowhere else, and more than once (see "The join token"
+  below). The Talos
+  certificate, the machine configuration as the machine holds it, the
+  digest key and the agent's own key never leave the pod.
+- **The hub cannot command it.** An answer of the hub makes the agent send
+  a snapshot, wait, or stop reporting. Nothing else. The hub's answer to a
+  goodbye asks for nothing.
+
+## The manage mode
+
+The agent changes machines only when you, the cluster's owner, switch it
+to the manage mode, in the cluster. The hub cannot switch it: it has no
+right to change anything in the cluster, and the agent takes no mode from
+the hub.
+
+**Two images.** `minosd-agent`, which attach installs, observes: it is
+built without the apply engine: none of minosd's code that applies a
+configuration is in it (`TestTheObserveBinaryLinksNoWriteCall` reads the
+symbols of its build), and it refuses `--mode=manage`. It links the Talos
+client library for its reads, and the Go linker keeps that library's
+`ApplyConfiguration` in the binary although nothing of the agent calls it;
+the tests that hold the agent's calls say so. Its Kubernetes
+account may create nothing. `minosd-agent-manage` is the same command
+built with the tag `manage`, which adds the engine; it builds the engine
+only with `--mode=manage`.
+
+**The switch** is one command, run by you with your kubeconfig, which
+talks to the Kubernetes API itself (no `kubectl`):
+
+```sh
+minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \
+  --agent-manage-image REGISTRY/minosd-agent-manage@sha256:DIGEST
+minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
+  --agent-image REGISTRY/minosd-agent@sha256:DIGEST
+```
+
+- `on` applies the Role and then the RoleBinding `minosd-agent-manage`,
+  which let the agent create Events in `minosd-system` and nothing else,
+  reads them back (each must hold what `manage.yaml` says and nothing
+  else) and asks the cluster that the agent's account still may not
+  create Secrets or Leases; then the agent's Deployment with the manage
+  image and `--mode=manage`, otherwise as `agent.yaml` writes it.
+- `off` deletes that RoleBinding and that Role by their names (only with
+  attach's mark; one of their names without it stops the switch), waits
+  until they are gone, then applies the Deployment as `agent.yaml` writes
+  it, with the observe image.
+- Each applies server-side under the field manager `minosctl` and takes
+  the fields it writes from whoever wrote them before (`--force-conflicts`),
+  then reads the Deployment back: its image and mode must be the ones asked.
+- **Where the values come from.** The hub's address is read from the
+  running Deployment (`--hub-url=`), and its `--cluster-id=` must be the one
+  given: a kube context of another cluster is refused. The image is never
+  guessed: it is pinned by digest, and one mode's digest cannot be told from
+  the other's, so `on` needs `--agent-manage-image` and `off` needs
+  `--agent-image`. The console shows both images of the hub's release.
+- It prints its plan (per object `create`, `update` or `delete`, with kind,
+  namespace and name) and asks `Apply these changes? [y/N]` before it
+  changes anything; `--yes` skips the question, `--dry-run` only prints it.
+  No Talos configuration is changed, and the hub has no part in it.
+
+The same by hand, with `manage.yaml`, which `minosctl attach` writes when it
+is given `--agent-manage-image` (attach never applies it):
+
+```sh
+kubectl --kubeconfig <kubeconfig> --context <context> \
+  apply --server-side --field-manager=minosctl -f manage.yaml
+```
+
+The way back to the observe mode:
+
+```sh
+kubectl --kubeconfig <kubeconfig> --context <context> \
+  -n minosd-system delete rolebinding,role minosd-agent-manage
+kubectl --kubeconfig <kubeconfig> --context <context> \
+  apply --server-side --field-manager=minosctl -f agent.yaml
+```
+
+Both are listed in the attach inventory as "only in the manage mode", and
+detach removes them by their names and attach's label. A cluster attached
+through a hub's one-time link has no `manage.yaml`: `minosctl manage`
+needs none.
+
+**Apply requests.** In the manage mode the agent says so in every Hello
+to the hub, and asks every 30 seconds for an apply request of its cluster
+when the hub's session says that it takes them
+([ADR-0067](adr/0067-apply-requests.md)). The hub gives one only to an
+agent that said the manage mode, and only for a cluster whose setting
+`apply` is `onRequest`. The agent then reads the intent again and runs the
+engine only when it is the version and the digest the request names;
+otherwise it reports the request refused (`intentChanged`), and nothing is
+applied. While the engine runs, the agent reports each machine's state and
+reason as it changes, and at least every 15 seconds; then the end. Nothing
+of a configuration, of the intent or of Talos's answers is in a report:
+addresses, states and reasons from the engine's closed lists, and times.
+
+**The hub's word** ([ADR-0086](adr/0086-apply-word.md)). When the hub's
+session says so, the agent in the manage mode also keeps one call open at
+the hub, which the hub answers within ten seconds, or at once when a
+request of the cluster was made or canceled. That answer carries nothing
+but a number: the agent then asks for the request, or reports the run it
+has (whose answer carries the stop of a cancel), at once instead of at
+its next poll. A request made in the console is taken within about a
+second, and a cancel reaches the run as fast. The 30-second poll stays:
+an older hub, a hub whose interface runs in another process, or a lost
+answer cost only the wait for it. The agent asks again at most once a
+second.
+
+**The log of each machine** ([ADR-0080](adr/0080-apply-log-per-machine.md)).
+With each machine the agent reports its own steps, in the order they
+happened, each a word of a closed list with an outcome (`done`, `failed`,
+`skipped`) and its time: `planned` (judged before any machine changed),
+`checksBefore`, `readConfig`, `built`, `readAgain`, `sentTry` (with the
+try's window in seconds), `settled` (with the wait), or instead
+`nodeShows` (a change of node labels and annotations only: how long after
+the try the machine's Node showed it), `checksAfter`,
+`kept`, `rolledBack` (done when the machine was seen back on its earlier
+configuration). A failed step may carry a reason of the engine's list; a
+failed check carries the gate that did not pass (`machineUnreachable`,
+`machineNotRunning`, `machineNotReady`, `kubeletNotReady`,
+`kubeletUnhealthy`, `etcdUnhealthy`, `etcdMembersWrong`,
+`etcdMemberUnhealthy`, `apiServerNotReady`, `staticPodNotRestarted`,
+`kubernetesApiRefused`, `nodeNotShown`) and the address of the machine it read, which may
+be another control plane. The `built` step names the intent's own paths
+that the change touches (those the machine did not hold already), as the
+comparison reports name them; never a value. A log holds at most 16 steps
+(past it the newest replaces the last and the rest are counted), a step at
+most 16 paths (the rest counted), and the paths of a run at most 128 KiB.
+Talos's own messages and errors are never sent: they can quote values,
+keys included. The agent does not log them either; read Talos's side on
+the machine with `talosctl logs machined`. An agent of an earlier version
+sends no log.
+
+A request may be limited to chosen machines
+([ADR-0074](adr/0074-apply-to-chosen-machines.md)). In the manage mode the
+agent says in its Hello that it takes such a request, and the hub gives it
+in a reply of its own, which an agent of an earlier version does not run.
+The engine then changes only those machines, in its usual order and with
+every gate; the gates still read every control plane of the cluster, also
+those not chosen, and before the first chosen worker every control plane
+passes them once more. Every other machine is reported `notChosen`:
+nothing is sent to it, and its configuration is not read, except a control
+plane's, which is read before each chosen machine's try for the controller
+manager's node monitor (the wait below) and for nothing else. The engine names each
+machine as the agent's snapshots name it, by its node IP (read at its
+first address), so a chosen machine is the one the console shows. The
+rollout is refused before anything is read for a change when a chosen
+address names no member (`chosenMachineGone`), and when a member whose
+node IP could not be read has one of the chosen addresses among its own
+(`membersUnknown`): it cannot be told apart from a chosen machine.
+
+The agent begins the next machine only once the hub took a report made
+after the machine before it ended (for the first, after the offer);
+otherwise it waits, and after two minutes without a report the hub took it
+calls the run off, also while it has no session or identity. A refusal of
+a report, for what it carries or for its form, calls the run off, and so
+does the agent stopping (its certificate no longer counts, or its join
+token was refused). The end of a machine reaches the hub also when its
+Event could not be written. It calls the run off
+at once when the hub's answer says so (the request was canceled or ended at
+the hub, the intent changed, or the hub refused the report), when the hub's
+answer is final for its certificate (the cluster deleted at the hub, the
+binding revoked), when this pod loses the agent's Lease, and when the
+process ends. Called off, nothing more is sent to any machine; a machine in
+its try is not confirmed, and the engine reads it, with reads only, until
+its window has taken the try back (`rolledBack`, reason `canceled`), at
+most the window and 90 seconds; when a try's answer was lost as the run
+was called off, the machine counts as rolled back only after it was seen
+holding its old configuration for the whole of an apply's 30 seconds.
+
+When the term ends (the Lease lost, the process told to end), the agent
+waits at most five seconds for the run's end, so that its goodbye and the
+release of its Lease are not held up by that watch: a pod being deleted
+gets its default 30 seconds of grace, and the try's window acts without
+the process. An end it saw is reported once while the session holds; an
+end not reported, or a run still watched, is reported by the next term of
+the same process. The hub refusing the report of an end three times drops
+it, so that the agent can take the next request. One request runs at a
+time; the agent asks for the next only after the hub took the end of the
+one before, or dropped it. In the observe mode the agent says observe and
+never asks.
+
+<a id="targeted-layers"></a>
+**Targeted layers.** An intent may hold, besides its text that reaches
+every machine, layers for a role, for node labels or for one machine. The
+agent says in every `Hello` that it takes them; a hub gives an intent that
+has layers only to an agent that said so in the `Hello` of its current
+session, and an agent of an earlier
+version is given no such intent (its machines show "not compared") and no
+apply request on one. For each machine the agent merges the parts that
+reach it in the order they take effect: the text, then role layers, then
+label layers, then the machine's own layer, each rank by position and id.
+
+- A field named by several parts takes the last one's value; a list that
+  Talos's merge appends to holds the elements of each part, in order, with
+  no de-duplication (as Talos's own append); a field Talos replaces whole
+  (`merge:"replace"`, such as `cluster.network.podSubnets` or
+  `cluster.apiServer.auditPolicy`) takes the last part's value, and what an
+  earlier part set under it is dropped when a later part names anything
+  under it, as patches applied one after another would give. A path of one part that lies under a path
+  of another (a `{}` in one, a key under it in another) is not merged: the
+  machine is not compared, and a rollout that reaches it changes nothing.
+- A role layer matches the type the machine's configuration says (in a
+  rollout, the member's role as Talos lists it). A machine layer matches the
+  machine the hub resolved it to, by the address the agent's snapshots name
+  it by. A machine the hub cannot resolve now is compared without that
+  layer, and the hub takes no apply request on the intent
+  (`machineLayerUnresolved`) until the layer is replaced or deleted. With a
+  machine layer, a rollout in which a member with several addresses could
+  not be named by its node IP is refused (`membersUnknown`), also a rollout
+  of every machine, and so is one in which a machine layer's address is
+  empty or names no member the agent reads.
+- A label layer matches the labels of the machine's Kubernetes node as
+  Talos holds them (the `NodeStatus` resource of the machine's own node,
+  read through the Talos API the agent already holds; no right in
+  Kubernetes is added). They are read only when a layer selects by labels,
+  before the comparison of the machine, and once for every machine at the
+  start of a rollout: a layer never selects machines by labels the same
+  rollout sets. A machine whose labels cannot be read is not compared, and
+  a rollout that would reach it is refused before anything is changed
+  (`labelsUnknown`). The labels stay in the agent's memory; the node's
+  annotations, the other part of that resource, are not kept.
+- A machine that neither the text nor a layer reaches is not compared, and
+  in a rollout ends `noChange` with nothing read from it for a change and
+  nothing sent to it.
+
+**What the engine does when asked to apply the cluster's intent:**
+
+- It judges every machine first, and changes none when any machine
+  refuses (below) for any reason but "it meets the intent already".
+- Then, one machine at a time, control planes first and workers after,
+  each in the order of their host names, and named by its node IP as the
+  agent's snapshots name it: before a control plane, every control
+  plane passes the gates (also those changed before it). For the machine
+  it reads the active configuration and the one the machine keeps, and
+  refuses the machine as pending (a try of the owner's or of an earlier
+  rollout) unless it keeps what it runs: the kept configuration is there and
+  equal, or, when Talos has no kept configuration resource (after a boot,
+  before any apply that keeps), the active resource is at version 1,
+  where a boot leaves it. A try writes only the active configuration, so a
+  missing kept one proves nothing; on two stands a boot left version 1, a
+  try 2 and its rollback 3. So any try since the boot, also one that has
+  rolled back already, refuses the machine until an apply that keeps or
+  a boot: once the try is over, apply the machine's own configuration
+  from your copy of it (`talosctl -n <machine> apply-config --mode
+  no-reboot -f <its configuration>`), or reboot the machine. It patches the intent into the active configuration
+  in memory with Talos's own patcher, reads the configuration again and
+  gives up if it changed, and applies the result in Talos's **try** mode
+  with a window of two and a half minutes (five for a change that restarts
+  a control plane's static pod, below; both longer by as much as the
+  settling time below grows). Talos then runs the new configuration
+  without keeping it, and goes back to the old one when the window ends or
+  the machine restarts.
+- When Talos answers that another apply holds the machine, the engine
+  waits (2, 4, 8 seconds) and starts again from reading the configuration:
+  it never sends what it built before.
+- **A change of node labels and annotations only.** When every leaf the
+  machine's change sets or removes is a node label or annotation
+  (`machine.nodeLabels` or `machine.nodeAnnotations` of the machine
+  configuration, `labels` or `annotations` of the `KubeNodeConfig`
+  document), Talos writes it to the machine's Node itself and restarts no
+  kubelet, so there is no NotReady window to wait out. The engine then
+  waits, after the try, until the machine's Node shows every value the
+  change sets and none it removes (`nodeShows`), at most 30 seconds, read
+  once a second through the Talos API: Talos's own `NodeStatus` resource,
+  which Talos keeps from its watch of the Node, so the agent needs no
+  right in Kubernetes. A Node that does not show it within 30 seconds fails
+  the gates (`gatesFailed`, gate `nodeNotShown`), and the window takes the
+  try back. Then the gates below, without the settling time; the try's
+  window is the same. Any other leaf in the change, a taint among them,
+  keeps the settling time: taints are not in `NodeStatus`, and reading the
+  Node from Kubernetes would need a right the agent does not have. So does a
+  label whose value two documents of the change give differently.
+  "The Node shows the change" is a comparison of states: each key the change
+  sets has that value on the Node, each key it removes is absent; a value
+  that was already there before the try counts as shown.
+  - **The gates do not see what a label or annotation does to workloads.**
+    They read Talos and the kubelet. A label that a DaemonSet's
+    `nodeSelector` stops matching, an annotation a load balancer reads to
+    leave the node out, a workload that moves: none of that fails a gate,
+    with the wait for the Node or with the settling time. That is why
+    workers go one at a time by default.
+  - **A label Talos cannot write fails its wait and is rolled back.** Talos
+    writes labels with the node's own credential: a `node-role` label
+    Kubernetes forbids a node to set on itself (on a worker), a key another
+    writer owns, or the removal of a label Talos sets by default never
+    shows on the Node. Such a change now fails `nodeNotShown` and the window
+    takes it back; before, it was confirmed although the Node never took
+    it.
+- Otherwise it waits 30 seconds past the time Kubernetes gives a node before it
+  marks it not Ready (the controller manager's
+  `node-monitor-grace-period`), and longer by as much as the controller
+  manager's `node-monitor-period` exceeds 5 seconds: 80 seconds by default,
+  past the 50 seconds of Kubernetes 1.35 to 1.37. Before each machine's try
+  it reads both flags (also spelled with `_`) from every control plane's
+  configuration (the `KubeControllerManagerConfig` document or
+  `cluster.controllerManager.extraArgs`), and from the configuration it is
+  about to send to a control plane, and waits past the longest values; a
+  shorter value never shortens the wait. A control plane whose
+  configuration cannot be read or does not load refuses the machine
+  (`configUnreadable`), and so does a value above ten minutes
+  (`gracePeriodTooLong`): nothing is sent to it. Then it reads
+  the gates every 5 seconds until they pass three reads in a row: the
+  machine answers; Talos says it is running and ready, which includes its
+  Kubernetes node's Ready condition; the kubelet service is running and
+  healthy. On a control plane also: etcd is running, lists every control
+  plane as a member and none as a learner; every member, asked now for its
+  own status, has no error, a leader and no alarm; the API server's pod is
+  Ready; and one request to the Kubernetes API as the agent's own account
+  (it reads its own Lease) succeeds. A static pod the change restarts (the API server, the controller
+  manager or the scheduler, for a change of its arguments) counts only once
+  its status changed after the try.
+- Before a worker is confirmed, the workers confirmed in the batch before
+  it (one worker, when they go one at a time) pass the gates again, after
+  this one's settling time or wait and its gates: harm that shows a minute
+  after a confirmation stops the next worker, which its window then takes
+  back (`rolledBack previousUnhealthy`). The machines of one batch share
+  that reading: one made after a machine's own gates passed counts for it.
+- When the gates pass with at least 30 seconds of the window left and the
+  machine still runs what was tried, it applies the same configuration in
+  the **no-reboot** mode, which keeps it, and reads back what runs and what
+  is kept: both must equal what was sent, compared parsed. The margin and
+  what runs are checked again before each further try of the
+  confirmation. The machine is then `confirmed`.
+- When they do not, it applies nothing more. Talos takes the try back at
+  the end of the window; the engine reads the machine until 90 seconds
+  after the window and calls it `rolledBack` once it holds its old
+  configuration again. The rollout stops there: no machine after it is
+  touched.
+- **Batches.** A request may say how many workers go at once after the
+  first worker (`workersAtOnce`: a number from 1 to 50, or a percentage of
+  the chosen workers from 1 to 50, rounded up and never below one; a batch
+  holds at most 50 machines; absent, one at a time). The first machine of
+  the rollout goes alone, every control plane alone, the first worker alone;
+  then the workers go in batches. The machines of a batch run at the same
+  time, each on the path above with its own try, gates and log. Before each
+  batch (and before the first worker), every control plane passes the gates
+  once more, also when no control plane was chosen, and the agent waits
+  until the hub took its report. A machine of a batch that ends otherwise
+  than confirmed or already meeting the intent lets the rest of its batch
+  end on their own paths, and no later batch begins (`skipped halted`). A
+  cancel, a lost Lease or the hub's final answer lets the machines of the
+  running batch end as a call-off ends one machine, and no later batch
+  begins.
+- It never asks for a reboot and never stages a change. One rollout runs
+  at a time in a cluster, and one apply per machine.
+- **Upgrade the hub before the agents.** An agent of this version reports
+  the step `nodeShows` and the gate `nodeNotShown`; a hub of an earlier
+  version refuses a report with a word it does not know.
+
+**Every reason.** A refused machine was sent nothing:
+
+| Reason | State | What it means |
+|---|---|---|
+| `lineNotManaged` | refused | the machine runs a Talos line other than 1.13 or 1.14 |
+| `configUnreadable`, `configTooLarge` | refused | the configuration cannot be read by this agent's Talos machinery, or is larger than the agent reads |
+| `redactionMarker` | refused | the machine's configuration or the result holds Talos's redaction text `REDACTED` anywhere, in text or inside a value of bytes: a configuration built from a redacted copy would write that text over the machine's keys, and Talos's validation does not catch it |
+| `intentInvalid`, `notJudged` | refused | the intent is invalid on this machine, or cannot be judged by the comparison |
+| `noChange` | refused | the machine meets the intent already: it is passed over, and the rollout goes on |
+| `fieldNotLive` | refused | the result changes a field outside the fields the engine may change on a running machine (below) |
+| `fieldDeniedByTalos` | refused | the result sets an extra argument that Talos itself refuses to render (below) |
+| `fieldLocksOut` | refused | the result changes an argument that would cut the owner or the agent off, or break the cluster's identity (below) |
+| `secretField` | refused | the result changes, adds or removes a value that Talos's redaction counts as a secret |
+| `resultNotMatched` | refused | the comparison does not find every path of the intent met in the result |
+| `tryPending` | refused | the machine may run a configuration it does not keep: the kept one differs, or Talos has none and something was applied since the boot, a try that has rolled back already included. Remedy: once the try is over, an apply of the machine's own configuration in no-reboot mode, or a reboot (above) |
+| `notHealthyBefore` | refused | the machine, or for a control plane any control plane, does not pass the gates before anything is sent |
+| `changedSincePatched` | refused | the configuration changed between the read the patch was made on and the read right before the apply |
+| `eventNotWritten` | refused | the Event that records the step could not be written |
+| `applyLocked` | refused | another apply still held the machine after three more tries |
+| `talosRefused` | refused | Talos refused the try, and the machine was seen holding its old configuration for the 30 seconds after |
+| `unreachable` | refused | the machine or its configuration could not be read |
+| `unexpected` | refused, failed or skipped | the engine met something it does not know how to judge; nothing of it is printed |
+| `gatesFailed`, `windowExpired`, `confirmFailed`, `answerLost`, `canceled` | rolledBack | the try was not kept, for that reason (`canceled`: the rollout was called off while the machine was under its try, and nothing more was sent), and the machine was seen holding its old configuration |
+| `rollbackNotSeen`, `overwritten`, `readBackFailed`, `canceled` | failed | something was sent, and the engine cannot say that the machine holds either the confirmed configuration or the old one (`canceled`: a sleep of the engine failed without the rollout being called off) |
+| `halted`, `controlPlanesUnhealthy`, `previousUnhealthy`, `canceled` | skipped | the rollout stopped before this machine: at a failure, at a control plane or the worker changed before that no longer passes the gates, or when the agent was told to end |
+| none | notChosen | the request names other machines: this one was not read for a change, and nothing was sent to it |
+| `labelsUnknown` | refused | a layer selects by node labels and this machine's could not be read before the rollout began; no machine was changed |
+| `busy`, `membersUnknown`, `tooManyMachines`, `unreachable`, `chosenMachineGone` | the whole rollout | no configuration was read and nothing was sent (`chosenMachineGone`: a chosen machine is no member by that address) |
+
+**What the manage mode gives the hub.** In the manage mode whoever
+controls the hub can change this cluster's configuration, within the
+fields below: that is what the owner grants by applying `manage.yaml`
+(minosd's principle of attaching and detaching freely, revised on
+2026-11-26). The cluster's secrets still never leave it. In the observe
+mode the hub can change nothing. A strict mode, in which the agent applies
+only what the owner signed with a key minosd never holds, is planned.
+
+**The fields it may change on a running machine.** Talos 1.13 can change
+these fields of the machine configuration without a reboot, and refuses
+others in the try and no-reboot modes: `debug`, `cluster`,
+`machine.ca`, `machine.acceptedCAs`, `machine.time`, `machine.certSANs`,
+`machine.install`, `machine.network`, `machine.sysfs`, `machine.sysctls`,
+`machine.logging`, `machine.controlPlane`, `machine.kubelet`,
+`machine.kernel`, `machine.registries`, `machine.pods`,
+`machine.seccompProfiles`, `machine.nodeAnnotations`, `machine.nodeLabels`,
+`machine.nodeTaints` and the features `kubernetesTalosAPIAccess`,
+`kubePrism`, `hostDNS`, `imageCache` and `nodeAddressSortAlgorithm`. The
+engine takes that list for both lines with `cluster` narrowed to the extra
+arguments of the API server, the controller manager and the scheduler
+(`cluster.apiServer.extraArgs`, `cluster.controllerManager.extraArgs`,
+`cluster.scheduler.extraArgs`); everything else under `cluster`, and
+anything Talos adds there later, is refused. It also refuses the
+certificate authorities of the machine (`machine.ca`,
+`machine.acceptedCAs`), the agent's own access
+(`machine.features.kubernetesTalosAPIAccess`) and `machine.install` (it
+acts at an installation or upgrade only). On Talos 1.14 `machine.env` and
+`machine.files` are refused by name: Talos 1.14 says "applied without a
+reboot" for them, and a stand saw both act only at the next boot. Of the
+documents other than the machine configuration, the engine changes only
+the labels, annotations and taints of `KubeNodeConfig` on 1.14; every
+other document, on either line, is refused until it has been tried on a
+stand. A change of the extra arguments of a control plane's component
+restarts that component's static pod: its try lasts five minutes, its
+gates start after 90 seconds, its margin is 60 seconds, and the pod counts
+only once its status changed after the try.
+
+**What Talos itself refuses** (`fieldDeniedByTalos`): the extra arguments
+Talos will not render because it sets them itself; given one, Talos keeps
+running the old static pod and the gates would pass on it. Of the API
+server: `etcd-servers`, `client-ca-file`, `requestheader-client-ca-file`,
+`proxy-client-cert-file`, `proxy-client-key-file`,
+`encryption-provider-config`, `etcd-cafile`, `etcd-certfile`,
+`etcd-keyfile`, `kubelet-client-certificate`, `kubelet-client-key`,
+`service-account-key-file`, `service-account-signing-key-file`,
+`tls-cert-file`, `tls-private-key-file`, `authorization-config`, and on
+Talos 1.14 `tls-min-version` and `authentication-config`. Of the
+controller manager: `cluster-signing-cert-file`, `cluster-signing-key-file`,
+`authentication-kubeconfig`, `authorization-kubeconfig`, `root-ca-file`,
+`service-account-private-key-file`. Of the scheduler: `kubeconfig`,
+`authentication-kubeconfig`, `authorization-kubeconfig`, `config`. Of the
+kubelet: `bootstrap-kubeconfig`, `kubeconfig`, `container-runtime`,
+`container-runtime-endpoint`, `config`, `cert-dir`. Read from Talos
+v1.13.12 and v1.14.5.
+
+**What it refuses for the cluster's sake** (`fieldLocksOut`), whatever the
+owner intends: arguments that would cut the owner or the agent off, or
+break the cluster's identity. Of the API server: `service-account-issuer`,
+`api-audiences`, `etcd-prefix`, `etcd-servers-overrides`,
+`service-cluster-ip-range`, `bind-address`, `secure-port`,
+`advertise-address`. Of the controller manager and the scheduler:
+`bind-address`, `secure-port`. Changing them is `talosctl`'s.
+
+**What it emits.** For each machine, an Event in `minosd-system` about
+the Deployment `minosd-agent` when it tries a configuration and when the
+machine's step ends: its reason is `Apply` and the state
+(`ApplyConfirmed`, `ApplyRolledBack`, ...), its message the machine's
+address, the state and the reason. A field selector compares whole
+reasons, so read them by name:
+`kubectl --context <context> -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent`.
+Log lines carry the same. Nothing of a
+configuration, of Talos's dry run or of any answer Talos gives leaves the
+engine: Talos 1.13's refusal quotes a difference with the secrets next to
+the change, and the engine keeps only the class of an error. A test feeds
+it machines with planted values and Talos answers that quote the machines'
+secrets, walks every path of the engine that ends a machine or a rollout,
+and searches the log, the Events and the report for them
+(`TestNothingOfAConfigurationOrOfTalosLeavesTheEngine`).
+
+### Removals
+
+A version made by the revert of an apply can hold removals: fields the
+intent says a machine does not have
+([ADR-0082](adr/0082-revert-of-an-apply.md)). The agent says in its Hello
+that it takes them. It checks each one (a field of a document, never a
+document whole, never inside a list, never where a secret lives) and refuses
+the whole intent when one is not of that form. A removal is met where the machine's configuration lacks the field or the
+delete changes nothing, and differs where it has it; where the field is a
+map or a list the removal is invalid and nothing is built (a removal deletes
+only a scalar). The
+engine deletes a field only where it is there, with Talos's own patcher as
+`$patch: delete` on that field, and holds the result to every gate above.
+This is the one way the agent deletes a field; it never deletes a document.
+
+## Arguments
+
+`agent.yaml` passes the first four. The others are yours to add.
+
+| Argument | Meaning |
+|---|---|
+| `--hub-url` | the address of the hub's agent link, `https://host[:port]` |
+| `--hub-ca-file` | the certificate of the hub's link CA: the only authority the agent trusts for the hub |
+| `--cluster-id` | the hub's identifier of this cluster |
+| `--join-token-file` | the file with the join token. The agent takes its path; the value is read only to be sent to the pinned hub |
+| `--snapshot-period` | how often the cluster is read and a snapshot sent: `60s` by default, from `10s` to `1h` |
+| `--log-level` | `debug`, `info` (the default), `warn` or `error` |
+| `--mode` | `observe` (the default: no call changes a machine) or `manage`, which only the manage image accepts; the observe image refuses to start with it ([the manage mode](#the-manage-mode)) |
+| `--version` | print the version and exit |
+
+The agent logs JSON lines to its standard output. The join token, the
+agent's key, the digest key and the secrets of the machines'
+configurations are in no line; tests hold that.
+
+**Why 60 seconds.** A snapshot is the only report of the cluster's state
+(the comparison and the settings follow it), so the
+period is how old the hub's view of a cluster may be. The hub keeps a
+cluster's session for the stream that holds it while it hears of it within
+90 seconds; a period below that keeps the session with the agent that
+reports. A pass reads every machine once: its version, status, services,
+etcd members and configuration.
+
+- **A pass reads the machines one after another**, and gives each up to
+  30 seconds. A machine that accepts the call and does not answer costs
+  the pass that long, so machines that are down delay it: ten of them by
+  five minutes. A snapshot is then older than the period by the time it is
+  sent.
+- **A connection that goes silent** without a reset (a route lost, a NAT
+  mapping dropped) is left within 30 seconds: when nothing has come from
+  the hub for 20 seconds the agent sends an HTTP/2 PING, and when no
+  answer comes within 10 more it closes the connection and dials anew at
+  its next call. An idle connection carries one PING every 20 seconds
+  until the hub closes it after two minutes without a call. A hub whose
+  process answers but whose handlers hang is not caught by this: those
+  calls end at their own 30-second deadline.
+- **A period above 90 seconds** lets the hub's session run out between
+  two passes. The agent's next snapshot is still taken in that session
+  when nobody else asked for one meanwhile. When another stream did (a
+  second pod, a second holder of the certificate), the agent is answered
+  `Fenced`, says `Hello` again, waits out the other's session if it is
+  live, and sends its snapshot then.
+- **At most 256 machines of a cluster are read**, the most the hub takes
+  of one view. A cluster with more is reported up to there, the snapshot
+  says that there were more, and so does the agent's log.
+
+## How it starts
+
+1. **The Lease.** The agent takes the Lease `minosd-agent` and renews it
+   every 4 seconds. A pod that does not hold it reads nothing and sends
+   nothing. A holder that could not renew for 20 seconds stops working;
+   another pod takes the Lease after it saw it unchanged for 30 seconds.
+   On an orderly end the agent gives the Lease up, after its work has
+   ended. A Lease that someone else wrote with a longer duration and does
+   not renew is taken after five minutes at most. The log tells apart a
+   Lease another pod holds, a Lease that is missing, and an API server
+   that cannot be asked or refuses, and says when a held Lease was lost.
+2. **The identity.** It reads its key and certificate from the Secret
+   `minosd-agent-link`.
+   - The Secret is empty, or it holds the agent's own certificate past
+     its dates (one of the pinned CA, for this cluster, for the key beside
+     it): the agent enrols with the join token. Before it spends the token it asks the
+     API server, as a dry run, whether the Secret can be written; the new
+     key and certificate are in the Secret before they are used.
+   - The Secret holds anything else (half an identity, a field the agent
+     did not write, a certificate of another cluster or another CA,
+     whatever its dates): the agent enrols over nothing, says so and tries
+     again later.
+   - Every time the agent takes the Lease it reads the Secret again:
+     another pod may have renewed the certificate or enrolled anew.
+3. **The session.** `Hello`, with a stream name made at random by this
+   process and the agent's version (only in the form of a version: a build
+   without one, such as a development build, says none), then a snapshot.
+
+## What it does on each answer of the hub
+
+| The hub's answer | The agent |
+|---|---|
+| a session | reads the cluster and sends a snapshot from its first chunk, each chunk after the answer to the one before; then one every period. A snapshot read before the session is not sent in it. When the session says the hub takes numbered snapshots, each read takes the next position of the stream, so that a late copy of an older snapshot cannot take the hub's view back; otherwise every snapshot stands at position 0 |
+| a session that tells a position beyond everything the agent sent on its stream | logs an alert (someone else wrote on the stream with the agent's certificate), starts a new stream, sends a snapshot |
+| `Busy` | waits, between a few seconds and 30, and says `Hello` again. Another stream holds the session: another pod, or this one before it started again, for up to 90 seconds |
+| `ChunkAck` of the last chunk | the snapshot is published; the next pass is due a period after this one began |
+| no answer, `unavailable`, `overload` | sends the same snapshot again from the chunk whose answer did not come, after a pause; after a period the cluster is read anew |
+| `NeedSnapshot` for the order of the chunks | sends the same snapshot from its first chunk, once at once, then with pauses |
+| `NeedSnapshot`, stale, with a position within what the agent sent | with numbered snapshots (only a hub that does not keep the rules answers so), reads the cluster again on the same stream: the read is numbered above everything sent. Otherwise starts a new stream with a snapshot: at position 0 it is never above the snapshot it sent |
+| `NeedSnapshot`, stale, with a position beyond what the agent sent, or none | the alert above, a new stream, a snapshot |
+| `Fenced` | closes its connections, pauses, says `Hello` again on the same stream, and reads the cluster anew in the new session |
+| after a published snapshot, the cluster's intent | compares each machine of the snapshot with it and sends one report per machine; with no intent it compares nothing |
+| "unimplemented" to a read of the intent (a hub of a version without it) | asks no more until its next session; the snapshots go on as before, and the hub shows the machines "not compared" |
+| "the intent changed" to a report | sends no more reports in this period; the next period reads the intent again |
+| `report` to a report | skips that machine's report and sends the next |
+| `Fenced` to a read of the intent or a report | as to a chunk: closes its connections, pauses, says `Hello` again |
+| `request` to a numbered snapshot, or a session that does not take numbered snapshots on a stream that was numbered (the hub went back to an older version) | starts a new stream, which numbers nothing until a session says it may |
+| `report`, `size` (the hub does not take what the snapshot carries, or it is too large) | does not send it again; reads the cluster anew after a pause; the log says to compare the two versions |
+| `revoked`, `unknown`, `certificate` | asks once more on a fresh connection; if the answer is the same, **stops reporting** (below) |
+| a certificate that is not of the pinned CA for the hub's name, or not inside its dates by the node's clock | sends nothing to it, logs a hint, tries again with pauses. If the hub's CA was replaced: attach again, **then restart the agent's pod**; a running agent reads the CA once, at its start |
+| the agent's certificate refused at the handshake | logs a hint, tries again with pauses. If it lasts: attach again, then restart the agent's pod |
+| the join token refused | stops; waits for another token in the file |
+
+Every failure is followed by a pause that doubles from 1 second to 5
+minutes, with jitter. There is no answer the agent repeats without one.
+
+**Renewal.** When a third of the certificate's life has passed (the
+certificate lives seven days), the agent asks for a new one for a new key
+and puts both into the Secret before it uses them. Before it asks, it
+checks with a dry run that the Secret can be written, as before an
+enrolment: a certificate that could not be kept is not asked for. A
+renewal that fails does not stop the reporting: the agent goes on with the
+certificate it has and asks again.
+
+The hub dates a certificate by its own clock, and the agent reads the
+third of its life by the node's clock. When a certificate the hub has just
+signed is already due by the node's clock, the node's clock is ahead of
+the hub's by days: the agent logs a warning that says to check the clock,
+and asks for the next certificate after half of what is left of this one
+by the node's clock. So the certificate is renewed before the node's clock
+calls it ended, which would stop the agent; with the clock ahead by 120
+hours that is one renewal a day, by 160 hours one in four hours. The wait
+ends by the agent's own running time or by the node's clock, whichever
+comes first. A clock ahead by the certificate's whole life (seven days)
+or more makes each certificate ended on arrival: the agent stops, and
+reports again after the clock is fixed and the cluster is attached again.
+
+**A pod that is told to end during an enrolment** carries it to its end.
+From the moment the request with the join token is sent, the call no
+longer ends with the pod's work: it runs for the time of one call, 30
+seconds at most, and what the hub answers is written to the Secret, in 20
+seconds at most. So a token the hub has spent is not lost because the pod
+was told to end, or lost its Lease, while the answer was on its way. A
+renewal's call does end with the pod: a renewal whose answer is lost costs
+nothing, the certificate in use still counts; a renewed certificate that
+has arrived is written the same way. The manifest gives the pod 90 seconds
+to end for this.
+
+**One pod at a time, with one stated exception.** A pod that lost its
+Lease during an enrolment can therefore write the Secret after another pod
+took the Lease. Two rules keep that harmless. The late write goes through
+only while the Secret still holds what that pod last read there: it never
+writes over the identity another pod put there. And a stopped agent reads
+the Secret again at every look, so it takes an identity that arrived
+late, without a token.
+
+**Stopped.** After `revoked`, `unknown` or a certificate the hub no longer
+takes, the agent stops reporting and stops reading the cluster. The pod
+stays up, and the log says why and what to do, again every ten minutes.
+Every 30 seconds it reads its Secret, and reports again when the Secret
+holds an identity of another binding than the one it stopped with; and it
+looks at the join token file, by its time and size: when
+you put another token into the Secret `minosd-agent-join-token`, the agent
+enrols with it by itself and reports again. `minosctl detach` removes it.
+
+## The join token
+
+The token goes to the pinned hub and nowhere else. It is sent:
+
+- at every try of an enrolment, until the hub has taken or refused it: a
+  try that failed on the network is made again with the same token;
+- once more by each new process that finds itself stopped: after
+  `revoked`, `unknown` or a certificate that ended, a process tries the
+  token in its file once, also the one it enrolled with before. The hub
+  refuses a token that was used.
+
+**A token that still counts undoes a revocation.** If the cluster is
+enrolled again elsewhere and the file of this agent holds a token the hub
+would still take, this agent enrols with it and replaces the other
+binding. That cannot happen with the token the agent enrolled with,
+because a token is spent by its one enrolment and an enrolment revokes the
+cluster's other unused tokens. It rests on tokens being single use.
+
+## Limits
+
+- **The manage mode cannot hold off the owner's own `talosctl`.** Talos
+  has no optimistic concurrency: an apply replaces the whole configuration,
+  and the last one wins. The engine reads the configuration again right
+  before each apply and gives up if it changed, and reads it back after the
+  confirmation; a `talosctl apply-config` or `patch` that lands between
+  those reads and the engine's apply, or between the try and the
+  confirmation, is overwritten, and one that lands after the read-back
+  overwrites the engine's. On Talos 1.13 a second try in the window rolls
+  back only to the first try's configuration, and any apply that is not a
+  try cancels the try's rollback before Talos even reads it, also one that
+  Talos then refuses: an owner's failed `talosctl apply-config` during the
+  engine's window leaves the try running unkept. The engine then sees no
+  rollback and says `failed rollbackNotSeen`; a reboot brings the kept
+  configuration back.
+- **The gates read what Talos and Kubernetes say within the window.** A
+  static pod the change does not restart, a kubelet whose node stays Ready
+  for the grace period Kubernetes allows (50 seconds by default), and harm that shows after the
+  confirmation are not seen.
+- **A request the hub stops hearing of is failed at the hub, not in the
+  cluster.** When the link breaks, the hub restarts or the agent's pod
+  changes while a rollout runs, the hub shows the request `agentLost` after
+  ten minutes without a report, also when the rollout went on well; the
+  machines show what the agent last reported. A pod that loses the Lease
+  stops its rollout, and the pod that takes the Lease does not continue it.
+- **The manage mode holds the machines' secrets in the agent's memory**
+  while it builds and applies a configuration: Talos has no partial apply,
+  so the whole configuration, keys included, goes from the agent to the
+  machine (inside the cluster, over the Talos API's mutual TLS).
+- **The fields the manage mode may change are read from Talos v1.13.12
+  and v1.14.5** (the machinery this agent is built with). A later patch
+  release of a line may change what Talos can do without a reboot; the
+  engine's lists change with the machinery it is built with, and a test
+  turns red when the machinery moves before they are read again.
+
+- **Run in a cluster only by the stand tests**, as said at the top.
+  `make stand-faults` deletes the agent's pod, stops the hub for six
+  minutes and freezes it for 150 seconds, and sees the agent report again
+  each time ([faults on a stand](design/faults-stand.md)). A renewal and
+  a cluster of more than two machines were seen in tests only.
+- **A join token can still be lost** in these cases, and the agent then
+  needs another: the hub's answer does not arrive within the 30 seconds of
+  the call (the network fails, the hub ends); the Secret cannot be written
+  within 20 seconds after the dry run said it could; the process is killed
+  rather than told to end, or outlives the 90 seconds the manifest gives
+  it; or another pod wrote an identity into the Secret meanwhile, which is
+  then the one that counts.
+- **Full snapshots only.** No deltas and no heartbeats: the hub's view is
+  as old as the period, and a change that came and went between two
+  passes is not seen.
+- **The first report after a restart can take about two minutes**: up to
+  30 seconds for the Lease of a pod that did not give it up, up to 90 for
+  the hub's session of the stream before, and the waits between tries.
+  The first report of a Lease term does not wait for the period. A pod
+  that ended in order gives the Lease up at once, but the hub keeps the
+  session of its stream for 90 seconds after it last heard of it, and the
+  new pod is answered `Busy` until then, pausing up to 30 seconds between
+  tries: after a pod that reported just before it ended, the new one
+  reports 90 to 120 seconds after it took the Lease.
+- **After the hub was away**, the agent tries again on its own, but the
+  pause after failures has grown meanwhile, up to 5 minutes: the first
+  report can come up to 5 minutes after the hub is back.
+- **A stopped agent still holds its Talos certificate.** Stopping ends the
+  reporting, not the agent's rights in the cluster: `minosctl detach` ends
+  those.
+- **No health endpoint and no metrics.** The agent listens on nothing; the
+  manifest's NetworkPolicy allows no connection into the pod. Its state is
+  in its log.
+- **The Lease's clock rule** assumes that the clocks of two pods run at
+  the same rate. If two pods still work at once, the hub gives the session
+  to one stream and the other waits.

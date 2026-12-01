@@ -1,0 +1,518 @@
+package apiserver
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	core "github.com/minosfleet/minosd/internal/intent"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// A cluster's intent and the agent's reports against it. The text is held
+// to package intent before it is kept: a text with key material or a field
+// Talos redacts never reaches the store. A refused text is answered with
+// lines, paths and reasons only, and nothing of it is logged: the audit
+// entry of the call names the operation, the cluster and the status.
+//
+// The agent reports against an intent over its link (WriteIntentReport):
+// a machine without a report, or of a cluster without an intent, is "not
+// compared"; a report against an earlier version is "outdated". Paths count
+// the machines whose report is current, and every other machine as not
+// compared.
+
+const intentPrefix = "in"
+
+func intentProblem(status int, detail string) server.IntentProblem {
+	p := problem(status, detail)
+	return server.IntentProblem{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}
+}
+
+func intentLocation(clusterID string) string { return apiPrefix + "/clusters/" + clusterID + "/intent" }
+
+func intentView(r store.ClusterIntent) server.ClusterIntent {
+	v := server.ClusterIntent{
+		Id:        r.ID,
+		ClusterId: r.ClusterID,
+		Version:   r.Version,
+		SavedBy:   server.Actor{Kind: server.ActorKind(r.SavedByKind), Id: store.StringPtr(r.SavedByID)},
+		SavedAt:   store.Time(r.SavedAt),
+		CreatedAt: store.Time(r.CreatedAt),
+		Etag:      r.Etag,
+	}
+	// An intent that holds only targeted layers has no text of its own.
+	if r.Patches != "" {
+		v.Patches, v.Digest = ptr(r.Patches), ptr(r.Digest)
+	}
+	v.Removals = removalViews(r.Removals)
+	return v
+}
+
+// removalViews are stored removals as the API reads them; removals the hub
+// cannot read are not shown (the set they are in is given to no agent).
+func removalViews(js string) *[]server.IntentRemoval {
+	rs, err := core.ParseRemovals(js)
+	if err != nil {
+		return nil
+	}
+	return intent.RemovalViews(rs)
+}
+
+// textOf is the text a create or a replace sends: empty for none.
+func textOf(patches *string) string {
+	if patches == nil {
+		return ""
+	}
+	return *patches
+}
+
+// checkText judges a text a write sends; no text is not refused.
+func checkText(text string) []server.IntentRefusedPart {
+	if text == "" {
+		return nil
+	}
+	_, refused := intent.Check(text)
+	return refused
+}
+
+// textDigest is the digest kept with a text: empty for none.
+func textDigest(text string) string {
+	if text == "" {
+		return ""
+	}
+	return intent.Digest(text)
+}
+
+// savedBy names the caller as who saved something.
+func savedBy(ctx context.Context) (kind string, id sql.NullString) {
+	kind = string(server.ActorKindAnonymous)
+	if p := auth.From(ctx); p != nil {
+		kind, id = p.Kind, store.NullString(ptr(p.ActorID()))
+	}
+	return kind, id
+}
+
+// getIntent reads a cluster's intent; found is false when there is none.
+func getIntent(ctx context.Context, q store.Queries, clusterID string) (row store.ClusterIntent, found bool, err error) {
+	row, err = q.GetClusterIntent(ctx, clusterID)
+	if errors.Is(err, store.ErrNotFound) {
+		return row, false, nil
+	}
+	return row, err == nil, err
+}
+
+// saveIntent writes the next version of a cluster's intent from an accepted
+// text (empty for none), saved by the caller, with the cluster's layers as
+// they are now. prev is the intent it replaces, or nil.
+func (s *Server) saveIntent(ctx context.Context, q store.Queries, clusterID, text string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
+	// The text's removals belong to the text: a version that keeps the text
+	// (a write of a layer) keeps them, one with another text drops them.
+	removals := ""
+	if prev != nil && prev.Patches == text {
+		removals = prev.Removals
+	}
+	return s.saveIntentWith(ctx, q, clusterID, text, removals, prev)
+}
+
+// saveIntentWith is saveIntent with the text's removals given (stored
+// JSON): only the revert of an apply gives them.
+func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID, text, removals string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
+	version, err := q.NextClusterIntentVersion(ctx, clusterID)
+	if err != nil {
+		return store.ClusterIntent{}, err
+	}
+	now := store.Micros(s.now())
+	row := store.ClusterIntent{
+		ClusterID: clusterID,
+		ID:        newID(intentPrefix),
+		Patches:   text,
+		Version:   version,
+		Digest:    textDigest(text),
+		SavedAt:   now,
+		CreatedAt: now,
+		Etag:      newETag(),
+	}
+	row.SavedByKind, row.SavedByID = savedBy(ctx)
+	if prev != nil {
+		row.ID, row.CreatedAt = prev.ID, prev.CreatedAt
+	}
+	row.Removals = removals
+	return row, q.PutClusterIntent(ctx, row)
+}
+
+// CreateClusterIntent declares a cluster's intent.
+func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClusterIntentRequestObject) (resp server.CreateClusterIntentResponseObject, err error) {
+	body := *req.Body
+	scope := idemScope(ctx, "createClusterIntent/"+req.ClusterId)
+	// The text is read before the transaction: the check takes tens of
+	// milliseconds, and the store has one writer. Its answer is given where
+	// it was, after the cluster, the replay and the conflict.
+	text := textOf(body.Patches)
+	refused := checkText(text)
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			resp = server.CreateClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		prev, reqHash, mismatch, err := s.replay(ctx, q, scope, req.Params.IdempotencyKey, body)
+		if err != nil {
+			return err
+		}
+		if mismatch {
+			resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, idempotencyMismatch))
+			return nil
+		}
+		if prev != nil {
+			// The record keeps no text: the request that replays it carries
+			// the same one (its hash matched). A text this hub refuses now
+			// is not echoed as kept.
+			if refused != nil {
+				resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
+				return nil
+			}
+			var first server.ClusterIntent
+			if err := json.Unmarshal([]byte(prev.Response), &first); err != nil {
+				return err
+			}
+			first.Patches, first.Refused = body.Patches, nil
+			// The record keeps no name: it is read now, as on every read.
+			if err := nameActors(ctx, q, &first.SavedBy); err != nil {
+				return err
+			}
+			resp = server.CreateClusterIntent201JSONResponse{Body: first, Headers: server.CreateClusterIntent201ResponseHeaders{ETag: quoteETag(first.Etag), Location: intentLocation(first.ClusterId)}}
+			return nil
+		}
+		if _, found, err := getIntent(ctx, q, req.ClusterId); err != nil {
+			return err
+		} else if found {
+			resp = server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an intent; read it and replace it with its etag"))
+			return nil
+		}
+		if refused != nil {
+			resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
+			return nil
+		}
+		row, err := s.saveIntent(ctx, q, req.ClusterId, text, nil)
+		if err != nil {
+			return err
+		}
+		view := intentView(row)
+		// The idempotency record keeps the answer without the text and
+		// without names: a replay takes the text from its own request and
+		// reads the names again.
+		kept := view
+		kept.Patches = nil
+		if err := nameActors(ctx, q, &view.SavedBy); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindClusterIntent, row.ID, server.Created, req.ClusterId)
+		resp = server.CreateClusterIntent201JSONResponse{Body: view, Headers: server.CreateClusterIntent201ResponseHeaders{ETag: quoteETag(view.Etag), Location: intentLocation(req.ClusterId)}}
+		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
+	})
+	return resp, err
+}
+
+// GetClusterIntent reads a cluster's intent. A stored text this hub
+// refuses is not served: the read carries its refused parts instead,
+// judged after the transaction.
+func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterIntentRequestObject) (resp server.GetClusterIntentResponseObject, err error) {
+	var view *server.ClusterIntent
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			resp = server.GetClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		row, found, err := getIntent(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if !found {
+			resp = server.GetClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
+			return nil
+		}
+		v := intentView(row)
+		view = &v
+		return nameActors(ctx, q, &v.SavedBy)
+	})
+	if err != nil || view == nil {
+		return resp, err
+	}
+	if refused := checkText(textOf(view.Patches)); refused != nil {
+		// The digest goes with the text: an unkeyed hash of it would let
+		// a reader confirm a guessed value. The etag is random.
+		view.Patches, view.Digest, view.Refused = nil, nil, &refused
+	}
+	return server.GetClusterIntent200JSONResponse{Body: *view, Headers: server.GetClusterIntent200ResponseHeaders{ETag: quoteETag(view.Etag)}}, nil
+}
+
+// ReplaceClusterIntent replaces the text. The same text keeps the version
+// and answers 200 whatever If-Match says (RFC 9110, section 13.1.1).
+func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClusterIntentRequestObject) (resp server.ReplaceClusterIntentResponseObject, err error) {
+	text := textOf(req.Body.Patches)
+	// Read before the transaction, as on create; and the stored text too,
+	// so that the transaction knows whether the reports kept against it
+	// stand (a report against a text this hub refuses goes with it).
+	refused := checkText(text)
+	var stored string
+	if err := s.store.Read(ctx, func(q store.Queries) error {
+		row, found, err := getIntent(ctx, q, req.ClusterId)
+		if found {
+			stored = row.Patches
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	storedServed := intent.Serves(stored)
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			resp = server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		row, found, err := getIntent(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if !found {
+			resp = server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
+			return nil
+		}
+		if row.Patches != text {
+			if !matchesIfMatch(req.Params.IfMatch, row.Etag) {
+				resp = server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
+				return nil
+			}
+			if refused != nil {
+				resp = server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
+				return nil
+			}
+			// The text replaced is one this hub refuses, or one it did
+			// not judge (saved since the read above): its reports go, so
+			// that none of their states comes back as outdated.
+			if row.Patches != stored || !storedServed {
+				if _, err := q.DeleteIntentReports(ctx, req.ClusterId); err != nil {
+					return err
+				}
+			}
+			if row, err = s.saveIntent(ctx, q, req.ClusterId, text, &row); err != nil {
+				return err
+			}
+			ev.Publish(server.ResourceKindClusterIntent, row.ID, server.Updated, req.ClusterId)
+		} else if refused != nil {
+			// The same text, which this hub refuses: not kept as it is.
+			resp = server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
+			return nil
+		}
+		view := intentView(row)
+		if err := nameActors(ctx, q, &view.SavedBy); err != nil {
+			return err
+		}
+		resp = server.ReplaceClusterIntent200JSONResponse{Body: view, Headers: server.ReplaceClusterIntent200ResponseHeaders{ETag: quoteETag(row.Etag)}}
+		return nil
+	})
+	return resp, err
+}
+
+// DeleteClusterIntent deletes a cluster's intent; its version numbers stay
+// given.
+func (s *Server) DeleteClusterIntent(ctx context.Context, req server.DeleteClusterIntentRequestObject) (resp server.DeleteClusterIntentResponseObject, err error) {
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			resp = server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
+			return err
+		}
+		row, found, err := getIntent(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if !found {
+			resp = server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
+			return nil
+		}
+		layers, err := q.ListIntentLayers(ctx, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		// The layers go with the intent.
+		if _, err := q.DeleteClusterIntent(ctx, req.ClusterId); err != nil {
+			return err
+		}
+		for _, l := range layers {
+			ev.Publish(server.ResourceKindIntentLayer, l.ID, server.Deleted, req.ClusterId)
+		}
+		// The reports go with the intent.
+		if _, err := q.DeleteIntentReports(ctx, req.ClusterId); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindClusterIntent, row.ID, server.Deleted, req.ClusterId)
+		resp = server.DeleteClusterIntent204Response{}
+		return nil
+	})
+	return resp, err
+}
+
+// clusterMachines reads the machines of a cluster as the API shows them.
+func clusterMachines(ctx context.Context, q store.Queries, clusterID string) ([]server.Machine, error) {
+	rows, err := q.ListClusterMachines(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]server.Machine, 0, len(rows))
+	for _, row := range rows {
+		var m server.Machine
+		if err := json.Unmarshal([]byte(row.Doc), &m); err != nil {
+			return nil, fmt.Errorf("machine %s: %w", row.ID, err)
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+// ListIntentPaths lists the paths of a cluster's intent with their counts.
+func (s *Server) ListIntentPaths(ctx context.Context, req server.ListIntentPathsRequestObject) (server.ListIntentPathsResponseObject, error) {
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.Position)
+	}
+	var (
+		items   []server.IntentPathSummary
+		set     intentSet
+		has     bool
+		reports []server.IntentReport
+	)
+	found := false
+	err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			return err
+		}
+		set, has, err = readIntentSet(ctx, q, req.ClusterId)
+		if err != nil || !has {
+			return err
+		}
+		machines, err := clusterMachines(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		cur, kept, err := clusterReports(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		reports = make([]server.IntentReport, 0, len(machines))
+		for _, m := range machines {
+			reports = append(reports, intent.ReportOf(m, cur, kept[m.Id]))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return server.ListIntentPaths404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	if has && !set.none() {
+		// The stored texts are judged on every read, after the transaction:
+		// a hub with a newer machinery may refuse what an older one kept,
+		// and then lists the refused parts. The verdict of a text this
+		// process has read is kept, so a read does not check it again.
+		// The reports were taken against the set judged in the
+		// transaction; a refused part leaves every machine not compared.
+		judged := set.current()
+		judged.Judge()
+		if judged.Refused {
+			for i := range reports {
+				reports[i].Comparison = server.None
+			}
+		}
+		sums := set.pathSummaries(reports)
+		for _, sum := range sums {
+			if intent.KeepPath(sum, p) {
+				items = append(items, sum)
+			}
+		}
+	}
+	key, desc := intent.PathSortKey(*p.Sort)
+	page, next, err := paginate(items, intent.PathID, sortSpec[server.IntentPathSummary]{key: key, desc: desc}, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListIntentPaths400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListIntentPaths200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+// ListIntentReports lists every machine of a cluster with its report.
+func (s *Server) ListIntentReports(ctx context.Context, req server.ListIntentReportsRequestObject) (server.ListIntentReportsResponseObject, error) {
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.IntentReportHostname)
+	}
+	var (
+		items    []server.IntentReport
+		machines []server.Machine
+		cur      *intent.Current
+		kept     map[string]*server.IntentReport
+	)
+	found := false
+	err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
+			return err
+		}
+		if machines, err = clusterMachines(ctx, q, req.ClusterId); err != nil {
+			return err
+		}
+		cur, kept, err = clusterReports(ctx, q, req.ClusterId)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return server.ListIntentReports404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	judge(cur)
+	for _, m := range machines {
+		if r := intent.ReportOf(m, cur, kept[m.Id]); intent.KeepReport(r, p) {
+			items = append(items, r)
+		}
+	}
+	key, desc := intent.ReportSortKey(*p.Sort)
+	page, next, err := paginate(items, func(r server.IntentReport) string { return r.MachineId }, sortSpec[server.IntentReport]{key: key, desc: desc}, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListIntentReports400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListIntentReports200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+// GetMachineIntentReport reads one machine's report; a machine of a cluster
+// the caller may not read is not there for them.
+func (s *Server) GetMachineIntentReport(ctx context.Context, req server.GetMachineIntentReportRequestObject) (resp server.GetMachineIntentReportResponseObject, err error) {
+	var (
+		m    server.Machine
+		cur  *intent.Current
+		kept map[string]*server.IntentReport
+	)
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		row, err := q.GetMachine(ctx, req.MachineId)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && !canSee(ctx, row.ClusterID)) {
+			resp = server.GetMachineIntentReport404ApplicationProblemPlusJSONResponse(problem(404, "no such machine"))
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(row.Doc), &m); err != nil {
+			return fmt.Errorf("machine %s: %w", row.ID, err)
+		}
+		cur, kept, err = clusterReports(ctx, q, row.ClusterID)
+		return err
+	})
+	if err != nil || resp != nil {
+		return resp, err
+	}
+	judge(cur)
+	return server.GetMachineIntentReport200JSONResponse(intent.ReportOf(m, cur, kept[m.Id])), nil
+}

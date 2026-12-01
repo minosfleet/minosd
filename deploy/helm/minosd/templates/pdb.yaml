@@ -1,0 +1,24 @@
+{{- /* A budget only where a role runs more than one pod: with one, it would
+       either block every drain or allow everything. */ -}}
+{{- $root := . -}}
+{{- $fullname := include "minosd.fullname" . -}}
+{{- range $role := splitList "," (include "minosd.roles" .) }}
+{{- $r := index $root.Values.roles $role }}
+{{- if gt (int $r.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ if eq $role "all" }}{{ $fullname }}{{ else }}{{ printf "%s-%s" $fullname $role }}{{ end }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "minosd.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "minosd.selectorLabels" $root | nindent 6 }}
+      app.kubernetes.io/component: {{ $role }}
+{{- end }}
+{{- end }}

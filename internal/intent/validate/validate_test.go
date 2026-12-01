@@ -1,0 +1,245 @@
+package validate
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+)
+
+func problems(t *testing.T, text, line string, roles ...machine.Type) []Problem {
+	t.Helper()
+	ps, err := Text(context.Background(), text, line, roles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ps
+}
+
+func show(ps []Problem) string {
+	var b strings.Builder
+	for _, p := range ps {
+		fmt.Fprintf(&b, "\n  %s %s doc=%q path=%q line=%d: %s [hint %q]", p.Severity, p.Kind, p.Document, p.Path, p.Line, p.Message, p.Hint)
+	}
+	return b.String()
+}
+
+func errorsOf(ps []Problem) (out []Problem) {
+	for _, p := range ps {
+		if p.Severity == Error {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func find(ps []Problem, f func(Problem) bool) bool {
+	for _, p := range ps {
+		if f(p) {
+			return true
+		}
+	}
+	return false
+}
+
+const nodeLabels = "machine:\n  nodeLabels:\n    tier: web\n"
+
+const kubeNodeConfig = "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n"
+
+func TestNodeLabelsMovedOn114AndPlainOn113(t *testing.T) {
+	ps := problems(t, nodeLabels, "1.14")
+	if e := errorsOf(ps); len(e) != 0 {
+		t.Errorf("1.14: errors for a field Talos 1.14 takes:%s", show(ps))
+	}
+	if !find(ps, func(p Problem) bool {
+		return p.Severity == Warning && p.Kind == Moved && p.Document == "v1alpha1" && p.Path == "machine.nodeLabels" &&
+			p.Line == 2 && strings.Contains(p.Hint, "labels of a KubeNodeConfig")
+	}) {
+		t.Errorf("1.14: no moved warning with its hint:%s", show(ps))
+	}
+	if ps := problems(t, nodeLabels, "1.13"); len(ps) != 0 {
+		t.Errorf("1.13: %s", show(ps))
+	}
+}
+
+func TestKubeNodeConfigIsUnknownOn113(t *testing.T) {
+	ps := problems(t, kubeNodeConfig, "1.13")
+	if len(ps) != 1 || ps[0].Severity != Error || ps[0].Kind != UnknownDocument || ps[0].Document != "KubeNodeConfig" || ps[0].Line != 1 {
+		t.Errorf("1.13:%s", show(ps))
+	}
+	// On 1.14 it is known; a control plane first configured on 1.13 holds
+	// machine.nodeLabels, which Talos refuses beside it: only there.
+	ps = problems(t, kubeNodeConfig, "1.14")
+	if e := errorsOf(ps); len(e) != 0 {
+		t.Errorf("1.14: errors:%s", show(ps))
+	}
+	if !find(ps, func(p Problem) bool {
+		return p.Kind == Conflict && strings.Contains(p.Message, "only on a control plane") && strings.Contains(p.Message, "1.13 and upgraded")
+	}) {
+		t.Errorf("1.14: no warning for the control plane upgraded from 1.13:%s", show(ps))
+	}
+}
+
+func TestAnUnknownFieldIsAnErrorOnBothLines(t *testing.T) {
+	text := "machine:\n  sysctls:\n    vm.swappiness: \"10\"\n  notAField: 1\n"
+	for _, line := range Lines() {
+		ps := problems(t, text, line)
+		if !find(ps, func(p Problem) bool {
+			return p.Severity == Error && p.Kind == UnknownField && p.Path == "machine.notAField" && p.Line == 4 && p.Document == "v1alpha1"
+		}) {
+			t.Errorf("%s: no error for the unknown field:%s", line, show(ps))
+		}
+	}
+}
+
+func TestAnInvalidLabelIsAnErrorFromValidate(t *testing.T) {
+	for _, c := range []struct{ line, text, doc string }{
+		{"1.13", "machine:\n  nodeLabels:\n    tier: \"not a label value!\"\n", "v1alpha1"},
+		{"1.14", "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: \"not a label value!\"\n", "KubeNodeConfig"},
+	} {
+		line := c.line
+		ps := problems(t, c.text, line)
+		if !find(ps, func(p Problem) bool {
+			return p.Severity == Error && p.Kind == InvalidValue && p.Document == c.doc && p.Line == 1
+		}) {
+			t.Errorf("%s: no error for the label's value:%s", line, show(ps))
+		}
+	}
+}
+
+func TestNodeLabelsBesideKubeNodeConfigConflictOn114(t *testing.T) {
+	ps := problems(t, nodeLabels+"---\n"+kubeNodeConfig, "1.14")
+	if !find(ps, func(p Problem) bool {
+		return p.Severity == Error && p.Kind == Conflict && p.Path == "machine.nodeLabels" && p.Line == 2 &&
+			strings.Contains(p.Message, "already set") && !strings.Contains(p.Message, "only")
+	}) {
+		t.Errorf("no conflict error on every configuration:%s", show(ps))
+	}
+}
+
+func TestOneRoleOnly(t *testing.T) {
+	// A worker first configured on 1.13 has no machine.nodeLabels.
+	if ps := problems(t, kubeNodeConfig, "1.14", machine.TypeWorker); len(ps) != 0 {
+		t.Errorf("a worker: %s", show(ps))
+	}
+}
+
+func TestADeprecatedFieldIsAWarningWithoutAHint(t *testing.T) {
+	ps := problems(t, "machine:\n  sysctls:\n    vm.swappiness: \"10\"\n", "1.14")
+	if len(errorsOf(ps)) != 0 || !find(ps, func(p Problem) bool {
+		return p.Severity == Warning && p.Kind == Deprecated && p.Path == "machine.sysctls" && p.Line == 2 && p.Hint == ""
+	}) {
+		t.Errorf("1.14:%s", show(ps))
+	}
+	if ps := problems(t, "machine:\n  sysctls:\n    vm.swappiness: \"10\"\n", "1.13"); len(ps) != 0 {
+		t.Errorf("1.13:%s", show(ps))
+	}
+}
+
+func TestAnEndedContextEndsTheValidation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Text(ctx, nodeLabels, "1.14", nil); err == nil {
+		t.Error("a validation ran on an ended context")
+	}
+	if _, err := Text(context.Background(), nodeLabels, "1.12", nil); err == nil {
+		t.Error("a line the hub does not validate for was validated")
+	}
+}
+
+func TestTheSchemasAreTheCopiesTheReadmeNames(t *testing.T) {
+	readme, err := os.ReadFile("schemas/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line, raw := range schemaFiles {
+		sum := sha256.Sum256(raw)
+		if !strings.Contains(string(readme), "`talos-"+line+".schema.json` | ") || !strings.Contains(string(readme), hex.EncodeToString(sum[:])) {
+			t.Errorf("the schema of %s (sha256 %x) is not the one schemas/README.md names", line, sum)
+		}
+		if _, err := schemaOf(line); err != nil {
+			t.Errorf("%s: %v", line, err)
+		}
+	}
+	if len(schemaFiles) != len(Lines()) {
+		t.Errorf("%d schemas for %d lines", len(schemaFiles), len(Lines()))
+	}
+}
+
+func TestSplitKeepsTheTextsLines(t *testing.T) {
+	ds := split("# a comment\nmachine:\n  type: worker\n---\n# only a comment\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\n...\n")
+	if len(ds) != 2 || ds[0].line != 2 || ds[0].id != "v1alpha1" || ds[1].line != 7 || ds[1].id != "KubeNodeConfig" {
+		t.Fatalf("documents: %+v", ds)
+	}
+}
+
+// Warm generates every base, and every base of a line shares that line's
+// one secrets bundle: a generation draws keys, an RSA key among them, and
+// six of them inside the first request's time limit were too slow under
+// load.
+func TestWarmSharesOneBundlePerLine(t *testing.T) {
+	Warm()
+	generated.Lock()
+	defer generated.Unlock()
+	if len(generated.bundles) != len(Lines()) {
+		t.Fatalf("%d secrets bundles for %d lines", len(generated.bundles), len(Lines()))
+	}
+	for b, c := range generated.m {
+		want := generated.bundles[b.origin].Certs.OS.Crt
+		if !bytes.Contains(c.raw, []byte(base64.StdEncoding.EncodeToString(want))) {
+			t.Errorf("the base %v does not carry its line's bundle", b)
+		}
+	}
+	n := 0
+	for _, l := range Lines() {
+		n += len(basesOf(l, []machine.Type{machine.TypeControlPlane, machine.TypeWorker}))
+	}
+	if len(generated.m) < len(Lines())*2 {
+		t.Errorf("%d bases after Warm, want every base (%d listed)", len(generated.m), n)
+	}
+}
+
+// A control plane with neither machine.nodeLabels nor a KubeNodeConfig gets
+// its role label and taint from Talos itself; a KubeNodeConfig without the
+// label is used as written, and Talos says so there.
+func TestABareControlPlaneLosesItsRoleLabelToAKubeNodeConfig(t *testing.T) {
+	warns := func(text string) []string {
+		t.Helper()
+		ps, err := OnBareControlPlane(context.Background(), text, "1.14")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range ps {
+			if strings.Contains(p.Message, "node-role.kubernetes.io/control-plane") {
+				out = append(out, p.Message)
+			}
+		}
+		return out
+	}
+	if got := warns("apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  team: x\n"); len(got) != 1 {
+		t.Errorf("a KubeNodeConfig without the role label: %q", got)
+	}
+	// Bare: neither machine.nodeLabels (it would conflict with the
+	// document) nor a KubeNodeConfig of its own.
+	ps, err := OnBareControlPlane(context.Background(), "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  team: x\n", "1.14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errs := errorsOf(ps); len(errs) != 0 {
+		t.Errorf("the bare control plane refuses a KubeNodeConfig: %s", show(errs))
+	}
+	if got := warns("apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  team: x\n  node-role.kubernetes.io/control-plane: \"\"\n"); len(got) != 0 {
+		t.Errorf("a KubeNodeConfig with the role label: %q", got)
+	}
+	if got := warns("machine:\n  nodeLabels:\n    team: x\n"); len(got) != 0 {
+		t.Errorf("the old field, which Talos amends: %q", got)
+	}
+}

@@ -1,0 +1,199 @@
+# Values of the minosd chart. values.schema.json refuses any key that is not
+# listed here. docs/install.md explains each group; docs/hub.md explains the
+# settings of the hub itself.
+
+image:
+  repository: ghcr.io/minosfleet/minosd
+  # Empty: the chart's appVersion.
+  tag: ""
+  # sha256:<hex>. When set, the image is pulled by digest and the tag is
+  # ignored. Recommended.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# Names of Secrets of type kubernetes.io/dockerconfigjson in the release
+# namespace.
+imagePullSecrets: []
+
+# Settings of the hub (docs/hub.md, "Settings"). None of them is a secret:
+# a secret reaches the hub only as a file from a Secret named here.
+hub:
+  # The https address people reach the hub at, without a path. Required.
+  publicURL: ""
+  oidc:
+    # Issuer URL of the identity provider, https. Required.
+    issuer: ""
+    # The hub's client id at the provider. Required.
+    clientID: ""
+    clientSecret:
+      # A Secret in the release namespace that holds the client secret. It is
+      # mounted as a file; the value never appears in the pod spec or in
+      # these values. Empty: a public client.
+      existingSecret: ""
+      key: client-secret
+    # Scopes besides openid.
+    scopes:
+      - profile
+      - email
+    groupsClaim: groups
+    # Ask for offline_access when the provider lists it, so that a person's
+    # groups can be read again for as long as the provider stands behind
+    # them. false keeps the provider's own sessions intact: Keycloak asks
+    # for the password at the next sign-in when it is true.
+    offlineAccess: true
+    # A ConfigMap in the release namespace with the provider's certificate
+    # authorities. Empty: the system's.
+    caConfigMap:
+      name: ""
+      key: ca.crt
+  # The subject, at the issuer, of the one person who is admin without a
+  # role binding. Set it to start, remove it afterwards.
+  bootstrapAdminSubject: ""
+  sessionLifetime: 12h
+  sessionIdle: 1h
+  groupsMaxAge: 12h
+  # The age at which a person's groups are read again through the
+  # provider's refresh token; below groupsMaxAge.
+  groupsRefresh: 1h
+  # How long an agent may go without a report before its cluster is shown
+  # as stale (what it reported shown as last known), and then as
+  # disconnected; keep agentStale above the agents' snapshot period and
+  # below agentSilence.
+  agentStale: 2m
+  agentSilence: 3m
+  # Attach links (docs/hub.md, "Attach links"). agentImage is the agent's
+  # image pinned by digest, registry/name[:tag]@sha256:<64 hex>; empty: the
+  # hub makes no attach link. publicTLSPin is sha256//<base64> of the public
+  # key of the certificate at publicURL, for TLS that ends in front of the
+  # hub (it counts over the pin of tls.existingSecret). publicTLSTrusted:
+  # that certificate is trusted by the default authorities of the machines
+  # that fetch links. agentManageImage is the agent's image of the manage
+  # mode, pinned by digest the same way: the console names it in the owner's
+  # command that switches an agent to manage; empty: the owner writes it.
+  agentImage: ""
+  agentManageImage: ""
+  publicTLSPin: ""
+  publicTLSTrusted: false
+  logLevel: info
+  # URL of an OTLP/HTTP collector. Empty: no traces. Add an egress rule for
+  # it under networkPolicy.egress.
+  otlpEndpoint: ""
+  # On SIGTERM the hub reports "not ready" for drainDelaySeconds, then gives
+  # requests in flight shutdownGraceSeconds to finish.
+  drainDelaySeconds: 5
+  shutdownGraceSeconds: 20
+  tls:
+    # A Secret of type kubernetes.io/tls in the release namespace. When set,
+    # the API listener speaks TLS with it. Empty: plain HTTP, for a proxy in
+    # front that terminates TLS.
+    existingSecret: ""
+  link:
+    # The host and port agents reach the hub's link at from their clusters,
+    # for instance minosd-link.example.com:8443. Required. The hub's link
+    # certificate is issued for this host, and agents trust nothing else.
+    # The link CA has no value here: the hub creates it on its data volume
+    # at its first start (docs/install.md, "The link CA").
+    publicAddress: ""
+
+# One Deployment per enabled entry, each running the same binary with
+# --role=<name>. The default runs everything in one process. Running the
+# roles as separate Deployments, or more than one replica, needs a store
+# that several processes share; with SQLite the chart refuses it.
+roles:
+  all:
+    enabled: true
+    replicas: 1
+  api:
+    enabled: false
+    replicas: 1
+  worker:
+    enabled: false
+    replicas: 1
+  gateway:
+    enabled: false
+    replicas: 1
+
+store:
+  # The only store the chart sets up. The hub can use an external PostgreSQL
+  # (the owner's own database); the chart does not take one yet.
+  type: sqlite
+
+# The volume of the SQLite file.
+persistence:
+  # false: an emptyDir, lost with the pod. For tests only.
+  enabled: true
+  # Use this PersistentVolumeClaim instead of creating one.
+  existingClaim: ""
+  # Empty: the cluster's default StorageClass.
+  storageClassName: ""
+  size: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  # Keep the claim when the release is uninstalled: it holds the audit log
+  # and the hub's users and role bindings. Delete it by hand to drop them.
+  keepOnUninstall: true
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Seconds the kubelet waits before it sends SIGTERM, so that endpoints and
+# proxies stop sending new requests first.
+preStopSleepSeconds: 5
+# Must be at least preStopSleepSeconds + hub.drainDelaySeconds +
+# hub.shutdownGraceSeconds; the chart refuses less.
+terminationGracePeriodSeconds: 40
+
+service:
+  type: ClusterIP
+  # Port of the public API and sign-in.
+  port: 8080
+  # Port of /healthz, /readyz and /metrics, which have no authentication.
+  opsPort: 9090
+  # The Service of the agent link, <release>-link. Agents connect from other
+  # clusters, and the hub itself ends their TLS: publish it with a load
+  # balancer or a node port, or behind a proxy that passes TLS through. A
+  # proxy that ends TLS cannot stand in front of it.
+  link:
+    type: ClusterIP
+    port: 8443
+    annotations: {}
+
+serviceAccount:
+  create: true
+  # Empty: the release's full name.
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  ingress:
+    # Peers (NetworkPolicyPeer) that may reach the API port. Empty: any.
+    api: []
+    # Peers that may reach the port of the agent link. Empty: any; agents
+    # come from other clusters, and each shows a certificate of the hub's CA.
+    link: []
+    # Peers that may reach the ops port. Empty: none. Whether the kubelet's
+    # probes pass without a rule depends on the network plugin.
+    ops: []
+  # Egress rules (NetworkPolicyEgressRule). The defaults allow DNS and
+  # HTTPS (the identity provider) to any address.
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - ports:
+        - protocol: TCP
+          port: 443
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""

@@ -1,0 +1,44 @@
+package memory
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+)
+
+// ValidateIntentText gives the advice on a text with the hub's own code:
+// the same checks, on the server's machines. Nothing is kept.
+func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateIntentTextRequestObject) (server.ValidateIntentTextResponseObject, error) {
+	body := *req.Body
+	if refused := checkText(body.Patches); refused != nil {
+		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
+	}
+	s.mu.Lock()
+	_, found := s.clusters[req.ClusterId]
+	var machines []server.Machine
+	for _, m := range s.machines {
+		if m.ClusterId == req.ClusterId {
+			machines = append(machines, clone(*m))
+		}
+	}
+	s.mu.Unlock()
+	if !found {
+		return server.ValidateIntentText404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	// The hub reads machines in the order of their ids; so does this.
+	slices.SortFunc(machines, func(a, b server.Machine) int { return strings.Compare(a.Id, b.Id) })
+	out, detail, err := intent.Validate(ctx, body, machines)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		return server.ValidateIntentText503ApplicationProblemPlusJSONResponse(problem(503, "the validation took longer than the hub allows; try a shorter text")), nil
+	case err != nil:
+		return nil, err
+	case detail != "":
+		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intentProblem(422, detail)), nil
+	}
+	return server.ValidateIntentText200JSONResponse(out), nil
+}

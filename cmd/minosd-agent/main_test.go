@@ -1,0 +1,460 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+	"golang.org/x/tools/go/packages"
+
+	"github.com/minosfleet/minosd/internal/agent/kube"
+	"github.com/minosfleet/minosd/internal/agent/run"
+)
+
+const module = "github.com/minosfleet/minosd"
+
+// agentPackages are the packages of this module that the agent's binary
+// is made of, each with what it is there for. A package that is not here
+// has not been read as part of the agent: nothing of the hub is.
+var agentPackages = map[string]string{
+	"cmd/minosd-agent":                               "the command",
+	"internal/agent/run":                             "the loop",
+	"internal/agent/kube":                            "the agent's Secret for the hub and its Lease",
+	"internal/agent/observe":                         "the reads of the cluster; held to reads by its own test, TestObserveMakesNoWriteCall",
+	"internal/agent/allowlist":                       "what may leave in clear",
+	"internal/agent/livelist":                        "the fields the manage mode may change: data, no call",
+	"internal/link/settingrule":                      "the rule of a setting's value in clear: the standard library only",
+	"internal/agent/report":                          "a snapshot in the form of the link",
+	"internal/agent/compare":                         "the comparison with the owner's intent; reaches machines only through observe's reader, held by its own test, TestTheComparisonWritesNothing",
+	"internal/agent/apply":                           "the manage mode's engine: only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild), built there only with --mode=manage (TestTheObserveModeBuildsNoEngine); the only writer to a machine, held by TestOnlyTheEngineWritesToAMachine",
+	"internal/intent":                                "the paths of an intent, the table of kinds and the fixed messages, shared with the hub; it reaches nothing",
+	"internal/link/linkclient":                       "the agent's end of the link",
+	"internal/link/content":                          "the bounds and the form of what a chunk may carry, shared with the hub; it reaches nothing",
+	"internal/link/linkv1alpha1":                     "the generated protocol",
+	"internal/link/linkv1alpha1/linkv1alpha1connect": "the generated client of the protocol",
+	"internal/pki":                                   "the agent's key and certificate request",
+}
+
+// reaches says which packages of the agent may import a way out of the
+// process, by the prefix of the import. Everything else of the agent may
+// import none of them.
+var reaches = []struct {
+	prefix string
+	what   string
+	only   []string
+	// exact: the package itself, not the packages below it.
+	exact bool
+}{
+	// The Talos API: package observe, which a test of its own holds to
+	// reads, and the manage mode's engine, whose one write a test of its
+	// own holds to one place. The loop, the link and the command cannot
+	// call a machine.
+	{"github.com/siderolabs/talos/pkg/machinery/client", "the Talos client", []string{"internal/agent/observe", "internal/agent/apply"}, false},
+	{"github.com/siderolabs/talos/pkg/machinery/api", "the Talos API", []string{"internal/agent/observe", "internal/agent/apply"}, false},
+	{"github.com/cosi-project/runtime", "the Talos resource API", []string{"internal/agent/observe", "internal/agent/apply"}, false},
+	{"google.golang.org/grpc", "gRPC", []string{"internal/agent/observe", "internal/agent/apply"}, false},
+	// The Kubernetes API: the digest key Secret in observe, the Secret for
+	// the hub and the Lease in kube, the Events of the engine.
+	{"k8s.io/client-go", "the Kubernetes client", []string{"internal/agent/observe", "internal/agent/kube", "internal/agent/apply"}, false},
+	// The network: the link's client, and the generated client it uses.
+	{"net/http", "HTTP", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect"}, false},
+	{"connectrpc.com/connect", "the link's RPC", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect"}, false},
+	// Dialling and TLS: the link's client, which pins the hub; package
+	// observe names the type of an address and of a network error, and is
+	// held to that by its own test; pki makes and reads certificates.
+	// The allow-list parses the form of a hardware address and dials nothing.
+	{"net", "the network", []string{"internal/link/linkclient", "internal/agent/observe", "internal/pki", "internal/agent/allowlist"}, true},
+	{"crypto/tls", "TLS", []string{"internal/link/linkclient", "internal/pki"}, true},
+	// Nothing of the agent starts a process or loads code.
+	{"os/exec", "starting a process", nil, false},
+	{"plugin", "loading code", nil, false},
+	{"net/rpc", "RPC", nil, false},
+}
+
+func under(path, prefix string) bool {
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+// check holds the packages of this module that a binary is made of, with
+// their imports, against the two lists.
+func check(pkgs map[string][]string) (bad []string) {
+	for path, imports := range pkgs {
+		rel := strings.TrimPrefix(path, module+"/")
+		if _, ok := agentPackages[rel]; !ok {
+			bad = append(bad, rel+" is part of the agent's binary and not on the list of its packages")
+			continue
+		}
+		for _, imp := range imports {
+			for _, r := range reaches {
+				if imp != r.prefix && (r.exact || !under(imp, r.prefix)) {
+					continue
+				}
+				allowed := false
+				for _, o := range r.only {
+					allowed = allowed || o == rel
+				}
+				if !allowed {
+					bad = append(bad, rel+" imports "+imp+" ("+r.what+")")
+				}
+			}
+		}
+	}
+	for rel := range agentPackages {
+		// The engine is in the manage build only; whether it is there is
+		// TestTheEngineIsOnlyInTheManageBuild's to say.
+		if rel == "internal/agent/apply" {
+			continue
+		}
+		if _, ok := pkgs[module+"/"+rel]; !ok {
+			bad = append(bad, rel+" is on the list and not part of the agent's binary")
+		}
+	}
+	sort.Strings(bad)
+	return bad
+}
+
+// modulePackages loads a command of this module as it is built for a
+// cluster and returns its packages of this module with their imports.
+func modulePackages(t *testing.T, dir, pattern string) map[string][]string {
+	t.Helper()
+	return modulePackagesTagged(t, dir, pattern, "")
+}
+
+// modulePackagesTagged is modulePackages for a build with the tags given.
+func modulePackagesTagged(t *testing.T, dir, pattern, tags string) map[string][]string {
+	t.Helper()
+	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps, Dir: dir,
+		Env: append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOFLAGS=-mod=mod")}
+	if tags != "" {
+		cfg.BuildFlags = []string{"-tags=" + tags}
+	}
+	roots, err := packages.Load(cfg, pattern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if packages.PrintErrors(roots) > 0 || len(roots) == 0 {
+		t.Fatalf("%s does not load", pattern)
+	}
+	out := map[string][]string{}
+	packages.Visit(roots, nil, func(p *packages.Package) {
+		if !under(p.PkgPath, module) {
+			return
+		}
+		for imp := range p.Imports {
+			out[p.PkgPath] = append(out[p.PkgPath], imp)
+		}
+		if out[p.PkgPath] == nil {
+			out[p.PkgPath] = []string{}
+		}
+	})
+	return out
+}
+
+// The agent's binary is made of the agent's packages and of nothing of the
+// hub, and only package observe and the engine can call the Talos API:
+// every other package of the binary imports no Talos client, no resource
+// API and no gRPC. Package observe is held to reads by
+// TestObserveMakesNoWriteCall, the engine's one write to its place by
+// TestOnlyTheEngineWritesToAMachine, and the engine is built only in the
+// manage mode (TestTheObserveModeBuildsNoEngine). Together: in the observe
+// mode the agent has no call that changes a machine.
+func TestTheAgentReachesTalosOnlyThroughObserve(t *testing.T) {
+	if bad := check(modulePackages(t, ".", ".")); len(bad) != 0 {
+		t.Errorf("the agent's binary:\n  %s", strings.Join(bad, "\n  "))
+	}
+}
+
+// The check sees what it is there for: a package of the loop that imports
+// the Talos client, a package of the hub in the binary, a command that
+// starts a process.
+func TestTheImportCheckSeesWhatItGuards(t *testing.T) {
+	pkgs := modulePackages(t, ".", ".")
+	with := func(change func(m map[string][]string)) []string {
+		m := map[string][]string{}
+		for k, v := range pkgs {
+			m[k] = append([]string(nil), v...)
+		}
+		change(m)
+		return check(m)
+	}
+	cases := map[string]struct {
+		change func(m map[string][]string)
+		want   string
+	}{
+		"the loop calls Talos": {func(m map[string][]string) {
+			m[module+"/internal/agent/run"] = append(m[module+"/internal/agent/run"], "github.com/siderolabs/talos/pkg/machinery/client")
+		}, "internal/agent/run imports github.com/siderolabs/talos/pkg/machinery/client (the Talos client)"},
+		"the command calls the Talos API": {func(m map[string][]string) {
+			m[module+"/cmd/minosd-agent"] = append(m[module+"/cmd/minosd-agent"], "github.com/siderolabs/talos/pkg/machinery/api/machine")
+		}, "cmd/minosd-agent imports github.com/siderolabs/talos/pkg/machinery/api/machine (the Talos API)"},
+		"the link calls Kubernetes": {func(m map[string][]string) {
+			m[module+"/internal/link/linkclient"] = append(m[module+"/internal/link/linkclient"], "k8s.io/client-go/kubernetes")
+		}, "internal/link/linkclient imports k8s.io/client-go/kubernetes (the Kubernetes client)"},
+		"the hub's store is in the binary": {func(m map[string][]string) { m[module+"/internal/store"] = []string{} },
+			"internal/store is part of the agent's binary and not on the list of its packages"},
+		"a process is started": {func(m map[string][]string) {
+			m[module+"/internal/agent/kube"] = append(m[module+"/internal/agent/kube"], "os/exec")
+		}, "internal/agent/kube imports os/exec (starting a process)"},
+		"the loop makes a TLS connection of its own": {func(m map[string][]string) {
+			m[module+"/internal/agent/run"] = append(m[module+"/internal/agent/run"], "crypto/tls")
+		}, "internal/agent/run imports crypto/tls (TLS)"},
+		"the command dials": {func(m map[string][]string) {
+			m[module+"/cmd/minosd-agent"] = append(m[module+"/cmd/minosd-agent"], "net")
+		}, "cmd/minosd-agent imports net (the network)"},
+		"the loop dials": {func(m map[string][]string) {
+			m[module+"/internal/agent/run"] = append(m[module+"/internal/agent/run"], "net/http")
+		}, "internal/agent/run imports net/http (HTTP)"},
+	}
+	for name, c := range cases {
+		bad := with(c.change)
+		if len(bad) != 1 || bad[0] != c.want {
+			t.Errorf("%s: the check said %q, want %q", name, bad, c.want)
+		}
+	}
+	// And on a real command: the hub's binary is not an agent.
+	bad := check(modulePackages(t, "../minosd", "."))
+	if len(bad) < 5 || !strings.Contains(strings.Join(bad, "\n"), "internal/store is part of the agent's binary") {
+		t.Errorf("the hub's command passed as an agent: %q", bad)
+	}
+}
+
+// In the observe mode the command builds no engine, whatever the build;
+// in the manage mode it asks the build for one.
+func TestTheObserveModeBuildsNoEngine(t *testing.T) {
+	for _, mode := range []string{modeObserve, "", "Manage"} {
+		built, err := engineFor(mode, func() (run.Applier, error) {
+			t.Errorf("the mode %q asked for the engine", mode)
+			return nil, nil
+		})
+		if built != nil || err != nil {
+			t.Errorf("the mode %q: %v, %v", mode, built, err)
+		}
+	}
+	asked := false
+	if _, err := engineFor(modeManage, func() (run.Applier, error) { asked = true; return nil, nil }); err != nil || !asked {
+		t.Errorf("the manage mode did not ask for the engine: %v", err)
+	}
+}
+
+// Both builds are made of the agent's packages, with what each may import;
+// only the manage build holds the engine.
+func TestTheEngineIsOnlyInTheManageBuild(t *testing.T) {
+	const engine = module + "/internal/agent/apply"
+	observe := modulePackages(t, ".", ".")
+	if _, ok := observe[engine]; ok {
+		t.Error("the observe build holds the engine")
+	}
+	manage := modulePackagesTagged(t, ".", ".", "manage")
+	if _, ok := manage[engine]; !ok {
+		t.Error("the manage build does not hold the engine: the check is not looking")
+	}
+	if bad := check(manage); len(bad) != 0 {
+		t.Errorf("the manage build:\n  %s", strings.Join(bad, "\n  "))
+	}
+}
+
+// The reader of the cluster the command runs reads no more machines than
+// the hub takes of one view.
+func TestTheCommandsCollectorHoldsTheHubsBound(t *testing.T) {
+	c := newCollector(nil, nil)
+	if c.MaxMachines != run.MaxMachines || c.Open == nil {
+		t.Errorf("the collector reads up to %d machines, want %d", c.MaxMachines, run.MaxMachines)
+	}
+}
+
+// What the command says of its Lease: another pod holding it is the usual
+// thing; an API server that cannot be asked, a missing Lease and a Lease
+// that was lost are each said as what they are.
+func TestTheCommandSaysWhatBecameOfItsLease(t *testing.T) {
+	var out bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&out, nil))
+	said := func(fn func(kube.Waiting), w kube.Waiting) string {
+		out.Reset()
+		fn(w)
+		return out.String()
+	}
+	waiting, lost := waitingLog(log), lostLog(log)
+	for name, c := range map[string]struct {
+		got  string
+		want []string
+	}{
+		"another pod":       {said(waiting, kube.Waiting{Holder: "pod-b"}), []string{`"level":"INFO"`, "another pod holds", `"holder":"pod-b"`}},
+		"the API refuses":   {said(waiting, kube.Waiting{Failed: "the Lease cannot be written: Forbidden"}), []string{`"level":"WARN"`, "cannot be taken", "Forbidden"}},
+		"missing":           {said(waiting, kube.Waiting{Missing: true}), []string{`"level":"ERROR"`, "not in the cluster", "agent.yaml"}},
+		"lost, not renewed": {said(lost, kube.Waiting{Failed: "the Lease cannot be read: Forbidden"}), []string{`"level":"WARN"`, "lost the agent's Lease", "could not renew", "Forbidden"}},
+		"lost to another":   {said(lost, kube.Waiting{Holder: "pod-b"}), []string{`"level":"WARN"`, "to another holder", "pod-b"}},
+		"lost, gone":        {said(lost, kube.Waiting{Missing: true}), []string{`"level":"ERROR"`, "no longer in the cluster"}},
+	} {
+		for _, w := range c.want {
+			if !strings.Contains(c.got, w) {
+				t.Errorf("%s: the log line %q does not hold %q", name, strings.TrimSpace(c.got), w)
+			}
+		}
+	}
+	if strings.Contains(said(waiting, kube.Waiting{Failed: "the Lease cannot be written: Forbidden"}), "another pod") {
+		t.Error("a failure is said as another pod holding the Lease")
+	}
+	// The same thing is not said again at once.
+	if again := said(waiting, kube.Waiting{Failed: "the Lease cannot be written: Forbidden"}); again != "" {
+		t.Errorf("said again: %q", again)
+	}
+}
+
+// The command takes what the attach manifest passes, and refuses what it
+// cannot work with before it does anything.
+func TestTheCommandsArguments(t *testing.T) {
+	manifest := []string{"--hub-url=https://hub.example.test:8443", "--hub-ca-file=/etc/minosd-agent/hub/ca.crt", "--cluster-id=cl-1", "--join-token-file=/var/run/secrets/minosd.io/join/token"}
+	o, err := parse(manifest, &bytes.Buffer{})
+	if err != nil || o.hubURL != "https://hub.example.test:8443" || o.clusterID != "cl-1" || o.period != 60*time.Second {
+		t.Fatalf("the manifest's arguments: %+v, %v", o, err)
+	}
+	// The arguments of the manifest are the ones the template writes.
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "attach", "templates", "deployment.tmpl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The manage mode's one argument, written only into manage.yaml.
+	const manage = "\n{{- if .ManageMode}}\n            - \"--mode=manage\"\n{{- end}}"
+	if strings.Count(string(raw), manage) != 1 {
+		t.Errorf("the Deployment's template does not add --mode=manage for manage.yaml alone")
+	}
+	tmpl := strings.Replace(string(raw), manage, "", 1)
+	var passed []string
+	for _, line := range strings.Split(tmpl, "\n") {
+		if arg, ok := strings.CutPrefix(strings.TrimSpace(line), `- "--`); ok {
+			passed = append(passed, strings.SplitN(arg, "=", 2)[0])
+		}
+	}
+	if got := strings.Join(passed, " "); got != "hub-url hub-ca-file cluster-id join-token-file" {
+		t.Errorf("the manifest passes %q", got)
+	}
+	bad := map[string][]string{
+		"no hub":             manifest[1:],
+		"no cluster":         {manifest[0], manifest[1], manifest[3]},
+		"an unknown flag":    append([]string{"--state-dir=/var/lib/minosd-agent/link"}, manifest...),
+		"a word":             append([]string{"run"}, manifest...),
+		"a period too short": append([]string{"--snapshot-period=1s"}, manifest...),
+		"a period too long":  append([]string{"--snapshot-period=2h"}, manifest...),
+		"a level":            append([]string{"--log-level=loud"}, manifest...),
+		"a mode":             append([]string{"--mode=apply"}, manifest...),
+		"an empty mode":      append([]string{"--mode="}, manifest...),
+	}
+	if o.mode != modeObserve {
+		t.Errorf("without --mode the agent runs in the mode %q, want %q", o.mode, modeObserve)
+	}
+	if m, err := parse(append([]string{"--mode=manage"}, manifest...), &bytes.Buffer{}); err != nil || m.mode != modeManage {
+		t.Errorf("--mode=manage: %+v, %v", m, err)
+	}
+	for name, args := range bad {
+		if _, err := parse(args, &bytes.Buffer{}); err == nil || errors.Is(err, errHelp) {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	var out, errOut bytes.Buffer
+	if code := start([]string{"--version"}, &out, &errOut); code != 0 || strings.TrimSpace(out.String()) == "" {
+		t.Errorf("--version: %d, %q", code, out.String())
+	}
+	// Outside a pod the command ends with an error that says so, and has
+	// read no join token: the file here does not exist.
+	out.Reset()
+	ca := filepath.Join(t.TempDir(), "ca.crt")
+	if err := os.WriteFile(ca, []byte("not a certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	if code := start([]string{"--hub-url=https://hub.example.test:8443", "--hub-ca-file=" + ca, "--cluster-id=cl-1", "--join-token-file=/nonexistent/token"}, &out, &errOut); code != 1 ||
+		!strings.Contains(out.String(), "does not run in a pod") {
+		t.Errorf("outside a pod: %d, %q", code, out.String())
+	}
+}
+
+// reporterSpy counts the calls of a term.
+type reporterSpy struct{ runs, goodbyes int }
+
+func (r *reporterSpy) Run(ctx context.Context)      { r.runs++; <-ctx.Done() }
+func (r *reporterSpy) Goodbye(context.Context) bool { r.goodbyes++; return true }
+
+// A goodbye is asked for only when the process ends, never when the pod
+// only lost the Lease and goes on.
+func TestAGoodbyeOnlyWhenTheProcessEnds(t *testing.T) {
+	process, end := context.WithCancel(context.Background())
+	defer end()
+	leading, lose := context.WithCancel(process)
+	r := &reporterSpy{}
+	lose() // the Lease is lost; the process goes on
+	term(process, leading, r)
+	if r.runs != 1 || r.goodbyes != 0 {
+		t.Errorf("a lost Lease: %d runs, %d goodbyes; want one run and no goodbye", r.runs, r.goodbyes)
+	}
+	leading, lose = context.WithCancel(process)
+	defer lose()
+	end() // SIGTERM: the process ends, and with it the term
+	term(process, leading, r)
+	if r.runs != 2 || r.goodbyes != 1 {
+		t.Errorf("the process ended: %d runs, %d goodbyes; want two runs and one goodbye", r.runs, r.goodbyes)
+	}
+}
+
+// What ships as the agent is the observe build: the image's ko build and
+// the release's archive of minosd-agent carry no tag manage, and those of
+// minosd-agent-manage carry it.
+func TestTheShippedObserveAgentHasNoManageTag(t *testing.T) {
+	type build struct {
+		ID    string   `yaml:"id"`
+		Main  string   `yaml:"main"`
+		Flags []string `yaml:"flags"`
+		Tags  []string `yaml:"tags"`
+	}
+	read := func(path string) []build {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Builds []build `yaml:"builds"`
+		}
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		return doc.Builds
+	}
+	tagged := func(b build) bool {
+		for _, x := range append(append([]string(nil), b.Flags...), b.Tags...) {
+			if strings.Contains(x, "manage") {
+				return true
+			}
+		}
+		return false
+	}
+	seen := map[string]bool{}
+	for _, f := range []string{"../../build/image/.ko.yaml", "../../build/image/manage/.ko.yaml", "../../build/release/goreleaser.yaml"} {
+		for _, b := range read(f) {
+			switch b.ID {
+			case "minosd-agent":
+				seen[f+" observe"] = true
+				if tagged(b) {
+					t.Errorf("%s builds minosd-agent with the tag manage", f)
+				}
+			case "minosd-agent-manage":
+				seen[f+" manage"] = true
+				if !tagged(b) || b.Main != "./cmd/minosd-agent" {
+					t.Errorf("%s builds minosd-agent-manage without the tag manage", f)
+				}
+			}
+		}
+	}
+	for _, want := range []string{"../../build/image/.ko.yaml observe", "../../build/image/manage/.ko.yaml manage", "../../build/release/goreleaser.yaml observe", "../../build/release/goreleaser.yaml manage"} {
+		if !seen[want] {
+			t.Errorf("no build found: %s", want)
+		}
+	}
+}

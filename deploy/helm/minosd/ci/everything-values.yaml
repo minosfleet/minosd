@@ -1,0 +1,86 @@
+# Every optional part switched on.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+imagePullSecrets: [registry-credentials]
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: "[2001:db8::7]:443"
+  oidc:
+    issuer: https://idp.example.com/realms/ops
+    clientID: minosd
+    clientSecret:
+      existingSecret: minosd-oidc
+      key: secret
+    scopes: [profile, email, groups]
+    groupsClaim: roles
+    offlineAccess: false
+    caConfigMap:
+      name: idp-ca
+      key: bundle.pem
+  bootstrapAdminSubject: "248289761001"
+  agentImage: registry.example.com/minosd/minosd-agent:v0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  agentManageImage: registry.example.com/minosd/minosd-agent-manage:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  publicTLSPin: sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  publicTLSTrusted: true
+  logLevel: debug
+  otlpEndpoint: http://otel-collector.observability:4318
+  tls:
+    existingSecret: minosd-tls
+persistence:
+  storageClassName: fast
+  size: 5Gi
+  keepOnUninstall: false
+service:
+  link:
+    type: LoadBalancer
+    port: 443
+    annotations:
+      example.com/load-balancer: passthrough
+serviceAccount:
+  annotations:
+    example.com/owner: platform
+networkPolicy:
+  ingress:
+    api:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress
+    ops:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
+    link:
+      - ipBlock:
+          cidr: 198.51.100.0/24
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 4318
+podAnnotations:
+  example.com/scrape: "true"
+podLabels:
+  team: platform
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations:
+  - key: dedicated
+    operator: Equal
+    value: platform
+    effect: NoSchedule
+affinity:
+  nodeAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 1
+        preference:
+          matchExpressions:
+            - key: example.com/pool
+              operator: In
+              values: [platform]
+priorityClassName: system-cluster-critical

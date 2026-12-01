@@ -1,0 +1,175 @@
+package history
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/intent"
+)
+
+var t0 = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+
+func at(d time.Duration) *time.Time { v := t0.Add(d); return &v }
+
+func TestAChangeIsThroughMinosdOnlyInTheTimeOfAStepThatSentSomething(t *testing.T) {
+	m := "cl-1/m1"
+	step := func(state server.MachineApplyState, started, ended *time.Time) server.ApplyRequest {
+		return server.ApplyRequest{Id: "ar-1", CreatedAt: t0, Machines: []server.MachineApplyProgress{
+			{Machine: "10.0.0.1", MachineId: &m, State: state, StartedAt: started, EndedAt: ended},
+		}}
+	}
+	now := t0.Add(time.Hour)
+	cases := []struct {
+		name string
+		r    server.ApplyRequest
+		seen time.Duration
+		want bool
+	}{
+		{"during the step", step(server.MachineApplyConfirmed, at(0), at(time.Minute)), 30 * time.Second, true},
+		{"just inside before it", step(server.MachineApplyConfirmed, at(0), at(time.Minute)), -CoverBefore, true},
+		{"before it", step(server.MachineApplyConfirmed, at(0), at(time.Minute)), -CoverBefore - time.Second, false},
+		{"just inside after it", step(server.MachineApplyRolledBack, at(0), at(time.Minute)), time.Minute + CoverAfter, true},
+		{"after it", step(server.MachineApplyFailed, at(0), at(time.Minute)), time.Minute + CoverAfter + time.Second, false},
+		{"a step that sent nothing", step(server.MachineApplyRefused, at(0), at(time.Minute)), 30 * time.Second, false},
+		{"a step not begun", step(server.MachineApplyPending, nil, nil), 30 * time.Second, false},
+		{"a step still running ends now", step(server.MachineApplyApplying, at(0), nil), 50 * time.Minute, true},
+	}
+	for _, c := range cases {
+		got := coveredBy(m, t0.Add(c.seen), []server.ApplyRequest{c.r}, now) != ""
+		if got != c.want {
+			t.Errorf("%s: through minosd %v, want %v", c.name, got, c.want)
+		}
+		if other := coveredBy("cl-1/m2", t0.Add(c.seen), []server.ApplyRequest{c.r}, now); other != "" {
+			t.Errorf("%s: a change of another machine is explained by %s", c.name, other)
+		}
+	}
+}
+
+func TestChangesAreOneEntryPerMachineAndTime(t *testing.T) {
+	m1, m2 := "m1", "m2"
+	changes := []server.Change{
+		{Id: "ch-3", MachineId: &m1, ObservedAt: t0, Path: "machine.install.image", Kind: server.Modified},
+		{Id: "ch-1", MachineId: &m1, ObservedAt: t0, Path: "machine.certSANs", Kind: server.Added},
+		{Id: "ch-2", MachineId: &m2, ObservedAt: t0, Path: "machine.install.image", Kind: server.Removed},
+		{Id: "ch-4", MachineId: &m1, ObservedAt: t0.Add(time.Second), Path: "machine.install.disk", Kind: server.Modified},
+	}
+	es, err := Entries(nil, nil, changes, nil, Namer{line: "1.14"}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range es {
+		c, _ := e.Item.AsHistoryChangeEntry()
+		var ps []string
+		for _, p := range c.Paths {
+			ps = append(ps, string(p.Change)+" "+p.Path)
+		}
+		got = append(got, fmt.Sprintf("%s %s %s", c.Id, *c.MachineId, strings.Join(ps, ", ")))
+	}
+	slices.Sort(got)
+	want := []string{
+		"ch-1 m1 added machine.certSANs, changed machine.install.image",
+		"ch-2 m2 removed machine.install.image",
+		"ch-4 m1 changed machine.install.disk",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("entries:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestEntriesKeepTheKindsAskedFor(t *testing.T) {
+	m := "m1"
+	versions := []Version{{Version: 2, SavedAt: t0.Add(2 * time.Minute)}, {Version: 1, SavedAt: t0}}
+	applies := []server.ApplyRequest{{Id: "ar-1", CreatedAt: t0.Add(3 * time.Minute)}}
+	changes := []server.Change{{Id: "ch-1", MachineId: &m, ObservedAt: t0.Add(time.Minute), Path: "machine.install.image", Kind: server.Modified}}
+	es, err := Entries(versions, applies, changes, nil, Namer{line: "1.14"}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(es, func(a, b Entry) int { return strings.Compare(SortKey(b), SortKey(a)) })
+	var ids []string
+	for _, e := range es {
+		ids = append(ids, e.ID)
+	}
+	if want := []string{"ar-1", "version-2", "ch-1", "version-1"}; !slices.Equal(ids, want) {
+		t.Errorf("newest first: %v, want %v", ids, want)
+	}
+	if es[1].Previous != 1 || es[3].Previous != 0 {
+		t.Errorf("the version before: v2 %d, v1 %d", es[1].Previous, es[3].Previous)
+	}
+	only, _ := Entries(versions, applies, changes, []server.HistoryKind{server.HistoryKindApply}, Namer{line: "1.14"}, t0)
+	if len(only) != 1 || only[0].Kind != server.HistoryKindApply {
+		t.Errorf("kind apply: %+v", only)
+	}
+}
+
+func versionOf(t *testing.T, e Entry, cur Text, prev *Text) server.HistoryVersionEntry {
+	t.Helper()
+	item, err := VersionEntry(e, cur, prev, Namer{line: "1.14"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := item.AsHistoryVersionEntry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestAVersionListsWhatChangedWithTheNewValueOnly(t *testing.T) {
+	long := strings.Repeat("x", MaxValue)
+	prev := Text{Text: "machine:\n  install:\n    image: a\n    disk: /dev/sda\n", Layers: []Layer{{ID: "ly-1", Text: "machine:\n  install:\n    wipe: true\n"}}}
+	cur := Text{Text: "machine:\n  install:\n    image: b\n    extraKernelArgs: [" + long + "]\n", Layers: []Layer{{ID: "ly-1", Text: "machine:\n  install:\n    wipe: false\n"}}}
+	v := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, cur, &prev)
+	var got []string
+	for _, p := range v.Paths {
+		s := string(p.Change) + " " + p.Path
+		if p.LayerId != nil {
+			s += " in " + *p.LayerId
+		}
+		if p.Value != nil {
+			s += " = " + *p.Value
+		}
+		got = append(got, s)
+	}
+	want := []string{
+		`changed machine.install.image = "b"`,
+		"added machine.install.extraKernelArgs", // its value is longer than MaxValue
+		"changed machine.install.wipe in ly-1 = false",
+		"removed machine.install.disk",
+	}
+	if !slices.Equal(got, want) || v.ComparedWith == nil || *v.ComparedWith != 1 || v.PathsNotShown != nil {
+		t.Errorf("paths:\n got %q\nwant %q (compared with %v)", got, want, v.ComparedWith)
+	}
+}
+
+func TestAVersionListsAtMostMaxPaths(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("machine:\n  nodeLabels:\n")
+	for i := range MaxPaths + 3 {
+		fmt.Fprintf(&b, "    l%d: v\n", i)
+	}
+	v := versionOf(t, Entry{ID: "version-1", Version: Version{Version: 1}}, Text{Text: b.String()}, nil)
+	if len(v.Paths) != MaxPaths || v.PathsLeftOut != 3 {
+		t.Errorf("%d paths and %d left out", len(v.Paths), v.PathsLeftOut)
+	}
+}
+
+func TestAVersionWhoseBeforeIsGoneOrRefusedListsNothing(t *testing.T) {
+	refused := "machine:\n  ca:\n    key: LS0tLS1CRUdJTiBFQyBQUklWQVRFIEtFWS0tLS0t\n"
+	if _, parts := intent.Check(refused); parts == nil {
+		t.Fatal("the fixture's text is not refused")
+	}
+	gone := versionOf(t, Entry{ID: "version-7", Version: Version{Version: 7}}, Text{Text: "machine:\n  install:\n    image: a\n"}, nil)
+	if gone.PathsNotShown == nil || *gone.PathsNotShown != server.HistoryPathsPreviousNotKept || len(gone.Paths) != 0 || gone.ComparedWith != nil {
+		t.Errorf("no version before kept: %+v", gone)
+	}
+	bad := versionOf(t, Entry{ID: "version-2", Version: Version{Version: 2}, Previous: 1}, Text{Text: "machine:\n  install:\n    image: a\n"}, &Text{Text: refused})
+	if bad.PathsNotShown == nil || *bad.PathsNotShown != server.HistoryPathsRefused || len(bad.Paths) != 0 {
+		t.Errorf("a refused text before: %+v", bad)
+	}
+}

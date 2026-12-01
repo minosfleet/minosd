@@ -1,0 +1,1663 @@
+// The owner's intent for a cluster: Talos patches the owner declares
+// through the API, and what the agent in the cluster reports when it
+// compares each machine's configuration against them. Only the field paths
+// the intent names and a state per path leave the cluster, never a value.
+
+import "@typespec/http";
+import "@typespec/openapi";
+
+using Http;
+using OpenAPI;
+
+namespace Minosd;
+
+// ---------------------------------------------------------------------------
+// The intent
+
+/**
+ * The owner's intent for one cluster: Talos configuration patches in the strategic-merge form, as
+ * YAML text, one or more documents separated by "---". A cluster has at most one intent. The hub
+ * keeps it as the owner declared it; the agent in the cluster compares every machine's
+ * configuration against it and changes nothing.
+ *
+ * A save is refused (422, with the refused parts listed) for these classes and no others: key
+ * material anywhere in the text, comments included (a PEM block, its base64, a bootstrap token);
+ * a field whose type holds anything (an untyped configuration object) or an environment, and the
+ * typed places of files, manifests, pods and request headers, whatever they hold, except these,
+ * which are policies or quantities and are accepted with the text rules still applied inside: the
+ * admission control configuration, the audit policy, the configuration of KubeAuthenticationConfig,
+ * a seccomp profile's value, and resource requests and limits; a field that Talos redacts when it
+ * shows a configuration, also when the text leaves it empty; a name, a key or a URL that carries a credential (a URL with user
+ * information, a query parameter, or a NAME=value word or comma-separated item whose name is that
+ * of a secret, a field named like a secret), also in a comment. A name is that of a secret when,
+ * in lower case and without format characters, it holds key, token, secret, password, passphrase,
+ * credential or auth anywhere; in a name of letters, digits, ".", "_", "-" and "/" only,
+ * authorization, authorize, authorized or authentication followed, directly or after one "-",
+ * "_" or ".", by mode, config, webhook, policy, kubeconfig, always or node, with the start or a
+ * separator before it and the end or a separator after it, is not searched. Under such a name
+ * these values pass, as they are not the form of a credential: a YAML boolean at a field, and
+ * the text exactly true or false there, in a comment or in a NAME=value; a duration of at most four terms with
+ * descending units, each of at most five digits with a fraction of at most five; an absolute path
+ * in lower case under /etc, /var, /usr, /run, /system, /opt, /lib, /proc or /sys; a number of a
+ * kernel parameter (machine.sysctls, machine.sysfs and the params of SysctlConfig and
+ * SysfsConfig); and the Talos fields named so that hold a structure or a number (disk encryption
+ * keys and their size, a bond's port key, keyless and public-key image rules). Free text in a
+ * typed string field, such as an argument or a label, is not proven free of secrets: the owner
+ * keeps secrets out of the intent and sets them with talosctl. Only viewers of the cluster read
+ * the intent. A save is also refused when the text is a JSON 6902 patch, is not YAML, or holds a
+ * document that is not a Talos configuration document.
+ * Only LF and CRLF line ends are accepted; a text with another line break, a byte-order mark, a
+ * control character or bytes that are not UTF-8 is refused as not YAML.
+ */
+model ClusterIntent {
+  /**
+   * Identifier assigned by the server. A new one each time an intent is created for the cluster,
+   * also after the previous one was deleted; never given to another object.
+   */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  /** The cluster the intent is for. */
+  @visibility(Lifecycle.Read)
+  clusterId: string;
+
+  /**
+   * The patches that reach every machine, as YAML text in the strategic-merge form of Talos.
+   * Returned exactly as it was saved, comments and order included. Absent when the intent has no
+   * such text (it holds only targeted layers), and when this hub refuses the stored text (refused):
+   * nothing of such a text is served to any reader.
+   */
+  @minLength(1)
+  @maxLength(262144)
+  patches?: string;
+
+  /**
+   * Present when this hub refuses the stored text, as it would refuse a new save of it: the text
+   * was saved before the hub learned to refuse it (a later hub, or one built with a later Talos
+   * version that redacts a field the text names). Lists the refused parts as the paths read does,
+   * never a value. The text is not served; the owner replaces it with a new one, with the etag.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(100)
+  refused?: IntentRefusedPart[];
+
+  /**
+   * The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
+   * revert of an apply writes them (revertClusterIntent); no client sends one, and a text that holds
+   * a strategic-merge directive is refused (patchDirective). A write of this part's text drops them.
+   * Absent for none.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(1000)
+  removals?: IntentRemoval[];
+
+  /**
+   * The number of this version among the cluster's intents: 1 for the first save, one more for each
+   * save that changes the text and for each write of a targeted layer. Never used twice for one
+   * cluster, also after a delete, so a report that names a version names one text and one set of
+   * layers.
+   */
+  @visibility(Lifecycle.Read)
+  @minValue(1)
+  version: int64;
+
+  /**
+   * The SHA-256 of the text as saved (its UTF-8 bytes), in the form "sha256:" and 64 hex digits.
+   * Absent with the text when there is none, and when this hub refuses the stored text (refused):
+   * an unkeyed hash of a text would let a reader who knows the rest of it confirm a guessed value.
+   */
+  @visibility(Lifecycle.Read)
+  @pattern("^sha256:[0-9a-f]{64}$")
+  digest?: string;
+
+  /** Who saved this version. */
+  @visibility(Lifecycle.Read)
+  savedBy: Actor;
+
+  /** When this version was saved. */
+  @visibility(Lifecycle.Read)
+  savedAt: utcDateTime;
+
+  /** When the intent was first created for the cluster. */
+  @visibility(Lifecycle.Read)
+  createdAt: utcDateTime;
+
+  /**
+   * Version tag of the intent. To replace, send it back in If-Match in double quotes, exactly as the
+   * ETag header carries it. Random, drawn at each save that gives a version, a write of a targeted
+   * layer included: it says nothing of the text, so it is given also when the text is refused.
+   */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  etag: string;
+}
+
+/** The fields a client sends to create an intent. */
+model ClusterIntentCreate {
+  /**
+   * The patches that reach every machine, as YAML text in the strategic-merge form of Talos. Absent
+   * for an intent that holds only targeted layers.
+   */
+  @minLength(1)
+  @maxLength(262144)
+  patches?: string;
+}
+
+/** The fields a client sends to replace an intent. */
+model ClusterIntentReplace {
+  /**
+   * The patches that reach every machine, as YAML text in the strategic-merge form of Talos. Absent
+   * to keep only the targeted layers: the intent then has no text.
+   */
+  @minLength(1)
+  @maxLength(262144)
+  patches?: string;
+}
+
+/** Why a part of an intent's text was refused. */
+enum IntentRefusalReason {
+  /**
+   * The part holds something that has the form of key material or of a credential: a PEM block or
+   * its base64, a binary scalar, a bootstrap token, a URL with user information, a NAME=value or a
+   * value at a field whose name is that of a secret, except the values the intent's description
+   * lets pass there.
+   */
+  keyMaterial,
+
+  /**
+   * The part names a field that Talos redacts when it shows a configuration: the agent compares on
+   * a redacted copy, where such a field could only ever differ. An empty value there is refused
+   * too: Talos's merge skips an empty value, so it says nothing, and redaction skips it, so the
+   * field is found by the hub filling it in. Which fields Talos redacts is what the Talos version
+   * the hub is built with redacts: a hub built with a later one may refuse a text an earlier hub
+   * kept (see the refused paths of listIntentPaths).
+   */
+  redactedPath,
+
+  /** A JSON 6902 patch: Talos refuses them on a configuration of more than one document. */
+  json6902,
+
+  /**
+   * The text, or this document of it, is not YAML, or is YAML the hub does not take: an anchor or
+   * alias, a key given twice in one mapping, or a tag other than YAML's standard ones (!!str,
+   * !!int, !!float, !!bool, !!null, !!timestamp, !!map, !!seq; !!binary is key material).
+   */
+  notYaml,
+
+  /** A YAML document that is not a Talos configuration document (no apiVersion and kind, or v1alpha1 that is not a machine configuration). */
+  notConfigDocument,
+
+  /** The text holds no document at all (only comments or blank lines). */
+  empty,
+
+  /**
+   * A strategic-merge directive: a key that starts with "$", such as "$patch: delete". An intent
+   * says what a machine's configuration has; a directive says what to remove or how to merge.
+   */
+  patchDirective,
+
+  /**
+   * The text names more field paths than a report holds (1000), or a field path or document name
+   * longer than its bound, or the text holds more empty values the hub cannot tell apart from
+   * what Talos redacts than it checks (64 loads in all, for the whole text).
+   */
+  limit,
+
+  /**
+   * The part sets a field that is refused whatever it holds: one whose type holds anything, an
+   * environment, or a place of files, manifests, pods or request headers. The admission control
+   * configuration, the audit policy, the configuration of KubeAuthenticationConfig, a seccomp
+   * profile's value and resource requests and limits are accepted instead. Set refused fields with
+   * talosctl.
+   */
+  secretField,
+}
+
+/** One refused part of an intent's text. Never carries the refused value. */
+model IntentRefusedPart {
+  /** The line of the text where the refused part starts, counted from 1. */
+  @minValue(1)
+  line: int32;
+
+  /**
+   * The field path of the refused part in its document, when it is known: field names joined by
+   * dots, a name that holds a dot, a quote, a bracket or a space in double quotes, an element of a list as
+   * [n] counted from 0. A key that itself has the form of key material is never named: the path
+   * then stops at its parent.
+   */
+  @maxLength(1024)
+  path?: string;
+
+  reason: IntentRefusalReason;
+}
+
+/**
+ * Problem details of a refused save of an intent (422). When the text itself was refused, refused
+ * lists the parts in the order of the text, at most the first 100; it is absent when the 422 has
+ * another cause (an Idempotency-Key sent before with another body). Neither the detail nor a part
+ * ever repeats a value of the text.
+ */
+model IntentProblem {
+  ...Problem;
+
+  @maxItems(100)
+  refused?: IntentRefusedPart[];
+}
+
+/** A refused save of an intent. */
+@error
+model IntentRefusedResponse {
+  @statusCode statusCode: 422;
+  @header contentType: "application/problem+json";
+  @body body: IntentProblem;
+}
+
+@route("/clusters/{clusterId}/intent")
+@tag("Intent")
+interface ClusterIntents {
+  /**
+   * Declare the cluster's intent. Nothing changes in the cluster: the agent compares against it.
+   * A cluster that already has an intent gets 409; the client reads it, and replaces it with its
+   * etag. A text that is refused gets 422 with the refused parts. A body without patches declares
+   * an intent that holds only targeted layers.
+   */
+  @operationId("createClusterIntent")
+  @post
+  create(...ClusterPath, ...IdempotencyKeyHeader, @bodyRoot intent: ClusterIntentCreate):
+    | ETaggedCreated<ClusterIntent>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<409>
+    | IntentRefusedResponse;
+
+  /**
+   * Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
+   * read without its patches, with the refused parts: replace it.
+   */
+  @operationId("getClusterIntent")
+  @get
+  get(...ClusterPath): ETagged<200, ClusterIntent> | CommonErrors | ProblemResponse<404>;
+
+  /**
+   * Replace the text. If-Match must carry the current etag. A text equal to the current one (or
+   * none, when there is none) keeps the version; a different one gets the next version. A text this
+   * hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are.
+   */
+  @operationId("replaceClusterIntent")
+  @put
+  replace(...ClusterPath, ...IfMatchHeader, @bodyRoot intent: ClusterIntentReplace):
+    | ETagged<200, ClusterIntent>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<412>
+    | IntentRefusedResponse;
+
+  /**
+   * Delete the cluster's intent with its targeted layers: the agent stops comparing, and the reports
+   * go. Nothing changes in the cluster. A cluster without an intent, also a second time, gets 404.
+   */
+  @operationId("deleteClusterIntent")
+  @delete
+  delete(...ClusterPath): NoContent | CommonErrors | ProblemResponse<404>;
+}
+
+// ---------------------------------------------------------------------------
+// Targeted layers of the intent
+
+/** Reaches every machine of a role. */
+model IntentLayerRoleTarget {
+  // The Go names say whose values they are: "role" alone is also a name of the access resources.
+  @extension("x-enum-varnames", #["IntentLayerTargetRole"])
+  kind: "role";
+  /** The role, as a machine's role reads. */
+  role: MachineRole;
+}
+
+/**
+ * Node labels: at least one key and value, at most 64, with the key rule of Labels. A machine is
+ * reached when its Kubernetes Node has every label given, with that value.
+ */
+@JsonSchema.minProperties(1)
+@JsonSchema.maxProperties(64)
+model IntentLayerLabels is Record<LabelValue>;
+
+/**
+ * Reaches the machines whose Kubernetes Node has every label given, with that value. The labels
+ * are those the agent read before a comparison or a rollout began: a layer never selects machines
+ * by labels that the same rollout sets.
+ */
+model IntentLayerLabelsTarget {
+  // The Go names say whose values they are: "labels" alone is also a name of the access resources.
+  @extension("x-enum-varnames", #["IntentLayerTargetLabels"])
+  kind: "labels";
+  labels: IntentLayerLabels;
+}
+
+/** Reaches one machine. It must be a machine of the cluster when the layer is saved. */
+model IntentLayerMachineTarget {
+  // The Go names say whose values they are: "machine" alone is also a name of the access resources.
+  @extension("x-enum-varnames", #["IntentLayerTargetMachine"])
+  kind: "machine";
+
+  @minLength(1)
+  @maxLength(128)
+  machineId: string;
+}
+
+/** Which machines a layer reaches. */
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union IntentLayerTarget {
+  role: IntentLayerRoleTarget,
+  labels: IntentLayerLabelsTarget,
+  machine: IntentLayerMachineTarget,
+}
+
+/**
+ * A targeted layer of a cluster's intent: Talos patches, as the intent's text, that reach only the
+ * machines of its target. The intent's own text reaches every machine; layers then take effect by
+ * rank, a narrower target over a broader one on the same field: roles, then labels, then a machine;
+ * inside one rank by position, then by id. Each write of a layer gives the intent its next version.
+ * Every rule of the intent's text applies to a layer's text, refusals included. A cluster has at
+ * most 100 layers, and their texts hold at most 1 MiB together.
+ */
+model IntentLayer {
+  /** Identifier assigned by the server; never given to another object. */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  /** The cluster the layer is for. */
+  @visibility(Lifecycle.Read)
+  clusterId: string;
+
+  target: IntentLayerTarget;
+
+  /**
+   * The patches, as YAML text in the strategic-merge form of Talos, under the rules of the intent's
+   * text. Returned exactly as it was saved. Absent when this hub refuses the stored text (refused),
+   * and for a layer of removals only, which the revert of an apply leaves of a layer the reverted
+   * version added.
+   */
+  @minLength(1)
+  @maxLength(262144)
+  patches?: string;
+
+  /** Present when this hub refuses the stored text, as on the intent's read. */
+  @visibility(Lifecycle.Read)
+  @maxItems(100)
+  refused?: IntentRefusedPart[];
+
+  /**
+   * The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
+   * revert of an apply writes them (revertClusterIntent); no client sends one, and a text that holds
+   * a strategic-merge directive is refused (patchDirective). A write of this part's text drops them.
+   * Absent for none.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(1000)
+  removals?: IntentRemoval[];
+
+  /** The order among layers of one rank: lower first, so a higher one wins on the same field. */
+  position: int32;
+
+  /** Who saved the layer last. */
+  @visibility(Lifecycle.Read)
+  savedBy: Actor;
+
+  /** When the layer was saved last. */
+  @visibility(Lifecycle.Read)
+  savedAt: utcDateTime;
+
+  /**
+   * Version tag of the layer. To replace, send it back in If-Match in double quotes, exactly as the
+   * ETag header carries it. Random, drawn at each save.
+   */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  etag: string;
+}
+
+/** The fields a client sends to create or replace a layer. */
+model IntentLayerWrite {
+  target: IntentLayerTarget;
+
+  /** The patches, as YAML text in the strategic-merge form of Talos. */
+  @minLength(1)
+  @maxLength(262144)
+  patches: string;
+
+  /** The order among layers of one rank; 0 when absent. */
+  position?: int32;
+}
+
+/**
+ * The order of a list of layers: "order" is the order they take effect in, by rank (role, labels,
+ * machine), then position; ties by id.
+ */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["IntentLayerOrder", "IntentLayerOrderDesc"])
+enum IntentLayerSort {
+  order: "order",
+  orderDesc: "-order",
+}
+
+@route("/clusters/{clusterId}/intent/layers")
+@tag("Intent")
+interface IntentLayers {
+  /**
+   * List the cluster's targeted layers in the order they take effect: by rank (role, labels,
+   * machine), then position, then id. A cluster without an intent has none.
+   */
+  @operationId("listIntentLayers")
+  @get
+  list(
+    ...ClusterPath,
+    ...PageParams,
+    @query sort?: IntentLayerSort = IntentLayerSort.order,
+  ): PageResponse<IntentLayer> | CommonErrors | ProblemResponse<404>;
+
+  /**
+   * Add a targeted layer. A cluster without an intent gets one, with no text. The intent gets its
+   * next version. A text that is refused gets 422 with the refused parts; a machine target that names
+   * no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
+   * that holds 100 layers, or whose layers' texts would pass 1 MiB together, gets 409.
+   */
+  @operationId("createIntentLayer")
+  @post
+  create(...ClusterPath, ...IdempotencyKeyHeader, @bodyRoot layer: IntentLayerWrite):
+    | ETaggedCreated<IntentLayer>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<409>
+    | IntentRefusedResponse;
+
+  /** Read one layer. */
+  @operationId("getIntentLayer")
+  @get
+  get(...ClusterPath, ...IntentLayerPath): ETagged<200, IntentLayer> | CommonErrors | ProblemResponse<404>;
+
+  /**
+   * Replace a layer: its target, text and position. If-Match must carry the layer's etag. The same
+   * target, text and position keep the layer and the intent's version; anything else gives the intent
+   * its next version. The refusals of create apply.
+   */
+  @operationId("replaceIntentLayer")
+  @put
+  replace(...ClusterPath, ...IntentLayerPath, ...IfMatchHeader, @bodyRoot layer: IntentLayerWrite):
+    | ETagged<200, IntentLayer>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<409>
+    | ProblemResponse<412>
+    | IntentRefusedResponse;
+
+  /** Delete a layer; the intent gets its next version. A layer that is not there gets 404. */
+  @operationId("deleteIntentLayer")
+  @delete
+  delete(...ClusterPath, ...IntentLayerPath): NoContent | CommonErrors | ProblemResponse<404>;
+}
+
+model IntentLayerPath {
+  /** The layer's id. */
+  @path
+  @minLength(1)
+  @maxLength(128)
+  layerId: string;
+}
+
+// ---------------------------------------------------------------------------
+// The versions of the intent
+
+/**
+ * One saved version of a cluster's intent: a record of what the owner asked the hub for, kept by the
+ * hub and never changed. Every save that gives the intent a new version (a create, and a replace
+ * with another text) keeps one. The hub keeps the newest 100 versions of a cluster, the current one
+ * among them; deleting the intent keeps them, deleting the cluster removes them. It is not the
+ * cluster's configuration: what was applied lives in the cluster.
+ */
+model ClusterIntentVersion {
+  /**
+   * Identifier assigned by the server: the cluster's id and the version, joined by an at sign. Never
+   * given to another object, since neither a cluster's id nor a version of its intent is given
+   * twice. The read of one version is addressed by its version.
+   */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  /** The cluster the intent is for. */
+  @visibility(Lifecycle.Read)
+  clusterId: string;
+
+  /** The number of this version among the cluster's intents, as the intent's version gave it. */
+  @visibility(Lifecycle.Read)
+  @minValue(1)
+  version: int64;
+
+  /**
+   * The text as it was saved. Only in the read of one version, never in the list; absent when this
+   * hub refuses the text (refused), as on the intent's read.
+   */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  @maxLength(262144)
+  patches?: string;
+
+  /**
+   * The SHA-256 of the text as saved, in the form "sha256:" and 64 hex digits. Absent when this hub
+   * refuses the text (refused), as on the intent's read.
+   */
+  @visibility(Lifecycle.Read)
+  @pattern("^sha256:[0-9a-f]{64}$")
+  digest?: string;
+
+  /**
+   * Present when this hub refuses the kept text, as it would refuse a new save of it: the parts by
+   * line, path and reason, never a value. The text and its digest are then not served.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(100)
+  refused?: IntentRefusedPart[];
+
+  /** The fields the text removed at this version, as on the intent's read. Only in the read of one version. */
+  @visibility(Lifecycle.Read)
+  @maxItems(1000)
+  removals?: IntentRemoval[];
+
+  /**
+   * The targeted layers of this version, as they were when it was saved, in the order they take
+   * effect. Only in the read of one version, never in the list. A kept layer text this hub refuses
+   * is served without its text, with its refused parts.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(100)
+  layers?: ClusterIntentVersionLayer[];
+
+  /** Who saved this version. */
+  @visibility(Lifecycle.Read)
+  savedBy: Actor;
+
+  /** When this version was saved. */
+  @visibility(Lifecycle.Read)
+  savedAt: utcDateTime;
+}
+
+/** A targeted layer as a kept version of the intent holds it. Never changed. */
+model ClusterIntentVersionLayer {
+  /** The layer's id. */
+  @minLength(1)
+  id: string;
+
+  target: IntentLayerTarget;
+
+  /** The layer's text as it was saved; absent when this hub refuses it (refused). */
+  @minLength(1)
+  @maxLength(262144)
+  patches?: string;
+
+  /** Present when this hub refuses the kept text: the parts by line, path and reason, never a value. */
+  @maxItems(100)
+  refused?: IntentRefusedPart[];
+
+  /** The fields the layer removed at this version, as on the layer's read. */
+  @maxItems(1000)
+  removals?: IntentRemoval[];
+
+  position: int32;
+
+  /** Who saved the layer. */
+  savedBy: Actor;
+
+  /** When the layer was saved. */
+  savedAt: utcDateTime;
+}
+
+// The Go names say whose values they are: "version" alone would name nothing.
+@extension("x-enum-varnames", #["IntentVersionAscending", "IntentVersionDescending"])
+enum IntentVersionSort {
+  version: "version",
+  versionDesc: "-version",
+}
+
+@route("/clusters/{clusterId}/intent/versions")
+@tag("Intent")
+interface ClusterIntentVersions {
+  /**
+   * List the kept versions of the cluster's intent, without their text. The newest first by
+   * default. A cluster that never had an intent has none; the versions stay after the intent is
+   * deleted.
+   */
+  @operationId("listClusterIntentVersions")
+  @get
+  list(
+    ...ClusterPath,
+    ...PageParams,
+    @query sort?: IntentVersionSort = IntentVersionSort.versionDesc,
+  ): PageResponse<ClusterIntentVersion> | CommonErrors | ProblemResponse<404>;
+
+  /**
+   * Read one kept version with its text. A version the cluster never had, or one no longer kept
+   * (beyond the newest 100), gets 404. A kept text this hub refuses is read without its text and
+   * digest, with the refused parts.
+   */
+  @operationId("getClusterIntentVersion")
+  @get
+  get(
+    ...ClusterPath,
+
+    /** The version's number. */
+    @path @minValue(1) version: int64,
+  ): {
+    @statusCode statusCode: 200;
+    @body body: ClusterIntentVersion;
+  } | CommonErrors | ProblemResponse<404>;
+}
+
+// ---------------------------------------------------------------------------
+// What the agent reports
+
+/** How one field path of the intent stands on one machine. */
+// The Go names say whose values they are: "absent" is also a groups-claim state.
+@extension("x-enum-varnames", #["IntentMatches", "IntentDiffers", "IntentAbsent", "IntentInvalid"])
+enum IntentPathState {
+  /**
+   * The machine's configuration has what the intent sets. A value that Talos's merge takes whole (a
+   * list it replaces, such as the pod and service subnets, or the value of an extraArgs key) is
+   * equal, a list in the same order; a path under a field the merge replaces whole is judged at that
+   * field, against all the intent sets under it; any other list holds every element the intent names.
+   */
+  matches,
+
+  /**
+   * The machine has the field with something else: a value that Talos's merge takes whole is not
+   * equal, or is not equal at the field above it that the merge replaces whole, or another list lacks
+   * an element the intent names.
+   */
+  differs,
+
+  /** The machine's configuration does not have the field at all. */
+  absent,
+
+  /**
+   * The intent cannot be applied to this machine: the patched configuration fails validation, or
+   * the machine's Talos version does not know the document. The message says which.
+   */
+  invalid,
+}
+
+/** The state of one field path the intent names, on one machine. */
+model IntentPathResult {
+  /** The configuration document: its kind, and for a named document "kind/name" ("v1alpha1" for the machine configuration). */
+  @maxLength(256)
+  document: string;
+
+  /**
+   * The field path in the document: field names joined by dots, a name that holds a dot, a quote, a
+   * bracket or a space in double quotes. A list is one path, judged as a whole.
+   */
+  @maxLength(1024)
+  path: string;
+
+  state: IntentPathState;
+
+  /** Only when state is invalid: the validation message, which names fields and never a value. */
+  @maxLength(512)
+  message?: string;
+
+  /**
+   * The targeted layer the path came from: of the layers that reach the machine and name the path,
+   * the last in the order they take effect, whose value the machine is held to. Absent for the
+   * intent's own text.
+   */
+  @maxLength(128)
+  layerId?: string;
+}
+
+/** Against what a machine's report was made. */
+enum IntentComparison {
+  /** Against the intent as it is now. */
+  current,
+
+  /** Against an earlier version of the intent; the agent has not compared the current one yet. */
+  outdated,
+
+  /**
+   * Not compared: the cluster has no intent, the agent has not reported a comparison for this
+   * machine yet, or the hub refuses the stored intent (its paths list the refused parts).
+   */
+  none,
+}
+
+/**
+ * How a machine stands against its cluster's intent, as the agent last reported it. A cache: it is
+ * rebuilt from the cluster. It names only the field paths of the intent and a state for each, never
+ * a value of the machine's configuration and never a path the intent does not name.
+ */
+model IntentReport {
+  machineId: string;
+  clusterId: string;
+  hostname: string;
+  comparison: IntentComparison;
+
+  /** The version of the intent the report was made against; absent when comparison is none. */
+  @minValue(1)
+  intentVersion?: int64;
+
+  /**
+   * The digest of the intent the report was made against; absent when comparison is none or
+   * outdated (the text of an outdated report is not held to be judged). Of the text when the
+   * intent has no targeted layers; otherwise of the text and its layers together, so that it is not
+   * the intent's digest.
+   */
+  @pattern("^sha256:[0-9a-f]{64}$")
+  intentDigest?: string;
+
+  /** The machine's Talos version when it was compared; the paths are judged by its minor version. */
+  talosVersion?: string;
+
+  /**
+   * When the hub last received this comparison from the agent; absent when comparison is none. The
+   * same comparison received again moves it at most once a minute, so it can be up to a minute
+   * earlier than the last receipt.
+   */
+  reportedAt?: utcDateTime;
+
+  /**
+   * One entry per field path the intent names, in the order of the intent; empty when comparison is
+   * none or outdated: the text an outdated report was made against is no longer held, so the hub
+   * cannot judge it and shows none of its states.
+   */
+  @maxItems(1000)
+  paths: IntentPathResult[];
+}
+
+/**
+ * One field path of the cluster's intent, with the number of machines in each state. Counted by
+ * the hub against the current version: a machine whose report is outdated or missing counts as not
+ * compared.
+ */
+model IntentPathSummary {
+  /** The place of the path in the intent, from 1, in the order of the text, then of its layers. */
+  @minValue(1)
+  position: int32;
+
+  @maxLength(256)
+  document: string;
+
+  @maxLength(1024)
+  path: string;
+
+  /**
+   * The targeted layer the path is of; absent for the intent's own text. The paths of the text come
+   * first, then those of each layer in the order they take effect. A machine is counted only for the
+   * paths that reach it: one whose current report names a path under another layer, or does not
+   * name it, is not counted for it; a path of a layer for one machine counts no other machine as
+   * not compared.
+   */
+  @maxLength(128)
+  layerId?: string;
+
+  @minValue(0) matches: int32;
+  @minValue(0) differs: int32;
+  @minValue(0) absent: int32;
+  @minValue(0) invalid: int32;
+
+  /** Machines of the cluster without a report against the current version. */
+  @minValue(0)
+  notCompared: int32;
+
+  /**
+   * Present when this hub refuses the stored text at this part, as it would refuse a new save of
+   * it: the intent was saved before the hub learned to refuse it (a later hub, or one built with a
+   * later Talos version that redacts a field the text names), and must be replaced. Such an item
+   * names the refused part (its document and path when known, empty otherwise) instead of a path
+   * of the intent, and never its value. While the hub refuses the text, the list holds only the
+   * refused parts, nothing of the text is served (the intent's read carries refused instead of
+   * patches) or given to the agent, and no report stands against it: every machine counts as not
+   * compared. Reports kept from before are deleted when the owner replaces the text.
+   */
+  refused?: IntentRefusalReason;
+}
+
+enum IntentPathSort {
+  position: "position",
+  positionDesc: "-position",
+  path: "path",
+  pathDesc: "-path",
+}
+
+// The Go names say whose values they are: "hostname" also sorts machines.
+@extension(
+  "x-enum-varnames",
+  #["IntentReportHostname", "IntentReportHostnameDesc", "IntentReportReportedAt", "IntentReportReportedAtDesc"]
+)
+enum IntentReportSort {
+  hostname: "hostname",
+  hostnameDesc: "-hostname",
+  reportedAt: "reportedAt",
+  reportedAtDesc: "-reportedAt",
+}
+
+@route("/clusters/{clusterId}/intent")
+@tag("Intent")
+interface IntentReports {
+  /**
+   * List the field paths of the cluster's intent with the number of machines in each state. A
+   * cluster without an intent has none. Ties of a sort are broken by position.
+   */
+  @operationId("listIntentPaths")
+  @get
+  @route("/paths")
+  listPaths(
+    ...ClusterPath,
+    ...PageParams,
+    @query sort?: IntentPathSort = IntentPathSort.position,
+    @query(#{ explode: true }) document?: string[],
+
+    /** Paths that start with this prefix. */
+    @query pathPrefix?: string,
+
+    /** Paths with at least one machine in one of these states. */
+    @query(#{ explode: true }) state?: IntentPathState[],
+  ): PageResponse<IntentPathSummary> | CommonErrors | ProblemResponse<404>;
+
+  /**
+   * List the machines of the cluster with how each stands against the intent: one report per
+   * machine, also for a machine not compared yet (comparison none). Ties of a sort are broken by
+   * machineId.
+   *
+   * path and state together keep a machine when one entry of its report has one of the paths in
+   * one of the states, so "path=p&state=differs" lists the machines where p differs.
+   */
+  @operationId("listIntentReports")
+  @get
+  @route("/reports")
+  listReports(
+    ...ClusterPath,
+    ...PageParams,
+    @query sort?: IntentReportSort = IntentReportSort.hostname,
+    @query(#{ explode: true }) machineId?: string[],
+    @query(#{ explode: true }) comparison?: IntentComparison[],
+
+    /** Machines whose report has an entry for one of these field paths (exact). */
+    @query(#{ explode: true }) path?: string[],
+
+    /** Machines whose report has an entry in one of these states. */
+    @query(#{ explode: true }) state?: IntentPathState[],
+  ): PageResponse<IntentReport> | CommonErrors | ProblemResponse<404>;
+}
+
+@route("/machines/{machineId}")
+@tag("Intent")
+interface MachineIntentReports {
+  /** Read how one machine stands against its cluster's intent. */
+  @operationId("getMachineIntentReport")
+  @get
+  @route("/intent-report")
+  getReport(@path machineId: string): {
+    @statusCode statusCode: 200;
+    @body body: IntentReport;
+  } | CommonErrors | ProblemResponse<404>;
+}
+
+// ---------------------------------------------------------------------------
+// Validation of a text
+
+/** How much a problem of a validation weighs. */
+// The Go names say whose values they are: "error" and "warning" are common words.
+@extension("x-enum-varnames", #["IntentValidationError", "IntentValidationWarning"])
+enum IntentValidationSeverity {
+  /** Talos refuses it on every configuration of the line the hub tried. */
+  `error`,
+
+  /**
+   * Talos takes it, or refuses it only on some machines of the line (the message says which):
+   * worth a look before it is saved or applied.
+   */
+  warning,
+}
+
+/** What a problem of a validation is about. */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #[
+    "IntentProblemUnknownField",
+    "IntentProblemUnknownDocument",
+    "IntentProblemInvalidValue",
+    "IntentProblemConflict",
+    "IntentProblemDeprecated",
+    "IntentProblemMoved"
+  ]
+)
+enum IntentValidationKind {
+  /** A field the line's schema does not describe. */
+  unknownField,
+
+  /** A document kind the line does not know. */
+  unknownDocument,
+
+  /** A value Talos refuses. */
+  invalidValue,
+
+  /** Settings Talos refuses together, in the text or with what the line's machines carry. */
+  conflict,
+
+  /** A field Talos still takes and its line's schema no longer describes, or says is deprecated. */
+  deprecated,
+
+  /** A field Talos still takes whose place is now another one: hint says where. */
+  moved,
+}
+
+/** The text to validate, and for what. */
+model IntentValidationRequest {
+  /**
+   * The text, as the intent's text or a layer's text is written. The text is held to the rules of
+   * the intent's text first: a text a save would refuse gets the same 422, and is not validated.
+   */
+  @minLength(1)
+  @maxLength(262144)
+  patches: string;
+
+  /**
+   * The target the text will be saved with as a layer; absent for the intent's own text. A role
+   * target is validated on that role only, a machine target on that machine's role and Talos line; a
+   * labels target on both roles. A machine target that names no machine of the cluster gets 422.
+   */
+  target?: IntentLayerTarget;
+
+  /**
+   * The Talos lines to validate for, such as "1.14", instead of the lines of the cluster's machines
+   * (or of the machines the target reaches). Needed for a cluster that has no machines yet.
+   */
+  @minItems(1)
+  @maxItems(8)
+  talosLines?: TalosLine[];
+}
+
+/** A Talos line: the major and minor version, such as "1.14". */
+@pattern("^[0-9]{1,3}\\.[0-9]{1,3}$")
+scalar TalosLine extends string;
+
+/** One problem the hub found in a text for one Talos line. */
+model IntentValidationProblem {
+  /**
+   * The document, as the intent's paths name it: its kind, "kind/name" for a named document,
+   * "v1alpha1" for the machine configuration. Absent when the problem comes from documents together.
+   */
+  @maxLength(256)
+  document?: string;
+
+  /** The field path in the document, as the intent's paths are written, when it is known. */
+  @maxLength(1024)
+  path?: string;
+
+  /** The line of the text the problem is at, counted from 1, when it is known. */
+  @minValue(1)
+  line?: int32;
+
+  severity: IntentValidationSeverity;
+  kind: IntentValidationKind;
+
+  /**
+   * Talos's own message, or what the line's schema says in words. A message of Talos may quote a value
+   * of the text, as the text itself does.
+   */
+  @maxLength(4096)
+  message: string;
+
+  /** Where a field moved to, when it did. */
+  @maxLength(512)
+  hint?: string;
+}
+
+/** The problems of a text for one Talos line. */
+model IntentValidationLine {
+  line: TalosLine;
+
+  /**
+   * False when the hub cannot validate for this line (it validates for 1.13 and 1.14); problems is
+   * then empty.
+   */
+  validated: boolean;
+
+  /** At most the first 100, in the order of the text; problems without a line last. */
+  @maxItems(100)
+  problems: IntentValidationProblem[];
+}
+
+/**
+ * The hub's advice on a text, per Talos line. It is advice: a machine's own Talos is the last word,
+ * and the agent's comparison says what each machine would make of the text. Nothing of the text or
+ * of the answer is kept.
+ */
+model IntentValidation {
+  /** The lines, in ascending order. */
+  @maxItems(8)
+  lines: IntentValidationLine[];
+}
+
+@route("/clusters/{clusterId}/intent/validation")
+@tag("Intent")
+interface IntentValidations {
+  /**
+   * Validate a text for the cluster's Talos lines, before it is saved or applied. Nothing is stored
+   * and nothing changes, here or in the cluster; it is read like the intent. Per line, the hub
+   * applies the text with Talos's patcher to configurations it generates for that line, for both
+   * roles (on Talos 1.14 both for machines first configured on 1.14 and for machines upgraded from
+   * 1.13), loads the result with Talos's strict decoder and validates it in a mode that needs no
+   * node; and it checks each document against the line's published schema. A field or a document the
+   * schema does not describe is an error when Talos refuses it too, a warning when Talos still takes
+   * it. The hub is built with the Talos machinery of its newest line: an older line's configurations
+   * are generated under that line's version contract and judged by that machinery.
+   *
+   * A save does not depend on it: what a save refuses is unchanged, and a text with problems can be
+   * saved. A text a save would refuse gets 422 with the refused parts, and is not validated. A
+   * cluster that has no machines, without talosLines, gets 422 without them. A validation that takes
+   * longer than the hub allows gets 503.
+   */
+  @operationId("validateIntentText")
+  @post
+  validate(...ClusterPath, @bodyRoot request: IntentValidationRequest): {
+    @statusCode statusCode: 200;
+    @body body: IntentValidation;
+  } | CommonErrors | ProblemResponse<404> | IntentRefusedResponse;
+}
+
+// ---------------------------------------------------------------------------
+// The revert of an apply
+
+/**
+ * A field an intent removes: a machine is held to not having it. Never a document whole, never the
+ * machine configuration (v1alpha1) itself, never a field inside a list element.
+ */
+model IntentRemoval {
+  /** The document, as a path names it: its kind, "kind/name" for a named one, "v1alpha1" for the machine configuration. */
+  @maxLength(256)
+  document: string;
+
+  /** The field path in the document, as a path of the intent names it. */
+  @minLength(1)
+  @maxLength(1024)
+  path: string;
+}
+
+/** The owner's choice for a path whose earlier value the hub does not know. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["IntentRevertLeave", "IntentRevertRemove", "IntentRevertValue"])
+enum IntentRevertChoiceAction {
+  /** The new version does not name the path: the machines keep what they have there. */
+  leave,
+
+  /** The new version removes the field: the owner says no machine is to have it. */
+  remove,
+
+  /** The new version sets the value the owner writes. */
+  value,
+}
+
+/** The owner's choice for one unknown path of a revert. */
+model IntentRevertChoice {
+  /** The layer the path is in; absent for the intent's own text. */
+  @maxLength(128)
+  layerId?: string;
+
+  @maxLength(256)
+  document: string;
+
+  @minLength(1)
+  @maxLength(1024)
+  path: string;
+
+  action: IntentRevertChoiceAction;
+
+  /**
+   * With value only: the value as YAML (a scalar, a list or a map), written at the path in the new
+   * text. The new text is then checked as any save, and refused with its parts (422) as a save would
+   * be; the hub writes the text again with its YAML encoder, comments kept.
+   */
+  @minLength(1)
+  @maxLength(65536)
+  value?: string;
+}
+
+/** What to revert. */
+model IntentRevertRequest {
+  /** The apply request whose version is reverted: the new version is made from the version before it. */
+  @minLength(1)
+  @maxLength(128)
+  applyRequestId: string;
+
+  /** Say what the revert would do, and make nothing. */
+  dryRun?: boolean = false;
+
+  /**
+   * A choice for each path whose earlier value is unknown, and for no other path. Without dryRun,
+   * every unknown path needs one.
+   */
+  @maxItems(1000)
+  choices?: IntentRevertChoice[];
+}
+
+/** What a revert does at one path. */
+// The Go names say whose values they are: "unknown" and "remove" are words of other resources too.
+@extension("x-enum-varnames", #["IntentRevertRemoves", "IntentRevertRestores", "IntentRevertUnnamed", "IntentRevertUnknown", "IntentRevertDocumentAdded"])
+enum IntentRevertAction {
+  /**
+   * The reverted version added the field with a scalar value (a string, a number or a boolean, also
+   * a map key holding one), and no machine had it before the apply under any part of the intent (by
+   * the reports the hub kept when the apply was asked for, each last received from the agent within
+   * the ten minutes before): the new version removes it. A map or a list is never removed: it is unknown.
+   */
+  remove,
+
+  /** The earlier version names the path: its value, or its removal, comes back. */
+  restore,
+
+  /**
+   * The reverted version added the path, and no machine was held to it before the apply: the new
+   * version does not name it, and nothing is removed.
+   */
+  unnamed,
+
+  /**
+   * The hub does not know the earlier value: a machine had the field before the apply, the hub kept
+   * no complete and recent reports of the machines then, the reverted version had removed the field,
+   * or its value there is a map or a list. The owner chooses; the hub never guesses a value, and a
+   * map or a list can only be left or written.
+   */
+  `unknown`,
+
+  /**
+   * The path is in a document the reverted version added. A revert removes no document and writes
+   * nothing here: the document stays on the machines it reached (remove it with talosctl).
+   */
+  documentAdded,
+}
+
+/** One path of a revert. */
+model IntentRevertPath {
+  /** The layer the path is in; absent for the intent's own text. */
+  @maxLength(128)
+  layerId?: string;
+
+  @maxLength(256)
+  document: string;
+
+  @maxLength(1024)
+  path: string;
+
+  action: IntentRevertAction;
+
+  /** For an unknown path: the choice the request gave, absent when it gave none (a dry run). */
+  chosen?: IntentRevertChoiceAction;
+}
+
+/** What a revert did, or would do. */
+model IntentRevert {
+  applyRequestId: string;
+
+  /** The version the apply applied. */
+  @minValue(1)
+  revertedVersion: int64;
+
+  /** The version before it, which the new version is made from. */
+  @minValue(1)
+  earlierVersion: int64;
+
+  /** The intent's version the revert replaced, or would replace. */
+  @minValue(1)
+  currentVersion: int64;
+
+  dryRun: boolean;
+
+  /** Every path where the new version differs from the reverted one, in the order of the parts. */
+  @maxItems(2000)
+  paths: IntentRevertPath[];
+
+  /** The new version of the intent; absent on a dry run. Apply it as any version. */
+  intent?: ClusterIntent;
+}
+
+/** Why a revert cannot be made. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["IntentRevertRefusedTargetChanged", "IntentRevertRefusedChoiceNotAsked", "IntentRevertRefusedChoiceMissing", "IntentRevertRefusedValueNotWritable", "IntentRevertRefusedUnreadable", "IntentRevertRefusedApplyOpen", "IntentRevertRefusedNoEarlierVersion", "IntentRevertRefusedTextRefused", "IntentRevertRefusedNotConfirmed", "IntentRevertRefusedNotLatest", "IntentRevertRefusedNotRemovable"])
+enum IntentRevertRefusal {
+  /** The reverted version changed the target of a layer: revert it by hand. */
+  targetChanged,
+
+  /** A choice names a path that is not unknown. */
+  choiceNotAsked,
+
+  /** An unknown path has no choice. */
+  choiceMissing,
+
+  /** A value that is not one YAML node, or that cannot stand at its path in the text. */
+  valueNotWritable,
+
+  /** This hub refuses a kept text of the reverted or the earlier version. */
+  unreadable,
+
+  /** The apply request has not ended. */
+  applyOpen,
+
+  /** The version before the reverted one is not kept (beyond the newest 100, or there is none). */
+  noEarlierVersion,
+
+  /** The new text, with the values written, is refused as a save would be: refused lists its parts. */
+  textRefused,
+
+  /** No machine of the request ended confirmed: the request changed nothing to revert. */
+  notConfirmed,
+
+  /**
+   * The intent's current version is not the one the request applied: only the latest change is
+   * reverted. Revert the later ones first.
+   */
+  notLatest,
+
+  /**
+   * A choice of remove for a path whose value in the reverted version is a map or a list: removing
+   * it would take what the machines held there besides. Leave it, or write a value.
+   */
+  notRemovable,
+}
+
+/** Problem details of a refused revert. Never repeats a value. */
+model IntentRevertProblem {
+  ...Problem;
+
+  revertRefusal?: IntentRevertRefusal;
+
+  /** The layer of the path or of the target the refusal is about. */
+  @maxLength(128)
+  layerId?: string;
+
+  @maxLength(256)
+  document?: string;
+
+  @maxLength(1024)
+  path?: string;
+
+  @maxItems(100)
+  refused?: IntentRefusedPart[];
+}
+
+@error
+model IntentRevertProblemResponse<Status extends int32> {
+  @statusCode statusCode: Status;
+  @header contentType: "application/problem+json";
+  @body body: IntentRevertProblem;
+}
+
+@route("/clusters/{clusterId}/intent/reverts")
+@tag("Intent")
+interface IntentReverts {
+  /**
+   * Make a new version of the intent that reverts an apply: the version before the one the apply
+   * applied (its text and layers), with a removal for every path the reverted version added where
+   * no machine had the field before the apply, by the reports the hub kept when the apply was asked
+   * for. A path whose earlier value the hub does not know is said, and the request chooses for it;
+   * the hub never guesses. Only the latest change is reverted: the request must have ended with at
+   * least one machine confirmed, and the intent's current version must be the one it applied. A dry
+   * run makes every check the revert makes. Nothing changes in the cluster: apply the new version as any. Operator on
+   * the cluster, like a save. If-Match must carry the intent's current etag, also on a dry run; a
+   * stale one gets 412, whatever the revert would make. A request that has not ended gets 409, as
+   * does a reverted version that changed a layer's target, and one whose earlier version is not
+   * kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
+   * would refuse.
+   */
+  @operationId("revertClusterIntent")
+  @post
+  revert(...ClusterPath, ...IfMatchHeader, @bodyRoot request: IntentRevertRequest):
+    | ETagged<200, IntentRevert>
+    | CommonErrors
+    | ProblemResponse<404>
+    | IntentRevertProblemResponse<409>
+    | ProblemResponse<412>
+    | IntentRevertProblemResponse<422>;
+}
+
+// Structured edits
+
+/** How an edited value is written in the text. */
+enum IntentFieldType {
+  /** true or false, as YAML's own. */
+  bool,
+
+  /** A decimal number, as YAML's own. */
+  number,
+
+  /** A quoted string. */
+  string,
+}
+
+/** One field set to a value. */
+model IntentFieldEdit {
+  /** The document: v1alpha1 (the machine configuration) or KubeNodeConfig. */
+  document: string;
+
+  /** Field names joined by "."; a map key as {=name}, as the cluster's settings name a field. A key known only by its digest cannot be edited. */
+  @minLength(1)
+  @maxLength(512)
+  path: string;
+
+  @maxLength(4096)
+  value: string;
+
+  type: IntentFieldType;
+}
+
+/** Field edits made in one save. */
+model IntentFieldEdits {
+  @minItems(1)
+  @maxItems(256)
+  edits: IntentFieldEdit[];
+}
+
+@route("/clusters/{clusterId}/intent")
+@tag("Intent")
+interface IntentEdits {
+  /**
+   * Set fields of the cluster's text: each edit sets one field of the one document of its kind,
+   * which is added when the text has none; the rest of the text and its comments stay. If-Match must
+   * carry the intent's etag. The result is saved as a replace of the text is, with every check: a
+   * text this hub refuses gets 422, and nothing is saved. A cluster without an intent gets 404:
+   * declare one first.
+   */
+  @operationId("editClusterIntent")
+  @post
+  @route("/edits")
+  editText(...ClusterPath, ...IfMatchHeader, @bodyRoot edits: IntentFieldEdits):
+    | ETagged<200, ClusterIntent>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<412>
+    | IntentRefusedResponse;
+
+  /** Set fields of a layer's text, as editClusterIntent does for the cluster's text. If-Match must carry the layer's etag. */
+  @operationId("editIntentLayer")
+  @post
+  @route("/layers/{layerId}/edits")
+  editLayer(...ClusterPath, ...IntentLayerPath, ...IfMatchHeader, @bodyRoot edits: IntentFieldEdits):
+    | ETagged<200, IntentLayer>
+    | CommonErrors
+    | ProblemResponse<404>
+    | ProblemResponse<409>
+    | ProblemResponse<412>
+    | IntentRefusedResponse;
+}
+
+// ---------------------------------------------------------------------------
+// Format and rewrite of a text
+
+/** What a format of a text does. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["IntentFormatLayout", "IntentFormatSchemaOrder", "IntentFormatRewrite"])
+enum IntentFormatAction {
+  /**
+   * Two-space indentation, one quoting style (plain where the value reads back the same, double
+   * quotes otherwise), "---" between documents, no line folding, LF line ends. Key order and
+   * comments stay as written.
+   */
+  layout,
+
+  /**
+   * As layout, and the fields of each document in the order Talos's types declare them; keys Talos
+   * does not declare after the others in their own order, the entries of a map (labels and the like)
+   * in their own order. A comment stays with its field, so it may move; none is lost.
+   */
+  schemaOrder,
+
+  /**
+   * Move the fields Talos 1.14 took from the machine configuration to the KubeNodeConfig document,
+   * forward only: machine.nodeLabels, nodeAnnotations and nodeTaints to its labels, annotations and
+   * taints, and machine.kubelet.nodeIP, registerWithFQDN and skipNodeRegistration to its fields of
+   * the same names. The text's own KubeNodeConfig takes them, or a new one after the machine
+   * configuration; a parent the move leaves empty goes. The rest of the text is laid out as layout
+   * does.
+   */
+  rewrite,
+}
+
+/** The text to format, and how. */
+model IntentFormatRequest {
+  /**
+   * The text, as the intent's text or a layer's text is written. The text is held to the rules of
+   * the intent's text first: a text a save would refuse gets the same 422.
+   */
+  @minLength(1)
+  @maxLength(262144)
+  patches: string;
+
+  action: IntentFormatAction;
+
+  /**
+   * The target the text is saved with as a layer; absent for the intent's own text. Used by rewrite
+   * only: the result is validated for the machines the target reaches, as validateIntentText does.
+   */
+  target?: IntentLayerTarget;
+}
+
+/** What one change of a format is. */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #[
+    "IntentFormatChangeLayout",
+    "IntentFormatChangeLineEnds",
+    "IntentFormatChangeFieldOrdered",
+    "IntentFormatChangeCommentMoved",
+    "IntentFormatChangeFieldMoved",
+    "IntentFormatChangeDocumentAdded",
+    "IntentFormatChangeEmptiedRemoved",
+    "IntentFormatChangeNote"
+  ]
+)
+enum IntentFormatChangeKind {
+  /** Indentation, quoting or separators change. */
+  layout,
+
+  /** Lines end with LF where the text had CRLF. */
+  lineEnds,
+
+  /** A field moves to its place in Talos's order. */
+  fieldOrdered,
+
+  /** A comment moves with its field. */
+  commentMoved,
+
+  /** A field moves to another document (rewrite). */
+  fieldMoved,
+
+  /** A document is added (rewrite). */
+  documentAdded,
+
+  /** A field or a document the rewrite left empty goes. */
+  emptiedRemoved,
+
+  /** Something worth knowing about the result, in words. */
+  note,
+}
+
+/** One change of a format, in words. */
+model IntentFormatChange {
+  kind: IntentFormatChangeKind;
+
+  /** The document, as the intent's paths name it, when the change is in one. */
+  @maxLength(256)
+  document?: string;
+
+  /** The field path in the document, as the intent's paths are written, when the change is of a field. */
+  @maxLength(1024)
+  path?: string;
+
+  /** The line of the text sent, counted from 1, when the change is at one. */
+  @minValue(1)
+  line?: int32;
+
+  @maxLength(1024)
+  message: string;
+}
+
+/** Why a format is refused. */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #[
+    "IntentFormatLostComment",
+    "IntentFormatDataChanged",
+    "IntentFormatNotFormattable",
+    "IntentFormatChangesMeaning",
+    "IntentFormatAliased",
+    "IntentFormatConflictingValues",
+    "IntentFormatNoMachines",
+    "IntentFormatLineUnknown",
+    "IntentFormatMixedLines",
+    "IntentFormatLineTooOld",
+    "IntentFormatInvalidResult",
+    "IntentFormatUpgradedMachines",
+    "IntentFormatRefusedResult",
+    "IntentFormatTooLarge",
+    "IntentFormatNodeRoleImplicit",
+    "IntentFormatAgentNotConnected"
+  ]
+)
+enum IntentFormatRefusalReason {
+  /** The result would not hold every comment of the text (layout: in its place). */
+  lostComment,
+
+  /** The result would not hold the same data as the text. */
+  dataChanged,
+
+  /** A part of the text the hub does not format, such as a separator line with more on it. */
+  notFormattable,
+
+  /** rewrite: a field whose Talos 1.14 form is a change of meaning, not a move (cluster.allowSchedulingOnControlPlanes). */
+  changesMeaning,
+
+  /** rewrite: an anchor, an alias or a merge key over a field that would move. */
+  aliased,
+
+  /** rewrite: a field set one way in its old place and another in KubeNodeConfig. */
+  conflictingValues,
+
+  /** rewrite: the cluster has no machines, so the hub does not know its Talos line. */
+  noMachines,
+
+  /** rewrite: a machine's Talos version the hub cannot read, or a line it does not validate for. */
+  lineUnknown,
+
+  /** rewrite: the cluster's machines are on more than one Talos line. */
+  mixedLines,
+
+  /** rewrite: a machine below Talos 1.14.0, which does not know KubeNodeConfig. */
+  lineTooOld,
+
+  /** rewrite: Talos would refuse the result on the cluster's line. */
+  invalidResult,
+
+  /** rewrite: machines first configured on Talos 1.13 carry the old fields, and Talos refuses KubeNodeConfig beside them. */
+  upgradedMachines,
+
+  /** The result is a text a save would refuse. */
+  refusedResult,
+
+  /** The result is longer than a text may be. */
+  tooLarge,
+
+  /**
+   * rewrite: a control plane may hold neither the old fields nor a KubeNodeConfig of its own, so that
+   * Talos adds its role label and NoSchedule taint itself; a KubeNodeConfig is used as written, and
+   * the rewritten text would lose them.
+   */
+  nodeRoleImplicit,
+
+  /** rewrite: the cluster's agent is not connected, so its last report cannot stand for the machines now. */
+  agentNotConnected,
+}
+
+/** Why a format is refused, in words. */
+model IntentFormatRefusal {
+  reason: IntentFormatRefusalReason;
+
+  /** The document, as the intent's paths name it, when the refusal is about one. */
+  @maxLength(256)
+  document?: string;
+
+  /** The field path in the document, when the refusal is about a field. */
+  @maxLength(1024)
+  path?: string;
+
+  /** The line of the text sent, counted from 1, when known. */
+  @minValue(1)
+  line?: int32;
+
+  @maxLength(4096)
+  message: string;
+}
+
+/**
+ * A text formatted, or why not. Nothing is kept: the text is the caller's to put in place of its
+ * own, or not.
+ */
+model IntentFormat {
+  action: IntentFormatAction;
+
+  /** The new text; absent when the format is refused. Equal to the text sent when nothing changes. */
+  @maxLength(262144)
+  patches?: string;
+
+  /** The changes in words, in the order of the text; empty when nothing changes. At most 200. */
+  @maxItems(200)
+  changes: IntentFormatChange[];
+
+  /** Why the format is refused; empty when it is not. Nothing is changed by a refused one. At most 100. */
+  @maxItems(100)
+  refusals: IntentFormatRefusal[];
+
+  /** rewrite: the Talos line the text is rewritten for, when the hub knows it. */
+  talosLine?: TalosLine;
+
+  /** rewrite: the hub's validation of the new text, as validateIntentText gives it, when a new text was made. */
+  validation?: IntentValidation;
+}
+
+@route("/clusters/{clusterId}/intent/format")
+@tag("Intent")
+interface IntentFormats {
+  /**
+   * Format a text, or rewrite it for the Talos line of the cluster's machines. Nothing is stored and
+   * nothing changes, here or in the cluster; it is read like the intent, and the answer is a text the
+   * caller may put in place of its own. The text is formatted on its YAML node tree, never with
+   * Talos's encoder, and the result is checked against the text before it is answered: the same data
+   * (for rewrite, the same once the moved fields are back in their places) and every comment still
+   * there; otherwise the format is refused and the text is left as it is.
+   *
+   * rewrite needs every machine of the cluster on one Talos line, 1.14.0 or later; it is refused with
+   * the reason otherwise, and for cluster.allowSchedulingOnControlPlanes, for anchors or aliases over
+   * a moved field and for a field set two ways. The new text is validated as validateIntentText does,
+   * for the machines the target reaches; a result Talos would refuse is refused. Talos 1.14 refuses a
+   * KubeNodeConfig document on a machine whose own configuration still has machine.nodeLabels (control
+   * planes first configured on Talos 1.13 have it) or one of the other old fields, so the rewrite is
+   * refused unless the agent's last report of the cluster's settings shows that no machine carries
+   * them (as far as the report can tell: a false boolean and an empty map or struct are not in it);
+   * the old fields stay valid on Talos 1.14, with a warning. A control plane that holds neither the
+   * old fields nor a KubeNodeConfig gets its role label and NoSchedule taint from Talos itself, which a
+   * KubeNodeConfig would not keep (Talos only warns of a lost label and does not check the taint): the
+   * rewrite is refused unless the report shows, by machine, the role label in a KubeNodeConfig on every
+   * control plane, read from a member list read whole. A cluster whose agent is not connected is refused. A
+   * rewrite removes nothing from the machines and adds no label or taint of its own.
+   *
+   * A text a save would refuse gets 422 with the refused parts. A rewrite that takes longer than the
+   * hub allows gets 503.
+   */
+  @operationId("formatIntentText")
+  @post
+  format(...ClusterPath, @bodyRoot request: IntentFormatRequest): {
+    @statusCode statusCode: 200;
+    @body body: IntentFormat;
+  } | CommonErrors | ProblemResponse<404> | IntentRefusedResponse;
+}

@@ -1,0 +1,12 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -436,8 +436,7 @@
+         ELSE IF prev.seq # new.seq THEN m.why
+         ELSE None
+   IN Out([db EXCEPT !.view = new, !.asm = None, !.win = {}, !.last = snap,
+-                    !.await = None, !.gaps = @ \cup gaps,
+-                    !.marks = Raise(@, new.st, new.seq)],
++                    !.await = None, !.gaps = @ \cup gaps],
+          "Live", [t |-> "ChunkAck", i |-> m.i],
+          [audit EXCEPT
+             !.s1 = @ /\ m.e = db.e /\ m.b = db.b /\ db.att = "Active",

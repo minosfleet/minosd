@@ -1,0 +1,54 @@
+name: Bug report
+description: Something minosd does that it should not, or does not do that it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security problem goes to a private report, not here: see SECURITY.md.
+        Leave out tokens, keys, kubeconfigs, talosconfigs and machine configurations.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The commands, API calls or console steps, in order.
+    validations:
+      required: true
+  - type: input
+    id: minosd-version
+    attributes:
+      label: minosd version
+      description: The output of `minosd --version` and `minosctl version`.
+    validations:
+      required: true
+  - type: input
+    id: talos-version
+    attributes:
+      label: Talos and Kubernetes versions of the cluster
+      description: For example "Talos 1.14.5, Kubernetes 1.37.1".
+  - type: dropdown
+    id: agent-mode
+    attributes:
+      label: The agent's mode
+      options:
+        - observe
+        - manage
+        - no cluster involved
+  - type: input
+    id: hub-setup
+    attributes:
+      label: How the hub runs
+      description: Binary, container or Helm chart; SQLite or PostgreSQL; one process or several.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The lines of the hub's or the agent's log around the problem, with secrets removed.
+      render: text

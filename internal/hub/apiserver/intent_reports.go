@@ -1,0 +1,343 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/netip"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/allowlist"
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/link/content"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+// What the agent reports of its comparison with the intent (the link's
+// IntentReport). The hub keeps the newest report of each machine as a
+// cache: a lost hub has the next comparison of the agent.
+
+// ErrIntentReportRefused is wrapped, with content.ErrRefused, by every
+// refusal of WriteIntentReport. Its words name a rule, never a value or a
+// path the agent sent.
+var ErrIntentReportRefused = errors.New("the comparison is refused")
+
+var protoStates = map[linkv1alpha1.IntentPathState]server.IntentPathState{
+	linkv1alpha1.IntentPathState_INTENT_PATH_STATE_MATCHES: server.IntentMatches,
+	linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS: server.IntentDiffers,
+	linkv1alpha1.IntentPathState_INTENT_PATH_STATE_ABSENT:  server.IntentAbsent,
+	linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID: server.IntentInvalid,
+}
+
+func reportRefused(rule string) error {
+	return fmt.Errorf("%w: %w: %s", content.ErrRefused, ErrIntentReportRefused, rule)
+}
+
+// IntentReports holds what the agent link brings of the comparisons. The
+// text of an intent is read outside any transaction, through the verdicts
+// package intent keeps by the text's own digest (a read takes tens of
+// milliseconds); the store's one write transaction only re-checks the
+// version and the machine and writes.
+type IntentReports struct {
+	Store store.Store
+	// Events gives where the events of a kept report go; nil for none.
+	Events func() events.Publisher
+}
+
+// Prepare holds one machine's report of the link against what the hub
+// holds, outside any transaction, and returns what writes it in the link's
+// transaction. The write re-reads the intent: changed says that it is not of
+// the version the report names any more (or the cluster has none), and
+// nothing is written. A report that names a version the hub never gave, a
+// machine that is not an address or not in the cluster's view, a path the
+// intent does not name or a state or a message out of their forms is
+// refused whole with an error that wraps content.ErrRefused. A report that
+// says the machine was not compared removes the kept one; a report equal to
+// the kept one writes nothing and announces nothing.
+func (r *IntentReports) Prepare(ctx context.Context, clusterID string, req *linkv1alpha1.IntentReportRequest, now time.Time) (
+	func(ctx context.Context, q store.Queries) (changed bool, announce func(), err error), error) {
+	in, err := reportInput(clusterID, req)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		cur   intentSet
+		found bool
+	)
+	if err := r.Store.Read(ctx, func(q store.Queries) (err error) {
+		cur, found, err = readIntentSet(ctx, q, clusterID)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	var paths string
+	switch {
+	case !found || in.version < cur.Version || cur.none():
+		return func(context.Context, store.Queries) (bool, func(), error) { return true, nil, nil }, nil
+	case in.version > cur.Version:
+		return nil, reportRefused("a version of the intent the hub never gave")
+	case in.digest != cur.digest:
+		return nil, reportRefused("the digest is not that of the version it names")
+	case !in.notCompared:
+		sources, err := cur.reportSources()
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
+		}
+		ordered, err := intent.CheckSetReport(sources, in.machineID, in.talos, in.entries)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
+		}
+		b, err := json.Marshal(ordered)
+		if err != nil {
+			return nil, err
+		}
+		paths = string(b)
+	}
+	return func(ctx context.Context, q store.Queries) (bool, func(), error) {
+		changed, batch, err := writeReport(ctx, q, in, paths, now)
+		if err != nil || batch == nil || r.Events == nil {
+			return changed, nil, err
+		}
+		return changed, func() { batch.Flush(r.Events()) }, nil
+	}, nil
+}
+
+// reportIn is a report of the link in the API's terms.
+type reportIn struct {
+	clusterID, machineID string
+	version              int64
+	digest, talos        string
+	notCompared          bool
+	entries              []server.IntentPathResult
+}
+
+func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportIn, error) {
+	in := reportIn{clusterID: clusterID, digest: r.GetIntentDigest(), talos: r.GetTalosVersion(), notCompared: r.GetNotCompared()}
+	if r.GetIntentVersion() == 0 || r.GetIntentVersion() > math.MaxInt64 {
+		return in, reportRefused("a version out of range")
+	}
+	in.version = int64(r.GetIntentVersion())
+	addr, err := netip.ParseAddr(r.GetMachine())
+	if err != nil || addr.Zone() != "" || addr.String() != r.GetMachine() {
+		return in, reportRefused("a machine that is not an address")
+	}
+	in.machineID = MachineID(clusterID, r.GetMachine())
+	if in.notCompared {
+		if len(r.GetPaths()) > 0 {
+			return in, reportRefused("entries in a report of a machine not compared")
+		}
+		return in, nil
+	}
+	if _, ok := allowlist.StringFormats[allowlist.FormatVersion](in.talos); !ok {
+		return in, reportRefused("a Talos version that is not one")
+	}
+	if len(r.GetPaths()) > intent.MaxPaths {
+		return in, reportRefused("more entries than an intent has paths")
+	}
+	for _, e := range r.GetPaths() {
+		st, ok := protoStates[e.GetState()]
+		if !ok {
+			return in, reportRefused("a state that is not one of the four")
+		}
+		out := server.IntentPathResult{Document: e.GetDocument(), Path: e.GetPath(), State: st}
+		if e.GetMessage() != "" {
+			out.Message = ptr(e.GetMessage())
+		}
+		if e.GetLayer() != "" {
+			out.LayerId = ptr(e.GetLayer())
+		}
+		in.entries = append(in.entries, out)
+	}
+	return in, nil
+}
+
+// reportRefresh is how old the kept time of a report may grow before the
+// same report received again moves it to the time received. The kept time
+// is therefore the last receipt of that comparison, at most this much
+// earlier: a record judged by it (recordAge) is judged as older than it
+// is, never as younger.
+const reportRefresh = time.Minute
+
+// writeReport is the part of a report that runs in the store's
+// transaction: the version is still the one held, the machine is in the
+// cluster's view, and the report is not the one kept. The same report
+// again only moves the kept time (reportRefresh).
+func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string, now time.Time) (changed bool, batch *events.Batch, err error) {
+	cur, found, err := readIntentSet(ctx, q, in.clusterID)
+	if err != nil {
+		return false, nil, err
+	}
+	if !found || cur.Version != in.version || cur.digest != in.digest {
+		return true, nil, nil
+	}
+	m, err := q.GetMachine(ctx, in.machineID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return false, nil, reportRefused("a machine that is not in the cluster's view")
+	case err != nil:
+		return false, nil, err
+	case m.ClusterID != in.clusterID:
+		return false, nil, reportRefused("a machine that is not in the cluster's view")
+	}
+	if in.notCompared {
+		gone, err := q.DeleteIntentReport(ctx, in.machineID)
+		if err != nil || !gone {
+			return false, nil, err
+		}
+	} else {
+		kept, err := q.GetIntentReport(ctx, in.machineID)
+		switch {
+		case err == nil && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
+			kept.TalosVersion == in.talos && kept.Paths == paths:
+			// The same comparison again: nothing changed for a reader, so
+			// no event. Its time is the record's age (pathsBefore), so it
+			// moves, but at most once per reportRefresh, so that an agent
+			// on a short period does not make every report a write.
+			// A kept time later than now (a clock that ran ahead) is
+			// written back to now at once.
+			if age := now.Sub(store.Time(kept.ReportedAt)); age >= 0 && age < reportRefresh {
+				return false, nil, nil
+			}
+			kept.ReportedAt = store.Micros(now)
+			return false, nil, q.PutIntentReport(ctx, kept)
+		case err != nil && !errors.Is(err, store.ErrNotFound):
+			return false, nil, err
+		}
+		if err := q.PutIntentReport(ctx, store.IntentReport{
+			MachineID: in.machineID, ClusterID: in.clusterID, IntentVersion: in.version, IntentDigest: in.digest,
+			TalosVersion: in.talos, ReportedAt: store.Micros(now), Paths: paths,
+		}); err != nil {
+			return false, nil, err
+		}
+	}
+	batch = &events.Batch{}
+	batch.Publish(server.ResourceKindIntentReport, in.machineID, server.Updated, in.clusterID)
+	return false, batch, nil
+}
+
+// ErrIntentChanged is ReportIntent's answer to a report against another
+// version than the intent's current one: nothing is kept.
+var ErrIntentChanged = errors.New("the intent is not of the version reported")
+
+// ReportIntent keeps a machine's comparison as the agent link does, for a
+// caller that names the machine by the hub's id: the same call as the
+// in-memory server's. Only intentVersion, talosVersion and paths are taken
+// from r; a comparison of none says the machine was not compared, and the
+// kept report goes. A report the hub refuses wraps content.ErrRefused.
+func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
+	ctx := context.Background()
+	if r.IntentVersion == nil {
+		return reportRefused("a version out of range")
+	}
+	// The intent's text is read, and judged, before the transaction, so
+	// that the check inside it finds the verdict kept.
+	var judged intentSet
+	if err := s.store.Read(ctx, func(q store.Queries) error {
+		m, err := q.GetMachine(ctx, machineID)
+		if err != nil {
+			return nil // answered inside the transaction
+		}
+		judged, _, err = readIntentSet(ctx, q, m.ClusterID)
+		return err
+	}); err != nil {
+		return err
+	}
+	judged.served()
+	changed := false
+	err := s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		m, err := q.GetMachine(ctx, machineID)
+		if errors.Is(err, store.ErrNotFound) {
+			return reportRefused("a machine that is not in the cluster's view")
+		}
+		if err != nil {
+			return err
+		}
+		cur, found, err := readIntentSet(ctx, q, m.ClusterID)
+		if err != nil {
+			return err
+		}
+		in := reportIn{clusterID: m.ClusterID, machineID: machineID, version: *r.IntentVersion, notCompared: r.Comparison == server.None}
+		if r.TalosVersion != nil {
+			in.talos = *r.TalosVersion
+		}
+		paths := ""
+		if found {
+			in.digest = cur.digest
+			if !in.notCompared && in.version == cur.Version {
+				sources, err := cur.reportSources()
+				if err != nil {
+					return fmt.Errorf("%w: %w", content.ErrRefused, err)
+				}
+				ordered, err := intent.CheckSetReport(sources, machineID, in.talos, r.Paths)
+				if err != nil {
+					return fmt.Errorf("%w: %w", content.ErrRefused, err)
+				}
+				b, _ := json.Marshal(ordered)
+				paths = string(b)
+			}
+		}
+		var b *events.Batch
+		changed, b, err = writeReport(ctx, q, in, paths, s.now())
+		if err == nil && b != nil {
+			ev.Publish(server.ResourceKindIntentReport, machineID, server.Updated, m.ClusterID)
+		}
+		return err
+	})
+	if err == nil && changed {
+		return ErrIntentChanged
+	}
+	return err
+}
+
+// keptReport is a stored report as the API shows it, before ReportOf
+// names its machine and its comparison.
+func keptReport(row store.IntentReport) (server.IntentReport, error) {
+	r := server.IntentReport{
+		MachineId:     row.MachineID,
+		ClusterId:     row.ClusterID,
+		IntentVersion: ptr(row.IntentVersion),
+		IntentDigest:  ptr(row.IntentDigest),
+		TalosVersion:  ptr(row.TalosVersion),
+		ReportedAt:    ptr(store.Time(row.ReportedAt)),
+	}
+	if err := json.Unmarshal([]byte(row.Paths), &r.Paths); err != nil {
+		return r, fmt.Errorf("the intent report of machine %s: %w", row.MachineID, err)
+	}
+	return r, nil
+}
+
+// clusterReports reads a cluster's intent (nil for none) and the reports
+// kept for its machines, by machine id. The caller judges cur.Patches
+// after the transaction (judge) before it shows a report.
+func clusterReports(ctx context.Context, q store.Queries, clusterID string) (*intent.Current, map[string]*server.IntentReport, error) {
+	set, has, err := readIntentSet(ctx, q, clusterID)
+	if err != nil || !has || set.none() {
+		return nil, nil, err
+	}
+	rows, err := q.ListIntentReports(ctx, clusterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	kept := make(map[string]*server.IntentReport, len(rows))
+	for _, r := range rows {
+		v, err := keptReport(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		kept[r.MachineID] = &v
+	}
+	return set.current(), kept, nil
+}
+
+// judge sets cur.Refused, outside any transaction: whether this hub
+// refuses the stored text. The verdict of a text is kept by the process.
+func judge(cur *intent.Current) {
+	if cur != nil {
+		cur.Judge()
+	}
+}

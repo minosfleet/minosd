@@ -1,0 +1,9 @@
+# expect: agentImage
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+  agentImage: registry.example.com/minosd/minosd-agent:v0.1.0

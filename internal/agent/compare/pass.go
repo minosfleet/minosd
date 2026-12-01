@@ -1,0 +1,127 @@
+package compare
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/allowlist"
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+// Pass compares the machines of a cluster with an intent: it reads each
+// machine's version and configuration through the Talos API, and nothing
+// else. TalosReader has no call that writes.
+type Pass struct {
+	// Open returns a reader for one pass, as the collector's does.
+	Open func(ctx context.Context) (observe.TalosReader, error)
+	// MachineTimeout bounds the reads of one machine; zero means
+	// observe.DefaultMachineTimeout.
+	MachineTimeout time.Duration
+	Log            *slog.Logger
+}
+
+// Compare compares each machine, named by the address it was read at in the
+// snapshot, with the intent: with the text and the layers that reach it,
+// merged in their order (Effective). It returns a report for every machine;
+// one that could not be decided, or that no part of the intent reaches, is
+// reported not compared. An intent this program's checks refuse in any
+// part, or whose digest is not its text's when it has no layer and no
+// removal, is compared
+// on no machine. Node labels are read only when a layer selects by them,
+// before the machine is compared. Log lines name the machine's address and
+// a fixed reason, never what Talos answered.
+func (p *Pass) Compare(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport {
+	if len(in.Layers) == 0 && len(in.Removals) == 0 && intent.Digest(in.Patches) != in.Digest {
+		p.Log.Warn("agent: the intent's digest is not that of its text; nothing is compared", "version", in.Version)
+		return nil
+	}
+	parts, err := Parts(in)
+	if err != nil {
+		p.Log.Warn("agent: this agent's checks refuse the intent (its version may be older than the hub's); nothing is compared", "version", in.Version)
+		return nil
+	}
+	if len(machines) == 0 {
+		return nil
+	}
+	r, err := p.Open(ctx)
+	if err != nil {
+		p.Log.Warn("agent: the Talos API could not be opened; nothing is compared")
+		return nil
+	}
+	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+
+	timeout := p.MachineTimeout
+	if timeout <= 0 {
+		timeout = observe.DefaultMachineTimeout
+	}
+	var out []linkclient.IntentReport
+	for _, m := range machines {
+		if ctx.Err() != nil {
+			return nil
+		}
+		rep, why := p.machine(ctx, r, m, timeout, parts)
+		if why != "" {
+			// The hub is told, so that a report it kept of this machine
+			// does not stand as current.
+			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", why)
+			rep = linkclient.IntentReport{Machine: m, NotCompared: true}
+		}
+		rep.IntentVersion, rep.IntentDigest = in.Version, in.Digest
+		out = append(out, rep)
+	}
+	return out
+}
+
+func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part) (linkclient.IntentReport, string) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	// The labels are read first: before anything of the machine is judged.
+	f := Facts{Address: addr}
+	if NeedsLabels(parts) {
+		lr, ok := r.(observe.LabelReader)
+		if !ok {
+			return linkclient.IntentReport{}, "its node labels cannot be read by this agent"
+		}
+		labels, err := lr.NodeLabels(ctx, addr)
+		if err != nil {
+			return linkclient.IntentReport{}, "its node labels could not be read"
+		}
+		f.Labels, f.LabelsKnown = labels, true
+	}
+	v, err := r.Version(ctx, addr)
+	if err != nil {
+		return linkclient.IntentReport{}, "its version could not be read"
+	}
+	if _, ok := allowlist.StringFormats[allowlist.FormatVersion](v.Tag); !ok {
+		return linkclient.IntentReport{}, "its version is not in the form of a Talos version"
+	}
+	raw, err := r.MachineConfig(ctx, addr)
+	switch {
+	case err != nil:
+		return linkclient.IntentReport{}, "its configuration could not be read"
+	case len(raw) > observe.MaxConfigBytes:
+		return linkclient.IntentReport{}, "its configuration is larger than the agent reads"
+	}
+	f.ControlPlane, f.RoleKnown = Role(raw)
+	leaves, layers, err := Effective(parts, f)
+	switch {
+	case errors.Is(err, ErrUnknownFacts):
+		return linkclient.IntentReport{}, "which parts of the intent reach it cannot be told"
+	case err != nil:
+		return linkclient.IntentReport{}, "the parts of the intent that reach it cannot be merged by this agent"
+	case len(leaves) == 0:
+		return linkclient.IntentReport{}, "no part of the intent reaches it"
+	}
+	paths, err := Machine(raw, v.Tag, leaves)
+	if err != nil {
+		return linkclient.IntentReport{}, "its version or configuration cannot be judged by this agent"
+	}
+	for i := range paths {
+		paths[i].Layer = layers[i]
+	}
+	return linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Paths: paths}, ""
+}

@@ -1,0 +1,6 @@
+# Talos 1.14: removes the document talos-attach-patch.yaml added. Apply it
+# to every control plane machine; it needs no reboot. Do not apply it if
+# anything else in the cluster uses "Talos API access from Kubernetes".
+apiVersion: v1alpha1
+kind: KubeTalosAPIAccessConfig
+$patch: delete

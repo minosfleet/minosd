@@ -1,0 +1,1301 @@
+# The agent link: the protocol, its model and how the model is checked
+
+The agent in a cluster reports observations to the hub: a snapshot, then
+deltas. This page states the protocol. `link_protocol.tla` is the same
+protocol as a model in TLA+, written before the code. TLC, the TLA+ model
+checker, explores every behaviour of the model within stated bounds and
+checks the properties below.
+
+The model is not the implementation. It says which transitions exist and
+what must hold between them; the tests of the real code are tied to it by
+the transition names in the last sections, and by the properties in
+"From properties to tests".
+
+## Files
+
+| File | What it is |
+|---|---|
+| `link_protocol.tla` | The specification: the agent, the hub, the owner, the network, the faults, a holder of the key that lies, the properties |
+| `MClink_protocol.tla` | What the model checker needs on top of it |
+| `MClink_protocol.<name>.cfg` | One configuration each: the bounds and what is checked within them |
+| `link-protocol-configs.tsv` | The configurations `make model-check` runs, and the TLC exit status each must give |
+| `link-protocol-mutants/` | Deliberately broken variants of the specification, as patches, and `mutants.tsv`: the configuration and the one property each is checked against, the exit status TLC must give, and the properties and rules it covers |
+| `link-protocol-check.sh` | Runs TLC in a container; called by the two make targets |
+| `link-protocol-check-test.sh` | Proves that the check script and the jar target can fail, with a stub in place of Docker; called by `make model-check-selftest` |
+| `link-protocol.mk` | The make targets and the pinned tools; included by the `Makefile` |
+
+A TLA+ module name cannot contain a hyphen, so the modules are named
+`link_protocol` and `MClink_protocol`.
+
+## How to run
+
+```sh
+make model-check           # the model: every configuration must end as its table says
+make model-check-mutants   # the broken variants: every one must fail, for the reason its row names
+make model-check-selftest  # the check script itself: every case breaks one thing and requires a refusal
+```
+
+The first two need Docker, curl, awk and `sha256sum` or `shasum`; the
+second also needs `patch`; the third needs neither Docker nor TLC. Nothing
+else is installed: TLC v1.7.4 (`tla2tools.jar`) is downloaded into
+`.tools/` and held against the sha256 pinned in `link-protocol.mk` on
+every run, a cached copy included, and a file that does not match is
+deleted. It runs on a Java 21 runtime in a container pinned by digest,
+named `minosd-tlc-<run>-…` and started without a network. The versions are
+recorded in [dependencies.md](../dependencies.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TLC_HEAP` | `3g` | Java heap of one run |
+| `TLC_WORKERS` | `auto` | TLC worker threads of one run |
+| `TLC_JOBS` | `1` | Runs at a time |
+| `TLC_TMPFS` | not set | Keep TLC's state files in memory, in a tmpfs of this size; by default they go to `tmp/_tla/` and are deleted after each run |
+
+The output of every run is kept in `tmp/_tla/<name>/tlc.out`. A run that
+does not end as expected prints that whole output, with the counter-example
+as a sequence of states. A broken variant must fail with the exit status
+of its row and TLC must name the property of its row.
+
+The check refuses to pass on nothing. A table that is missing, empty or
+without its final newline, a row of the wrong shape, no run at all, a
+configuration file that no row of the table lists, a configuration with
+no `INVARIANTS` line (or, when its specification has fairness, no
+`PROPERTIES` line), a property or a rule that no broken variant covers
+(the list `REQUIRED` in the script), a patch that no row uses, a patch
+that does not apply or changes nothing, and a variant that fails for
+another reason than its row names: each fails the target.
+
+None of the three is part of `make check`. Measured on 2026-11-22 in one
+run of all three on a 27-core machine, three runs at a time with eight
+workers each and the state files on disk (`TLC_JOBS=3 TLC_WORKERS=8
+TLC_HEAP=10g`): `make model-check` took about 59 minutes, most of it
+`safety` and `safety-adversary`, `make model-check-mutants` about 10
+minutes and `make model-check-selftest` under a minute; 69 minutes in
+all. CI runs them in a workflow of their own
+(`.github/workflows/model-check.yml`): the self-test and the variants
+whenever the model or its tools change, the full `make model-check` only
+when the workflow is started by hand, because on a hosted runner it does
+not fit the job's time limit. A change of the model is merged after a full
+run on a large machine. While the repository variable `MINOSD_HEAVY_RUNNER` is
+`button`, both jobs of a run from a branch of this repository go to a
+self-hosted runner with the label `minosd-heavy` on such a machine, one
+after the other, three TLC runs at a time; pull requests from forks never
+do.
+
+TLC exit statuses: 0 no error found, 10 an assumption is false, 12 a safety
+property is violated, 13 a liveness property is violated; anything else is
+an error in the specification or in the run.
+
+## The protocol
+
+### Stance
+
+- **Direction.** The agent dials out. Every message is an agent request
+  and a hub reply. The hub never commands; a reply may only ask for a
+  snapshot. One stated exception, in the code and not in the model: an
+  agent in the manage mode, which the owner sets in the cluster, asks for
+  apply requests, and a reply may give it one or ask it to stop the one it
+  runs ("Apply requests", below). One call of that agent, `ApplyWait`, is
+  answered late on purpose: the hub holds it a few seconds and answers it
+  with a word that the cluster's requests changed, so that the agent asks
+  now; the word carries nothing and asks for nothing the agent would not
+  ask at its next poll.
+- **Delivery.** At least once. The network may lose a request or a reply,
+  deliver requests late and out of order, and hand the same request to the
+  hub more than once (**N1**). The hub applies requests idempotently.
+- **Replies arrive in any order.** The reply to a request may reach the
+  agent after the replies to requests that the hub handled later. A reply
+  counts only for the stream and the connection of its request: the agent
+  drops a reply to a request of a stream it has given up or of a
+  connection it has left.
+- **The source of truth for the current state is the cluster.** The hub's
+  view is a cache that a snapshot can always rebuild.
+- **Two promises, kept apart.** State: the current state is always
+  recoverable by a snapshot. History: the history of changes is best
+  effort, and every break in it is marked.
+
+### Identifiers
+
+| Name | Issued by | Scope | Meaning |
+|---|---|---|---|
+| `binding` | hub, random, on each attach | one attach of one cluster | Which trust relation is current; carried in the agent certificate |
+| `epoch` | hub, at `Hello` | one session | Which session may write. Monotonic per cluster; a detach or a re-attach does not start it again |
+| `stream` | agent, random, at process start or when it gives a stream up | one run of sequence numbers | Which sequence the numbers belong to |
+| `seq` | agent, 1, 2, 3 … within a stream | one stream | Order and deduplication of observations; independent of sessions |
+| `snap` | agent, random, per snapshot | one snapshot | Which chunks belong together |
+| `asOf` | agent | one snapshot | The `seq` a snapshot reflects |
+| `keyGen` | agent, with the digest key | the cluster's digest key | Which key produced a digest. A key generation is never used again: a new key gets a value that no earlier key of the cluster had |
+
+Observations buffered in one epoch are sent with their own `seq` in the
+next. A new stream always starts with a snapshot.
+
+### Requests and replies
+
+Every request carries the `binding` (from the certificate), the `stream`
+and, except `Hello`, the `epoch`.
+
+| Request | Fields | Replies |
+|---|---|---|
+| `Hello` | stream, keyGen, the buffered range [lo, hi]; in the code also the agent's version | `Session(epoch, resume: Deltas or Snapshot, and, only to the committed stream, its position)`, `Busy`, `Unknown`, `Revoked` |
+| `SnapshotChunk` | epoch, stream, snap, asOf, keyGen, i of n, the declared reason | `ChunkAck(i)`, `NeedSnapshot(Stale, always with the mark of the chunk's own stream; or ChunkOrder)`, `Fenced`, `Unknown`, `Revoked` |
+| `Delta` | epoch, stream, seq, keyGen, payload hash | `Ack(seq, position)`, `Duplicate(seq, whether the window still holds it, position)`, `Resend(from)`, `NeedSnapshot(UnknownStream, KeyChanged, Violation)`, `Violation`, `Fenced`, `Unknown`, `Revoked` |
+| `Heartbeat` | epoch, stream | `Alive(position, for the committed stream)`, `Fenced`, `Unknown`, `Revoked` |
+| `Leave` | epoch, stream | `Left`, `Fenced`, `Unknown`, `Revoked` |
+| `Intent` | epoch, stream | `Intent(text, version, digest)`, `None`, `Fenced`, `Unknown`, `Revoked` |
+| `IntentReport` | epoch, stream, machine, intent version and digest, Talos version, a state per path | `Taken`, `Changed`, `Fenced`, `Unknown`, `Revoked`, `report` |
+| `ApplyPoll` | epoch, stream | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `None`, `Fenced`, `Unknown`, `Revoked` |
+| `ApplyProgress` | epoch, stream, request, running or ended, a state and a reason per machine, or why the run reached no machine | `Taken(stop)`, `Unknown request`, `Fenced`, `Unknown`, `Revoked`, `report` |
+| `ApplyWait` | epoch, stream, the mark of the last answer | `Word(mark)`, `Quiet(mark)`, `Fenced`, `Unknown`, `Revoked`, `request` |
+
+What the replies mean:
+
+- `Unknown`: the hub knows no such binding: its database was lost, or the
+  attach never existed. The owner attaches again.
+- `Revoked`: the binding was detached or replaced. Final.
+- `Fenced`: the request is not of the active session: another epoch is
+  active, or the session belongs to another stream. Stop and say `Hello`.
+- `Busy`: a live session belongs to another stream. A claimant may not
+  take it.
+- `NeedSnapshot`: the hub cannot continue from here. Send a snapshot.
+- `Resend(from)`: the delta is ahead of the committed position; go on
+  from `from`.
+- `Violation`: the same `seq` came with another payload.
+- `Ack` means **durably committed**.
+
+`Unknown`, `Revoked`, `Fenced` and `Busy` are refusals. A refused request
+changes nothing in the hub: not its record, and not the session timer. It
+neither ends a session nor keeps one alive (S16).
+
+### The hub
+
+Each transition runs in one database transaction. A request is held
+against the rules in the order given, and the first that applies answers.
+A rule is named by its transition and its number: H2.3 is rule 3 of H2.
+The broken variants and the script name the rules that way.
+
+**What the hub keeps outside retention.** The history (the committed
+deltas and the gap markers) may be trimmed: retention deletes the oldest
+part of it, of any stream, at any time. One thing is not history and is
+never trimmed: for every stream of the current binding, the **mark**, the
+highest position ever committed for that stream, by a snapshot or by a
+delta. It is a record of its own, one small row per stream. The marks of
+a binding live as long as the hub's record of that binding and go only
+with it. The rule against snapshots that go back (H2.4) reads the mark,
+never the history.
+
+**H0, for every request.** A binding that is not the active binding of
+its cluster gets `Revoked` if the hub remembers detaching it, `Unknown`
+otherwise, before anything else.
+
+**H1 Hello**
+
+1. H0.
+2. A live session of another stream answers `Busy`. Nothing changes: the
+   session is not ended, and its timer is not refreshed.
+3. The stream that holds the session takes it over at once: its `Hello`
+   does not wait for the timeout.
+4. The epoch goes up by one, and the session now belongs to the stream of
+   this `Hello`.
+5. An assembly of an older epoch is dropped.
+6. The reply says `Deltas` when the stream is the committed one, nothing
+   is in dispute (H3.3), the key generation is that of the view and the
+   committed position lies in [lo - 1, hi]; otherwise `Snapshot`. Only a
+   `Hello` of the committed stream is told that stream's position. A
+   `Hello` of another stream learns nothing about the hub's stream,
+   position or key generation. In the code every `Session` also says that
+   the hub takes numbered snapshots (below, "Numbered snapshots").
+
+**The agent's version (in the code; not in the model).** A `Hello` may
+say the version of the agent's program, in the form Talos prints its own
+version (`v0.2.0`, `v0.2.0-3-gabc1234`) and nothing else. A version in
+another form is taken as none: the `Hello` is granted as it would be
+without it, and nothing of the version is kept or logged, so that a field
+that is only shown never costs the observation. The process that granted
+the session shows that version, or none when the `Hello` said none, with
+every snapshot the session publishes. It is what the API calls the
+agent's version. No rule of the model changes.
+
+The version is held in the memory of the process that granted the
+session. A hub that started again takes the session's chunks from its
+store without a `Hello` and does not know what that `Hello` said: the
+version shown is the one shown before the restart. So it can be absent
+when the session was granted by a hub that did not know the field, and
+absent or stale when the hub restarted between the `Hello` and the
+session's first published snapshot, until the agent's next `Hello` (a pod
+restart, a new Lease term, a new stream or a Fenced answer), which may be
+days away. Keeping the said version with the session's row in the store
+would close this; it is not built.
+
+**H2 SnapshotChunk**
+
+0. H0.
+1. Another epoch than the active one: `Fenced`.
+2. Another stream than the session's: `Fenced`.
+3. A chunk of the snapshot published last: `ChunkAck`, and no assembly is
+   opened. The code also answers so a chunk of a snapshot that the
+   session published, or acknowledged as the one published last, before
+   the last, among the last eight: a copy that came late. The model has no such rule, because what a snapshot
+   contains is abstract there. It matters only for an agent that numbers
+   nothing: a late copy of a numbered snapshot older than the view is
+   below the mark (rule 4).
+4. An `asOf` below the mark of the chunk's stream: `NeedSnapshot(Stale)`
+   with that mark. This covers the committed stream and every stream the
+   view has left, whatever retention has done to the history. The reply
+   always tells the mark: the sender named the stream, so nothing is
+   disclosed to it.
+5. The first chunk opens an assembly and replaces the one there was. The
+   other chunks are taken only in order and only for the snapshot being
+   assembled, and only with the chunk count `n` that the assembly was
+   opened with; anything else is `NeedSnapshot(ChunkOrder)`.
+6. The last chunk publishes: the view becomes the snapshot, the committed
+   position becomes (stream, asOf), the mark of the stream is raised to
+   it, the dedup window is emptied.
+7. Publication writes a gap marker unless the snapshot is of the same
+   stream, key generation and position as the view it replaces. The
+   marker names both ends and one reason: `NoPreviousView` (the first
+   attach and the first snapshot after a database loss cannot be told
+   apart), `Violation`, `NewStream`, `KeyChanged` (also at the same
+   position), or what the agent declared for a jump within its stream:
+   `Overflow` or `OutOfOrder`. A jump declared a whole re-read writes no
+   marker (below, "Numbered snapshots"); a jump that declares no reason is
+   refused.
+8. The objects of the old view are held against the snapshot only when
+   both carry digests of one key generation. Across generations the
+   result is "unknown", never "different".
+
+**System components (in the code; content only, not in the model).** A
+hub whose `Session` says `components` takes objects and problems of the
+kinds `talos/static-pod`, `talos/kubelet-status`, `talos/etcd-status`,
+`kube/deployment` and `kube/daemonset`; the last two belong to the cluster
+and carry no machine. An agent sends them only to such a hub, because a
+hub without the flag refuses a chunk with a kind it does not know. This is
+what a chunk carries, not how the protocol moves: no rule of the model
+changes ([ADR-0063](../adr/0063-system-components.md)).
+
+**Numbered snapshots (in the code; the model's own numbering).** The
+agent sends whole snapshots and no deltas yet. For a hub whose `Session`
+says that it takes numbered snapshots, the agent gives each whole read of
+the cluster the next `seq` of its stream as its `asOf`, and declares it
+`ReRead` (`DECLARED_REASON_RE_READ`): a whole re-read. Its `Hello` tells
+the buffer as empty above the highest position sent, [hi + 1, hi]. The
+model numbers its snapshots the same way (a snapshot's `asOf` is the
+position of the stream when it was collected), so H2.4 and S13 carry the
+order: a late copy of a snapshot older than the view is below the mark of
+its stream and is `Stale`, whether it was never published, the hub process
+started again since, or any number of publications came after it. A late
+copy that arrives before any later read was published is published, and
+the next read overtakes it: the view moves forward, never back. `ReRead` is one
+more value of what the agent declares for a jump; it is not a new rule.
+
+The one deviation from the model: **a whole re-read writes no gap
+marker.** The model writes one for every jump within a stream (H2.7, S5).
+With whole snapshots nothing lies between `n` and `n + 1`, or between `n`
+and a later read when one in between was never published, that could be
+missing; a marker would say only "a minute passed", once a minute per
+cluster, in a table that retention does not trim. Every other break keeps
+its marker: the first view, a new stream, a key change (also within a
+re-read).
+
+The agent numbers only when its session says so: a hub that does not say
+so refuses `ReRead` for its form, and would refuse an undeclared jump. An
+agent of an older version numbers nothing and is served as before (H2.3
+and its memory of eight). A snapshot read before a session is not sent in
+it: when a session is granted the agent reads the cluster anew (A9).
+
+**H3 Delta**
+
+0. H0.
+1. Another epoch than the active one: `Fenced`.
+2. Another stream than the session's: `Fenced`.
+3. After a `Violation`, until a snapshot is published:
+   `NeedSnapshot(Violation)`.
+4. No view, or a view of another stream: `NeedSnapshot(UnknownStream)`.
+5. Another key generation than the view's: `NeedSnapshot(KeyChanged)`.
+6. `seq` at or below the committed position: `Duplicate` if the window
+   holds that `seq` with the same hash, or no longer holds it;
+   `Violation` if the window holds it with another hash. On a
+   `Violation` the hub ends the epoch, so that the session is closed,
+   raises an alert, and takes nothing but a snapshot (H3.3). It revokes
+   nothing by itself.
+7. `seq` is the next one: the delta is applied to the view, appended to
+   the history with its hash, entered in the window, the mark of the
+   stream is raised to it, and all of that is committed. Only then `Ack`.
+8. `seq` is further ahead: `Resend(from = committed + 1)`.
+
+**H4 Heartbeat**
+
+0. H0.
+1. Another epoch than the active one, or another stream than the
+   session's: `Fenced`.
+2. Any request of the session, a heartbeat or not, is heard by the
+   session timer. A session is live until the hub has heard nothing of it
+   for the session timeout.
+
+**Leave, the agent's goodbye (in the code, not a transition of the
+model).** An agent that is told to end and finds its own Deployment gone
+or being deleted sends one `Leave` in its session, best effort, within two
+seconds, never again. A restart, a rollout or a drain sends none.
+
+0. H0.
+1. Another epoch than the active one, or another stream than the
+   session's, or a session of another binding: `Fenced`. Nothing changes
+   (S16).
+2. Otherwise the attachment is recorded as detached, in one transaction,
+   and after the commit the session timer forgets the session and the
+   assembly of the cluster, if any, is dropped: the session ends as it
+   does when the timeout passes. The epoch, the binding, the marks and the
+   view stay as they are. The same goodbye again is answered `Left` and
+   announces nothing.
+3. A later `Hello` of any stream is granted at once, with a new epoch
+   (H1.4), as after a timeout, and records the attachment as connected
+   again: a goodbye loses to a later `Hello` of the binding. The silence
+   rule then reads the last report. An enrolment or a published snapshot
+   records connected as well.
+
+A known small window: a chunk of the same session that was already on its
+way when the goodbye was taken still matches the store's session (H2.1,
+H2.2) and is taken; the timer then hears of the session again, and a
+published snapshot records the attachment as connected. The agent sends
+its goodbye only after its loop has stopped, so only a chunk that was in
+flight before that can do it.
+
+The model is frozen and has no `Leave`. It needs none: a `Leave` that is
+taken is the session timer firing early, which the model's timer may do at
+any moment (it fires after two ticks with nothing heard, and a tick may
+happen at any moment), and a refused `Leave` is a refusal, which changes
+nothing (S16). What it writes, the attachment state the API shows, is
+not a variable of the model: the model's attachment is the binding, and a
+`Leave` revokes nothing and ends no epoch, unlike a detach on the hub's
+side (H5.1, H5.2). No property is added. The tests are
+`TestAGoodbyeOfTheActiveSessionEndsIt` and
+`TestAGoodbyeOfAnotherSessionChangesNothing` (internal/link), and
+`TestAGoodbyeOfTheAgentIsWhatTheAPIShows` (the API's conformance tests).
+
+**Intent and IntentReport, the owner's intent (in the code, not
+transitions of the model).** Once a period, after a snapshot the hub
+published, the agent reads its cluster's intent and sends, per machine, a
+state for each field path the intent names. Neither carries anything the
+model knows: the intent is the owner's, kept by the API, and a report is a
+cache row of the API.
+
+0. H0.
+1. As H2.1 and H2.2: another epoch than the active one, another stream
+   than the session's, or a session of another binding: `Fenced`. Nothing
+   changes (S16).
+2. `Intent` answers the intent of the binding's own cluster, or `None`. A
+   request names no cluster: the binding does. A stored text the hub's
+   checks refuse now (an earlier hub kept it, or the Talos machinery the
+   hub is built with redacts a field it names) is answered `None`, and
+   nothing of it is given; a hub that cannot judge the text gives none.
+   With the text come the intent's targeted layers, in the order they
+   take effect, each with its target resolved to what the agent can match
+   (a role, node labels, or the address a snapshot names a machine by,
+   empty when the hub cannot resolve it), and the digest then names the
+   whole set. Layers go only to the session whose `Hello` said
+   `intent_layers` (the hub keeps the epoch it opened; a later `Hello`
+   without it takes it back); to any other, an intent that has layers is answered
+   `None`, so that an agent of an earlier version never compares or
+   applies the text without them.
+3. `IntentReport` is kept, in one transaction, as the machine's newest
+   report when it names the version of the intent the hub holds, with its
+   digest, a machine of the cluster's view, one entry for each path of the
+   intent that reaches the machine and no other, each under the part
+   whose value the machine is held to (the text reaches every machine, a
+   layer for one machine that machine and no other; another layer reaches
+   the machine when the report names it), a state of the four, and a
+   message only for
+   `invalid` and only in a fixed form. A report of an earlier version is
+   answered `Changed` and not kept; a version never given, another digest,
+   or anything else out of form is refused (`report`), and the refusal
+   names a rule, never what was sent.
+4. A taken call is heard by the session timer, as every request of the
+   session is (rule 2 of the timer); a refused one is not (S16).
+5. A hub without the calls answers "unimplemented": the agent asks no more
+   until its next session. The agent reads the intent before it sends a
+   report, so a report does not reach such a hub.
+
+The model is frozen and needs neither: a taken call is a request of the
+session, heard as a heartbeat is, and a refused one is a refusal. What they
+read and write is not a variable of the model. The tests are in
+`internal/link/intent_test.go` and the agent's in
+`internal/agent/run/intent_test.go`.
+
+**ApplyPoll and ApplyProgress, apply requests (in the code, not
+transitions of the model).** The owner makes an apply request through the
+API; an agent in the manage mode takes it over its session, runs it in the
+cluster and reports each machine as a state and a reason from closed lists.
+These are the only replies that ask the agent to do something.
+
+0. H0. `Hello` carries the agent's mode; the hub records it with the
+   session it grants (a `Busy` records nothing, S16), and a mode other
+   than manage (an older agent says none) fails the cluster's unfinished
+   requests. A `Session` says `apply_requests` when the hub takes the two
+   calls; an agent asks them only then, and only in the manage mode. In
+   the manage mode the `Hello` also says `chosen_machines` when the agent
+   takes a request limited to chosen machines; the hub records that with
+   the mode.
+1. As H2.1 and H2.2: another epoch, another stream or another binding:
+   `Fenced`. Nothing changes (S16).
+2. `ApplyPoll` answers a request of the binding's own cluster only when
+   the mode the session's `Hello` said is manage, the cluster takes
+   requests, and the request names the version and digest of the intent
+   the hub holds now and serves; a request whose intent changed fails.
+   A request offered before and not yet taken is offered again in the same
+   session (the reply may have been lost); asked for from another session,
+   it fails rather than being given to a second run. A request limited to
+   chosen machines is answered `Chosen(request, intent version and digest,
+   machines)`, a reply of its own, never `Offer`: an agent that does not
+   know it takes it for an answer it cannot read and runs nothing. It goes
+   only to a session whose `Hello` said `chosen_machines`; for any other
+   the request fails. An agent takes an `Offer` that names machines, or a
+   `Chosen` without them, for no answer of the protocol.
+3. `ApplyProgress` is held whole to the closed lists of states and
+   reasons, machines by their addresses each once; anything out of form is
+   refused (`report`), and the refusal names a rule. A request the cluster
+   does not have is answered `Unknown request`: the agent stops the run.
+   A report of an open request is kept; an ended one ends the request.
+   A report of a request limited to chosen machines is held to them: a
+   machine not chosen is `notChosen` and nothing else, a chosen one never
+   `notChosen`, and the end names every chosen machine (or is refused
+   `chosenMachineGone`); a report of a request of every machine has no
+   `notChosen`. Anything else is refused (`report`).
+   `Taken` says `stop` when the request was canceled or has ended at the
+   hub (also when the hub stopped hearing of it, below), and when the
+   intent is no longer the one the request named. A refusal of a report
+   carries `stop` in a header of its own. Nothing of a final request
+   changes, except the machines of one the hub ended as lost, until the
+   agent's report of the end.
+4. A taken call is heard by the session timer; a refused one is not
+   (S16).
+5. A request the agent does not take within ten minutes, or that it does
+   not speak of for ten minutes while it is sent or running, fails at the
+   hub; a later report of it is kept for its machines and answered `stop`.
+   The agent reports a run at least every 15 seconds.
+6. A hub without the calls answers "unimplemented", and its sessions do
+   not say `apply_requests`.
+7. `ApplyWait`, the hub's word. A `Session` says `apply_wait` when the hub
+   takes it; an agent asks it only then, in the manage mode, and only in a
+   session that also says `apply_requests`. The hub checks the session as
+   in 1 (`Fenced` otherwise) and then, without holding the cluster's lock,
+   holds the call up to `DefaultApplyHold` (10 s, under the link's bound
+   of a call). It answers `Word(mark)` when the API of the same process
+   committed a request of the cluster, or the cancel of one the agent was
+   given (`sent` or `running`), and `Quiet(mark)` when the hold ran out.
+   - The word carries a mark and nothing else: no id, no state, no intent.
+     On a word the agent makes what its next poll would make: `ApplyPoll`
+     when it runs nothing, the report of its run when it runs one (whose
+     answer carries `stop`). Every check of those calls holds as before.
+   - The mark is a number of the hub's process (a random high half, a
+     sequence in the low half). A wait sent with the mark of an earlier
+     answer is answered `Word` at once when a word of its cluster came
+     after that answer, so a word between two waits is not lost; words
+     told together are one word. The mark 0 is answered `Quiet` with a
+     mark at once. A mark of another process (the hub started again) is
+     answered `Word` when this process has a word of the cluster, and
+     held otherwise. A cluster's last word is kept two minutes.
+   - One wait is held per cluster: a newer one takes the place, and the
+     older is answered `Quiet`. The end of serving answers every held wait.
+   - A wait changes nothing and is not heard by the session timer: it
+     neither keeps a session alive nor ends one. A word reaches only the
+     waits of its own cluster, and the agent drops one that answers a wait
+     of a session it no longer holds.
+   - Words live in one process: a hub split by roles, with the API in
+     another process than the link, tells no agent; its link does not say
+     `apply_wait` and answers the call "unimplemented", and its agents are
+     served by their poll alone.
+   - The agent makes each wait on a connection of its own, which ends with
+     the wait. A wait is held almost all the time: on the connection the
+     other calls share it would keep that connection busy, and a new
+     certificate, or the agent's disconnect after `Fenced` or a refused
+     certificate, would never leave it. The poll stays in every case; a lost word
+     costs the wait for it (30 s).
+   - The agent waits again at most once a second, whatever the hub answers,
+     and backs off up to its poll on a failure; a hub that answers
+     "unimplemented" is not asked again in that session.
+
+The model is frozen and needs none of them: a taken call is a request of
+the session and a refused one a refusal. What they read and write are rows of
+the API; `ApplyWait` reads the session's record and writes nothing, and is
+not heard by the session timer, so it is no action of the model. What holds when the link breaks mid-run is the engine's own
+safety in the cluster: a machine under a try that is not confirmed returns
+to its configuration from before when its window ends. The tests are in
+`internal/link/apply_test.go` and `internal/link/applywait_test.go`, and
+the agent's in `internal/agent/run/apply_test.go`,
+`internal/agent/run/words_test.go` and, over the hub's own listener,
+`internal/agent/run/hubapply_test.go`.
+
+**H5 The owner**
+
+1. Detach: the attachment becomes detached and its binding is remembered
+   as revoked.
+2. Detach ends the epoch and closes the session.
+3. Attach, also after a detach: a new random binding, pending until the
+   join. It starts with no marks: a stream belongs to one binding.
+4. The epoch of the cluster goes on across a detach and an attach.
+
+Attaching again while attached replaces the binding: 1 to 4 in one
+transaction.
+
+**H6 Loss of the hub database.** Every record is gone. Every binding is
+`Unknown` until the owner attaches again.
+
+### The agent
+
+- **A1.** A new stream starts with a snapshot of everything collected, in
+  chunks sent one after the other, each after the reply to the one
+  before. Deltas are paused during a snapshot; what is collected meanwhile
+  is buffered and sent after it.
+- **A2.** `Fenced` or `Busy`: disconnect, back off, say `Hello` again.
+  `Unknown` or `Revoked`: stop and report locally.
+- **A3.** `Ack(seq)` and `Duplicate(seq)` remove everything up to `seq`
+  from the buffer: the hub commits in order. A request whose reply does
+  not come is sent again; after a reconnect, everything that was sent and
+  not acknowledged. A reply applies only to the stream and the connection
+  of its request; any other is dropped. Replies may arrive in any order.
+- **A4.** Every position the hub tells (in `Session`, a refused snapshot,
+  `Ack`, `Duplicate`, `Resend`, `Alive`) is held against the highest
+  position the agent ever sent on its stream, a `seq` or the `asOf` of a
+  snapshot, before anything else is done with the reply. A higher one
+  means that someone else wrote on the stream: the agent raises an alert
+  and starts a new stream with a snapshot. A `Stale` that tells no
+  position is treated the same way: the hub holds the stream at a
+  position the agent cannot check.
+- **A5.** `Violation`: the agent raises an alert and starts a new stream.
+  It does not stop for good.
+- **A6.** `Resend(from)`: a `from` at or below a position the hub has
+  already acknowledged on this stream is an old reply and is ignored
+  (S13: the position does not go back). Otherwise the buffer still holds
+  `from`, and it is sent again like any request whose reply did not come.
+  A `Resend` never costs a snapshot.
+- **A7.** A key change: a new `keyGen` and a snapshot. A pod restart: a
+  new stream, an empty buffer, a snapshot.
+- **A8.** Collection never stops. When the buffer is full it is emptied
+  and the agent owes a snapshot, declared `Overflow`. An overflow while a
+  snapshot is being sent does not start that snapshot again: it
+  completes, and another follows.
+- **A9 (in the code).** For a hub that takes numbered snapshots, every
+  whole read takes the next `seq` and is declared `ReRead`; a `Stale` to
+  one (only a hub that does not keep the rules answers so) is followed by
+  a new read on the same stream. A snapshot read before
+  a session is not sent in it: a granted session is begun with a new read.
+  A refusal of the request's form to a numbered snapshot, or a session
+  that does not take numbered snapshots on a stream that was numbered (a
+  hub that went back to an older version), starts a new stream.
+
+## Properties
+
+### Safety
+
+They hold in every behaviour, with no assumption about fairness, whatever
+the network, the owner and a lying holder of the key do.
+
+| Id | What it says |
+|---|---|
+| S1 | At most one session may write: no two agents hold the same epoch, the hub record never grants an epoch twice, and every commit carried the active epoch of the active binding when it was made |
+| S2 | No commit from a stale epoch, also not a snapshot one of whose chunks came from a stale epoch |
+| S3 | A published view comes from chunks of one snapshot only, and no assembly ever mixes two |
+| S4 | The view changes only by a complete snapshot or by the next delta of the committed stream |
+| S5 | The history that is kept of a stream is contiguous, and every break has a gap marker that names both ends and the reason. It is read from the history itself: each delta that is kept follows the delta before it, or a marker that ends there, or the place up to which retention deleted. What retention deleted is not a gap and gets no marker |
+| S6 | Digests are compared only within one key generation: a delta is applied only to a view of its generation, and a snapshot is held against the view it replaces only when both have one generation |
+| S7 | A request of a binding that is not the active one is refused, whatever it is: no session is granted to it or kept alive by it |
+| S8 | The same (binding, stream, seq) is committed at most once, ever: also after retention has deleted the first commit from the history. `Violation` is answered only to a second payload; after it nothing is committed before a snapshot, and its session takes nothing more |
+| S9 | If the store is not lost and commits are durable: an acknowledged delta was committed with the payload the agent sent, and it is in the history for as long as retention keeps it. And the agent takes no position of the hub as delivery of something it never sent: every reply that tells a position beyond what the agent sent ends the stream, whichever reply it is |
+| S10 | `MaxInflight <= Window`: a configuration invariant, an `ASSUME` of the model. The implementation validates it at start. No other property was found to depend on it |
+| S11 | Detach is final: a binding the owner detached gets nothing but a refusal, and only such a binding is called revoked |
+| S12 | A session writes only on the stream of its `Hello`, and the hub names its stream to nobody who did not name it first: a holder of the key writes on a stream of the agent only if it was given that stream by other means |
+| S13 | The view is never below the mark of its stream, and the mark of a stream is never below a position that was committed for it. So the committed position of a stream never moves back, also not when the view leaves the stream and returns to it |
+| S14 | A session is taken by another stream only after the hub heard nothing of it for the session timeout, or after the hub closed it or restarted |
+| S15 | The agent is never made to send a snapshot while the hub could go on from the agent's buffer: a repeated, duplicated or reordered request, or a reply that arrives late, costs no snapshot and no gap. It speaks of the behaviours in which no holder of the key lies |
+| S16 | A refusal changes nothing: `Busy`, `Fenced`, `Unknown` and `Revoked` leave the hub's record and its session timer as they were |
+
+How they are checked: the variable `audit` holds one flag per property.
+Every reply, every grant of a session and every commit recomputes its
+flags from the request and the state before it, in words of its own and
+not through the guard of the transition; the property is the invariant
+"the flag is still true". S5, S9, S12 and S13 also read the state itself:
+the history, the acknowledgements the agents hold, what the lying holder
+knows, the view and the marks.
+
+Once retention has trimmed the history, the history cannot say what was
+committed. The checks therefore remember three things that no transition
+reads and the hub does not keep: every delta ever committed with its
+payload (S8, S9, S12), the highest position ever committed for each
+stream (S13), and how far retention deleted the history of each stream
+(S5, S9).
+
+### Without durable commits
+
+`DurableCommit = FALSE` lets a hub crash undo what had not reached the
+disk. Seven properties are then expected to fail, and each has a variant
+that shows it (`<property>-not-durable`):
+
+| Property | What a crash does |
+|---|---|
+| S9 | A delta was committed and acknowledged, and is gone |
+| S11 | A detach is undone: the detached binding is served again |
+| S1 | The commit of an epoch is undone: the same epoch is granted twice |
+| S8 | A commit is undone and the same delta is committed again: twice ever, once in what is left |
+| S13 | The view, and the mark with it, falls below a position that was committed |
+| S4 | The view changes, and no snapshot or delta changed it |
+| S15 | The hub has lost what it committed, and the agent is made to send a snapshot it did not owe |
+
+The other safety properties were not found to fail without durable
+commits. Before the marks, retention and late replies were added to the
+model, S2, S3, S5, S6, S7, S12 and S14 held in a run at the smallest
+sizes with one hub crash, one detach, one broken connection and no other
+fault (61.6 million states, nothing forgotten). The same run of the model
+as it is now, with S16 added, was stopped at 51.8 million states with
+nothing found; it has not been run to its end. It is not part of the make
+targets.
+
+Which setting of the database makes commits durable is not a question for
+the model. Every transaction of H1 to H5 must be durable, not only the
+commit of a report: the attachment and its binding, the epoch, the stream
+the session belongs to, the flag that nothing but a snapshot is taken
+after a `Violation`, the view, the window, the marks and the history. The
+SQLite store syncs every commit (`synchronous=FULL` on every connection)
+and a test reads that setting back. The fault-injection test of the real
+store, which drops unsynced writes as a power loss would, is not written
+yet; it is to cover a `Hello`, a `Violation` and a detach as well as the
+commit of a report.
+
+### Liveness
+
+| Id | What it says | Holds under |
+|---|---|---|
+| L1 | After any gap a snapshot of the legitimate agent is published, and the hub's view is its view again: of its stream, of its key generation, with nothing in dispute | F1 to F5 |
+| L2 | The committed position reaches everything the legitimate agent collected. Checked where collection ends | F1 to F5 |
+| L3 | The session timer: a session nobody holds does not stay. It is closed, or its own stream takes it up again. This is the fairness of the timer seen from outside, not a consequence of the protocol; it guards against a model whose timer cannot fire | F1, F2 and the timer |
+| L4 | With two agents of one binding, a single session that stays is reached | F1 to F5 |
+
+| Id | Assumption | In the specification |
+|---|---|---|
+| F1 | The network delivers each request that is repeated long enough | Weak fairness on the hub answering the chunk an agent waits on, and each delta it waits on, by number; broken connections and lost replies are bounded |
+| F2 | The hub is eventually available | Weak fairness on `HubRecover` |
+| F3 | The agent process keeps running | Weak fairness on each protocol step of each agent: connect, retry, start a snapshot, send a delta, heartbeat. Collecting, restarting and key changes are not obliged to happen |
+| F4 | The binding stays active | Weak fairness on `OwnerAttach` and `AgentRegister`: after a database loss the owner attaches again and the agent gets the new certificate. No detach in the liveness configurations |
+| F5 | No second holder of the key keeps at it for ever | No formula: the configurations bound the requests of the lying holder and the connection attempts of a second agent |
+
+Liveness comes in two halves, and the model checks both:
+
+- **When no second holder keeps the session,** L1 and L2 hold for the
+  legitimate agent. This includes a lying holder that sends a bounded
+  number of requests and stops: two in `liveness-adversary`, four in
+  `liveness-adversary-four`, which is enough to write on the agent's
+  stream and then move the view to a stream of its own.
+- **When one does,** only S1 is promised. The configuration
+  `limit-held-session` lets a second holder connect first and keep the
+  session alive with heartbeats for ever: S1 holds there, and TLC must
+  find L1 violated (exit 13). That expected failure is part of `make
+  model-check`.
+
+Four rules are liveness rules, or have a liveness half, and are shown by
+a configuration:
+
+- **H1.3.** `liveness-no-timer` checks L1 and L2 with a session timer that
+  never fires and a pod that does not restart: after a broken connection
+  the agent gets its session back because its stream holds it. The broken
+  variant answers `Busy` and fails L1.
+- **A8.** `liveness-overflow` lets collection go on for ever: an
+  observation beyond the last number of the model is one the buffer had no
+  room for. L1 holds; in the broken variant, where an overflow starts the
+  snapshot again, no snapshot is ever published.
+- **H1.2, "its timer is not refreshed".** In `liveness` a pod restarts
+  and its new stream asks for the session more often than the timeout. A
+  `Busy` that counted as a sign of life would shut it out for good; that
+  variant fails L1 (and S16).
+- **H2.4, "always with the mark".** In `liveness-adversary-four` a lying
+  holder writes on the agent's stream and then leaves it. The agent's
+  snapshot is `Stale`. Told the mark, the agent sees that the hub is
+  ahead of everything it sent and starts a new stream (A4). The variant
+  that tells no position for a stream the view has left, to an agent that
+  then only sends its snapshot again, fails L1.
+
+A liveness result is empty if no behaviour satisfies the fairness
+assumptions. The broken variants guard against that too: each makes TLC
+find a fair behaviour that violates the property.
+
+## From properties to tests
+
+From here on the protocol is held by the tests of the hub
+(`internal/link`) and of the agent (`internal/agent/run`,
+`internal/link/linkclient`), not by further runs of the model. Each
+safety property is named by the tests that go red when the code breaks
+it; a test written for that purpose says `// Model: S<n>.` above it.
+What is built: enrolment, `Hello` with epochs and sessions, and snapshots
+in chunks. Deltas, heartbeats, the dedup window and retention are not;
+a property, or the half of one, that speaks only of them has no test yet.
+
+| Property | Tests | Not built |
+|---|---|---|
+| S1 | `TestEverySessionHasANewEpoch`, `TestOneSessionAmongStreamsThatAskAtOnce`, `TestEnrollingAgainReplacesTheBinding`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestABindingRevokedWhileItsViewIsDerivedPublishesNothing`, `FuzzTheLink` | commits of deltas |
+| S2 | `TestOnlyTheActiveSessionsChunksAreTaken`, `FuzzTheLink` | deltas |
+| S3 | `TestChunksAreTakenInOrderAndOfOneSnapshot`, `TestOnlyACommittedPublicationCounts`, `FuzzTheLink` | |
+| S4 | `TestChunksAreTakenInOrderAndOfOneSnapshot`, `TestOnlyACommittedPublicationCounts`, `TestAPublicationThatFailsOrWaitsHoldsNothing`, `TestAViewThatMovedIsNotWrittenOver`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`, `FuzzTheLink` | the next delta |
+| S5 | `TestTheLastChunkPublishesTheSnapshot`, `TestEveryBreakHasAMarkerWithItsReason`, `TestAStreamTheViewHasLeftIsNotTakenBack`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`, `FuzzTheLink`; the deviation (no marker for a whole re-read): `TestAWholeReReadMovesTheViewWithoutAMarker` | the history of deltas, the `Violation` marker, retention |
+| S6 | `TestNothingIsComparedAcrossKeyGenerations`, `TestTheViewBelongsToItsBinding` | a delta applied to a view |
+| S7 | `TestHelloHoldsTheBindingAgainstTheRecordItself`, `TestAChunkOfABindingThatIsNotActiveIsRefused`, `TestOnlyTheActiveBindingIsServed`, `TestABindingRevokedWhileItsViewIsDerivedPublishesNothing` | deltas, heartbeats |
+| S8 | for snapshots, that the one published last is not committed again and an older one is not taken back: `TestTheSnapshotPublishedLastIsAcknowledgedAgain`, `TestASnapshotBelowTheMarkIsStale`, `TestAStreamTheViewHasLeftIsNotTakenBack` | deltas: the whole property |
+| S9 | `TestOnlyACommittedPublicationCounts`, `TestTheLastChunkPublishesTheSnapshot`, `TestNoAnswerBeforeTheCommit`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`, `FuzzTheLink`; the agent's half: `TestAPositionBeyondWhatWasSentStartsANewStream`, `TestAStaleSnapshotStartsANewStream`, `TestTheAnswerToAChunk` | an acknowledged delta |
+| S10 | none | deltas: the whole property |
+| S11 | `TestEnrollingAgainReplacesTheBinding`, `TestHelloHoldsTheBindingAgainstTheRecordItself`, `TestARevokedBindingIsRevokedOnlyForItsOwnCluster`, `TestABindingRevokedWhileItsViewIsDerivedPublishesNothing`, `TestARevokedAgentStopsAndEnrolsWithTheNextToken` | |
+| S12 | `TestOnlyTheActiveSessionsChunksAreTaken`, `TestHelloTellsNoPosition`, `TestAStreamTheViewHasLeftIsNotTakenBack` | the position told to a `Hello` of the committed stream |
+| S13 | `TestTheLastChunkPublishesTheSnapshot`, `TestASnapshotBelowTheMarkIsStale`, `TestAStreamTheViewHasLeftIsNotTakenBack`, `TestOnlyACommittedPublicationCounts`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`, `FuzzTheLink`; numbered snapshots: `TestALateCopyOfANumberedSnapshotIsStale` (internal/link), `TestALateCopyDoesNotTakeTheViewBack` and `TestTheAgentNumbersItsReadsForAHubThatTakesThem` (internal/agent/run) | the mark raised by a delta |
+| S14 | `TestALiveSessionIsNotGivenToAnotherStream`, `TestTheSessionsOwnStreamTakesItOverAtOnce`, `TestEverySessionHasANewEpoch`, `TestTheSessionTimerHearsOnlyOfACommittedHello`, `TestAPodThatStartsAgainKeepsItsIdentity`, `FuzzTheLink` | heartbeats |
+| S15 | `TestTheSnapshotPublishedLastIsAcknowledgedAgain`, `TestAChunkWhoseAnswerDidNotComeIsSentAgain`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged` | `Duplicate`, `Resend` and the late replies of deltas |
+| S16 | `TestBusyIsNoSignOfLife`, `TestHelloHoldsTheBindingAgainstTheRecordItself`, `TestAChunkOfABindingThatIsNotActiveIsRefused`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestARevokedBindingIsRevokedOnlyForItsOwnCluster`, `FuzzTheLink` | heartbeats |
+
+`FuzzTheLink` (`internal/link/link_fuzz_test.go`) is a stateful fuzzer
+built on Go's native fuzzing. It decodes its input into operations on one
+cluster with two agent pods that hand the session over as on a Lease
+handover: `Hello`, new snapshots, chunks in and out of order, late copies
+of chunks and of whole snapshots from the current or an older epoch, a
+restart of the hub on the same database file, the clock past the session
+timeout or the deadline of an assembly, and a pod that starts again on a
+new stream. After every request it holds against the store: a refusal,
+`Fenced` and `Busy` change nothing (S16); only the active session's
+chunks are answered (S1, S2); a publication is exactly one snapshot whose
+chunks were all taken in its epoch (S3, S4); a `ChunkAck` of a last chunk
+means the snapshot was committed (S9); the view stands at its mark, no
+mark goes down, and every break has one marker, a whole re-read none
+(S5, S13, and the deviation above); a session is not given to another
+stream while it is live (S14); and on a stream a snapshot the agent made
+earlier is not published after one it made later. Its pods send numbered
+snapshots (once a pod numbers a stream it never stops) and snapshots that
+are not numbered; a numbered one never goes back, and one that is not may
+only in the three cases of the limit on late copies under "Known
+limits". It predicts `Busy`, `Fenced`, `Stale` and the refusal of
+an undeclared jump from its own record rather than reading the hub's.
+Its seeds are the scenarios of the tests above and run in every
+`go test`, with a test that each still reaches the answers it was
+written for; `make fuzz-link` (`FUZZTIME`, default 60s, a smoke run)
+searches beyond them.
+
+The four faults the model found are each held by a test of what is
+built, as far as it is built:
+
+- A request delivered twice within a session: the last chunk of the
+  snapshot published last is acknowledged again and changes nothing, and
+  an older snapshot below the mark is `Stale`
+  (`TestTheSnapshotPublishedLastIsAcknowledgedAgain`,
+  `TestASnapshotBelowTheMarkIsStale`). A delta committed twice waits for
+  deltas.
+- A snapshot that goes back after the history was trimmed: the rule reads
+  the mark, which retention does not touch
+  (`TestAStreamTheViewHasLeftIsNotTakenBack`).
+- A reply that arrives late and costs an observation (S15): for snapshots
+  as above; for deltas it waits for deltas.
+- A refusal that refreshes a session and locks a restarted pod out (S16):
+  `TestBusyIsNoSignOfLife`.
+
+Faults of the hub's store and of the network under the link are
+injected by the tests listed in [faults.md](faults.md).
+
+The crashes of the hub that the model allows are held for the
+publication of a snapshot by a test that kills a hub process and starts
+another on the same database file
+(`TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`):
+
+- Killed while the view is derived, or in the publishing transaction
+  after every statement of it ran: the last chunk got no answer, the new
+  process shows the view before, and the agent's own rules
+  (`NeedSnapshot(ChunkOrder)`, the snapshot from its first chunk) publish
+  the snapshot once, with one gap marker (S4, S5, S13).
+- Killed after the commit and before the answer: the new process shows
+  the snapshot; the last chunk, the whole snapshot and the snapshot in a
+  new session sent again are acknowledged and change nothing, and a chunk
+  of the session before is `Fenced` (S9, S15).
+- No answer before the commit: the last chunk is answered only after its
+  transaction returned, and acknowledged only when it returned nil
+  (`TestNoAnswerBeforeTheCommit`, S9).
+
+A crash is a killed process, not a lost machine: that the commit reached
+the disk before a power failure rests on `synchronous=FULL`
+([ADR 0039](../adr/0039-snapshot-commits.md)),
+which these tests do not exercise.
+
+## Known limits
+
+- **One key, two holders.** The hub cannot tell which holder of a
+  certificate is the legitimate one. What holds whatever the second one
+  does is S1 to S14 and S16. What does not:
+  - A holder that connects first and keeps its session alive shuts the
+    agent out; only the owner, by detaching the binding, ends that
+    (`limit-held-session`). Detection: refused claims, a second source
+    address.
+  - A holder that knows the agent's stream can commit its own payload
+    under a `seq` that the agent has sent and not yet seen acknowledged.
+    The agent then takes the hub's position for its own delivery. If the
+    agent's copy still arrives within the window, it is a `Violation`;
+    otherwise nothing shows it. What such a holder writes beyond
+    everything the agent sent is detected by the agent on the next reply
+    that tells a position, whichever it is (A4, S9).
+  - A holder that knows the agent's stream can also replace the view by a
+    snapshot of its own at the view's own stream, key generation and
+    position. That writes no marker (H2.7), is no `Violation`, and tells
+    the agent no position beyond its own, so nothing shows it. What a
+    snapshot contains is abstract in the model, so no property speaks of
+    it. A marker for every publication other than a repeat of the
+    snapshot published last would show it; that is not decided.
+  - A holder that sends on the epoch of the agent's session is not told
+    apart from the agent: a session is not bound to its transport
+    connection. The model's lying holder does exactly that.
+- **A database restored from an older backup revives a detached binding.**
+  The model has no such action. What ends such a binding is the expiry of
+  its certificate and removing the agent in the cluster.
+- **A loss of the hub database ends the continuity of the history.** State
+  is recovered after a new attach; the history before the loss is gone
+  with the database, and the first snapshot afterwards is marked
+  `NoPreviousView` like a first attach.
+- **A pod restart waits for the session timeout** before its new stream
+  gets a session (H1.2), and loses what was buffered and not acknowledged.
+  The gap is marked.
+- **A second payload older than the window is not detected.** The hub
+  answers `Duplicate`.
+- **A repeated chunk of the snapshot being assembled can cost a new
+  snapshot** (H2.5). A middle chunk that comes again, after a lost
+  `ChunkAck`, is out of order. The first chunk that comes again opens the
+  assembly anew: that costs nothing while the assembly holds only the
+  first chunk, and a new snapshot once it holds more, because the chunk
+  the agent sends next is then out of order. Only the chunks of a
+  published snapshot are answered idempotently (H2.3): of the one
+  published last, and of the last eight that the session published or
+  acknowledged as the one published last.
+- **A late copy of a snapshot of an agent that numbers nothing can take
+  the view back.** An agent of an older version, or one whose session
+  began before the hub said it takes numbered snapshots, puts every
+  snapshot at one position, so the mark (H2.4) does not stop an older one
+  there. The hub remembers, in its process's memory, the last eight
+  snapshots each session published or acknowledged as the one published
+  last; a copy of an older session is `Fenced`. A late copy of the
+  session's own is taken as a new snapshot in three cases:
+  - the snapshot was never published in that session (the agent gave it
+    up and read the cluster again under a new name);
+  - the hub process started again since: a copy normally ends with the
+    process that held its request, but one retried by something between
+    the agent and the hub can reach the next process on the same
+    database; with several processes on one database the memory is per
+    process;
+  - eight or more other snapshots were published in the session after
+    it.
+
+  Numbered snapshots close all three (above, "Numbered snapshots"): each
+  such copy older than the view is below the mark of its stream, which is
+  in the store; one that arrives before a later read was published is
+  published and then overtaken, forward, not back. An
+  agent of this version numbers from its next `Hello` to a hub of this
+  version; one that holds a session from before the hub was upgraded
+  numbers nothing until then. `FuzzTheLink` delivers such copies and holds
+  that a numbered snapshot never goes back, and one that is not numbered
+  only in these three cases.
+- **A snapshot read before a session, sent in it, could take the view
+  back across streams** (a pod that kept it while another pod published
+  a newer one on its own stream). The agent of this version reads the
+  cluster anew when a session is granted (A9). The hub cannot hold an
+  agent to it: another holder of the key could send such a snapshot.
+- **A `NeedSnapshot` that arrives late can cost one more snapshot.** The
+  agent that is streaming again by then cannot tell it from a new one. It
+  is not fixed: within the bounds it does not happen unless a holder of
+  the key lies (S15 holds with late replies).
+- **Retention ends the history where it cuts.** What it deleted is gone
+  from the history and is not a gap. The marks are not history: one row
+  per stream of a binding stays for as long as the binding's record, so a
+  binding whose pod restarts often collects one row per restart.
+- **A view can return to an older key generation at the same position.**
+  H2.4 compares positions only. A snapshot with digests of an older key
+  generation, at the position of the view, is taken, and the view carries
+  the older digests until the agent's next delta or `Hello` leads to a
+  snapshot. Nothing is compared across the generations (S6) and both
+  changes are marked `KeyChanged`, so no numbered property is touched.
+  The configuration `limit-older-key` shows it: TLC must find the
+  property `NoOlderKey` violated (exit 13), there by a lying holder. The
+  network alone would need every chunk of the older snapshot handed over
+  a second time after a key change, which is beyond the bounds; with
+  numbered snapshots such a copy is below the mark, so the network alone
+  cannot do it at all. A key generation that the hub could order would
+  close it against a holder of the key.
+- **Several hub processes on one database are not modelled.** The session
+  timer is in the memory of one process, and H1.2, H4.2 and S14 rest on
+  it: two processes would each have a timer of their own. Running the hub
+  as several processes, as a highly available installation on PostgreSQL
+  would, needs a design of its own before it is offered.
+- **Not modelled:** time (that the session timeout is longer than the
+  heartbeat interval, backoff, how long a recovery takes); what a snapshot
+  or a delta contains, and the rule that an object missing from a new
+  snapshot becomes "deleted, final state unknown"; the chunk count of a
+  snapshot, which is one constant in the model; freshness; alerts; the
+  join and the renewal of the certificate; the marks of a detached
+  binding, of which nothing is taken any more.
+
+## How the model is cut
+
+What is left out is as much a part of the model as what is in it.
+
+- **One cluster.** One hub record, the processes that hold the agent
+  certificate of that cluster and follow the protocol, and one holder that
+  does not.
+- **A hub transition is one step**, as one database transaction is. A check
+  "on receipt" and the same check "at commit time" are therefore one check
+  in the model.
+- **Requests in flight.** A snapshot chunk or a delta that was sent is in
+  the set `net`. The hub handles it at any later time, in any order, also
+  after the agent has left the connection it was sent on and after a hub
+  restart. `Deliver(m, heard, again, delay)` handles one: `heard = FALSE`
+  loses the reply, `again = TRUE` leaves a copy in flight (N1). A request
+  that is never handled is a lost one. The agent repeats a request whose
+  reply did not come (`AgentRetry`).
+- **Replies on their way.** With `delay = TRUE` the reply of a chunk or a
+  delta, whatever it says, is not read at once: it waits in the set
+  `late`, and `LateReply` hands it to the agent at any later time, after
+  the replies to requests the hub handled since, if the agent is still on
+  the stream and the connection of the request. Meanwhile the agent may
+  send the request again. `MaxLate` bounds how many replies are delayed
+  in one behaviour.
+- **Retention** (`Retention`, bounded by `MaxRetention`) deletes the
+  history of one stream up to any position it holds, deltas and markers
+  alike, at any moment, the committed stream included.
+- **Hello and Heartbeat are one step each**: sent and handled at once. A
+  `Hello` that the hub handles after the agent gave up on it is a `Hello`
+  whose reply is lost: the hub starts an epoch that nobody holds. Their
+  replies are never late. A `Busy` reply must change nothing; then it is
+  no step. A variant in which it changes the record or the timer makes it
+  a step, and S16 sees it.
+- **The session timeout is two ticks** of a timer (`Tick`) with no request
+  of the session between them. There is no other clock: a tick, a broken
+  connection and a crash may happen at any moment.
+- **The lying holder keeps no state.** Each of its requests is sent and
+  handled in one step and carries the active epoch (any other would be
+  fenced). It may say `Hello`, send any chunk of any snapshot at any
+  `asOf`, and any delta with any `seq` and a payload of its own, under any
+  key generation, on a stream of its own making or on a stream of an
+  agent that it was given (`AdvSteal`, bounded by `MaxSteal`). With
+  `AdvKeeps` it may also send heartbeats without bound.
+- **Random identifiers are tuples that cannot repeat.** A stream is
+  (binding, process, incarnation). A snapshot is (stream, epoch, asOf, key
+  generation, declared reason, sender): two snapshots of one agent at the
+  same position, in the same epoch and with the same key are one snapshot
+  in the model.
+- **The view and the payloads are abstract.** The view is the position
+  (stream, seq) it reflects and the key generation of its digests. A
+  payload is the hash of what its sender observed: one value per stream,
+  and one for everything the lying holder makes up.
+- **The history** is the set of committed deltas, each with its hash, and
+  the set of gap markers. Both are state.
+- **What the checker forgets** (`Forget = TRUE`). A request that the hub
+  will refuse whenever it arrives and that no agent waits on is removed
+  from `net`. The history of a stream that can never be committed to again
+  is dropped, with its mark and with what the checks remember of it: no
+  agent runs it, the hub holds no view or assembly of it, none of its
+  chunks is in flight, and the lying holder cannot use it any more. Both
+  only make the state space smaller. They are switched off when
+  commits are not durable. The configuration `safety-unreduced` checks the
+  safety properties with nothing forgotten.
+- **Collection ends at `MaxSeq`** unless `CollectForever` is set; then an
+  observation beyond `MaxSeq` is not numbered and stands for an overflow.
+- **A process stops at `MaxStreams` streams.** A step that would start one
+  more is not taken; the liveness configurations check that this bound and
+  the epoch bound are never reached (`Headroom`).
+
+## Configurations
+
+`link-protocol-configs.tsv` lists them with what each checks. In the
+tables below, a "rare" event is a key change, a database loss, a detach or
+a replacement of the binding, a hub crash, a request of the lying holder
+or a run of the retention; a "routine" event is a pod restart, a lost
+reply, a request handed over twice or a reply that arrives late. A broken
+connection and a tick of the session timer are neither: they may happen
+at any moment unless the table bounds them.
+
+| `safety-…` | (plain) | two-faults | two-agents | unreduced | three-chunks | overflow | adversary |
+|---|---|---|---|---|---|---|---|
+| Agents that follow the protocol | 1 | 1 | 2 | 1 | 1 | 1 | 1 |
+| The second agent: observations, connection attempts | - | - | 1, any number | - | - | - | - |
+| Observations of a stream (`MaxSeq`) | 4 | 2 | 2 | 2 | 2 | 5 | 2 |
+| Chunks of a snapshot | 2 | 2 | 2 | 2 | 3 | 2 | 2 |
+| `MaxBuffer` | 3 | 1 | 1 | 1 | 1 | 2 | 1 |
+| `Window` = `MaxInflight` | 2 | 1 | 1 | 1 | 1 | 2 | 1 |
+| Streams of a process (`MaxStreams`) | 3 | 3 | 2 | 2 | 3 | 3 | 3 |
+| Epochs of a hub record (`MaxEpoch`) | 5 | 5 | 5 | 4 | 5 | 3 | 5 |
+| Attaches (2 is one re-attach) | 2 | 2 | 2 | 2 | 2 | 1 | 1 |
+| Broken connections | any number | any number | any number | 3 | any number | 2 | 1 |
+| Pod restarts | 1 | 1 | 1 | 0 | 1 | 1 | 1 |
+| Lost replies | 1 | 1 | 1 | 1 | 1 | 1 | 0 |
+| Requests handed over twice | 1 | 1 | 1 | 0 | 1 | 1 | 0 |
+| Replies that arrive late | 1 | 1 | 1 | 1 | 1 | 1 | 0 |
+| Times retention deletes history | 0 | 1 | 1 | 1 | 1 | 1 | 1 |
+| Key changes | 1 | 1 | 1 | 1 | 1 | 1 | 0 |
+| Database losses | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
+| Detaches and replacements | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
+| Hub crashes | 1 | 1 | 1 | 1 | 1 | 1 | 0 |
+| Requests of the lying holder | 1 | 2 | 0 | 0 | 0 | 0 | 4 |
+| Streams it is given | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Kinds that use up `MaxFaults` | the rare ones | all | all | all | all | all | none |
+| `MaxFaults` | 1 | 2 | 1 | 1 | 2 | 1 | - |
+| Restarts, lost replies, duplicates and late replies together | 1 | - | - | - | - | - | - |
+| Nothing forgotten by the checker | no | no | no | yes | no | no | no |
+| Session timer assumed to fire | - | - | - | - | - | - | - |
+
+| `liveness-…` | (plain) | retries | late | faults | two-claims | no-timer | overflow | adversary | adversary-four |
+|---|---|---|---|---|---|---|---|---|---|
+| Agents that follow the protocol | 1 | 1 | 1 | 1 | 2 | 1 | 1 | 1 | 1 |
+| The second agent: observations, connection attempts | - | - | - | - | 0, 2 | - | - | - | - |
+| Observations of a stream (`MaxSeq`) | 4 | 4 | 3 | 2 | 2 | 2 | 2, then for ever | 2 | 1 |
+| Chunks of a snapshot | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| `MaxBuffer` | 3 | 3 | 2 | 1 | 1 | 1 | 1 | 1 | 1 |
+| `Window` = `MaxInflight` | 2 | 2 | 2 | 1 | 1 | 1 | 1 | 1 | 1 |
+| Streams of a process (`MaxStreams`) | 3 | 3 | 3 | 3 | 2 | 2 | 3 | 4 | 6 |
+| Epochs of a hub record (`MaxEpoch`) | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 14 |
+| Attaches (2 is one re-attach) | 1 | 1 | 1 | 2 | 1 | 1 | 1 | 1 | 1 |
+| Broken connections | 1 | 1 | 0 | 1 | 1 | 2 | 1 | 1 | 0 |
+| Pod restarts | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |
+| Lost replies | 0 | 1 | 0 | 1 | 0 | 1 | 0 | 0 | 0 |
+| Requests handed over twice | 0 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
+| Replies that arrive late | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Times retention deletes history | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Key changes | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Database losses | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Detaches and replacements | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Hub crashes | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Requests of the lying holder | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 4 |
+| Streams it is given | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
+| Kinds that use up `MaxFaults` | none | none | none | the rare ones | none | none | none | none | none |
+| `MaxFaults` | - | - | - | 1 | - | - | - | - | - |
+| Restarts, lost replies, duplicates and late replies together | - | - | - | - | - | - | - | - | - |
+| Nothing forgotten by the checker | no | no | no | no | no | no | no | no | no |
+| Session timer assumed to fire | yes | yes | yes | yes | yes | no | yes | yes | yes |
+
+| `limit-…` | held-session | older-key |
+|---|---|---|
+| Agents that follow the protocol | 1 | 1 |
+| The second agent: observations, connection attempts | - | - |
+| Observations of a stream (`MaxSeq`) | 2 | 2 |
+| Chunks of a snapshot | 2 | 2 |
+| `MaxBuffer` | 1 | 1 |
+| `Window` = `MaxInflight` | 1 | 1 |
+| Streams of a process (`MaxStreams`) | 3 | 3 |
+| Epochs of a hub record (`MaxEpoch`) | 8 | 5 |
+| Attaches (2 is one re-attach) | 1 | 2 |
+| Broken connections | 1 | any number |
+| Pod restarts | 0 | 1 |
+| Lost replies | 0 | 1 |
+| Requests handed over twice | 0 | 1 |
+| Replies that arrive late | 0 | 0 |
+| Times retention deletes history | 0 | 0 |
+| Key changes | 0 | 1 |
+| Database losses | 0 | 1 |
+| Detaches and replacements | 0 | 1 |
+| Hub crashes | 0 | 1 |
+| Requests of the lying holder | 1, and heartbeats for ever | 2 |
+| Streams it is given | 0 | 1 |
+| Kinds that use up `MaxFaults` | none | all |
+| `MaxFaults` | - | 2 |
+| Restarts, lost replies, duplicates and late replies together | - | - |
+| Nothing forgotten by the checker | no | no |
+| Session timer assumed to fire | yes | - |
+
+What the configurations gave when each was run alone, on the machine and
+with the settings named under "How to run", three runs at a time. The
+depth is left out: with several workers TLC can report it too low. All
+rows are from the one run of `make model-check` of 2026-11-22 named under
+"How to run".
+
+| Configuration | TLC exit | Distinct states | Time |
+|---|---|---|---|
+| `safety` | 0 | 59,528,994 | 42min 55s |
+| `safety-two-faults` | 0 | 9,629,467 | 06min 23s |
+| `safety-two-agents` | 0 | 36,887,482 | 23min 42s |
+| `safety-unreduced` | 0 | 2,657,281 | 01min 38s |
+| `safety-three-chunks` | 0 | 3,809,694 | 02min 14s |
+| `safety-overflow` | 0 | 1,609,074 | 01min 06s |
+| `safety-adversary` | 0 | 45,694,376 | 47min 19s |
+| `liveness` | 0 | 52,440 | 05min 14s |
+| `liveness-retries` | 0 | 42,940 | 04min 48s |
+| `liveness-late` | 0 | 2,265 | 21s |
+| `liveness-faults` | 0 | 37,816 | 04min 13s |
+| `liveness-two-claims` | 0 | 109,710 | 11min 46s |
+| `liveness-no-timer` | 0 | 17,123 | 51s |
+| `liveness-overflow` | 0 | 21,962 | 02min 19s |
+| `liveness-adversary` | 0 | 97,463 | 06min 47s |
+| `liveness-adversary-four` | 0 | 68,943 | 03min 10s |
+| `limit-held-session` | 13 | 3,113 | 12s |
+| `limit-older-key` | 13 | 32,696 | 07s |
+
+What the bounds exclude, and why:
+
+- **Three rare faults in one behaviour** are in no configuration. Two are
+  in `safety-two-faults` and `safety-three-chunks` only, at the smallest
+  buffer sizes.
+- **Routine events beside a rare fault, without using its budget,** are
+  in `safety` only, and there one of them. With a restart, a lost reply
+  and a duplicate all free beside one rare fault, the smallest buffer
+  sizes alone gave more than 23 million states and no end after 14
+  minutes. Everywhere else a routine event counts like a rare one.
+- **The full buffer sizes** (four observations, a buffer of three, two
+  deltas in flight) are in `safety`, `liveness` and `liveness-retries`
+  only. No configuration has a window larger than the number of deltas in
+  flight, or more than five observations in a stream.
+- **The lying holder** sends one request in `safety`, two in
+  `safety-two-faults` and four in `safety-adversary`, where nothing else
+  goes wrong but a restart and a broken connection. Five requests in one
+  behaviour, two stolen streams, and a lying holder beside a second agent
+  that follows the protocol are not explored.
+- **A reply that arrives late** is one in a behaviour, never two, and
+  only the reply to a chunk or a delta. In `safety` it is the routine
+  event beside a rare fault, with two deltas in flight; elsewhere it
+  counts as a fault; `liveness-late` has one. It is not beside the four
+  requests of the lying holder: with it `safety-adversary` was stopped
+  after 17 minutes at 19.8 million states with nothing found.
+- **Retention** runs once in a behaviour, on one stream. It is in every
+  `safety-…` configuration but `safety` itself, where the run with it did
+  not end within 39 minutes (53.5 million states, nothing found); no
+  transition of the hub reads the history. It is in no liveness
+  configuration.
+- **A second agent that follows the protocol** is in `safety-two-agents`
+  and `liveness-two-claims` only, and collects at most one observation.
+- **The epoch bound** cuts every behaviour off at its fifth session (its
+  fourth in `safety-unreduced`, its third in `safety-overflow`). The
+  liveness configurations never reach their bound; the invariant
+  `Headroom` fails if they do.
+- **What two of the bounds are for** was checked by asking TLC for such a
+  state: in `safety-overflow` a delta is committed right after a snapshot
+  that an overflow caused, and in `safety-three-chunks` an assembly holds
+  two of three chunks.
+- **With nothing forgotten** (`safety-unreduced`) there is no pod
+  restart, no duplicate and no lying holder, and at most three broken
+  connections.
+- **The liveness configurations are small.** With one fairness formula
+  per agent step and per delta number TLC handles about 20 thousand
+  states a minute there, against 2 million without. None combines a rare
+  fault with a pod restart or a duplicate, none has a detach, and the
+  lying holder sends at most four requests, and four only at the smallest
+  sizes with nothing else going wrong.
+- **Without durable commits** nothing is explored but the seven broken
+  variants and the run described above.
+
+## Broken variants
+
+`link-protocol-mutants/mutants.tsv` is the list. Each row names a patch
+(or a changed constant), the configuration it runs in, the single property
+left to check, the exit status TLC must give, and what the row covers: the
+properties and the rules of this page. `make model-check-mutants` applies
+the patch to a copy of the specification and requires that exit status and
+that TLC names that property.
+
+The script holds the list of what must be covered (`REQUIRED`): S1 to S16,
+L1 to L4, the type invariant (`TypeOK`), the invariant `Headroom`, the
+failures without durable commits (`not-durable`), N1, and every rule of
+this page except those of the next section. For a liveness property TLC
+says only that a temporal property was violated; the variant's
+configuration then holds that one property and no other.
+
+Some rules have two guards, and breaking one alone changes nothing; their
+variants break both and say so:
+
+- `H3-await`: after a `Violation` the view is not continued, by `Hello`
+  (H1.6) and by the delta path (H3.3).
+- `H5-detach-epoch`: after a detach nothing of the binding is taken,
+  because the binding is refused (H0) and because its epoch is over
+  (H5.2).
+- `A7-key-change`: after a key change no delta meets a view of another
+  generation, because the agent owes a snapshot (A7) and because the hub
+  compares (H3.5). `H3-key-gen` breaks the hub's half alone, against the
+  lying holder.
+- `H2-stale-position`: an agent whose stream was written on and left is
+  not stuck, because `Stale` tells the mark (H2.4) and because the agent
+  starts a new stream on a `Stale` that tells none (A4).
+
+`N1-no-duplicates` is a control and is expected to pass: it is the broken
+variant `H2-asof` on a network that never hands a request over twice and
+never delays a reply. Nothing is noticed there. It is the reason the
+model's network does both: a reply that is late makes the agent send its
+request again, and the hub then handles the same request twice, as with a
+duplicate of the network.
+
+### Guards the model cannot turn red
+
+These are in the protocol and the implementation has them. In the model
+each is covered by another guard or defends against a state the model does
+not reach, so no broken variant can show it. The implementation tests each
+of them alone.
+
+- **The checks repeated inside the committing transaction** (the epoch at
+  commit time in H2.6 and H3.7, the assembly's snapshot at publication):
+  one step of the model is one transaction.
+- **H1.5, dropping the assembly of an older epoch.** A chunk must carry
+  the active epoch and belong to the snapshot being assembled, whose
+  identity includes the epoch.
+- **Each condition of H1.6 alone.** A resume on another stream is stopped
+  by H3.4; on another key generation by A7 and H3.5; outside the buffered
+  range by the agent, which checks the resume point against its buffer
+  and against what it sent (A4).
+- **The agent's own check of the resume point.** `Hello` is one step, so
+  the reply is never older than the buffer it was computed from.
+- **H4.1 for the stream.** A heartbeat of another stream than the
+  session's can only make the hub wait longer.
+- **H5.2 alone,** as said above, and a pending binding: no certificate of
+  a binding exists before its join.
+- **A5, a new stream after a `Violation`** rather than the same one: the
+  hub takes nothing but a snapshot either way. That the agent does not
+  stop for good is shown (`A5-stops`).
+- **A4 at `Resend`, and at `Ack` as distinct from `Duplicate`.** A
+  `Resend` answers a delta that is ahead of the position, and an `Ack`
+  tells the `seq` of its own delta: neither can tell a position beyond
+  what the agent sent. The check is shown at `Session`, at a refused
+  snapshot, at `Duplicate` and at `Alive`, each switched off alone
+  (`A4-session`, `A4-stale`, `A4-ack`, `A4-alive`).
+- **A8, the snapshot after an overflow while streaming.** Without it the
+  next delta is ahead of the position and A6 leads to the same snapshot.
+- **S10.**
+- **Alerts and the counting of refused claims** are not in the model.
+
+## From model actions to transition names
+
+The implementation names its transitions as the model does. A state-machine
+test of the real hub and agent drives the same transitions and compares the
+state of the code with the state of the model after each step.
+
+| Model action | Who | What it is |
+|---|---|---|
+| `OwnerAttach`, `OwnerDetach`, `OwnerReplace` | owner | H5 |
+| `AgentRegister` | agent, hub | The join: a certificate of the current binding; the binding becomes active |
+| `AgentConnect(a, heard)` | agent, hub | `Hello` and its reply. The hub side is `HubHello` (H1) |
+| `AgentHeartbeat` | agent, hub | `Heartbeat` and its reply. The hub side is `HubHeartbeat` (H4) |
+| `AgentStartSnapshot` | agent | A new snapshot of everything collected; its first chunk is sent |
+| `AgentSendDelta` | agent | The next delta is sent |
+| `AgentRetry` | agent | A chunk or a delta whose reply did not come is sent again |
+| `AgentCollect` | agent | An observation is collected; a full buffer overflows (A8) |
+| `AgentRestart` | agent | The pod restarts: a new stream, an empty buffer |
+| `AgentKeyChange` | agent | The digest key changes: a new key generation and a snapshot |
+| `NetFail` | network | The connection of an agent breaks |
+| `Deliver(m, heard, again, delay)`, `m` a chunk | hub, agent | `HubSnapshotChunk` (H2); the last chunk publishes (`Publish`) |
+| `Deliver(m, heard, again, delay)`, `m` a delta | hub, agent | `HubDelta` (H3); the commit is `Commit` |
+| `LateReply` | agent | A reply that was on its way arrives, after later ones |
+| `Retention` | hub | The history of a stream is deleted up to a position; the marks stay |
+| `Tick` | hub | Half a session timeout passes |
+| `HubCrash`, `HubRecover` | hub | The hub process dies and comes back |
+| `HubSync` | hub | Only without durable commits: what is committed reaches the disk |
+| `HubDatabaseLoss` | hub | H6 |
+| `AdvSteal`, `AdvHello`, `AdvChunk`, `AdvDelta`, `AdvHeartbeat` | test | The holder of the key that lies |
+| `React`, `OnSession` | agent | What the agent does with each reply (A1 to A8) |
+
+States, for the mapping function of that test:
+
+| In the model | Meaning |
+|---|---|
+| `ag[a].id` | `Unregistered`, `Registered`, `Revoked` (after a `Revoked` reply), `Orphaned` (after an `Unknown` reply) |
+| `ag[a].b`, `n` | The binding of the certificate; the incarnation: with the process they are the stream |
+| `ag[a].conn`, `e` | `Disconnected` or `Connected` with an epoch |
+| `ag[a].sync`, `asOf`, `chunk` | `NeedSnapshot`, `SendingSnapshot` (which snapshot, which chunk is awaited), `Streaming` |
+| `ag[a].collected`, `lo`, `next` | The buffer holds the deltas `lo..collected`; `lo..next-1` are sent and not acknowledged |
+| `ag[a].sent` | The highest position the agent ever sent on its stream (A4) |
+| `ag[a].ovf`, `again` | The buffer overflowed and no completed snapshot covers it yet; it overflowed while the snapshot in hand was being sent (A8) |
+| `db.att`, `b`, `revoked` | The attachment: `None`, `Pending`, `Active`, `Detached`; the binding; the bindings that were detached |
+| `db.e`, `sst` | The active epoch and the stream its session belongs to |
+| `sess` | The session timer, in memory: `Live`, `Idle` (one tick with nothing heard), `NoSession` |
+| `db.view` | The committed stream, position and key generation, or none |
+| `db.await` | Set after a `Violation`: nothing but a snapshot is taken |
+| `db.asm`, `last` | The snapshot being assembled and how many chunks of it arrived; the snapshot published last |
+| `db.win` | The (seq, hash) pairs remembered for the committed stream |
+| `db.marks` | For every stream of the binding, the highest position ever committed for it. Not history: retention never deletes it |
+| `db.log`, `gaps` | The history: the committed deltas with their hashes, and the gap markers. Retention deletes from it |
+| `late` | The replies on their way to an agent, each with its request |

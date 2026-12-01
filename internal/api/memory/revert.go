@@ -1,0 +1,156 @@
+package memory
+
+import (
+	"context"
+	"errors"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	core "github.com/minosfleet/minosd/internal/intent"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+)
+
+// memoryParts are a kept version's parts as a revert plans them. The
+// in-memory server keeps removals only as the API shows them, so a version
+// it made by a revert is planned from its texts alone.
+func memoryParts(v server.ClusterIntentVersion) []core.RevertPart {
+	out := []core.RevertPart{{Patches: textOfBody(v.Patches)}}
+	if v.Layers != nil {
+		for _, l := range *v.Layers {
+			t, _ := intent.ReadTarget(l.Target)
+			out = append(out, core.RevertPart{Layer: l.Id, Target: t.JSON, Position: int64(l.Position), Patches: textOfBody(l.Patches)})
+		}
+	}
+	return out
+}
+
+// RevertClusterIntent makes the version that reverts an apply, as the hub
+// does. The in-memory server keeps nothing of the machines before an
+// apply, so every path the reverted version added is unknown here.
+func (s *Server) RevertClusterIntent(_ context.Context, req server.RevertClusterIntentRequestObject) (server.RevertClusterIntentResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	body := req.Body
+	choices, err := intent.RevertChoices(body.Choices)
+	if err != nil {
+		return server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a path is chosen for twice"), nil)), nil
+	}
+	conflict := func(detail string, err error) server.RevertClusterIntentResponseObject {
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, detail), err))
+	}
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	in, ok := s.intents[req.ClusterId]
+	if !ok {
+		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
+	}
+	if !matchesIfMatch(req.Params.IfMatch, in.Etag) {
+		return server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again")), nil
+	}
+	ar, ok := s.applyRequests[body.ApplyRequestId]
+	if !ok || ar.ClusterId != req.ClusterId {
+		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request of the cluster")), nil
+	}
+	if !applyFinal(ar.State) {
+		return conflict("the apply request has not ended: cancel it, or wait for its end", &core.RevertError{Reason: string(server.IntentRevertRefusedApplyOpen)}), nil
+	}
+	confirmed := false
+	for _, m := range ar.Machines {
+		confirmed = confirmed || m.State == server.MachineApplyConfirmed
+	}
+	if !confirmed {
+		return conflict("no machine of the request ended confirmed: it changed nothing to revert", &core.RevertError{Reason: string(server.IntentRevertRefusedNotConfirmed)}), nil
+	}
+	if in.Version != ar.IntentVersion {
+		return conflict("the intent's current version is not the one the request applied: revert the later changes first", &core.RevertError{Reason: string(server.IntentRevertRefusedNotLatest)}), nil
+	}
+	var reverted, earlier *server.ClusterIntentVersion
+	for i, v := range s.intentHistory[req.ClusterId] {
+		switch v.Version {
+		case ar.IntentVersion:
+			reverted = &s.intentHistory[req.ClusterId][i]
+		case ar.IntentVersion - 1:
+			earlier = &s.intentHistory[req.ClusterId][i]
+		}
+	}
+	if reverted == nil || earlier == nil {
+		return conflict("the version the request applied, or the one before it, is not kept", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
+	}
+	eParts, rParts := memoryParts(*earlier), memoryParts(*reverted)
+	for _, p := range append(append([]core.RevertPart{}, eParts...), rParts...) {
+		if p.Patches != "" && !intent.Serves(p.Patches) {
+			return conflict("this hub refuses a kept text of the reverted or the earlier version", &core.RevertError{Reason: core.RevertUnreadable}), nil
+		}
+	}
+	dryRun := body.DryRun != nil && *body.DryRun
+	plan, err := core.PlanRevert(eParts, rParts, nil, choices, dryRun)
+	var re *core.RevertError
+	switch {
+	case errors.As(err, &re) && (re.Reason == core.RevertTargetChanged || re.Reason == core.RevertUnreadable):
+		return conflict("the revert cannot be made from these versions", err), nil
+	case errors.As(err, &re):
+		return server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a choice of the request is missing, not asked for, or cannot be written"), err)), nil
+	case err != nil:
+		return nil, err
+	}
+	out := server.IntentRevert{
+		ApplyRequestId: ar.Id, RevertedVersion: reverted.Version, EarlierVersion: earlier.Version,
+		CurrentVersion: in.Version, DryRun: dryRun, Paths: intent.RevertPaths(plan.Entries),
+	}
+	var text string
+	var textRemovals []core.Removal
+	keep := map[string]core.RevertPart{}
+	for _, p := range plan.Parts {
+		if refused := checkText(p.Patches); refused != nil {
+			pr := intent.RevertProblem(problem(422, "the new text is refused as a save would refuse it"), &core.RevertError{Reason: string(server.IntentRevertRefusedTextRefused)})
+			pr.Refused = &refused
+			return server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(pr), nil
+		}
+		if _, err := core.PartLeaves(p.Patches, p.Removals); err != nil && (p.Patches != "" || len(p.Removals) > 0) {
+			return server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a value cannot stand at its path beside what the part says"), &core.RevertError{Reason: core.RevertValueNotWritable})), nil
+		}
+		if p.Layer == "" {
+			text, textRemovals = p.Patches, p.Removals
+			continue
+		}
+		keep[p.Layer] = p
+	}
+	if dryRun {
+		return server.RevertClusterIntent200JSONResponse{Body: out, Headers: server.RevertClusterIntent200ResponseHeaders{ETag: quoteETag(in.Etag)}}, nil
+	}
+	for id := range s.intentLayers[req.ClusterId] {
+		if _, ok := keep[id]; !ok {
+			delete(s.intentLayers[req.ClusterId], id)
+			s.events.publish(server.ResourceKindIntentLayer, id, server.Deleted, req.ClusterId)
+		}
+	}
+	for _, p := range plan.Parts {
+		if p.Layer == "" {
+			continue
+		}
+		target, _, err := intent.StoredTarget(p.Target)
+		if err != nil {
+			return nil, err
+		}
+		if s.intentLayers[req.ClusterId] == nil {
+			s.intentLayers[req.ClusterId] = map[string]*server.IntentLayer{}
+		}
+		l := &server.IntentLayer{Id: p.Layer, ClusterId: req.ClusterId, Target: target, Position: int32(p.Position),
+			SavedBy: server.Actor{Kind: server.ActorKindAnonymous}, SavedAt: s.now(), Etag: s.nextETag(), Removals: intent.RemovalViews(p.Removals)}
+		if p.Patches != "" {
+			l.Patches = ptr(p.Patches)
+		}
+		s.intentLayers[req.ClusterId][p.Layer] = l
+		s.events.publish(server.ResourceKindIntentLayer, p.Layer, server.Updated, req.ClusterId)
+	}
+	next := s.saveIntent(req.ClusterId, text, in)
+	next.Removals = intent.RemovalViews(textRemovals)
+	if h := s.intentHistory[req.ClusterId]; len(h) > 0 {
+		h[len(h)-1].Removals = next.Removals
+	}
+	s.events.publish(server.ResourceKindClusterIntent, next.Id, server.Updated, req.ClusterId)
+	view := readable(next)
+	out.Intent = &view
+	return server.RevertClusterIntent200JSONResponse{Body: out, Headers: server.RevertClusterIntent200ResponseHeaders{ETag: quoteETag(next.Etag)}}, nil
+}

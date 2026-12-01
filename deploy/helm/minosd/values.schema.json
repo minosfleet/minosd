@@ -1,0 +1,283 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Values of the minosd chart",
+  "description": "Every object refuses keys that are not listed. Kubernetes objects passed through (affinity, tolerations, peers, egress rules) are checked by the API server.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image", "hub", "roles", "store", "persistence", "service", "serviceAccount", "networkPolicy"],
+  "definitions": {
+    "name": {
+      "description": "A Kubernetes object name (DNS-1123 subdomain).",
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+    },
+    "optionalName": {
+      "anyOf": [{ "type": "string", "maxLength": 0 }, { "$ref": "#/definitions/name" }]
+    },
+    "duration": {
+      "description": "A Go duration such as 30m, 12h or 1h30m.",
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+    },
+    "httpsURL": {
+      "type": "string",
+      "pattern": "^https://[^\\s/?#]+(/[^\\s?#]*)?$"
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "replicas"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "replicas": { "type": "integer", "minimum": 1, "maximum": 20 }
+      }
+    },
+    "quantities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": { "type": ["string", "number"] },
+        "memory": { "type": ["string", "number"] },
+        "ephemeral-storage": { "type": ["string", "number"] }
+      }
+    },
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "objectList": {
+      "type": "array",
+      "items": { "type": "object" }
+    }
+  },
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "tag", "digest", "pullPolicy"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1, "pattern": "^[^\\s:@]+(:[0-9]+)?(/[^\\s:@]+)*$" },
+        "tag": { "type": "string", "pattern": "^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$" },
+        "digest": { "type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/name" }
+    },
+    "hub": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["publicURL", "oidc", "drainDelaySeconds", "shutdownGraceSeconds", "tls", "link"],
+      "properties": {
+        "publicURL": {
+          "description": "Required: the https address of the hub, without a path.",
+          "type": "string",
+          "pattern": "^https://[^\\s/?#]+/?$"
+        },
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["issuer", "clientID", "clientSecret", "scopes", "groupsClaim", "offlineAccess", "caConfigMap"],
+          "properties": {
+            "issuer": { "description": "Required: the issuer URL, https.", "$ref": "#/definitions/httpsURL" },
+            "clientID": { "description": "Required.", "type": "string", "minLength": 1 },
+            "clientSecret": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["existingSecret", "key"],
+              "properties": {
+                "existingSecret": { "$ref": "#/definitions/optionalName" },
+                "key": { "type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$" }
+              }
+            },
+            "scopes": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[\\x21\\x23-\\x2b\\x2d-\\x5b\\x5d-\\x7e]+$" }
+            },
+            "groupsClaim": { "type": "string", "minLength": 1 },
+            "offlineAccess": { "type": "boolean" },
+            "caConfigMap": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "key"],
+              "properties": {
+                "name": { "$ref": "#/definitions/optionalName" },
+                "key": { "type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$" }
+              }
+            }
+          }
+        },
+        "bootstrapAdminSubject": { "type": "string" },
+        "sessionLifetime": { "$ref": "#/definitions/duration" },
+        "sessionIdle": { "$ref": "#/definitions/duration" },
+        "groupsMaxAge": { "$ref": "#/definitions/duration" },
+        "groupsRefresh": { "$ref": "#/definitions/duration" },
+        "agentStale": { "$ref": "#/definitions/duration" },
+        "agentSilence": { "$ref": "#/definitions/duration" },
+        "agentImage": {
+          "description": "The agent's image, pinned by digest, that attach links serve; empty for no attach links. The hub checks it again at its start.",
+          "type": "string",
+          "pattern": "^([a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[a-f0-9]{64})?$"
+        },
+        "agentManageImage": {
+          "description": "The agent's image of the manage mode, pinned by digest, that the console names in the owner's command; empty: the owner writes it. The hub checks it again at its start.",
+          "type": "string",
+          "pattern": "^([a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[a-f0-9]{64})?$"
+        },
+        "publicTLSPin": { "type": "string", "pattern": "^(sha256//[A-Za-z0-9+/]{43}=)?$" },
+        "publicTLSTrusted": { "type": "boolean" },
+        "logLevel": { "enum": ["debug", "info", "warn", "error"] },
+        "otlpEndpoint": { "anyOf": [{ "type": "string", "maxLength": 0 }, { "type": "string", "pattern": "^https?://\\S+$" }] },
+        "drainDelaySeconds": { "type": "integer", "minimum": 0, "maximum": 300 },
+        "shutdownGraceSeconds": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "link": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["publicAddress"],
+          "properties": {
+            "publicAddress": {
+              "description": "Required: the host and port agents reach the hub's link at. A DNS host name (labels of letters, digits and hyphens, none empty) or an IP address (IPv6 in brackets), and a port from 1 to 65535 without leading zeros. The pattern catches the usual mistakes and is looser than the hub, which decides at its start: a name over 253 characters, a name whose last label is a number, a malformed IPv6 literal, brackets around something that is not an IPv6 address, or an unspecified address passes here and stops the hub.",
+              "type": "string",
+              "pattern": "^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\\[[0-9A-Fa-f:.]+\\]):(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3})$"
+            }
+          }
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["existingSecret"],
+          "properties": {
+            "existingSecret": { "$ref": "#/definitions/optionalName" }
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["all", "api", "worker", "gateway"],
+      "properties": {
+        "all": { "$ref": "#/definitions/role" },
+        "api": { "$ref": "#/definitions/role" },
+        "worker": { "$ref": "#/definitions/role" },
+        "gateway": { "$ref": "#/definitions/role" }
+      }
+    },
+    "store": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["sqlite"] }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "existingClaim", "storageClassName", "size", "accessModes", "keepOnUninstall"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "existingClaim": { "$ref": "#/definitions/optionalName" },
+        "storageClassName": { "anyOf": [{ "type": "string", "maxLength": 0 }, { "$ref": "#/definitions/name" }] },
+        "size": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$" },
+        "accessModes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["ReadWriteOnce", "ReadWriteOncePod", "ReadWriteMany", "ReadOnlyMany"] }
+        },
+        "keepOnUninstall": { "type": "boolean" }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": { "$ref": "#/definitions/quantities" },
+        "limits": { "$ref": "#/definitions/quantities" }
+      }
+    },
+    "preStopSleepSeconds": { "type": "integer", "minimum": 0, "maximum": 120 },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "port", "opsPort", "link"],
+      "properties": {
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "opsPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "link": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "port", "annotations"],
+          "properties": {
+            "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "annotations": { "$ref": "#/definitions/stringMap" }
+          }
+        }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["create", "name"],
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "$ref": "#/definitions/optionalName" },
+        "annotations": { "$ref": "#/definitions/stringMap" }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "ingress", "egress"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["api", "ops", "link"],
+          "properties": {
+            "api": { "$ref": "#/definitions/objectList" },
+            "ops": { "$ref": "#/definitions/objectList" },
+            "link": { "$ref": "#/definitions/objectList" }
+          }
+        },
+        "egress": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "to": { "$ref": "#/definitions/objectList" },
+              "ports": { "$ref": "#/definitions/objectList" }
+            }
+          }
+        }
+      }
+    },
+    "podAnnotations": { "$ref": "#/definitions/stringMap" },
+    "podLabels": {
+      "description": "Extra labels of the pods; the chart's own label keys are refused.",
+      "allOf": [
+        { "$ref": "#/definitions/stringMap" },
+        {
+          "propertyNames": {
+            "not": {
+              "enum": ["app.kubernetes.io/name", "app.kubernetes.io/instance", "app.kubernetes.io/component", "minosd.io/serves-api"]
+            }
+          }
+        }
+      ]
+    },
+    "nodeSelector": { "$ref": "#/definitions/stringMap" },
+    "tolerations": { "$ref": "#/definitions/objectList" },
+    "affinity": { "type": "object" },
+    "priorityClassName": { "type": "string" }
+  }
+}

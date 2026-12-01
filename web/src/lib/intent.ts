@@ -1,0 +1,162 @@
+// The words of a cluster's intent: how a path stands on a node, why the hub
+// refused a part of the text, and how the nodes of a cluster add up. The
+// enums of the contract are open: a value this interface does not know is
+// shown plainly, never dropped.
+
+import type { IntentPathResult, IntentRefusalReason, IntentReport } from "../api/gen/minosd.schemas";
+import type { Tone } from "./attention";
+
+/** The states of a path on a node, worst first, with how each is shown. */
+export const states = [
+  { state: "invalid", tone: "crit", word: "invalid" },
+  { state: "differs", tone: "warn", word: "differs" },
+  { state: "absent", tone: "off", word: "absent" },
+  { state: "matches", tone: "ok", word: "matches" },
+] as const satisfies readonly { state: string; tone: Tone | "ok"; word: string }[];
+
+export type ShownState = (typeof states)[number]["state"];
+
+/** How a node stands as a whole: its worst path, or "not compared" when its report is not against the current version. */
+export function worstOf(r: IntentReport): ShownState | "notCompared" {
+  if (r.comparison !== "current") {
+    return "notCompared";
+  }
+  for (const s of states) {
+    if (r.paths.some((p) => p.state === s.state)) {
+      return s.state;
+    }
+  }
+  return "matches";
+}
+
+/** Why a part was refused, in a few words. Never a value of the text: the hub sends none. */
+export function reasonWords(reason: IntentRefusalReason | string): string {
+  switch (reason) {
+    case "keyMaterial":
+      return "Key material or a credential. Set secrets with talosctl.";
+    case "redactedPath":
+      return "Talos hides this field, so it could never be compared.";
+    case "secretField":
+      return "Refused whatever it holds (files, manifests, environment). Set it with talosctl.";
+    case "json6902":
+      return "A JSON patch. Write it as a strategic-merge patch.";
+    case "notYaml":
+      return "Not YAML the hub takes: no anchors, aliases or repeated keys.";
+    case "notConfigDocument":
+      return "Not a Talos configuration document.";
+    case "empty":
+      return "No document, only comments or blank lines.";
+    case "patchDirective":
+      return "A merge directive. Say what the node has instead.";
+    case "limit":
+      return "Over a limit: at most 1,000 paths, of bounded length.";
+    default:
+      return `Refused (${reason}).`;
+  }
+}
+
+/** The key of a path: its document and its path. */
+export const pathKey = (p: Pick<IntentPathResult, "document" | "path">) => `${p.document}\u0000${p.path}`;
+
+/** A field of the v1alpha1 document that a Talos line moved into a document of its own. */
+export interface MovedField {
+  /** The first Talos line, major and minor, where the old field is refused. */
+  since: readonly [number, number];
+  /** The old field, as the agent's message names it. */
+  from: string;
+  /** The document that holds it now, and its key there (same shape as before). */
+  kind: string;
+  to: string;
+  /** What it is, in words: "On Talos 1.14 node labels are in …". */
+  what: string;
+}
+
+/**
+ * The fields Talos moved, in one place. Checked against the Talos machinery v1.14.5
+ * (config/types/k8s/node.go: KubeNodeConfigV1Alpha1.V1Alpha1ConflictValidate refuses each old
+ * field while the configuration holds a KubeNodeConfig, which `talosctl gen config` of 1.14
+ * writes: internal/intent/testdata/corpus/gen-config-1.14-*.yaml), and against the agent's
+ * message for it (internal/agent/compare/compare_test.go, TestAPartTheMachineWouldRefuse:
+ * "the patched configuration fails Talos validation at machine.nodeLabels" on 1.14).
+ */
+export const movedFields: readonly MovedField[] = [
+  { since: [1, 14], from: "machine.nodeLabels", kind: "KubeNodeConfig", to: "labels", what: "node labels" },
+  { since: [1, 14], from: "machine.nodeAnnotations", kind: "KubeNodeConfig", to: "annotations", what: "node annotations" },
+  { since: [1, 14], from: "machine.nodeTaints", kind: "KubeNodeConfig", to: "taints", what: "node taints" },
+  { since: [1, 14], from: "machine.kubelet.nodeIP", kind: "KubeNodeConfig", to: "nodeIP", what: "the kubelet's node IP" },
+  { since: [1, 14], from: "machine.kubelet.registerWithFQDN", kind: "KubeNodeConfig", to: "registerWithFQDN", what: "registerWithFQDN" },
+  { since: [1, 14], from: "machine.kubelet.skipNodeRegistration", kind: "KubeNodeConfig", to: "skipNodeRegistration", what: "skipNodeRegistration" },
+];
+
+/** A Talos version's line as major and minor ("v1.14.5" -> [1, 14]), or undefined. */
+function lineOf(version: string | undefined): [number, number] | undefined {
+  const m = /^v?(\d+)\.(\d+)\./.exec(version ?? "");
+  return m ? [Number(m[1]), Number(m[2])] : undefined;
+}
+
+/**
+ * The moved field an invalid path's message names on a machine of that Talos version, with the
+ * line in words ("1.14"); undefined when the message names no moved field or the line predates it.
+ */
+export function movedFor(message: string | undefined, talosVersion: string | undefined): { field: MovedField; line: string } | undefined {
+  const at = / at (\S+)$/.exec(message ?? "")?.[1];
+  const line = lineOf(talosVersion);
+  if (!at || !line) {
+    return undefined;
+  }
+  const field = movedFields.find((f) => (at === f.from || at.startsWith(`${f.from}.`)) && (line[0] > f.since[0] || (line[0] === f.since[0] && line[1] >= f.since[1])));
+  return field ? { field, line: `${line[0]}.${line[1]}` } : undefined;
+}
+
+/**
+ * The owner's own block of a moved field, written as the document that holds it now; undefined
+ * when the text has no such block. A plain reading of the YAML by indentation: the block keeps
+ * its lines as the owner wrote them.
+ */
+export function movedText(patches: string, f: MovedField): string | undefined {
+  const names = f.from.split(".");
+  const lines = patches.split("\n");
+  const indent = (l: string) => l.length - l.trimStart().length;
+  const key = (l: string) => /^\s*([A-Za-z][A-Za-z0-9]*):(.*)$/.exec(l);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const m = key(line);
+    if (!m || m[1] !== names[names.length - 1]) {
+      continue;
+    }
+    // Its parents, read upwards by indentation, must be the field's own.
+    const own = indent(line);
+    const parents: string[] = [];
+    for (let j = i - 1, at = own; j >= 0 && at > 0; j--) {
+      const l = lines[j] ?? "";
+      if (!l.trim() || l.trimStart().startsWith("#") || indent(l) >= at) {
+        continue;
+      }
+      if (l.startsWith("---")) {
+        break;
+      }
+      at = indent(l);
+      parents.unshift(key(l)?.[1] ?? "");
+    }
+    if (parents.join(".") !== names.slice(0, -1).join(".")) {
+      continue;
+    }
+    const body: string[] = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j] ?? "";
+      if (!l.trim()) {
+        continue;
+      }
+      if (indent(l) <= own) {
+        break;
+      }
+      body.push(l.slice(own));
+    }
+    const rest = (m[2] ?? "").trimEnd();
+    if (!rest.trim() && !body.length) {
+      return undefined;
+    }
+    return [`apiVersion: v1alpha1`, `kind: ${f.kind}`, `${f.to}:${rest}`, ...body].join("\n");
+  }
+  return undefined;
+}

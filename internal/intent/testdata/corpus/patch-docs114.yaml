@@ -1,0 +1,46 @@
+apiVersion: v1alpha1
+kind: KubeletConfig
+extraArgs:
+  anonymous-auth: "false"
+  rotate-server-certificates: "true"
+---
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+extraArgs:
+  authorization-mode: Node,RBAC
+  enable-bootstrap-token-auth: "true"
+---
+apiVersion: v1alpha1
+kind: KubeControllerManagerConfig
+extraArgs:
+  use-service-account-credentials: "true"
+---
+apiVersion: v1alpha1
+kind: SysctlConfig
+params:
+  kernel.keys.maxkeys: "2000"
+---
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+encryption:
+  provider: luks2
+  keySize: 4096
+  keys:
+    - slot: 0
+      tpm: {}
+---
+apiVersion: v1alpha1
+kind: ImageVerificationConfig
+rules:
+  - image: registry.example.com/*
+    keyless:
+      issuer: https://token.actions.githubusercontent.com
+      subject: https://github.com/example/repo/.github/workflows/release.yml@refs/heads/main
+---
+apiVersion: v1alpha1
+kind: BondConfig
+name: bond0
+links: [eth0, eth1]
+bondMode: 802.3ad
+adUserPortKey: 1

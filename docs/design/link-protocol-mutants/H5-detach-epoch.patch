@@ -1,0 +1,20 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -475,7 +475,7 @@
+ \* H3
+ HubDelta(m) ==
+   LET v == db.view IN
+-  IF ~BindingActive(m.b) THEN Refuse(m)
++  IF m.b # db.b THEN Refuse(m)
+   ELSE IF m.e # db.e THEN Fenced
+   ELSE IF db.sst # m.st THEN Fenced
+   \* After a second payload nothing but a snapshot is taken.
+@@ -673,7 +673,7 @@
+ \* whatever its epoch, and its session is closed.
+ Detached(hub) ==
+   [hub EXCEPT !.att = "Detached", !.revoked = @ \cup {hub.b},
+-              !.e = @ + 1, !.sst = None, !.asm = None, !.win = {}]
++              !.asm = None, !.win = {}]
+ 
+ \* H5: detach.
+ OwnerDetach ==

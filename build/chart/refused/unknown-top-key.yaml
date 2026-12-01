@@ -1,0 +1,9 @@
+# expect: at '': additional properties 'replica' not allowed
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+replica: 2

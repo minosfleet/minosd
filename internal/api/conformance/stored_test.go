@@ -1,0 +1,519 @@
+package conformance_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/memory"
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/hub"
+	"github.com/minosfleet/minosd/internal/hub/apiserver"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/obs"
+	"github.com/minosfleet/minosd/internal/pki"
+	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/store/postgres"
+	"github.com/minosfleet/minosd/internal/store/postgres/pgtest"
+	"github.com/minosfleet/minosd/internal/store/sqlite"
+)
+
+// The identity provider the hub of the tests is configured for. Nothing
+// contacts it: sessions are started directly (auth.Service.StartSession),
+// and the sign-in itself has its own tests in package auth.
+const (
+	testIssuer       = "https://idp.example.test"
+	bootstrapSubject = "conformance-admin"
+)
+
+// What the hub of the tests serves attach links with.
+const (
+	testPublicURL        = "https://minosd.example.test"
+	testAgentImage       = "registry.example.test/minosd/minosd-agent:v0.1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	testAgentManageImage = "registry.example.test/minosd/minosd-agent-manage:v0.1.0@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+	testPin              = "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+)
+
+// groupsMaxAge is for how long the hub of the tests believes the groups of a
+// sign-in. It differs from both session durations (an hour), so that a hub
+// that took one of those for it is seen by TestGroupsCountWhatGrants.
+const groupsMaxAge = 3 * time.Hour
+
+// streamInterval is how often an event stream of the tests checks that its
+// credential still works.
+const streamInterval = 50 * time.Millisecond
+
+// storedHub is the hub as it runs, on a store of its own: the public
+// handler exactly as hub.NewAPI assembles it for the binary, and the jobs.
+type storedHub struct {
+	// path is the file of the store; empty when it is PostgreSQL.
+	path    string
+	store   store.Store
+	api     *hub.API
+	metrics *obs.Metrics
+	url     string
+
+	// logs is everything the hub logged.
+	logs *lockedBuffer
+
+	// linkCA is the link CA whose certificate the hub's attach links
+	// serve.
+	linkCA *pki.CA
+
+	// holding is the hold a test has set on the next detach, if any.
+	holding atomic.Pointer[hold]
+
+	// failFetchAudit makes the store refuse the next audit entry of a
+	// served fetch of an attach link, as a failed write would.
+	failFetchAudit atomic.Bool
+}
+
+// The moments of a detach at which a test can hold the call.
+const (
+	// callArrived: the hub has the request and has not looked at it.
+	callArrived = "the call arrived"
+	// changeMade: the cluster is deleted in a transaction that is not
+	// committed.
+	changeMade = "the change is made and not committed"
+	// changeCommitted: the cluster is gone and the audit entry of the call
+	// is about to be written.
+	changeCommitted = "the change is committed and its entry is not written"
+)
+
+// hold stops one detach at one moment, so that a test can do something at
+// exactly that moment (close the connection) instead of guessing it with a
+// timer. The hub runs as it is: the hold sits in front of its handler and
+// around its store, and passes everything else through.
+type hold struct {
+	at string
+
+	// request receives the context of the call when it arrives.
+	request chan context.Context
+	// held is closed when the call has stopped at the moment.
+	held chan struct{}
+	// resume is closed to let the call go on (see release).
+	resume chan struct{}
+	// done is closed when the hub has finished with the call.
+	done chan struct{}
+
+	stop, let sync.Once
+}
+
+// release lets the held call go on.
+func (h *hold) release() { h.let.Do(func() { close(h.resume) }) }
+
+// holdNextDetach sets a hold on the next detach. The test releases the call
+// and clears the hold with s.holding.Store(nil); a test that fails before it
+// did leaves no call held, so that the server can close.
+func (s *storedHub) holdNextDetach(t *testing.T, at string) *hold {
+	t.Helper()
+	h := &hold{at: at, request: make(chan context.Context, 1), held: make(chan struct{}), resume: make(chan struct{}), done: make(chan struct{})}
+	s.holding.Store(h)
+	t.Cleanup(h.release)
+	return h
+}
+
+// reached holds the call when a hold is set for this moment.
+func (s *storedHub) reached(at string) {
+	h := s.holding.Load()
+	if h == nil || h.at != at {
+		return
+	}
+	h.stop.Do(func() { close(h.held) })
+	<-h.resume
+}
+
+// serve is the handler of the hub with the hold in front of it.
+func (s *storedHub) serve(w http.ResponseWriter, r *http.Request) {
+	h := s.holding.Load()
+	if h == nil || r.Method != http.MethodDelete {
+		s.api.Handler.ServeHTTP(w, r)
+		return
+	}
+	select {
+	case h.request <- r.Context():
+	default: // a second detach under one hold is not held
+		s.api.Handler.ServeHTTP(w, r)
+		return
+	}
+	defer close(h.done)
+	s.reached(callArrived)
+	s.api.Handler.ServeHTTP(w, r)
+}
+
+// holdingStore is the store of the hub with the hold around its writes.
+type holdingStore struct {
+	store.Store
+	hub *storedHub
+}
+
+func (s holdingStore) Write(ctx context.Context, fn func(store.Queries) error) error {
+	return s.Store.Write(ctx, func(q store.Queries) error { return fn(holdingQueries{Queries: q, hub: s.hub}) })
+}
+
+type holdingQueries struct {
+	store.Queries
+	hub *storedHub
+}
+
+func (q holdingQueries) DeleteCluster(ctx context.Context, id string) (bool, error) {
+	found, err := q.Queries.DeleteCluster(ctx, id)
+	q.hub.reached(changeMade)
+	return found, err
+}
+
+func (q holdingQueries) InsertAuditEvent(ctx context.Context, e store.AuditEvent) error {
+	if e.Action == "deleteCluster" && e.Outcome == "success" {
+		q.hub.reached(changeCommitted)
+	}
+	if e.Action == "fetchAttachLink" && e.Outcome == "success" && q.hub.failFetchAudit.CompareAndSwap(true, false) {
+		return errors.New("the store refused the write (test)")
+	}
+	return q.Queries.InsertAuditEvent(ctx, e)
+}
+
+var _ backend = (*storedHub)(nil)
+
+// agentAnswers is the agent gateway of the tests: every agent answers a
+// refresh. The real gateway is built separately.
+type agentAnswers struct{}
+
+func (agentAnswers) Refresh(context.Context, string) error { return nil }
+
+// envStore chooses the store of the hub of the tests: "postgres" runs it on
+// a database of the PostgreSQL server of the tests (make
+// store-postgres-test sets it), anything else on a SQLite file.
+const envStore = "MINOSD_TEST_STORE"
+
+// openTestStore opens the store of a hub of the tests. path is the SQLite
+// file, empty on PostgreSQL.
+func openTestStore(ctx context.Context, t *testing.T) (store.Store, string, error) {
+	if os.Getenv(envStore) == "postgres" {
+		st, err := postgres.Open(ctx, pgtest.Get(t).Database(t))
+		return st, "", err
+	}
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	st, err := sqlite.Open(ctx, path)
+	return st, path, err
+}
+
+func newStoredHub(t *testing.T, change func(*hub.APIOptions)) *storedHub {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	st, path, err := openTestStore(ctx, t)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	logs := &lockedBuffer{}
+	log := slog.New(slog.NewJSONHandler(logs, nil))
+	tracing, err := obs.NewTracing(ctx, "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake := make(chan struct{}, 1)
+	metrics := obs.NewMetrics("test")
+	linkCA, err := pki.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &storedHub{path: path, store: st, metrics: metrics, logs: logs, linkCA: linkCA}
+	opts := hub.APIOptions{
+		Store: holdingStore{Store: st, hub: s}, Log: log, Metrics: metrics, Tracing: tracing,
+		Auth: auth.Config{Issuer: testIssuer, BootstrapAdminSubject: bootstrapSubject, SessionLifetime: time.Hour, SessionIdle: time.Hour, GroupsMaxAge: groupsMaxAge},
+		OIDC: auth.OIDCConfig{Issuer: testIssuer, ClientID: "minosd", PublicURL: "https://minosd.example.test"},
+		Wake: func() {
+			select {
+			case wake <- struct{}{}:
+			default:
+			}
+		},
+		KeepAlive: streamInterval,
+		AttachLinks: apiserver.AttachLinks{PublicURL: testPublicURL, AgentImage: testAgentImage, AgentManageImage: testAgentManageImage, LinkURL: "https://link.example.test:8443",
+			LinkCAPEM: linkCA.CertificatePEM(), Pin: testPin},
+		// The tests fetch many links from one address; the limit has a
+		// test of its own.
+		AttachFetchBurst: 10000,
+	}
+	if change != nil {
+		change(&opts)
+	}
+	api, err := hub.NewAPI(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := &hub.Jobs{Store: st, Events: api.Events, Refresher: agentAnswers{}, Log: log, Poll: 20 * time.Millisecond, Wake: wake,
+		Sweep: time.Hour, SessionIdle: time.Hour, IdempotencyTTL: apiserver.IdempotencyTTL}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		jobs.Run(ctx)
+	}()
+	s.api = api
+	ts := httptest.NewServer(http.HandlerFunc(s.serve))
+	t.Cleanup(func() {
+		ts.Close()
+		cancel()
+		<-done
+		_ = st.Close()
+	})
+	s.url = ts.URL
+	return s
+}
+
+// user makes a user known to the hub, as their first sign-in would, and
+// returns their id.
+func (s *storedHub) user(t *testing.T, subject string, groups ...string) string {
+	t.Helper()
+	ctx := context.Background()
+	id := "us-test-" + subject
+	if err := s.store.Write(ctx, func(q store.Queries) error {
+		now := store.Micros(time.Now())
+		if err := q.InsertUser(ctx, store.User{ID: id, Issuer: testIssuer, Subject: subject, Etag: "1", CreatedAt: now,
+			LastSignInAt: sql.NullInt64{Int64: now, Valid: true}, GroupsReadAt: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
+			return err
+		}
+		return q.ReplaceUserGroups(ctx, id, groups)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// SignIn records what a sign-in tells the hub of a user, as the sign-in
+// does: its time, the groups of its claim, and that the claim was present.
+func (s *storedHub) SignIn(userID string, groups []string, at time.Time) error {
+	ctx := context.Background()
+	return s.store.Write(ctx, func(q store.Queries) error {
+		u, err := q.GetUser(ctx, userID)
+		if err != nil {
+			return err
+		}
+		u.LastSignInAt = sql.NullInt64{Int64: store.Micros(at), Valid: true}
+		u.GroupsReadAt = u.LastSignInAt
+		u.GroupsClaim, u.GroupsDropped = sql.NullString{String: "present", Valid: true}, 0
+		if _, err := q.UpdateUserSignIn(ctx, u); err != nil {
+			return err
+		}
+		return q.ReplaceUserGroups(ctx, userID, groups)
+	})
+}
+
+// counter reads one counter of the hub's metrics, summed over the series
+// that carry the given label value.
+func (s *storedHub) counter(t *testing.T, name, label, value string) float64 {
+	t.Helper()
+	families, err := s.metrics.Registry.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0.0
+	for _, f := range families {
+		if f.GetName() != name {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == label && l.GetValue() == value {
+					total += m.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	return total
+}
+
+// credential is what a client of the tests presents.
+type credential struct {
+	cookie string // the value of the session cookie
+	bearer string // a hub-issued token
+}
+
+// session starts a browser session of a user.
+func (s *storedHub) session(t *testing.T, userID string) *credential {
+	t.Helper()
+	value, err := s.api.Auth.StartSession(context.Background(), userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &credential{cookie: value}
+}
+
+// client returns an HTTP client that presents a credential with every
+// request, or nothing when cred is nil.
+func (s *storedHub) client(t *testing.T, cred *credential) *http.Client {
+	t.Helper()
+	return &http.Client{Transport: presenting{cred: cred, next: http.DefaultTransport}}
+}
+
+// presenting adds a credential to requests that carry none of their own.
+type presenting struct {
+	cred *credential
+	next http.RoundTripper
+}
+
+func (p presenting) RoundTrip(r *http.Request) (*http.Response, error) {
+	if p.cred != nil && r.Header.Get("Authorization") == "" && r.Header.Get("Cookie") == "" {
+		r = r.Clone(r.Context())
+		if p.cred.bearer != "" {
+			r.Header.Set("Authorization", "Bearer "+p.cred.bearer)
+		}
+		if p.cred.cookie != "" {
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: p.cred.cookie})
+		}
+	}
+	return p.next.RoundTrip(r)
+}
+
+// Observe passes a report to the hub as the agent gateway will.
+func (s *storedHub) Observe(clusterID string, o memory.Observation) error {
+	machines := make([]apiserver.ObservedMachine, len(o.Machines))
+	for i, m := range o.Machines {
+		machines[i] = apiserver.ObservedMachine(m)
+	}
+	return s.api.Server.Observe(context.Background(), clusterID, apiserver.Observation{
+		AgentVersion: o.AgentVersion, KubernetesVersion: o.KubernetesVersion, Machines: machines,
+		Health: o.Health, Changes: o.Changes, Components: o.Components, Settings: o.Settings, Rewrite: o.Rewrite,
+	})
+}
+
+// UseJoinToken spends a join token as the agent gateway will. The refusal is
+// reported as the in-memory implementation reports it, so that one test
+// reads both.
+func (s *storedHub) UseJoinToken(secret string) (string, error) {
+	id, err := s.api.Server.UseJoinToken(context.Background(), secret)
+	if errors.Is(err, apiserver.ErrJoinTokenRefused) {
+		return "", memory.ErrJoinTokenRefused
+	}
+	return id, err
+}
+
+// FetchAttachLink spends an attach link as its fetch does. The refusal is
+// reported as the in-memory implementation reports it.
+func (s *storedHub) FetchAttachLink(value string) error {
+	_, err := s.api.Server.FetchAttachLink(context.Background(), value, apiserver.Fetcher{SourceAddress: "192.0.2.1"})
+	if errors.Is(err, apiserver.ErrAttachLinkRefused) {
+		return memory.ErrAttachLinkRefused
+	}
+	return err
+}
+
+func (s *storedHub) FirstEventID() string { return s.api.Server.FirstEventID() }
+
+// TestMachineIDsAgree: the tests name machines by memory.MachineID for both
+// implementations.
+func TestMachineIDsAgree(t *testing.T) {
+	if a, b := memory.MachineID("cl-1", "uuid-1"), apiserver.MachineID("cl-1", "uuid-1"); a != b {
+		t.Errorf("machine ids differ: %s, %s", a, b)
+	}
+}
+
+func (s *storedHub) ReportIntent(machineID string, r server.IntentReport) error {
+	return s.api.Server.ReportIntent(machineID, r)
+}
+
+// applyLink is the hub's side of apply requests on the agent link, on the
+// store of this hub.
+func (s *storedHub) applyLink() *apiserver.ApplyLink {
+	return &apiserver.ApplyLink{Audit: s.api.Audit, Events: func() events.Publisher { return s.api.Events }}
+}
+
+func (s *storedHub) SetAgentMode(clusterID string, manage, chooses bool) error {
+	ctx := context.Background()
+	var announce func()
+	err := s.store.Write(ctx, func(q store.Queries) (err error) {
+		announce, err = s.applyLink().Mode(ctx, q, clusterID, manage, chooses, 0, 0, 0, time.Now().UTC())
+		return err
+	})
+	if err == nil && announce != nil {
+		announce()
+	}
+	return err
+}
+
+// ReportApply drives the hub's side of the link as the agent would: the
+// request is offered, and the machines are reported, running or ended.
+func (s *storedHub) ReportApply(id string, state server.ApplyRequestState, reason *server.ApplyRequestReason, machines []server.MachineApplyProgress) error {
+	ctx := context.Background()
+	var r store.ApplyRequest
+	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		r, err = q.GetApplyRequest(ctx, id)
+		return err
+	}); err != nil {
+		return err
+	}
+	link := s.applyLink()
+	write := func(fn func(q store.Queries) (func(), error)) error {
+		var announce func()
+		err := s.store.Write(ctx, func(q store.Queries) (err error) {
+			announce, err = fn(q)
+			return err
+		})
+		if err == nil && announce != nil {
+			announce()
+		}
+		return err
+	}
+	if r.State == string(server.ApplyPending) {
+		// What the hub decides in the poll is committed, as on the link,
+		// also when it gives nothing.
+		offered := false
+		if err := write(func(q store.Queries) (func(), error) {
+			offer, announce, err := link.Offer(ctx, q, r.ClusterID, 1, time.Now().UTC())
+			offered = offer.GetRequest() == id
+			return announce, err
+		}); err != nil {
+			return err
+		}
+		if !offered {
+			return errors.New("the request was not offered")
+		}
+	}
+	if state == server.ApplySent {
+		return nil
+	}
+	req := &linkv1alpha1.ApplyProgressRequest{Epoch: 1, Stream: "s", Request: id, Phase: linkv1alpha1.ApplyPhase_APPLY_PHASE_RUNNING}
+	if state == server.ApplyDone || state == server.ApplyFailed || state == server.ApplyCanceled {
+		req.Phase = linkv1alpha1.ApplyPhase_APPLY_PHASE_ENDED
+		if len(machines) == 0 && reason != nil {
+			req.Refused = string(*reason)
+		}
+	}
+	for _, m := range machines {
+		st := &linkv1alpha1.MachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane, State: string(m.State)}
+		if m.Reason != nil {
+			st.Reason = string(*m.Reason)
+		}
+		// The agent's clock, as its report carries it.
+		if m.StartedAt != nil {
+			st.StartedMicros = m.StartedAt.UnixMicro()
+		}
+		if m.EndedAt != nil {
+			st.EndedMicros = m.EndedAt.UnixMicro()
+		}
+		req.Machines = append(req.Machines, st)
+	}
+	known := false
+	if err := write(func(q store.Queries) (func(), error) {
+		k, _, announce, err := link.Progress(ctx, q, r.ClusterID, req, time.Now().UTC())
+		known = k
+		return announce, err
+	}); err != nil {
+		return err
+	}
+	if !known {
+		return errors.New("the request is not known")
+	}
+	return nil
+}

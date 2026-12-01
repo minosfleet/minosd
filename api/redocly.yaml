@@ -1,0 +1,32 @@
+# Lint settings for api/openapi.yaml, run by `make api-lint`.
+#
+# A small ruleset on purpose: the document must be valid, every operation
+# has its own operationId and demands a credential in one of the reviewed
+# ways, no response carries a field named like a secret (except the listed
+# shown-once values) or a value its schema does not name, every response
+# header is on a reviewed list, no event schema can carry a secret, every resource has a stable server-set id, every list follows one
+# paging convention, every replace is conditional, every create takes an
+# Idempotency-Key, and every error is problem details. The rules are in
+# lint/minosd-rules.js. Style rules are not enabled.
+#
+# Redocly CLI sends usage telemetry to its vendor unless told not to. A check
+# sends nothing to a third party, so it is switched off here and, again, by
+# REDOCLY_TELEMETRY=off in the Makefile; `make api-lint` refuses to run if
+# this line is missing, or if a rule below is not set to "error"
+# (lint/check-config.js).
+telemetry: "off"
+plugins:
+  - ./lint/minosd-rules.js
+rules:
+  struct: error
+  no-unresolved-refs: error
+  operation-operationId: error
+  operation-operationId-unique: error
+  operation-operationId-url-safe: error
+  minosd/operation-requires-credential: error
+  minosd/no-secret-in-read: error
+  minosd/resource-has-id: error
+  minosd/list-convention: error
+  minosd/replace-is-conditional: error
+  minosd/create-takes-idempotency-key: error
+  minosd/errors-are-problems: error

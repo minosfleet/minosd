@@ -1,0 +1,285 @@
+# The reviewed list of string paths that may leave the cluster in clear.
+#
+# Every other string of a machine configuration leaves as a keyed digest. A
+# path is added here only after someone has read what the field holds: it
+# must be structural (a document's kind or name, an image reference, a word
+# of a fixed set, an address or a subnet) and never free text. Even then a
+# value is sent in clear only when it has the form named here; one that has
+# not leaves as a digest.
+#
+# Never here: anything under a map or a free-form subtree, map keys,
+# arguments, environment, files and their contents, manifests, URLs,
+# endpoints, host names (the name of a registry document is one), file names,
+# certificates, credentials, labels, and the cluster's name and identifier.
+# The form "name" is for the name of a document, not for a field inside one.
+# NeverClear in rules.go holds the list to this, and the test of the lists
+# pins this file's sha256: a change here is a change there, read row by row.
+#
+# Tab-separated: kind, path, form, note. After a change run
+# "make allowlist-gen" and commit the lists with it.
+BGPInstanceConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+BGPInstanceConfig	kind	kind	the kind of the document
+BGPInstanceConfig	name	name	the name of the document
+BlackholeRouteConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+BlackholeRouteConfig	kind	kind	the kind of the document
+BlackholeRouteConfig	name	name	the name of the document
+BondConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+BondConfig	kind	kind	the kind of the document
+BondConfig	name	name	the name of the document
+BridgeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+BridgeConfig	kind	kind	the kind of the document
+BridgeConfig	name	name	the name of the document
+CRIBaseRuntimeSpecConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+CRIBaseRuntimeSpecConfig	kind	kind	the kind of the document
+CRICustomizationConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+CRICustomizationConfig	kind	kind	the kind of the document
+CRICustomizationConfig	name	name	the name of the document
+ContainerConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+ContainerConfig	kind	kind	the kind of the document
+ContainerConfig	name	name	the name of the document
+DHCPv4Config	apiVersion	apiversion	the API version of the document: v1alpha1
+DHCPv4Config	kind	kind	the kind of the document
+DHCPv4Config	name	name	the name of the document
+DHCPv6Config	apiVersion	apiversion	the API version of the document: v1alpha1
+DHCPv6Config	kind	kind	the kind of the document
+DHCPv6Config	name	name	the name of the document
+DiscoveryIdentityConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+DiscoveryIdentityConfig	kind	kind	the kind of the document
+DiscoveryServiceConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+DiscoveryServiceConfig	kind	kind	the kind of the document
+DiscoveryServiceConfig	name	name	the name of the document
+DummyLinkConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+DummyLinkConfig	kind	kind	the kind of the document
+DummyLinkConfig	name	name	the name of the document
+EnvironmentConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+EnvironmentConfig	kind	kind	the kind of the document
+EtcFileConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+EtcFileConfig	kind	kind	the kind of the document
+EthernetConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+EthernetConfig	kind	kind	the kind of the document
+EthernetConfig	name	name	the name of the document
+EventSinkConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+EventSinkConfig	kind	kind	the kind of the document
+ExistingVolumeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+ExistingVolumeConfig	kind	kind	the kind of the document
+ExistingVolumeConfig	name	name	the name of the document
+ExtensionServiceConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+ExtensionServiceConfig	kind	kind	the kind of the document
+ExtensionServiceConfig	name	name	the name of the document
+ExternalVolumeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+ExternalVolumeConfig	kind	kind	the kind of the document
+ExternalVolumeConfig	name	name	the name of the document
+FilesystemScrubConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+FilesystemScrubConfig	kind	kind	the kind of the document
+FilesystemTrimConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+FilesystemTrimConfig	kind	kind	the kind of the document
+HCloudVIPConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+HCloudVIPConfig	kind	kind	the kind of the document
+HCloudVIPConfig	name	ip	the name of the document, which is an address
+HTTPProbeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+HTTPProbeConfig	kind	kind	the kind of the document
+HTTPProbeConfig	name	name	the name of the document
+HostnameConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+HostnameConfig	kind	kind	the kind of the document
+ImageCacheConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+ImageCacheConfig	kind	kind	the kind of the document
+ImageVerificationConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+ImageVerificationConfig	kind	kind	the kind of the document
+KernelModuleConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KernelModuleConfig	kind	kind	the kind of the document
+KernelModuleConfig	name	name	the name of the document
+KmsgLogConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KmsgLogConfig	kind	kind	the kind of the document
+KmsgLogConfig	name	name	the name of the document
+KubeAPIServerCAConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeAPIServerCAConfig	kind	kind	the kind of the document
+KubeAPIServerConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeAPIServerConfig	kind	kind	the kind of the document
+KubeAdmissionControlConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeAdmissionControlConfig	kind	kind	the kind of the document
+KubeAdmissionControlConfig	name	name	the name of the document
+KubeAggregatorCAConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeAggregatorCAConfig	kind	kind	the kind of the document
+KubeAuditPolicyConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeAuditPolicyConfig	kind	kind	the kind of the document
+KubeAuthenticationConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeAuthenticationConfig	kind	kind	the kind of the document
+KubeAuthorizerConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeAuthorizerConfig	kind	kind	the kind of the document
+KubeAuthorizerConfig	name	name	the name of the document
+KubeClusterConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeClusterConfig	kind	kind	the kind of the document
+KubeControllerManagerConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeControllerManagerConfig	kind	kind	the kind of the document
+KubeCoreDNSConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeCoreDNSConfig	kind	kind	the kind of the document
+KubeCredentialProviderConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeCredentialProviderConfig	kind	kind	the kind of the document
+KubeEtcdEncryptionConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeEtcdEncryptionConfig	kind	kind	the kind of the document
+KubeExternalManifestConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeExternalManifestConfig	kind	kind	the kind of the document
+KubeExternalManifestConfig	name	name	the name of the document
+KubeFlannelCNIConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeFlannelCNIConfig	kind	kind	the kind of the document
+KubeInlineManifestConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeInlineManifestConfig	kind	kind	the kind of the document
+KubeInlineManifestConfig	name	name	the name of the document
+KubeNetworkConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeNetworkConfig	kind	kind	the kind of the document
+KubeNodeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeNodeConfig	kind	kind	the kind of the document
+KubePrismConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubePrismConfig	kind	kind	the kind of the document
+KubeProxyConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeProxyConfig	kind	kind	the kind of the document
+KubeSchedulerConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeSchedulerConfig	kind	kind	the kind of the document
+KubeServiceAccountConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeServiceAccountConfig	kind	kind	the kind of the document
+KubeSpanConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeSpanConfig	kind	kind	the kind of the document
+KubeSpanEndpointsConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeSpanEndpointsConfig	kind	kind	the kind of the document
+KubeStaticPodConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeStaticPodConfig	kind	kind	the kind of the document
+KubeStaticPodConfig	name	name	the name of the document
+KubeTalosAPIAccessConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeTalosAPIAccessConfig	kind	kind	the kind of the document
+KubeletConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+KubeletConfig	kind	kind	the kind of the document
+LVMLogicalVolumeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+LVMLogicalVolumeConfig	kind	kind	the kind of the document
+LVMLogicalVolumeConfig	name	name	the name of the document
+LVMVolumeGroupConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+LVMVolumeGroupConfig	kind	kind	the kind of the document
+LVMVolumeGroupConfig	name	name	the name of the document
+Layer2VIPConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+Layer2VIPConfig	kind	kind	the kind of the document
+Layer2VIPConfig	name	ip	the name of the document, which is an address
+LinkAliasConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+LinkAliasConfig	kind	kind	the kind of the document
+LinkAliasConfig	name	name	the name of the document
+LinkConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+LinkConfig	kind	kind	the kind of the document
+LinkConfig	name	name	the name of the document
+NetworkDefaultActionConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+NetworkDefaultActionConfig	kind	kind	the kind of the document
+NetworkRuleConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+NetworkRuleConfig	kind	kind	the kind of the document
+NetworkRuleConfig	name	name	the name of the document
+OOMConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+OOMConfig	kind	kind	the kind of the document
+PCIDriverRebindConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+PCIDriverRebindConfig	kind	kind	the kind of the document
+PCIDriverRebindConfig	name	name	the name of the document
+RAIDArrayConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+RAIDArrayConfig	kind	kind	the kind of the document
+RAIDArrayConfig	name	name	the name of the document
+RawVolumeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+RawVolumeConfig	kind	kind	the kind of the document
+RawVolumeConfig	name	name	the name of the document
+RegistryAuthConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+RegistryAuthConfig	kind	kind	the kind of the document
+RegistryMirrorConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+RegistryMirrorConfig	kind	kind	the kind of the document
+RegistryTLSConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+RegistryTLSConfig	kind	kind	the kind of the document
+ResolverConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+ResolverConfig	kind	kind	the kind of the document
+RoutingRuleConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+RoutingRuleConfig	kind	kind	the kind of the document
+RoutingRuleConfig	name	name	the name of the document
+SecurityProfileConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+SecurityProfileConfig	kind	kind	the kind of the document
+SideroLinkConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+SideroLinkConfig	kind	kind	the kind of the document
+StaticHostConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+StaticHostConfig	kind	kind	the kind of the document
+StaticHostConfig	name	ip	the name of the document, which is an address
+SwapVolumeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+SwapVolumeConfig	kind	kind	the kind of the document
+SwapVolumeConfig	name	name	the name of the document
+SysctlConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+SysctlConfig	kind	kind	the kind of the document
+SysfsConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+SysfsConfig	kind	kind	the kind of the document
+TCPProbeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+TCPProbeConfig	kind	kind	the kind of the document
+TCPProbeConfig	name	name	the name of the document
+TimeSyncConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+TimeSyncConfig	kind	kind	the kind of the document
+TrustedRootsConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+TrustedRootsConfig	kind	kind	the kind of the document
+TrustedRootsConfig	name	name	the name of the document
+UdevRulesConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+UdevRulesConfig	kind	kind	the kind of the document
+UnattendedInstallConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+UnattendedInstallConfig	kind	kind	the kind of the document
+UserVolumeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+UserVolumeConfig	kind	kind	the kind of the document
+UserVolumeConfig	name	name	the name of the document
+VLANConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+VLANConfig	kind	kind	the kind of the document
+VLANConfig	name	name	the name of the document
+VRFConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+VRFConfig	kind	kind	the kind of the document
+VRFConfig	name	name	the name of the document
+VethConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+VethConfig	kind	kind	the kind of the document
+VethConfig	name	name	the name of the document
+VolumeConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+VolumeConfig	kind	kind	the kind of the document
+VolumeConfig	name	name	the name of the document
+WatchdogTimerConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+WatchdogTimerConfig	kind	kind	the kind of the document
+WireguardConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+WireguardConfig	kind	kind	the kind of the document
+WireguardConfig	name	name	the name of the document
+ZswapConfig	apiVersion	apiversion	the API version of the document: v1alpha1
+ZswapConfig	kind	kind	the kind of the document
+ContainerConfig	image	image	an image reference
+KubeAPIServerConfig	image	image	an image reference
+KubeControllerManagerConfig	image	image	an image reference
+KubeCoreDNSConfig	image	image	an image reference
+KubeProxyConfig	image	image	an image reference
+KubeSchedulerConfig	image	image	an image reference
+KubeletConfig	image	image	an image reference
+UnattendedInstallConfig	installer.image	image	an image reference
+KubeProxyConfig	mode	keyword	the proxy mode, one word of a fixed set
+KubeAuthorizerConfig	type	keyword	the authorizer type, one word of a fixed set
+KubeFlannelCNIConfig	backendType	keyword	the Flannel backend, one word of a fixed set
+ContainerConfig	network.mode	keyword	the network mode, one word of a fixed set
+ContainerConfig	security.profile	keyword	the security profile, one word of a fixed set
+KubeletConfig	clusterDNS[]	ip	an address
+KubeNodeConfig	nodeIP.validSubnets[]	cidr	a subnet
+v1alpha1	version	apiversion	the version of the legacy document: v1alpha1
+v1alpha1	machine.type	keyword	controlplane or worker
+v1alpha1	machine.install.image	image	an image reference
+v1alpha1	machine.install.extensions[].image	image	an image reference: which extension is installed
+v1alpha1	machine.kubelet.image	image	an image reference
+v1alpha1	cluster.apiServer.image	image	an image reference
+v1alpha1	cluster.controllerManager.image	image	an image reference
+v1alpha1	cluster.scheduler.image	image	an image reference
+v1alpha1	cluster.proxy.image	image	an image reference
+v1alpha1	cluster.etcd.image	image	an image reference
+v1alpha1	cluster.coreDNS.image	image	an image reference
+v1alpha1	cluster.proxy.mode	keyword	the proxy mode, one word of a fixed set
+v1alpha1	cluster.network.cni.name	keyword	flannel, custom or none
+v1alpha1	cluster.network.podSubnets[]	cidr	a subnet
+v1alpha1	cluster.network.serviceSubnets[]	cidr	a subnet
+v1alpha1	cluster.etcd.advertisedSubnets[]	cidr	a subnet
+v1alpha1	cluster.etcd.listenSubnets[]	cidr	a subnet
+v1alpha1	cluster.etcd.subnet	cidr	a subnet
+v1alpha1	machine.kubelet.clusterDNS[]	ip	an address
+v1alpha1	machine.kubelet.nodeIP.validSubnets[]	cidr	a subnet
+v1alpha1	machine.network.nameservers[]	ip	an address
+v1alpha1	machine.network.extraHostEntries[].ip	ip	an address
+v1alpha1	machine.network.interfaces[].addresses[]	cidr	an address with its prefix length
+v1alpha1	machine.network.interfaces[].routes[].gateway	ip	an address
+v1alpha1	machine.network.interfaces[].routes[].network	cidr	a subnet
+v1alpha1	machine.network.interfaces[].vip.ip	ip	an address
+v1alpha1	machine.network.interfaces[].vlans[].addresses[]	cidr	an address with its prefix length
+v1alpha1	machine.network.interfaces[].vlans[].routes[].gateway	ip	an address
+v1alpha1	machine.network.interfaces[].vlans[].routes[].network	cidr	a subnet
+v1alpha1	machine.network.interfaces[].vlans[].vip.ip	ip	an address

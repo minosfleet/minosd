@@ -1,0 +1,71 @@
+# --- OS noise ---
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+Desktop.ini
+*~
+
+# --- Editors / IDEs ---
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+.history/
+
+# --- Local tooling and build output ---
+.tools/
+bin/
+dist/
+tmp/
+*.tmp
+*.log
+coverage.out
+*.test
+*.out
+node_modules/
+
+# --- Cluster access: never in git ---
+kubeconfig
+*.kubeconfig
+kubeconfig*.yaml
+talosconfig
+**/talosconfig
+controlplane.yaml
+worker.yaml
+_out/
+
+# --- Secrets and credentials ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+secrets.yaml
+secrets.*.yaml
+*.secret.yaml
+*-secret.yaml
+*.local.yaml
+.netrc
+
+# Test fixtures are code, never secrets: keep them even when a name matches
+# a pattern above.
+!test/**/fixtures/**
+!**/testdata/**
+
+# --- Built binaries at the repository root ---
+/minosd
+/minosctl
+
+# --- The development server of the interface, wherever a go build drops it ---
+/devserver
+/web/devserver/devserver
+devserver.exe

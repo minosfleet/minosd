@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -237,7 +237,7 @@
+     [] rep.t \in {"Ack", "Duplicate"} ->
+          IF Foreign(r, rep.at) THEN NewStream(r)
+          \* The hub commits in order, so everything up to seq is there.
+-         ELSE [r EXCEPT !.lo = Max(@, m.seq + 1), !.next = Max(@, m.seq + 1)]
++         ELSE r
+ 
+ \* The agent a with the record r is still on the connection it sent the
+ \* chunk or the delta m on.

@@ -1,0 +1,542 @@
+// A cluster's intent in the console: the tab's rows and folds, the edit
+// mode's save with If-Match, what a refused save shows (the refused parts by
+// line, path and reason, and nothing else), a save over a newer version, the
+// item in the summary's "Needs attention", and the block on a machine's page.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import ClusterIntent from "./ClusterIntent";
+import ClusterIntentEdit from "./ClusterIntentEdit";
+import ClusterSummary from "./ClusterSummary";
+import MachineDetail from "./MachineDetail";
+
+const api = "/api/v1alpha1";
+const now = "2026-11-25T10:00:00Z";
+
+const cluster = {
+  id: "cl-a",
+  name: "alpha",
+  labels: {},
+  etag: "1",
+  createdAt: now,
+  updatedAt: now,
+  attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
+  observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 } },
+};
+const machine = { id: "mc-2", clusterId: "cl-a", hostname: "alpha-w-001", addresses: [], role: "worker", stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } };
+
+const intent = {
+  id: "in-1",
+  clusterId: "cl-a",
+  patches: "machine:\n  time:\n    servers: [time.example]\n",
+  version: 4,
+  digest: `sha256:${"0".repeat(64)}`,
+  savedBy: { kind: "user", id: "us-1" },
+  savedAt: now,
+  createdAt: now,
+  etag: "e-4",
+};
+const sum = (position: number, path: string, c: Partial<Record<"matches" | "differs" | "absent" | "invalid" | "notCompared", number>>, document = "v1alpha1") => ({
+  position, document, path, matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, ...c,
+});
+const paths = [
+  sum(1, "machine.time.servers", { matches: 3 }),
+  sum(2, "machine.network.nameservers", { matches: 2, differs: 1 }),
+  sum(3, "extraArgs.rotate-server-certificates", { matches: 2, invalid: 1 }, "KubeletConfig"),
+];
+const report = (id: string, host: string, states: string[], comparison = "current") => ({
+  machineId: id,
+  clusterId: "cl-a",
+  hostname: host,
+  comparison,
+  intentVersion: 4,
+  intentDigest: intent.digest,
+  talosVersion: "v1.14.5",
+  reportedAt: now,
+  paths: paths.map((p, i) => ({ document: p.document, path: p.path, state: states[i], ...(states[i] === "invalid" ? { message: "KubeletConfig: extraArgs is also set in machine.kubelet.extraArgs" } : {}) })),
+});
+const reports = [
+  report("mc-1", "alpha-cp-1", ["matches", "matches", "matches"]),
+  report("mc-2", "alpha-w-001", ["matches", "differs", "invalid"]),
+  report("mc-3", "alpha-w-002", ["matches", "matches", "matches"]),
+];
+
+interface Sent {
+  method: string;
+  path: string;
+  headers: Headers;
+  body: unknown;
+}
+let sent: Sent[] = [];
+let declared: object | null = intent;
+let answer: (s: Sent) => Response = () => json(200, intent);
+/** The paths the stand-in lists, paged by pageSize and a cursor that is the index of the next one. */
+let allPaths: ReturnType<typeof sum>[] = paths;
+/** Reads of the intent and of its paths fail (500) while set. */
+let readsFail = false;
+const noProblems = { lines: [{ line: "1.14", validated: true, problems: [] as unknown[] }] };
+/** What the stand-in's validation answers. */
+let validated: unknown = noProblems;
+
+function json(status: number, body: unknown): Response {
+  return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
+}
+
+function hub() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url), location.origin);
+      const method = init?.method ?? "GET";
+      if (method !== "GET") {
+        // The editor's validation is advice beside the text: it is not one of the writes the tests count.
+        if (u.pathname === `${api}/clusters/cl-a/intent/validation`) {
+          return json(200, validated);
+        }
+        const s = { method, path: u.pathname, headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined };
+        sent.push(s);
+        return answer(s);
+      }
+      switch (u.pathname) {
+        case `${api}/clusters/cl-a`:
+          return json(200, cluster);
+        case `${api}/clusters/cl-a/intent`:
+          if (readsFail) return json(500, { title: "Internal Server Error", status: 500 });
+          return declared ? json(200, declared) : json(404, { title: "Not Found", status: 404, detail: "the cluster has no intent" });
+        case `${api}/clusters/cl-a/intent/paths`: {
+          if (readsFail) return json(500, { title: "Internal Server Error", status: 500 });
+          const want = u.searchParams.getAll("state");
+          const items = declared ? allPaths.filter((p) => !want.length || want.some((s) => (p as Record<string, unknown>)[s] !== 0)) : [];
+          const from = Number(u.searchParams.get("cursor") ?? 0);
+          const size = Number(u.searchParams.get("pageSize") ?? 50);
+          const next = from + size < items.length ? String(from + size) : undefined;
+          return json(200, { items: items.slice(from, from + size), ...(next ? { nextCursor: next } : {}) });
+        }
+        case `${api}/clusters/cl-a/intent/reports`:
+          return json(200, { items: declared ? reports : [] });
+        case `${api}/clusters/cl-a/health`:
+          return json(200, { clusterId: "cl-a", status: "healthy", conditions: [], etcdMembers: [] });
+        case `${api}/clusters/cl-a/components`:
+          return json(200, { clusterId: "cl-a", kubernetes: "read", talosNotRead: [], components: [] });
+        case `${api}/machines/mc-2`:
+          return json(200, machine);
+        case `${api}/machines/mc-2/intent-report`:
+          return json(200, declared ? reports[1] : { ...reports[1], comparison: "none", paths: [] });
+      }
+      return json(200, { items: [] });
+    }),
+  );
+}
+
+let client = new QueryClient();
+
+function show(path: string) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/clusters/:id" element={<ClusterSummary />} />
+          <Route path="/clusters/:id/intent" element={<ClusterIntent />} />
+          <Route path="/clusters/:id/intent/edit" element={<ClusterIntentEdit />} />
+          <Route path="/machines/:id" element={<MachineDetail />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  sent = [];
+  declared = intent;
+  answer = () => json(200, intent);
+  allPaths = paths;
+  readsFail = false;
+  validated = noProblems;
+});
+
+describe("the Intent tab", () => {
+  it("has a row per path with its counts, and opens the rows where a node differs or is invalid", async () => {
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await screen.findAllByText("machine.network.nameservers");
+    const rows = [...container.querySelectorAll<HTMLDetailsElement>(".paths details")];
+    expect(rows.map((d) => d.open)).toEqual([false, true, true]);
+    expect(rows[1]?.textContent).toContain("alpha-w-001");
+    // The invalid row is open, so the agent's message shows under the path, with the node.
+    expect(rows[2]?.querySelector(".msg")?.textContent).toContain("KubeletConfig: extraArgs");
+    // The worst state of a node first: alpha-w-001 differs and is invalid.
+    expect(screen.getByText("Invalid on 1 of 3 nodes")).toBeTruthy();
+    // Each count is named for a screen reader.
+    expect(rows[1]?.querySelector("summary")?.textContent).toContain(", 1 differ");
+    // The cluster observes: nothing of applying, one quiet line.
+    expect(screen.getByRole("table", { name: "Declared" }).textContent).not.toMatch(/Agent|Apply/);
+    expect(screen.getByText("Compared only: this cluster is observed, nothing is applied.")).toBeTruthy();
+    expect(within(screen.getByRole("table", { name: "Declared" })).queryByRole("radio")).toBeNull();
+  });
+
+  it("shows a stored intent the hub now refuses as its refused part, with the reason and what to do", async () => {
+    // As a hub built with a later Talos lists a field it now redacts.
+    allPaths = [Object.assign(sum(1, "machine.network.hostname", { notCompared: 3 }), { refused: "redactedPath" })];
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await screen.findByText("The hub now refuses part of this intent: replace it");
+    const rows = [...container.querySelectorAll<HTMLDetailsElement>(".paths details")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.querySelector("summary")?.textContent).toContain("machine.network.hostname");
+    expect(rows[0]?.querySelector("summary")?.textContent).toContain("Talos hides this field");
+    expect(rows[0]?.textContent).toContain("Replace the intent: this hub refuses this part.");
+  });
+
+  it("offers an empty editor and a replace with the etag for a stored text the hub refuses", async () => {
+    // The read carries no text (JSON drops an undefined field), only the refused parts.
+    declared = { ...intent, patches: undefined, refused: [{ line: 5, path: "machine.network.hostname", reason: "redactedPath" }] };
+    hub();
+    show("/clusters/cl-a/intent/edit");
+    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
+    await screen.findByText(/the hub refuses version 4 and does not show it/);
+    expect(area.value).toBe("");
+    fireEvent.change(area, { target: { value: "machine:\n  time:\n    servers: [b.example]\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect([sent[0]?.method, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", '"e-4"']);
+  });
+
+  it("says nothing is declared and nothing compared when the cluster has no intent", async () => {
+    declared = null;
+    hub();
+    show("/clusters/cl-a/intent");
+    await screen.findByText("No intent declared");
+    expect(screen.getByText("nothing is compared")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Declare patches/ }).getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
+  });
+});
+
+/** The edit mode, read and ready. */
+async function editing() {
+  hub();
+  show("/clusters/cl-a/intent/edit");
+  const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
+  await waitFor(() => expect(area.value).toBe(intent.patches));
+  return area;
+}
+
+describe("the edit mode", () => {
+  it("saves with the etag it read in If-Match", async () => {
+    const area = await editing();
+    fireEvent.change(area, { target: { value: "machine:\n  time:\n    servers: [b.example]\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["PUT", `${api}/clusters/cl-a/intent`, '"e-4"']);
+    expect(sent[0]?.body).toEqual({ patches: "machine:\n  time:\n    servers: [b.example]\n" });
+  });
+
+  it("declares a new intent with an Idempotency-Key and no If-Match", async () => {
+    declared = null;
+    hub();
+    show("/clusters/cl-a/intent/edit");
+    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
+    fireEvent.change(area, { target: { value: "machine:\n  sysctls: {a: \"1\"}\n" } });
+    fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect([sent[0]?.method, sent[0]?.headers.get("If-Match"), Boolean(sent[0]?.headers.get("Idempotency-Key"))]).toEqual(["POST", null, true]);
+  });
+
+  it("shows a refused save as its parts, by line, path and reason, and nothing else of the answer", async () => {
+    const echo = "ECHO-of-the-text";
+    answer = () =>
+      json(422, {
+        title: "Unprocessable Entity",
+        status: 422,
+        detail: `refused near ${echo}`,
+        refused: [
+          { line: 18, path: "cluster.secretboxEncryptionSecret", reason: "redactedPath", value: echo },
+          { line: 24, reason: "keyMaterial" },
+          { line: 30, path: "x", reason: "aReasonFromANewerHub" },
+        ],
+        extra: echo,
+      });
+    const area = await editing();
+    fireEvent.change(area, { target: { value: "cluster:\n  x: 1\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Not saved.");
+    expect(alert.textContent).toContain("3 parts; version 4 stays");
+    const rows = within(screen.getByRole("table", { name: "Refused parts" })).getAllByRole("row").slice(1);
+    expect(rows.map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent))).toEqual([
+      ["18", "cluster.secretboxEncryptionSecret", "Talos hides this field, so it could never be compared."],
+      ["24", "—", "Key material or a credential. Set secrets with talosctl."],
+      ["30", "x", "Refused (aReasonFromANewerHub)."],
+    ]);
+    expect(document.body.textContent).not.toContain(echo);
+    // A line number moves the caret to that line of the text.
+    fireEvent.click(screen.getByRole("button", { name: "Go to line 18" }));
+    expect(document.activeElement).toBe(area);
+  });
+
+  it("says another version was saved meanwhile on 412, keeps the text, and loads the new one only when asked", async () => {
+    answer = () => json(412, { title: "Precondition Failed", status: 412, detail: "If-Match does not match" });
+    const area = await editing();
+    fireEvent.change(area, { target: { value: "mine\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
+    expect(area.value).toBe("mine\n");
+    declared = { ...intent, version: 5, etag: "e-5", patches: "theirs\n" };
+    fireEvent.click(screen.getByRole("button", { name: "load the current version" }));
+    await waitFor(() => expect(area.value).toBe("theirs\n"));
+    expect(screen.getByRole("button", { name: /Save as version 6/ })).toBeTruthy();
+  });
+});
+
+describe("the Intent tab, past one page", () => {
+  it("reads every page of paths, up to the contract's 1,000", async () => {
+    allPaths = Array.from({ length: 250 }, (_, i) => sum(i + 1, `machine.sysctls.k${i + 1}`, { matches: 3 }));
+    allPaths[249] = sum(250, "machine.sysctls.k250", { matches: 2, differs: 1 });
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await screen.findAllByText("machine.sysctls.k250");
+    expect(container.querySelector("#ip-h .pill")?.textContent).toBe("250");
+    expect(container.querySelectorAll(".paths details")).toHaveLength(250);
+  });
+
+  it("counts the paths past the first page in Needs attention", async () => {
+    allPaths = Array.from({ length: 250 }, (_, i) => sum(i + 1, `machine.sysctls.k${i + 1}`, { matches: 2, differs: 1 }));
+    hub();
+    show("/clusters/cl-a");
+    expect(await screen.findByText("250 paths differ or are invalid.")).toBeTruthy();
+  });
+});
+
+describe("the edit mode, when a save does not go through", () => {
+  it("says another version was saved on 409 to a declaration", async () => {
+    declared = null;
+    answer = () => json(409, { title: "Conflict", status: 409, detail: "the cluster has an intent" });
+    hub();
+    show("/clusters/cl-a/intent/edit");
+    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
+    fireEvent.change(area, { target: { value: "machine:\n  sysctls: {a: \"1\"}\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
+  });
+
+  it("says the role does not allow it on 403", async () => {
+    answer = () => json(403, { title: "Forbidden", status: 403, detail: "viewer" });
+    const area = await editing();
+    fireEvent.change(area, { target: { value: "x: 1\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("your role does not allow it; version 4 stays");
+  });
+
+  it("after a lost answer to a replace, says it may have gone through and offers the current version", async () => {
+    answer = () => {
+      throw new TypeError("network down");
+    };
+    const area = await editing();
+    fireEvent.change(area, { target: { value: "x: 1\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Not known if saved");
+    expect(alert.textContent).not.toContain("save again");
+    expect(within(alert).getByRole("button", { name: "Load the current version" })).toBeTruthy();
+  });
+
+  it("after a lost answer to a declaration, sends the same request again", async () => {
+    declared = null;
+    answer = () => {
+      throw new TypeError("network down");
+    };
+    hub();
+    show("/clusters/cl-a/intent/edit");
+    const area = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" });
+    fireEvent.change(area, { target: { value: "x: 1\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("save again to repeat the same request");
+    fireEvent.click(screen.getByRole("button", { name: /^Declare/ }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.headers.get("Idempotency-Key")).toBe(sent[0]?.headers.get("Idempotency-Key"));
+  });
+
+  it("keeps the text and the version when the current version cannot be read", async () => {
+    answer = () => json(412, { title: "Precondition Failed", status: 412 });
+    const area = await editing();
+    fireEvent.change(area, { target: { value: "mine\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save as version 5/ }));
+    await screen.findByRole("alert");
+    readsFail = true;
+    fireEvent.click(screen.getByRole("button", { name: "load the current version" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be read");
+    expect(area.value).toBe("mine\n");
+    expect(screen.getByRole("button", { name: /Save as version 5/ })).toBeTruthy();
+  });
+
+  it("keeps the editor and its text when a read in the background fails", async () => {
+    const area = await editing();
+    fireEvent.change(area, { target: { value: "mine\n" } });
+    readsFail = true;
+    await act(() => client.invalidateQueries());
+    await screen.findByText(/Your text is kept/);
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" }).value).toBe("mine\n");
+  });
+});
+
+describe("leaving the edit mode", () => {
+  it("asks before Esc leaves unsaved text, and stays on Cancel", async () => {
+    const area = await editing();
+    fireEvent.change(area, { target: { value: "mine\n" } });
+    area.blur();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Patches, YAML" }).value).toBe("mine\n");
+    fireEvent.click(screen.getByRole("link", { name: /Cancel/ }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
+    await screen.findByRole("heading", { name: /^Version 4 against the machines/ });
+  });
+
+  it("leaves at once when nothing changed", async () => {
+    await editing();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await screen.findByRole("heading", { name: /^Version 4 against the machines/ });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("elsewhere in the console", () => {
+  it("puts one band on the overview when a node differs or is invalid, linking to the configuration", async () => {
+    hub();
+    show("/clusters/cl-a");
+    const link = await screen.findByRole("link", { name: "Open the configuration" });
+    expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent");
+    expect(screen.getByText("Differs from the intent")).toBeTruthy();
+    expect(screen.getByText("2 paths differ or are invalid.")).toBeTruthy();
+  });
+
+  it("puts no band of the intent on the overview without an intent", async () => {
+    declared = null;
+    hub();
+    show("/clusters/cl-a");
+    await screen.findByText("Nothing needs attention in the last report.");
+    expect(screen.queryByText("Differs from the intent")).toBeNull();
+  });
+
+  it("shows a machine's report on its page, with the validation message of an invalid path", async () => {
+    hub();
+    show("/machines/mc-2");
+    const block = await screen.findByRole("table", { name: "Paths on this machine" });
+    const row = within(block).getByText("machine.network.nameservers").closest("tr") as HTMLElement;
+    expect(row.textContent).toContain("differs");
+    expect(block.textContent).toContain("KubeletConfig: extraArgs is also set in machine.kubelet.extraArgs");
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+  });
+
+  it("shows no block on a machine never compared", async () => {
+    declared = null;
+    hub();
+    show("/machines/mc-2");
+    await screen.findByText("Changes on this machine");
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.queryByText(/Against the/)).toBeNull();
+  });
+});
+
+describe("Format and Rewrite in the editor", () => {
+  const laidOut = "machine:\n  time:\n    servers: [\"time.example\"]\n";
+  const formatted = (action: string, patches: string) => ({
+    action,
+    patches,
+    changes: [{ kind: "layout", message: "indentation, quoting and document separators are set as Format sets them" }],
+    refusals: [],
+  });
+
+  it("shows the hub's text against the editor's, and replaces it only on Replace the text; nothing is saved", async () => {
+    const area = await editing();
+    answer = (s) => json(200, formatted((s.body as { action: string }).action, laidOut));
+    fireEvent.click(screen.getByRole("button", { name: /^Format/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Format" });
+    await within(dialog).findByText(/indentation, quoting and document separators/);
+    expect(within(dialog).getByLabelText("The difference").textContent).toContain('+    servers: ["time.example"]');
+    expect(sent.map((s) => [s.method, s.path, (s.body as { action: string }).action])).toEqual([["POST", `${api}/clusters/cl-a/intent/format`, "layout"]]);
+    expect(area.value).toBe(intent.patches);
+
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Order fields as Talos does/ }));
+    await waitFor(() => expect((sent[1]?.body as { action: string } | undefined)?.action).toBe("schemaOrder"));
+
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Replace the text" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(area.value).toBe(laidOut);
+    expect(sent.filter((s) => !s.path.endsWith("/intent/format"))).toEqual([]);
+  });
+
+  it("opens with Alt Shift F from the text, and Cancel keeps the text", async () => {
+    const area = await editing();
+    answer = () => json(200, formatted("layout", laidOut));
+    fireEvent.keyDown(area, { key: "F", code: "KeyF", altKey: true, shiftKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Format" });
+    await within(dialog).findByLabelText("The difference");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(area.value).toBe(intent.patches);
+  });
+
+  it("says when there is nothing to change, and offers no replace", async () => {
+    await editing();
+    answer = () => json(200, { action: "layout", patches: intent.patches, changes: [], refusals: [] });
+    fireEvent.click(screen.getByRole("button", { name: /^Format/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Format" });
+    await within(dialog).findByText("Nothing to change.");
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Replace the text" }).disabled).toBe(true);
+  });
+
+  it("offers Rewrite for the line the hub says a field moved on, and shows a refusal with its reason", async () => {
+    validated = {
+      lines: [
+        {
+          line: "1.14",
+          validated: true,
+          problems: [{ document: "v1alpha1", path: "machine.nodeLabels", line: 2, severity: "warning", kind: "moved", message: "moved", hint: "set it as labels of a KubeNodeConfig document" }],
+        },
+      ],
+    };
+    const area = await editing();
+    fireEvent.change(area, { target: { value: "machine:\n  nodeLabels:\n    a: b\n" } });
+    const rewrite = await screen.findByRole("button", { name: "Rewrite for Talos 1.14" });
+    answer = () =>
+      json(200, {
+        action: "rewrite",
+        changes: [],
+        refusals: [{ reason: "mixedLines", message: "the cluster's machines are on Talos 1.13 and 1.14" }],
+      });
+    fireEvent.click(rewrite);
+    const dialog = await screen.findByRole("dialog", { name: /Rewrite for Talos 1.14/ });
+    await within(dialog).findByText(/the cluster's machines are on Talos 1.13 and 1.14/);
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Replace the text" }).disabled).toBe(true);
+    expect(sent.map((s) => (s.body as { action: string }).action)).toEqual(["rewrite"]);
+  });
+
+  it("shows a rewrite's moved fields and its validation, and replaces the text", async () => {
+    validated = {
+      lines: [{ line: "1.14", validated: true, problems: [{ path: "machine.nodeLabels", severity: "warning", kind: "moved", message: "moved" }] }],
+    };
+    const area = await editing();
+    const next = "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: b\n";
+    answer = () =>
+      json(200, {
+        action: "rewrite",
+        patches: next,
+        talosLine: "1.14",
+        changes: [{ kind: "fieldMoved", path: "machine.nodeLabels", line: 2, message: "machine.nodeLabels moves to labels of the KubeNodeConfig document" }],
+        refusals: [],
+        validation: noProblems,
+      });
+    fireEvent.click(await screen.findByRole("button", { name: "Rewrite for Talos 1.14" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rewrite for Talos 1.14" });
+    await within(dialog).findByText(/1 change; valid for Talos 1.14/);
+    within(dialog).getByText(/Line 2: machine.nodeLabels moves to labels/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace the text" }));
+    await waitFor(() => expect(area.value).toBe(next));
+  });
+});

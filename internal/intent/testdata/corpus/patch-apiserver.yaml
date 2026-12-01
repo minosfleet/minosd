@@ -1,0 +1,47 @@
+# Kubernetes API server [authentication](https://kubernetes.io/docs/reference/access-authn-authz/authentication/) settings.
+# A key used for the [encryption of secret data at rest](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/) is set with talosctl.
+cluster:
+  apiServer:
+    certSANs: [api.example.com, 10.0.0.10]
+    extraArgs:
+      anonymous-auth: "false" # the default was true
+      authorization-mode: Node,RBAC
+      # authorizationConfig: see the KubeAuthorizerConfig document
+      enable-bootstrap-token-auth: "true"
+      oidc-issuer-url: https://idp.example.com/realms/k8s
+      oidc-client-id: kubernetes
+      oidc-username-claim: email
+      oidc-groups-claim: groups
+      service-account-max-token-expiration: 48h
+      service-account-extend-token-expiration: "true"
+      audit-log-maxage: "30"
+      audit-log-path: /var/log/audit/kube/kube-apiserver.log
+      authentication-token-webhook-cache-ttl: 2m
+      authorization-webhook-cache-authorized-ttl: 5m
+      enable-admission-plugins: NodeRestriction
+      feature-gates: AuthorizeNodeWithSelectors=true
+      requestheader-allowed-names: front-proxy-client
+      api-audiences: https://kubernetes.default.svc
+      tls-cipher-suites: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+      authentication-config: /etc/kubernetes/auth.yaml
+    extraVolumes:
+      - hostPath: /var/log/audit/kube
+        mountPath: /var/log/audit/kube
+  controllerManager:
+    extraArgs:
+      bind-address: 0.0.0.0
+      use-service-account-credentials: "true"
+      authorization-always-allow-paths: /healthz,/readyz,/livez,/metrics
+      authentication-skip-lookup: "true"
+      terminated-pod-gc-threshold: "100"
+  scheduler:
+    extraArgs:
+      bind-address: 0.0.0.0
+      authorization-always-allow-paths: /healthz,/readyz,/livez,/metrics
+  proxy:
+    disabled: true
+  etcd:
+    extraArgs:
+      listen-metrics-urls: http://0.0.0.0:2381
+      quota-backend-bytes: "8589934592"
+      auto-compaction-retention: "1"

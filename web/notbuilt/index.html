@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="minosd-interface" content="minosd-interface-not-built" />
+    <title>minosd: the interface is not built in</title>
+  </head>
+  <body>
+    <main>
+      <h1>The web interface is not built into this binary</h1>
+      <p>
+        This minosd was built from source without its interface (a plain
+        <code>go build</code>). The API answers under
+        <code>/api/v1alpha1/</code> as usual.
+      </p>
+      <p>
+        Release binaries and the image carry the interface. To build it in
+        from source, run <code>make build</code> (it needs Node), or build the
+        interface with <code>make web-build</code> and then
+        <code>go build -tags webui ./cmd/minosd</code>.
+      </p>
+    </main>
+  </body>
+</html>

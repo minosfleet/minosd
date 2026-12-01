@@ -1,0 +1,578 @@
+package observe
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/minosfleet/minosd/internal/agent/allowlist"
+)
+
+// The kinds of objects that are not documents of the configuration.
+const (
+	KindMember        = "talos/member"
+	KindVersion       = "talos/version"
+	KindMachineStatus = "talos/machine-status"
+	KindService       = "talos/service"
+	KindEtcdMember    = "talos/etcd-member"
+	// WhatConfig names the machine configuration in a Problem.
+	WhatConfig = "config"
+)
+
+// KeyStore gives the digest key of the cluster.
+type KeyStore interface {
+	Key(ctx context.Context) (*Key, error)
+}
+
+// StaticKey is a KeyStore that holds one key in memory.
+type StaticKey struct{ K *Key }
+
+// Key returns the held key.
+func (s StaticKey) Key(context.Context) (*Key, error) {
+	if s.K == nil {
+		return nil, errors.New("observe: no digest key")
+	}
+	return s.K, nil
+}
+
+// Collector makes snapshots of a cluster.
+type Collector struct {
+	// Open returns a reader for one pass. The agent opens the credential
+	// mounted in its pod; a pass closes the reader when it ends.
+	Open func(ctx context.Context) (TalosReader, error)
+	// Keys gives the digest key. Without a key there is no snapshot.
+	Keys KeyStore
+	// Nodes are addresses to read when the member list cannot be read or is
+	// empty. Members that are listed are always read.
+	Nodes []string
+	// MachineTimeout is the longest all reads of one machine may take
+	// together, and the longest the member list may take. Zero means
+	// DefaultMachineTimeout. A machine that accepts the call and never
+	// answers costs a pass this long, and no longer.
+	MachineTimeout time.Duration
+	// MaxMachines is the most machines one pass reads. Zero means
+	// DefaultMaxMachines.
+	MaxMachines int
+	// Workloads reads the Deployments and DaemonSets of kube-system once a
+	// pass, as Tables. Nil reads none.
+	Workloads SystemWorkloads
+
+	// nodeIPs is the last node IP read of each member, by member id, kept
+	// for the passes that cannot read it: a machine is not renamed by a
+	// read that failed (nodeAddress). In memory only; it starts empty when
+	// the agent does.
+	mu      sync.Mutex
+	nodeIPs map[string]netip.Addr
+}
+
+// The limits of a pass. What Talos answers is not trusted to be small.
+const (
+	DefaultMachineTimeout = 30 * time.Second
+	DefaultMaxMachines    = 1024
+	// MaxConfigBytes is the largest machine configuration that is read
+	// into the pipeline.
+	MaxConfigBytes = 8 << 20
+
+	maxAddresses   = 32
+	maxServices    = 256
+	maxEtcdMembers = 64
+	maxUnmet       = 64
+)
+
+// sendable says whether an address may be sent in clear and used to reach a
+// machine. An address with a zone is not: the zone is free text, and the
+// configuration pipeline refuses it as well.
+func sendable(a netip.Addr) bool { return a.IsValid() && a.Zone() == "" }
+
+// Collect reads the cluster once. An error means that there is no snapshot
+// at all; what could not be read on one machine is a Problem in a snapshot
+// that holds the rest.
+func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
+	if c.Open == nil || c.Keys == nil {
+		return Snapshot{}, errors.New("observe: a collector needs a reader and a key store")
+	}
+	key, err := c.Keys.Key(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if key == nil {
+		return Snapshot{}, errors.New("observe: no digest key; nothing is sent without one")
+	}
+	r, err := c.Open(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+
+	b := &builder{key: key, snap: Snapshot{KeyGen: key.Gen()}}
+	// One pass at a time reads and writes the node IPs kept.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.nodeIPs == nil {
+		c.nodeIPs = map[string]netip.Addr{}
+	}
+	b.nodeIPs = c.nodeIPs
+	b.crowded = map[string]bool{}
+
+	timeout := c.MachineTimeout
+	if timeout <= 0 {
+		timeout = DefaultMachineTimeout
+	}
+	maxMachines := c.MaxMachines
+	if maxMachines <= 0 {
+		maxMachines = DefaultMaxMachines
+	}
+
+	var targets []target
+	seen, member := map[string]bool{}, map[string]bool{}
+	members, err := func() ([]Member, error) {
+		mctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return r.Members(mctx)
+	}()
+	if err != nil {
+		b.problem("", KindMember, err)
+	}
+	if len(members) > maxMachines {
+		members = members[:maxMachines]
+		b.limit("", KindMember, ProblemTooMany)
+	}
+	// What is kept is bounded by the members listed: a member that left
+	// the list is forgotten. A list that could not be read forgets nothing.
+	if err == nil {
+		listed := map[string]bool{}
+		for _, m := range members {
+			listed[m.ID] = true
+		}
+		for id := range c.nodeIPs {
+			if !listed[id] {
+				delete(c.nodeIPs, id)
+			}
+		}
+	}
+	for _, m := range members {
+		// The machine is first reached at its first address that may be
+		// sent. Talos sorts a member's addresses by value, so on a machine
+		// with several networks that is not always the address Kubernetes
+		// knows it by: the read of the machine names it by its node IP
+		// (nodeAddress) before anything else.
+		addr := ""
+		for _, a := range m.Addresses {
+			if sendable(a) {
+				addr = a.String()
+				break
+			}
+		}
+		if addr == "" {
+			b.limit("", KindMember, ProblemNoAddress)
+			continue
+		}
+		// Two members at one address are read once (machine).
+		targets = append(targets, target{addr: addr, controlPlane: m.ControlPlane, name: m.ID, member: &m})
+		// A node named to the collector by any of a member's addresses is
+		// that member, whichever address the member is named by.
+		for _, a := range m.Addresses {
+			if sendable(a) {
+				member[a.String()] = true
+			}
+		}
+	}
+	for _, n := range c.Nodes {
+		a, err := netip.ParseAddr(n)
+		if err != nil || !sendable(a) {
+			return Snapshot{}, errors.New("observe: a node to read is not an address without a zone")
+		}
+		if !seen[a.String()] && !member[a.String()] {
+			seen[a.String()] = true
+			targets = append(targets, target{addr: a.String()})
+		}
+	}
+	if len(targets) == 0 {
+		return Snapshot{}, errors.New("observe: no machine to read: the member list is empty or unreadable, and no node was named")
+	}
+	if len(targets) > maxMachines {
+		targets = targets[:maxMachines]
+		b.limit("", KindMember, ProblemTooMany)
+	}
+
+	named := map[string]bool{}
+	for _, t := range targets {
+		b.machine(ctx, r, t, timeout, named)
+	}
+	if c.Workloads != nil {
+		b.workloads(ctx, c.Workloads, timeout)
+	}
+	// A pass that was called off is not a view of the cluster: its problems
+	// would say that every machine failed.
+	if ctx.Err() != nil {
+		return Snapshot{}, errors.New("observe: the pass was stopped before it ended; there is no snapshot")
+	}
+
+	// By machine; within a machine in the order read, which keeps the
+	// documents of a configuration in their own order.
+	sort.SliceStable(b.snap.Objects, func(i, j int) bool { return b.snap.Objects[i].Machine < b.snap.Objects[j].Machine })
+	return b.snap, nil
+}
+
+// target is a machine to read.
+type target struct {
+	addr         string
+	controlPlane bool
+	// name is the member's name: the node's own name, by which the kubelet
+	// names the static pods of the machine. Empty for a machine named only
+	// by its address.
+	name string
+	// member is the member the machine was listed as; nil for a node named
+	// to the collector.
+	member *Member
+}
+
+// machine reads one machine. All its reads share one deadline: a machine
+// that does not answer leaves problems behind and the pass goes on. A
+// member is first named by its node IP (nodeAddress); named holds the
+// addresses already taken in this pass. A second member at a taken address
+// is not read and sends no member object: the hub refuses a snapshot in
+// which one machine has two. The problem too-many of the kind member at
+// that machine says that another member stands there.
+func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout time.Duration, named map[string]bool) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	if t.member != nil {
+		t.addr = b.nodeAddress(ctx, r, t.addr, *t.member, timeout)
+		if named[t.addr] {
+			if !b.crowded[t.addr] {
+				b.crowded[t.addr] = true
+				b.limit(t.addr, KindMember, ProblemTooMany)
+			}
+			return
+		}
+		b.member(t.addr, *t.member)
+	}
+	if named[t.addr] {
+		return
+	}
+	named[t.addr] = true
+
+	var list *allowlist.List
+	v, err := r.Version(ctx, t.addr)
+	if err != nil {
+		b.problem(t.addr, KindVersion, err)
+		v = Version{}
+	} else {
+		b.version(t.addr, v)
+		if line, ok := talosLine(v.Tag); ok {
+			list, _ = allowlist.Load(line)
+		}
+	}
+	if st, err := r.MachineStatus(ctx, t.addr); err != nil {
+		b.problem(t.addr, KindMachineStatus, err)
+	} else {
+		b.machineStatus(t.addr, st)
+	}
+	if svcs, err := r.Services(ctx, t.addr); err != nil {
+		b.problem(t.addr, KindService, err)
+	} else {
+		if len(svcs) > maxServices {
+			svcs = svcs[:maxServices]
+			b.limit(t.addr, KindService, ProblemTooMany)
+		}
+		for _, s := range svcs {
+			b.service(t.addr, s)
+		}
+	}
+	if t.controlPlane {
+		if ms, err := r.EtcdMembers(ctx, t.addr); err != nil {
+			b.problem(t.addr, KindEtcdMember, err)
+		} else {
+			if len(ms) > maxEtcdMembers {
+				ms = ms[:maxEtcdMembers]
+				b.limit(t.addr, KindEtcdMember, ProblemTooMany)
+			}
+			for _, m := range ms {
+				b.etcdMember(t.addr, m)
+			}
+		}
+	}
+	// The components are read last, after the configuration: a slow
+	// answer of one of them cannot use up the deadline of the machine
+	// before its configuration is read.
+	defer b.components(ctx, r, t, v.Tag)
+
+	raw, err := r.MachineConfig(ctx, t.addr)
+	if err != nil {
+		b.problem(t.addr, WhatConfig, err)
+		b.problem(t.addr, WhatSettings, err)
+		return
+	}
+	if len(raw) > MaxConfigBytes {
+		b.limit(t.addr, WhatConfig, ProblemTooLarge)
+		b.limit(t.addr, WhatSettings, ProblemTooLarge)
+		return
+	}
+	if list == nil {
+		// No list for this machine's line, or its version is unknown: its
+		// configuration leaves as digests only.
+		b.limit(t.addr, WhatConfig, ProblemLineNotSupported)
+	}
+	objects, err := ConfigObjects(t.addr, raw, list, b.key)
+	if err != nil {
+		code := ProblemRead
+		if errors.Is(err, ErrConfigNotUnderstood) {
+			code = ProblemConfigNotUnderstood
+		}
+		b.limit(t.addr, WhatConfig, code)
+		b.limit(t.addr, WhatSettings, code)
+		return
+	}
+	b.snap.Objects = append(b.snap.Objects, objects...)
+	b.settings(t.addr, raw, v.Tag, list)
+}
+
+// settings adds the settings of a machine whose configuration was read.
+// Whatever keeps them from being made is said as a problem of the settings,
+// so that the hub tells "none were sent" from "none could be made".
+func (b *builder) settings(addr string, raw []byte, tag string, list *allowlist.List) {
+	if list == nil {
+		b.limit(addr, WhatSettings, ProblemLineNotSupported)
+		return
+	}
+	objects, tooMany, err := SettingsObjects(addr, raw, tag, list, b.key)
+	switch {
+	case errors.Is(err, ErrLineNotManaged):
+		b.limit(addr, WhatSettings, ProblemLineNotSupported)
+		return
+	case errors.Is(err, ErrConfigNotUnderstood):
+		b.limit(addr, WhatSettings, ProblemConfigNotUnderstood)
+		return
+	case err != nil:
+		b.limit(addr, WhatSettings, ProblemRead)
+		return
+	}
+	if tooMany {
+		b.limit(addr, WhatSettings, ProblemTooMany)
+	}
+	if len(objects) == 0 {
+		// A machine with no setting set still says that it was read.
+		objects = []Object{{Machine: addr, Kind: SettingsKindPrefix + allowlist.LegacyKind}}
+	}
+	b.snap.Objects = append(b.snap.Objects, objects...)
+}
+
+// nodeAddress is the address a member is named by and read at: the first
+// address of its node IP, as Talos picks it for the kubelet and Kubernetes
+// shows it as the node's InternalIP, when that address is one of the
+// member's addresses that are sent in clear (the first maxAddresses, without
+// a zone). The node IP is read at at, the member's first sendable address,
+// within a quarter of the machine's deadline, so that a machine that hangs
+// on this read is still read for the rest.
+//
+// A read that answers decides, and is kept by member id: a node IP that is
+// none of the member's sent addresses, or none at all, names the member by
+// at. A read that fails decides nothing: the member keeps the node IP kept
+// from an earlier pass while it is still one of its sent addresses, and is
+// named by at only when none is kept. So a machine that cannot be read for
+// a while keeps its name, and its hub id, and its problems stand under it.
+// No address leaves here that the member's addresses do not already send.
+func (b *builder) nodeAddress(ctx context.Context, r TalosReader, at string, m Member, timeout time.Duration) string {
+	own := m.Addresses
+	if len(own) > maxAddresses {
+		own = own[:maxAddresses]
+	}
+	sent := func(ip netip.Addr) bool { return sendable(ip) && slices.Contains(own, ip) }
+
+	rctx, cancel := context.WithTimeout(ctx, timeout/4)
+	ips, err := r.NodeIP(rctx, at)
+	cancel()
+	if err != nil {
+		if kept, ok := b.nodeIPs[m.ID]; ok && sent(kept) {
+			return kept.String()
+		}
+		return at
+	}
+	if len(ips) > maxAddresses {
+		ips = ips[:maxAddresses]
+	}
+	for _, ip := range ips {
+		if sent(ip) {
+			b.nodeIPs[m.ID] = ip
+			return ip.String()
+		}
+	}
+	delete(b.nodeIPs, m.ID)
+	return at
+}
+
+// talosLine returns the line of a Talos version tag: "1.14" for "v1.14.5".
+func talosLine(tag string) (string, bool) {
+	if _, ok := allowlist.StringFormats[allowlist.FormatVersion](tag); !ok {
+		return "", false
+	}
+	parts := strings.SplitN(strings.TrimPrefix(tag, "v"), ".", 3)
+	if len(parts) < 2 {
+		return "", false
+	}
+	return parts[0] + "." + parts[1], true
+}
+
+// builder turns what Talos reports about itself into objects. The same rule
+// holds as for the configuration: a text is in clear only when it has the
+// form expected at its place, and a digest otherwise.
+type builder struct {
+	key  *Key
+	snap Snapshot
+	// nodeIPs are the collector's kept node IPs, by member id.
+	nodeIPs map[string]netip.Addr
+	// crowded are the machines at whose address a second member was found.
+	crowded map[string]bool
+}
+
+// problem records a failed read by its class. The error's text is dropped:
+// an error of the Talos client can quote what it failed to decode.
+func (b *builder) problem(machine, what string, err error) {
+	code := ProblemRead
+	if status.Code(err) == codes.PermissionDenied {
+		code = ProblemDenied
+	}
+	b.snap.Problems = append(b.snap.Problems, Problem{Machine: machine, What: what, Code: code})
+}
+
+// limit records a problem that is not a failed call.
+func (b *builder) limit(machine, what, code string) {
+	b.snap.Problems = append(b.snap.Problems, Problem{Machine: machine, What: what, Code: code})
+}
+
+func (b *builder) formed(kind, path string, f allowlist.Format, s string) Field {
+	if form, ok := allowlist.StringFormats[f]; ok {
+		if text, ok := form(s); ok && len(text) <= allowlist.MaxClear {
+			return Field{Path: path, Value: Value{Kind: KindClear, Clear: text}}
+		}
+	}
+	return b.digest(kind, path, s)
+}
+
+func (b *builder) word(kind, path, s string) Field {
+	if allowlist.Word(s) {
+		return Field{Path: path, Value: Value{Kind: KindClear, Clear: s}}
+	}
+	return b.digest(kind, path, s)
+}
+
+func (b *builder) digest(kind, path, s string) Field {
+	return Field{Path: path, Value: b.key.Digest(kind, templatePath(path), []byte("s:"+s))}
+}
+
+func flag(path string, v bool) Field {
+	return Field{Path: path, Value: Value{Kind: KindClear, Clear: strconv.FormatBool(v)}}
+}
+
+// templatePath drops list positions, so that equal values in one list have
+// equal digests wherever they stand.
+func templatePath(path string) string {
+	var sb strings.Builder
+	for i := 0; i < len(path); i++ {
+		if path[i] == '[' {
+			if j := strings.IndexByte(path[i:], ']'); j > 0 {
+				sb.WriteString("[]")
+				i += j
+				continue
+			}
+		}
+		sb.WriteByte(path[i])
+	}
+	return sb.String()
+}
+
+func (b *builder) add(o Object) {
+	sort.SliceStable(o.Fields, func(i, j int) bool { return o.Fields[i].Path < o.Fields[j].Path })
+	b.snap.Objects = append(b.snap.Objects, o)
+}
+
+func (b *builder) member(addr string, m Member) {
+	o := Object{Machine: addr, Kind: KindMember}
+	o.Fields = append(o.Fields,
+		// A host name is the owner's text, and a digest in the configuration
+		// too. Machines are told apart by their addresses.
+		b.digest(KindMember, "hostname", m.Hostname),
+		b.word(KindMember, "machineType", m.MachineType),
+		flag("controlPlane", m.ControlPlane),
+		// The member's identifier in the cluster is the owner's choice of
+		// node name: a digest keeps it comparable without showing it.
+		b.digest(KindMember, "id", m.ID),
+	)
+	addrs := m.Addresses
+	if len(addrs) > maxAddresses {
+		addrs = addrs[:maxAddresses]
+		b.limit(addr, KindMember, ProblemTooMany)
+	}
+	for i, a := range addrs {
+		path := "addresses[" + strconv.Itoa(i) + "]"
+		if !sendable(a) {
+			o.Fields = append(o.Fields, b.digest(KindMember, path, a.String()))
+			continue
+		}
+		o.Fields = append(o.Fields, Field{Path: path, Value: Value{Kind: KindClear, Clear: a.String()}})
+	}
+	b.add(o)
+}
+
+func (b *builder) version(addr string, v Version) {
+	b.add(Object{Machine: addr, Kind: KindVersion, Fields: []Field{
+		b.formed(KindVersion, "tag", allowlist.FormatVersion, v.Tag),
+		b.word(KindVersion, "os", v.OS),
+		b.word(KindVersion, "arch", v.Arch),
+	}})
+}
+
+func (b *builder) machineStatus(addr string, s MachineStatus) {
+	o := Object{Machine: addr, Kind: KindMachineStatus, Fields: []Field{
+		b.word(KindMachineStatus, "stage", s.Stage),
+		flag("ready", s.Ready),
+	}}
+	unmet := s.Unmet
+	if len(unmet) > maxUnmet {
+		unmet = unmet[:maxUnmet]
+		b.limit(addr, KindMachineStatus, ProblemTooMany)
+	}
+	for i, u := range unmet {
+		p := "unmetConditions[" + strconv.Itoa(i) + "]."
+		o.Fields = append(o.Fields,
+			b.word(KindMachineStatus, p+"name", u.Name),
+			// The reason is a sentence: it can name anything.
+			b.digest(KindMachineStatus, p+"reason", u.Reason),
+		)
+	}
+	b.add(o)
+}
+
+func (b *builder) service(addr string, s Service) {
+	o := Object{Machine: addr, Kind: KindService, Name: b.formed(KindService, "id", allowlist.FormatName, s.ID).Value}
+	o.Fields = append(o.Fields,
+		b.word(KindService, "state", s.State),
+		flag("health.unknown", s.HealthUnknown),
+		flag("health.healthy", s.Healthy),
+	)
+	if s.LastMessage != "" {
+		// A health message is a sentence of the service: a digest.
+		o.Fields = append(o.Fields, b.digest(KindService, "health.lastMessage", s.LastMessage))
+	}
+	b.add(o)
+}
+
+func (b *builder) etcdMember(addr string, m EtcdMember) {
+	b.add(Object{Machine: addr, Kind: KindEtcdMember,
+		Name: Value{Kind: KindClear, Clear: strconv.FormatUint(m.ID, 16)},
+		Fields: []Field{
+			b.digest(KindEtcdMember, "hostname", m.Hostname),
+			flag("learner", m.Learner),
+		}})
+}

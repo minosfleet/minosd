@@ -1,0 +1,34 @@
+Talos v1.13.12, prior form: field-on-as-attach-writes-it
+
+before attach: the field, switched on, roles ["os:admin"], namespaces ["minosd-system"]
+
+attach:
+  no call of talosctl patch: the configuration is not changed
+
+attached: the field, switched on, roles ["os:admin"], namespaces ["minosd-system"]
+
+record:
+  | {
+  |   "version": 1,
+  |   "machines": [
+  |     {
+  |       "name": "cp-1",
+  |       "address": "10.6.0.2",
+  |       "talos": "v1.13.12",
+  |       "prior": {
+  |         "form": "field",
+  |         "enabled": true,
+  |         "allowedRoles": [
+  |           "os:admin"
+  |         ],
+  |         "allowedKubernetesNamespaces": [
+  |           "minosd-system"
+  |         ]
+  |       },
+  |       "wrote": "nothing"
+  |     }
+  |   ]
+  | }
+
+detach:
+  no patch: attach did not switch the feature on and no record file names the machine; left as it is, the record and the namespace stay, exit 1

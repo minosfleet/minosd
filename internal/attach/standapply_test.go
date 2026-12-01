@@ -1,0 +1,684 @@
+//go:build stand
+
+package attach
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/client"
+)
+
+// The manage mode through the API (make stand-e2e-apply): between the
+// first view and the faults, the owner switches the agent to the manage
+// mode with manage.yaml, sets the cluster's setting apply to onRequest,
+// and asks for two apply requests:
+//
+//  1. An intent of one node label: the request must end done, every
+//     machine confirmed, and the label must be on every Kubernetes node.
+//  2. An intent that cuts the worker off its network (the engine's stand
+//     trial's two routes, on the link of the worker's hardware address
+//     only, so that a control plane has no such link): the control plane is
+//     confirmed, the worker's try is taken back by its window, the worker
+//     ends rolledBack and the request failed.
+//
+// Then the agent goes back to the observe mode, every machine gets its
+// configuration from before the phase back, and the run goes on to its
+// detach, whose comparison with the cluster before attach holds what the
+// phase changed. Nothing of a configuration is printed: states, reasons and
+// counts.
+
+// e2eApplyTime is what the phase adds to the body of a line.
+const e2eApplyTime = 45 * time.Minute
+
+// e2eApplyLabel is the label the first request puts on every node.
+const e2eApplyLabel = "minosd.io/apply-e2e"
+
+// e2eRevertLabel is the label the revert takes back.
+const e2eRevertLabel = "minosd.io/apply-e2e-revert"
+
+// waitReports waits until every machine's report is against the version,
+// so that the apply request keeps what the machines had before it.
+func waitReports(t *testing.T, hub *e2eHub, base string, version int64, machines int) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
+		var page client.IntentReportPage
+		if code := hub.call(http.MethodGet, base+"/intent/reports", nil, nil, &page); code != http.StatusOK {
+			t.Fatalf("reading the reports: %d", code)
+		}
+		n := 0
+		for _, r := range page.Items {
+			if r.Comparison == client.Current && r.IntentVersion != nil && *r.IntentVersion == version {
+				n++
+			}
+		}
+		if n == machines {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d machines reported against version %d after 5 minutes", n, machines, version)
+		}
+	}
+}
+
+// e2eApplyRun is what the phase needs of the run.
+type e2eApplyRun struct {
+	a           *Access
+	facts       *Facts
+	hub         *e2eHub
+	clusterID   string
+	out         string // the directory attach wrote into
+	cleanup     *e2eCleanup
+	show        func(what, text string) string
+	pods        func() string
+	agentLog    func() string
+	manageImage string
+}
+
+// e2eLabelIntent is the label intent of a Talos line, as the engine's
+// stand trial gives it, with the label's value.
+func e2eLabelIntent(t *testing.T, talos, value string) string {
+	t.Helper()
+	switch {
+	case strings.HasPrefix(talos, "v1.13."):
+		return "machine:\n  nodeLabels:\n    " + e2eApplyLabel + ": \"" + value + "\"\n"
+	case strings.HasPrefix(talos, "v1.14."):
+		return "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  " + e2eApplyLabel + ": \"" + value + "\"\n"
+	}
+	t.Fatalf("no label intent of the apply phase is written for Talos %q", talos)
+	return ""
+}
+
+// e2eCutIntent cuts the machine of the hardware address off its /24.
+func e2eCutIntent(worker netip.Addr, mac string) string {
+	b := worker.As4()
+	net := fmt.Sprintf("%d.%d.%d", b[0], b[1], b[2])
+	return fmt.Sprintf("machine:\n  network:\n    interfaces:\n      - deviceSelector:\n          hardwareAddr: %[2]s\n        dhcp: true\n        routes:\n"+
+		"          - network: %[1]s.0/25\n            gateway: %[1]s.250\n          - network: %[1]s.128/25\n            gateway: %[1]s.250\n", net, mac)
+}
+
+// physicalAddress is the hardware address of the machine's one physical
+// link that is up.
+func physicalAddress(ctx context.Context, a *Access, node string) (string, error) {
+	out, err := a.talosctl(ctx, []string{node}, "get", "links", "-o", "json")
+	if err != nil {
+		return "", err
+	}
+	var found []string
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var l struct {
+			Spec struct {
+				Kind             string `json:"kind"`
+				Type             string `json:"type"`
+				HardwareAddr     string `json:"hardwareAddr"`
+				OperationalState string `json:"operationalState"`
+				BusPath          string `json:"busPath"`
+			} `json:"spec"`
+		}
+		if err := dec.Decode(&l); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return "", fmt.Errorf("the links of %s cannot be read: %w", node, err)
+		}
+		s := l.Spec
+		if s.Kind == "" && s.Type == "ether" && s.HardwareAddr != "" && s.OperationalState == "up" && s.BusPath != "" {
+			found = append(found, s.HardwareAddr)
+		}
+	}
+	if len(found) != 1 {
+		return "", fmt.Errorf("%s has %d physical links that are up, want one", node, len(found))
+	}
+	return found[0], nil
+}
+
+// machineConfigs reads every machine's configuration, kept in memory only.
+func machineConfigs(ctx context.Context, a *Access, facts *Facts) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	for _, n := range facts.Nodes {
+		raw, err := a.talosctl(ctx, []string{n.Address}, "get", "machineconfig", "v1alpha1", "-o", "json")
+		if err != nil {
+			return nil, fmt.Errorf("the configuration of %s cannot be read", n.Address)
+		}
+		var answer machineConfigAnswer
+		if err := json.Unmarshal(raw, &answer); err != nil || answer.Spec == "" {
+			return nil, fmt.Errorf("the configuration of %s cannot be parsed", n.Address)
+		}
+		out[n.Address] = []byte(answer.Spec)
+	}
+	return out, nil
+}
+
+func e2eApply(t *testing.T, r *e2eApplyRun) {
+	t.Helper()
+	ctx := context.Background()
+	hub, a := r.hub, r.a
+	base := "/api/v1alpha1/clusters/" + r.clusterID
+	var cp, worker Node
+	for _, n := range r.facts.Nodes {
+		if n.ControlPlane && cp.Address == "" {
+			cp = n
+		}
+		if !n.ControlPlane && worker.Address == "" {
+			worker = n
+		}
+	}
+	if cp.Address == "" || worker.Address == "" {
+		t.Fatal("the apply phase needs a control plane and a worker")
+	}
+
+	// What every machine holds now, to be given back at the end of the
+	// phase, also when it fails.
+	originals, err := machineConfigs(ctx, a, r.facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observeAgain := func() error {
+		if _, err := a.kubectl(ctx, nil, "--namespace", Namespace, "delete", "rolebinding,role", "minosd-agent-manage", "--ignore-not-found"); err != nil {
+			return err
+		}
+		_, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "-f", filepath.Join(r.out, FileAgent))
+		return err
+	}
+	restore := func() {
+		for addr, raw := range originals {
+			args := []string{"--talosconfig", a.Talosconfig}
+			if a.TalosContext != "" {
+				args = append(args, "--context", a.TalosContext)
+			}
+			args = append(args, "--nodes", addr, "apply-config", "--mode", "no-reboot", "--file", "/dev/stdin")
+			cmd := exec.CommandContext(ctx, a.talosctlBin(), args...)
+			cmd.Stdin = bytes.NewReader(raw)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("THE CONFIGURATION OF %s WAS NOT GIVEN BACK: %v: %s", addr, err, r.show("what talosctl apply-config printed", string(out)))
+			}
+		}
+		t.Logf("the configuration of %d machines was given back", len(originals))
+	}
+	restored := false
+	r.cleanup.add(func() {
+		if restored {
+			return
+		}
+		t.Log("cleaning up the apply phase: the agent back to observe, the machines' configuration back")
+		if err := observeAgain(); err != nil {
+			t.Errorf("THE AGENT MAY STILL BE IN THE MANAGE MODE: %v", err)
+		}
+		restore()
+	})
+
+	readCluster := func() client.Cluster {
+		t.Helper()
+		var c client.Cluster
+		if code := hub.call(http.MethodGet, base, nil, nil, &c); code != http.StatusOK {
+			t.Fatalf("reading the cluster: %d", code)
+		}
+		return c
+	}
+	waitMode := func(mode client.AgentMode) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(3 * time.Second) {
+			if readCluster().Attachment.Mode == mode {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the hub does not show the agent's mode %s within 5 minutes.\nThe pods and events:\n%s\nThe agent's log:\n%s\nThe hub's log:\n%s",
+					mode, r.pods(), r.agentLog(), hub.logTail())
+			}
+		}
+	}
+
+	// A request before anything is switched is refused for the setting.
+	var conflict client.ApplyProblem
+	if code := hub.callWith(http.MethodPost, base+"/apply-requests", client.ApplyRequestCreate{IntentVersion: 1}, &conflict); code != http.StatusConflict || conflict.Conflict != client.ApplyConflictApplyOff {
+		t.Errorf("a request under report: %d %q", code, conflict.Conflict)
+	}
+
+	// The owner's switch, in the cluster.
+	if _, err := os.Stat(filepath.Join(r.out, FileManage)); err != nil {
+		t.Fatalf("attach wrote no %s", FileManage)
+	}
+	switched := time.Now()
+	if _, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "-f", filepath.Join(r.out, FileManage)); err != nil {
+		t.Fatalf("applying %s: %v", FileManage, err)
+	}
+	waitMode(client.Manage)
+	t.Logf("the hub shows the agent in the manage mode %s after manage.yaml was applied", time.Since(switched).Round(time.Second))
+
+	c := readCluster()
+	var replaced client.Cluster
+	if code := hub.callWith(http.MethodPut, base, client.ClusterReplace{Name: c.Name, Description: c.Description, Labels: c.Labels, Apply: ptrTo(client.OnRequest)},
+		&replaced, "If-Match", `"`+c.Etag+`"`); code != http.StatusOK || replaced.Apply == nil || *replaced.Apply != client.OnRequest {
+		t.Fatalf("setting apply to onRequest: %d", code)
+	}
+
+	// setIntent replaces the cluster's intent and returns its version.
+	setIntent := func(text string) int64 {
+		t.Helper()
+		var cur client.ClusterIntent
+		if code := hub.call(http.MethodGet, base+"/intent", nil, nil, &cur); code != http.StatusOK {
+			t.Fatalf("reading the intent: %d", code)
+		}
+		var in client.ClusterIntent
+		if code := hub.callWith(http.MethodPut, base+"/intent", client.ClusterIntentReplace{Patches: ptrTo(text)}, &in, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
+			t.Fatalf("replacing the intent: %d", code)
+		}
+		return in.Version
+	}
+	// request asks for an apply of the version, on the machines of the ids
+	// when there are any, and waits for its end.
+	// atOnce, when set, is the next request's workersAtOnce.
+	atOnce := ""
+	request := func(what string, version int64, ids ...string) client.ApplyRequest {
+		t.Helper()
+		var ar client.ApplyRequest
+		body := client.ApplyRequestCreate{IntentVersion: version}
+		if len(ids) > 0 {
+			body.MachineIds = &ids
+		}
+		if atOnce != "" {
+			w := atOnce
+			body.WorkersAtOnce = &w
+			atOnce = ""
+		}
+		if code := hub.call(http.MethodPost, base+"/apply-requests", nil, body, &ar); code != http.StatusCreated {
+			t.Fatalf("%s: the request: %d\n%s", what, code, hub.logTail())
+		}
+		asked := time.Now()
+		var states []string
+		for deadline := asked.Add(20 * time.Minute); ; time.Sleep(10 * time.Second) {
+			// A fresh value each read: decoding into the last one keeps its
+			// fields where the new answer omits them.
+			id := ar.Id
+			ar = client.ApplyRequest{}
+			if code := hub.call(http.MethodGet, base+"/apply-requests/"+id, nil, nil, &ar); code != http.StatusOK {
+				t.Fatalf("%s: reading the request: %d", what, code)
+			}
+			if len(states) == 0 || states[len(states)-1] != string(ar.State) {
+				states = append(states, string(ar.State))
+			}
+			if ar.State == client.ApplyDone || ar.State == client.ApplyFailed || ar.State == client.ApplyCanceled {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the request is %s after 20 minutes.\nThe pods and events:\n%s\nThe agent's log:\n%s", what, ar.State, r.pods(), r.agentLog())
+			}
+		}
+		var ms []string
+		for _, m := range ar.Machines {
+			reason := ""
+			if m.Reason != nil {
+				reason = " " + string(*m.Reason)
+			}
+			ms = append(ms, fmt.Sprintf("%s (control plane %v) %s%s, steps: %s", m.Machine, m.ControlPlane, m.State, reason, e2eSteps(m)))
+		}
+		why := ""
+		if ar.Reason != nil {
+			why = string(*ar.Reason)
+		}
+		// By the hub's own clock: how long the request waited for the
+		// agent to take it, and to say that it runs it.
+		if ar.SentAt != nil {
+			started := "never"
+			if ar.StartedAt != nil {
+				started = ar.StartedAt.Sub(ar.CreatedAt).String()
+			}
+			t.Logf("%s: the agent was given the request %s after it was made, and ran it %s after", what, ar.SentAt.Sub(ar.CreatedAt), started)
+		}
+		t.Logf("%s: the request went %s in %s, reason %q; machines: %s", what, strings.Join(states, " -> "), time.Since(asked).Round(time.Second), why, strings.Join(ms, "; "))
+		b, _ := json.Marshal(ar)
+		// The log's paths are the intent's own paths, which name its
+		// fields: the rest of the answer never does.
+		bare := ar
+		bare.Machines = nil
+		nb, _ := json.Marshal(bare)
+		var steps []string
+		for _, m := range ar.Machines {
+			mb, _ := json.Marshal(client.MachineApplyProgress{Machine: m.Machine, State: m.State, Reason: m.Reason})
+			steps = append(steps, string(mb))
+			for _, st := range e2eStepsOf(m) {
+				if st.Paths != nil && st.Step != client.ApplyStepBuilt {
+					t.Errorf("%s: %s: paths on the %s step", what, m.Machine, st.Step)
+				}
+				st.Paths = nil
+				sb, _ := json.Marshal(st)
+				steps = append(steps, string(sb))
+			}
+		}
+		if rest := string(nb) + strings.Join(steps, ""); strings.Contains(rest, "nodeLabels") || strings.Contains(rest, "deviceSelector") {
+			t.Errorf("%s: the request carries the intent's text", what)
+		}
+		_ = r.show("the API's answer", string(b))
+		return ar
+	}
+	// lastStep says whether a machine's log ends with the step and the
+	// outcome, and, when gated, has a failed step before it: a check with
+	// its gate, a try whose answer was lost to the cut, or the wait called
+	// off when the cut took the agent's link to the hub with it.
+	lastStep := func(what string, m *client.MachineApplyProgress, step client.ApplyStepKind, outcome client.ApplyStepOutcome, gated bool) {
+		t.Helper()
+		steps := e2eStepsOf(*m)
+		if len(steps) == 0 {
+			t.Errorf("%s: %s has no log", what, m.Machine)
+			return
+		}
+		if l := steps[len(steps)-1]; l.Step != step || l.Outcome != outcome {
+			t.Errorf("%s: the log of %s ends %s %s; want %s %s", what, m.Machine, l.Step, l.Outcome, step, outcome)
+		}
+		if gated && !slices.ContainsFunc(steps[:len(steps)-1], func(s client.MachineApplyStep) bool {
+			return s.Outcome == client.ApplyStepFailed
+		}) {
+			t.Errorf("%s: the log of %s has no failed step before its end", what, m.Machine)
+		}
+	}
+	machineOf := func(ar client.ApplyRequest, addr string) *client.MachineApplyProgress {
+		for i := range ar.Machines {
+			if ar.Machines[i].Machine == addr {
+				return &ar.Machines[i]
+			}
+		}
+		return nil
+	}
+
+	// 0. A label on the worker alone: a request of one chosen machine.
+	// The control plane is not chosen and keeps no such label.
+	var listed client.MachinePage
+	if code := hub.call(http.MethodGet, "/api/v1alpha1/machines?clusterId="+r.clusterID, nil, nil, &listed); code != http.StatusOK {
+		t.Fatalf("listing the machines: %d", code)
+	}
+	workerID := ""
+	for _, m := range listed.Items {
+		if m.Hostname == worker.Address {
+			workerID = m.Id
+		}
+	}
+	if workerID == "" {
+		t.Fatalf("the worker %s is not among the cluster's machines", worker.Address)
+	}
+	ar := request("a node label on the worker alone", setIntent(e2eLabelIntent(t, cp.Talos, "0")), workerID)
+	if ar.State != client.ApplyDone || ar.MachineIds == nil || len(*ar.MachineIds) != 1 || (*ar.MachineIds)[0] != workerID {
+		t.Errorf("a label on the worker alone: %s for %v; want done for the worker", ar.State, ar.MachineIds)
+	}
+	if m := machineOf(ar, worker.Address); m == nil || m.State != client.MachineApplyConfirmed {
+		t.Errorf("a label on the worker alone: the worker did not end confirmed: %+v", m)
+	} else {
+		lastStep("a label on the worker alone", m, client.ApplyStepKept, client.ApplyStepDone, false)
+	}
+	if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyNotChosen {
+		t.Errorf("a label on the worker alone: the control plane did not end notChosen: %+v", m)
+	} else if m.Steps != nil && len(*m.Steps) > 0 {
+		t.Errorf("a label on the worker alone: the control plane, not chosen, has a log: %+v", *m.Steps)
+	}
+	alone := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`)))
+	if len(alone) != 1 || alone[0] != "0" {
+		t.Errorf("the label of the worker alone is on %v; want one node with 0", alone)
+	}
+
+	// 1. A label, with workers one at a time said explicitly: a change of
+	// node labels only waits for the Node, not the settling time.
+	atOnce = "1"
+	ar = request("a node label", setIntent(e2eLabelIntent(t, cp.Talos, "1")))
+	if ar.State != client.ApplyDone || len(ar.Machines) != len(r.facts.Nodes) {
+		t.Errorf("a node label: %s with %d machines; want done with %d", ar.State, len(ar.Machines), len(r.facts.Nodes))
+	}
+	if ar.WorkersAtOnce == nil || *ar.WorkersAtOnce != "1" {
+		t.Errorf("a node label: workersAtOnce read back as %v; want 1", ar.WorkersAtOnce)
+	}
+	for _, m := range ar.Machines {
+		steps := e2eStepsOf(m)
+		var shows *client.MachineApplyStep
+		for i := range steps {
+			switch steps[i].Step {
+			case client.ApplyStepNodeShows:
+				shows = &steps[i]
+			case client.ApplyStepSettled:
+				t.Errorf("a node label: %s waited the settling time: %s", m.Machine, e2eSteps(m))
+			}
+		}
+		if shows == nil || shows.Outcome != client.ApplyStepDone {
+			t.Errorf("a node label: %s has no wait for its Node that passed: %s", m.Machine, e2eSteps(m))
+		}
+		if m.StartedAt == nil || m.EndedAt == nil {
+			t.Errorf("a node label: %s has no start or end", m.Machine)
+			continue
+		}
+		// The settling time alone is 80 s: a machine of this change ends
+		// well within it.
+		took := m.EndedAt.Sub(*m.StartedAt)
+		seen := -1
+		if shows != nil && shows.Seconds != nil {
+			seen = int(*shows.Seconds)
+		}
+		t.Logf("a node label: %s (control plane %v) took %s, its Node showed the change %d s after the try", m.Machine, m.ControlPlane, took.Round(time.Second), seen)
+		if took >= 60*time.Second {
+			t.Errorf("a node label: %s took %s; a change of node labels only should not wait the settling time", m.Machine, took)
+		}
+	}
+	for _, m := range ar.Machines {
+		if m.State != client.MachineApplyConfirmed || m.MachineId == nil {
+			t.Errorf("a node label: %s ended %s", m.Machine, m.State)
+		}
+		lastStep("a node label", &m, client.ApplyStepKept, client.ApplyStepDone, false)
+	}
+	labels := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`)))
+	if len(labels) != len(r.facts.Nodes) {
+		t.Errorf("the label is on %d of %d nodes", len(labels), len(r.facts.Nodes))
+	}
+
+	// 1b. A second label added, then the revert of that apply: the hub
+	// removes the label no machine had before (its reports said absent),
+	// the agent deletes it with Talos's patcher, and the first label stays.
+	added := e2eLabelIntent(t, cp.Talos, "1") + "  " + e2eRevertLabel + ": \"1\"\n"
+	if cp.Talos[:5] == "v1.13" {
+		added = e2eLabelIntent(t, cp.Talos, "1") + "    " + e2eRevertLabel + ": \"1\"\n"
+	}
+	addedVersion := setIntent(added)
+	waitReports(t, hub, base, addedVersion, len(r.facts.Nodes))
+	ar = request("a second node label", addedVersion)
+	if ar.State != client.ApplyDone {
+		t.Errorf("a second node label: %s", ar.State)
+	}
+	revertLabels := func() []string {
+		return strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e-revert}{" "}{end}`)))
+	}
+	if got := revertLabels(); len(got) != len(r.facts.Nodes) {
+		t.Errorf("the second label is on %d of %d nodes", len(got), len(r.facts.Nodes))
+	}
+	revert := func(dryRun bool) client.IntentRevert {
+		t.Helper()
+		var cur client.ClusterIntent
+		if code := hub.call(http.MethodGet, base+"/intent", nil, nil, &cur); code != http.StatusOK {
+			t.Fatalf("reading the intent: %d", code)
+		}
+		var out client.IntentRevert
+		if code := hub.callWith(http.MethodPost, base+"/intent/reverts", client.IntentRevertRequest{ApplyRequestId: ar.Id, DryRun: &dryRun}, &out, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
+			t.Fatalf("the revert (dry run %v): %d\n%s", dryRun, code, hub.logTail())
+		}
+		return out
+	}
+	dry := revert(true)
+	var removes []string
+	for _, p := range dry.Paths {
+		if p.Action == client.IntentRevertRemoves {
+			removes = append(removes, p.Path)
+		} else {
+			t.Errorf("the revert's dry run: %s %s, want only the added label removed", p.Path, p.Action)
+		}
+	}
+	if len(removes) != 1 || !strings.Contains(removes[0], e2eRevertLabel) {
+		t.Errorf("the revert removes %v, want the added label", removes)
+	}
+	made := revert(false)
+	if made.Intent == nil || made.Intent.Removals == nil || len(*made.Intent.Removals) != 1 {
+		t.Fatalf("the revert's version: %+v", made.Intent)
+	}
+	ar = request("the revert of the second label", made.Intent.Version)
+	if ar.State != client.ApplyDone {
+		t.Errorf("the revert of the second label: %s", ar.State)
+	}
+	if got := revertLabels(); len(got) != 0 {
+		t.Errorf("the reverted label is still on %d nodes: %v", len(got), got)
+	}
+	if got := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`))); len(got) != len(r.facts.Nodes) {
+		t.Errorf("after the revert the first label is on %d of %d nodes", len(got), len(r.facts.Nodes))
+	}
+	cfgs, err := machineConfigs(ctx, a, r.facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for addr, raw := range cfgs {
+		if bytes.Contains(raw, []byte(e2eRevertLabel)) {
+			t.Errorf("%s still holds the reverted label in its configuration", addr)
+		}
+	}
+
+	// 2. The worker cut off.
+	mac, err := physicalAddress(ctx, a, worker.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ar = request("the worker cut off", setIntent(e2eCutIntent(netip.MustParseAddr(worker.Address), mac)))
+	if ar.State != client.ApplyFailed || ar.Reason == nil || *ar.Reason != client.ApplyReasonMachineNotConfirmed {
+		t.Errorf("the worker cut off: the request ended %s; want failed machineNotConfirmed", ar.State)
+	}
+	if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyConfirmed {
+		t.Errorf("the worker cut off: the control plane did not end confirmed: %+v", m)
+	}
+	if m := machineOf(ar, worker.Address); m == nil || m.State != client.MachineApplyRolledBack {
+		t.Errorf("the worker cut off: the worker did not end rolledBack: %+v", m)
+	} else {
+		lastStep("the worker cut off", m, client.ApplyStepRolledBack, client.ApplyStepDone, true)
+	}
+	// The cut's own value, the worker's hardware address, is nowhere in
+	// the request.
+	if b, _ := json.Marshal(ar); strings.Contains(strings.ToLower(string(b)), strings.ToLower(mac)) {
+		t.Error("the worker cut off: the request carries a value of the intent")
+	}
+	now, err := machineConfigs(ctx, a, r.facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(now[worker.Address], []byte(mac)) {
+		t.Error("the worker still holds the cut after its window")
+	}
+	if !bytes.Contains(now[cp.Address], []byte(mac)) {
+		t.Error("the control plane does not hold the confirmed change")
+	}
+
+	// Back to the observe mode, and every machine's configuration back.
+	if err := observeAgain(); err != nil {
+		t.Fatalf("back to the observe mode: %v", err)
+	}
+	waitMode(client.Observe)
+	restore()
+	restored = true
+	if err := health(a, r.facts, false); err != nil {
+		t.Errorf("talosctl health after the apply phase: %v", err)
+	}
+	back, err := machineConfigs(ctx, a, r.facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for addr, raw := range originals {
+		was, err1 := parseConfig(string(raw))
+		is, err2 := parseConfig(string(back[addr]))
+		if err1 != nil || err2 != nil || !reflect.DeepEqual(was, is) {
+			t.Errorf("the configuration of %s is not what it was before the apply phase", addr)
+		}
+	}
+	// Report again: requests are refused for the setting.
+	c = readCluster()
+	if code := hub.callWith(http.MethodPut, base, client.ClusterReplace{Name: c.Name, Description: c.Description, Labels: c.Labels},
+		&replaced, "If-Match", `"`+c.Etag+`"`); code != http.StatusOK || replaced.Apply == nil || *replaced.Apply != client.Report {
+		t.Errorf("setting apply back to report: %d", code)
+	}
+	t.Logf("the apply phase: the agent is back in the observe mode, %d machines hold their configuration from before", len(originals))
+}
+
+func ptrTo[T any](v T) *T { return &v }
+
+// e2eStepsOf is a machine's log; none from an agent without one.
+func e2eStepsOf(m client.MachineApplyProgress) []client.MachineApplyStep {
+	if m.Steps == nil {
+		return nil
+	}
+	return *m.Steps
+}
+
+// e2eSteps is a machine's log in one line: "step outcome [gate@machine]".
+func e2eSteps(m client.MachineApplyProgress) string {
+	var out []string
+	for _, s := range e2eStepsOf(m) {
+		l := string(s.Step) + " " + string(s.Outcome)
+		if s.Reason != nil {
+			l += " " + string(*s.Reason)
+		}
+		if s.Gate != nil {
+			l += " " + string(*s.Gate)
+			if s.GateMachine != nil {
+				l += "@" + *s.GateMachine
+			}
+		}
+		if s.Paths != nil {
+			l += fmt.Sprintf(" %d paths", len(*s.Paths))
+		}
+		out = append(out, l)
+	}
+	if len(out) == 0 {
+		return "none"
+	}
+	return strings.Join(out, ", ")
+}
+
+// callWith is the hub's call with headers (name, value, ...), whose answer
+// is read into out whatever its status.
+func (h *e2eHub) callWith(method, path string, body, out any, header ...string) int {
+	h.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, h.api+path, rd)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	req.Header.Set("Authorization", "Bearer "+h.bearer)
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		h.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		h.t.Fatalf("%s %s: the answer cannot be read", method, path)
+	}
+	if out != nil && json.Unmarshal(raw, out) != nil {
+		h.t.Fatalf("%s %s: the answer (%d) is not JSON", method, path, resp.StatusCode)
+	}
+	return resp.StatusCode
+}

@@ -1,0 +1,32 @@
+/* The Access screen, a user's page and the audit log (ADR 0088). */
+.phead:has(+ .acc-tabs) { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+nav.acc-tabs { gap: 4px; height: auto; margin: 0 -28px 20px; padding: 6px 28px 0; background: var(--panel); border-bottom: 1px solid var(--line-2); overflow-x: auto; }
+@media (max-width: 720px) { nav.acc-tabs { margin: 0 -16px 16px; padding: 4px 16px 0; } }
+.who2 { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; vertical-align: middle; }
+.who2 .ico, .access li .k.ico { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--r); background: var(--surface-3); color: var(--fg-2); border: 1px solid var(--line); }
+.who2 .ico .i, .access li .k.ico .i { width: 13px; height: 13px; }
+.access .panel > .bar { margin: 0; padding: 10px 16px 2px; }
+.access .panel > .ferr { margin: 0; padding: 0 16px; height: 26px; border-bottom: 1px solid var(--line); }
+.access .panel > .tw { border: 0; border-radius: 0; box-shadow: none; }
+.access .issue input.filter { flex: 1 1 260px; width: auto; }
+.access .panel > .issue { padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+.access .fpanel { margin-bottom: 16px; }
+.access .fpanel > .ferr { height: 18px; border: 0; }
+.access .gcard { box-shadow: var(--shadow); overflow: hidden; }
+.access .gcard > h2 { align-items: center; min-height: 44px; background: var(--panel-2); flex-wrap: wrap; }
+.access .gcard li { min-height: 40px; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--line); gap: 10px; }
+.access .split > aside { gap: 0; }
+.access .split > aside > input.filter { margin: 12px 16px 8px; width: auto; }
+.access .picklist button { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.access .t thead th { position: static; }
+.access .t td { height: 44px; }
+.access .t .from { white-space: normal; }
+.uid { display: inline-flex; align-items: center; gap: 12px; }
+.uid .pic { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-3); color: var(--fg-2); }
+.access .lines { padding: 0 16px 10px; }
+.access .own { display: inline-block; width: 11rem; }
+.audit { display: grid; gap: 16px; align-items: start; }
+.audit.chosen { grid-template-columns: minmax(0, 1fr) 340px; }
+.t tr.den td { background: color-mix(in srgb, var(--warn-soft) 70%, var(--panel)); }
+.t tr.picked td { background: var(--primary-soft); }
+@media (max-width: 1180px) { .audit.chosen { grid-template-columns: minmax(0, 1fr); } }

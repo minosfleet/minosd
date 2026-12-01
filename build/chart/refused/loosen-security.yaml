@@ -1,0 +1,10 @@
+# expect: at '': additional properties 'securityContext' not allowed
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+securityContext:
+  runAsUser: 0

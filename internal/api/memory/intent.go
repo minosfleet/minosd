@@ -1,0 +1,355 @@
+package memory
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+)
+
+// A cluster's intent and the agent's reports against it. The text is held
+// to package intent before it is kept, as the hub holds it. A machine has a
+// report only when one was given with ReportIntent; every other machine's
+// report is "not compared".
+
+func intentProblem(status int, detail string) server.IntentProblem {
+	p := problem(status, detail)
+	return server.IntentProblem{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}
+}
+
+// intentVersionsKept is how many versions of a cluster's intent are kept,
+// as the hub's store keeps them (store.IntentVersionsKept); the conformance
+// test trims both at the same number.
+const intentVersionsKept = 100
+
+func intentLocation(clusterID string) string { return apiPrefix + "/clusters/" + clusterID + "/intent" }
+
+// saveIntent makes the next version of a cluster's intent from an accepted
+// text. The version is one more than the last one given to the cluster,
+// also when that intent was deleted.
+func (s *Server) saveIntent(clusterID, text string, prev *server.ClusterIntent) *server.ClusterIntent {
+	s.intentVersions[clusterID]++
+	now := s.now()
+	in := &server.ClusterIntent{
+		Id:        s.nextID("in"),
+		ClusterId: clusterID,
+		Version:   s.intentVersions[clusterID],
+		SavedBy:   server.Actor{Kind: server.ActorKindAnonymous},
+		SavedAt:   now,
+		CreatedAt: now,
+		Etag:      s.nextETag(),
+	}
+	// An intent that holds only targeted layers has no text of its own.
+	if text != "" {
+		in.Patches, in.Digest = ptr(text), ptr(intent.Digest(text))
+	}
+	if prev != nil {
+		in.Id, in.CreatedAt = prev.Id, prev.CreatedAt
+		// The text's removals stay with the text, as the hub keeps them.
+		if textOf(prev) == text {
+			in.Removals = prev.Removals
+		}
+	}
+	s.intents[clusterID] = in
+	layers := s.versionLayers(clusterID)
+	kept := append(s.intentHistory[clusterID], server.ClusterIntentVersion{
+		Id: fmt.Sprintf("%s@%d", clusterID, in.Version), ClusterId: clusterID, Version: in.Version, Patches: in.Patches, Digest: in.Digest, SavedBy: in.SavedBy, SavedAt: in.SavedAt,
+		Layers: &layers,
+	})
+	if n := len(kept) - intentVersionsKept; n > 0 {
+		kept = slices.Delete(kept, 0, n)
+	}
+	s.intentHistory[clusterID] = kept
+	return in
+}
+
+// CreateClusterIntent declares a cluster's intent.
+func (s *Server) CreateClusterIntent(_ context.Context, req server.CreateClusterIntentRequestObject) (server.CreateClusterIntentResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.CreateClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	scope := "createClusterIntent/" + req.ClusterId
+	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, req.Body)
+	if mismatch {
+		return server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, idempotencyMismatch)), nil
+	}
+	if prev != nil {
+		return prev.response.(server.CreateClusterIntent201JSONResponse), nil
+	}
+	if _, ok := s.intents[req.ClusterId]; ok {
+		return server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409,
+			"the cluster has an intent; read it and replace it with its etag")), nil
+	}
+	if refused := checkText(textOfBody(req.Body.Patches)); refused != nil {
+		return server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
+	}
+	in := s.saveIntent(req.ClusterId, textOfBody(req.Body.Patches), nil)
+	s.events.publish(server.ResourceKindClusterIntent, in.Id, server.Created, req.ClusterId)
+	resp := server.CreateClusterIntent201JSONResponse{
+		Body:    clone(*in),
+		Headers: server.CreateClusterIntent201ResponseHeaders{ETag: quoteETag(in.Etag), Location: intentLocation(req.ClusterId)},
+	}
+	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, in.Id)
+	return resp, nil
+}
+
+// textOf is the stored text of an intent.
+func textOf(in *server.ClusterIntent) string {
+	if in == nil || in.Patches == nil {
+		return ""
+	}
+	return *in.Patches
+}
+
+// textOfBody is the text a write sends: empty for none.
+func textOfBody(patches *string) string {
+	if patches == nil {
+		return ""
+	}
+	return *patches
+}
+
+// checkText judges a text; no text is not refused.
+func checkText(text string) []server.IntentRefusedPart {
+	if text == "" {
+		return nil
+	}
+	_, refused := intent.Check(text)
+	return refused
+}
+
+// readable is an intent as a read shows it: a stored text this hub refuses
+// is shown with its refused parts and without its text, as the hub does.
+func readable(in *server.ClusterIntent) server.ClusterIntent {
+	out := clone(*in)
+	if refused := checkText(textOf(in)); refused != nil {
+		out.Patches, out.Digest, out.Refused = nil, nil, &refused
+	}
+	return out
+}
+
+// GetClusterIntent reads a cluster's intent.
+func (s *Server) GetClusterIntent(_ context.Context, req server.GetClusterIntentRequestObject) (server.GetClusterIntentResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.GetClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	in, ok := s.intents[req.ClusterId]
+	if !ok {
+		return server.GetClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
+	}
+	return server.GetClusterIntent200JSONResponse{Body: readable(in), Headers: server.GetClusterIntent200ResponseHeaders{ETag: quoteETag(in.Etag)}}, nil
+}
+
+// ReplaceClusterIntent replaces the text. The same text keeps the version
+// and answers 200 whatever If-Match says (RFC 9110, section 13.1.1).
+func (s *Server) ReplaceClusterIntent(_ context.Context, req server.ReplaceClusterIntentRequestObject) (server.ReplaceClusterIntentResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	in, ok := s.intents[req.ClusterId]
+	if !ok {
+		return server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
+	}
+	text := textOfBody(req.Body.Patches)
+	refused := checkText(text)
+	if textOf(in) != text {
+		if !matchesIfMatch(req.Params.IfMatch, in.Etag) {
+			return server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412,
+				"If-Match does not match the current etag; read the intent again")), nil
+		}
+		if refused != nil {
+			return server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
+		}
+		// Reports against a text this hub refuses go with it, as the hub's.
+		if !intent.Serves(textOf(in)) {
+			delete(s.intentReports, req.ClusterId)
+		}
+		in = s.saveIntent(req.ClusterId, text, in)
+		s.events.publish(server.ResourceKindClusterIntent, in.Id, server.Updated, req.ClusterId)
+	} else if refused != nil {
+		// The same text, which this hub refuses: it is not kept as it is.
+		return server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
+	}
+	return server.ReplaceClusterIntent200JSONResponse{Body: clone(*in), Headers: server.ReplaceClusterIntent200ResponseHeaders{ETag: quoteETag(in.Etag)}}, nil
+}
+
+// DeleteClusterIntent deletes a cluster's intent; its version numbers stay
+// given.
+func (s *Server) DeleteClusterIntent(_ context.Context, req server.DeleteClusterIntentRequestObject) (server.DeleteClusterIntentResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	in, ok := s.intents[req.ClusterId]
+	if !ok {
+		return server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
+	}
+	delete(s.intents, req.ClusterId)
+	delete(s.intentReports, req.ClusterId)
+	// The layers go with the intent.
+	for id := range s.intentLayers[req.ClusterId] {
+		s.events.publish(server.ResourceKindIntentLayer, id, server.Deleted, req.ClusterId)
+	}
+	delete(s.intentLayers, req.ClusterId)
+	s.events.publish(server.ResourceKindClusterIntent, in.Id, server.Deleted, req.ClusterId)
+	return server.DeleteClusterIntent204Response{}, nil
+}
+
+func (s *Server) clusterMachines(clusterID string) []server.Machine {
+	var out []server.Machine
+	for _, m := range s.machines {
+		if m.ClusterId == clusterID {
+			out = append(out, clone(*m))
+		}
+	}
+	return out
+}
+
+// ListIntentPaths lists the paths of a cluster's intent with their counts.
+func (s *Server) ListIntentPaths(_ context.Context, req server.ListIntentPathsRequestObject) (server.ListIntentPathsResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.ListIntentPaths404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.Position)
+	}
+	var items []server.IntentPathSummary
+	if in, ok := s.intents[req.ClusterId]; ok && (textOf(in) != "" || len(s.intentLayers[req.ClusterId]) > 0) {
+		for _, sum := range s.setSummaries(in) {
+			if intent.KeepPath(sum, p) {
+				items = append(items, sum)
+			}
+		}
+	}
+	key, desc := intent.PathSortKey(*p.Sort)
+	page, next, err := paginate(items, intent.PathID, sortSpec[server.IntentPathSummary]{key: key, desc: desc}, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListIntentPaths400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListIntentPaths200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+// ListIntentReports lists every machine of a cluster with its report.
+func (s *Server) ListIntentReports(_ context.Context, req server.ListIntentReportsRequestObject) (server.ListIntentReportsResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.ListIntentReports404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.IntentReportHostname)
+	}
+	var items []server.IntentReport
+	for _, m := range s.clusterMachines(req.ClusterId) {
+		if r := s.reportOf(m); intent.KeepReport(r, p) {
+			items = append(items, r)
+		}
+	}
+	key, desc := intent.ReportSortKey(*p.Sort)
+	page, next, err := paginate(items, func(r server.IntentReport) string { return r.MachineId }, sortSpec[server.IntentReport]{key: key, desc: desc}, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListIntentReports400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListIntentReports200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+// GetMachineIntentReport reads one machine's report.
+func (s *Server) GetMachineIntentReport(_ context.Context, req server.GetMachineIntentReportRequestObject) (server.GetMachineIntentReportResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	m, ok := s.machines[req.MachineId]
+	if !ok {
+		return server.GetMachineIntentReport404ApplicationProblemPlusJSONResponse(problem(404, "no such machine")), nil
+	}
+	return server.GetMachineIntentReport200JSONResponse(s.reportOf(clone(*m))), nil
+}
+
+// intentVersionKey orders versions by number as text.
+func intentVersionKey(v server.ClusterIntentVersion) string { return fmt.Sprintf("%020d", v.Version) }
+
+// readableVersion is a kept version as a read shows it: without its text in
+// a list, and without text and digest, with the refused parts, when this
+// hub refuses the text, as the hub does.
+func readableVersion(v server.ClusterIntentVersion, withText bool) server.ClusterIntentVersion {
+	out := clone(v)
+	text := ""
+	if v.Patches != nil {
+		text = *v.Patches
+	}
+	if !withText {
+		out.Patches, out.Layers = nil, nil
+	}
+	if refused := checkText(text); refused != nil {
+		out.Patches, out.Digest, out.Refused = nil, nil, &refused
+	}
+	if out.Layers != nil {
+		for i := range *out.Layers {
+			l := &(*out.Layers)[i]
+			if refused := checkText(textOfBody(l.Patches)); refused != nil {
+				l.Patches, l.Refused = nil, &refused
+			}
+		}
+	}
+	return out
+}
+
+// ListClusterIntentVersions lists the kept versions of a cluster's intent.
+func (s *Server) ListClusterIntentVersions(_ context.Context, req server.ListClusterIntentVersionsRequestObject) (server.ListClusterIntentVersionsResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.ListClusterIntentVersions404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.IntentVersionDescending)
+	}
+	items := slices.Clone(s.intentHistory[req.ClusterId])
+	spec := sortSpec[server.ClusterIntentVersion]{key: intentVersionKey, desc: *p.Sort == server.IntentVersionDescending}
+	page, next, err := paginate(items, intentVersionKey, spec, signature(p, req.ClusterId), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListClusterIntentVersions400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	out := make([]server.ClusterIntentVersion, len(page))
+	for i, v := range page {
+		out[i] = readableVersion(v, false)
+	}
+	return server.ListClusterIntentVersions200JSONResponse{Items: out, NextCursor: next}, nil
+}
+
+// GetClusterIntentVersion reads one kept version with its text.
+func (s *Server) GetClusterIntentVersion(_ context.Context, req server.GetClusterIntentVersionRequestObject) (server.GetClusterIntentVersionResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.clusters[req.ClusterId]; !ok {
+		return server.GetClusterIntentVersion404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	for _, v := range s.intentHistory[req.ClusterId] {
+		if v.Version == req.Version {
+			return server.GetClusterIntentVersion200JSONResponse(readableVersion(v, true)), nil
+		}
+	}
+	return server.GetClusterIntentVersion404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no such version of its intent, or it is no longer kept")), nil
+}

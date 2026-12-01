@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -233,7 +233,7 @@
+          ELSE [r EXCEPT !.sync = "Streaming", !.asOf = 0, !.chunk = 0,
+                         !.ovf = FALSE]
+     [] rep.t = "NeedSnapshot" ->
+-         IF Foreign(r, rep.pos) THEN NewStream(r)
++         IF FALSE THEN NewStream(r)
+          ELSE IF m.t = "Chunk"
+          THEN IF ~CurrentChunk(r, m) THEN r
+               \* The hub holds the stream at a position and does not say

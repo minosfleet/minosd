@@ -1,0 +1,238 @@
+# Written by minosctl attach for the cluster {{.ClusterID}}.
+# Everything here lives in the namespace minosd-system, but for one Role and
+# its RoleBinding in kube-system, and carries the label
+# app.kubernetes.io/part-of=minosd. The full list of what attach adds to a
+# cluster, and what stays after detach, is the published attach inventory.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: minosd-agent
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+automountServiceAccountToken: false
+---
+# Asks Talos for a Talos API certificate with the role os:admin. Talos
+# answers with the Secret minosd-agent-talos-secrets, renews it, and removes
+# it when this object is deleted. The certificate lives six hours and cannot
+# be revoked: a copy of it works until it expires, also after detach.
+apiVersion: talos.dev/v1alpha1
+kind: ServiceAccount
+metadata:
+  name: minosd-agent-talos-secrets
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+spec:
+  roles:
+    - os:admin
+---
+# The Secret in which the agent is to keep its own key and its certificate
+# for the hub. It is created here, empty. The agent may read and fill it,
+# and never creates or deletes it. Detach removes it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minosd-agent-link
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+type: Opaque
+---
+# The Lease that makes sure one agent pod works at a time. It is created
+# here, held by nobody. The agent may read it and write itself into it, and
+# never creates or deletes it. Detach removes it.
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: minosd-agent
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+---
+# What the agent may do in Kubernetes besides its digest key: read and
+# change that one Secret and that one Lease, by their names, and read its
+# own Deployment, by its name, when it is told to end: if the Deployment is
+# being deleted, the agent says goodbye to the hub. It may create nothing:
+# Kubernetes cannot limit "create" to a name, so both objects are created
+# above and the agent is given no "create" at all. It cannot delete
+# anything, cannot read the join token or the Talos certificate through the
+# API, and lists nothing in this namespace. Its one other right is the Role
+# in kube-system below: list of the Deployments and DaemonSets there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: minosd-agent
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["minosd-agent-link"]
+    verbs: ["get", "update"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["minosd-agent"]
+    verbs: ["get", "update"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["minosd-agent"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: minosd-agent
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: minosd-agent
+subjects:
+  - kind: ServiceAccount
+    name: minosd-agent
+    namespace: minosd-system
+---
+# The one right the agent has outside its namespace: list the Deployments
+# and DaemonSets of kube-system, to show the cluster's system components.
+# The agent asks only for their Table form without the objects (the columns
+# "kubectl get" prints, of which it reads name, ready, desired and images), so no
+# pod template and no environment value reaches it. No get, no watch, no
+# other kind, no other namespace. Detach removes this Role and its binding
+# by their names.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: minosd-agent-components
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "daemonsets"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: minosd-agent-components
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: minosd-agent-components
+subjects:
+  - kind: ServiceAccount
+    name: minosd-agent
+    namespace: minosd-system
+---
+# The digest key of this cluster: the key under which the agent digests
+# every value of a machine configuration that it does not send in clear. It
+# is created here, empty. The agent fills it once, in the cluster, and never
+# sends it; it never creates, replaces or deletes this Secret. Detach
+# removes it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minosd-agent-digest-key
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+type: Opaque
+---
+# The agent may read and fill that one Secret, by its name, and nothing
+# else through this Role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: minosd-agent-digest-key
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["minosd-agent-digest-key"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: minosd-agent-digest-key
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: minosd-agent-digest-key
+subjects:
+  - kind: ServiceAccount
+    name: minosd-agent
+    namespace: minosd-system
+---
+# The hub's CA certificate: the only authority the agent trusts for the hub.
+# It is public.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: minosd-agent-hub
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+data:
+  ca.crt: |
+{{indent 4 .HubCAPEM}}---
+# The agent listens on nothing: no connection into its pod is allowed. The
+# empty list of rules is written out, so that applying this file takes a
+# rule someone else added away again. Connections out are not limited here:
+# to limit them, add a NetworkPolicy of your own next to this one, and do
+# not edit this one (attach refuses to go on when it holds anything else).
+# Whether any of this is enforced depends on the cluster's network plugin.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: minosd-agent
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: minosd-agent
+  policyTypes:
+    - Ingress
+  ingress: []
+---
+{{template "deployment" .}}

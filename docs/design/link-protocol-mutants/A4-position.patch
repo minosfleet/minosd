@@ -1,0 +1,11 @@
+--- a/link_protocol.tla
++++ b/link_protocol.tla
+@@ -200,7 +200,7 @@
+ \* agent ever sent.  Every reply that tells a position is held against
+ \* it before anything else is done with the reply: Session, a refused
+ \* snapshot, Ack, Duplicate, Resend and Alive.
+-Foreign(r, pos) == pos # None /\ pos > r.sent
++Foreign(r, pos) == FALSE
+ 
+ OnSession(r, rep) ==
+   LET c == [r EXCEPT !.conn = "Connected", !.e = rep.e] IN

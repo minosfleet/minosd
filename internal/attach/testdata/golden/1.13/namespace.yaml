@@ -1,0 +1,11 @@
+# Written by minosctl attach for the cluster c-7f3a9d2e.
+# The namespace of the agent. Pods in it must pass the Pod Security Standard
+# "restricted".
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minosd-system
+  labels:
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+    pod-security.kubernetes.io/enforce: restricted
