@@ -139,6 +139,12 @@ async function add() {
   fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "edge" } });
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   await screen.findByText("Link unused");
+  // "Link unused" shows from the create's answer, before the first read of the
+  // link has answered. A test that then changes the stand and invalidates
+  // would get that first read's older answer: the query library does not
+  // cancel a read that has no data yet, it waits for it. Wait for every read
+  // to answer before the test changes the stand.
+  await waitFor(() => expect(client.isFetching()).toBe(0));
 }
 
 /** Whether a value holds the text anywhere inside it. */
