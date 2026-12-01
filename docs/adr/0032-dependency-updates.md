@@ -68,3 +68,11 @@ Found on 2026-11-22 and checked by a second reader:
 - The rule rests on the bot's documented behaviour and its current code.
   How GitHub's service expands an entry with a name alone is not public.
   The vulnerability gate does not depend on the bot.
+
+Later (2026-12-02): the hold stops the bot from proposing gRPC alone, not
+from raising it inside a group when another module requires a newer
+version: the Go group of that week raised gRPC to v1.85.0 because `goose`
+v3.30 requires it. A group is therefore taken module by module after
+`go mod graph`, and a module that would raise gRPC or the COSI runtime
+apart from the machinery is held with them, unless it brings a security
+fix that affects us (`docs/dependencies.md` records each case).

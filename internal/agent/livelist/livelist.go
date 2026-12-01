@@ -54,9 +54,12 @@ import (
 // TestEveryListedFieldExists when a listed v1alpha1 field or document kind
 // is not in the machinery. Moving the pin means reading the 1.13 list and
 // the 1.14 apply path of the new versions again, then changing both
-// constants.
+// constants. v1.14.6 was read against v1.14.5 on 2026-12-02: the
+// control-plane and kubelet renderers, the configuration patcher and the
+// configuration types did not change, and Talos's API server gained only a
+// logger for the console; the line numbers below hold for both.
 const (
-	ReviewedMachinery = "v1.14.5"
+	ReviewedMachinery = "v1.14.6"
 	Reviewed113Source = "v1.13.12"
 )
 
