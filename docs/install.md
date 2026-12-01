@@ -315,6 +315,12 @@ for them ([ADR-0037](adr/0037-link-ca-on-the-data-volume.md)).
 - **Why not a Secret.** The hub refuses a CA key that is a symbolic link,
   that another user owns, or that the group can read. A file of a mounted
   Secret is all three.
+- **The certificate comes from the API.** `minosctl link-ca --out ca.pem`
+  saves it (`GET /api/v1alpha1/link-ca`, for anyone with a grant) and
+  prints its fingerprint, to compare with the hub's log line "the link CA
+  was loaded": that file is what `minosctl attach --apply` takes as
+  `--hub-ca-file` ([attach](attach.md#minosctl-attach)). The hub never
+  serves the key.
 - **The volume holds the fleet's key.** Treat a snapshot or a copy of it
   as you treat the key. A backup of the database file alone holds nothing
   of the CA; back the two files up beside it.

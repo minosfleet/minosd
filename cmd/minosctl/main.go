@@ -4,7 +4,8 @@
 // owner's own files, and need no hub: attach and detach; login, which signs
 // a person in to a hub; whoami, which asks a hub who a token is; token,
 // which manages the tokens a hub issued; and intent, which formats or
-// rewrites a file of patches through a hub.
+// rewrites a file of patches through a hub; link-ca, which saves the hub's
+// link CA certificate.
 package main
 
 import (
@@ -47,6 +48,7 @@ Usage:
   minosctl whoami   ask a hub who a token is and what it may do
   minosctl token    list, create and revoke the tokens a hub issued
   minosctl intent   format a file of patches, or rewrite it for Talos 1.14, through a hub
+  minosctl link-ca  save the hub's link CA certificate, for attach --hub-ca-file, and print its fingerprint
   minosctl version  print the version
 
 Each command explains its flags with -h.
@@ -82,6 +84,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runToken(ctx, args[1:], stdout, stderr)
 	case "intent":
 		return runIntent(ctx, args[1:], stdout, stderr)
+	case "link-ca":
+		return runLinkCA(ctx, args[1:], stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, version)
 		if v, err := attach.TalosLibraryVersion(); err == nil {
@@ -177,7 +181,8 @@ Three forms:
                refuses it unless it is byte for byte what this minosctl
                writes for them, and applies its own material.
   --apply      the same with values you give: --hub-url, --hub-ca-file,
-               the join token, --agent-image.
+               the join token, --agent-image. "minosctl link-ca" saves the
+               file for --hub-ca-file from the hub's API.
   neither      writes the material into a directory and applies nothing.
 
 Before it changes anything it prints the plan: per control plane machine the
