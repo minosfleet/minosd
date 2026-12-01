@@ -10,6 +10,7 @@
 #   stores=true|false  make check-stores: the PostgreSQL store, sign-in at Dex
 #   web=true|false     make check-web: the interface's lint, types, unit
 #                      tests, build, size budget, smoke and timing in a browser
+#                      (against the development server, built from internal/)
 #   hub=true|false     make check-hub: the hub binary with the interface
 #                      embedded, its Go tests and browser smoke, what ships,
 #                      the attach inventory of the interface; and
@@ -24,7 +25,8 @@
 # no row knows, an empty list or no list at all runs everything, and so
 # does a change of what every group is built from (the Makefile, the
 # workflows, the Go module, the API contract, the tools). Documentation
-# alone runs only check-contract, which checks its links; the documents
+# alone runs only check-contract, which checks its links; Go code runs every
+# group; the interface alone skips the Go tests and the stores; the documents
 # that Go tests read are named in a row of their own, and
 # tools/ci-changes-test.sh fails when a Go file names a Markdown file that
 # this table does not send to the Go group.
@@ -47,8 +49,12 @@ while IFS= read -r f; do
     docs/attach.md | docs/hub.md | docs/adr/0026-attach-with-the-owners-tools.md) go=true ;;
     # Go code, and what Go tests read beside it (testdata, schemas). The
     # hub's binary is built from it and the interface's attach inventory is
-    # generated from internal/attach: the hub group runs too.
-    cmd/* | internal/* | proto/*) go=true; stores=true; hub=true ;;
+    # generated from internal/attach: the hub group runs too. The browser
+    # checks of check-web run against the development server, which is built
+    # from internal/ (the API, search, intents, history, the protocol): the
+    # web group runs too. tools/ci-changes-test.sh fails when the development
+    # server is built from a package this table does not send to web.
+    cmd/* | internal/* | proto/*) go=true; stores=true; web=true; hub=true ;;
     # The interface's Go: the handler that serves it (tested with and
     # without the build embedded) and its development server (a tagged test,
     # and the API the browser checks run against).
