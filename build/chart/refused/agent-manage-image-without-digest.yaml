@@ -1,0 +1,9 @@
+# expect: at '/hub/agentManageImage': 'registry.example.com/minosd/minosd-agent-manage:v0.1.0' does not match pattern
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+  agentManageImage: registry.example.com/minosd/minosd-agent-manage:v0.1.0

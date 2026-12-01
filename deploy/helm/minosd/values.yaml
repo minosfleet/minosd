@@ -4,11 +4,17 @@
 
 image:
   repository: ghcr.io/minosfleet/minosd
-  # Empty: the chart's appVersion.
+  # Used only with allowTagOnly. Empty: the chart's appVersion.
   tag: ""
-  # sha256:<hex>. When set, the image is pulled by digest and the tag is
-  # ignored. Recommended.
+  # sha256:<64 hex>: the hub's image is pulled by this digest and the tag is
+  # ignored. Required: the chart of a release sets it to the image of that
+  # release; the chart in the source tree leaves it empty, and refuses to
+  # render until it is set.
   digest: ""
+  # true runs repository:tag when digest is empty. For local development
+  # only, never for production: a tag can be moved to another image, and
+  # what runs is then not what was verified.
+  allowTagOnly: false
   pullPolicy: IfNotPresent
 
 # Names of Secrets of type kubernetes.io/dockerconfigjson in the release

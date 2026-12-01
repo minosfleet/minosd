@@ -1,0 +1,70 @@
+{{- $fullname := include "minosd.fullname" . -}}
+{{- $ns := .Release.Namespace -}}
+{{- $roles := splitList "," (include "minosd.roles" .) -}}
+{{- $hub := .Values.hub -}}
+{{- $first := ternary $fullname (printf "%s-%s" $fullname (first $roles)) (eq (first $roles) "all") -}}
+minosd {{ .Chart.AppVersion }} (chart {{ .Chart.Version }}), release {{ .Release.Name }} in namespace {{ $ns }}.
+
+What runs
+  hub image   {{ include "minosd.image" . }}{{ if not .Values.image.digest }}   (by tag, not by digest){{ end }}
+{{- range $role := $roles }}
+  deployment  {{ if eq $role "all" }}{{ $fullname }}{{ else }}{{ printf "%s-%s" $fullname $role }}{{ end }}, --role={{ $role }}, {{ (index $.Values.roles $role).replicas }} pod(s)
+{{- end }}
+  store       {{ if .Values.persistence.enabled }}SQLite on the claim {{ include "minosd.claimName" . }}{{ if and (not .Values.persistence.existingClaim) .Values.persistence.keepOnUninstall }}, kept on uninstall{{ end }}{{ else }}SQLite on an emptyDir, lost with the pod{{ end }}
+
+Check that it is ready
+  kubectl -n {{ $ns }} rollout status deployment/{{ $first }} --timeout=3m
+  kubectl -n {{ $ns }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+  kubectl -n {{ $ns }} logs deployment/{{ $first }}
+  # the image digest the node pulled:
+  kubectl -n {{ $ns }} get pods -l app.kubernetes.io/instance={{ .Release.Name }} -o jsonpath='{.items[*].status.containerStatuses[*].imageID}'
+
+Console and API
+  {{ $hub.publicURL }} (the console; the API under /api/v1alpha1)
+  The chart makes no Ingress: put your proxy in front of the Service {{ $fullname }}, port {{ .Values.service.port }}{{ if $hub.tls.existingSecret }}; the hub serves TLS itself with the Secret {{ $hub.tls.existingSecret }}{{ else }}, and end TLS there: the hub speaks plain HTTP (hub.tls.existingSecret is empty){{ end }}.
+  Until then, from your machine:
+    kubectl -n {{ $ns }} port-forward svc/{{ $fullname }} 8080:{{ .Values.service.port }}
+  Sign-in returns to {{ $hub.publicURL }}, so a browser signs in only where that address leads to the hub.
+  Agents dial {{ $hub.link.publicAddress }}: publish the Service {{ $fullname }}-link (type {{ .Values.service.link.type }}, port {{ .Values.service.link.port }}) there, passing TLS through untouched.
+
+Sign-in
+  issuer      {{ $hub.oidc.issuer }}
+  client      {{ $hub.oidc.clientID }}, {{ if $hub.oidc.clientSecret.existingSecret }}confidential: the secret is read from the Secret {{ $hub.oidc.clientSecret.existingSecret }}, key {{ $hub.oidc.clientSecret.key }}{{ else }}public: no client secret{{ end }}
+  groups      from the claim "{{ $hub.oidc.groupsClaim }}"; offline_access {{ if $hub.oidc.offlineAccess }}asked for{{ else }}not asked for{{ end }}
+{{- if $hub.bootstrapAdminSubject }}
+  bootstrap   the subject {{ $hub.bootstrapAdminSubject | quote }} is admin of the whole fleet without a role binding.
+              Make the role bindings, then remove hub.bootstrapAdminSubject (docs/install.md, "The first admin").
+{{- else }}
+  bootstrap   none: a person can do only what a role binding gives. On a first install, set
+              hub.bootstrapAdminSubject to make the first binding (docs/install.md, "The first admin").
+{{- end }}
+
+Agent images the hub hands to clusters, by digest
+  attach      {{ $hub.agentImage | default "none" }}
+  manage      {{ $hub.agentManageImage | default "none: the owner names the image in `minosctl manage on`" }}
+
+Verify a release before you install or upgrade it: the chart by its digest, then
+each image it names (docs/release.md, "Verifying a release",
+https://github.com/minosfleet/minosd/blob/main/docs/release.md#verifying-a-release).
+Upgrade with --reset-then-reuse-values: --reuse-values keeps the old chart's image digests.
+{{- if not .Values.image.digest }}
+
+WARNING: the hub runs the tag {{ include "minosd.image" . }} (image.allowTagOnly). A tag can be
+moved to another image. This is for local development only: install the chart of a release, or
+set image.digest.
+{{- end }}
+{{- if not .Values.persistence.enabled }}
+
+WARNING: persistence.enabled is false: the hub's users, role bindings, tokens, audit log and
+link CA are on an emptyDir and are lost with the pod. For tests only.
+{{- end }}
+{{- if not $hub.agentImage }}
+
+WARNING: hub.agentImage is empty: the hub makes no attach link, and the console offers
+`minosctl attach` only. Set it to the agent's image pinned by digest.
+{{- else if not (or $hub.tls.existingSecret $hub.publicTLSPin $hub.publicTLSTrusted) }}
+
+WARNING: attach links need a way for a machine to trust the certificate at {{ $hub.publicURL }}:
+set hub.publicTLSPin (the pin of your proxy's certificate), hub.publicTLSTrusted: true (a publicly
+trusted certificate) or hub.tls.existingSecret. Until then the hub refuses to make a link.
+{{- end }}

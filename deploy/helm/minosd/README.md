@@ -1,0 +1,130 @@
+# The minosd chart
+
+The hub of minosd for Talos Linux clusters, as one Deployment of the
+`minosd` binary: the API and the web interface on port 8080, the agent link
+on port 8443, health and metrics on port 9090, and a SQLite file on a
+PersistentVolumeClaim. It needs Kubernetes 1.34 or later. The full guide is
+[docs/install.md](https://github.com/minosfleet/minosd/blob/main/docs/install.md); this page is the short form.
+
+The chart installs images only by digest. The chart of a release names the
+hub's image and both agent images of that release by digest; the chart in
+the source tree names none and refuses to render until `image.digest` is
+set.
+
+## Install a release
+
+Pull the chart once, check that helm pulled the digest the release notes
+give, verify that digest, and install the file you verified, not the tag
+again:
+
+```sh
+id='https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/vX.Y.Z'
+issuer=https://token.actions.githubusercontent.com
+chart=sha256:<the chart's digest in the release notes>
+
+pulled=$(helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z 2>&1)
+grep -qx "Digest: $chart" <<<"$pulled" || exit 1   # stops unless helm pulled that chart
+cosign verify "ghcr.io/minosfleet/charts/minosd@$chart" \
+  -a image=charts/minosd -a version=vX.Y.Z \
+  --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
+
+# the images the verified chart names, each verified by its digest:
+helm show values ./minosd-X.Y.Z.tgz | grep -E 'digest:|agentImage:|agentManageImage:'
+# docs/release.md, "Verifying a release", has the loop over the three images:
+# https://github.com/minosfleet/minosd/blob/main/docs/release.md#verifying-a-release
+
+kubectl create namespace minosd
+kubectl -n minosd create secret generic minosd-oidc --from-file=client-secret=./client-secret
+helm install minosd ./minosd-X.Y.Z.tgz -n minosd -f values.yaml
+```
+
+The least `values.yaml` needs:
+
+```yaml
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443   # where agents reach the link
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+    clientSecret:
+      existingSecret: minosd-oidc   # leave out for a public client
+```
+
+After the install, Helm prints the chart's notes: the image that runs, by
+digest, the commands that show the hub is ready, how to reach the console
+and the API, the state of sign-in, the agent images the hub hands to
+clusters, and a warning for each setting that real use still needs.
+
+To install the chart of the source tree, set `image.digest` to the digest
+of an image you built or verified, and set `hub.agentImage` and
+`hub.agentManageImage` yourself. `image.allowTagOnly: true` runs
+`image.repository:image.tag` without a digest. It is for local development
+only, never for production: a tag can be moved to another image.
+
+## Values
+
+The main keys; `values.yaml` describes every key, and `values.schema.json`
+refuses any key it does not list. No value holds a secret: secrets come
+from Secrets you create, by name.
+
+| Key | Default | What it is |
+|---|---|---|
+| `image.repository` | `ghcr.io/minosfleet/minosd` | The hub's image |
+| `image.digest` | the release's; empty in the tree | `sha256:<64 hex>`. Required |
+| `image.allowTagOnly` | `false` | Run `repository:tag` without a digest. Local development only |
+| `hub.publicURL` | none | The https address of the hub. Required |
+| `hub.link.publicAddress` | none | The host and port agents dial. Required |
+| `hub.oidc.issuer`, `hub.oidc.clientID` | none | The identity provider and the hub's client there. Required |
+| `hub.oidc.clientSecret.existingSecret` | empty: a public client | The Secret with the client secret, mounted as a file |
+| `hub.bootstrapAdminSubject` | empty | One person who is admin without a role binding; remove it once role bindings exist |
+| `hub.agentImage` | the release's; empty in the tree | The agent's image, `registry/name[:tag]@sha256:<64 hex>`, that attach links hand to clusters; empty: no attach links |
+| `hub.agentManageImage` | the release's; empty in the tree | The manage mode's agent image, pinned the same way |
+| `hub.publicTLSPin`, `hub.publicTLSTrusted` | empty, `false` | How a machine fetching an attach link trusts the certificate at `hub.publicURL` |
+| `hub.tls.existingSecret` | empty: plain HTTP behind your proxy | A `kubernetes.io/tls` Secret for the hub to serve TLS itself |
+| `persistence.enabled` | `true` | `false` puts the store on an `emptyDir`, lost with the pod: tests only |
+| `persistence.existingClaim` | empty | Use this claim instead of creating one |
+| `persistence.keepOnUninstall` | `true` | Keep the created claim when the release is uninstalled |
+| `service.link.type` | `ClusterIP` | Publish the agent link (a load balancer, a node port); TLS must pass through untouched |
+| `networkPolicy.enabled` | `true` | A NetworkPolicy for the API, link and ops ports |
+
+The pod meets the Pod Security Standard "restricted" (user 65532, read-only
+root, all capabilities dropped, seccomp `RuntimeDefault`, no privilege
+escalation) and mounts no service account token: the hub does not call the
+Kubernetes API. No value loosens this.
+
+## Upgrade
+
+Verify the new chart as above, then upgrade from the file:
+
+```sh
+helm upgrade minosd ./minosd-X.Y.Z.tgz -n minosd --reset-then-reuse-values -f values.yaml
+```
+
+Use `--reset-then-reuse-values`, or pass your values files again with
+neither flag. Do not use `--reuse-values`: it keeps the old chart's
+defaults, its image digests included, so the new chart would run the old
+images. The Deployment uses the `Recreate` strategy, because one process
+writes the SQLite file: the hub is down from the moment the old pod stops
+until the new one is ready. Read the upgrade sections of
+[docs/install.md](https://github.com/minosfleet/minosd/blob/main/docs/install.md) for the release you come from.
+
+## Uninstall
+
+```sh
+helm uninstall minosd -n minosd
+```
+
+What stays:
+
+- the PersistentVolumeClaim `<release>-data` while
+  `persistence.keepOnUninstall` is `true` (the default): the chart marks it
+  `helm.sh/resource-policy: keep`. It holds the hub's users, role bindings,
+  tokens, audit log, attachment records and the link CA. To use it again,
+  name it in `persistence.existingClaim`; delete it to drop them. A claim
+  named in `persistence.existingClaim` is never the chart's, and stays;
+- the Secrets and the namespace you created;
+- everything in the clusters: an attached cluster keeps working without the
+  hub. Its agent keeps trying to reach the hub until you detach it
+  ([`minosctl detach`](https://github.com/minosfleet/minosd/blob/main/docs/attach.md)), which works when the hub is gone.

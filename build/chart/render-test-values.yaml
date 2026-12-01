@@ -1,0 +1,14 @@
+# What an install of a release sets: the four required settings, and the
+# image digests the chart of a release carries (render-test.sh).
+image:
+  digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+  agentImage: ghcr.io/minosfleet/minosd-agent:v1.0.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
+  agentManageImage: ghcr.io/minosfleet/minosd-agent-manage:v1.0.0@sha256:3333333333333333333333333333333333333333333333333333333333333333
+  publicTLSTrusted: true

@@ -1,0 +1,2 @@
+{{- /* Renders nothing: it refuses values the chart cannot install (_validate.tpl). */ -}}
+{{- include "minosd.validate" . -}}

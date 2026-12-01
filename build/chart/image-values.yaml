@@ -1,0 +1,6 @@
+# The chart in the source tree names no image digest and refuses to render
+# without one; the chart of a release names its own (build/release/images.sh).
+# The checks give the tree's chart a digest the way an installer must, before
+# each values file of ci/ and refused/, which may override it.
+image:
+  digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

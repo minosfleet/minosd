@@ -561,7 +561,9 @@ auth-keycloak-test:
 #                            directory, validate every rendered manifest for the
 #                            oldest and newest Kubernetes it supports, check that
 #                            each values file in build/chart/refused/ is refused
-#                            with its message, and that every pod is "restricted"
+#                            with its message, that every pod is "restricted",
+#                            and what given values render, NOTES.txt included
+#                            (build/chart/render-test.sh)
 #   make chart-test-stand    install the chart on the stand minosd-stand2 in a
 #                            namespace that enforces "restricted", wait for
 #                            /readyz, uninstall, check that nothing is left (needs
