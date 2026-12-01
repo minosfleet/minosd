@@ -1505,7 +1505,7 @@ and does not look like a key is not recognised by the hub.
   session and publishes one snapshot, and the API shows it
   ([how this is checked](attach.md#how-this-is-checked)). It was run on
   virtual machines on Talos 1.13 and 1.14, and CI runs it on Talos 1.14 in
-  Docker on every push to `main` ([the stand test in CI](design/stand-ci.md)). The listener was
+  Docker when started by hand ([the stand test in CI](design/stand-ci.md)). The listener was
   reached from the stand's own network, without a proxy or a load balancer
   in front.
 - **The versions of the kubelet and of Kubernetes are the tags of the

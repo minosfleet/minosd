@@ -12,8 +12,8 @@ Kubernetes API that answer from memory. In a cluster it has run only in the stan
 on two stands of two virtual machines each (one control plane, one
 worker), one on Talos 1.13 and one on 1.14, from its enrolment to its
 first snapshot, and `make stand-wipe` and `make stand-faults` on the 1.14
-stand. CI runs `make stand-e2e` on Talos 1.14 in Docker on every
-push to `main` ([the stand test in CI](design/stand-ci.md)). No image is published.
+stand. CI runs `make stand-e2e` on Talos 1.14 in Docker when started by
+hand ([the stand test in CI](design/stand-ci.md)). No image is published.
 
 ## What it may do
 

@@ -133,7 +133,8 @@ The main ones. The full list, with the reasons, is in
   the provider gives it a refresh token, else at the next sign-in, 12
   hours at most by default
   ([limits](docs/limits.md#sign-in-and-access)).
-- CI runs the end-to-end stand test on Talos 1.14 in Docker. Talos 1.13,
+- CI runs the end-to-end stand test on Talos 1.14 in Docker, started by
+  hand. Talos 1.13,
   upgrades and the manage mode's stand test run by hand on virtual
   machines ([the stand test in CI](docs/design/stand-ci.md#limits)).
 

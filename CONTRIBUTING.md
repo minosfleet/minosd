@@ -62,8 +62,9 @@ govulncheck), `check-stores` (PostgreSQL and Dex in containers),
 `check-web` (the interface) and `check-hub` (the hub binary with the
 interface embedded). CI runs them as parallel jobs, only the groups a pull
 request's changed paths need (`tools/ci-changes.sh`, tested by
-`make ci-changes-test`), every group on a push to `main`, and reports one
-result, "checks passed". The tests run once, under the race detector;
+`make ci-changes-test`), and reports one result, "checks passed". CI runs
+on pull requests only: a branch is brought up to date with `main` before it
+merges, so the merged tree is the one its checks ran on. The tests run once, under the race detector;
 `make test-norace` runs, without it, the tests behind a build tag and the
 tests whose bounds of memory or time hold only without it.
 
@@ -94,7 +95,7 @@ clusters made for the purpose. They are not part of `make check`; the
 targets `stand-check`, `stand-e2e` and `stand-e2e-apply` in the
 [Makefile](Makefile) say what each needs, and
 [the stand test in CI](docs/design/stand-ci.md) runs one on a cluster in
-Docker.
+Docker when started by hand.
 
 - **Tests for every change.** A change in behaviour comes with a test that
   fails without it.

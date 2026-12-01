@@ -49,7 +49,7 @@ marked as changed exactly when the tree is.
 
 `make release-reproducible` builds everything twice, the second time with
 an empty Go build cache, and fails when the two `checksums.txt` differ. CI
-runs it on every pull request and every push to `main`. It was seen to fail
+runs it on every pull request that changes the code or the interface. It was seen to fail
 with the time of the build put into the version, with the SBOMs as syft
 writes them, and on a checkout without a git remote, where goreleaser
 falls back to a placeholder commit.
