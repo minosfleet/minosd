@@ -159,10 +159,12 @@ endef
 #   check-contract  the API contract and its gates, the lint of the workflows,
 #                   the links of the docs, the chart, the table of
 #                   tools/ci-changes.sh
-#   check-go        format, vet, every test under the race detector, the
-#                   tests the race run cannot hold (test-norace), the
-#                   generated store and protocol code, the allow-list,
-#                   govulncheck
+#   check-go        check-go-static and check-go-tests:
+#     check-go-static   format, vet, the generated store and protocol code,
+#                       the allow-list, govulncheck
+#     check-go-tests    every test under the race detector (race) and the
+#                       tests the race run cannot hold (test-norace); CI
+#                       runs them as shards, make check-go-shard SHARD=I/N
 #   check-stores    the PostgreSQL store and sign-in at Dex, in containers
 #   check-web       the interface: lint, types, unit tests, build, size
 #                   budget, smoke and timing in a browser
@@ -173,10 +175,10 @@ endef
 # Each section below adds its targets to its group. make runs the
 # prerequisites of a target in the order written, one at a time.
 CHECK_GROUPS := check-contract check-go check-stores check-web check-hub
-.PHONY: $(CHECK_GROUPS) ci-changes-test
+.PHONY: $(CHECK_GROUPS) ci-changes-test go-shard-test check-go-static check-go-tests check-go-shard print-go-shard-targets
 check: $(CHECK_GROUPS)
 
-check-contract: api-check api-lint api-breaking ci-lint docs-links ci-changes-test
+check-contract: api-check api-lint api-breaking ci-lint docs-links ci-changes-test go-shard-test
 
 # Node tools come from the committed lock file only, without install scripts.
 $(NODE_STAMP): $(API_DIR)/package.json $(API_DIR)/package-lock.json
@@ -272,7 +274,9 @@ NORACE_TESTS := \
   ./internal/hub/apiserver:TestTheWorstViewFitsTheHub \
   ./internal/api/conformance:TestASearchOfAThousandMachines \
   ./internal/api/conformance:TestASnapshotOfTheLinkIsWhatTheAPIShows
-test-norace: test-tagged
+test-norace: test-tagged test-norace-named
+.PHONY: test-norace-named
+test-norace-named:
 	@for t in $(NORACE_TESTS); do \
 	  pkg=$${t%%:*}; name=$${t#*:}; echo "go test -count=1 -v -run '^$$name\$$' $$pkg"; \
 	  out=$$(go test -count=1 -v -run "^$$name\$$" $$pkg 2>&1); rc=$$?; \
@@ -284,6 +288,34 @@ test-norace: test-tagged
 # The table of tools/ci-changes.sh: which groups of check a change needs.
 ci-changes-test:
 	tools/ci-changes-test.sh
+
+# The Go tests of check-go-tests as shards (tools/go-shard.sh), for CI's
+# parallel jobs: make check-go-shard SHARD=I/N runs shard I of N, and the
+# shards 1..N together run every package of "go list ./..." under the race
+# detector and every target of GO_SHARD_TARGETS, each exactly once
+# (go-shard-test proves it). The units are weighed by
+# tools/go-shard-weights.txt. Every unit runs even when an earlier one
+# failed, so that one job reports every failure of its shard.
+GO_SHARD_TARGETS := test-tagged test-norace-named
+check-go-shard:
+	@[ -n "$(SHARD)" ] || { echo "check-go-shard: give SHARD=I/N"; exit 2; }
+	@units=$$(tools/go-shard.sh $(SHARD) $(GO_SHARD_TARGETS)) || exit 1; \
+	pkgs=$$(printf '%s\n' "$$units" | grep -v '^make:' || true); \
+	targets=$$(printf '%s\n' "$$units" | sed -n 's/^make://p'); \
+	echo "check-go-shard $(SHARD):" $$pkgs $$(printf 'make:%s ' $$targets); \
+	rc=0; \
+	if [ -n "$$pkgs" ]; then CGO_ENABLED=1 go test -count=1 -race $$pkgs || rc=1; fi; \
+	for t in $$targets; do \
+	  start=$$(date +%s); $(MAKE) --no-print-directory $$t || rc=1; \
+	  echo "check-go-shard: make:$$t took $$(( $$(date +%s) - start ))s"; \
+	done; \
+	exit $$rc
+
+print-go-shard-targets:
+	@echo $(GO_SHARD_TARGETS)
+
+go-shard-test:
+	tools/go-shard-test.sh
 
 # One test by its exact name, for runs on the project's runner that need a
 # single test (a mutation seen red, a flaky test repeated): the runner passes
@@ -363,7 +395,9 @@ STORE_WORK   := tmp/_store
 
 .PHONY: build fmt-check vet race store-gen store-check
 
-check-go: fmt-check vet race test-norace store-check
+check-go: check-go-static check-go-tests
+check-go-static: fmt-check vet store-check
+check-go-tests: race test-norace
 check-hub: build
 
 # The binary must build without cgo: it is shipped static. The tag webui
@@ -970,15 +1004,15 @@ allowlist-check:
 	$(ALLOWLIST_GEN) -check -line 1.14
 	$(ALLOWLIST_GEN_113) -check -line 1.13
 
-check-go: allowlist-check
+check-go-static: allowlist-check
 
 # The marker test generates its configurations with the talosctl of each
 # line, and fails when one is missing: under the race detector in check, and
 # in make test.
-test race: $(TALOSCTL_113) $(TALOSCTL_114)
-test race: export MINOSD_TALOSCTL_1_13 := $(CURDIR)/$(TALOSCTL_113)
-test race: export MINOSD_TALOSCTL_1_14 := $(CURDIR)/$(TALOSCTL_114)
-test race: export MINOSD_REQUIRE_TALOSCTL := 1
+test race check-go-shard: $(TALOSCTL_113) $(TALOSCTL_114)
+test race check-go-shard: export MINOSD_TALOSCTL_1_13 := $(CURDIR)/$(TALOSCTL_113)
+test race check-go-shard: export MINOSD_TALOSCTL_1_14 := $(CURDIR)/$(TALOSCTL_114)
+test race check-go-shard: export MINOSD_REQUIRE_TALOSCTL := 1
 
 # Against the stands of this machine, from the host, with their own
 # talosconfig files; see docs/design/agent-observe.md. The stands are
@@ -1593,7 +1627,7 @@ VULN_CANARY_ID := GO-2021-0113
 VULN_ALLOWLIST_113 := $(VULN_WORK)/allowlist-gen-1.13
 
 .PHONY: vulncheck
-check-go: vulncheck
+check-go-static: vulncheck
 
 vulncheck:
 	rm -rf $(VULN_CANARY) $(VULN_CANARY_BIN) && mkdir -p $(VULN_CANARY)
@@ -1668,7 +1702,7 @@ PROTO_WORK   := tmp/_proto
 
 .PHONY: proto-gen proto-check proto-plugins
 
-check-go: proto-check
+check-go-static: proto-check
 
 # A download that does not match the pinned checksum is deleted, never run.
 # The archive is unpacked beside its place and moved there whole: a download
