@@ -744,8 +744,9 @@ removed afterwards, with the image the nodes pulled.
 
 ## Limits
 
-- **No release.** No image or chart is published; the image is not signed
-  and has no SBOM attached yet. Both come with the first release.
+- **Unsigned while private.** The images and the chart of a release are
+  signed, and the images carry their SBOMs, only once the repository is
+  public ([releases](release.md#limits)).
 - **The image carries no licence files** of the modules linked into the
   binary yet; they come with the first release.
 - **One pod.** The chart runs the hub on SQLite, as one pod: a node drain

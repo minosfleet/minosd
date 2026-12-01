@@ -53,3 +53,5 @@ on the same base image (distroless static, pinned by digest):
   ADR-0021; `make image-build` makes no SBOM.
 - A node drain stops the hub until its new pod is ready, while the store is
   SQLite.
+
+Later: the release publishes the hub's image and both agent images, with SBOMs and signatures, and the chart, in [ADR-0089](0089-published-images-and-chart.md).

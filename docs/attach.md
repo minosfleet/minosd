@@ -1373,11 +1373,11 @@ namespace does not go.
 
 ## Limits
 
-- **No agent image is published.** `make agent-image-build` builds the
-  agent's image locally, and `make agent-manage-image-build` the image of
-  the manage mode (the same command with the tag `manage`);
-  `--agent-image` and `--agent-manage-image` name images you built and
-  pushed yourself. A cluster attached through a hub's one-time link has no
+- **Agent images by digest.** A release publishes
+  `ghcr.io/minosfleet/minosd-agent` and `ghcr.io/minosfleet/minosd-agent-manage`;
+  `make agent-image-build` and `make agent-manage-image-build` build them
+  locally (the manage image is the same command with the tag `manage`).
+  `--agent-image` and `--agent-manage-image` take either, pinned by digest. A cluster attached through a hub's one-time link has no
   `manage.yaml`: run `minosctl attach` with the same `--cluster-id`,
   `--hub-url`, `--hub-ca-file` (the certificate in the ConfigMap
   `minosd-system/minosd-agent-hub`), `--agent-image` (the image of the

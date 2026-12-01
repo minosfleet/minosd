@@ -45,8 +45,10 @@ said yes; it does not talk to the hub. *Built*
 what detach removes, is [the attach inventory](attach.md).
 
 The agent's command and its image are built ([the agent](agent.md)), and
-no image is published: `minosctl attach`, with or without `--apply`, needs
-an `--agent-image` that you have built and pushed yourself. The agent was
+each release publishes them (`ghcr.io/minosfleet/minosd-agent` and
+`ghcr.io/minosfleet/minosd-agent-manage`): `minosctl attach`, with or
+without `--apply`, needs an `--agent-image` pinned by digest, the
+release's or one you built and pushed yourself. The agent was
 run against the hub's link listener in tests, and in a cluster by the
 stand tests: `make stand-e2e` on two stands of two virtual machines each
 (one control plane, one worker), and on a cluster made for the run on
