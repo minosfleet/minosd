@@ -1415,12 +1415,15 @@ release-publish: $(GORELEASER) $(SYFT) $(COSIGN) web-build
 #                                 check them), an SPDX SBOM of each image for
 #                                 each platform, and the chart packaged with
 #                                 its defaults pinned to those images by digest,
-#                                 into tmp/_release-images; nothing pushed
-#   make release-images-rehearse  the same, then push everything to a registry
-#                                 that lives for the run (the pinned registry
-#                                 image, on localhost) and read it back: the
-#                                 path of a release without ghcr.io and without
-#                                 signing. Needs Docker
+#                                 into tmp/_release-images; nothing pushed.
+#                                 Linux only: it sets file times with GNU touch
+#   make release-images-rehearse  the same, then the path of publish against a
+#                                 registry that lives for the run (the pinned
+#                                 registry image, on localhost): staging tags,
+#                                 the digest compare, the release tags with
+#                                 docker buildx, the chart, and signatures with
+#                                 a key made for the run (no public log), each
+#                                 read back. Needs Docker with buildx
 #   make release-images-publish   the release workflow only, on a tag: push to
 #                                 ghcr.io under the repository's owner, and sign
 #                                 while the repository is public
@@ -1438,14 +1441,14 @@ check: release-refs-check
 release-images-snapshot: $(RELEASE_IMAGES_DEPS)
 	$(RELEASE_IMAGES_ENV) build/release/images.sh snapshot
 
-release-images-rehearse: $(RELEASE_IMAGES_DEPS)
+release-images-rehearse: $(RELEASE_IMAGES_DEPS) $(COSIGN)
 	@name=minosd-release-rehearse-$$$$; \
 	docker run -d --rm --name $$name -p 127.0.0.1::5000 $(REHEARSE_REGISTRY_IMAGE) >/dev/null || exit 1; \
 	trap "docker rm -f $$name >/dev/null 2>&1" EXIT; \
 	port=$$(docker port $$name 5000/tcp | sed -n 's/^127\.0\.0\.1:\([0-9]*\)$$/\1/p' | head -1); \
 	[ -n "$$port" ] || { echo "release-images-rehearse: the registry has no port"; exit 1; }; \
 	for i in $$(seq 1 50); do curl -fsS -o /dev/null http://localhost:$$port/v2/ && break; sleep 0.2; done; \
-	$(RELEASE_IMAGES_ENV) build/release/images.sh rehearse localhost:$$port
+	$(RELEASE_IMAGES_ENV) COSIGN=$(CURDIR)/$(COSIGN) build/release/images.sh rehearse localhost:$$port
 
 release-images-publish: $(RELEASE_IMAGES_DEPS) $(COSIGN)
 	$(RELEASE_IMAGES_ENV) COSIGN=$(CURDIR)/$(COSIGN) build/release/images.sh publish
