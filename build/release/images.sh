@@ -214,8 +214,10 @@ fi
 # the registry says there is none. Anything else it says stops the release.
 tag_digest() {
   local got
-  if got=$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>"$auth/inspect.err"); then
-    sed -n 's/.*"digest":"\(sha256:[0-9a-f]\{64\}\)".*/\1/p' <<<"$got" | head -1
+  # The digest of a manifest is the sha256 of its bytes as the registry
+  # serves them; --raw prints those bytes.
+  if docker buildx imagetools inspect "$1" --raw >"$auth/raw" 2>"$auth/inspect.err"; then
+    echo "sha256:$(sha256sum <"$auth/raw" | cut -d' ' -f1)"
   elif grep -q -i 'not found' "$auth/inspect.err"; then
     echo ""
   else
@@ -268,8 +270,9 @@ done
 for n in ${pending[@]+"${pending[@]}"}; do
   docker buildx imagetools create --tag "$registry/$n:$version" "$registry/$n@$(digest "$n")" >/dev/null 2>"$auth/create.err" ||
     fail "could not tag $registry/$n:$version: $(head -c 400 "$auth/create.err")"
-  [ "$(tag_digest "$registry/$n:$version")" = "$(digest "$n")" ] ||
-    fail "$registry/$n:$version does not serve $(digest "$n") after tagging"
+  served=$(tag_digest "$registry/$n:$version")
+  [ "$served" = "$(digest "$n")" ] ||
+    fail "$registry/$n:$version serves $served after tagging, not $(digest "$n"); its manifest begins: $(head -c 300 "$auth/raw")"
   say "tagged $(ref "$n")"
 done
 
