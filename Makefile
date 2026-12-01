@@ -167,7 +167,8 @@ endef
 #                       runs them as shards, make check-go-shard SHARD=I/N
 #   check-stores    the PostgreSQL store and sign-in at Dex, in containers
 #   check-web       the interface: lint, types, unit tests, build, size
-#                   budget, smoke and timing in a browser
+#                   budget, smoke (check-web-main) and timing (web-timing)
+#                   in a browser
 #   check-hub       the hub binary with the interface embedded: its build,
 #                   its Go tests and browser smoke, what ships, the attach
 #                   inventory of the interface
@@ -1053,7 +1054,9 @@ WEB_GEN_CHECK := $(WEB_WORK)/gen-check
 WEB_DEVSERVER := $(WEB_WORK)/devserver
 
 .PHONY: web-gen web-check web-build web-budget web-smoke web-timing web-browser web-devserver web-embed-test web-smoke-hub
-check-web: web-check web-build web-budget web-smoke web-timing
+check-web: check-web-main web-timing
+.PHONY: check-web-main
+check-web-main: web-check web-build web-budget web-smoke
 check-hub: web-embed-test web-smoke-hub
 
 # The interface's tools come from its lock file only, without install
