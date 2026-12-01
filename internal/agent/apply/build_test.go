@@ -16,12 +16,12 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
-	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 var contracts = map[string]*config.VersionContract{
@@ -35,8 +35,7 @@ var tags = map[string]string{"1.13": "v1.13.12", "1.14": "v1.14.5"}
 // owner's own on top.
 func node(t *testing.T, line string, mt machine.Type, own string) []byte {
 	t.Helper()
-	in, err := generate.NewInput("minosd-apply", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion,
-		generate.WithVersionContract(contracts[line]))
+	in, err := talostest.NewInput("minosd-apply", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, contracts[line])
 	if err != nil {
 		t.Fatal(err)
 	}

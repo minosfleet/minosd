@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -101,8 +102,14 @@ import (
 //     three cases of the known limit of snapshots that are not numbered
 //     (fuzzKnownGoingBack). A numbered snapshot never goes back.
 func FuzzTheLink(f *testing.F) {
-	for _, seed := range fuzzSeeds() {
-		f.Add(seed.input)
+	// The seeds go into the corpus only when fuzzing: a plain go test runs
+	// each of them already, with the same checks and more, in
+	// TestTheLinkFuzzSeedsDoWhatTheySay, and the saved inputs under
+	// testdata/fuzz run here either way.
+	if fuzzing() {
+		for _, seed := range fuzzSeeds() {
+			f.Add(seed.input)
+		}
 	}
 	ca, err := pki.NewCA()
 	if err != nil {
@@ -114,6 +121,12 @@ func FuzzTheLink(f *testing.F) {
 			t.Logf("what was done:\n%s", strings.Join(h.trace, "\n"))
 		}
 	})
+}
+
+// fuzzing says the test binary was asked to fuzz (-test.fuzz).
+func fuzzing() bool {
+	fl := flag.Lookup("test.fuzz")
+	return fl != nil && fl.Value.String() != ""
 }
 
 // TestTheLinkFuzzSeedsDoWhatTheySay holds that each seed of FuzzTheLink

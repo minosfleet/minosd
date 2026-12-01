@@ -55,6 +55,7 @@ func (u *unlabelAt) Run(ctx context.Context, bin string, args []string, stdin []
 func TestDetachChangesNothingAfterTheLabelIsGone(t *testing.T) {
 	for _, version := range []string{"v1.13.12", "v1.14.5"} {
 		t.Run(version, func(t *testing.T) {
+			t.Parallel() // each version's clusters are its own
 			prepared := func() (*fakeCluster, *Access, *Plan) {
 				f, a, _, _ := attached(t, version)
 				// A finalizer detach takes off itself: one more kind of change.

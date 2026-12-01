@@ -17,12 +17,12 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
-	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/faults"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 const cp, w1, w2 = "10.0.0.2", "10.0.0.3", "10.0.0.4"
@@ -32,7 +32,7 @@ type cluster struct{ configs map[string][]byte }
 
 func newCluster(t *testing.T) *cluster {
 	t.Helper()
-	in, err := generate.NewInput("faults", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	in, err := talostest.NewInput("faults", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

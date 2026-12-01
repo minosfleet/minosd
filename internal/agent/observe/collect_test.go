@@ -12,13 +12,13 @@ import (
 	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
-	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // fakeTalos answers from memory. A string of it that holds "LEAK" must never
@@ -141,7 +141,7 @@ func (f *fakeTalos) MachineConfig(_ context.Context, node string) ([]byte, error
 
 func generatedConfig(t *testing.T, mt machine.Type) []byte {
 	t.Helper()
-	in, err := generate.NewInput("minosd-test", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	in, err := talostest.NewInput("minosd-test", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
