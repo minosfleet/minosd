@@ -49,7 +49,7 @@ not switch it on in production yet.
   Clusters of more machines, batches of workers and the other fields were
   seen in tests only.
 - **What it may change is a fixed list**, read from Talos v1.13.12 and
-  v1.14.5: the fields Talos changes on a running machine without a
+  v1.14.6: the fields Talos changes on a running machine without a
   reboot, with `cluster` narrowed to the extra arguments of the API
   server, the controller manager and the scheduler. It refuses the
   machine's CAs, the agent's own access, `machine.install`, any value Talos

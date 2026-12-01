@@ -197,7 +197,7 @@ var lines = map[string]live{
 // versions the lists were read against say: Talos v1.13.12
 // internal/app/machined/pkg/controllers/k8s/control_plane_static_pod.go
 // (API server :421-436, controller manager :612-617, scheduler :774-777)
-// and kubelet_spec.go:180-185; Talos v1.14.5 control_plane_final.go (API
+// and kubelet_spec.go:180-185; Talos v1.14.5 (unchanged in v1.14.6) control_plane_final.go (API
 // server :158-174 and :181, controller manager :331-336, scheduler
 // :402-405) and kubelet_spec.go:182-187. Talos fails to render a static pod
 // that names one, and keeps the one it ran: the gates would pass on the
