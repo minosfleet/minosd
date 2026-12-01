@@ -1,8 +1,18 @@
 # Installing the hub
 
-Releases publish binaries only: there is no published image and no
-published chart. This page describes what is in the tree; the image and
-the chart are built from it.
+Each release publishes, besides the binaries, three images and the Helm
+chart, all signed while the repository is public (see
+[releases](release.md#what-a-release-publishes)):
+
+| What | Where |
+|---|---|
+| the hub | `ghcr.io/minosfleet/minosd:vX.Y.Z` |
+| the agent, observe mode | `ghcr.io/minosfleet/minosd-agent:vX.Y.Z` |
+| the agent, manage mode | `ghcr.io/minosfleet/minosd-agent-manage:vX.Y.Z` |
+| the chart | `oci://ghcr.io/minosfleet/charts/minosd`, version `X.Y.Z` |
+
+Each image is for `linux/amd64` and `linux/arm64`. Use them by digest: the
+chart of a release already names all three by digest.
 
 The hub is one static binary (see [the hub](hub.md)). It runs as a process
 on a machine, in a container, or in Kubernetes with the Helm chart in
@@ -113,14 +123,19 @@ hub ends the TLS of agents itself. The store path and the two paths of the
 link CA must be set: the defaults are in the working directory, on the
 read-only root. The secret
 file must be readable by the user 65532. This command is how the image is
-meant to be run; no image is published yet and no check runs it.
+meant to be run; the image is published with each release, and no check
+runs this command. Take the digest from the release's chart
+(`helm show values oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z`)
+or verify it as [releases](release.md#verifying-a-release) shows.
 
 ## The image
 
 `make image-build` builds the image of `cmd/minosd` with
 [ko](https://ko.build) for `linux/amd64` and `linux/arm64` into
 `tmp/_image/oci`, an OCI image layout, and prints its digest. Nothing is
-pushed. What is in it:
+pushed: the release builds the same image again and publishes it as
+`ghcr.io/minosfleet/minosd` only when its digest is that of the build it
+checked (see [releases](release.md)). What is in it:
 
 - the binary, built without cgo (static), with `-trimpath`, stripped, at
   `/ko-app/minosd`, which is the entry point;
@@ -143,12 +158,13 @@ the API (port 8080), one for the agent link (port 8443) and one for
 `/healthz`, `/readyz` and `/metrics` (port 9090), a PersistentVolumeClaim for the SQLite file, a ServiceAccount without
 a token, and a NetworkPolicy. It needs Kubernetes 1.34 or later.
 
-The least an install needs:
+The chart of a release names the hub's image and both agent images of
+that release by digest (`image.digest`, `hub.agentImage`,
+`hub.agentManageImage`); the chart in the tree names none, and is for
+building your own. The least an install of a release needs:
 
 ```yaml
 # values.yaml
-image:
-  digest: sha256:...          # the digest of the image of the release
 hub:
   publicURL: https://minosd.example.com
   link:
@@ -163,8 +179,15 @@ hub:
 ```sh
 kubectl create namespace minosd
 kubectl -n minosd create secret generic minosd-oidc --from-file=client-secret=./client-secret
-helm install minosd deploy/helm/minosd -n minosd -f values.yaml
+helm install minosd oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z \
+  -n minosd -f values.yaml
 ```
+
+Verify the chart and the images before the install, as
+[releases](release.md#verifying-a-release) shows. To install the chart of
+the tree instead (`helm install minosd deploy/helm/minosd ...`), set
+`image.digest` to the digest of an image you built or verified, and the two
+agent images below yourself.
 
 Give the hub a namespace of its own, as above. Do not install it into
 `minosd-system`: that is the namespace `minosctl attach` creates for the
@@ -382,15 +405,18 @@ balancer, a node port) or put a proxy in front that passes TLS through
 untouched; a proxy that ends TLS cannot stand there. Set
 `hub.link.publicAddress` to the host and port agents will dial.
 
-For attach links ([the hub](hub.md#attach-links)), set `hub.agentImage` to
-the agent's image pinned by digest, and either `hub.publicTLSPin` to the pin
+For attach links ([the hub](hub.md#attach-links)), `hub.agentImage` is
+the agent's image pinned by digest (the chart of a release sets it to its
+own `ghcr.io/minosfleet/minosd-agent`), and either `hub.publicTLSPin` to the pin
 of the certificate your proxy shows at `hub.publicURL`, or
 `hub.publicTLSTrusted: true` when that certificate is publicly trusted.
 Without the image the hub makes no attach link and the console offers
 `minosctl attach` only.
-Set `hub.agentManageImage` to the agent's image of the manage mode, pinned
-the same way, so that the console names it in the owner's
-`minosctl manage on` command; without it the console asks for the image.
+`hub.agentManageImage` is the agent's image of the manage mode, pinned
+the same way (the chart of a release sets it to its own
+`ghcr.io/minosfleet/minosd-agent-manage`), so that the console names it in
+the owner's `minosctl manage on` command; set it empty and the console asks
+for the image.
 
 ## Set up sign-in
 
