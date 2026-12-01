@@ -26,6 +26,9 @@ Console and API
   Until then, from your machine:
     kubectl -n {{ $ns }} port-forward svc/{{ $fullname }} 8080:{{ .Values.service.port }}
   Sign-in returns to {{ $hub.publicURL }}, so a browser signs in only where that address leads to the hub.
+  `minosctl attach --link` fetches the link from {{ $hub.publicURL }} too: run it where that
+  address reaches the hub (it honours HTTPS_PROXY). For `minosctl attach --apply`,
+  `minosctl link-ca --out ca.pem` saves the link CA certificate --hub-ca-file takes.
 {{- else }}
   No role of this release serves the API: it is served by the release that runs the role api.
 {{- end }}
@@ -39,6 +42,10 @@ Sign-in
   issuer      {{ $hub.oidc.issuer }}
   client      {{ $hub.oidc.clientID }}, {{ if $hub.oidc.clientSecret.existingSecret }}confidential: the secret is read from the Secret {{ $hub.oidc.clientSecret.existingSecret }}, key {{ $hub.oidc.clientSecret.key }}{{ else }}public: no client secret{{ end }}
   groups      from the claim "{{ $hub.oidc.groupsClaim }}"; offline_access {{ if $hub.oidc.offlineAccess }}asked for{{ else }}not asked for{{ end }}
+{{- if not (has "groups" $hub.oidc.scopes) }}
+              hub.oidc.scopes does not ask for "groups": some providers (Dex) send groups only with
+              that scope (docs/install.md, "With Dex").
+{{- end }}
 {{- if $hub.bootstrapAdminSubject }}
   bootstrap   the subject {{ $hub.bootstrapAdminSubject | quote }} is admin of the whole fleet without a role binding.
               Make the role bindings, then remove hub.bootstrapAdminSubject (docs/install.md, "The first admin").
