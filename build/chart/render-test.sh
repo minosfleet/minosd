@@ -169,6 +169,22 @@ notes --set hub.tls.existingSecret=minosd-tls
 matches 'the hub serves TLS itself with the Secret minosd-tls\.$'
 lacks 'plain HTTP'
 end
+begin "notes: where attach --link fetches from, and where --hub-ca-file comes from"
+notes
+matches '`minosctl attach --link` fetches the link from https://minosd\.example\.com too: run it where that$'
+matches 'address reaches the hub \(it honours HTTPS_PROXY\)'
+matches '`minosctl link-ca --out ca\.pem` saves the link CA certificate --hub-ca-file takes\.$'
+end
+begin "notes: the role gateway alone says nothing of attach --link"
+notes --set roles.all.enabled=false --set roles.gateway.enabled=true
+lacks 'attach --link'
+end
+begin "notes: a hint at the scope groups when the scopes lack it, none when they have it"
+notes
+matches 'hub\.oidc\.scopes does not ask for "groups": some providers \(Dex\) send groups only with$'
+notes --set 'hub.oidc.scopes={profile,email,groups}'
+lacks 'does not ask for "groups"'
+end
 begin "notes: a public client and no bootstrap admin"
 notes
 has 1 'client      minosd, public: no client secret'
