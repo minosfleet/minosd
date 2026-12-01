@@ -202,8 +202,9 @@ the tree instead (`helm install minosd deploy/helm/minosd ...`), set
 agent images below yourself: the chart refuses to render without
 `image.digest`, and refuses an agent image without `@sha256:`.
 `image.allowTagOnly: true` runs `image.repository:image.tag` without a
-digest, for local development only: a tag can be moved to another image,
-and the notes of such an install say so.
+digest, for local development only, and only in the chart of the source
+tree (the chart of a release refuses it): a tag can be moved to another
+image, and the notes of such an install say so.
 
 After an install or an upgrade, Helm prints the chart's notes: the image
 that runs, by digest, the commands that show the hub is ready, how to
@@ -345,7 +346,8 @@ for them ([ADR-0037](adr/0037-link-ca-on-the-data-volume.md)).
   refusal ("this store was started with the link CA …"), and then the
   files are restored, not removed.
 - **A pod for these repairs.** The image has no shell. Stop the hub
-  (`kubectl scale deployment <release> --replicas=0`), then run a pod of
+  (`kubectl scale deployment <name> --replicas=0`, where `<name>` is the
+  release name, with `-minosd` added unless it already contains `minosd`), then run a pod of
   your own with any image that has a shell, as the hub's user and without
   an `fsGroup`, so that the kubelet changes nothing on the volume:
 
@@ -363,7 +365,7 @@ for them ([ADR-0037](adr/0037-link-ca-on-the-data-volume.md)).
         volumeMounts: [{ name: data, mountPath: /data }]
     volumes:
       - name: data
-        persistentVolumeClaim: { claimName: <release>-data }
+        persistentVolumeClaim: { claimName: <name>-data }
   ```
 
   `kubectl exec minosd-repair -- chmod 600 /data/link-ca.key`, or
@@ -753,7 +755,7 @@ setting and does not start without it:
 
 | Target | What it proves |
 |---|---|
-| `make chart-check` (part of `make check`) | `helm lint --strict` with each values file in the chart's `ci/` directory; every rendered manifest valid for Kubernetes 1.34.0 and 1.37.1 (kubeconform, strict); every Deployment "restricted", without a host namespace or an added capability; no Secret and no disruption budget for one pod; the link CA's two paths on the data volume, nothing else mounted at or below its directory, the volume a claim or an `emptyDir`, `fsGroupChangePolicy: OnRootMismatch`, a Service for the link; the NetworkPolicy of each values file in `ci/`, read as YAML (`build/chart/netpol`): every ingress rule names exactly one port, there is one rule for the API port and one for the link port, and the ops port is open only to peers given as pod or namespace selectors (your own values may still name address blocks there; the check is about what the chart's templates write); each file in `build/chart/refused/` refused with its own message |
+| `make chart-check` (part of `make check`) | `helm lint --strict` with each values file in the chart's `ci/` directory; every rendered manifest valid for Kubernetes 1.34.0 and 1.37.1 (kubeconform, strict); every Deployment "restricted", without a host namespace or an added capability; no Secret and no disruption budget for one pod; the link CA's two paths on the data volume, nothing else mounted at or below its directory, the volume a claim or an `emptyDir`, `fsGroupChangePolicy: OnRootMismatch`, a Service for the link; the NetworkPolicy of each values file in `ci/`, read as YAML (`build/chart/netpol`): every ingress rule names exactly one port, there is one rule for the API port and one for the link port, and the ops port is open only to peers given as pod or namespace selectors (your own values may still name address blocks there; the check is about what the chart's templates write); each file in `build/chart/refused/` refused with its own message; what given values render, the notes included (`build/chart/render-test.sh`): the hub's image only by digest, the escape `image.allowTagOnly` only in the chart of the source tree, the pod's user, revisions and probe timeouts, and the notes of each setting |
 | `make image-build` | the image builds for both platforms, and the binary of each carries the web interface just built |
 | `make image-reproducible` | two builds of one commit have one digest |
 | `make chart-test-stand STAND_DIR=... TALOSCTL=...` | on a Talos stand in Docker: the chart installs in a namespace that enforces "restricted", the pod runs the image just built, creates its link CA on the volume as the user it runs as and answers `/healthz` and `/readyz`, uninstall removes everything, the pod ends within its grace period, and the stand holds afterwards exactly what it held before |

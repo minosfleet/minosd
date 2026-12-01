@@ -37,6 +37,11 @@ data:
     {{- include "minosd.renderTest.notes" . | nindent 4 }}
 EOF
 
+# The same chart under a release's version, as images.sh packages it.
+cp -R "$chart" "$work/release"
+sed -i.orig 's/^version: .*/version: 1.0.0/' "$work/release/Chart.yaml" && rm -f "$work/release/Chart.yaml.orig"
+grep -qx 'version: 1.0.0' "$work/release/Chart.yaml" || { echo "render-test: cannot set the version of the copy" >&2; exit 1; }
+
 failed=()
 case_name=""
 out=""
@@ -95,6 +100,13 @@ begin "runs repository:tag without a digest only with image.allowTagOnly (local 
 render templates/deployment.yaml --set image.digest= --set image.allowTagOnly=true --set image.tag=dev
 has 1 'image: "ghcr.io/minosfleet/minosd:dev"'
 end
+begin "refuses image.allowTagOnly in a release's chart, also when an upgrade with --reuse-values carries it over"
+if out=$("$HELM" template minosd "$work/release" --namespace minosd -f "$base" --set image.digest= --set image.allowTagOnly=true 2>&1); then
+  bad "a chart of version 1.0.0 renders by tag"
+elif ! grep -qF 'minosd: image.allowTagOnly is true and image.digest is empty, but this is the chart 1.0.0 of a release' <<<"$out"; then
+  bad "refused, but not as a release's chart: $(head -1 <<<"$out")"
+fi
+end
 begin "hands the agent images to the hub as they are, by digest"
 render templates/deployment.yaml
 has 1 "value: \"$agent\""
@@ -136,6 +148,21 @@ has 1 'https://minosd.example.com (the console; the API under /api/v1alpha1)'
 has 1 'kubectl -n minosd port-forward svc/minosd 8080:8080'
 matches 'the hub speaks plain HTTP \(hub\.tls\.existingSecret is empty\)'
 matches 'Agents dial minosd-link\.example\.com:8443: publish the Service minosd-link \(type ClusterIP, port 8443\)'
+end
+begin "notes: the role api alone names no link Service"
+notes --set roles.all.enabled=false --set roles.api.enabled=true
+has 1 'kubectl -n minosd port-forward svc/minosd 8080:8080'
+lacks 'minosd-link'
+matches 'No role of this release serves the agent link'
+has 1 'kubectl -n minosd rollout status deployment/minosd-api --timeout=3m'
+end
+begin "notes: the role gateway alone names no API Service and no port-forward to it"
+notes --set roles.all.enabled=false --set roles.gateway.enabled=true
+lacks 'port-forward'
+lacks 'Service minosd,'
+matches 'No role of this release serves the API'
+matches 'publish the Service minosd-link'
+has 1 'kubectl -n minosd rollout status deployment/minosd-gateway --timeout=3m'
 end
 begin "notes: the TLS Secret when the hub serves TLS itself"
 notes --set hub.tls.existingSecret=minosd-tls

@@ -21,11 +21,19 @@ Check that it is ready
 
 Console and API
   {{ $hub.publicURL }} (the console; the API under /api/v1alpha1)
+{{- if or (has "all" $roles) (has "api" $roles) }}
   The chart makes no Ingress: put your proxy in front of the Service {{ $fullname }}, port {{ .Values.service.port }}{{ if $hub.tls.existingSecret }}; the hub serves TLS itself with the Secret {{ $hub.tls.existingSecret }}{{ else }}, and end TLS there: the hub speaks plain HTTP (hub.tls.existingSecret is empty){{ end }}.
   Until then, from your machine:
     kubectl -n {{ $ns }} port-forward svc/{{ $fullname }} 8080:{{ .Values.service.port }}
   Sign-in returns to {{ $hub.publicURL }}, so a browser signs in only where that address leads to the hub.
+{{- else }}
+  No role of this release serves the API: it is served by the release that runs the role api.
+{{- end }}
+{{- if or (has "all" $roles) (has "gateway" $roles) }}
   Agents dial {{ $hub.link.publicAddress }}: publish the Service {{ $fullname }}-link (type {{ .Values.service.link.type }}, port {{ .Values.service.link.port }}) there, passing TLS through untouched.
+{{- else }}
+  No role of this release serves the agent link: it is served by the release that runs the role gateway.
+{{- end }}
 
 Sign-in
   issuer      {{ $hub.oidc.issuer }}
