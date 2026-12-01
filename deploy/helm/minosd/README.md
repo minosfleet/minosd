@@ -18,12 +18,13 @@ give, verify that digest, and install the file you verified, not the tag
 again:
 
 ```sh
+set -e   # a failed check stops here, before helm install
 id='https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/vX.Y.Z'
 issuer=https://token.actions.githubusercontent.com
 chart=sha256:<the chart's digest in the release notes>
 
 pulled=$(helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z 2>&1)
-grep -qx "Digest: $chart" <<<"$pulled" || exit 1   # stops unless helm pulled that chart
+grep -qx "Digest: $chart" <<<"$pulled"   # stops unless helm pulled that chart
 cosign verify "ghcr.io/minosfleet/charts/minosd@$chart" \
   -a image=charts/minosd -a version=vX.Y.Z \
   --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
@@ -60,7 +61,8 @@ clusters, and a warning for each setting that real use still needs.
 To install the chart of the source tree, set `image.digest` to the digest
 of an image you built or verified, and set `hub.agentImage` and
 `hub.agentManageImage` yourself. `image.allowTagOnly: true` runs
-`image.repository:image.tag` without a digest. It is for local development
+`image.repository:image.tag` without a digest, in the chart of the source
+tree only: the chart of a release refuses it. It is for local development
 only, never for production: a tag can be moved to another image.
 
 ## Values
@@ -118,7 +120,8 @@ helm uninstall minosd -n minosd
 
 What stays:
 
-- the PersistentVolumeClaim `<release>-data` while
+- the PersistentVolumeClaim `<name>-data` (`<name>` is the release name,
+  with `-minosd` added unless it already contains `minosd`) while
   `persistence.keepOnUninstall` is `true` (the default): the chart marks it
   `helm.sh/resource-policy: keep`. It holds the hub's users, role bindings,
   tokens, audit log, attachment records and the link CA. To use it again,

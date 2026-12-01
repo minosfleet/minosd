@@ -1,0 +1,11 @@
+# expect: minosd: image.digest "sha256:0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef" is not a digest
+# flags: --skip-schema-validation
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+image:
+  digest: sha256:0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef

@@ -171,6 +171,14 @@ grep -q -x "version: $chart_version" <<<"$shown" || fail "the packaged chart's v
 grep -q -x "appVersion: $version" <<<"$shown" || fail "the packaged chart's appVersion is not $version"
 grep -q -x "  artifacthub.io/prerelease: \"$prerelease\"" <<<"$shown" ||
   fail "the packaged chart's artifacthub.io/prerelease is not \"$prerelease\""
+# The escape of the source tree's chart is refused by the chart of a
+# release: it never runs an image by tag.
+if escaped=$("$HELM" template minosd "$chart" -f "$chart_src/ci/minimal-values.yaml" \
+    --set image.digest= --set image.allowTagOnly=true 2>&1); then
+  fail "the packaged chart renders with image.allowTagOnly and no digest; a release's chart must refuse it"
+fi
+grep -q 'minosd: image.allowTagOnly is true and image.digest is empty, but this is the chart' <<<"$escaped" ||
+  fail "the packaged chart refuses image.allowTagOnly, but not for being a release's chart: $escaped"
 rendered=$("$HELM" template minosd "$chart" -f "$chart_src/ci/minimal-values.yaml")
 grep -q -x -F "          image: \"$registry/minosd@$(digest "minosd")\"" <<<"$rendered" ||
   fail "the packaged chart does not run the hub's image $registry/minosd@$(digest "minosd")"

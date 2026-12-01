@@ -1,0 +1,10 @@
+# expect: minosd: hub.agentImage "registry.example.com/minosd/minosd-agent:v0.1.0@sha256:0123" is not pinned by digest
+# flags: --skip-schema-validation
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+  agentImage: registry.example.com/minosd/minosd-agent:v0.1.0@sha256:0123

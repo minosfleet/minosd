@@ -26,7 +26,10 @@ run the old images without a word.
   not pass them.
 - `image.allowTagOnly: true` is the one escape: it runs
   `image.repository:image.tag` without a digest, for local development
-  only, and the notes print a warning.
+  only, and the notes print a warning. Only the boolean `true` counts, and
+  only in the chart of the source tree (version `0.0.0-dev`); the chart of
+  a release refuses it, also when `--reuse-values` carries it over from a
+  development install, and the release checks that refusal on the package.
 - `NOTES.txt` names the version and the image by digest, the commands that
   show the hub is ready and the digest the node pulled, how to reach the
   console and the API without an Ingress, the sign-in setting (a client
@@ -39,7 +42,12 @@ run the old images without a word.
   pre-release).
 - The chart's checks render each case with `helm template` and assert on
   the output in shell (`build/chart/render-test.sh`), the notes included.
-  helm-unittest was considered and not taken: it has one active maintainer.
+  helm-unittest was considered and not taken. On 2026-12-01 it was MIT,
+  with 1,414 stars and releases every few weeks (1.2.1 of 2026-10-03,
+  1.3.0 of 2026-11-27), but 21 of its last 40 commits came from one
+  maintainer, and the next largest contributor's last commit was of
+  2025-08-09: one active maintainer, where our rule for dependencies asks
+  for more than one.
 
 ## Consequences
 

@@ -1,0 +1,12 @@
+# expect: minosd: image.allowTagOnly is "no", not true or false
+# flags: --skip-schema-validation
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+image:
+  digest: ""
+  allowTagOnly: "no"

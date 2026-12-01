@@ -1,0 +1,12 @@
+# expect: minosd: image.digest is empty
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+image:
+  digest: ""
+  # null removes the key, as in values kept from a chart that had none
+  allowTagOnly: null
