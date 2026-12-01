@@ -59,19 +59,30 @@ How they are made (`build/release/images.sh`, `make release-images-publish`):
    tag's stops the release. The package is read back: its version, its
    appVersion, and the hub's image and the two agent images it renders
    must be the ones just built, or the release stops.
-4. ko builds each image again, with the same flags, and pushes it under
-   the tag `vX.Y.Z`. The release stops when a pushed digest differs from
-   the digest of the build that was checked, so what is published is what
-   was checked.
-5. helm pushes the chart; its digest is taken from helm's output.
-6. While the repository is public: cosign signs each image and the chart
-   by digest (keyless), attaches each image's two SBOMs to it as signed
-   `spdxjson` attestations, and GitHub stores a provenance attestation of
-   each image and of the chart in the registry.
+4. Before anything is pushed, the registry is read: a release tag
+   `vX.Y.Z` or a chart version `X.Y.Z` that already exists must be this
+   build (a re-run), and is then left as it is; one that names other
+   content stops the release. A published tag is never moved.
+5. ko builds each image again, with the same flags, and pushes it under a
+   staging tag, `staging-<commit>`. The release stops when a pushed digest
+   differs from the digest of the build that was checked.
+6. Only when all three staged images are the checked builds does
+   `docker buildx imagetools create` put the tag `vX.Y.Z` on each digest,
+   and each tag is read back. So `vX.Y.Z` only ever names a checked build.
+7. helm pushes the chart; its digest is taken from helm's output.
+8. While the repository is public: cosign signs each image and the chart
+   by digest (keyless), with the annotations `image=<name>` and
+   `version=vX.Y.Z` (cosign binds a signature to a digest, not to a
+   repository name, and one workflow identity signs all four), attaches
+   each image's two SBOMs to it as signed `spdxjson` attestations, and
+   GitHub stores a provenance attestation of each image and of the chart in
+   its attestation store (not in the registry), which `gh attestation
+   verify` reads. The job refuses to sign anywhere but on a GitHub-hosted
+   runner.
 
-These run in a job of their own, the only one that may write packages; it
-starts after the draft release is made, and the images and the chart are
-public as soon as it ends, before the draft is published.
+These run in a job of their own, the only one that may write packages. It
+runs first; the job that builds the archives then writes the four digests
+into the draft's notes. The staging tags stay in the registry.
 
 ## Built from the commit only
 
@@ -121,56 +132,79 @@ A release starts when a tag `vX.Y.Z` (or `vX.Y.Z-suffix`, which is marked as
 a pre-release) is pushed. The workflow `.github/workflows/release.yml` runs
 on that and on nothing else. It:
 
-1. refuses a tag that is not a version, a tag that is not on `main`, and a
-   tree that differs from the tagged commit;
-2. builds as above and uploads the files to a **draft** GitHub release;
-3. while the repository is public: signs `checksums.txt` with keyless cosign
-   and stores a provenance attestation of every file it lists;
-4. then, in a second job with the same refusals: builds, checks, pushes and
-   (while public) signs the images and the chart, as
-   [above](#what-a-release-publishes).
+1. refuses, before anything is built, a tag that is not a version; then a
+   tag that is not on `main`, and a tree that differs from the tagged commit;
+2. builds, checks, pushes and (while public) signs the images and the
+   chart, as [above](#what-a-release-publishes);
+3. builds the archives as above and uploads them to a **draft** GitHub
+   release whose notes list the four digests and the verification steps;
+4. while the repository is public: signs `checksums.txt` with keyless cosign
+   and stores a provenance attestation of every file it lists.
 
-The draft is published by hand, with release notes written by hand; the
-workflow writes only the verification steps into it.
+Then, by hand:
 
-The job runs where the jobs of `ci.yml` run: on the project's one-job
+5. after the first release that creates them, make the four packages
+   (`minosd`, `minosd-agent`, `minosd-agent-manage`, `charts/minosd`)
+   public in the organisation's package settings, and check that an
+   anonymous pull works (`docker logout ghcr.io; docker pull
+   ghcr.io/minosfleet/minosd-agent:vX.Y.Z`); a package a workflow creates
+   is not necessarily public;
+6. publish the draft only after both jobs are green, with release notes
+   written by hand; the workflow writes only the digests and the
+   verification steps.
+
+The jobs run where the jobs of `ci.yml` run: on the project's one-job
 self-hosted runner while the repository variable `MINOSD_HEAVY_RUNNER` is
-`button`, on a hosted runner otherwise. Only a pushed tag starts it.
+`button`, on a hosted runner otherwise. Only a pushed tag starts them. Once
+the repository is public the images job refuses the self-hosted runner.
 
 ## Verifying a release
 
-Every signature names the release workflow at the tag. With cosign 3:
+Every signature names the release workflow at the tag, and the signatures
+of the images and the chart name what they sign. The chart is what binds
+the image names to digests: verify it, install the file you verified, and
+trust the agent digests that chart names. A tag is read once, by `helm
+pull`; every later step uses the digest. With cosign 3:
 
 ```sh
+set -e
 id='https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/vX.Y.Z'
 issuer=https://token.actions.githubusercontent.com
+att=(--repo minosfleet/minosd --signer-workflow minosfleet/minosd/.github/workflows/release.yml --source-ref refs/tags/vX.Y.Z)
 
 # the files of the GitHub release
 cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
   --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
 sha256sum --ignore-missing -c checksums.txt
-gh attestation verify minosd_X.Y.Z_linux_amd64.tar.gz --repo minosfleet/minosd
+gh attestation verify minosd_X.Y.Z_linux_amd64.tar.gz "${att[@]}"
 
-# the images: the signature, then the SBOMs attached to each
-for image in minosd minosd-agent minosd-agent-manage; do
-  cosign verify "ghcr.io/minosfleet/$image:vX.Y.Z" \
+# the chart: pull it once, then verify the digest helm printed
+helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z   # prints Digest: sha256:<chart>
+chart=sha256:<chart>
+cosign verify "ghcr.io/minosfleet/charts/minosd@$chart" \
+  -a image=charts/minosd -a version=vX.Y.Z \
+  --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
+gh attestation verify "oci://ghcr.io/minosfleet/charts/minosd@$chart" "${att[@]}"
+
+# the digests the verified chart names
+helm show values ./minosd-X.Y.Z.tgz | grep -E 'digest:|agentImage:|agentManageImage:'
+
+# each image by that digest
+for i in minosd@sha256:<hub> minosd-agent@sha256:<agent> minosd-agent-manage@sha256:<manage>; do
+  cosign verify "ghcr.io/minosfleet/$i" -a "image=${i%@*}" -a version=vX.Y.Z \
     --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
-  cosign verify-attestation --type spdxjson "ghcr.io/minosfleet/$image:vX.Y.Z" \
+  cosign verify-attestation --type spdxjson "ghcr.io/minosfleet/$i" \
     --certificate-identity "$id" --certificate-oidc-issuer "$issuer" > /dev/null
-  gh attestation verify "oci://ghcr.io/minosfleet/$image:vX.Y.Z" --repo minosfleet/minosd
+  gh attestation verify "oci://ghcr.io/minosfleet/$i" "${att[@]}"
 done
 
-# the chart
-cosign verify ghcr.io/minosfleet/charts/minosd:X.Y.Z \
-  --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
-gh attestation verify oci://ghcr.io/minosfleet/charts/minosd:X.Y.Z --repo minosfleet/minosd
+# install the file that was verified, not the tag again
+helm install minosd ./minosd-X.Y.Z.tgz -n minosd -f values.yaml
 ```
 
-`cosign verify` resolves the tag to a digest and prints it; install by that
-digest (the chart of a release already does), so that a tag moved later
-cannot change what runs. `helm show values
-oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z` shows the digests
-the chart will run.
+The release notes give the same steps with the digests filled in. A
+signature that verifies with another `image=` than the artifact's name, or
+a chart whose digest is not the one in the notes, is not this release.
 
 ## Limits
 
@@ -180,9 +214,10 @@ the chart will run.
   repository need a paid plan. Until the repository is public a release has
   checksums and SBOMs and no signature; the workflow decides this from
   `github.event.repository.private` at the time of the tag.
-- **The images and the chart are public before the draft is.** The job
-  that pushes them runs when the tag is built; a draft that is never
-  published still leaves its images and chart in the registry.
+- **The images and the chart are in the registry before the draft is
+  published.** The job that pushes them runs when the tag is built; a
+  draft that is never published still leaves its images and chart there,
+  public once the packages are public.
 - **Unsigned while private.** While the repository is private the images
   and the chart are pushed without a signature, without attached SBOMs and
   without provenance; the SBOMs are written and checked in the job and go
@@ -194,13 +229,15 @@ the chart will run.
   that was built. The sign-in, the push to ghcr.io, keyless signing and the
   attestations are first exercised by a real tag.
 - **The packages' visibility on ghcr.io is GitHub's setting.** A package a
-  workflow creates is linked to its repository; whether it is public is
-  set on GitHub, and is to be checked after the first release.
-- **A refused push is already under its tag.** ko pushes and tags in one
-  step, so when a pushed digest differs from the checked build the release
-  stops after that image is in the registry under `vX.Y.Z`: it is not
-  signed, the chart is not pushed, and the chart of the release could not
-  name it. Delete that tag before a new attempt.
+  workflow creates is linked to its repository; whether anyone can pull it
+  is set on GitHub (step 5 of [making a release](#making-a-release)).
+- **A refused push stays under its staging tag.** When a staged digest
+  differs from the checked build, that image stays in the registry as
+  `staging-<commit>`, never as `vX.Y.Z`; delete it by hand.
+- **docker buildx is the runner's.** The release tags are put on with
+  `docker buildx imagetools create`, the buildx that comes with Docker on
+  the runner (GitHub's Ubuntu image; Docker's package on the project's
+  runner), not a pinned download.
 - **The chart's digest is helm's.** helm prints the digest of what it
   pushed; that digest is signed. `helm package` writes each file's
   modification time into the archive, and `images.sh` sets them to the
