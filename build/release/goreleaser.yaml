@@ -160,47 +160,56 @@ release:
   # sets MINOSD_RELEASE_SIGNED only then. A release built while the
   # repository is private says that it has no signature and no attestation.
   footer: |
+    ## What this release publishes
+
+    | Artifact | Reference | Digest |
+    |---|---|---|
+    | the hub | `{{ .Env.MINOSD_IMAGES_REGISTRY }}/minosd:{{ .Tag }}` | `{{ .Env.MINOSD_IMAGE_HUB }}` |
+    | the observe agent | `{{ .Env.MINOSD_IMAGES_REGISTRY }}/minosd-agent:{{ .Tag }}` | `{{ .Env.MINOSD_IMAGE_AGENT }}` |
+    | the manage agent | `{{ .Env.MINOSD_IMAGES_REGISTRY }}/minosd-agent-manage:{{ .Tag }}` | `{{ .Env.MINOSD_IMAGE_MANAGE }}` |
+    | the chart | `oci://{{ .Env.MINOSD_IMAGES_REGISTRY }}/charts/minosd`, version `{{ .Version }}` | `{{ .Env.MINOSD_CHART_DIGEST }}` |
+
+    The chart names the three images by these digests: the chart is what
+    binds the images to this release. Install it from the file you verified,
+    never from the tag a second time.
+
     ## Verifying
 
     `checksums.txt` lists the sha256 of every archive and every SBOM.
     {{- if isEnvSet "MINOSD_RELEASE_SIGNED" }}
-    `checksums.txt.sigstore.json` is a keyless cosign bundle over it:
+    Everything is signed by this workflow at this tag:
 
     ```sh
-    cosign verify-blob checksums.txt \
-      --bundle checksums.txt.sigstore.json \
-      --certificate-identity 'https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/{{ .Tag }}' \
-      --certificate-oidc-issuer https://token.actions.githubusercontent.com
-    sha256sum --ignore-missing -c checksums.txt
-    ```
-
-    and each of these files has a provenance attestation:
-
-    ```sh
-    gh attestation verify minosd_{{ .Version }}_linux_amd64.tar.gz --repo minosfleet/minosd
-    ```
-
-    The images and the chart are signed by digest by the same workflow,
-    and each image carries its SBOMs as signed attestations:
-
-    ```sh
-    id='https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/{{ .Tag }}'
+    set -e
+    id='https://github.com/{{ .Env.GITHUB_REPOSITORY }}/.github/workflows/release.yml@refs/tags/{{ .Tag }}'
     issuer=https://token.actions.githubusercontent.com
-    for image in minosd minosd-agent minosd-agent-manage; do
-      cosign verify "ghcr.io/minosfleet/$image:{{ .Tag }}" \
-        --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
-      cosign verify-attestation --type spdxjson "ghcr.io/minosfleet/$image:{{ .Tag }}" \
-        --certificate-identity "$id" --certificate-oidc-issuer "$issuer" > /dev/null
-      gh attestation verify "oci://ghcr.io/minosfleet/$image:{{ .Tag }}" --repo minosfleet/minosd
-    done
-    cosign verify ghcr.io/minosfleet/charts/minosd:{{ .Version }} \
+    att=(--repo {{ .Env.GITHUB_REPOSITORY }} --signer-workflow {{ .Env.GITHUB_REPOSITORY }}/.github/workflows/release.yml --source-ref refs/tags/{{ .Tag }})
+
+    # the archives
+    cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
       --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
-    gh attestation verify oci://ghcr.io/minosfleet/charts/minosd:{{ .Version }} --repo minosfleet/minosd
+    sha256sum --ignore-missing -c checksums.txt
+    gh attestation verify minosd_{{ .Version }}_linux_amd64.tar.gz "${att[@]}"
+
+    # the chart: pull it once, verify the digest helm printed, install that file
+    helm pull oci://{{ .Env.MINOSD_IMAGES_REGISTRY }}/charts/minosd --version {{ .Version }}   # prints Digest: sha256:...
+    cosign verify {{ .Env.MINOSD_IMAGES_REGISTRY }}/charts/minosd@{{ .Env.MINOSD_CHART_DIGEST }} \
+      -a image=charts/minosd -a version={{ .Tag }} \
+      --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
+    gh attestation verify oci://{{ .Env.MINOSD_IMAGES_REGISTRY }}/charts/minosd@{{ .Env.MINOSD_CHART_DIGEST }} "${att[@]}"
+    helm install minosd ./minosd-{{ .Version }}.tgz -n minosd -f values.yaml
+
+    # the images, by the digests the verified chart names
+    for i in minosd@{{ .Env.MINOSD_IMAGE_HUB }} minosd-agent@{{ .Env.MINOSD_IMAGE_AGENT }} minosd-agent-manage@{{ .Env.MINOSD_IMAGE_MANAGE }}; do
+      cosign verify "{{ .Env.MINOSD_IMAGES_REGISTRY }}/$i" -a "image=${i%@*}" -a version={{ .Tag }} \
+        --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
+      cosign verify-attestation --type spdxjson "{{ .Env.MINOSD_IMAGES_REGISTRY }}/$i" \
+        --certificate-identity "$id" --certificate-oidc-issuer "$issuer" > /dev/null
+      gh attestation verify "oci://{{ .Env.MINOSD_IMAGES_REGISTRY }}/$i" "${att[@]}"
+    done
     ```
 
-    Install the chart with
-    `helm install minosd oci://ghcr.io/minosfleet/charts/minosd --version {{ .Version }}`;
-    it runs the images of this release by digest.
+    Check that the digest `helm pull` printed is the chart's digest above.
     {{- else }}
 
     ```sh
@@ -208,8 +217,6 @@ release:
     ```
 
     This release is not signed and has no provenance attestation: it was
-    built while the repository was private. Its images
-    (`ghcr.io/minosfleet/minosd`, `minosd-agent`, `minosd-agent-manage`, tag
-    `{{ .Tag }}`) and its chart (`oci://ghcr.io/minosfleet/charts/minosd`,
-    version `{{ .Version }}`) are unsigned too.
+    built while the repository was private. Its images and its chart are
+    unsigned too.
     {{- end }}

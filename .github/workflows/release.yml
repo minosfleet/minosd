@@ -1,21 +1,24 @@
-# Builds a release when a version tag is pushed, and uploads it to a draft
-# GitHub release. It runs on nothing else: no branch push, no pull request,
-# no manual start. Pushing the tag is the decision to release, and
-# publishing the draft is a second one. The images and the chart (the job
-# "images") are pushed to ghcr.io as soon as the tag is built: they do not
-# wait for the draft.
+# Builds a release when a version tag is pushed: the images and the chart,
+# pushed to ghcr.io (the job "images"), then the archives, uploaded to a
+# draft GitHub release that lists the images' digests (the job "release").
+# It runs on nothing else: no branch push, no pull request, no manual start.
+# Pushing the tag is the decision to release, and publishing the draft is a
+# second one, made only after both jobs are green. The images and the chart
+# are in the registry as soon as the first job ends; whether anyone can pull
+# them is the packages' visibility, set on GitHub (docs/release.md).
 #
 # Signing and attestations need the repository to be public: keyless cosign
 # writes the workflow's identity, which names the repository, into the public
 # transparency log, and artifact attestations of a private repository need a
-# paid plan. While the repository is private both steps are skipped: the
-# release carries checksums and SBOMs only, and the images and the chart are
-# pushed unsigned. See docs/release.md.
+# paid plan. While the repository is private both are skipped: the release
+# carries checksums and SBOMs only, and the images and the chart are pushed
+# unsigned. While it is public the images job refuses to run anywhere but on
+# a GitHub-hosted runner. See docs/release.md.
 #
-# The job takes the runner rule of ci.yml: while the repository variable
-# MINOSD_HEAVY_RUNNER is "button" it runs on a one-job self-hosted runner
+# Both jobs take the runner rule of ci.yml: while the repository variable
+# MINOSD_HEAVY_RUNNER is "button" they run on a one-job self-hosted runner
 # labelled minosd-heavy, otherwise on a hosted one. Only a tag push starts
-# it, so no pull request from a fork can reach that runner.
+# them, so no pull request from a fork can reach that runner.
 name: release
 
 on:
@@ -31,6 +34,98 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The images of the hub and of both agent modes, and the Helm chart, pushed
+  # to ghcr.io under the repository's owner (build/release/images.sh). Only
+  # this job may write packages. It builds the images from the tag and checks
+  # them as make check does, refuses a release tag that already names other
+  # content, pushes each image under a staging tag, and puts the release tag
+  # on only when all three are the checked builds; then the chart. While the
+  # repository is public everything is signed with keyless cosign by digest,
+  # each signature naming its artifact, the SBOMs of the images are attached
+  # as signed attestations, and GitHub stores a provenance attestation of each
+  # image and of the chart (in its attestation store, not in the registry).
+  images:
+    name: images and chart
+    outputs:
+      registry: ${{ steps.images.outputs.registry }}
+      hub: ${{ steps.images.outputs.minosd }}
+      agent: ${{ steps.images.outputs.minosd-agent }}
+      manage: ${{ steps.images.outputs.minosd-agent-manage }}
+      chart: ${{ steps.images.outputs.chart }}
+    runs-on: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 40
+    permissions:
+      contents: read # check out the tag
+      packages: write # push the images and the chart to ghcr.io
+      id-token: write # the OIDC token of keyless cosign and of the attestations
+      attestations: write # store the provenance attestations
+    steps:
+      # The tag is a version before anything is built; make takes it as the
+      # version of every build.
+      - name: the tag is a release version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "tag '$TAG' is not a release version"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # images.sh checks that the tag is on main, as goreleaser.sh does.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13.0"
+          package-manager-cache: false
+
+      # ko, helm, syft and cosign are downloaded by the Makefile and checked
+      # against pinned checksums.
+      - name: build, check, push and sign the images and the chart
+        id: images
+        run: make release-images-publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MINOSD_RELEASE_SIGN: ${{ !github.event.repository.private }}
+          MINOSD_VERSION: ${{ github.ref_name }}
+
+      - name: provenance of the hub's image
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.registry }}/minosd
+          subject-digest: ${{ steps.images.outputs.minosd }}
+          push-to-registry: false
+
+      - name: provenance of the agent's image
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.registry }}/minosd-agent
+          subject-digest: ${{ steps.images.outputs.minosd-agent }}
+          push-to-registry: false
+
+      - name: provenance of the manage agent's image
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.registry }}/minosd-agent-manage
+          subject-digest: ${{ steps.images.outputs.minosd-agent-manage }}
+          push-to-registry: false
+
+      - name: provenance of the chart
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.images.outputs.registry }}/charts/minosd
+          subject-digest: ${{ steps.images.outputs.chart }}
+          push-to-registry: false
+
   release:
     name: build and upload
     runs-on: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
@@ -39,7 +134,16 @@ jobs:
       contents: write # create the draft release and upload its files
       id-token: write # the OIDC token of keyless cosign and of the attestation
       attestations: write # store the provenance attestation
+    needs: images
     steps:
+      # The tag is a version before anything is built; make takes it as the
+      # version of every build.
+      - name: the tag is a release version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "tag '$TAG' is not a release version"; exit 1; }
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -69,90 +173,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MINOSD_RELEASE_SIGN: ${{ !github.event.repository.private }}
+          MINOSD_VERSION: ${{ github.ref_name }}
+          # What the images job published, for the release notes.
+          MINOSD_IMAGES_REGISTRY: ${{ needs.images.outputs.registry }}
+          MINOSD_IMAGE_HUB: ${{ needs.images.outputs.hub }}
+          MINOSD_IMAGE_AGENT: ${{ needs.images.outputs.agent }}
+          MINOSD_IMAGE_MANAGE: ${{ needs.images.outputs.manage }}
+          MINOSD_CHART_DIGEST: ${{ needs.images.outputs.chart }}
 
       - name: provenance of the archives and SBOMs
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/checksums.txt
-
-  # The images of the hub and of both agent modes, and the Helm chart, pushed
-  # to ghcr.io under the repository's owner (build/release/images.sh). Only
-  # this job may write packages. It starts after the draft release exists,
-  # builds the images again from the tag and checks them as make check does;
-  # each image is pushed only when its digest is that of the checked build.
-  # While the repository is public everything is signed with keyless cosign
-  # by digest, the SBOMs of the images are attached as signed attestations,
-  # and each image and the chart get a provenance attestation in the
-  # registry.
-  images:
-    name: images and chart
-    needs: release
-    runs-on: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 40
-    permissions:
-      contents: read # check out the tag
-      packages: write # push the images and the chart to ghcr.io
-      id-token: write # the OIDC token of keyless cosign and of the attestations
-      attestations: write # store the provenance attestations
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # images.sh checks that the tag is on main, as goreleaser.sh does.
-          fetch-depth: 0
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26.13.0"
-          package-manager-cache: false
-
-      # ko, helm, syft and cosign are downloaded by the Makefile and checked
-      # against pinned checksums.
-      - name: build, check, push and sign the images and the chart
-        id: images
-        run: make release-images-publish
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MINOSD_RELEASE_SIGN: ${{ !github.event.repository.private }}
-
-      - name: provenance of the hub's image
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ steps.images.outputs.registry }}/minosd
-          subject-digest: ${{ steps.images.outputs.minosd }}
-          push-to-registry: true
-          create-storage-record: false
-
-      - name: provenance of the agent's image
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ steps.images.outputs.registry }}/minosd-agent
-          subject-digest: ${{ steps.images.outputs.minosd-agent }}
-          push-to-registry: true
-          create-storage-record: false
-
-      - name: provenance of the manage agent's image
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ steps.images.outputs.registry }}/minosd-agent-manage
-          subject-digest: ${{ steps.images.outputs.minosd-agent-manage }}
-          push-to-registry: true
-          create-storage-record: false
-
-      - name: provenance of the chart
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ steps.images.outputs.registry }}/charts/minosd
-          subject-digest: ${{ steps.images.outputs.chart }}
-          push-to-registry: true
-          create-storage-record: false

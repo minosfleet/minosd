@@ -77,7 +77,12 @@ publish)
   [ "${GITHUB_REF_TYPE:-}" = tag ] || fail "publish runs only on a tag push"
   tag=${GITHUB_REF_NAME:-}
   [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "tag '$tag' is not a release version (vX.Y.Z or vX.Y.Z-suffix)"
-  : "${GITHUB_TOKEN:?publish needs GITHUB_TOKEN}"
+  : "${GITHUB_TOKEN:?publish needs GITHUB_TOKEN}" "${GITHUB_REPOSITORY:?}"
+  # The release notes list what the images job published; without it the
+  # draft would name no digest.
+  for v in MINOSD_IMAGES_REGISTRY MINOSD_IMAGE_HUB MINOSD_IMAGE_AGENT MINOSD_IMAGE_MANAGE MINOSD_CHART_DIGEST; do
+    [ -n "${!v:-}" ] || fail "$v is not set: the images job published nothing this release can name"
+  done
   [ "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$tag^{commit}")" ] ||
     fail "HEAD is not the commit of $tag"
   git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
