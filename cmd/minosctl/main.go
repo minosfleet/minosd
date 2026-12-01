@@ -311,17 +311,17 @@ func joinToken(p *attach.Params, set map[string]bool, value string, apply bool, 
 func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("attach", attachAbout, stderr)
 	var (
-		p       attach.Params
-		token   string
-		line    string
-		out     string
-		apply   bool
-		verbose bool
-		c       clusterFlags
-		link    string
+		p        attach.Params
+		token    string
+		line     string
+		out      string
+		apply    bool
+		verbose  bool
+		c        clusterFlags
+		link     string
 		linkFile string
-		trust   attach.LinkTrust
-		ask     askFlags
+		trust    attach.LinkTrust
+		ask      askFlags
 	)
 	fs.StringVar(&p.ClusterID, "cluster-id", "", "the hub's `id` of the cluster")
 	fs.StringVar(&link, "link", "", "the console's one-time attach `link`, https://HOST/attach/...: fetched once, only after your yes, and checked against what this minosctl writes. - reads it from standard input. A link typed here is kept in your shell's history and shown in the list of processes; - and --link-file avoid that")
