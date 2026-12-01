@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 )
@@ -122,6 +123,14 @@ func TestARewriteNeedsAConnectedAgent(t *testing.T) {
 }
 
 func TestTheNoteOfARewriteIsNeverCut(t *testing.T) {
+	// A rewrite of 230 labels validates its result on both bases: under the
+	// race detector, with other jobs on the same machine, that took 13-14 s,
+	// past the 10 s the hub gives a validation. The bound is not what this
+	// test is about. No test of this package runs in parallel, so the
+	// package variable is changed for this test alone.
+	was := ValidationTimeout
+	ValidationTimeout = time.Minute
+	t.Cleanup(func() { ValidationTimeout = was })
 	var old, knc strings.Builder
 	for i := range 230 {
 		fmt.Fprintf(&old, "    l%d: v\n", i)
