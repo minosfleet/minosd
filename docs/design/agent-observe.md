@@ -323,5 +323,5 @@ the test then plants none and still passes.
 - **A snapshot of a cluster without host names** tells machines apart by
   address and by the digest of the host name. Showing host names is a
   decision about what leaves a cluster, not a change of form.
-- **`make test` downloads `talosctl` of both lines** (about 100 MB each),
+- **`make test` and `make race` download `talosctl` of both lines** (about 100 MB each),
   once, into `.tools/`, checked against the releases' sha256 sums.
