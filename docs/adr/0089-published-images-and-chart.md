@@ -65,3 +65,6 @@ let a hub hand out an image of another release.
   registry that lives for the run, signing with a key made for the run;
   the sign-in to ghcr.io, keyless signing and the attestations are
   exercised only by a real tag.
+
+Later: [ADR-0090](0090-chart-installs-by-digest-only.md) makes the chart
+refuse to render without a digest for the hub's image.

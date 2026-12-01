@@ -199,7 +199,19 @@ can read and set the three image values to the mirror, by the same
 digests. To install the chart of
 the tree instead (`helm install minosd deploy/helm/minosd ...`), set
 `image.digest` to the digest of an image you built or verified, and the two
-agent images below yourself.
+agent images below yourself: the chart refuses to render without
+`image.digest`, and refuses an agent image without `@sha256:`.
+`image.allowTagOnly: true` runs `image.repository:image.tag` without a
+digest, for local development only: a tag can be moved to another image,
+and the notes of such an install say so.
+
+After an install or an upgrade, Helm prints the chart's notes: the image
+that runs, by digest, the commands that show the hub is ready, how to
+reach it, the state of sign-in, the agent images it hands to clusters,
+and a warning for each setting that real use still needs. Upgrade with
+`--reset-then-reuse-values`, not `--reuse-values`: the latter keeps the
+old chart's defaults, its image digests included, so the new chart would
+run the old images ([the chart's README](../deploy/helm/minosd/README.md)).
 
 Give the hub a namespace of its own, as above. Do not install it into
 `minosd-system`: that is the namespace `minosctl attach` creates for the

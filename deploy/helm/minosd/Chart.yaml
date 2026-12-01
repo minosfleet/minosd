@@ -16,3 +16,12 @@ keywords:
   - talos
   - kubernetes
   - fleet
+annotations:
+  artifacthub.io/license: Apache-2.0
+  # The release writes "false" here for a version without a hyphen.
+  artifacthub.io/prerelease: "true"
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://github.com/minosfleet/minosd/tree/main/docs
+    - name: Verifying a release
+      url: https://github.com/minosfleet/minosd/blob/main/docs/release.md#verifying-a-release

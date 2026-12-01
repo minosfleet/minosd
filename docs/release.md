@@ -56,9 +56,11 @@ How they are made (`build/release/images.sh`, `make release-images-publish`):
 3. The chart is packaged with the version and appVersion of the tag and
    with its defaults set to the three digests. `deploy/helm/minosd/Chart.yaml`
    in the tree holds `0.0.0-dev`; any other version there that is not the
-   tag's stops the release. The package is read back: its version, its
-   appVersion, and the hub's image and the two agent images it renders
-   must be the ones just built, or the release stops.
+   tag's stops the release. Its `artifacthub.io/prerelease` annotation is
+   set to `"true"` when the version has a hyphen (`1.0.0-alpha.1`) and to
+   `"false"` otherwise. The package is read back: its version, its
+   appVersion, that annotation, and the hub's image and the two agent
+   images it renders must be the ones just built, or the release stops.
 4. Before anything is pushed, the registry is read: a release tag
    `vX.Y.Z` or a chart version `X.Y.Z` that already exists must be this
    build (a re-run), and is then left as it is; one that names other

@@ -141,17 +141,21 @@ for f in version appVersion; do
 done
 cp -R "$chart_src" "$out/chart"
 values=$out/chart/values.yaml
+# set_line FROM TO [FILE]: replace the one line FROM of FILE (values.yaml).
 set_line() {
-  local from=$1 to=$2 count
-  count=$(grep -c -x -F -- "$from" "$values" || true)
-  [ "$count" = 1 ] || fail "values.yaml has the line '$from' $count times, not once; the release cannot pin the chart's images"
-  awk -v from="$from" -v to="$to" '$0 == from { print to; next } { print }' "$values" > "$values.new"
-  mv "$values.new" "$values"
+  local from=$1 to=$2 file=${3:-$values} count
+  count=$(grep -c -x -F -- "$from" "$file" || true)
+  [ "$count" = 1 ] || fail "$(basename "$file") has the line '$from' $count times, not once; the release cannot set it"
+  awk -v from="$from" -v to="$to" '$0 == from { print to; next } { print }' "$file" > "$file.new"
+  mv "$file.new" "$file"
 }
 set_line '  repository: ghcr.io/minosfleet/minosd' "  repository: $registry/minosd"
 set_line '  digest: ""' "  digest: \"$(digest "minosd")\""
 set_line '  agentImage: ""' "  agentImage: \"$(ref minosd-agent)\""
 set_line '  agentManageImage: ""' "  agentManageImage: \"$(ref minosd-agent-manage)\""
+# Artifact Hub's pre-release mark: a SemVer pre-release has a hyphen.
+prerelease=false; [[ $chart_version != *-* ]] || prerelease=true
+set_line '  artifacthub.io/prerelease: "true"' "  artifacthub.io/prerelease: \"$prerelease\"" "$out/chart/Chart.yaml"
 # helm writes each file's modification time into the archive: the
 # commit's time, not the time of this build.
 epoch=$(git log -1 --format=%ct)
@@ -165,6 +169,8 @@ rm -rf "$out/chart"
 shown=$("$HELM" show chart "$chart")
 grep -q -x "version: $chart_version" <<<"$shown" || fail "the packaged chart's version is not $chart_version"
 grep -q -x "appVersion: $version" <<<"$shown" || fail "the packaged chart's appVersion is not $version"
+grep -q -x "  artifacthub.io/prerelease: \"$prerelease\"" <<<"$shown" ||
+  fail "the packaged chart's artifacthub.io/prerelease is not \"$prerelease\""
 rendered=$("$HELM" template minosd "$chart" -f "$chart_src/ci/minimal-values.yaml")
 grep -q -x -F "          image: \"$registry/minosd@$(digest "minosd")\"" <<<"$rendered" ||
   fail "the packaged chart does not run the hub's image $registry/minosd@$(digest "minosd")"

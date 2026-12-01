@@ -59,7 +59,8 @@
       "properties": {
         "repository": { "type": "string", "minLength": 1, "pattern": "^[^\\s:@]+(:[0-9]+)?(/[^\\s:@]+)*$" },
         "tag": { "type": "string", "pattern": "^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$" },
-        "digest": { "type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$" },
+        "digest": { "description": "Required unless allowTagOnly: the hub's image digest, sha256:<64 hex>.", "type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$" },
+        "allowTagOnly": { "description": "Run repository:tag when digest is empty. Local development only.", "type": "boolean" },
         "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
       }
     },

@@ -5,7 +5,11 @@
 #
 # Besides lint and schema validation it holds the chart to its promises: the
 # pods are "restricted", no Secret is rendered, and the hub's link CA is on
-# the data volume and nowhere else.
+# the data volume and nowhere else. The chart of the tree names no image
+# digest and refuses to render without one: every render here starts from
+# image-values.yaml, as an installer of the tree's chart must, and then reads
+# the values file under test, which may override it. Last, render-test.sh
+# checks what given values render, NOTES.txt included.
 #
 # Takes HELM, KUBECONFORM, KUBE_VERSIONS, KUBE_SCHEMAS and KUBECONFORM_CACHE
 # from the environment (the Makefile sets them). Fails on the first problem
@@ -15,6 +19,7 @@ set -euo pipefail
 chart=${1:?usage: $0 <chart directory>}
 : "${HELM:?}" "${KUBECONFORM:?}" "${KUBE_VERSIONS:?}" "${KUBE_SCHEMAS:?}" "${KUBECONFORM_CACHE:?}"
 here=$(cd "$(dirname "$0")" && pwd)
+image=$here/image-values.yaml
 mkdir -p "$KUBECONFORM_CACHE"
 
 fail() { echo "chart-check: $*" >&2; exit 1; }
@@ -31,10 +36,10 @@ count() { grep -cxE "[[:space:]]*$1" <<<"$2" || true; }
 
 for values in "${valuesFiles[@]}"; do
   name=$(basename "$values")
-  "$HELM" lint --strict --quiet "$chart" -f "$values" >/dev/null ||
+  "$HELM" lint --strict --quiet "$chart" -f "$image" -f "$values" >/dev/null ||
     fail "helm lint --strict fails with $name"
   for k in $KUBE_VERSIONS; do
-    rendered=$("$HELM" template minosd "$chart" --namespace minosd --kube-version "$k" -f "$values") ||
+    rendered=$("$HELM" template minosd "$chart" --namespace minosd --kube-version "$k" -f "$image" -f "$values") ||
       fail "helm template fails with $name for Kubernetes $k"
     "$KUBECONFORM" -strict -summary -kubernetes-version "$k" -schema-location "$KUBE_SCHEMAS" \
       -cache "$KUBECONFORM_CACHE" <<<"$rendered" || fail "kubeconform refuses what $name renders for Kubernetes $k"
@@ -43,7 +48,7 @@ for values in "${valuesFiles[@]}"; do
   # Pod Security Standards "restricted", and the rest of the chart's promises,
   # for every Deployment rendered. The API server's own check of "restricted"
   # runs in make chart-test-stand.
-  pods=$("$HELM" template minosd "$chart" --namespace minosd -f "$values" --show-only templates/deployment.yaml)
+  pods=$("$HELM" template minosd "$chart" --namespace minosd -f "$image" -f "$values" --show-only templates/deployment.yaml)
   n=$(count 'kind: Deployment' "$pods")
   [ "$n" -ge 1 ] || fail "$name renders no Deployment"
   for line in 'runAsNonRoot: true' 'allowPrivilegeEscalation: false' 'privileged: false' \
@@ -93,7 +98,7 @@ for values in "${valuesFiles[@]}"; do
     "$n emptyDir: {}"$'\n'"$n mountPath: /var/lib/minosd") ;;
     *) fail "$name: the volume \"data\" is not a claim or an emptyDir mounted at /var/lib/minosd: $after" ;;
   esac
-  all=$("$HELM" template minosd "$chart" --namespace minosd -f "$values")
+  all=$("$HELM" template minosd "$chart" --namespace minosd -f "$image" -f "$values")
   # The NetworkPolicy, when there is one, read as YAML (build/chart/netpol):
   # every ingress rule names one port; one rule for the API port, one for the
   # link port where a pod serves the link, and the ops port only for peers
@@ -101,7 +106,7 @@ for values in "${valuesFiles[@]}"; do
   linkFlag=false; [ "$links" -eq 0 ] || linkFlag=true
   policy=$(cd "$here/../.." && go run -tags devtool ./build/chart/netpol -link="$linkFlag" <<<"$all" 2>&1) ||
     fail "$name: the NetworkPolicy is not what the chart promises: $policy"
-  services=$("$HELM" template minosd "$chart" --namespace minosd -f "$values" --show-only templates/service.yaml)
+  services=$("$HELM" template minosd "$chart" --namespace minosd -f "$image" -f "$values" --show-only templates/service.yaml)
   want=0; [ "$links" -eq 0 ] || want=1
   [ "$(count 'name: minosd-link' "$services")" -eq "$want" ] && [ "$(count 'targetPort: link' "$services")" -eq "$want" ] &&
     [ "$(count 'minosd.io/serves-link: "true"' "$services")" -eq "$want" ] ||
@@ -114,14 +119,20 @@ for values in "${valuesFiles[@]}"; do
 done
 
 # Each refused file names, in its first line, a part of the message it must
-# be refused with: a refusal for another reason does not count.
+# be refused with: a refusal for another reason does not count. A second
+# line '# flags: <flags>' adds flags to helm template, such as
+# --skip-schema-validation for a refusal the templates must make without the
+# schema.
 for values in "${refused[@]}"; do
   name=$(basename "$values")
   expect=$(sed -n '1s/^# expect: //p' "$values")
   [ -n "$expect" ] || fail "$name has no '# expect: <message>' first line"
-  if out=$("$HELM" template minosd "$chart" --namespace minosd -f "$values" 2>&1); then
+  read -r -a flags <<<"$(sed -n '2s/^# flags: //p' "$values")"
+  if out=$("$HELM" template minosd "$chart" --namespace minosd ${flags[@]+"${flags[@]}"} -f "$image" -f "$values" 2>&1); then
     fail "$name is accepted; it must be refused with: $expect"
   fi
   grep -qF -- "$expect" <<<"$out" || fail "$name is refused, but not with \"$expect\": $out"
 done
 echo "chart-check: ${#refused[@]} refused values files are refused with their messages"
+
+"$here/render-test.sh" "$chart"
