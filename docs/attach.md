@@ -647,6 +647,19 @@ minosctl attach --link 'https://HUB/attach/minosd_attach_...' --pin 'sha256//...
     --talosconfig FILE --talos-context NAME [--yes | --dry-run]
 ```
 
+- **The link is a credential until it is fetched.** `--link URL` works,
+  and says once that a link on the command line is kept in your shell's
+  history and shown to anyone who lists the processes of the machine.
+  `--link-file FILE` reads it from a regular file that nobody but you may
+  read (mode 0600 or stricter), and `--link -` from standard input, a pipe
+  or a file (`--link - < link`; a terminal is refused, and `--yes` or
+  `--dry-run` is then needed, as nobody can be asked). Two of them at once
+  are refused. No message names the link.
+- **The fetch goes to the link's address**, the hub's `publicURL`, from
+  the machine that runs `minosctl`: run it where that address reaches the
+  hub. It goes through the proxy that `HTTPS_PROXY` (and `NO_PROXY`) name,
+  as Go's HTTP client reads them.
+
 - The order is: read the cluster, print the plan, ask, and only after the
   yes **fetch the link**, which spends it. A plan you decline, a dry run,
   and every refusal before the fetch leave the link unfetched and good

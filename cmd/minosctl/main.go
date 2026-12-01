@@ -173,7 +173,12 @@ API and the Talos API itself: no kubectl and no talosctl is started.
 
 Three forms:
   --link URL   the console's one-time link (Add cluster), with --pin as the
-               console shows it, or --link-ca-file. minosctl reads the
+               console shows it, or --link-ca-file. --link - reads the
+               link from standard input (a pipe or a file, not a
+               terminal; then --yes is needed) and --link-file FILE from a
+               file of mode 0600 or stricter: a link typed on the command
+               line is kept in your shell's history and shown to anyone who
+               lists the processes of this machine. minosctl reads the
                cluster, prints its plan and asks; only after your yes does
                it fetch the link, which spends it. What the hub serves is
                not applied as it came: minosctl takes its values (the hub's
@@ -231,7 +236,7 @@ It prints a few lines and, last, one line that says whether it attached.
 steps are printed anyway.
 
 Usage:
-  minosctl attach --link URL [--pin sha256//... | --link-ca-file FILE] --cluster-id ID \
+  minosctl attach ( --link URL | --link - | --link-file FILE ) [--pin sha256//... | --link-ca-file FILE] --cluster-id ID \
       --kubeconfig FILE --kube-context NAME --talosconfig FILE --talos-context NAME \
       [--agent-manage-image IMAGE@sha256:DIGEST] [--out DIR] [--yes | --dry-run] [--verbose]
   minosctl attach --cluster-id ID --hub-url https://HOST --hub-ca-file FILE \
@@ -314,11 +319,13 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		verbose bool
 		c       clusterFlags
 		link    string
+		linkFile string
 		trust   attach.LinkTrust
 		ask     askFlags
 	)
 	fs.StringVar(&p.ClusterID, "cluster-id", "", "the hub's `id` of the cluster")
-	fs.StringVar(&link, "link", "", "the console's one-time attach `link`, https://HOST/attach/...: fetched once, only after your yes, and checked against what this minosctl writes")
+	fs.StringVar(&link, "link", "", "the console's one-time attach `link`, https://HOST/attach/...: fetched once, only after your yes, and checked against what this minosctl writes. - reads it from standard input. A link typed here is kept in your shell's history and shown in the list of processes; - and --link-file avoid that")
+	fs.StringVar(&linkFile, "link-file", "", "instead of --link: `file` with the one-time attach link, mode 0600 or stricter")
 	fs.StringVar(&trust.Pin, "pin", "", "with --link: the `pin` of the hub's certificate the console shows, sha256//BASE64")
 	fs.StringVar(&trust.CAFile, "link-ca-file", "", "with --link, instead of --pin: `file` with the authority of the hub's public address (PEM). With neither, the authorities this machine trusts")
 	fs.StringVar(&p.HubURL, "hub-url", "", "the `address` the agent dials: https://host[:port]")
@@ -361,8 +368,11 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err := ask.check(); err != nil {
 		return fail(2, err, "")
 	}
-	byLink := set["link"]
+	byLink := set["link"] || set["link-file"]
 	if byLink {
+		if set["link"] && set["link-file"] {
+			return fail(2, errors.New("the attach link is given two ways (--link and --link-file): give it one way only"), "")
+		}
 		// Everything the link carries is taken from it, and from nowhere
 		// else: a value given twice could differ.
 		_, inEnv := os.LookupEnv(attach.JoinTokenEnv)
@@ -374,6 +384,10 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		if inEnv {
 			return fail(2, fmt.Errorf("%s is set, and --link carries the join token: unset it", attach.JoinTokenEnv), "")
+		}
+		var err error
+		if link, err = attachLink(set, link, linkFile, stderr); err != nil {
+			return fail(2, err, "")
 		}
 		if err := attach.CheckLink(link); err != nil {
 			return fail(2, err, "Copy the command from the console whole")
@@ -387,7 +401,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		apply = true
 	} else {
 		if set["pin"] || set["link-ca-file"] {
-			return fail(2, errors.New("--pin and --link-ca-file go with --link"), "")
+			return fail(2, errors.New("--pin and --link-ca-file go with --link or --link-file"), "")
 		}
 		if (apply || ask.dryRun) && !c.given() {
 			return fail(2, errors.New("--apply and --dry-run need --kubeconfig, --kube-context, --talosconfig and --talos-context"), "")
@@ -543,6 +557,38 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fmt.Fprintln(stderr, keepRecordFiles(out, p.ClusterID))
 	done(stdout, attachedLine(p.ClusterID))
 	return 0
+}
+
+// maxLink is the most an attach link given in a file or on standard input
+// may hold, its line end included.
+const maxLink = 4096
+
+// attachLink takes the one-time attach link from the one place the owner
+// gave it: a file, standard input, or the command line, which is warned
+// about. Its value is in no error.
+func attachLink(set map[string]bool, link, linkFile string, stderr io.Writer) (string, error) {
+	switch {
+	case set["link-file"]:
+		if linkFile == "" {
+			return "", errors.New("--link-file names no file")
+		}
+		return readValueFile(linkFile, "link", maxLink)
+	case link == "-":
+		if f, ok := stdin.(*os.File); ok && isTerminal(f) {
+			return "", errors.New("--link - reads the link from a pipe or a file, and standard input is a terminal here, which would show the link as it is typed. Use --link - < FILE, --link-file FILE, or a command that prints it, piped in")
+		}
+		raw, err := io.ReadAll(io.LimitReader(stdin, maxLink+1))
+		if err != nil {
+			return "", errors.New("cannot read the link from standard input")
+		}
+		v := strings.TrimSpace(string(raw))
+		if v == "" || len(raw) > maxLink || strings.ContainsAny(v, " \t\r\n") {
+			return "", errors.New("standard input does not hold one attach link")
+		}
+		return v, nil
+	}
+	fmt.Fprintln(stderr, "note: an attach link on the command line is kept in your shell's history and shown in the list of processes; --link - or --link-file avoid that")
+	return link, nil
 }
 
 // errSecondNo is a no to the values the hub's link gave.
