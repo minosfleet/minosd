@@ -115,34 +115,42 @@ const maxTokenFile = 4096
 // readTokenFile reads a token from a file that only its owner can read. The
 // value never appears in an error.
 func readTokenFile(path string) (string, error) {
+	return readValueFile(path, "token", maxTokenFile)
+}
+
+// readValueFile reads one value (a token, a link) from a file that only its
+// owner can read; one names the value in errors. The value never appears in
+// an error.
+func readValueFile(path, one string, max int) (string, error) {
+	what := one + " file"
 	// A FIFO or a device would block the open or never end: only a
 	// regular file is opened at all.
 	if fi, err := os.Stat(path); err != nil {
-		return "", fmt.Errorf("cannot open the token file %s", path)
+		return "", fmt.Errorf("cannot open the %s %s", what, path)
 	} else if !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("the token file %s is not a regular file", path)
+		return "", fmt.Errorf("the %s %s is not a regular file", what, path)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return "", fmt.Errorf("cannot open the token file %s", path)
+		return "", fmt.Errorf("cannot open the %s %s", what, path)
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("the token file %s is not a regular file", path)
+		return "", fmt.Errorf("the %s %s is not a regular file", what, path)
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("the token file %s can be read by others (mode %04o); make it 0600", path, fi.Mode().Perm())
+		return "", fmt.Errorf("the %s %s can be read by others (mode %04o); make it 0600", what, path, fi.Mode().Perm())
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxTokenFile+1))
+	raw, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
 	if err != nil {
-		return "", fmt.Errorf("cannot read the token file %s", path)
+		return "", fmt.Errorf("cannot read the %s %s", what, path)
 	}
-	token := strings.TrimSpace(string(raw))
-	if token == "" || len(raw) > maxTokenFile || strings.ContainsAny(token, " \t\r\n") {
-		return "", fmt.Errorf("the token file %s does not hold one token", path)
+	value := strings.TrimSpace(string(raw))
+	if value == "" || len(raw) > max || strings.ContainsAny(value, " \t\r\n") {
+		return "", fmt.Errorf("the %s %s does not hold one %s", what, path, one)
 	}
-	return token, nil
+	return value, nil
 }
 
 func hubHTTPClient(caFile string) (*http.Client, error) {
