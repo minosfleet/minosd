@@ -819,6 +819,9 @@ func TestAClockFarAheadRenewsBeforeItsOwnEndAtABoundedPace(t *testing.T) {
 		{160 * time.Hour, 55, 62}, // half of 8 h: one in 4 h
 	} {
 		t.Run(c.ahead.String(), func(t *testing.T) {
+			// Each skew has its own fixture and clocks, and the agent's
+			// periods are real time: the three run side by side.
+			t.Parallel()
 			var passed atomic.Int64
 			hub := func() time.Time { return time.Now().Add(time.Duration(passed.Load())) }
 			node := func() time.Time { return hub().Add(c.ahead) }

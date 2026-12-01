@@ -392,10 +392,15 @@ const (
 	stored = "store, sign-in and permissions"
 )
 
-// eachBackend runs a test against every implementation.
+// eachBackend runs a test against every implementation, the two side by
+// side: each run builds its own server and client, and the package keeps no
+// state a run changes.
 func eachBackend(t *testing.T, test func(t *testing.T, kind string)) {
 	for _, kind := range []string{inMemory, stored} {
-		t.Run(kind, func(t *testing.T) { test(t, kind) })
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			test(t, kind)
+		})
 	}
 }
 

@@ -210,10 +210,13 @@ var regexpPlain = fakeMustCompile(`^[A-Za-z0-9]([A-Za-z0-9._/-]*[A-Za-z0-9])?$`)
 // the record was the target, and nothing printed can harm a terminal or a
 // shell.
 func TestHostileStrings(t *testing.T) {
+	// Set once for every case, which then run side by side: each has a
+	// cluster of its own, and the wait is put back when the last is done.
+	shortWait(t)
 	for _, place := range hostilePlaces {
 		for i, s := range hostileStrings {
 			t.Run(fmt.Sprintf("%s/%d", place.name, i), func(t *testing.T) {
-				shortWait(t)
+				t.Parallel()
 				f, a, _, _ := attached(t, "v1.14.5")
 				f.add(obj{APIVersion: "v1", Kind: "ConfigMap", Name: "victim"})
 				f.add(obj{APIVersion: "v1", Kind: "Secret", Name: "victim"})
@@ -270,6 +273,7 @@ func TestHostileStringsAtAttach(t *testing.T) {
 	for _, place := range hostilePlaces {
 		for i, s := range hostileStrings {
 			t.Run(fmt.Sprintf("%s/%d", place.name, i), func(t *testing.T) {
+				t.Parallel() // each case has a cluster of its own
 				f, a, m, _ := attached(t, "v1.14.5")
 				place.put(f, s)
 				f.mutations = nil

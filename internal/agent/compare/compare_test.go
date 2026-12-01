@@ -11,7 +11,6 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
-	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"go.yaml.in/yaml/v3"
@@ -20,6 +19,7 @@ import (
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 var contracts = map[string]*config.VersionContract{
@@ -33,8 +33,7 @@ var tags = map[string]string{"1.13": "v1.13.12", "1.14": "v1.14.5"}
 // the node's own on top (what an owner set by hand).
 func node(t *testing.T, line string, mt machine.Type, own string) []byte {
 	t.Helper()
-	in, err := generate.NewInput("minosd-compare", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion,
-		generate.WithVersionContract(contracts[line]))
+	in, err := talostest.NewInput("minosd-compare", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, contracts[line])
 	if err != nil {
 		t.Fatal(err)
 	}

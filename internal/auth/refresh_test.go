@@ -278,16 +278,26 @@ func TestNoOfflineAccessUnlessListed(t *testing.T) {
 	}
 }
 
-// revokedSoon waits a moment for the revocations, which run on their own,
-// and returns what the provider was sent.
+// revokedSoon waits for the revocations, which run on their own, and
+// returns what the provider was sent: when n have come, or when the sign-in
+// has settled (nothing it started on its own still runs, so nothing more
+// will come of the calls made so far), seen twice with the same count, or
+// after 5 s at most.
 func (s *stand) revokedSoon(n int) []string {
+	s.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
+	settled := -1 // the count when the sign-in was last seen settled
 	for {
+		quiet := auth.Settled(s.api.SignIn)
 		s.idp.mu.Lock()
 		got := slices.Clone(s.idp.revoked)
 		s.idp.mu.Unlock()
-		if len(got) >= n || time.Now().After(deadline) {
+		if len(got) >= n || time.Now().After(deadline) || quiet && settled == len(got) {
 			return got
+		}
+		settled = -1
+		if quiet {
+			settled = len(got)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
