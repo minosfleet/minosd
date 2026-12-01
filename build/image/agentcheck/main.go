@@ -7,15 +7,19 @@
 //   - each runs /ko-app/minosd-agent and nothing else, as the user 65532;
 //   - that binary is an ELF file of the image's architecture without an
 //     interpreter and without a needed library: static;
-//   - no layer holds a shell or a package manager.
+//   - no layer holds a shell or a package manager;
+//   - with -kind, the binary's Go build information says which agent it is:
+//     the observe agent is built without the tag manage, which adds the
+//     apply engine, and the manage agent with it.
 //
-// Usage: go run -tags devtool ./build/image/agentcheck [-user 65532] <layout>
+// Usage: go run -tags devtool ./build/image/agentcheck [-user 65532] [-kind observe|manage] <layout>
 package main
 
 import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"debug/buildinfo"
 	"debug/elf"
 	"encoding/json"
 	"errors"
@@ -99,7 +103,40 @@ func static(raw []byte, want elf.Machine) error {
 	return nil
 }
 
-func check(layout, user string) (problems []string, images int, err error) {
+// kindProblem says what is wrong with a binary built with the tags in
+// tags (Go's -tags setting, comma-separated) for an agent of the kind; ""
+// when nothing is.
+func kindProblem(tags, kind string) string {
+	manage := false
+	for _, t := range strings.Split(tags, ",") {
+		if strings.TrimSpace(t) == "manage" {
+			manage = true
+		}
+	}
+	switch {
+	case kind == "observe" && manage:
+		return fmt.Sprintf("built with the tags %q: the observe agent must not carry the apply engine (tag manage)", tags)
+	case kind == "manage" && !manage:
+		return fmt.Sprintf("built with the tags %q: the manage agent needs the tag manage", tags)
+	}
+	return ""
+}
+
+// buildTags reads Go's -tags setting from a binary's build information.
+func buildTags(body []byte) (string, error) {
+	bi, err := buildinfo.Read(bytes.NewReader(body))
+	if err != nil {
+		return "", fmt.Errorf("no Go build information: %w", err)
+	}
+	for _, s := range bi.Settings {
+		if s.Key == "-tags" {
+			return s.Value, nil
+		}
+	}
+	return "", nil
+}
+
+func check(layout, user, kind string) (problems []string, images int, err error) {
 	raw, err := os.ReadFile(filepath.Join(layout, "index.json"))
 	if err != nil {
 		return nil, 0, err
@@ -175,6 +212,14 @@ func check(layout, user string) (problems []string, images int, err error) {
 				if err := static(body, machines[d.Platform.Architecture]); err != nil {
 					bad("%s: /%s: %v", name, binary, err)
 				}
+				if kind != "" {
+					tags, err := buildTags(body)
+					if err != nil {
+						bad("%s: /%s: %v", name, binary, err)
+					} else if p := kindProblem(tags, kind); p != "" {
+						bad("%s: /%s: %s", name, binary, p)
+					}
+				}
 				if h.Mode&0o111 == 0 {
 					bad("%s: /%s cannot be executed", name, binary)
 				}
@@ -193,12 +238,17 @@ func check(layout, user string) (problems []string, images int, err error) {
 
 func main() {
 	user := flag.String("user", "65532", "the user the image must run as")
+	kind := flag.String("kind", "", "observe or manage: which agent the binary's build information must show")
 	flag.Parse()
+	if *kind != "" && *kind != "observe" && *kind != "manage" {
+		fmt.Fprintln(os.Stderr, "agentcheck: -kind is observe or manage")
+		os.Exit(2)
+	}
 	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: agentcheck [-user 65532] <layout>")
 		os.Exit(2)
 	}
-	problems, images, err := check(flag.Arg(0), *user)
+	problems, images, err := check(flag.Arg(0), *user, *kind)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agentcheck:", err)
 		os.Exit(1)

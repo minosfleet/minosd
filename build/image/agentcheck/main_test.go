@@ -123,7 +123,7 @@ func TestTheAgentsImage(t *testing.T) {
 			{arch: "arm64", user: "65532", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": arm}},
 		}
 	}
-	if problems, n, err := check(layoutOf(t, good()...), "65532"); err != nil || len(problems) != 0 || n != 2 {
+	if problems, n, err := check(layoutOf(t, good()...), "65532", ""); err != nil || len(problems) != 0 || n != 2 {
 		t.Fatalf("the agent's image: %q, %d, %v", problems, n, err)
 	}
 	cases := map[string]struct {
@@ -149,9 +149,47 @@ func TestTheAgentsImage(t *testing.T) {
 		"one platform": {func(ims []image) []image { return ims[:1] }, `the image is built for "linux/amd64"`},
 	}
 	for name, c := range cases {
-		problems, _, err := check(layoutOf(t, c.change(good())...), "65532")
+		problems, _, err := check(layoutOf(t, c.change(good())...), "65532", "")
 		if err != nil || len(problems) != 1 || !strings.Contains(problems[0], c.want) {
 			t.Errorf("%s: the check said %q, %v; want %q", name, problems, err, c.want)
 		}
+	}
+}
+
+// The kind is read from the tags the binary was built with.
+func TestKindProblem(t *testing.T) {
+	for _, c := range []struct {
+		tags, kind string
+		bad        bool
+	}{
+		{"", "observe", false}, {"webui", "observe", false}, {"manage", "observe", true},
+		{"a,manage", "observe", true}, {"manager", "observe", false},
+		{"manage", "manage", false}, {"x,manage", "manage", false}, {"", "manage", true}, {"manager", "manage", true},
+	} {
+		if got := kindProblem(c.tags, c.kind) != ""; got != c.bad {
+			t.Errorf("kindProblem(%q, %q) refuses: %v, want %v", c.tags, c.kind, got, c.bad)
+		}
+	}
+}
+
+// The build information is read from a real Go binary: this test's own.
+func TestBuildTagsReadsAGoBinary(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags, err := buildTags(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(tags, "devtool") {
+		t.Errorf("the test binary's tags are %q, want devtool among them", tags)
+	}
+	if _, err := buildTags([]byte("not a binary")); err == nil {
+		t.Error("buildTags read build information from no binary")
 	}
 }

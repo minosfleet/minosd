@@ -697,7 +697,7 @@ chart-test-stand: $(HELM) $(KO) web-build
 define ko-build
 @[ -f $(IMAGE_MAIN)/main.go ] || { echo "$(IMAGE_MAIN) is not in this tree: there is no binary to put into an image"; exit 1; }
 mkdir -p $(IMAGE_WORK) && cd $(IMAGE_WORK) && rm -rf ./$(1) ./$(1).digest ./$(1).ref
-KO_CONFIG_PATH=build/image/.ko.yaml KO_DOCKER_REPO=minosd SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
+env -u GOFLAGS -u GOEXPERIMENT -u GOAMD64 -u GOARM64 KO_CONFIG_PATH=build/image/.ko.yaml KO_DOCKER_REPO=minosd SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
   MINOSD_VERSION=$(MINOSD_VERSION) \
   $(KO) build --bare --push=false --sbom=none $(IMAGE_LABELS) $(IMAGE_ANNOTATIONS) \
   --oci-layout-path=$(IMAGE_WORK)/$(1) $(IMAGE_MAIN) > $(IMAGE_WORK)/$(1).ref || exit 1; \
@@ -740,19 +740,24 @@ AGENT_IMAGE_ANNOTATIONS := $(subst --image-label=,--image-annotation=,$(AGENT_IM
 AGENT_MANAGE_IMAGE_LABELS      := $(subst title=minosd ,title=minosd-agent-manage ,$(IMAGE_LABELS))
 AGENT_MANAGE_IMAGE_ANNOTATIONS := $(subst --image-label=,--image-annotation=,$(AGENT_MANAGE_IMAGE_LABELS))
 
-# $(call ko-build-agent,NAME[,CONFIG,REPO,LABELS,ANNOTATIONS]): build the
+# The ko builds run without the caller's GOFLAGS, GOEXPERIMENT, GOAMD64 and
+# GOARM64: a -tags=manage in the environment would put the apply engine
+# into the observe agent's image. agentcheck -kind reads the tags back from
+# the binary in each agent image.
+#
+# $(call ko-build-agent,NAME[,CONFIG,REPO,LABELS,ANNOTATIONS,KIND]): build the
 # agent's image (the observe mode's unless named otherwise) into the OCI
 # layout $(IMAGE_WORK)/NAME, emptied first as ko-build does, write its
 # digest to $(IMAGE_WORK)/NAME.digest, and check what is in the image.
 define ko-build-agent
 mkdir -p $(IMAGE_WORK) && cd $(IMAGE_WORK) && rm -rf ./$(1) ./$(1).digest ./$(1).ref
-KO_CONFIG_PATH=$(or $(2),build/image/.ko.yaml) KO_DOCKER_REPO=$(or $(3),minosd-agent) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
+env -u GOFLAGS -u GOEXPERIMENT -u GOAMD64 -u GOARM64 KO_CONFIG_PATH=$(or $(2),build/image/.ko.yaml) KO_DOCKER_REPO=$(or $(3),minosd-agent) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
   MINOSD_VERSION=$(MINOSD_VERSION) \
   $(KO) build --bare --push=false --sbom=none $(or $(4),$(AGENT_IMAGE_LABELS)) $(or $(5),$(AGENT_IMAGE_ANNOTATIONS)) \
   --oci-layout-path=$(IMAGE_WORK)/$(1) $(AGENT_IMAGE_MAIN) > $(IMAGE_WORK)/$(1).ref || exit 1; \
 sed -n 's/.*@\(sha256:[0-9a-f]\{64\}\)$$/\1/p' $(IMAGE_WORK)/$(1).ref > $(IMAGE_WORK)/$(1).digest; \
 [ -s $(IMAGE_WORK)/$(1).digest ] || { echo "ko printed no digest: $$(cat $(IMAGE_WORK)/$(1).ref)"; exit 1; }
-go run -tags devtool ./build/image/agentcheck $(IMAGE_WORK)/$(1)
+go run -tags devtool ./build/image/agentcheck -kind $(or $(6),observe) $(IMAGE_WORK)/$(1)
 endef
 
 .PHONY: agent-image-build agent-image-reproducible agent-image-rebuild-2
@@ -762,7 +767,7 @@ agent-image-build: $(KO)
 
 .PHONY: agent-manage-image-build
 agent-manage-image-build: $(KO)
-	$(call ko-build-agent,agent-manage-oci,build/image/manage/.ko.yaml,minosd-agent-manage,$(AGENT_MANAGE_IMAGE_LABELS),$(AGENT_MANAGE_IMAGE_ANNOTATIONS))
+	$(call ko-build-agent,agent-manage-oci,build/image/manage/.ko.yaml,minosd-agent-manage,$(AGENT_MANAGE_IMAGE_LABELS),$(AGENT_MANAGE_IMAGE_ANNOTATIONS),manage)
 	@echo "agent-manage-image-build: $(IMAGE_WORK)/agent-manage-oci is minosd-agent-manage@$$(cat $(IMAGE_WORK)/agent-manage-oci.digest) ($(MINOSD_VERSION), linux/amd64 and linux/arm64; not pushed)"
 
 # The second build starts from an empty Go build cache, as the hub's does.
@@ -788,7 +793,7 @@ agent-image-rebuild-2: $(KO)
 define ko-push
 @[ -n "$(IMAGE_PUSH_REPO)" ] && [ -n "$(IMAGE_PUSH_TAG)" ] || { echo "give IMAGE_PUSH_REPO and IMAGE_PUSH_TAG; build/release/images.sh does"; exit 2; }
 mkdir -p $(IMAGE_WORK) && cd $(IMAGE_WORK) && rm -f ./$(1)-push.ref ./$(1)-push.digest
-KO_CONFIG_PATH=$(3) KO_DOCKER_REPO=$(IMAGE_PUSH_REPO) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
+env -u GOFLAGS -u GOEXPERIMENT -u GOAMD64 -u GOARM64 KO_CONFIG_PATH=$(3) KO_DOCKER_REPO=$(IMAGE_PUSH_REPO) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
   MINOSD_VERSION=$(MINOSD_VERSION) \
   $(KO) build --bare --push=true --tags=$(IMAGE_PUSH_TAG) --sbom=none $(4) $(5) \
   $(2) > $(IMAGE_WORK)/$(1)-push.ref || exit 1; \
