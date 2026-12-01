@@ -29,6 +29,15 @@ concurrency:
 # of a new dependency, and the project's machine gives its jobs the Docker
 # socket.
 #
+# Caches: actions/setup-go keeps the module and build caches under one key,
+# the hash of the files in cache-dependency-path, and the first job of a run
+# to end saves it when no cache had that key. A pull request's cache is seen
+# only by that pull request's later runs. The jobs share a key by what they
+# build: plain builds (go-static, stores, web, hub: go.sum), the race builds
+# of the shards (go.sum and the weights), the release's static builds
+# (go.sum and the goreleaser configuration). Modules restored from the cache
+# are those the go command checked against go.sum when it downloaded them.
+#
 # Timeouts: twice the longest time measured for the job on a hosted runner
 # (four cores), rounded up; the project's runner is faster.
 jobs:
@@ -38,7 +47,7 @@ jobs:
   changes:
     name: what changed
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 10
+    timeout-minutes: 5
     outputs:
       go: ${{ steps.what.outputs.go }}
       stores: ${{ steps.what.outputs.stores }}
@@ -73,7 +82,7 @@ jobs:
   contract:
     name: make check-contract
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,7 +95,9 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
+          # The job builds little and ends first: a cache it saved would be
+          # the one every other job restores (see "Caches" above).
+          cache: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -107,7 +118,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,19 +134,19 @@ jobs:
   # Every test under the race detector and the tests that run cannot hold,
   # in shards weighed by tools/go-shard-weights.txt. Together the shards are
   # make check-go-tests (make go-shard-test proves that each package runs in
-  # exactly one). The number of shards is written twice below, in the
-  # matrix and after the slash; go-shard-test checks that they agree.
+  # exactly one). The number of shards is written three times below: in
+  # matrix and after the two slashes; go-shard-test checks that they agree.
   go-test:
-    name: make check-go-shard ${{ matrix.shard }}/5
+    name: make check-go-shard ${{ matrix.shard }}/6
     needs: changes
     if: needs.changes.outputs.go == 'true'
     strategy:
       # Every shard reports its failures, not only the first one.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,9 +155,12 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
+          # The shards build under the race detector: a cache of their own.
+          cache-dependency-path: |
+            go.sum
+            tools/go-shard-weights.txt
 
-      - run: make check-go-shard SHARD=${{ matrix.shard }}/5
+      - run: make check-go-shard SHARD=${{ matrix.shard }}/6
 
   # The PostgreSQL store and sign-in at Dex, each against a server in a
   # container.
@@ -155,7 +169,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.stores == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,7 +189,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -204,7 +218,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.hub == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 40
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,7 +249,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.hub == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -247,7 +261,13 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache: false
+          # Static builds for every platform of the release: a cache of
+          # their own. The first build takes what is restored; the second
+          # starts from an empty build cache (build/release/reproducible.sh),
+          # so the two still compare a build with a cold one.
+          cache-dependency-path: |
+            go.sum
+            build/release/goreleaser.yaml
 
       # The hub embeds the web interface, built with Node from the lock file.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -268,7 +288,7 @@ jobs:
     needs: [changes, contract, go-static, go-test, stores, web, hub, release-reproducible]
     if: always()
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - name: Nothing failed
         env:

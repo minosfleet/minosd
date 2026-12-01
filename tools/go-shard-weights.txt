@@ -3,61 +3,63 @@
 # Packages run under the race detector; make:TARGET lines are the tests the
 # race run cannot hold. A unit missing here weighs one second.
 #
-# Refresh: save the logs of the check-go-shard jobs of a CI run and run
-# tools/go-shard.sh measure <logs> > tools/go-shard-weights.txt (then put
-# this header back).
-./internal/agent/apply 264
-./internal/agent/observe 188
-make:test-tagged 140
-./internal/agent/run 129
-./cmd/minosd-agent 126
-./internal/agent/compare 101
-./internal/api/conformance 73
-./internal/auth 58
-./internal/attach 44
-make:test-norace-named 40
-./internal/hub 28
-./internal/link 24
-./internal/agent/kube 21
-./internal/hub/apiserver 11
-./internal/agent/report 10
-./cmd/minosctl 8
-./internal/intent/validate 5
-./internal/intent/intentview 3
-./internal/store/sqlite 3
-./internal/api/httpapi 1
-./internal/intent 1
-./internal/pki 1
+# Measured in the CI run of 2026-12-01 that first ran the shards (five
+# shards, with a cold build cache). Refresh: save the logs of the
+# check-go-shard jobs of a CI run and run
+#   tools/go-shard.sh measure <logs> > tools/go-shard-weights.txt
+# then put this header back.
+./internal/link 333
+./internal/api/conformance 279
+./internal/agent/compare 248
+./internal/agent/apply 246
+./internal/agent/observe 244
+./internal/attach 226
+./internal/agent/run 183
+./cmd/minosd-agent 172
+./internal/hub 153
+./internal/auth 143
+make:test-tagged 109
+./internal/hub/apiserver 100
+./internal/store/sqlite 91
+make:test-norace-named 41
+./internal/agent/kube 22
+./cmd/minosctl 16
+./internal/agent/report 15
+./internal/api/httpapi 15
+./internal/intent 15
+./internal/intent/intentview 7
+./internal/intent/validate 6
+./internal/audit 5
+./internal/faults/faultstore 4
+./internal/intent/format 3
+./internal/pki 3
+./tools/doclinks 3
+./internal/agent/allowlist 2
+./internal/agent/allowlist/gen 2
+./internal/link/content 2
+./internal/link/linkclient 2
+./internal/agent/faults 1
+./internal/agent/livelist 1
+./internal/api/ids 1
+./internal/api/memory 1
+./internal/api/search 1
+./internal/faults 1
+./internal/faults/faultnet 1
+./internal/history 1
+./internal/obs 1
+./internal/store/postgres 1
+./tools/dependabot 1
+./web 1
 ./cmd/minosd 0
-./internal/agent/allowlist 0
-./internal/agent/allowlist/gen 0
-./internal/agent/faults 0
-./internal/agent/livelist 0
 ./internal/api/client 0
-./internal/api/ids 0
-./internal/api/memory 0
-./internal/api/search 0
 ./internal/api/server 0
-./internal/audit 0
-./internal/faults 0
-./internal/faults/faultnet 0
-./internal/faults/faultstore 0
-./internal/history 0
 ./internal/hub/events 0
-./internal/intent/format 0
 ./internal/jointoken 0
-./internal/link/content 0
-./internal/link/linkclient 0
 ./internal/link/linkv1alpha1 0
 ./internal/link/linkv1alpha1/linkv1alpha1connect 0
 ./internal/link/settingrule 0
-./internal/obs 0
 ./internal/store 0
-./internal/store/postgres 0
 ./internal/store/postgres/db 0
 ./internal/store/postgres/pgtest 0
 ./internal/store/sqlite/db 0
 ./internal/store/storetest 0
-./tools/dependabot 0
-./tools/doclinks 0
-./web 0
