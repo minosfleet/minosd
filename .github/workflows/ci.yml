@@ -1,6 +1,9 @@
 # Runs the checks of "make check" on a developer machine, as its five groups
 # (the Makefile's check-contract, check-go, check-stores, check-web,
-# check-hub) in parallel jobs, and "make release-reproducible". A pull request
+# check-hub) in parallel jobs, and "make release-reproducible". check-go is
+# itself split: its static checks in one job, its tests in shards
+# (make check-go-shard, tools/go-shard.sh), so that the longest job is a
+# fraction of the whole Go run. A pull request
 # runs the groups its changed paths need (tools/ci-changes.sh). "checks passed"
 # is the one result for the whole run. Pull requests only: a branch must be up
 # to date with main before it merges, so the merged tree is the tree its
@@ -26,8 +29,8 @@ concurrency:
 # of a new dependency, and the project's machine gives its jobs the Docker
 # socket.
 #
-# Timeouts: a hosted runner has four cores and has not been measured yet; it
-# gets twice the time of the project's runner.
+# Timeouts: twice the longest time measured for the job on a hosted runner
+# (four cores), rounded up; the project's runner is faster.
 jobs:
   # Which groups the change needs: the pull request's merge commit compared
   # with its base. A diff that cannot be computed runs every group (an empty
@@ -35,7 +38,7 @@ jobs:
   changes:
     name: what changed
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 5 || 10 }}
+    timeout-minutes: 10
     outputs:
       go: ${{ steps.what.outputs.go }}
       stores: ${{ steps.what.outputs.stores }}
@@ -70,7 +73,7 @@ jobs:
   contract:
     name: make check-contract
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 15 || 30 }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,19 +92,22 @@ jobs:
         with:
           # An exact release, raised by hand (see docs/dependencies.md).
           node-version: "26.13.0"
-          package-manager-cache: false
+          # npm checks every package it takes from this cache against the
+          # integrity hash in the lock file, as it checks a download.
+          cache: npm
+          cache-dependency-path: api/package-lock.json
 
       # Installs the Node tools with "npm ci --ignore-scripts" from the lock file.
       - run: make check-contract
 
-  # Format, vet, every test under the race detector and what that run cannot
-  # hold, the generated store and protocol code, the allow-list, govulncheck.
-  go:
-    name: make check-go
+  # Format, vet, the generated store and protocol code, the allow-list,
+  # govulncheck.
+  go-static:
+    name: make check-go-static
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 25 || 50 }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,7 +118,35 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
 
-      - run: make check-go
+      - run: make check-go-static
+
+  # Every test under the race detector and the tests that run cannot hold,
+  # in shards weighed by tools/go-shard-weights.txt. Together the shards are
+  # make check-go-tests (make go-shard-test proves that each package runs in
+  # exactly one). The number of shards is written twice below, in the
+  # matrix and after the slash; go-shard-test checks that they agree.
+  go-test:
+    name: make check-go-shard ${{ matrix.shard }}/5
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    strategy:
+      # Every shard reports its failures, not only the first one.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - run: make check-go-shard SHARD=${{ matrix.shard }}/5
 
   # The PostgreSQL store and sign-in at Dex, each against a server in a
   # container.
@@ -121,7 +155,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.stores == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 15 || 30 }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,7 +175,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 20 || 40 }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -156,7 +190,10 @@ jobs:
         with:
           # An exact release, raised by hand (see docs/dependencies.md).
           node-version: "26.13.0"
-          package-manager-cache: false
+          # npm checks every package it takes from this cache against the
+          # integrity hash in the lock file, as it checks a download.
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
       - run: make check-web
 
@@ -167,7 +204,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.hub == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 20 || 40 }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,7 +219,10 @@ jobs:
         with:
           # An exact release, raised by hand (see docs/dependencies.md).
           node-version: "26.13.0"
-          package-manager-cache: false
+          # npm checks every package it takes from this cache against the
+          # integrity hash in the lock file, as it checks a download.
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
       - run: make check-hub
 
@@ -195,7 +235,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.hub == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 20 || 40 }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -220,13 +260,15 @@ jobs:
 
   # One result for the whole run, whatever ran: red when a job failed or was
   # cancelled, or when the run could not be told what to run. A job the
-  # change did not need is skipped, and a skipped job counts as passed.
+  # change did not need is skipped, and a skipped job counts as passed. The
+  # shards of go-test give one result: failure when any shard failed. This
+  # is the one check that branch protection requires.
   passed:
     name: checks passed
-    needs: [changes, contract, go, stores, web, hub, release-reproducible]
+    needs: [changes, contract, go-static, go-test, stores, web, hub, release-reproducible]
     if: always()
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.MINOSD_HEAVY_RUNNER == 'button' && 5 || 10 }}
+    timeout-minutes: 10
     steps:
       - name: Nothing failed
         env:
