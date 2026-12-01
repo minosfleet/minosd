@@ -1109,10 +1109,29 @@ web-budget: web-build
 
 # The headless browser of the smoke test, downloaded by Playwright for its
 # pinned version. On CI (Linux) it also installs the system libraries.
+#
+# PLAYWRIGHT_IMAGE (CI sets it) names Playwright's own image, pinned by
+# digest, at the version of @playwright/test in web/package-lock.json: it
+# carries that version's browsers and their system libraries. When it is
+# set, nothing is installed on the machine: the browser tests (the playwright
+# command, with the test files and node_modules of this tree) run in that
+# image, on the host's network, as the calling user. The system libraries
+# then come from the image instead of the distribution's mirror, which took
+# from 12 s to over 4 min on CI.
+PLAYWRIGHT_IMAGE ?=
+ifneq ($(PLAYWRIGHT_IMAGE),)
+PLAYWRIGHT = docker run --rm --ipc=host --network host --user "$$(id -u):$$(id -g)" \
+  -e HOME=/tmp -e CI -e MINOSD_DEVSERVER -e MINOSD_HUB -e MINOSD_HUB_STORE -e MINOSD_ENFORCE_TIMING \
+  -v "$(CURDIR):$(CURDIR)" -w "$(CURDIR)/$(WEB_DIR)" $(PLAYWRIGHT_IMAGE) $(WEB_BIN)/playwright
+else
+PLAYWRIGHT = $(WEB_BIN)/playwright
+endif
+
 web-browser: $(WEB_STAMP)
-	cd $(WEB_DIR) && if [ "$$CI" = true ] && [ "$$(uname -s)" = Linux ]; then \
-	  $(WEB_BIN)/playwright install --with-deps --only-shell chromium; \
-	else $(WEB_BIN)/playwright install --only-shell chromium; fi
+	@if [ -n "$(PLAYWRIGHT_IMAGE)" ]; then docker pull -q $(PLAYWRIGHT_IMAGE); \
+	elif [ "$$CI" = true ] && [ "$$(uname -s)" = Linux ]; then \
+	  cd $(WEB_DIR) && $(WEB_BIN)/playwright install --with-deps --only-shell chromium; \
+	else cd $(WEB_DIR) && $(WEB_BIN)/playwright install --only-shell chromium; fi
 
 # The development server exists only under its build tag (see ship-check).
 web-devserver:
@@ -1121,12 +1140,12 @@ web-devserver:
 # WEB_SMOKE_ARGS narrows a run to some tests (a file, or -g and a title).
 WEB_SMOKE_ARGS ?=
 web-smoke: web-build web-browser web-devserver
-	cd $(WEB_DIR) && MINOSD_DEVSERVER=$(abspath $(WEB_DEVSERVER)) $(WEB_BIN)/playwright test $(WEB_SMOKE_ARGS)
+	cd $(WEB_DIR) && MINOSD_DEVSERVER=$(abspath $(WEB_DEVSERVER)) $(PLAYWRIGHT) test $(WEB_SMOKE_ARGS)
 
 # Alone, after web-smoke in check (make runs its prerequisites in order), so
 # that the times are not taken while other browsers run.
 web-timing: web-build web-browser web-devserver
-	cd $(WEB_DIR) && MINOSD_DEVSERVER=$(abspath $(WEB_DEVSERVER)) $(WEB_BIN)/playwright test --config playwright.timing.config.ts
+	cd $(WEB_DIR) && MINOSD_DEVSERVER=$(abspath $(WEB_DEVSERVER)) $(PLAYWRIGHT) test --config playwright.timing.config.ts
 
 web-embed-test: web-build
 	go test -count=1 -tags webui ./$(WEB_DIR)/ ./internal/hub/
@@ -1136,7 +1155,7 @@ WEB_HUB_WORK := $(WEB_WORK)/hub-smoke
 web-smoke-hub: build web-browser
 	rm -f $(WEB_HUB_WORK)/minosd.db $(WEB_HUB_WORK)/minosd.db-* && mkdir -p $(WEB_HUB_WORK)
 	cd $(WEB_DIR) && MINOSD_HUB=$(abspath $(STORE_WORK)/minosd) MINOSD_HUB_STORE=$(abspath $(WEB_HUB_WORK))/minosd.db \
-	  $(WEB_BIN)/playwright test --config playwright.hub.config.ts
+	  $(PLAYWRIGHT) test --config playwright.hub.config.ts
 
 # The attach inventory on a cluster's attachment tab comes from the code of
 # minosctl attach (internal/attach/inventory.go), as a generated file.
