@@ -27,6 +27,28 @@ func (s *Server) GetAgentImages(context.Context, server.GetAgentImagesRequestObj
 	return server.GetAgentImages200JSONResponse(server.AgentImages{AgentImage: &img, AgentManageImage: &manage}), nil
 }
 
+// exampleLinkCA is the link CA certificate this server shows: an example,
+// the same on every run, valid until 2126. Its key was never kept.
+const exampleLinkCA = `-----BEGIN CERTIFICATE-----
+MIIBfDCCASKgAwIBAgIBATAKBggqhkjOPQQDAjAjMSEwHwYDVQQDExhtaW5vc2Qg
+bGluayBDQSAoZXhhbXBsZSkwIBcNMjYwMTAxMDAwMDAwWhgPMjEyNjAxMDEwMDAw
+MDBaMCMxITAfBgNVBAMTGG1pbm9zZCBsaW5rIENBIChleGFtcGxlKTBZMBMGByqG
+SM49AgEGCCqGSM49AwEHA0IABNqPU9j3j/ygU3det/Rp99zapFEMv6kjg11ekmuE
+DZqycUta5caEDDaNOUB1HGquL/rq9LfXpj2a2B4sC54leuejRTBDMA4GA1UdDwEB
+/wQEAwICBDASBgNVHRMBAf8ECDAGAQH/AgEAMB0GA1UdDgQWBBRt6KtNupH7zBG5
+NvUSwqq0boZaLTAKBggqhkjOPQQDAgNIADBFAiADbnj5sIHnw5rbCFEd3UBsvGW7
+XK884U06wteHz04M9wIhAJogNdKxMSIv0klflPFFAMpeNdWDPvvYitoQKPkf8s+N
+-----END CERTIFICATE-----
+`
+
+// exampleLinkCAFingerprint is the SHA-256 of exampleLinkCA's DER bytes.
+const exampleLinkCAFingerprint = "df9757a7d29e60ba4c4eee533479f597f6158c2483d961df57e0ad00bba338a8"
+
+// GetLinkCA reads the example link CA certificate and its fingerprint.
+func (s *Server) GetLinkCA(context.Context, server.GetLinkCARequestObject) (server.GetLinkCAResponseObject, error) {
+	return server.GetLinkCA200JSONResponse(server.LinkCA{Authority: exampleLinkCA, Fingerprint: exampleLinkCAFingerprint}), nil
+}
+
 // GetTalosAccessPatches reads the Talos patches of attach and detach of every
 // supported line.
 func (s *Server) GetTalosAccessPatches(context.Context, server.GetTalosAccessPatchesRequestObject) (server.GetTalosAccessPatchesResponseObject, error) {

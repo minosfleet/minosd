@@ -13,7 +13,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -2098,6 +2101,34 @@ func testAttachLinks(t *testing.T, h *harness) {
 		}
 	})
 
+	t.Run("the link CA read is one CA certificate with its fingerprint, and no key", func(t *testing.T) {
+		resp, err := h.c.GetLinkCAWithResponse(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "read", resp.StatusCode(), http.StatusOK, resp.Body)
+		if bytes.Contains(resp.Body, []byte("PRIVATE KEY")) {
+			t.Fatalf("the link CA read holds a private key block: %d bytes", len(resp.Body))
+		}
+		got := []byte(resp.JSON200.Authority)
+		block, rest := pem.Decode(got)
+		if block == nil || block.Type != "CERTIFICATE" || len(bytes.TrimSpace(rest)) != 0 {
+			t.Fatalf("the certificate is not exactly one CERTIFICATE block: %q", resp.JSON200.Authority)
+		}
+		if err := attachpkg.CheckHubCA(got); err != nil {
+			t.Errorf("attach would not take the certificate: %v", err)
+		}
+		sum := sha256.Sum256(block.Bytes)
+		if hex.EncodeToString(sum[:]) != resp.JSON200.Fingerprint {
+			t.Errorf("fingerprint %s is not the SHA-256 of the certificate", resp.JSON200.Fingerprint)
+		}
+		if h.hub != nil {
+			if !bytes.Equal(got, h.hub.linkCA.CertificatePEM()) || resp.JSON200.Fingerprint != h.hub.linkCA.Fingerprint() {
+				t.Errorf("the read is not the hub's link CA (fingerprint %s, want %s)", resp.JSON200.Fingerprint, h.hub.linkCA.Fingerprint())
+			}
+		}
+	})
+
 	t.Run("the Talos patches are the files minosctl writes, and the create gives the same attach patch", func(t *testing.T) {
 		resp, err := h.c.GetTalosAccessPatchesWithResponse(ctx)
 		if err != nil {
@@ -2276,6 +2307,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) { r, err := h.c.GetTalosAccessPatchesWithResponse(ctx); return code(r, err) },
 		func() (int, []byte, error) { r, err := h.c.GetAgentImagesWithResponse(ctx); return code(r, err) },
+		func() (int, []byte, error) { r, err := h.c.GetLinkCAWithResponse(ctx); return code(r, err) },
 		func() (int, []byte, error) {
 			r, err := h.c.GetAttachLinkWithResponse(ctx, cl.Id, al.JSON201.Id)
 			return code(r, err)

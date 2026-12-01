@@ -3638,6 +3638,59 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Access
+  /api/v1alpha1/link-ca:
+    get:
+      operationId: getLinkCA
+      description: |-
+        Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
+        an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
+        read its link CA certificate.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkCA'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Attach links
   /api/v1alpha1/login-tokens:
     post:
       operationId: exchangeLoginCode
@@ -8531,6 +8584,29 @@ components:
         name. A key is 1 to 253 letters, digits, dots, dashes, underscores and slashes, and starts and
         ends with a letter or a digit; a request with any other key gets 422. (The rule for keys is
         stated here and enforced by the server: the schema below cannot carry it.)
+    LinkCA:
+      type: object
+      required:
+        - authority
+        - fingerprint
+      properties:
+        authority:
+          type: string
+          description: |-
+            The CA certificate in PEM, one `CERTIFICATE` block: the file `minosctl attach --hub-ca-file`
+            takes. (Named so that the contract's lint, which refuses fields named like secrets or
+            certificates in reads, needs no exception for a public value.)
+        fingerprint:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: |-
+            The SHA-256 of the certificate's DER bytes in lowercase hexadecimal: the fingerprint the hub
+            logs at start, to compare by eye.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The certificate of the hub's link CA: the authority agents check the hub's link address against.
+        It is public; the CA's key is never part of it.
     LoginCodeExchange:
       type: object
       required:

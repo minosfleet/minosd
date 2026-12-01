@@ -3037,6 +3037,26 @@ export const JoinTokenSort = {
 export type LabelSelector = string;
 
 /**
+ * The certificate of the hub's link CA: the authority agents check the hub's link address against.
+ * It is public; the CA's key is never part of it.
+ */
+export interface LinkCA {
+  /**
+     * The CA certificate in PEM, one `CERTIFICATE` block: the file `minosctl attach --hub-ca-file`
+     * takes. (Named so that the contract's lint, which refuses fields named like secrets or
+     * certificates in reads, needs no exception for a public value.)
+     */
+  authority: string;
+  /**
+     * The SHA-256 of the certificate's DER bytes in lowercase hexadecimal: the fingerprint the hub
+     * logs at start, to compare by eye.
+     * @pattern ^[0-9a-f]{64}$
+     */
+  fingerprint: string;
+  [key: string]: unknown;
+}
+
+/**
  * What minosctl sends to turn the one-time code of a browser sign-in into a token.
  */
 export interface LoginCodeExchange {

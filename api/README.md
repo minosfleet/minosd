@@ -35,6 +35,7 @@ generator), `redocly.yaml` and `lint/` (lint rules), `package.json` and
 | Attach links | `/clusters/{clusterId}/attach-links`, `.../{id}` | create (the address is shown once), list, read, delete (revoke); the link itself is fetched once at `GET /attach/<value>`, outside the API ([docs/hub.md](../docs/hub.md#attach-links)) |
 | Talos access patches | `/talos-access-patches` | read: the attach and detach patch of each supported Talos line, the same for every cluster |
 | Agent images | `/agent-images` | read: the agent's images of the observe and the manage mode this hub was given, each absent when it was not |
+| Link CA | `/link-ca` | read: the certificate of the hub's link CA (PEM) and its SHA-256 fingerprint, as the hub logs it at start; never the key; 404 when the hub cannot read it |
 | Health | `/clusters/{clusterId}/health` | read |
 | Intent edits | `/clusters/{clusterId}/intent/edits`, `/clusters/{clusterId}/intent/layers/{layerId}/edits` | action: set fields of the text or a layer in its one document of their kind, saved with every check of a replace |
 | Settings | `/clusters/{clusterId}/settings` | read: the fields the manage mode may change, per field its kind, its value where it is safe by type, on how many machines and where they differ |

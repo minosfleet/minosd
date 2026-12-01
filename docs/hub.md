@@ -695,6 +695,15 @@ state and its observed Talos versions, so that a client can write the
 commands. `GET /api/v1alpha1/talos-access-patches` gives the attach and the
 detach patch of every line as data, for the detach as well.
 
+`GET /api/v1alpha1/link-ca` gives the link CA's certificate in PEM and its
+SHA-256 fingerprint, in the form of the start's log line, to anyone with a
+grant: the file `minosctl attach --apply` takes as `--hub-ca-file`
+(`minosctl link-ca` saves it). The answer is built from the parsed
+certificate alone, from the same certificate the links use (the key never
+reaches the API); certificate bytes that hold anything but one plain CA
+certificate get a 500, and a process that cannot read the certificate
+answers 404.
+
 The pin is of the key of the certificate at `--public-url`. When that key
 changes (a renewal with a new key, by the hub's own certificate or by a
 proxy in front), commands printed before fail closed: curl refuses the
