@@ -191,13 +191,13 @@ release:
     sha256sum --ignore-missing -c checksums.txt
     gh attestation verify minosd_{{ .Version }}_linux_amd64.tar.gz "${att[@]}"
 
-    # the chart: pull it once, verify the digest helm printed, install that file
-    helm pull oci://{{ .Env.MINOSD_IMAGES_REGISTRY }}/charts/minosd --version {{ .Version }}   # prints Digest: sha256:...
+    # the chart: pull it once; stop unless helm pulled the chart of this release
+    pulled=$(helm pull oci://{{ .Env.MINOSD_IMAGES_REGISTRY }}/charts/minosd --version {{ .Version }} 2>&1)
+    grep -qx 'Digest: {{ .Env.MINOSD_CHART_DIGEST }}' <<<"$pulled"
     cosign verify {{ .Env.MINOSD_IMAGES_REGISTRY }}/charts/minosd@{{ .Env.MINOSD_CHART_DIGEST }} \
       -a image=charts/minosd -a version={{ .Tag }} \
       --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
     gh attestation verify oci://{{ .Env.MINOSD_IMAGES_REGISTRY }}/charts/minosd@{{ .Env.MINOSD_CHART_DIGEST }} "${att[@]}"
-    helm install minosd ./minosd-{{ .Version }}.tgz -n minosd -f values.yaml
 
     # the images, by the digests the verified chart names
     for i in minosd@{{ .Env.MINOSD_IMAGE_HUB }} minosd-agent@{{ .Env.MINOSD_IMAGE_AGENT }} minosd-agent-manage@{{ .Env.MINOSD_IMAGE_MANAGE }}; do
@@ -207,9 +207,12 @@ release:
         --certificate-identity "$id" --certificate-oidc-issuer "$issuer" > /dev/null
       gh attestation verify "oci://{{ .Env.MINOSD_IMAGES_REGISTRY }}/$i" "${att[@]}"
     done
+
+    # only now, the file that was verified
+    helm install minosd ./minosd-{{ .Version }}.tgz -n minosd -f values.yaml
     ```
 
-    Check that the digest `helm pull` printed is the chart's digest above.
+    Every command stops the block when it fails; the install is the last.
     {{- else }}
 
     ```sh

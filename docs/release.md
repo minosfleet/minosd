@@ -179,8 +179,9 @@ sha256sum --ignore-missing -c checksums.txt
 gh attestation verify minosd_X.Y.Z_linux_amd64.tar.gz "${att[@]}"
 
 # the chart: pull it once, then verify the digest helm printed
-helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z   # prints Digest: sha256:<chart>
-chart=sha256:<chart>
+chart=sha256:<the chart's digest in the release notes>
+pulled=$(helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z 2>&1)
+grep -qx "Digest: $chart" <<<"$pulled"   # stops unless helm pulled that chart
 cosign verify "ghcr.io/minosfleet/charts/minosd@$chart" \
   -a image=charts/minosd -a version=vX.Y.Z \
   --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
@@ -223,11 +224,13 @@ a chart whose digest is not the one in the notes, is not this release.
   without provenance; the SBOMs are written and checked in the job and go
   nowhere else.
 - **The publishing path itself runs only on a tag.** `make
-  release-images-rehearse` runs everything but the sign-in to ghcr.io and
-  the signing against a registry that lives for the run, and reads back
-  that it serves each image and the chart under its tag with the digest
-  that was built. The sign-in, the push to ghcr.io, keyless signing and the
-  attestations are first exercised by a real tag.
+  release-images-rehearse` runs `images.sh` against a registry that lives
+  for the run, signing with a key made for the run that never reaches a
+  public log, and verifying each signature with its name; then a re-run,
+  which must move nothing, and two runs that must stop (another chart
+  under the version, a moved release tag). The sign-in to ghcr.io, the
+  push there, keyless signing and the attestations are first exercised by
+  a real tag.
 - **The packages' visibility on ghcr.io is GitHub's setting.** A package a
   workflow creates is linked to its repository; whether anyone can pull it
   is set on GitHub (step 5 of [making a release](#making-a-release)).
