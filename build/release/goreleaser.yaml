@@ -179,6 +179,28 @@ release:
     ```sh
     gh attestation verify minosd_{{ .Version }}_linux_amd64.tar.gz --repo minosfleet/minosd
     ```
+
+    The images and the chart are signed by digest by the same workflow,
+    and each image carries its SBOMs as signed attestations:
+
+    ```sh
+    id='https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/{{ .Tag }}'
+    issuer=https://token.actions.githubusercontent.com
+    for image in minosd minosd-agent minosd-agent-manage; do
+      cosign verify "ghcr.io/minosfleet/$image:{{ .Tag }}" \
+        --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
+      cosign verify-attestation --type spdxjson "ghcr.io/minosfleet/$image:{{ .Tag }}" \
+        --certificate-identity "$id" --certificate-oidc-issuer "$issuer" > /dev/null
+      gh attestation verify "oci://ghcr.io/minosfleet/$image:{{ .Tag }}" --repo minosfleet/minosd
+    done
+    cosign verify ghcr.io/minosfleet/charts/minosd:{{ .Version }} \
+      --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
+    gh attestation verify oci://ghcr.io/minosfleet/charts/minosd:{{ .Version }} --repo minosfleet/minosd
+    ```
+
+    Install the chart with
+    `helm install minosd oci://ghcr.io/minosfleet/charts/minosd --version {{ .Version }}`;
+    it runs the images of this release by digest.
     {{- else }}
 
     ```sh
@@ -186,5 +208,8 @@ release:
     ```
 
     This release is not signed and has no provenance attestation: it was
-    built while the repository was private.
+    built while the repository was private. Its images
+    (`ghcr.io/minosfleet/minosd`, `minosd-agent`, `minosd-agent-manage`, tag
+    `{{ .Tag }}`) and its chart (`oci://ghcr.io/minosfleet/charts/minosd`,
+    version `{{ .Version }}`) are unsigned too.
     {{- end }}

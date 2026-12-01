@@ -778,6 +778,32 @@ agent-image-reproducible: $(KO)
 agent-image-rebuild-2: $(KO)
 	$(call ko-build-agent,agent-rebuild-2)
 
+# Pushing an image, for the release only (build/release/images.sh): ko builds
+# it again with the flags of the build above and pushes it to
+# IMAGE_PUSH_REPO under the tag IMAGE_PUSH_TAG; images.sh fails unless the
+# digest equals that of the build that was checked. The pushed digest goes
+# to $(IMAGE_WORK)/NAME-push.digest.
+#
+# $(call ko-push,NAME,MAIN,CONFIG,LABELS,ANNOTATIONS)
+define ko-push
+@[ -n "$(IMAGE_PUSH_REPO)" ] && [ -n "$(IMAGE_PUSH_TAG)" ] || { echo "give IMAGE_PUSH_REPO and IMAGE_PUSH_TAG; build/release/images.sh does"; exit 2; }
+mkdir -p $(IMAGE_WORK) && cd $(IMAGE_WORK) && rm -f ./$(1)-push.ref ./$(1)-push.digest
+KO_CONFIG_PATH=$(3) KO_DOCKER_REPO=$(IMAGE_PUSH_REPO) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
+  MINOSD_VERSION=$(MINOSD_VERSION) \
+  $(KO) build --bare --push=true --tags=$(IMAGE_PUSH_TAG) --sbom=none $(4) $(5) \
+  $(2) > $(IMAGE_WORK)/$(1)-push.ref || exit 1; \
+sed -n 's/.*@\(sha256:[0-9a-f]\{64\}\)$$/\1/p' $(IMAGE_WORK)/$(1)-push.ref > $(IMAGE_WORK)/$(1)-push.digest; \
+[ -s $(IMAGE_WORK)/$(1)-push.digest ] || { echo "ko printed no digest: $$(cat $(IMAGE_WORK)/$(1)-push.ref)"; exit 1; }
+endef
+
+.PHONY: image-push agent-image-push agent-manage-image-push
+image-push: $(KO)
+	$(call ko-push,oci,$(IMAGE_MAIN),build/image/.ko.yaml,$(IMAGE_LABELS),$(IMAGE_ANNOTATIONS))
+agent-image-push: $(KO)
+	$(call ko-push,agent-oci,$(AGENT_IMAGE_MAIN),build/image/.ko.yaml,$(AGENT_IMAGE_LABELS),$(AGENT_IMAGE_ANNOTATIONS))
+agent-manage-image-push: $(KO)
+	$(call ko-push,agent-manage-oci,$(AGENT_IMAGE_MAIN),build/image/manage/.ko.yaml,$(AGENT_MANAGE_IMAGE_LABELS),$(AGENT_MANAGE_IMAGE_ANNOTATIONS))
+
 # --- The agent's allow-list, and the tests of what the agent may send -------
 #
 #   make allowlist-gen      regenerate the allow-list of each supported Talos line
@@ -1375,6 +1401,52 @@ release-reproducible: $(GORELEASER) $(SYFT) $(WEB_STAMP)
 
 release-publish: $(GORELEASER) $(SYFT) $(COSIGN) web-build
 	GORELEASER=$(CURDIR)/$(GORELEASER) SYFT=$(CURDIR)/$(SYFT) COSIGN=$(CURDIR)/$(COSIGN) build/release/goreleaser.sh publish
+
+# The images and the chart of a release (build/release/images.sh,
+# docs/release.md).
+#
+#   make release-images-snapshot  build the hub's image and both agent images
+#                                 (checked as image-build and agent-image-build
+#                                 check them), an SPDX SBOM of each image for
+#                                 each platform, and the chart packaged with
+#                                 its defaults pinned to those images by digest,
+#                                 into tmp/_release-images; nothing pushed
+#   make release-images-rehearse  the same, then push everything to a registry
+#                                 that lives for the run (the pinned registry
+#                                 image, on localhost) and read it back: the
+#                                 path of a release without ghcr.io and without
+#                                 signing. Needs Docker
+#   make release-images-publish   the release workflow only, on a tag: push to
+#                                 ghcr.io under the repository's owner, and sign
+#                                 while the repository is public
+#   make release-refs-check       the image and chart names in the chart, the
+#                                 Makefile, the release scripts, minosctl and
+#                                 the documentation agree (part of make check)
+RELEASE_IMAGES_ENV = HELM=$(CURDIR)/$(HELM) SYFT=$(CURDIR)/$(SYFT) KO=$(CURDIR)/$(KO) \
+  MAKE="$(MAKE)" MINOSD_VERSION=$(MINOSD_VERSION)
+RELEASE_IMAGES_DEPS = $(HELM) $(SYFT) $(KO) image-build agent-image-build agent-manage-image-build
+REHEARSE_REGISTRY_IMAGE := docker.io/library/registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+
+.PHONY: release-images-snapshot release-images-rehearse release-images-publish release-refs-check
+check: release-refs-check
+
+release-images-snapshot: $(RELEASE_IMAGES_DEPS)
+	$(RELEASE_IMAGES_ENV) build/release/images.sh snapshot
+
+release-images-rehearse: $(RELEASE_IMAGES_DEPS)
+	@name=minosd-release-rehearse-$$$$; \
+	docker run -d --rm --name $$name -p 127.0.0.1::5000 $(REHEARSE_REGISTRY_IMAGE) >/dev/null || exit 1; \
+	trap "docker rm -f $$name >/dev/null 2>&1" EXIT; \
+	port=$$(docker port $$name 5000/tcp | sed -n 's/^127\.0\.0\.1:\([0-9]*\)$$/\1/p' | head -1); \
+	[ -n "$$port" ] || { echo "release-images-rehearse: the registry has no port"; exit 1; }; \
+	for i in $$(seq 1 50); do curl -fsS -o /dev/null http://localhost:$$port/v2/ && break; sleep 0.2; done; \
+	$(RELEASE_IMAGES_ENV) build/release/images.sh rehearse localhost:$$port
+
+release-images-publish: $(RELEASE_IMAGES_DEPS) $(COSIGN)
+	$(RELEASE_IMAGES_ENV) COSIGN=$(CURDIR)/$(COSIGN) build/release/images.sh publish
+
+release-refs-check:
+	build/release/refs-check.sh
 
 # Known vulnerabilities.
 #

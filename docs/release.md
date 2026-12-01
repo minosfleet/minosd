@@ -1,6 +1,6 @@
 # Releases
 
-The first release is v0.1.0. This page describes how a release is built
+This page describes how a release is built
 and what it holds. The decisions behind it are
 [ADR-0021](adr/0021-releases.md) and [ADR-0028](adr/0028-release-build.md).
 
@@ -24,6 +24,54 @@ value set at link time; `minosd --version` and `minosctl version` print it.
 embedded with the build tag `webui`.
 A provenance attestation of every file in `checksums.txt` is stored by
 GitHub once the repository is public.
+
+## What a release publishes
+
+Besides the files above, the workflow pushes three images and the chart
+to ghcr.io, under the owner of the repository (`minosfleet`):
+
+| Artifact | Reference | What it is |
+|---|---|---|
+| the hub | `ghcr.io/minosfleet/minosd:vX.Y.Z` | `cmd/minosd` with the web interface, as `make image-build` builds it |
+| the observe agent | `ghcr.io/minosfleet/minosd-agent:vX.Y.Z` | `cmd/minosd-agent`, as `make agent-image-build` builds it: no code that changes a machine |
+| the manage agent | `ghcr.io/minosfleet/minosd-agent-manage:vX.Y.Z` | the same command with the tag `manage`, as `make agent-manage-image-build` builds it |
+| the chart | `oci://ghcr.io/minosfleet/charts/minosd`, version `X.Y.Z` | `deploy/helm/minosd` with `version: X.Y.Z` and `appVersion: vX.Y.Z` |
+
+Each image is an index for `linux/amd64` and `linux/arm64`. The chart's
+defaults name the three images of the same release by digest: `image.digest`
+for the hub, `hub.agentImage` and `hub.agentManageImage` for the agent's
+two modes. A chart that names an image of another release, or no image,
+is not what the release packages.
+
+How they are made (`build/release/images.sh`, `make release-images-publish`):
+
+1. The three images are built as `make image-build`,
+   `agent-image-build` and `agent-manage-image-build` build them, with
+   their checks: the hub carries the interface just built, each agent image
+   holds one static binary per platform, runs as the user 65532 and has no
+   shell.
+2. syft writes an SPDX SBOM of each image for each platform
+   (`<image>_X.Y.Z_linux_<arch>.image.sbom.json`), which must list the
+   module `github.com/minosfleet/minosd`.
+3. The chart is packaged with the version and appVersion of the tag and
+   with its defaults set to the three digests. `deploy/helm/minosd/Chart.yaml`
+   in the tree holds `0.0.0-dev`; any other version there that is not the
+   tag's stops the release. The package is read back: its version, its
+   appVersion, and the hub's image and the two agent images it renders
+   must be the ones just built, or the release stops.
+4. ko builds each image again, with the same flags, and pushes it under
+   the tag `vX.Y.Z`. The release stops when a pushed digest differs from
+   the digest of the build that was checked, so what is published is what
+   was checked.
+5. helm pushes the chart; its digest is taken from helm's output.
+6. While the repository is public: cosign signs each image and the chart
+   by digest (keyless), attaches each image's two SBOMs to it as signed
+   `spdxjson` attestations, and GitHub stores a provenance attestation of
+   each image and of the chart in the registry.
+
+These run in a job of their own, the only one that may write packages; it
+starts after the draft release is made, and the images and the chart are
+public as soon as it ends, before the draft is published.
 
 ## Built from the commit only
 
@@ -77,7 +125,10 @@ on that and on nothing else. It:
    tree that differs from the tagged commit;
 2. builds as above and uploads the files to a **draft** GitHub release;
 3. while the repository is public: signs `checksums.txt` with keyless cosign
-   and stores a provenance attestation of every file it lists.
+   and stores a provenance attestation of every file it lists;
+4. then, in a second job with the same refusals: builds, checks, pushes and
+   (while public) signs the images and the chart, as
+   [above](#what-a-release-publishes).
 
 The draft is published by hand, with release notes written by hand; the
 workflow writes only the verification steps into it.
@@ -88,14 +139,38 @@ self-hosted runner while the repository variable `MINOSD_HEAVY_RUNNER` is
 
 ## Verifying a release
 
+Every signature names the release workflow at the tag. With cosign 3:
+
 ```sh
-cosign verify-blob checksums.txt \
-  --bundle checksums.txt.sigstore.json \
-  --certificate-identity 'https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/vX.Y.Z' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+id='https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/vX.Y.Z'
+issuer=https://token.actions.githubusercontent.com
+
+# the files of the GitHub release
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
 sha256sum --ignore-missing -c checksums.txt
 gh attestation verify minosd_X.Y.Z_linux_amd64.tar.gz --repo minosfleet/minosd
+
+# the images: the signature, then the SBOMs attached to each
+for image in minosd minosd-agent minosd-agent-manage; do
+  cosign verify "ghcr.io/minosfleet/$image:vX.Y.Z" \
+    --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
+  cosign verify-attestation --type spdxjson "ghcr.io/minosfleet/$image:vX.Y.Z" \
+    --certificate-identity "$id" --certificate-oidc-issuer "$issuer" > /dev/null
+  gh attestation verify "oci://ghcr.io/minosfleet/$image:vX.Y.Z" --repo minosfleet/minosd
+done
+
+# the chart
+cosign verify ghcr.io/minosfleet/charts/minosd:X.Y.Z \
+  --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
+gh attestation verify oci://ghcr.io/minosfleet/charts/minosd:X.Y.Z --repo minosfleet/minosd
 ```
+
+`cosign verify` resolves the tag to a digest and prints it; install by that
+digest (the chart of a release already does), so that a tag moved later
+cannot change what runs. `helm show values
+oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z` shows the digests
+the chart will run.
 
 ## Limits
 
@@ -105,9 +180,27 @@ gh attestation verify minosd_X.Y.Z_linux_amd64.tar.gz --repo minosfleet/minosd
   repository need a paid plan. Until the repository is public a release has
   checksums and SBOMs and no signature; the workflow decides this from
   `github.event.repository.private` at the time of the tag.
-- **No image and no chart in a release yet.** `make image-build` builds the
-  image locally (see [installing](install.md)); pushing and signing it, and
-  publishing the chart, come later.
+- **The images and the chart are public before the draft is.** The job
+  that pushes them runs when the tag is built; a draft that is never
+  published still leaves its images and chart in the registry.
+- **Unsigned while private.** While the repository is private the images
+  and the chart are pushed without a signature, without attached SBOMs and
+  without provenance; the SBOMs are written and checked in the job and go
+  nowhere else.
+- **The publishing path itself runs only on a tag.** `make
+  release-images-rehearse` runs everything but the sign-in to ghcr.io and
+  the signing against a registry that lives for the run, and reads back
+  that it serves each image and the chart under its tag with the digest
+  that was built. The sign-in, the push to ghcr.io, keyless signing and the
+  attestations are first exercised by a real tag.
+- **The packages' visibility on ghcr.io is GitHub's setting.** A package a
+  workflow creates is linked to its repository; whether it is public is
+  set on GitHub, and is to be checked after the first release.
+- **The chart's digest is helm's.** helm prints the digest of what it
+  pushed; that digest is signed. `helm package` writes each file's
+  modification time into the archive, and `images.sh` sets them to the
+  commit's time first, but no check compares two packagings of the chart;
+  only the images are compared between builds.
 - **The release build runs Node**: `minosd` embeds the web interface, which
   `make web-build` builds first with `npm ci --ignore-scripts` from
   `web/package-lock.json`. `make release-reproducible` builds the interface
