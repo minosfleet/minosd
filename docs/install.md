@@ -179,7 +179,8 @@ hub:
 ```sh
 kubectl create namespace minosd
 kubectl -n minosd create secret generic minosd-oidc --from-file=client-secret=./client-secret
-helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z   # prints Digest: sha256:...
+pulled=$(helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z 2>&1)
+grep -qx 'Digest: sha256:<the chart digest in the release notes>' <<<"$pulled" || exit 1
 # verify that digest and the images the chart names: docs/release.md, "Verifying a release"
 helm install minosd ./minosd-X.Y.Z.tgz -n minosd -f values.yaml
 ```

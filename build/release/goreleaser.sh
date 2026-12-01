@@ -89,7 +89,15 @@ publish)
     fail "$tag is not on main"
   [ -z "$(git status --porcelain)" ] || fail "the tree has changes; a release is built from the commit only"
   skip=()
-  if [ "${MINOSD_RELEASE_SIGN:-}" = true ]; then
+  case ${MINOSD_RELEASE_SIGN:-} in
+  true | false) ;;
+  *) fail "MINOSD_RELEASE_SIGN is '${MINOSD_RELEASE_SIGN:-}', not true or false" ;;
+  esac
+  if [ "$MINOSD_RELEASE_SIGN" = true ]; then
+    # Keyless signing takes this run's OIDC token: only GitHub's own
+    # runners sign, as for the images.
+    [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] ||
+      fail "the repository is public and this runner is '${RUNNER_ENVIRONMENT:-unknown}': a release is signed on a GitHub-hosted runner only"
     : "${COSIGN:?signing needs COSIGN}"
     PATH="$(cd "$(dirname "$COSIGN")" && pwd):$PATH"
     # The release notes give the cosign and attestation steps only then.
