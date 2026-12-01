@@ -4,7 +4,10 @@
 #   make api-check     fail if the generated spec or Go code differs from the tree
 #   make api-lint      lint api/openapi.yaml with the project ruleset
 #   make api-breaking  fail on breaking changes against the last release
-#   make test          go test ./..., and the development server under its tag
+#   make test          go test ./..., and the tests behind build tags; not part
+#                      of check, where race runs the same tests
+#   make test-norace   the tagged tests, and the tests whose bounds hold only
+#                      without the race detector, by name (part of check)
 #   make test-one PKG=./internal/auth RUN=TestName
 #                      one test of one package by its exact name (a subtest as
 #                      TestName/sub); fails when no test of that name ran, so a
@@ -17,10 +20,16 @@
 #                      a tag, or the built interface carries the development server
 #   make docs-links    fail if a relative link or #anchor in a Markdown file of the
 #                      repository does not resolve
-#   make check         all of the above, except api-gen
+#   make ci-changes-test
+#                      the table test of tools/ci-changes.sh, which says which
+#                      groups of check a change needs
+#   make check         all of the above, except api-gen and test, in five groups
+#                      that CI runs as parallel jobs (see below): check-contract,
+#                      check-go, check-stores, check-web, check-hub; each runs
+#                      alone too
 #
-# The targets of the hub (build, vet, race, store-gen, store-check) are at the end
-# of this file; make check runs them too, except store-gen.
+# The targets of the hub (build, vet, race, store-gen, store-check) are further
+# down in this file; make check runs them too, except store-gen.
 
 #   make stand-check   attach and detach on real Talos clusters; not part of check
 #   make stand-upgrade attach, upgrade Talos 1.13 to 1.14, detach; not part of check
@@ -120,6 +129,13 @@ SHA256SUM      := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum
 # pin that is too short, and reports success.
 sha256-is = { got=$$($(SHA256SUM) < $(1) | cut -d' ' -f1); [ -n "$$got" ] && [ "$$got" = "$(2)" ]; }
 
+# Downloads of pinned tools. curl's --retry alone retries only what it rates
+# transient (a timeout, 408, 429, 5xx); a release host also answers other
+# errors now and then (a 618 from GitHub's release storage was seen in CI),
+# so every failure is tried again, three times, two seconds apart. The
+# checksum check after the download stays what decides.
+FETCH_CURL := curl -fsSL --retry 3 --retry-all-errors --retry-delay 2
+
 # $(call fetch-tool,URL,SHA256): download the release archive URL, refuse it
 # unless its sha256 is SHA256, and unpack the binary named like the target
 # ($@) into the target's directory. A download that does not match is
@@ -127,16 +143,40 @@ sha256-is = { got=$$($(SHA256SUM) < $(1) | cut -d' ' -f1); [ -n "$$got" ] && [ "
 define fetch-tool
 @[ -n "$(2)" ] || { echo "no pinned build of $(@F) for $(UNAME_SM)"; exit 1; }
 mkdir -p $(@D)
-curl -fsSL --retry 3 -o $(@D)/download.tar.gz $(1) || exit 1; \
+$(FETCH_CURL) -o $(@D)/download.tar.gz $(1) || exit 1; \
 if ! $(call sha256-is,$(@D)/download.tar.gz,$(2)); then \
   rm -f $(@D)/download.tar.gz; echo "checksum mismatch for $(1)"; exit 1; fi; \
 tar -xzf $(@D)/download.tar.gz -C $(@D) $(@F) || exit 1; \
 rm -f $(@D)/download.tar.gz
 endef
 
-.PHONY: check api-gen api-check api-lint api-breaking test test-one test-pkg ci-lint docs-links
+.PHONY: check api-gen api-check api-lint api-breaking test test-tagged test-norace test-one test-pkg ci-lint docs-links
 
-check: api-check api-lint api-breaking test ci-lint docs-links
+# make check is the whole set, in five groups. CI runs each group as a job
+# of its own, in parallel, and tools/ci-changes.sh says which groups a change
+# needs (check-contract runs on every change):
+#
+#   check-contract  the API contract and its gates, the lint of the workflows,
+#                   the links of the docs, the chart, the table of
+#                   tools/ci-changes.sh
+#   check-go        format, vet, every test under the race detector, the
+#                   tests the race run cannot hold (test-norace), the
+#                   generated store and protocol code, the allow-list,
+#                   govulncheck
+#   check-stores    the PostgreSQL store and sign-in at Dex, in containers
+#   check-web       the interface: lint, types, unit tests, build, size
+#                   budget, smoke and timing in a browser
+#   check-hub       the hub binary with the interface embedded: its build,
+#                   its Go tests and browser smoke, what ships, the attach
+#                   inventory of the interface
+#
+# Each section below adds its targets to its group. make runs the
+# prerequisites of a target in the order written, one at a time.
+CHECK_GROUPS := check-contract check-go check-stores check-web check-hub
+.PHONY: $(CHECK_GROUPS) ci-changes-test
+check: $(CHECK_GROUPS)
+
+check-contract: api-check api-lint api-breaking ci-lint docs-links ci-changes-test
 
 # Node tools come from the committed lock file only, without install scripts.
 $(NODE_STAMP): $(API_DIR)/package.json $(API_DIR)/package-lock.json
@@ -201,15 +241,49 @@ api-breaking:
 	  echo "api-breaking: breaking changes found (errors or warnings); a change accepted on review goes into $(ACCEPTED)"; exit 1; fi; \
 	echo "api-breaking: no breaking change"
 
-# The second run is the development server of the interface, which exists
-# only under its build tag (see ship-check); the third is the development
-# commands under their tag: the reader of the chart's NetworkPolicy that
-# chart-check runs, the unpacker, and the check of the agent's image.
-test:
+# Every test without the race detector. Not part of check: race runs the
+# same tests, and test-norace what the race run cannot hold.
+test: test-tagged
 	go test -count=1 ./...
+
+# The tests behind a build tag, which go test ./... does not see: the
+# development server of the interface, which exists only under its tag (see
+# ship-check); the development commands under theirs (the reader of the
+# chart's NetworkPolicy that chart-check runs, the unpacker, and the check of
+# the agent's image); the agent's manage mode.
+test-tagged:
 	go test -count=1 -tags devserver ./web/devserver
 	go test -count=1 -tags devtool ./build/chart/netpol ./tools/unpackzip ./build/image/agentcheck
 	go test -count=1 -tags manage ./cmd/minosd-agent/
+
+# What the race run of check cannot hold: the tagged tests, and the tests
+# whose bounds of memory or time hold only without the race detector (it
+# allocates for itself and slows the hub several times), run here without
+# it, each by name. A name that no longer runs fails, so a renamed test is
+# not lost. A test that learns to skip or loosen under the race detector
+# (raceDetector in internal/hub/apiserver, raceBuild in
+# internal/api/conformance) is named here.
+#   TestAWideSnapshotIsDerivedInItsOwnSize   the 32 MiB allocation bound
+#   TestTheWorstViewFitsTheHub               skipped under race: the memory of the worst view
+#   TestASearchOfAThousandMachines           the 50 ms budget of a search
+#   TestASnapshotOfTheLinkIsWhatTheAPIShows  the 2 s bound (10 s under race)
+NORACE_TESTS := \
+  ./internal/hub/apiserver:TestAWideSnapshotIsDerivedInItsOwnSize \
+  ./internal/hub/apiserver:TestTheWorstViewFitsTheHub \
+  ./internal/api/conformance:TestASearchOfAThousandMachines \
+  ./internal/api/conformance:TestASnapshotOfTheLinkIsWhatTheAPIShows
+test-norace: test-tagged
+	@for t in $(NORACE_TESTS); do \
+	  pkg=$${t%%:*}; name=$${t#*:}; echo "go test -count=1 -v -run '^$$name\$$' $$pkg"; \
+	  out=$$(go test -count=1 -v -run "^$$name\$$" $$pkg 2>&1); rc=$$?; \
+	  printf '%s\n' "$$out"; \
+	  if [ $$rc -ne 0 ]; then exit $$rc; fi; \
+	  printf '%s\n' "$$out" | grep -q -- "^--- PASS: $$name " || { echo "test-norace: $$name did not run in $$pkg"; exit 1; }; \
+	done
+
+# The table of tools/ci-changes.sh: which groups of check a change needs.
+ci-changes-test:
+	tools/ci-changes-test.sh
 
 # One test by its exact name, for runs on the project's runner that need a
 # single test (a mutation seen red, a flaky test repeated): the runner passes
@@ -289,7 +363,8 @@ STORE_WORK   := tmp/_store
 
 .PHONY: build fmt-check vet race store-gen store-check
 
-check: build fmt-check vet race store-check
+check-go: fmt-check vet race test-norace store-check
+check-hub: build
 
 # The binary must build without cgo: it is shipped static. The tag webui
 # embeds the production build of the interface (web/embed_built.go); without
@@ -397,7 +472,7 @@ POSTGRES_WORK  := $(STORE_WORK)/postgres-test
 .PHONY: store-gen-postgres store-check-postgres store-postgres-test
 store-gen: store-gen-postgres
 store-check: store-check-postgres
-check: store-postgres-test
+check-stores: store-postgres-test
 
 store-gen-postgres: $(SQLC)
 	cd $(STORE_POSTGRES) && $(CURDIR)/$(SQLC) generate
@@ -465,7 +540,7 @@ DEX_IMAGE := ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da88517
 DEX_WORK  := tmp/_auth/dex-test
 
 .PHONY: auth-dex-test
-check: auth-dex-test
+check-stores: auth-dex-test
 
 auth-dex-test:
 	@command -v docker >/dev/null 2>&1 || { echo "auth-dex-test: docker is not on PATH: sign-in is tested against Dex in a container"; exit 1; }
@@ -660,7 +735,7 @@ IMAGE_ANNOTATIONS := $(subst --image-label=,--image-annotation=,$(IMAGE_LABELS))
 
 .PHONY: chart-check chart-test-stand image-build image-reproducible
 
-check: chart-check
+check-contract: chart-check
 
 $(HELM):
 	@[ -n "$(HELM_SHA256)" ] || { echo "no pinned build of helm for $(UNAME_SM)"; exit 1; }
@@ -859,7 +934,7 @@ TALOSCTL_114 := .tools/talosctl-$(TALOSCTL_114_VERSION)/talosctl
 define fetch-binary
 @[ -n "$(2)" ] || { echo "no pinned build of $(@F) for $(UNAME_SM)"; exit 1; }
 mkdir -p $(@D)
-curl -fsSL --retry 3 -o $@.download $(1) || exit 1; \
+$(FETCH_CURL) -o $@.download $(1) || exit 1; \
 if ! $(call sha256-is,$@.download,$(2)); then \
   rm -f $@.download; echo "checksum mismatch for $(1)"; exit 1; fi; \
 chmod 0755 $@.download && mv $@.download $@
@@ -895,14 +970,15 @@ allowlist-check:
 	$(ALLOWLIST_GEN) -check -line 1.14
 	$(ALLOWLIST_GEN_113) -check -line 1.13
 
-check: allowlist-check
+check-go: allowlist-check
 
 # The marker test generates its configurations with the talosctl of each
-# line, and fails when one is missing.
-test: $(TALOSCTL_113) $(TALOSCTL_114)
-test: export MINOSD_TALOSCTL_1_13 := $(CURDIR)/$(TALOSCTL_113)
-test: export MINOSD_TALOSCTL_1_14 := $(CURDIR)/$(TALOSCTL_114)
-test: export MINOSD_REQUIRE_TALOSCTL := 1
+# line, and fails when one is missing: under the race detector in check, and
+# in make test.
+test race: $(TALOSCTL_113) $(TALOSCTL_114)
+test race: export MINOSD_TALOSCTL_1_13 := $(CURDIR)/$(TALOSCTL_113)
+test race: export MINOSD_TALOSCTL_1_14 := $(CURDIR)/$(TALOSCTL_114)
+test race: export MINOSD_REQUIRE_TALOSCTL := 1
 
 # Against the stands of this machine, from the host, with their own
 # talosconfig files; see docs/design/agent-observe.md. The stands are
@@ -942,7 +1018,8 @@ WEB_GEN_CHECK := $(WEB_WORK)/gen-check
 WEB_DEVSERVER := $(WEB_WORK)/devserver
 
 .PHONY: web-gen web-check web-build web-budget web-smoke web-timing web-browser web-devserver web-embed-test web-smoke-hub
-check: web-check web-build web-budget web-smoke web-timing web-embed-test web-smoke-hub
+check-web: web-check web-build web-budget web-smoke web-timing
+check-hub: web-embed-test web-smoke-hub
 
 # The interface's tools come from its lock file only, without install
 # scripts. The go.mod written into node_modules keeps the go command's ./...
@@ -1016,7 +1093,7 @@ web-smoke-hub: build web-browser
 WEB_INVENTORY_TEST := go test -count=1 -run '^TestWebInventory$$' ./internal/attach
 
 .PHONY: web-inventory-gen web-inventory-check
-check: web-inventory-check
+check-hub: web-inventory-check
 
 web-inventory-gen:
 	$(WEB_INVENTORY_TEST) -update
@@ -1045,7 +1122,7 @@ DEV_BINARIES   := devserver devserver.exe $(WEB_DIR)/devserver.exe \
 LIST_MAINS     := -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./...
 
 .PHONY: ship-check
-check: ship-check
+check-hub: ship-check
 
 ship-check: web-build build
 	@fail=0; \
@@ -1516,7 +1593,7 @@ VULN_CANARY_ID := GO-2021-0113
 VULN_ALLOWLIST_113 := $(VULN_WORK)/allowlist-gen-1.13
 
 .PHONY: vulncheck
-check: vulncheck
+check-go: vulncheck
 
 vulncheck:
 	rm -rf $(VULN_CANARY) $(VULN_CANARY_BIN) && mkdir -p $(VULN_CANARY)
@@ -1591,7 +1668,7 @@ PROTO_WORK   := tmp/_proto
 
 .PHONY: proto-gen proto-check proto-plugins
 
-check: proto-check
+check-go: proto-check
 
 # A download that does not match the pinned checksum is deleted, never run.
 # The archive is unpacked beside its place and moved there whole: a download
@@ -1600,7 +1677,7 @@ check: proto-check
 $(PROTOC):
 	@[ -n "$(PROTOC_SHA256)" ] || { echo "no pinned build of protoc for $(UNAME_SM)"; exit 1; }
 	rm -rf $(PROTOC_DIR).unpacking && mkdir -p $(PROTOC_DIR).unpacking
-	curl -fsSL --retry 3 -o $(PROTOC_DIR).unpacking/download.zip $(PROTOC_URL) || { rm -rf $(PROTOC_DIR).unpacking; exit 1; }; \
+	$(FETCH_CURL) -o $(PROTOC_DIR).unpacking/download.zip $(PROTOC_URL) || { rm -rf $(PROTOC_DIR).unpacking; exit 1; }; \
 	if ! $(call sha256-is,$(PROTOC_DIR).unpacking/download.zip,$(PROTOC_SHA256)); then \
 	  rm -rf $(PROTOC_DIR).unpacking; echo "checksum mismatch for $(PROTOC_URL)"; exit 1; fi; \
 	mkdir $(PROTOC_DIR).unpacking/tree || exit 1; \

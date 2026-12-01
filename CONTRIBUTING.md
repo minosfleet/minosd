@@ -54,11 +54,25 @@ The first run downloads the pinned tools into `.tools/`, each checked
 against its checksum, the interface's packages from
 `web/package-lock.json`, and the headless Chromium that Playwright pins.
 
+`make check` is five groups, each a target that also runs alone:
+`check-contract` (the API contract and its gates, the lint of the
+workflows, the links of the docs, the chart), `check-go` (format, vet, the
+tests under the race detector and `make test-norace`, the generated code,
+govulncheck), `check-stores` (PostgreSQL and Dex in containers),
+`check-web` (the interface) and `check-hub` (the hub binary with the
+interface embedded). CI runs them as parallel jobs, only the groups a pull
+request's changed paths need (`tools/ci-changes.sh`, tested by
+`make ci-changes-test`), every group on a push to `main`, and reports one
+result, "checks passed". The tests run once, under the race detector;
+`make test-norace` runs, without it, the tests behind a build tag and the
+tests whose bounds of memory or time hold only without it.
+
 The parts you will run most often:
 
 ```sh
 make check                          # everything CI runs
-make test                           # go test ./... and the tagged test packages
+make check-go                       # one group of it (also check-contract, check-stores, check-web, check-hub)
+make test                           # go test ./... and the tagged test packages, without the race detector (not part of check)
 make test-one PKG=./internal/x RUN=TestName    # one test by its exact name
 make test-pkg PKG=./internal/x      # every test of one package
 make build                          # the hub without cgo, with the interface embedded
