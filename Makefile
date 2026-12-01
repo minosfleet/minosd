@@ -1423,7 +1423,11 @@ release-publish: $(GORELEASER) $(SYFT) $(COSIGN) web-build
 #                                 the digest compare, the release tags with
 #                                 docker buildx, the chart, and signatures with
 #                                 a key made for the run (no public log), each
-#                                 read back. Needs Docker with buildx
+#                                 read back; then a re-run, which must move
+#                                 nothing, and two runs that must stop: another
+#                                 chart under the version, and a release tag
+#                                 moved (build/release/rehearse.sh). Needs
+#                                 Docker with buildx
 #   make release-images-publish   the release workflow only, on a tag: push to
 #                                 ghcr.io under the repository's owner, and sign
 #                                 while the repository is public
@@ -1448,7 +1452,7 @@ release-images-rehearse: $(RELEASE_IMAGES_DEPS) $(COSIGN)
 	port=$$(docker port $$name 5000/tcp | sed -n 's/^127\.0\.0\.1:\([0-9]*\)$$/\1/p' | head -1); \
 	[ -n "$$port" ] || { echo "release-images-rehearse: the registry has no port"; exit 1; }; \
 	for i in $$(seq 1 50); do curl -fsS -o /dev/null http://localhost:$$port/v2/ && break; sleep 0.2; done; \
-	$(RELEASE_IMAGES_ENV) COSIGN=$(CURDIR)/$(COSIGN) build/release/images.sh rehearse localhost:$$port
+	$(RELEASE_IMAGES_ENV) COSIGN=$(CURDIR)/$(COSIGN) build/release/rehearse.sh localhost:$$port
 
 release-images-publish: $(RELEASE_IMAGES_DEPS) $(COSIGN)
 	$(RELEASE_IMAGES_ENV) COSIGN=$(CURDIR)/$(COSIGN) build/release/images.sh publish
