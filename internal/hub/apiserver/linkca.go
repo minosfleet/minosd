@@ -30,7 +30,7 @@ func (s *Server) GetLinkCA(context.Context, server.GetLinkCARequestObject) (serv
 	}
 	sum := sha256.Sum256(cert.Raw)
 	return server.GetLinkCA200JSONResponse(server.LinkCA{
-		Authority: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})),
+		Authority:   string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})),
 		Fingerprint: hex.EncodeToString(sum[:]),
 	}), nil
 }
