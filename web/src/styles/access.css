@@ -30,3 +30,4 @@ nav.acc-tabs { gap: 4px; height: auto; margin: 0 -28px 20px; padding: 6px 28px 0
 .t tr.den td { background: color-mix(in srgb, var(--warn-soft) 70%, var(--panel)); }
 .t tr.picked td { background: var(--primary-soft); }
 @media (max-width: 1180px) { .audit.chosen { grid-template-columns: minmax(0, 1fr); } }
+
