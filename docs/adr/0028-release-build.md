@@ -58,3 +58,8 @@ CI job rebuilds and compares. Two facts found while building it, on
 - The compared builds run in one checkout; a build on another machine is
   not compared.
 - The image and the chart are not part of a release yet.
+
+Later (2026-12-01): CI runs on pull requests only, not on a push to `main`;
+`make release-reproducible` runs when a change touches the code or the
+interface (`tools/ci-changes.sh`). Its first build may take a restored Go
+build cache; the second still starts from an empty one.
