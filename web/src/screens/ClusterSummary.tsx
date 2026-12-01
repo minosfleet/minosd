@@ -39,17 +39,19 @@ function Summary({ c }: { c: Cluster }) {
   const now = useNow();
   const health = useQuery(getGetClusterHealthQueryOptions(c.id));
   const all = useClusterMachines(c.id, Boolean(c.observed));
-  // Paths of the intent where a node differs or cannot take it. The overview
-  // waits for this read, so that nothing moves when its band arrives.
+  // Paths of the intent where a node differs or cannot take it.
   const intent = useIntentPaths(c.id, ["differs", "invalid"]);
-  // Waited for like the intent: nothing moves when it arrives.
   const components = useQuery(getGetClusterComponentsQueryOptions(c.id));
   const issues = [...issuesOf(c), ...intentIssue(c, intent.data?.items.length ?? 0)];
   const hostname = (id: string | undefined) => (id ? (all.hostnames.get(id) ?? id) : "the cluster");
   // What the agent reported is grey, as last known, unless the cluster is connected.
   const known = lastKnown(c.attachment.state, health.data?.observedAt ?? c.attachment.lastSeenAt, now);
   const o = c.observed;
-  if (intent.isPending || components.isPending) {
+  // The overview is drawn once every read has answered or failed: each card's
+  // rows push the cards under it down, and the machines' hostnames widen the
+  // conditions and the etcd members. The machines are not read for a cluster
+  // never observed.
+  if (intent.isPending || components.isPending || health.isPending || (o && !all.settled)) {
     return null;
   }
   const commands = [...new Set(issues.flatMap((i) => i.commands))];
