@@ -159,14 +159,15 @@ In this version:
   local OCI layout and check them; a release publishes the same builds
   ([releases](release.md#what-a-release-publishes)). `make stand-check`
   still runs a pause image in the agent's place ([attach](attach.md#limits)).
-- **`minosctl` has seven commands besides `version`: `attach`, `detach`,
-  `manage`, `login`, `whoami`, `token` and `intent`.** `attach`, `detach`
+- **`minosctl` has eight commands besides `version`: `attach`, `detach`,
+  `manage`, `login`, `whoami`, `token`, `intent` and `link-ca`.** `attach`, `detach`
   and `manage` talk to the cluster's Kubernetes and Talos APIs themselves,
   with your kubeconfig and talosconfig, and not to the hub
   ([attach](attach.md), [the manage mode](agent.md#the-manage-mode));
   `login` signs you in to the hub, `whoami` asks it who a token is,
-  `token` lists, creates and revokes tokens, and `intent` formats or
-  rewrites an intent's file through the hub. Everything else on the hub's
+  `token` lists, creates and revokes tokens, `intent` formats or
+  rewrites an intent's file through the hub, and `link-ca` saves the hub's
+  link CA certificate for `attach --hub-ca-file`. Everything else on the hub's
   side (join tokens, users and role bindings, intents, apply requests, and
   the hub's side of detach, which forgets a cluster and deletes its join
   tokens) is a call of the hub's API or the console, with no `minosctl`

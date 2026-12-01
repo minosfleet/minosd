@@ -548,6 +548,13 @@ mode:
 - **The hub's CA certificate** in `--hub-ca-file` is the only authority the
   agent trusts for the hub. The file must hold CA certificates that are
   valid now and nothing else; a file with a key in it is refused.
+  `minosctl link-ca --out ca.pem` saves it from the hub's API
+  (`GET /api/v1alpha1/link-ca`, for anyone with a grant) and prints its
+  SHA-256 fingerprint: compare that with the hub's log line "the link CA
+  was loaded" (field `fingerprint`) before you give the file to attach. It
+  takes the credential of `minosctl login`, or `--token-file` with
+  `--hub-url`, and never overwrites a file. The hub serves the certificate
+  only, never its key.
 - **The agent image must be pinned by digest.**
 - **The digest key Secret is created empty.** The agent fills it once, in
   the cluster, with the key under which it digests what it does not send in
@@ -1380,7 +1387,8 @@ namespace does not go.
   `--agent-image` and `--agent-manage-image` take either, pinned by digest. A cluster attached through a hub's one-time link has no
   `manage.yaml`: run `minosctl attach` with the same `--cluster-id`,
   `--hub-url`, `--hub-ca-file` (the certificate in the ConfigMap
-  `minosd-system/minosd-agent-hub`), `--agent-image` (the image of the
+  `minosd-system/minosd-agent-hub`, or saved by `minosctl link-ca`),
+  `--agent-image` (the image of the
   Deployment `minosd-agent`) and the line, any `--join-token-file` (only
   its path is checked, and only `manage.yaml` of that run is applied), and
   `--agent-manage-image`. `make stand-check` runs a pause image in its place;
