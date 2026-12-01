@@ -181,6 +181,39 @@ for (const last of ["paths", "reports", "layers"]) {
   });
 }
 
+for (const last of ["intent/paths", "components", "health", "machines"]) {
+  test(`nothing moves on a cluster's overview when its ${last} answer last`, async ({ page, request }) => {
+    // The overview reads the intent's paths, the components, the health and
+    // the machines side by side; any may answer last. Each card's rows push
+    // the cards under it down, and the hostnames of the machines widen the
+    // conditions and the etcd members. A tall window keeps every card in
+    // sight: a shift below the window is not counted.
+    const cl = await clusterId(request, DEMO, "prod-us-gw");
+    await page.setViewportSize({ width: 1440, height: 2400 });
+    const others = ["intent/paths", "components", "health", "machines"]
+      .filter((r) => r !== last)
+      .map((r) => page.waitForResponse((res) => new URL(res.url()).pathname === `${api}/clusters/${cl}/${r}`));
+    await page.route(
+      (url) => url.pathname === `${api}/clusters/${cl}/${last}`,
+      async (route) => {
+        await Promise.all(others);
+        await page.waitForTimeout(300);
+        await route.continue();
+      },
+    );
+    await recordShifts(page);
+    const path = `/clusters/${cl}`;
+    await page.goto(DEMO + path);
+    await settled(page, "prod-us-gw");
+    for (const table of ["Health conditions", "Components", "etcd members", "Versions on the machines"]) {
+      await expect(page.locator(`main table[aria-label='${table}'] tbody tr[data-row]`).first()).toBeVisible();
+    }
+    await expect(page.locator("main table[aria-label^='Machines of'] tbody tr[data-row]").first()).toBeVisible();
+    await page.waitForTimeout(500);
+    await nothingMoved(page, path);
+  });
+}
+
 test("nothing moves on a cluster's attachment tab when its join tokens answer after the page is drawn", async ({ page, request }) => {
   // The list of tokens is held until the page is drawn without it.
   const cl = await clusterId(request, DEMO, "prod-us-gw");
