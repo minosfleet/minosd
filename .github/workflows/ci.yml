@@ -206,7 +206,20 @@ jobs:
         part: [check-web-main, web-timing]
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
+    # On hosted runners the browser tests run in Playwright's image (see
+    # PLAYWRIGHT_IMAGE in the Makefile and docs/dependencies.md): its
+    # version is that of @playwright/test in web/package-lock.json, raised
+    # with it. Not on the project's runner, whose jobs run in a container
+    # of their own.
+    env:
+      PLAYWRIGHT_IMAGE: ${{ !(vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && 'mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe' || '' }}
     steps:
+      # The image is about 1 GB: its pull starts now and runs while the
+      # interface builds; make web-browser waits for it.
+      - name: Start pulling the browser image
+        if: env.PLAYWRIGHT_IMAGE != ''
+        run: nohup docker pull -q "$PLAYWRIGHT_IMAGE" >"$RUNNER_TEMP/browser-image-pull.log" 2>&1 &
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -235,7 +248,20 @@ jobs:
     if: needs.changes.outputs.hub == 'true'
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
+    # On hosted runners the browser tests run in Playwright's image (see
+    # PLAYWRIGHT_IMAGE in the Makefile and docs/dependencies.md): its
+    # version is that of @playwright/test in web/package-lock.json, raised
+    # with it. Not on the project's runner, whose jobs run in a container
+    # of their own.
+    env:
+      PLAYWRIGHT_IMAGE: ${{ !(vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && 'mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe' || '' }}
     steps:
+      # The image is about 1 GB: its pull starts now and runs while the
+      # interface builds; make web-browser waits for it.
+      - name: Start pulling the browser image
+        if: env.PLAYWRIGHT_IMAGE != ''
+        run: nohup docker pull -q "$PLAYWRIGHT_IMAGE" >"$RUNNER_TEMP/browser-image-pull.log" 2>&1 &
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
