@@ -294,6 +294,44 @@ jobs:
 
       - run: make release-reproducible
 
+  # TEMPORARY, never merged: measures on hosted runners.
+  measure:
+    name: measure ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: machine
+        run: nproc; grep -m1 'model name' /proc/cpuinfo; free -g
+      - name: pull the Playwright image
+        run: |
+          s=$(date +%s.%N)
+          docker pull mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe >/dev/null
+          echo "PULL SECONDS $(echo "$(date +%s.%N) - $s" | bc)"
+          s=$(date +%s.%N)
+          docker run --rm mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe sh -c 'ls /ms-playwright; node --version; id -u; command -v git || echo no-git'
+          echo "RUN SECONDS $(echo "$(date +%s.%N) - $s" | bc)"
+      - name: build and browser
+        run: make web-build web-browser web-devserver
+      - name: the move timing, repeated
+        run: |
+          cd web && MINOSD_DEVSERVER="$PWD/../tmp/_web/devserver" ./node_modules/.bin/playwright test --config playwright.timing.config.ts -g "moving between screens" --repeat-each=15 --reporter=line || true
+
   # One result for the whole run, whatever ran: red when a job failed or was
   # cancelled, or when the run could not be told what to run. A job the
   # change did not need is skipped, and a skipped job counts as passed. The
