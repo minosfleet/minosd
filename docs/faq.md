@@ -294,3 +294,4 @@ Deleting the cluster in the hub only makes the hub forget it and delete
 its join tokens, link bindings and session; it changes nothing in the
 cluster. *Built* in the API. The agent's certificate is then answered
 `unknown`, and the agent stops reporting.
+
