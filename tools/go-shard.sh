@@ -5,10 +5,15 @@
 #   tools/go-shard.sh I/N [TARGET...]   the units of shard I of N, one per
 #                                       line: a package as ./path, or a make
 #                                       target as make:TARGET
-#   tools/go-shard.sh measure [LOG...]  weights from the logs of shard runs
-#                                       (the lines "ok <package> <seconds>s"
-#                                       and "check-go-shard: make:<target>
-#                                       took <seconds>s"), in the form of
+#   tools/go-shard.sh measure [LOG...]  weights from the logs of shard runs:
+#                                       the lines "ok <package> <seconds>s"
+#                                       of the race run only (between
+#                                       "check-go-shard I/N:" and
+#                                       "check-go-shard: the race run
+#                                       ended"; the targets run some of the
+#                                       same packages again), and the lines
+#                                       "check-go-shard: make:<target> took
+#                                       <seconds>s"; in the form of
 #                                       tools/go-shard-weights.txt
 #
 # The units are every package of "go list ./..." (run under the race
@@ -36,6 +41,9 @@ if [ "$1" = measure ]; then
   shift
   # A timestamp of the Actions log may lead each line.
   cat "$@" | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]*Z //' | awk -v mod="$(go list -m)/" '
+    $1 == "check-go-shard" && $2 ~ /^[0-9]+\/[0-9]+:$/ { race = 1; next }
+    $0 ~ /^check-go-shard: the race run ended/ { race = 0; next }
+    !race && ($1 == "ok" || $1 == "?") { next }
     $1 == "ok" && $3 ~ /^[0-9.]+s$/ {
       p = $2; sub("^" mod, "./", p); if (p == mod) p = "."
       t = $3; sub("s$", "", t); w[p] = t; next }

@@ -305,6 +305,7 @@ check-go-shard:
 	echo "check-go-shard $(SHARD):" $$pkgs $$(printf 'make:%s ' $$targets); \
 	rc=0; \
 	if [ -n "$$pkgs" ]; then CGO_ENABLED=1 go test -count=1 -race $$pkgs || rc=1; fi; \
+	echo "check-go-shard: the race run ended"; \
 	for t in $$targets; do \
 	  start=$$(date +%s); $(MAKE) --no-print-directory $$t || rc=1; \
 	  echo "check-go-shard: make:$$t took $$(( $$(date +%s) - start ))s"; \
