@@ -193,3 +193,39 @@ func TestBuildTagsReadsAGoBinary(t *testing.T) {
 		t.Error("buildTags read build information from no binary")
 	}
 }
+
+// -kind reads the tags from real Go binaries in the layout: an observe
+// image refuses a binary built with the tag manage, a manage image one
+// built without it, and each takes its own.
+func TestTheKindIsReadFromTheImage(t *testing.T) {
+	plain := map[string][]byte{"amd64": binaryOf(t, "amd64"), "arm64": binaryOf(t, "arm64")}
+	manage := map[string][]byte{"amd64": binaryOf(t, "amd64", "-tags=manage"), "arm64": binaryOf(t, "arm64", "-tags=manage")}
+	imageOf := func(bins map[string][]byte) []image {
+		return []image{
+			{arch: "amd64", user: "65532", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": bins["amd64"]}},
+			{arch: "arm64", user: "65532", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": bins["arm64"]}},
+		}
+	}
+	for _, c := range []struct {
+		name string
+		bins map[string][]byte
+		kind string
+		want string // "" when the image passes
+	}{
+		{"observe built plain", plain, "observe", ""},
+		{"observe built with manage", manage, "observe", "must not carry the apply engine"},
+		{"manage built with manage", manage, "manage", ""},
+		{"manage built plain", plain, "manage", "needs the tag manage"},
+	} {
+		problems, _, err := check(layoutOf(t, imageOf(c.bins)...), "65532", c.kind)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		switch {
+		case c.want == "" && len(problems) != 0:
+			t.Errorf("%s: refused: %q", c.name, problems)
+		case c.want != "" && (len(problems) != 2 || !strings.Contains(problems[0], c.want) || !strings.Contains(problems[1], c.want)):
+			t.Errorf("%s: the check said %q, want %q for both platforms", c.name, problems, c.want)
+		}
+	}
+}
