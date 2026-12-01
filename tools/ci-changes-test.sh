@@ -1,9 +1,10 @@
 #!/bin/sh
 # The table test of tools/ci-changes.sh (make ci-changes-test): one case
 # for each row of its table, unknown paths and an empty list run
-# everything, a rename lists the path it left, and every Markdown file that
-# a Go file of the repository names (os.ReadFile("../../docs/hub.md")) is
-# sent to the Go group.
+# everything, a rename lists the path it left, every package the
+# development server is built from is sent to the web group, and every
+# Markdown file that a Go file of the repository names
+# (os.ReadFile("../../docs/hub.md")) is sent to the Go group.
 set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd)
@@ -21,7 +22,7 @@ want() {
   fi
 }
 ALL='go=true stores=true web=true hub=true'
-GO='go=true stores=true web=false hub=true'
+GO='go=true stores=true web=true hub=true'
 GO_ONLY='go=true stores=false web=false hub=false'
 WEB='go=false stores=false web=true hub=true'
 WEB_GO='go=true stores=false web=true hub=true'
@@ -46,6 +47,8 @@ want "the hub's code" "$GO" internal/hub/hub.go
 want "a command" "$GO" cmd/minosctl/main.go
 want "a schema README beside Go code" "$GO" internal/intent/validate/schemas/README.md
 want "the protocol" "$GO" proto/minosd/link/v1alpha1/link.proto
+want "a new protocol file" "$GO" proto/x.proto
+want "the search the development server answers with" "$GO" internal/api/search/x.go
 # The interface.
 want "the interface's handler" "$WEB_GO" web/handler.go
 want "the development server" "$WEB_GO" web/devserver/main.go
@@ -92,6 +95,29 @@ if [ "$got" = "$GO" ]; then
 else
   echo "  FAIL a Go file moved into docs/ runs the Go group: got '$got', want '$GO'"
   fail=1
+fi
+
+# Every package the development server is built from must reach the web
+# group: the browser checks of check-web run against it. Without a go
+# command (a bare shell) this part cannot run and fails.
+module=$(go list -m) || { echo "  FAIL go list -m"; exit 1; }
+deps=$(go list -tags devserver -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./web/devserver) ||
+  { echo "  FAIL go list -deps ./web/devserver"; exit 1; }
+own=0
+for pkg in $deps; do
+  case "$pkg" in "$module"/*) ;; *) continue ;; esac
+  dir=${pkg#"$module"/}
+  own=$((own + 1))
+  case "$(printf '%s\n' "$dir/x.go" | tools/ci-changes.sh)" in
+    *web=true*) ;;
+    *) echo "  FAIL the development server is built from $dir, which does not run the web group"; fail=1 ;;
+  esac
+done
+if [ "$own" -eq 0 ]; then
+  echo "  FAIL go list names no package of $module under ./web/devserver"
+  fail=1
+else
+  echo "  ok   the $own packages the development server is built from run the web group"
 fi
 
 # Every Markdown file a Go file names, as a path from its own directory
