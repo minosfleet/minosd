@@ -81,7 +81,7 @@ fi
 # The workflow: the matrix is 1..N and each job passes /N.
 wf=.github/workflows/ci.yml
 list=$(sed -n 's/^ *shard: *\[\([0-9, ]*\)\].*/\1/p' "$wf" | tr -d ' ')
-wn=$(sed -n 's/.*SHARD=\${{ matrix.shard }}\/\([0-9][0-9]*\).*/\1/p' "$wf" | sort -u)
+wn=$(sed -n 's/.*\${{ matrix.shard }}\/\([0-9][0-9]*\).*/\1/p' "$wf" | sort -u)
 if [ -z "$list" ] || [ -z "$wn" ] || [ "$(echo "$wn" | wc -l)" -ne 1 ]; then
   bad "$wf: no single shard matrix and SHARD=\${{ matrix.shard }}/N found"
 else
