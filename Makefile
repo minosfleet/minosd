@@ -15,6 +15,11 @@
 #   make test-pkg PKG=./internal/auth
 #                      every test of one package (COUNT=n repeats it); fails
 #                      when no test ran. Not part of check.
+#   make web-test-one FILE="src/a.test.tsx [src/b.test.tsx]"
+#                      the interface's unit tests of the files, each run a new
+#                      process (COUNT=n repeats it, NAME=text keeps the tests
+#                      whose name holds it); fails when no test ran. Not part
+#                      of check.
 #   make ci-lint       lint the GitHub workflows and the Dependabot settings
 #   make ship-check    fail if a command other than the shipped ones builds without
 #                      a tag, or the built interface carries the development server
@@ -1053,7 +1058,7 @@ WEB_WORK      := tmp/_web
 WEB_GEN_CHECK := $(WEB_WORK)/gen-check
 WEB_DEVSERVER := $(WEB_WORK)/devserver
 
-.PHONY: web-gen web-check web-build web-budget web-smoke web-timing web-browser web-devserver web-embed-test web-smoke-hub
+.PHONY: web-gen web-check web-test-one web-build web-budget web-smoke web-timing web-browser web-devserver web-embed-test web-smoke-hub
 check-web: check-web-main web-timing
 .PHONY: check-web-main
 check-web-main: web-check web-build web-budget web-smoke
@@ -1084,6 +1089,16 @@ web-check: $(WEB_STAMP)
 	if ! diff -ru $(WEB_DIR)/src/api/gen $(WEB_GEN_CHECK)/src/api/gen; then \
 	  echo "web-check: $(WEB_DIR)/src/api/gen differs from what $(SPEC) generates; run make web-gen"; exit 1; fi; \
 	echo "web-check: dependencies, lint, types, unit tests and the generated client are in order"
+
+# Each run is a new vitest process, so every module is imported cold, as in
+# the first test of a file in web-check.
+web-test-one: $(WEB_STAMP)
+	@[ -n "$(FILE)" ] || { echo "web-test-one: give FILE=src/path.test.tsx"; exit 2; }
+	@cd $(WEB_DIR) && n=$(or $(COUNT),1); i=0; while [ $$i -lt $$n ]; do i=$$((i+1)); \
+	  out=$$($(WEB_BIN)/vitest run --project interface $(if $(NAME),-t '$(NAME)') $(FILE) 2>&1); rc=$$?; \
+	  if [ $$rc -ne 0 ]; then printf '%s\n' "$$out"; echo "web-test-one: run $$i of $$n failed"; exit 1; fi; \
+	  printf '%s\n' "$$out" | grep -Eq 'Tests +[0-9]+ passed' || { printf '%s\n' "$$out"; echo "web-test-one: no test ran in $(FILE)"; exit 1; }; \
+	done; printf '%s\n' "$$out" | grep -E 'Tests +'; echo "web-test-one: $$n runs of $(FILE) passed"
 
 web-build: $(WEB_STAMP)
 	cd $(WEB_DIR) && $(WEB_BIN)/vite build --logLevel warn
