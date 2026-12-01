@@ -15,7 +15,7 @@
 #   make test-pkg PKG=./internal/auth
 #                      every test of one package (COUNT=n repeats it); fails
 #                      when no test ran. Not part of check.
-#   make web-test-one FILE="src/a.test.tsx [src/b.test.tsx]"
+#   make web-test-one FILE=src/a.test.tsx[,src/b.test.tsx]
 #                      the interface's unit tests of the files, each run a new
 #                      process (COUNT=n repeats it, NAME=text keeps the tests
 #                      whose name holds it); fails when no test ran. Not part
@@ -1095,7 +1095,7 @@ web-check: $(WEB_STAMP)
 web-test-one: $(WEB_STAMP)
 	@[ -n "$(FILE)" ] || { echo "web-test-one: give FILE=src/path.test.tsx"; exit 2; }
 	@cd $(WEB_DIR) && n=$(or $(COUNT),1); i=0; while [ $$i -lt $$n ]; do i=$$((i+1)); \
-	  out=$$($(WEB_BIN)/vitest run --project interface $(if $(NAME),-t '$(NAME)') $(FILE) 2>&1); rc=$$?; \
+	  out=$$($(WEB_BIN)/vitest run --project interface $(if $(NAME),-t '$(NAME)') $(subst $(comma), ,$(FILE)) 2>&1); rc=$$?; \
 	  if [ $$rc -ne 0 ]; then printf '%s\n' "$$out"; echo "web-test-one: run $$i of $$n failed"; exit 1; fi; \
 	  printf '%s\n' "$$out" | grep -Eq 'Tests +[0-9]+ passed' || { printf '%s\n' "$$out"; echo "web-test-one: no test ran in $(FILE)"; exit 1; }; \
 	done; printf '%s\n' "$$out" | grep -E 'Tests +'; echo "web-test-one: $$n runs of $(FILE) passed"
