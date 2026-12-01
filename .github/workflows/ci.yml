@@ -34,7 +34,7 @@ concurrency:
 # to end saves it when no cache had that key. A pull request's cache is seen
 # only by that pull request's later runs. The jobs share a key by what they
 # build: plain builds (go-static, stores, web, hub: go.sum), the race builds
-# of the shards (go.sum and the weights), the release's static builds
+# of the shards (go.mod and go.sum), the release's static builds
 # (go.sum and the goreleaser configuration). Modules restored from the cache
 # are those the go command checked against go.sum when it downloaded them.
 #
@@ -155,10 +155,12 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          # The shards build under the race detector: a cache of their own.
+          # The shards build under the race detector: a cache of their own,
+          # keyed on what changes the dependencies' builds (go.mod also
+          # names the toolchain).
           cache-dependency-path: |
+            go.mod
             go.sum
-            tools/go-shard-weights.txt
 
       - run: make check-go-shard SHARD=${{ matrix.shard }}/6
 
@@ -185,9 +187,16 @@ jobs:
   # The interface: lint, types, unit tests, build, size budget, smoke and
   # timing in a browser (its development server is Go).
   web:
-    name: make check-web
+    name: make ${{ matrix.part }}
     needs: changes
     if: needs.changes.outputs.web == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # check-web in two jobs: the timing budget runs alone on one worker
+        # and takes as long as the smoke test, so it gets a runner of its
+        # own. The two parts are the prerequisites of check-web.
+        part: [check-web-main, web-timing]
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -209,7 +218,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - run: make check-web
+      - run: make ${{ matrix.part }}
 
   # The hub binary with the interface embedded: its build, its Go tests and
   # browser smoke, what ships, the attach inventory of the interface.

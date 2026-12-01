@@ -3,39 +3,40 @@
 # Packages run under the race detector; make:TARGET lines are the tests the
 # race run cannot hold. A unit missing here weighs one second.
 #
-# Measured in the CI run of 2026-12-01 that first ran the shards (five
-# shards, with a cold build cache). Refresh: save the logs of the
+# The mean of three CI runs of 2026-12-01 (five shards with a cold build
+# cache, six shards cold, six shards warm). Refresh: save the logs of the
 # check-go-shard jobs of a CI run and run
 #   tools/go-shard.sh measure <logs> > tools/go-shard-weights.txt
 # then put this header back.
-./internal/link 333
-./internal/api/conformance 279
-./internal/agent/compare 248
-./internal/agent/apply 246
-./internal/agent/observe 244
-./internal/attach 226
-./internal/agent/run 183
-./cmd/minosd-agent 172
-./internal/hub 153
-./internal/auth 143
-make:test-tagged 109
-./internal/hub/apiserver 100
-./internal/store/sqlite 91
-make:test-norace-named 41
-./internal/agent/kube 22
-./cmd/minosctl 16
-./internal/agent/report 15
-./internal/api/httpapi 15
-./internal/intent 15
-./internal/intent/intentview 7
-./internal/intent/validate 6
-./internal/audit 5
+./internal/agent/apply 319
+./internal/link 267
+./internal/agent/observe 249
+./internal/api/conformance 212
+./internal/attach 192
+./internal/auth 168
+./internal/agent/compare 166
+./internal/agent/run 150
+./internal/hub 144
+./cmd/minosd-agent 121
+make:test-tagged 83
+./internal/hub/apiserver 82
+./internal/store/sqlite 59
+make:test-norace-named 51
+./internal/agent/kube 23
+./internal/intent/intentview 15
+./cmd/minosctl 13
+./internal/agent/report 13
+./internal/api/httpapi 8
+./internal/intent 8
+./internal/intent/validate 8
+./internal/audit 6
+./tools/doclinks 5
 ./internal/faults/faultstore 4
+./internal/pki 4
 ./internal/intent/format 3
-./internal/pki 3
-./tools/doclinks 3
 ./internal/agent/allowlist 2
 ./internal/agent/allowlist/gen 2
+./internal/history 2
 ./internal/link/content 2
 ./internal/link/linkclient 2
 ./internal/agent/faults 1
@@ -45,7 +46,6 @@ make:test-norace-named 41
 ./internal/api/search 1
 ./internal/faults 1
 ./internal/faults/faultnet 1
-./internal/history 1
 ./internal/obs 1
 ./internal/store/postgres 1
 ./tools/dependabot 1

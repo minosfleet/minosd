@@ -14,7 +14,9 @@
 #                                       same packages again), and the lines
 #                                       "check-go-shard: make:<target> took
 #                                       <seconds>s"; in the form of
-#                                       tools/go-shard-weights.txt
+#                                       tools/go-shard-weights.txt; a
+#                                       unit seen in several logs gets the
+#                                       mean of its times
 #
 # The units are every package of "go list ./..." (run under the race
 # detector) and the TARGETs given (the tests the race run cannot hold). Each
@@ -46,11 +48,11 @@ if [ "$1" = measure ]; then
     !race && ($1 == "ok" || $1 == "?") { next }
     $1 == "ok" && $3 ~ /^[0-9.]+s$/ {
       p = $2; sub("^" mod, "./", p); if (p == mod) p = "."
-      t = $3; sub("s$", "", t); w[p] = t; next }
-    $1 == "?" { p = $2; sub("^" mod, "./", p); if (!(p in w)) w[p] = 0; next }
+      t = $3; sub("s$", "", t); w[p] += t; c[p]++; next }
+    $1 == "?" { p = $2; sub("^" mod, "./", p); if (!(p in c)) { w[p] = 0; c[p] = 1 }; next }
     $1 == "check-go-shard:" && $2 ~ /^make:/ && $3 == "took" {
-      t = $4; sub("s$", "", t); w[$2] = t }
-    END { for (u in w) printf "%s %d\n", u, w[u] + 0.5 }' | sort -k2,2nr -k1,1
+      t = $4; sub("s$", "", t); w[$2] += t; c[$2]++ }
+    END { for (u in w) printf "%s %d\n", u, w[u] / c[u] + 0.5 }' | sort -k2,2nr -k1,1
   exit 0
 fi
 
