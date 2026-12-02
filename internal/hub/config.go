@@ -391,9 +391,9 @@ func (c *Config) validate() error {
 		return errors.New("store-path and store-dsn-file exclude each other: the store is SQLite or PostgreSQL")
 	}
 	if c.StoreDSNFile == "" {
-		for name, v := range map[string]string{"store-password-file": c.StorePasswordFile, "store-user-file": c.StoreUserFile} {
-			if v != "" {
-				return fmt.Errorf("%s is given without store-dsn-file: it is the password or user of a PostgreSQL store, and the store is SQLite", name)
+		for _, f := range []struct{ name, value string }{{"store-password-file", c.StorePasswordFile}, {"store-user-file", c.StoreUserFile}} {
+			if f.value != "" {
+				return fmt.Errorf("%s is given without store-dsn-file: it is the password or user of a PostgreSQL store, and the store is SQLite", f.name)
 			}
 		}
 	}

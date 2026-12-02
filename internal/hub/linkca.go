@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/attach"
@@ -196,80 +195,89 @@ func recordedCertificate(record store.LinkCA) ([]byte, error) {
 	return out, nil
 }
 
-// apiLinkCA returns the link CA certificate of a process that does not run
-// the agent link, for attach links and the read of the link CA.
+// apiLinkCA returns how a process that does not run the agent link reads
+// the link CA certificate, for attach links and the read of the link CA,
+// and whether the store records one now. What it checks at the start
+// refuses the start; afterwards load reads the store's record again at each
+// use and serves only what is recorded then, so that a CA started over on
+// purpose (the record removed, a new CA made by the gateway) is never served
+// in its old form by a process that started before.
 //
 //   - A file at certPath (link-ca-cert-file): it must be exactly one plain CA
 //     certificate, valid now, and the one the store records by its
-//     fingerprint; otherwise the start is refused. It is then what is
-//     served.
-//   - No file: the store's record. When it holds the certificate, that is
-//     checked against its fingerprint now, and a mismatch stops the start.
-//     When it holds none yet (the gateway has not started, or is of an
-//     earlier version), load reads it again at each use until it is there.
-func apiLinkCA(ctx context.Context, st store.Store, certPath string) (static []byte, load func(context.Context) ([]byte, error), err error) {
+//     fingerprint; otherwise the start is refused. load serves it while the
+//     record still names it, and refuses with an error once the record names
+//     another CA or none: the file is then not this hub's link CA.
+//   - No file: the store's record. Its certificate is checked against its
+//     fingerprint at the start, and a mismatch stops the start; load does the
+//     same check at each use. While the record holds no certificate (the
+//     gateway has not started, or is of an earlier version, or the CA is
+//     being started over) load gives nil and no error.
+func apiLinkCA(ctx context.Context, st store.Store, certPath string) (load func(context.Context) ([]byte, error), recorded bool, err error) {
 	record, err := readLinkCARecord(ctx, st)
 	if err != nil {
-		return nil, nil, err
+		return nil, false, err
 	}
 	fromStore, err := recordedCertificate(record)
 	if err != nil {
-		return nil, nil, err
+		return nil, false, err
 	}
 	fileThere := false
 	if certPath != "" {
 		if fileThere, err = there(certPath); err != nil {
-			return nil, nil, err
+			return nil, false, err
 		}
 	}
-	if fileThere {
-		b, err := os.ReadFile(certPath)
-		if err != nil {
-			return nil, nil, fmt.Errorf("link-ca-cert-file %s: %w", certPath, err)
+	if !fileThere {
+		load = func(ctx context.Context) ([]byte, error) {
+			record, err := readLinkCARecord(ctx, st)
+			if err != nil {
+				return nil, err
+			}
+			return recordedCertificate(record)
 		}
-		cert, err := apiserver.OneCACertificate(b)
-		if err != nil {
-			return nil, nil, fmt.Errorf("link-ca-cert-file %s is not exactly one plain CA certificate in PEM (no key, no other block, no text around it); give the certificate of the hub's link CA, or no file, and the hub reads it from the store", certPath)
-		}
-		pemOut := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
-		if err := attach.CheckHubCA(pemOut); err != nil {
-			return nil, nil, fmt.Errorf("link-ca-cert-file %s: %w", certPath, err)
-		}
-		sum := sha256.Sum256(cert.Raw)
-		got := hex.EncodeToString(sum[:])
-		switch {
-		case record.Fingerprint == "":
-			return nil, nil, fmt.Errorf("link-ca-cert-file %s is given, and the store records no link CA to compare it with: start the process that runs the agent link first, which records it", certPath)
-		case got != record.Fingerprint:
-			return nil, nil, fmt.Errorf("link-ca-cert-file %s is the certificate with the fingerprint %s, and the store records the link CA %s: it is not this hub's link CA; give that one's certificate, or no file, and the hub reads it from the store", certPath, got, record.Fingerprint)
-		}
-		return pemOut, nil, nil
+		return load, fromStore != nil, nil
 	}
-	if fromStore != nil {
-		return fromStore, nil, nil
+	b, err := os.ReadFile(certPath)
+	if err != nil {
+		return nil, false, fmt.Errorf("link-ca-cert-file %s: %w", certPath, err)
 	}
-	var (
-		mu     sync.Mutex
-		cached []byte
-	)
+	cert, err := apiserver.OneCACertificate(b)
+	if err != nil {
+		return nil, false, fmt.Errorf("link-ca-cert-file %s is not exactly one plain CA certificate in PEM (no key, no other block, no text around it); give the certificate of the hub's link CA, or no file, and the hub reads it from the store", certPath)
+	}
+	pemOut := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
+	if err := attach.CheckHubCA(pemOut); err != nil {
+		return nil, false, fmt.Errorf("link-ca-cert-file %s: %w", certPath, err)
+	}
+	sum := sha256.Sum256(cert.Raw)
+	fileFingerprint := hex.EncodeToString(sum[:])
+	switch {
+	case record.Fingerprint == "":
+		return nil, false, fmt.Errorf("link-ca-cert-file %s is given, and the store records no link CA to compare it with: start the process that runs the agent link first, which records it", certPath)
+	case fileFingerprint != record.Fingerprint:
+		return nil, false, fmt.Errorf("link-ca-cert-file %s is the certificate with the fingerprint %s, and the store records the link CA %s: it is not this hub's link CA; give that one's certificate, or no file, and the hub reads it from the store", certPath, fileFingerprint, record.Fingerprint)
+	}
 	load = func(ctx context.Context) ([]byte, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if cached != nil {
-			return cached, nil
-		}
 		record, err := readLinkCARecord(ctx, st)
 		if err != nil {
 			return nil, err
 		}
-		got, err := recordedCertificate(record)
-		if err != nil {
+		// A record that holds a certificate other than its fingerprint's
+		// is refused here as at the start.
+		if _, err := recordedCertificate(record); err != nil {
 			return nil, err
 		}
-		cached = got
-		return got, nil
+		if record.Fingerprint != fileFingerprint {
+			now := "no link CA"
+			if record.Fingerprint != "" {
+				now = "the link CA " + record.Fingerprint
+			}
+			return nil, fmt.Errorf("link-ca-cert-file %s is the certificate with the fingerprint %s, and the store now records %s: the link CA was started over after this process started, so the file is not served; restart this process with the new CA's certificate, or with no file, and it reads it from the store", certPath, fileFingerprint, now)
+		}
+		return pemOut, nil
 	}
-	return nil, load, nil
+	return load, true, nil
 }
 
 // nothingChanged is how the refusal goes on when the hub wrote nothing.
@@ -292,7 +300,7 @@ var syncLinkCADir = func(dir string) error {
 // records. state says what the hub did to the files, and begins the
 // sentence that says what to restore.
 func notTheRecorded(recorded, found, state, certPath, keyPath string) error {
-	return fmt.Errorf("link CA: this store was started with the link CA whose certificate has the SHA-256 fingerprint %s, and %s (%s, %s). %s the two files of that CA from their backup. To start over with a new CA on purpose: stop the hub, remove both files and the store's record of the old CA (the one row of the table link_ca: DELETE FROM link_ca), and start the hub; every cluster must then be attached again",
+	return fmt.Errorf("link CA: this store was started with the link CA whose certificate has the SHA-256 fingerprint %s, and %s (%s, %s). %s the two files of that CA from their backup. To start over with a new CA on purpose: stop the hub, remove both files and the store's record of the old CA (the one row of the table link_ca: DELETE FROM link_ca), and start the hub; when the hub runs as several processes (roles apart), restart every one of them after that, and every cluster must then be attached again",
 		recorded, found, certPath, keyPath, state)
 }
 

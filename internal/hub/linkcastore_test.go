@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,9 +105,9 @@ func TestAProcessWithoutTheLinkTakesTheLinkCAFromTheStore(t *testing.T) {
 
 	// Nothing recorded yet, no file: the read waits for the record.
 	st, _ := linkCAStore(t)
-	static, load, err := apiLinkCA(ctx, st, missing)
-	if err != nil || static != nil || load == nil {
-		t.Fatalf("an empty store: %d bytes, loader %v, %v", len(static), load != nil, err)
+	load, recorded, err := apiLinkCA(ctx, st, missing)
+	if err != nil || recorded || load == nil {
+		t.Fatalf("an empty store: recorded %v, loader %v, %v", recorded, load != nil, err)
 	}
 	if got, err := load(ctx); err != nil || got != nil {
 		t.Errorf("before the gateway started: %d bytes, %v", len(got), err)
@@ -128,15 +129,22 @@ func TestAProcessWithoutTheLinkTakesTheLinkCAFromTheStore(t *testing.T) {
 	if got, err := load(ctx); err != nil || string(got) != string(gw.CertificatePEM()) {
 		t.Errorf("after the gateway recorded it: %d bytes, %v", len(got), err)
 	}
-	// A process started after that holds it from its start.
-	static, load, err = apiLinkCA(ctx, st, missing)
-	if err != nil || load != nil || string(static) != string(gw.CertificatePEM()) {
-		t.Errorf("a recorded certificate: %d bytes, loader %v, %v", len(static), load != nil, err)
+	// A process started after that finds it recorded at its start.
+	load, recorded, err = apiLinkCA(ctx, st, missing)
+	if err != nil || !recorded {
+		t.Fatalf("a recorded certificate: recorded %v, %v", recorded, err)
+	}
+	if got, err := load(ctx); err != nil || string(got) != string(gw.CertificatePEM()) {
+		t.Errorf("a recorded certificate: %d bytes, %v", len(got), err)
 	}
 
 	// A file: the gateway's own certificate is taken.
-	if static, _, err := apiLinkCA(ctx, st, certPath); err != nil || string(static) != string(gw.CertificatePEM()) {
-		t.Errorf("the gateway's certificate file: %d bytes, %v", len(static), err)
+	load, recorded, err = apiLinkCA(ctx, st, certPath)
+	if err != nil || !recorded {
+		t.Fatalf("the gateway's certificate file: recorded %v, %v", recorded, err)
+	}
+	if got, err := load(ctx); err != nil || string(got) != string(gw.CertificatePEM()) {
+		t.Errorf("the gateway's certificate file: %d bytes, %v", len(got), err)
 	}
 	// Another CA's certificate is refused, and the refusal names both.
 	err = func() error { _, _, err := apiLinkCA(ctx, st, writePEM(t, ca.CertificatePEM())); return err }()
@@ -177,5 +185,68 @@ func TestAProcessWithoutTheLinkTakesTheLinkCAFromTheStore(t *testing.T) {
 		if _, _, err := apiLinkCA(ctx, forged, file); err == nil || !strings.Contains(err.Error(), "changed outside the hub") {
 			t.Errorf("a forged record, file %s: %v", filepath.Base(file), err)
 		}
+	}
+}
+
+// A process without the agent link serves the CA the store records at the
+// moment of each use, not the one it found at its start: after the CA is
+// started over on purpose (the record removed, the gateway started on new
+// files), the new CA is served without a restart, and a certificate file
+// that named the old one is refused, never served.
+func TestAProcessWithoutTheLinkServesTheCARecordedNow(t *testing.T) {
+	ctx := context.Background()
+	db := filepath.Join(t.TempDir(), "minosd.db")
+	st, err := sqlite.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	dir1, dir2 := t.TempDir(), t.TempDir()
+	first, _, err := recordedLinkCA(ctx, quiet(), st, filepath.Join(dir1, "link-ca.crt"), filepath.Join(dir1, "link-ca.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromStore, _, err := apiLinkCA(ctx, st, filepath.Join(dir1, "missing.crt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromFile, _, err := apiLinkCA(ctx, st, filepath.Join(dir1, "link-ca.crt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, load := range map[string]func(context.Context) ([]byte, error){"store": fromStore, "file": fromFile} {
+		if got, err := load(ctx); err != nil || string(got) != string(first.CertificatePEM()) {
+			t.Errorf("%s, before: %d bytes, %v", name, len(got), err)
+		}
+	}
+
+	// The owner starts over: the record goes.
+	raw, err := sql.Open("sqlite", "file:"+db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, "DELETE FROM link_ca"); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+	if got, err := fromStore(ctx); err != nil || got != nil {
+		t.Errorf("store, no record: %d bytes, %v", len(got), err)
+	}
+	if got, err := fromFile(ctx); err == nil || got != nil || !strings.Contains(err.Error(), "the store now records no link CA") {
+		t.Errorf("file, no record: %d bytes, %v", len(got), err)
+	}
+
+	// The gateway starts on new files and records a new CA.
+	second, created, err := recordedLinkCA(ctx, quiet(), st, filepath.Join(dir2, "link-ca.crt"), filepath.Join(dir2, "link-ca.key"))
+	if err != nil || !created || second.Fingerprint() == first.Fingerprint() {
+		t.Fatalf("the new CA: created %v, %v", created, err)
+	}
+	if got, err := fromStore(ctx); err != nil || string(got) != string(second.CertificatePEM()) {
+		t.Errorf("store, the new CA: served the old one %v, %d bytes, %v", string(got) == string(first.CertificatePEM()), len(got), err)
+	}
+	got, err := fromFile(ctx)
+	if err == nil || got != nil || !strings.Contains(err.Error(), "the store now records the link CA "+second.Fingerprint()) ||
+		!strings.Contains(err.Error(), "restart this process") {
+		t.Errorf("file, the new CA: served the old one %v, %v", string(got) == string(first.CertificatePEM()), err)
 	}
 }

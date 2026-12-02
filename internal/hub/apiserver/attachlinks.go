@@ -47,8 +47,9 @@ type AttachLinks struct {
 	LinkCAPEM []byte
 	// LoadLinkCA, when LinkCAPEM is empty, reads the certificate where it
 	// is kept for a process that does not run the agent link: the store's
-	// record of the link CA, which the gateway may write after this
-	// process started. It returns nil and no error while there is none.
+	// record of the link CA, read again at each use, which the gateway may
+	// write or the owner start over after this process started. It returns
+	// nil and no error while there is none.
 	LoadLinkCA func(context.Context) ([]byte, error)
 	// PubliclyTrusted: the operator said that the certificate of PublicURL
 	// is one a system's default authorities trust.

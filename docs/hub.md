@@ -1027,16 +1027,32 @@ with its fingerprint by the process that runs the link, at its first start,
 or at its next start on a store an earlier version recorded only the
 fingerprint in. A process that does not run the link (`api`, `worker`)
 takes the certificate for attach links and for `GET /link-ca` from there,
-checked against the recorded fingerprint, so it needs no file of the link
-CA. Until the store holds the certificate, attach links are refused (422)
-and the read of the link CA answers 404, and both work as soon as the
-gateway has recorded it, without a restart. Given a file
-(`--link-ca-cert-file` there), such a process refuses to start unless the
-file is exactly one plain CA certificate in PEM and the one the store
-records; a store that records no CA yet cannot be compared with, so the
-gateway starts first. A recorded certificate that is not the one its
-fingerprint names stops every process: the store was changed outside the
-hub.
+so it needs no file of the link CA. It reads the record again at each use,
+checks the certificate against the recorded fingerprint, and serves only
+what is recorded at that moment. Until the store holds the certificate,
+attach links are refused (422) and the read of the link CA answers 404, and
+both work as soon as the gateway has recorded it, without a restart. Given
+a file (`--link-ca-cert-file` there), such a process refuses to start
+unless the file is exactly one plain CA certificate in PEM and the one the
+store records; a store that records no CA yet cannot be compared with, so
+the gateway starts first. Once started, it serves the file only while the
+record still names it.
+
+A process that serves the API names the link's address in every attach
+link it makes, so it is given `--link-public-address` too, the same as the
+gateway's, also when it does not run the link; without it, attach links are
+refused (422).
+
+A recorded certificate that is not the one its fingerprint names means the
+store was changed outside the hub. The process that runs the link then
+refuses to start; a process that serves the API refuses to serve it, in
+attach links and in `GET /link-ca` (a 500, with the reason in its log); a
+process that runs only the jobs never reads it. To start the link CA over
+on purpose, follow the gateway's refusal (the two files and the record
+removed, a new CA made at the gateway's next start) and restart every
+process after it: one that serves the API without a file would serve the
+new certificate from the record anyway, but one given a file of the old CA
+refuses to serve it until it is restarted with the new file or none.
 
 All replicas run the same version of the hub: a replica that starts with a
 newer version migrates the schema for every replica, and there is no
