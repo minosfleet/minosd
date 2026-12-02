@@ -14,8 +14,9 @@ Each release upgrades in place from the previous one. Every version has
   sandboxed to its state directory with no capabilities, and the example
   settings. `make vm-test` runs that installation under systemd in a
   container.
-- Correction: the notes of 0.2.0-alpha.4 and 0.2.0-alpha.5 listed this
-  installation, but it was not in those releases; it comes with the next.
+- Correction: the notes of 0.2.0-alpha.4 listed this
+  installation, but it was not in that release nor in 0.2.0-alpha.5; it
+  comes with the next.
 
 ### Upgrade notes
 
