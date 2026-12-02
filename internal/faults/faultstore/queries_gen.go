@@ -25,6 +25,14 @@ func (q queries) ActivateLinkBinding(a0 context.Context, a1 string) (bool, error
 	return q.q.ActivateLinkBinding(a0, a1)
 }
 
+func (q queries) DeleteAgentUpdatesBeyond(a0 context.Context, a1 string, a2 int) ([]string, error) {
+	if err := q.s.step(Statement, "DeleteAgentUpdatesBeyond"); err != nil {
+		var zero []string
+		return zero, err
+	}
+	return q.q.DeleteAgentUpdatesBeyond(a0, a1, a2)
+}
+
 func (q queries) DeleteApplyRequestsBeyond(a0 context.Context, a1 string, a2 int) ([]string, error) {
 	if err := q.s.step(Statement, "DeleteApplyRequestsBeyond"); err != nil {
 		var zero []string
@@ -167,6 +175,22 @@ func (q queries) FillLinkCACertificate(a0 context.Context, a1 string, a2 string)
 		return zero, err
 	}
 	return q.q.FillLinkCACertificate(a0, a1, a2)
+}
+
+func (q queries) GetAgentImage(a0 context.Context, a1 string) (store.AgentImage, error) {
+	if err := q.s.step(Statement, "GetAgentImage"); err != nil {
+		var zero store.AgentImage
+		return zero, err
+	}
+	return q.q.GetAgentImage(a0, a1)
+}
+
+func (q queries) GetAgentUpdate(a0 context.Context, a1 string) (store.AgentUpdate, error) {
+	if err := q.s.step(Statement, "GetAgentUpdate"); err != nil {
+		var zero store.AgentUpdate
+		return zero, err
+	}
+	return q.q.GetAgentUpdate(a0, a1)
 }
 
 func (q queries) GetApplyRequest(a0 context.Context, a1 string) (store.ApplyRequest, error) {
@@ -433,6 +457,13 @@ func (q queries) GetUserByIdentity(a0 context.Context, a1 string, a2 string) (st
 	return q.q.GetUserByIdentity(a0, a1, a2)
 }
 
+func (q queries) InsertAgentUpdate(a0 context.Context, a1 store.AgentUpdate) error {
+	if err := q.s.step(Statement, "InsertAgentUpdate"); err != nil {
+		return err
+	}
+	return q.q.InsertAgentUpdate(a0, a1)
+}
+
 func (q queries) InsertApplyRequest(a0 context.Context, a1 store.ApplyRequest) error {
 	if err := q.s.step(Statement, "InsertApplyRequest"); err != nil {
 		return err
@@ -537,6 +568,22 @@ func (q queries) InsertUser(a0 context.Context, a1 store.User) error {
 		return err
 	}
 	return q.q.InsertUser(a0, a1)
+}
+
+func (q queries) ListAgentImages(a0 context.Context) ([]store.AgentImage, error) {
+	if err := q.s.step(Statement, "ListAgentImages"); err != nil {
+		var zero []store.AgentImage
+		return zero, err
+	}
+	return q.q.ListAgentImages(a0)
+}
+
+func (q queries) ListAgentUpdates(a0 context.Context, a1 string) ([]store.AgentUpdate, error) {
+	if err := q.s.step(Statement, "ListAgentUpdates"); err != nil {
+		var zero []store.AgentUpdate
+		return zero, err
+	}
+	return q.q.ListAgentUpdates(a0, a1)
 }
 
 func (q queries) ListAllUserGroups(a0 context.Context) ([]store.UserGroup, error) {
@@ -665,6 +712,22 @@ func (q queries) ListNotifications(a0 context.Context) ([]store.Notification, er
 		return zero, err
 	}
 	return q.q.ListNotifications(a0)
+}
+
+func (q queries) ListOpenAgentUpdates(a0 context.Context) ([]store.AgentUpdate, error) {
+	if err := q.s.step(Statement, "ListOpenAgentUpdates"); err != nil {
+		var zero []store.AgentUpdate
+		return zero, err
+	}
+	return q.q.ListOpenAgentUpdates(a0)
+}
+
+func (q queries) ListOpenAgentUpdatesOfCluster(a0 context.Context, a1 string) ([]store.AgentUpdate, error) {
+	if err := q.s.step(Statement, "ListOpenAgentUpdatesOfCluster"); err != nil {
+		var zero []store.AgentUpdate
+		return zero, err
+	}
+	return q.q.ListOpenAgentUpdatesOfCluster(a0, a1)
 }
 
 func (q queries) ListOpenApplyRequests(a0 context.Context) ([]store.ApplyRequest, error) {
@@ -859,6 +922,13 @@ func (q queries) RevokeLinkBindings(a0 context.Context, a1 string, a2 int64) (bo
 	return q.q.RevokeLinkBindings(a0, a1, a2)
 }
 
+func (q queries) SetAgentImage(a0 context.Context, a1 store.AgentImage) error {
+	if err := q.s.step(Statement, "SetAgentImage"); err != nil {
+		return err
+	}
+	return q.q.SetAgentImage(a0, a1)
+}
+
 func (q queries) SetClusterAgentMode(a0 context.Context, a1 string, a2 string, a3 bool, a4 int64, a5 int64, a6 int64) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentMode"); err != nil {
 		var zero bool
@@ -889,6 +959,14 @@ func (q queries) TouchToken(a0 context.Context, a1 string, a2 int64) (bool, erro
 		return zero, err
 	}
 	return q.q.TouchToken(a0, a1, a2)
+}
+
+func (q queries) UpdateAgentUpdate(a0 context.Context, a1 store.AgentUpdate) (bool, error) {
+	if err := q.s.step(Statement, "UpdateAgentUpdate"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.UpdateAgentUpdate(a0, a1)
 }
 
 func (q queries) UpdateApplyRequest(a0 context.Context, a1 store.ApplyRequest) (bool, error) {
