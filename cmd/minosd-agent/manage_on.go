@@ -53,7 +53,10 @@ func newEngine(log *slog.Logger) (run.Applier, error) {
 // newUpdater is the agent update as the command runs it, in the manage
 // mode only: it reads the agent's own image from its Deployment for every
 // Hello, and changes it to the image of an update the hub offers, on the
-// right the manage mode's Role gives.
+// right the manage mode's Role gives, when the image's signature is this
+// project's release of a higher version than this build's. The version is
+// the one set at build time (-ldflags); a build without it takes no
+// update (ownVersionUnknown).
 func newUpdater() (run.Updater, error) {
-	return apply.InClusterSelfUpdate(true)
+	return apply.InClusterSelfUpdate(true, version)
 }

@@ -38,6 +38,7 @@ type updater struct {
 	readErr error
 	refuse  string
 	asked   []string
+	bundles [][]byte
 	reads   int
 }
 
@@ -48,10 +49,11 @@ func (u *updater) Image(context.Context) (string, error) {
 	return u.image, u.readErr
 }
 
-func (u *updater) Update(_ context.Context, image string) string {
+func (u *updater) Update(_ context.Context, image string, bundle []byte) string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.asked = append(u.asked, image)
+	u.bundles = append(u.bundles, bundle)
 	return u.refuse
 }
 
@@ -71,7 +73,7 @@ const (
 // that it was taken.
 func TestAManagingAgentRunsAnUpdateAndReportsIt(t *testing.T) {
 	link := &scripted{has: true, applyRequests: true, agentUpdates: true,
-		offers: []linkclient.ApplyOffer{{Update: &linkclient.UpdateOffer{Request: "au-1", Image: newImage}}}}
+		offers: []linkclient.ApplyOffer{{Update: &linkclient.UpdateOffer{Request: "au-1", Image: newImage, Bundle: []byte(`{"bundle":1}`)}}}}
 	f := newFixture(t, link)
 	managing(f, newEngine())
 	u := &updater{image: runImage}
@@ -82,8 +84,8 @@ func TestAManagingAgentRunsAnUpdateAndReportsIt(t *testing.T) {
 	if got := link.updates(); got[0] != "au-1 " {
 		t.Errorf("the report: %q", got)
 	}
-	if len(u.asked) != 1 || u.asked[0] != newImage {
-		t.Errorf("the update was asked for %q", u.asked)
+	if len(u.asked) != 1 || u.asked[0] != newImage || string(u.bundles[0]) != `{"bundle":1}` {
+		t.Errorf("the update was asked for %q with %q", u.asked, u.bundles)
 	}
 	for _, c := range link.log() {
 		if strings.HasPrefix(c, "hello ") && (field(c, "image") != runImage || field(c, "updates") != "true") {
@@ -184,11 +186,67 @@ func TestAnUpdateReportIsTriedAgainThenDropped(t *testing.T) {
 		updateErrs: []error{linkclient.ErrApplyUnknown, nil, nil}}
 	f = newFixture(t, link)
 	managing(f, newEngine())
-	f.agent.cfg.Update = &updater{image: runImage}
+	// A refusal: the agent goes on asking (one that took the update would
+	// ask for nothing more).
+	f.agent.cfg.Update = &updater{image: runImage, refuse: "sameImage"}
 	f.start()
 	f.eventually("polls after the report", func() bool { return link.count("poll ") >= 3 })
 	f.end()
 	if n := link.count("updated "); n != 1 {
 		t.Errorf("an unknown update was reported %d times", n)
+	}
+}
+
+// A process that took an update (or may have) says no image in any later
+// Hello, takes no update and asks for no apply request: its pod is being
+// replaced, and the hub must not take its word for the new pod's.
+func TestAProcessThatTookAnUpdateAsksForNothingMore(t *testing.T) {
+	for _, tc := range []struct {
+		name, refuse string
+		reports      int
+	}{
+		{"taken", "", 1},
+		{"not known", UpdateUnknown, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			link := &scripted{has: true, applyRequests: true, agentUpdates: true,
+				offers: []linkclient.ApplyOffer{
+					{Update: &linkclient.UpdateOffer{Request: "au-1", Image: newImage}},
+					{Request: "ar-1", IntentVersion: 1, IntentDigest: "d"},
+				}}
+			f := newFixture(t, link)
+			managing(f, newEngine())
+			u := &updater{image: runImage, refuse: tc.refuse}
+			f.agent.cfg.Update = u
+			f.start()
+			f.eventually("the update is taken", func() bool { _, n := u.count(); return n == 1 })
+			// Several periods after it, and a new session.
+			f.eventually("several snapshots after it", func() bool { return link.count("send ") >= 4 })
+			// The hub fences the session: the agent asks for a new one.
+			link.mu.Lock()
+			link.sendErr = linkclient.ErrFenced
+			link.mu.Unlock()
+			f.eventually("a later hello", func() bool { return link.count("hello ") >= 2 })
+			link.mu.Lock()
+			link.sendErr = nil
+			link.mu.Unlock()
+			f.eventually("snapshots in the new session", func() bool { return link.count("send ") >= 6 })
+			f.end()
+			if n := len(link.updates()); n != tc.reports {
+				t.Errorf("%d reports, want %d", n, tc.reports)
+			}
+			if n := link.count("poll "); n != 1 {
+				t.Errorf("%d polls for apply requests, want the one that gave the update", n)
+			}
+			hellos := 0
+			for _, c := range link.log() {
+				if !strings.HasPrefix(c, "hello ") {
+					continue
+				}
+				if hellos++; hellos > 1 && (field(c, "image") != "" || field(c, "updates") == "true") {
+					t.Errorf("a hello after the update said: %s", c)
+				}
+			}
+		})
 	}
 }

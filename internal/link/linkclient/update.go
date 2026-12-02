@@ -16,6 +16,9 @@ import (
 type UpdateOffer struct {
 	Request string
 	Image   string
+	// Bundle is the Sigstore bundle of the image's signature, which the
+	// hub relays and the agent checks; at most agentimage.MaxBundle.
+	Bundle []byte
 }
 
 var updateForm = regexp.MustCompile(`^au-[0-9a-f]{24}$`)
@@ -35,10 +38,10 @@ func imageIf(cond bool, image string) string {
 // updateOffer reads the update reply of ApplyPoll: an offer of another form
 // is not an answer of the protocol and is not run.
 func updateOffer(o *linkv1alpha1.AgentUpdateOffer) (ApplyOffer, bool, error) {
-	if !updateForm.MatchString(o.GetRequest()) || agentimage.Valid(o.GetImage()) != nil {
+	if !updateForm.MatchString(o.GetRequest()) || agentimage.Valid(o.GetImage()) != nil || len(o.GetBundle()) > agentimage.MaxBundle {
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
-	return ApplyOffer{Update: &UpdateOffer{Request: o.GetRequest(), Image: o.GetImage()}}, true, nil
+	return ApplyOffer{Update: &UpdateOffer{Request: o.GetRequest(), Image: o.GetImage(), Bundle: append([]byte(nil), o.GetBundle()...)}}, true, nil
 }
 
 // ReportUpdate says what the agent did with an agent update, in the session

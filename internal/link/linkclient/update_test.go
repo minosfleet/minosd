@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/minosfleet/minosd/internal/agentimage"
 	"github.com/minosfleet/minosd/internal/api/ids"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1/linkv1alpha1connect"
@@ -46,17 +47,24 @@ func TestAnUpdateOfferIsTakenOnlyInItsForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bundle := []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`)
 	update := func(id, image string) *linkv1alpha1.ApplyPollResponse {
-		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Update{Update: &linkv1alpha1.AgentUpdateOffer{Request: id, Image: image}}}
+		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Update{Update: &linkv1alpha1.AgentUpdateOffer{Request: id, Image: image, Bundle: bundle}}}
+	}
+	withBundle := func(b []byte) *linkv1alpha1.ApplyPollResponse {
+		r := update("au-000000000000000000000001", updImage)
+		r.GetUpdate().Bundle = b
+		return r
 	}
 	for name, c := range map[string]struct {
 		resp *linkv1alpha1.ApplyPollResponse
 		bad  bool
 	}{
-		"an update":             {resp: update("au-000000000000000000000001", updImage)},
-		"an apply request's id": {resp: update("ar-000000000000000000000001", updImage), bad: true},
-		"no digest":             {resp: update("au-000000000000000000000001", strings.Split(updImage, "@")[0]), bad: true},
-		"no image":              {resp: update("au-000000000000000000000001", ""), bad: true},
+		"an update":               {resp: update("au-000000000000000000000001", updImage)},
+		"an apply request's id":   {resp: update("ar-000000000000000000000001", updImage), bad: true},
+		"no digest":               {resp: update("au-000000000000000000000001", strings.Split(updImage, "@")[0]), bad: true},
+		"no image":                {resp: update("au-000000000000000000000001", ""), bad: true},
+		"a bundle over the bound": {resp: withBundle(make([]byte, agentimage.MaxBundle+1)), bad: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path, handler := linkv1alpha1connect.NewAgentLinkHandler(offerHub{resp: c.resp})
@@ -84,7 +92,7 @@ func TestAnUpdateOfferIsTakenOnlyInItsForm(t *testing.T) {
 			switch {
 			case c.bad && (!errors.Is(err, ErrBadAnswer) || ok):
 				t.Errorf("taken: %+v %v %v", got, ok, err)
-			case !c.bad && (err != nil || !ok || got.Update == nil || got.Update.Image != updImage || got.Request != ""):
+			case !c.bad && (err != nil || !ok || got.Update == nil || got.Update.Image != updImage || string(got.Update.Bundle) != string(bundle) || got.Request != ""):
 				t.Errorf("the update: %+v %v %v", got, ok, err)
 			}
 		})

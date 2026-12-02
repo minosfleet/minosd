@@ -179,6 +179,11 @@ func (a *Agent) applyStep(ctx context.Context) (wait time.Duration, ended bool) 
 	if a.updateReport != nil {
 		return a.reportUpdate(ctx)
 	}
+	if a.updated {
+		// A process that took an agent update asks for nothing more: its
+		// pod is being replaced, and a run it began would end with it.
+		return 0, false
+	}
 	if !woken && a.now().Before(a.nextPoll) {
 		return 0, false
 	}

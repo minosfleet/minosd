@@ -14,6 +14,12 @@ import (
 // MaxLen is the longest image reference taken.
 const MaxLen = 512
 
+// MaxBundle is the largest signature bundle of an image the hub relays to
+// an agent in an update, and the agent takes from the link. A cosign
+// signature bundle is about 11 kB; an SBOM attestation hanging off the same
+// image is over 1 MB and is not a signature.
+const MaxBundle = 48 << 10
+
 // RE is the form of an image pinned by digest.
 var RE = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[a-f0-9]{64}$`)
 

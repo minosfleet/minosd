@@ -3157,14 +3157,24 @@ func (*ApplyPollResponse_Update) isApplyPollResponse_Reply() {}
 // the image of its own container, in its own Deployment, to image, and
 // nothing else. The image is the hub's manage image; the agent refuses one
 // that is not pinned by digest, of another repository than the image it
-// runs, or the same as it.
+// runs, or the same as it, and one whose signature (bundle) it does not
+// find to be this project's release of the manage agent, at a version
+// higher than its own, checked against the Sigstore trusted root built
+// into the agent.
 type AgentUpdateOffer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The update's id: "au-" and 24 hex digits.
 	Request string `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
 	// registry/name[:tag]@sha256:<64 hex digits>, in lower case, at most 512
 	// characters.
-	Image         string `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
+	Image string `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
+	// The Sigstore bundle (JSON, media type
+	// application/vnd.dev.sigstore.bundle.v0.3+json) of the image's cosign
+	// signature, as the hub read it from the registry or from a file its
+	// operator gave: at most 48 KiB. The hub relays it and cannot make one;
+	// the agent checks it. An offer without one is refused
+	// (signatureMissing).
+	Bundle        []byte `protobuf:"bytes,3,opt,name=bundle,proto3" json:"bundle,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3211,6 +3221,13 @@ func (x *AgentUpdateOffer) GetImage() string {
 		return x.Image
 	}
 	return ""
+}
+
+func (x *AgentUpdateOffer) GetBundle() []byte {
+	if x != nil {
+		return x.Bundle
+	}
+	return nil
 }
 
 // An apply request of the agent's own cluster, made by the owner through
@@ -4186,7 +4203,12 @@ type AgentUpdateReportRequest struct {
 	// to be replaced by a pod of the new image. Otherwise the agent changed
 	// nothing, and this is one word of a closed list: observeMode,
 	// imageNotPinned, otherRepository, sameImage, notAttach, unreadable,
-	// deploymentChanged, noRight, eventNotWritten, unexpected.
+	// deploymentChanged, noRight, eventNotWritten, unexpected,
+	// ownedElsewhere, notOnlyImage, signatureMissing, signatureInvalid,
+	// signerNotRelease, otherDigest, notSignature, otherAgentImage,
+	// versionNotSigned, notNewer, ownVersionUnknown. An agent that does not
+	// know whether its change was taken (the answer was lost and its
+	// Deployment cannot be read) sends no report.
 	Refused       string `protobuf:"bytes,4,opt,name=refused,proto3" json:"refused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4652,10 +4674,11 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x06fenced\x18\x03 \x01(\v2\x1c.minosd.link.v1alpha1.FencedH\x00R\x06fenced\x12:\n" +
 	"\x06chosen\x18\x04 \x01(\v2 .minosd.link.v1alpha1.ApplyOfferH\x00R\x06chosen\x12@\n" +
 	"\x06update\x18\x05 \x01(\v2&.minosd.link.v1alpha1.AgentUpdateOfferH\x00R\x06updateB\a\n" +
-	"\x05reply\"B\n" +
+	"\x05reply\"Z\n" +
 	"\x10AgentUpdateOffer\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x12\x14\n" +
-	"\x05image\x18\x02 \x01(\tR\x05image\"\xd4\x01\n" +
+	"\x05image\x18\x02 \x01(\tR\x05image\x12\x16\n" +
+	"\x06bundle\x18\x03 \x01(\fR\x06bundle\"\xd4\x01\n" +
 	"\n" +
 	"ApplyOffer\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x12%\n" +

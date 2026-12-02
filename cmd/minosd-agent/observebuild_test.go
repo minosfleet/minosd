@@ -87,6 +87,15 @@ func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
 	if count(man, update) == 0 {
 		t.Error("the manage binary holds no symbol of the agent update: the check is not looking")
 	}
+	// The signature check and sigstore-go with it: the manage binary only.
+	for _, what := range []string{module + "/internal/agent/signature.", "github.com/sigstore/sigstore-go/"} {
+		if n := count(obs, what); n != 0 {
+			t.Errorf("the observe binary holds %d symbols of %s", n, what)
+		}
+		if count(man, what) == 0 {
+			t.Errorf("the manage binary holds no symbol of %s: the check is not looking", what)
+		}
+	}
 	for _, lib := range []string{
 		"pkg/machinery/client.(*Client).ApplyConfiguration",
 		"pkg/machinery/api/machine.(*machineServiceClient).ApplyConfiguration",
