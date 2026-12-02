@@ -246,8 +246,12 @@ type Agent struct {
 	// reports; updateReport is a report not yet taken.
 	agentUpdates bool
 	updateReport *pendingUpdate
-	nextPoll     time.Time
-	run          *applyRun
+	// updated says that this process took an agent update (or may have):
+	// for the rest of its life it says no image and asks for no apply
+	// request or update. Not reset by a new session.
+	updated  bool
+	nextPoll time.Time
+	run      *applyRun
 	// applyWaits says that the hub of the session takes ApplyWait. words
 	// receives the epoch of a word the waiter heard, at most one held;
 	// woken says that a word of this session came and the next apply step

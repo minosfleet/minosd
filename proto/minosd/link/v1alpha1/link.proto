@@ -644,13 +644,23 @@ message ApplyPollResponse {
 // the image of its own container, in its own Deployment, to image, and
 // nothing else. The image is the hub's manage image; the agent refuses one
 // that is not pinned by digest, of another repository than the image it
-// runs, or the same as it.
+// runs, or the same as it, and one whose signature (bundle) it does not
+// find to be this project's release of the manage agent, at a version
+// higher than its own, checked against the Sigstore trusted root built
+// into the agent.
 message AgentUpdateOffer {
   // The update's id: "au-" and 24 hex digits.
   string request = 1;
   // registry/name[:tag]@sha256:<64 hex digits>, in lower case, at most 512
   // characters.
   string image = 2;
+  // The Sigstore bundle (JSON, media type
+  // application/vnd.dev.sigstore.bundle.v0.3+json) of the image's cosign
+  // signature, as the hub read it from the registry or from a file its
+  // operator gave: at most 48 KiB. The hub relays it and cannot make one;
+  // the agent checks it. An offer without one is refused
+  // (signatureMissing).
+  bytes bundle = 3;
 }
 
 // An apply request of the agent's own cluster, made by the owner through
@@ -830,7 +840,12 @@ message AgentUpdateReportRequest {
   // to be replaced by a pod of the new image. Otherwise the agent changed
   // nothing, and this is one word of a closed list: observeMode,
   // imageNotPinned, otherRepository, sameImage, notAttach, unreadable,
-  // deploymentChanged, noRight, eventNotWritten, unexpected.
+  // deploymentChanged, noRight, eventNotWritten, unexpected,
+  // ownedElsewhere, notOnlyImage, signatureMissing, signatureInvalid,
+  // signerNotRelease, otherDigest, notSignature, otherAgentImage,
+  // versionNotSigned, notNewer, ownVersionUnknown. An agent that does not
+  // know whether its change was taken (the answer was lost and its
+  // Deployment cannot be read) sends no report.
   string refused = 4;
 }
 

@@ -196,7 +196,7 @@ type saidHooks struct {
 	manage bool
 }
 
-func (h *saidHooks) Hello(_ context.Context, _ store.Queries, _ string, manage bool, image string, epoch int64, _ time.Time) (func(), error) {
+func (h *saidHooks) Hello(_ context.Context, _ store.Queries, _ string, _ int64, manage bool, image string, epoch int64, _ time.Time) (func(), error) {
 	h.manage, h.image, h.epoch = manage, image, epoch
 	return nil, nil
 }

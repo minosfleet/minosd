@@ -15,12 +15,18 @@ package apply
 // first in the form an older minosctl wrote (Events only), then with the
 // rule of the update. Every call of the update is made as the agent's
 // ServiceAccount (impersonated). What it holds:
-//   - without the rule the patch is refused (noRight), and nothing changed;
-//   - with it the image changes, nothing else, and a pod of the new image
-//     runs (the Deployment is Recreate);
-//   - a Deployment changed between the read and the patch is refused by the
-//     API server's test of the image (deploymentChanged), and kept;
+//   - without the rule the dry run is refused (noRight), and nothing changed;
+//   - a Deployment changed between the read and the apply is refused by the
+//     API server for its resource version (deploymentChanged), and kept;
+//   - an image last written by another manager is not taken over
+//     (ownedElsewhere);
+//   - with the rule the image changes, nothing else, the image stays
+//     minosctl's, and a pod of the new image runs (the Deployment is
+//     Recreate);
+//   - the way back, minosctl's apply of the previous Deployment without
+//     force, meets no conflict;
 //   - the rule reaches no other Deployment.
+// The signature check is a fake here: its own tests use the real bundles.
 // It deletes the namespace at the end.
 
 import (
@@ -37,6 +43,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	appsv1ac "k8s.io/client-go/applyconfigurations/apps/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -83,17 +90,25 @@ func TestStandSelfUpdate(t *testing.T) {
 		_ = admin.CoreV1().Namespaces().Delete(context.Background(), namespace, metav1.DeleteOptions{})
 	})
 	must(admin.CoreV1().ServiceAccounts(namespace).Create(ctx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "minosd-agent"}}, metav1.CreateOptions{}))
+	// The agent's Deployment as attach writes it: applied server-side by
+	// minosctl.
 	dep := agentDeployment(standFrom)
-	dep.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "minosd-agent"}}
-	dep.Spec.Template.Labels = map[string]string{"app.kubernetes.io/name": "minosd-agent"}
 	dep.Spec.Template.Spec.Containers[0].Args = nil
-	must(admin.AppsV1().Deployments(namespace).Create(ctx, dep, metav1.CreateOptions{}))
+	applyAsMinosctl := func(d *appsv1.Deployment, force bool) error {
+		_, err := admin.AppsV1().Deployments(namespace).Apply(ctx, applyConfig(t, d), metav1.ApplyOptions{FieldManager: "minosctl", Force: force})
+		return err
+	}
+	if err := applyAsMinosctl(dep, true); err != nil {
+		t.Fatal(err)
+	}
 	other := agentDeployment(standFrom)
 	other.Name = "other"
 	other.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"app": "other"}}
 	other.Spec.Template.Labels = map[string]string{"app": "other"}
 	other.Spec.Template.Spec.Containers[0].Args = nil
-	must(admin.AppsV1().Deployments(namespace).Create(ctx, other, metav1.CreateOptions{}))
+	if _, err := admin.AppsV1().Deployments(namespace).Create(ctx, other, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
 
 	bind := func(role string, rules []rbacv1.PolicyRule) {
 		t.Helper()
@@ -116,20 +131,40 @@ func TestStandSelfUpdate(t *testing.T) {
 	bind("minosd-agent-manage", []rbacv1.PolicyRule{events})
 	time.Sleep(2 * time.Second) // the authorizer's cache
 
-	u := &SelfUpdate{Manage: true, Deployments: agent.AppsV1().Deployments(namespace), Events: agent.CoreV1().Events(namespace), Now: time.Now}
-	image := func() string {
+	sig := &sigs{version: "v9.9.9"}
+	u := &SelfUpdate{Manage: true, Deployments: agent.AppsV1().Deployments(namespace), Events: agent.CoreV1().Events(namespace), Signatures: sig, Version: "v0.2.0", Now: time.Now}
+	current := func() *appsv1.Deployment {
 		t.Helper()
 		d, err := admin.AppsV1().Deployments(namespace).Get(ctx, deployment, metav1.GetOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return d.Spec.Template.Spec.Containers[0].Image
+		return d
 	}
+	image := func() string { t.Helper(); return current().Spec.Template.Spec.Containers[0].Image }
+	// edit changes the Deployment as another writer would, again on a
+	// conflict with the Deployment controller's own writes.
+	edit := func(manager string, change func(*appsv1.Deployment)) {
+		t.Helper()
+		for try := 0; ; try++ {
+			d := current()
+			change(d)
+			_, err := admin.AppsV1().Deployments(namespace).Update(ctx, d, metav1.UpdateOptions{FieldManager: manager})
+			if err == nil {
+				return
+			}
+			if !apierrors.IsConflict(err) || try == 10 {
+				t.Fatal(err)
+			}
+		}
+	}
+	update := func(u *SelfUpdate) string { return u.Update(ctx, standTo, []byte("bundle")) }
 
 	if got, err := u.Image(ctx); err != nil || got != standFrom {
 		t.Fatalf("the agent reads its image: %q, %v", got, err)
 	}
-	if got := u.Update(ctx, standTo); got != UpdateNoRight {
+	// Without the rule the dry run is refused, before the Event.
+	if got := update(u); got != UpdateNoRight {
 		t.Errorf("without the rule: refused %q, want %q", got, UpdateNoRight)
 	}
 	if got := image(); got != standFrom {
@@ -148,43 +183,42 @@ func TestStandSelfUpdate(t *testing.T) {
 		t.Errorf("a patch of another Deployment as the agent: %v; want forbidden", err)
 	}
 
-	// Changed between the read and the patch: the API server's test fails.
-	third := strings.Replace(standFrom, ":3.9@", ":3.9-owner@", 1)
-	changed := &racing{DeploymentPatcher: u.Deployments, before: func() {
-		d, err := admin.AppsV1().Deployments(namespace).Get(ctx, deployment, metav1.GetOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		d.Spec.Template.Spec.Containers[0].Image = third
-		must(admin.AppsV1().Deployments(namespace).Update(ctx, d, metav1.UpdateOptions{}))
+	// Changed between the read and the apply: the resource version the
+	// apply holds is refused by the API server, and nothing is overwritten.
+	changed := &racing{DeploymentApplier: u.Deployments, before: func() {
+		edit("minosctl-edit", func(d *appsv1.Deployment) { d.Spec.Template.Spec.Containers[0].Args = []string{"--period=2m"} })
 	}}
 	ur := *u
 	ur.Deployments = changed
-	if got := ur.Update(ctx, standTo); got != UpdateDeploymentChanged {
+	if got := update(&ur); got != UpdateDeploymentChanged {
 		t.Errorf("a Deployment changed meanwhile: refused %q, want %q", got, UpdateDeploymentChanged)
 	}
-	if got := image(); got != third {
-		t.Errorf("the owner's change was overwritten: %s", got)
+	if got := current(); got.Spec.Template.Spec.Containers[0].Image != standFrom || len(got.Spec.Template.Spec.Containers[0].Args) != 1 {
+		t.Errorf("the owner's change was overwritten: %+v", got.Spec.Template.Spec.Containers[0])
 	}
-	// Back to the image the agent runs.
-	d, err := admin.AppsV1().Deployments(namespace).Get(ctx, deployment, metav1.GetOptions{})
-	if err != nil {
+	// Back to attach's Deployment.
+	if err := applyAsMinosctl(dep, true); err != nil {
 		t.Fatal(err)
 	}
-	d.Spec.Template.Spec.Containers[0].Image = standFrom
-	must(admin.AppsV1().Deployments(namespace).Update(ctx, d, metav1.UpdateOptions{}))
 
-	before, err := admin.AppsV1().Deployments(namespace).Get(ctx, deployment, metav1.GetOptions{})
-	if err != nil {
+	// An image another manager wrote last is not taken over.
+	owners := strings.Replace(standFrom, ":3.9@", ":3.9-owner@", 1)
+	edit("kubectl-edit", func(d *appsv1.Deployment) { d.Spec.Template.Spec.Containers[0].Image = owners })
+	if got := update(u); got != UpdateOwnedElsewhere {
+		t.Errorf("an image written by another: refused %q, want %q", got, UpdateOwnedElsewhere)
+	}
+	if got := image(); got != owners {
+		t.Errorf("an image written by another was changed: %s", got)
+	}
+	if err := applyAsMinosctl(dep, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := u.Update(ctx, standTo); got != "" {
+
+	before := current()
+	if got := update(u); got != "" {
 		t.Fatalf("with the rule: refused %q", got)
 	}
-	after, err := admin.AppsV1().Deployments(namespace).Get(ctx, deployment, metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	after := current()
 	if got := after.Spec.Template.Spec.Containers[0].Image; got != standTo {
 		t.Fatalf("after the update the image is %s", got)
 	}
@@ -193,51 +227,83 @@ func TestStandSelfUpdate(t *testing.T) {
 	if !reflect.DeepEqual(b, a) || !reflect.DeepEqual(before.Labels, after.Labels) || !reflect.DeepEqual(before.Annotations, after.Annotations) {
 		t.Errorf("the update changed more than the image:\n%+v\n%+v", b, a)
 	}
+	// The image is still minosctl's own: only minosctl's apply holds it.
+	holders := 0
+	for _, m := range after.ManagedFields {
+		if m.FieldsV1 == nil || !strings.Contains(string(m.FieldsV1.Raw), `"f:image"`) {
+			continue
+		}
+		holders++
+		if m.Manager != "minosctl" || m.Operation != metav1.ManagedFieldsOperationApply {
+			t.Errorf("after the update the manager %s (%s) holds the image", m.Manager, m.Operation)
+		}
+	}
+	if holders != 1 {
+		t.Errorf("after the update %d managers hold the image", holders)
+	}
 	evs, err := admin.CoreV1().Events(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
 	for _, e := range evs.Items {
-		found = found || (e.Reason == "AgentUpdate" && e.Message == UpdateMessage(standFrom, standTo))
+		found = found || (e.Reason == "AgentUpdate" && e.Message == UpdateMessage(standFrom, standTo, "v9.9.9"))
 	}
 	if !found {
 		t.Error("no Event of the update")
 	}
 	// A pod of the new image runs: the Deployment rolls to it.
-	deadline := time.Now().Add(3 * time.Minute)
-	for {
-		pods, err := admin.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=minosd-agent"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ready := 0
-		for _, p := range pods.Items {
-			if p.Status.Phase == corev1.PodRunning && p.DeletionTimestamp == nil && p.Spec.Containers[0].Image == standTo {
-				ready++
+	waitPod := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Minute)
+		for {
+			pods, err := admin.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=minosd-agent"})
+			if err != nil {
+				t.Fatal(err)
 			}
+			ready := 0
+			for _, p := range pods.Items {
+				if p.Status.Phase == corev1.PodRunning && p.DeletionTimestamp == nil && p.Spec.Containers[0].Image == want {
+					ready++
+				}
+			}
+			if ready == 1 && len(pods.Items) == 1 {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no pod of %s runs alone: %d pods", want, len(pods.Items))
+			}
+			time.Sleep(2 * time.Second)
 		}
-		if ready == 1 && len(pods.Items) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no pod of the new image runs alone: %d pods", len(pods.Items))
-		}
-		time.Sleep(2 * time.Second)
 	}
+	waitPod(standTo)
 	// The same image again: refused, nothing sent.
-	if got := u.Update(ctx, standTo); got != UpdateSameImage {
+	if got := update(u); got != UpdateSameImage {
 		t.Errorf("the same image again: refused %q", got)
 	}
+	// The way back, as the documentation says it: agent.yaml (here the
+	// same Deployment) applied again as minosctl, without force, meets no
+	// conflict and puts the previous image back.
+	if err := applyAsMinosctl(dep, false); err != nil {
+		t.Fatalf("the way back without --force-conflicts: %v", err)
+	}
+	if got := image(); got != standFrom {
+		t.Errorf("after the way back the image is %s", got)
+	}
+	waitPod(standFrom)
 }
 
-// racing runs before after the read and before the patch.
+// racing runs before after the read and before the dry run.
 type racing struct {
-	DeploymentPatcher
+	DeploymentApplier
 	before func()
+	done   bool
 }
 
-func (r *racing) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, sub ...string) (*appsv1.Deployment, error) {
-	r.before()
-	return r.DeploymentPatcher.Patch(ctx, name, pt, data, opts, sub...)
+func (r *racing) Apply(ctx context.Context, d *appsv1ac.DeploymentApplyConfiguration, opts metav1.ApplyOptions) (*appsv1.Deployment, error) {
+	if !r.done {
+		r.done = true
+		r.before()
+	}
+	return r.DeploymentApplier.Apply(ctx, d, opts)
 }

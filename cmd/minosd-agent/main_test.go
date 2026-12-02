@@ -36,6 +36,7 @@ var agentPackages = map[string]string{
 	"internal/agent/compare":                         "the comparison with the owner's intent; reaches machines only through observe's reader, held by its own test, TestTheComparisonWritesNothing",
 	"internal/agent/apply":                           "the manage mode's engine and the agent update (the one patch of the agent's own Deployment): only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild), built there only with --mode=manage (TestTheObserveModeBuildsNoEngine); the only writer to a machine, held by TestOnlyTheEngineWritesToAMachine",
 	"internal/agentimage":                            "the form of the agent's image, for its Hello and the update: the standard library only",
+	"internal/agent/signature":                       "the check of an update's signature, offline against the Sigstore root built in: only in the build with the tag manage, imported by the engine's package only",
 	"internal/intent":                                "the paths of an intent, the table of kinds and the fixed messages, shared with the hub; it reaches nothing",
 	"internal/link/linkclient":                       "the agent's end of the link",
 	"internal/link/content":                          "the bounds and the form of what a chunk may carry, shared with the hub; it reaches nothing",
@@ -74,6 +75,13 @@ var reaches = []struct {
 	// The allow-list parses the form of a hardware address and dials nothing.
 	{"net", "the network", []string{"internal/link/linkclient", "internal/agent/observe", "internal/pki", "internal/agent/allowlist"}, true},
 	{"crypto/tls", "TLS", []string{"internal/link/linkclient", "internal/pki"}, true},
+	// Sigstore: the signature check of an agent update, in the manage
+	// build only. sigstore-go links an HTTP client (its TUF client, the
+	// Rekor and CT clients), which the verify path does not call
+	// (TestTheCheckMakesNoNetworkCall); the packages it links that import
+	// net/http are stated (TestTheManageBuildsHTTPIsStated).
+	{"github.com/sigstore", "Sigstore", []string{"internal/agent/signature"}, false},
+	{"github.com/theupdateframework", "TUF", nil, false},
 	// Nothing of the agent starts a process or loads code.
 	{"os/exec", "starting a process", nil, false},
 	{"plugin", "loading code", nil, false},
@@ -111,7 +119,7 @@ func check(pkgs map[string][]string) (bad []string) {
 	for rel := range agentPackages {
 		// The engine is in the manage build only; whether it is there is
 		// TestTheEngineIsOnlyInTheManageBuild's to say.
-		if rel == "internal/agent/apply" {
+		if rel == "internal/agent/apply" || rel == "internal/agent/signature" {
 			continue
 		}
 		if _, ok := pkgs[module+"/"+rel]; !ok {
@@ -210,6 +218,9 @@ func TestTheImportCheckSeesWhatItGuards(t *testing.T) {
 		"the command dials": {func(m map[string][]string) {
 			m[module+"/cmd/minosd-agent"] = append(m[module+"/cmd/minosd-agent"], "net")
 		}, "cmd/minosd-agent imports net (the network)"},
+		"the loop checks a signature": {func(m map[string][]string) {
+			m[module+"/internal/agent/run"] = append(m[module+"/internal/agent/run"], "github.com/sigstore/sigstore-go/pkg/verify")
+		}, "internal/agent/run imports github.com/sigstore/sigstore-go/pkg/verify (Sigstore)"},
 		"the loop dials": {func(m map[string][]string) {
 			m[module+"/internal/agent/run"] = append(m[module+"/internal/agent/run"], "net/http")
 		}, "internal/agent/run imports net/http (HTTP)"},
@@ -277,6 +288,59 @@ func TestTheEngineIsOnlyInTheManageBuild(t *testing.T) {
 	}
 	if bad := check(manage); len(bad) != 0 {
 		t.Errorf("the manage build:\n  %s", strings.Join(bad, "\n  "))
+	}
+}
+
+// httpImporters are the packages outside this module that a build of the
+// agent links and that import net/http.
+func httpImporters(t *testing.T, tags string) map[string]bool {
+	t.Helper()
+	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps, Dir: ".",
+		Env: append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOFLAGS=-mod=mod")}
+	if tags != "" {
+		cfg.BuildFlags = []string{"-tags=" + tags}
+	}
+	roots, err := packages.Load(cfg, ".")
+	if err != nil || packages.PrintErrors(roots) > 0 {
+		t.Fatalf("the agent does not load: %v", err)
+	}
+	out := map[string]bool{}
+	packages.Visit(roots, nil, func(p *packages.Package) {
+		if _, ok := p.Imports["net/http"]; ok && !under(p.PkgPath, module) && !under(p.PkgPath, "net/http") {
+			out[p.PkgPath] = true
+		}
+	})
+	return out
+}
+
+// The manage build links more HTTP than the observe build only through
+// sigstore-go, and the packages are the ones stated in
+// testdata/manage-http-packages.txt: a dependency that brings another one
+// in turns this red, and is read before the list is changed.
+func TestTheManageBuildsHTTPIsStated(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "manage-http-packages.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stated []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+			stated = append(stated, l)
+		}
+	}
+	observe, manage := httpImporters(t, ""), httpImporters(t, "manage")
+	var more []string
+	for p := range manage {
+		if !observe[p] {
+			more = append(more, p)
+		}
+	}
+	sort.Strings(more)
+	if strings.Join(more, "\n") != strings.Join(stated, "\n") {
+		t.Errorf("the manage build's packages that import net/http, beyond the observe build's:\n%s\nstated:\n%s", strings.Join(more, "\n"), strings.Join(stated, "\n"))
+	}
+	if len(more) == 0 {
+		t.Error("no package: the check is not looking")
 	}
 }
 

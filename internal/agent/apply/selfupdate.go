@@ -2,52 +2,64 @@ package apply
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	appsv1ac "k8s.io/client-go/applyconfigurations/apps/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/minosfleet/minosd/internal/agent/signature"
 	"github.com/minosfleet/minosd/internal/agentimage"
 )
 
 // The agent update: in the manage mode, and only there, the agent changes
 // the image of its own container, in its own Deployment, to an image the
 // hub offers (the hub's manage image, which the owner asked for through the
-// API). It is the one write of the agent to a Kubernetes object other than
-// its Secrets, its Lease and its Events, and it is in this package so that
-// only the manage build holds it: the observe binary links nothing of this
-// package (cmd/minosd-agent, TestTheObserveBinaryLinksNoWriteCall).
+// API), and only when the image's signature, which the hub relays and
+// cannot make, shows it is this project's release of the manage agent at a
+// version higher than the agent's own (package signature). It is the one
+// write of the agent to a Kubernetes object other than its Secrets, its
+// Lease and its Events, and it is in this package so that only the manage
+// build holds it: the observe binary links nothing of this package
+// (cmd/minosd-agent, TestTheObserveBinaryLinksNoWriteCall).
 //
 // The right is the owner's: the manage mode's Role, which only the owner's
 // "minosctl manage on" writes, lets the agent's account get and patch the
-// Deployment minosd-agent in minosd-system, by its name, and nothing else of
-// it. An agent switched to the manage mode by an older minosctl has no such
-// rule: the patch is refused (noRight).
+// Deployment minosd-agent in minosd-system, by its name. The Role's rule
+// covers the whole Deployment; this code limits the change to the image.
+// An agent switched to the manage mode by an older minosctl has no such
+// rule: its read is refused (noRight), and the owner runs minosctl manage
+// on again.
 //
-// What is changed: the image of the one container named agent, by a JSON
-// patch that first tests the current image, the container's name and
-// attach's mark, so that a Deployment the owner changed after it was read is
-// not overwritten. Nothing else of the Deployment, and no other object.
+// How it is changed: as attach writes it, by a server-side apply under the
+// field manager minosctl, of the fields minosctl applied (read from the
+// Deployment's managed fields) with only the image replaced, at the
+// Deployment's resource version. So the image stays attach's own: the
+// documented ways back ("minosctl manage on", "minosctl attach" again,
+// "kubectl apply --server-side --field-manager=minosctl") meet no conflict.
+// A Deployment changed after it was read, or an image last written by
+// another manager, is refused by the API server, and nothing is
+// overwritten.
 //
-// What is refused, before anything is written: the observe mode; an image
-// that is not pinned by digest; an image of another repository (registry and
-// name) than the image the agent runs; the same digest; a Deployment that is
-// not attach's (its mark, its one container). An Event naming the old and
-// the new image is written first: no record, no change.
+// The order: every check that reads nothing; the Deployment read; the
+// signature; a server dry run of the apply, whose result must differ from
+// the Deployment in the image alone; the Event naming both images; the
+// apply. An answer to the apply that is lost is read back before it is
+// reported.
 //
-// The Deployment is Recreate: once the patch is taken, this pod is stopped
+// The Deployment is Recreate: once the apply is taken, this pod is stopped
 // and a pod of the new image starts. When the new image does not start, the
 // cluster has no agent; minosd cannot roll back without one, and the owner
 // does it with minosctl or kubectl (docs/agent.md).
 
-// The refusals of an agent update: words of the hub's closed list.
+// The refusals of an agent update: words of the hub's closed list, with
+// the words of package signature.
 const (
 	UpdateObserveMode       = "observeMode"
 	UpdateImageNotPinned    = "imageNotPinned"
@@ -59,35 +71,49 @@ const (
 	UpdateNoRight           = "noRight"
 	UpdateEventNotWritten   = "eventNotWritten"
 	UpdateUnexpected        = "unexpected"
+	// UpdateOwnedElsewhere: the image of the agent's container was last
+	// written by another than minosctl (kubectl apply without
+	// --server-side, an edit by hand): the agent does not take it over.
+	UpdateOwnedElsewhere = "ownedElsewhere"
+	// UpdateNotOnlyImage: the dry run of the change would change more of
+	// the Deployment than the image.
+	UpdateNotOnlyImage = "notOnlyImage"
 )
 
-// UpdateRefusals are the words above, the closed list the hub holds a
-// report to.
-var UpdateRefusals = []string{
+// UpdateUnknown is not a refusal: the answer to the apply was lost and the
+// Deployment could not be read back, so whether it changed is not known.
+// The agent reports nothing and takes nothing more; the hub learns the end
+// from the agent's next start, or from its bound.
+const UpdateUnknown = "-"
+
+// UpdateRefusals are the words above and those of the signature check, the
+// closed list the hub holds a report to.
+var UpdateRefusals = append([]string{
 	UpdateObserveMode, UpdateImageNotPinned, UpdateOtherRepository, UpdateSameImage, UpdateNotAttach,
 	UpdateUnreadable, UpdateDeploymentChanged, UpdateNoRight, UpdateEventNotWritten, UpdateUnexpected,
-}
+	UpdateOwnedElsewhere, UpdateNotOnlyImage,
+}, signature.Refusals...)
 
-// The container and the mark of the agent's Deployment, as attach writes
-// them (a test holds them to the template).
+// The container and the mark of the agent's Deployment, and the field
+// manager, as attach writes them (a test holds them to attach).
 const (
 	agentContainer = "agent"
 	markLabel      = "app.kubernetes.io/managed-by"
 	markValue      = "minosctl"
-	// markPointer is markLabel as a JSON pointer: "/" is written "~1".
-	markPointer = "/metadata/labels/app.kubernetes.io~1managed-by"
-	imagePath   = "/spec/template/spec/containers/0/image"
-	namePath    = "/spec/template/spec/containers/0/name"
-	// updateManager names the agent as the writer of the patch.
-	updateManager = "minosd-agent"
+	attachManager  = "minosctl"
 )
 
-// DeploymentPatcher is the part of the Kubernetes API the agent update
-// uses: read the agent's own Deployment by its name, and patch it. The
+// DeploymentApplier is the part of the Kubernetes API the agent update
+// uses: read the agent's own Deployment by its name, and apply to it. The
 // typed client of client-go for the Deployments of one namespace fits it.
-type DeploymentPatcher interface {
+type DeploymentApplier interface {
 	Get(ctx context.Context, name string, opts metav1.GetOptions) (*appsv1.Deployment, error)
-	Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, subresources ...string) (*appsv1.Deployment, error)
+	Apply(ctx context.Context, deployment *appsv1ac.DeploymentApplyConfiguration, opts metav1.ApplyOptions) (*appsv1.Deployment, error)
+}
+
+// Signatures checks an update's signature: package signature's Checker.
+type Signatures interface {
+	Check(bundle []byte, digest, own string) (version, refused string)
 }
 
 // SelfUpdate changes the image of the agent's own Deployment.
@@ -96,15 +122,20 @@ type SelfUpdate struct {
 	// refuses everything without it.
 	Manage bool
 	// Deployments is the client of the agent's namespace.
-	Deployments DeploymentPatcher
+	Deployments DeploymentApplier
 	// Events writes the record of an update; the engine's Events client.
 	Events EventCreator
-	Now    func() time.Time
+	// Signatures checks the signature of the image offered.
+	Signatures Signatures
+	// Version is the agent's own version (its build's).
+	Version string
+	Now     func() time.Time
 }
 
 // InClusterSelfUpdate returns the agent update for the pod this process
-// runs in, with its service account.
-func InClusterSelfUpdate(manage bool) (*SelfUpdate, error) {
+// runs in, with its service account, the built-in Sigstore root and the
+// agent's own version.
+func InClusterSelfUpdate(manage bool, version string) (*SelfUpdate, error) {
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
 		return nil, errors.New("apply: this process does not run in a pod with a service account")
@@ -114,48 +145,58 @@ func InClusterSelfUpdate(manage bool) (*SelfUpdate, error) {
 	if err != nil {
 		return nil, errors.New("apply: no Kubernetes client can be made from the pod's service account")
 	}
-	return &SelfUpdate{Manage: manage, Deployments: cs.AppsV1().Deployments(namespace), Events: cs.CoreV1().Events(namespace), Now: time.Now}, nil
+	sig, err := signature.New()
+	if err != nil {
+		return nil, err
+	}
+	return &SelfUpdate{Manage: manage, Deployments: cs.AppsV1().Deployments(namespace), Events: cs.CoreV1().Events(namespace),
+		Signatures: sig, Version: version, Now: time.Now}, nil
 }
 
-// errNotAttach is a Deployment that is not the one attach writes.
-var errNotAttach = errors.New("apply: the agent's Deployment is not the one attach writes")
-
-// own reads the agent's Deployment and returns the image of its container:
-// it must carry attach's mark, not be going, and hold the one container
-// attach writes, with an image of the pinned form.
-func (u *SelfUpdate) own(ctx context.Context) (image string, refused string) {
+// own reads the agent's Deployment: it must carry attach's mark, not be
+// going, and hold the one container attach writes, with an image of the
+// pinned form.
+func (u *SelfUpdate) own(ctx context.Context) (d *appsv1.Deployment, refused string) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	d, err := u.Deployments.Get(ctx, deployment, metav1.GetOptions{})
 	switch {
 	case apierrors.IsNotFound(err):
-		return "", UpdateNotAttach
+		return nil, UpdateNotAttach
 	case apierrors.IsForbidden(err):
-		return "", UpdateNoRight
+		return nil, UpdateNoRight
 	case err != nil:
-		return "", UpdateUnreadable
+		return nil, UpdateUnreadable
 	case d == nil || d.Name != deployment || d.Namespace != namespace || d.Labels[markLabel] != markValue || d.DeletionTimestamp != nil:
-		return "", UpdateNotAttach
+		return nil, UpdateNotAttach
 	}
 	cs := d.Spec.Template.Spec.Containers
 	if len(cs) != 1 || cs[0].Name != agentContainer || agentimage.Valid(cs[0].Image) != nil {
-		return "", UpdateNotAttach
+		return nil, UpdateNotAttach
 	}
-	return cs[0].Image, ""
+	return d, ""
 }
 
-// Image reads the image the agent runs, from its own Deployment, for its
-// Hello. It reads nothing in the observe mode.
+// Image reads the image the agent's Deployment names, for its Hello. It
+// reads nothing in the observe mode. A read the cluster refuses says so:
+// errors.Is(err, ErrNoRight).
 func (u *SelfUpdate) Image(ctx context.Context) (string, error) {
 	if !u.Manage {
 		return "", errors.New("apply: the agent's image is read only in the manage mode")
 	}
-	image, refused := u.own(ctx)
-	if refused != "" {
-		return "", errors.New("apply: the agent's own Deployment could not be read: " + refused)
+	d, refused := u.own(ctx)
+	switch refused {
+	case "":
+		return d.Spec.Template.Spec.Containers[0].Image, nil
+	case UpdateNoRight:
+		return "", ErrNoRight
 	}
-	return image, nil
+	return "", errors.New("apply: the agent's own Deployment could not be read: " + refused)
 }
+
+// ErrNoRight: the cluster does not let the agent read its own Deployment
+// (a manage mode switched on by an older minosctl).
+var ErrNoRight = errors.New("apply: the cluster does not let the agent read its own Deployment: run minosctl manage on again")
 
 // Check says why an update to image would be refused when the agent runs
 // current, or "" when it would not. It reads nothing.
@@ -175,65 +216,158 @@ func (u *SelfUpdate) Check(current, image string) string {
 	return ""
 }
 
-// patchOf is the JSON patch that changes the image from current to image:
-// it tests attach's mark, the container's name and the current image, then
-// replaces the image, and does nothing else.
-func patchOf(current, image string) ([]byte, error) {
-	type op struct {
-		Op    string `json:"op"`
-		Path  string `json:"path"`
-		Value string `json:"value"`
+// change is the apply of the image: the fields minosctl applied, read
+// from the Deployment's managed fields, with the image of the agent's
+// container replaced, at the Deployment's resource version. ownedElsewhere
+// says that minosctl does not hold the image.
+func change(d *appsv1.Deployment, image string) (ac *appsv1ac.DeploymentApplyConfiguration, ownedElsewhere bool, err error) {
+	if d.ResourceVersion == "" {
+		// Without a resource version the apply would hold no
+		// precondition: a Deployment changed after the read would be
+		// overwritten.
+		return nil, false, errors.New("apply: the agent's Deployment was read without a resource version")
 	}
-	return json.Marshal([]op{
-		{"test", markPointer, markValue},
-		{"test", namePath, agentContainer},
-		{"test", imagePath, current},
-		{"replace", imagePath, image},
-	})
+	ac, err = appsv1ac.ExtractDeployment(d, attachManager)
+	if err != nil {
+		return nil, false, err
+	}
+	if ac.Spec == nil || ac.Spec.Template == nil || ac.Spec.Template.Spec == nil {
+		return nil, true, nil
+	}
+	cs := ac.Spec.Template.Spec.Containers
+	if len(cs) != 1 || cs[0].Name == nil || *cs[0].Name != agentContainer || cs[0].Image == nil {
+		return nil, true, nil
+	}
+	cs[0].Image = &image
+	ac.WithResourceVersion(d.ResourceVersion)
+	return ac, false, nil
+}
+
+// onlyImage says that after differs from before in the image of the
+// agent's container and in what the API server keeps itself (the resource
+// version, the generation, the managed fields), and in nothing else.
+func onlyImage(before, after *appsv1.Deployment, image string) bool {
+	if after == nil || len(after.Spec.Template.Spec.Containers) != 1 || after.Spec.Template.Spec.Containers[0].Image != image {
+		return false
+	}
+	want := before.DeepCopy()
+	want.Spec.Template.Spec.Containers[0].Image = image
+	got := after.DeepCopy()
+	for _, m := range []*metav1.ObjectMeta{&want.ObjectMeta, &got.ObjectMeta} {
+		m.ResourceVersion, m.Generation, m.ManagedFields = "", 0, nil
+	}
+	return apiequality.Semantic.DeepEqual(want.ObjectMeta, got.ObjectMeta) && apiequality.Semantic.DeepEqual(want.Spec, got.Spec)
 }
 
 // UpdateMessage is the text of the update's Event: the two images, which
-// are public, and nothing else.
-func UpdateMessage(from, to string) string {
-	return "minosd-agent update: the agent changes its own image from " + from + " to " + to + ", as the hub asked"
+// are public, and the signed version.
+func UpdateMessage(from, to, version string) string {
+	return "minosd-agent update: the agent changes its own image from " + from + " to " + to + " (" + version + ", its release signature checked), as the hub asked"
 }
 
-// Update changes the image of the agent's own container to image, or
-// refuses with a word of UpdateRefusals; "" says that the patch was taken
-// and the Deployment rolls to the new image. Nothing is written on a
-// refusal, except the Event when the patch itself is refused after it.
-func (u *SelfUpdate) Update(ctx context.Context, image string) (refused string) {
+// Update changes the image of the agent's own container to image, signed
+// by bundle, or refuses with a word of UpdateRefusals; "" says that the
+// change was taken and the Deployment rolls to the new image, UpdateUnknown
+// that it may have been. Nothing is written on a refusal, except the Event
+// when the apply itself is refused after it.
+func (u *SelfUpdate) Update(ctx context.Context, image string, bundle []byte) (refused string) {
 	if !u.Manage {
 		return UpdateObserveMode
 	}
 	if agentimage.Valid(image) != nil {
 		return UpdateImageNotPinned
 	}
-	current, refused := u.own(ctx)
+	d, refused := u.own(ctx)
 	if refused != "" {
 		return refused
 	}
+	current := d.Spec.Template.Spec.Containers[0].Image
 	if refused := u.Check(current, image); refused != "" {
 		return refused
 	}
-	patch, err := patchOf(current, image)
-	if err != nil {
-		return UpdateUnexpected
+	if u.Signatures == nil {
+		return signature.SignatureInvalid
 	}
-	if !u.record(ctx, current, image) {
+	version, refused := u.Signatures.Check(bundle, agentimage.Digest(image), u.Version)
+	if refused != "" {
+		return refused
+	}
+	ac, elsewhere, err := change(d, image)
+	switch {
+	case err != nil:
+		return UpdateUnexpected
+	case elsewhere:
+		return UpdateOwnedElsewhere
+	}
+	// The server says what the apply would make of the Deployment, and
+	// writes nothing: that must be the image alone.
+	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	dry, err := u.Deployments.Apply(dctx, ac, metav1.ApplyOptions{FieldManager: attachManager, DryRun: []string{metav1.DryRunAll}})
+	cancel()
+	if err != nil {
+		return applyRefusal(err)
+	}
+	if !onlyImage(d, dry, image) {
+		return UpdateNotOnlyImage
+	}
+	if !u.record(ctx, current, image, version) {
 		return UpdateEventNotWritten
 	}
-	pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	actx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err = u.Deployments.Patch(pctx, deployment, types.JSONPatchType, patch, metav1.PatchOptions{FieldManager: updateManager})
-	return patchRefusal(err)
+	after, err := u.Deployments.Apply(actx, ac, metav1.ApplyOptions{FieldManager: attachManager})
+	switch {
+	case err == nil && after != nil && len(after.Spec.Template.Spec.Containers) == 1 && after.Spec.Template.Spec.Containers[0].Image == image:
+		return ""
+	case err != nil && !answered(err):
+		// The answer was lost: what the Deployment says now decides.
+		return u.readBack(ctx, current, image)
+	case err != nil:
+		return applyRefusal(err)
+	}
+	return UpdateUnexpected
 }
 
-// patchRefusal classes the answer to the patch: a failed test of the patch
-// (the Deployment changed since it was read), a refusal of the right, or
-// anything else. The API server's message is never kept: it can quote the
-// object.
-func patchRefusal(err error) string {
+// answered says that the API server answered the apply with a status: it
+// was refused, and nothing changed. A timeout or a broken connection is
+// not an answer.
+func answered(err error) bool {
+	var s apierrors.APIStatus
+	if !errors.As(err, &s) {
+		return false
+	}
+	switch {
+	case apierrors.IsTimeout(err), apierrors.IsServerTimeout(err), apierrors.IsTooManyRequests(err),
+		apierrors.IsInternalError(err), apierrors.IsServiceUnavailable(err), apierrors.IsUnexpectedServerError(err):
+		return false
+	}
+	return true
+}
+
+// readBack decides a change whose answer was lost: the image the
+// Deployment names now.
+func (u *SelfUpdate) readBack(ctx context.Context, current, image string) string {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	d, err := u.Deployments.Get(rctx, deployment, metav1.GetOptions{})
+	if err != nil || d == nil || len(d.Spec.Template.Spec.Containers) != 1 {
+		return UpdateUnknown
+	}
+	switch d.Spec.Template.Spec.Containers[0].Image {
+	case image:
+		return ""
+	case current:
+		return UpdateUnexpected
+	}
+	// Somebody else changed it meanwhile.
+	return UpdateDeploymentChanged
+}
+
+// applyRefusal classes the answer to the apply or its dry run: a Deployment
+// changed since it was read, an image that another manager holds, a
+// refusal of the right, or anything else. The API server's message is
+// never kept: it can quote the object.
+func applyRefusal(err error) string {
 	switch {
 	case err == nil:
 		return ""
@@ -241,28 +375,31 @@ func patchRefusal(err error) string {
 		return UpdateNoRight
 	case apierrors.IsNotFound(err):
 		return UpdateNotAttach
-	case apierrors.IsConflict(err), apierrors.IsInvalid(err), statusCode(err) == unprocessable:
-		// A JSON patch whose test fails is refused 422 by the API server.
+	case apierrors.IsConflict(err) && fieldConflict(err):
+		return UpdateOwnedElsewhere
+	case apierrors.IsConflict(err):
 		return UpdateDeploymentChanged
 	}
 	return UpdateUnexpected
 }
 
-// unprocessable is HTTP 422, written here so that the agent's apply package
-// does not import net/http (the agent's binary check allows HTTP only to the
-// link).
-const unprocessable = 422
-
-func statusCode(err error) int32 {
+// fieldConflict says that a conflict is server-side apply's: a field
+// another manager holds.
+func fieldConflict(err error) bool {
 	var s apierrors.APIStatus
-	if errors.As(err, &s) {
-		return s.Status().Code
+	if !errors.As(err, &s) || s.Status().Details == nil {
+		return false
 	}
-	return 0
+	for _, c := range s.Status().Details.Causes {
+		if c.Type == metav1.CauseTypeFieldManagerConflict {
+			return true
+		}
+	}
+	return false
 }
 
 // record writes the Event of an update, about the agent's Deployment.
-func (u *SelfUpdate) record(ctx context.Context, from, to string) bool {
+func (u *SelfUpdate) record(ctx context.Context, from, to, version string) bool {
 	now := time.Now
 	if u.Now != nil {
 		now = u.Now
@@ -274,7 +411,7 @@ func (u *SelfUpdate) record(ctx context.Context, from, to string) bool {
 			APIVersion: "apps/v1", Kind: "Deployment", Namespace: namespace, Name: deployment,
 		},
 		Reason:         "AgentUpdate",
-		Message:        UpdateMessage(from, to),
+		Message:        UpdateMessage(from, to, version),
 		Type:           corev1.EventTypeNormal,
 		Source:         corev1.EventSource{Component: deployment},
 		FirstTimestamp: t,

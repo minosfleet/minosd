@@ -239,7 +239,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 				if manage && req.GetAgentUpdates() {
 					updatesEpoch = epoch
 				}
-				imageSaid, err = s.update.Hello(ctx, q, id.ClusterID, manage, image, updatesEpoch, now)
+				imageSaid, err = s.update.Hello(ctx, q, id.ClusterID, epoch, manage, image, updatesEpoch, now)
 			}
 		}
 		return err

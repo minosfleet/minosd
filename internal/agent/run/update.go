@@ -16,10 +16,17 @@ import (
 type Updater interface {
 	// Image reads the image the agent runs from its own Deployment.
 	Image(ctx context.Context) (string, error)
-	// Update changes the image of the agent's own container to image;
-	// refused is "" when the change was taken, or why nothing was changed.
-	Update(ctx context.Context, image string) (refused string)
+	// Update changes the image of the agent's own container to image,
+	// whose signature bundle the hub relayed; refused is "" when the change
+	// was taken, UpdateUnknown when it may have been, or why nothing was
+	// changed.
+	Update(ctx context.Context, image string, bundle []byte) (refused string)
 }
+
+// UpdateUnknown is what Update returns when the answer to the change was
+// lost and the Deployment could not be read back: the agent reports
+// nothing, and acts as one that took it.
+const UpdateUnknown = "-"
 
 // imageRead bounds the read of the agent's own image before a Hello.
 const imageRead = 10 * time.Second
@@ -36,11 +43,12 @@ type pendingUpdate struct {
 }
 
 // updates says that the agent takes an agent update: in the manage mode,
-// with an Updater.
-func (a *Agent) updates() bool { return a.manage() && a.cfg.Update != nil }
+// with an Updater, and not after it took one.
+func (a *Agent) updates() bool { return a.manage() && a.cfg.Update != nil && !a.updated }
 
 // ownImage reads the image the agent runs, for its Hello: only when it
-// takes updates; "" when it cannot be read.
+// takes updates; "" when it cannot be read. A process that took an update
+// says none: its Deployment names the new image, which it does not run.
 func (a *Agent) ownImage(ctx context.Context) string {
 	if !a.updates() {
 		return ""
@@ -59,11 +67,21 @@ func (a *Agent) ownImage(ctx context.Context) string {
 func (a *Agent) update(ctx context.Context, offer linkclient.UpdateOffer) {
 	refused := refusedNoUpdater
 	if a.updates() {
-		refused = a.cfg.Update.Update(ctx, offer.Image)
+		refused = a.cfg.Update.Update(ctx, offer.Image, offer.Bundle)
 	}
-	if refused == "" {
+	if refused == "" || refused == UpdateUnknown {
+		// This process is replaced: from now on it says no image, takes no
+		// update and asks for no apply request, so that neither its word
+		// nor a run of its own outlives the change.
+		a.updated = true
+	}
+	switch refused {
+	case UpdateUnknown:
+		a.log.Warn("agent: an agent update was asked of the cluster and its answer was lost; whether the image changed is not known, so nothing is reported and nothing more is taken until this pod is replaced or restarted", "request", offer.Request, "image", offer.Image)
+		return
+	case "":
 		a.log.Info("agent: an agent update was taken: the image of the agent's own Deployment was changed, and this pod is replaced by one of the new image", "request", offer.Request, "image", offer.Image)
-	} else {
+	default:
 		a.log.Warn("agent: an agent update was refused; nothing was changed", "request", offer.Request, "image", offer.Image, "refused", refused)
 	}
 	a.updateReport = &pendingUpdate{request: offer.Request, refused: refused}

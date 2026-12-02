@@ -42,10 +42,11 @@ var AgentUpdateIDRE = regexp.MustCompile(`^au-[0-9a-f]{24}$`)
 // for what it carries; any other, that the hub could not decide. announce,
 // when not nil, is called after the commit.
 type UpdateHooks interface {
-	// Hello records, in the Hello's transaction, the image the agent said
-	// it runs ("" for none, and always "" outside the manage mode) and
-	// whether it takes an agent update in this session (epoch, or 0).
-	Hello(ctx context.Context, q store.Queries, clusterID string, manage bool, image string, updatesEpoch int64, now time.Time) (announce func(), err error)
+	// Hello records, in the Hello's transaction of the session of epoch,
+	// the image the agent said it runs ("" for none, and always "" outside
+	// the manage mode) and whether it takes an agent update in this session
+	// (epoch, or 0).
+	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, manage bool, image string, updatesEpoch int64, now time.Time) (announce func(), err error)
 	// Offer returns the agent update to give the cluster's agent in the
 	// session of epoch, marked sent, or nil for none.
 	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.AgentUpdateOffer, announce func(), err error)
