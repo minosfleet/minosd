@@ -16,6 +16,13 @@ Each release upgrades in place from the previous one. Every version has
 
 None.
 
+### Console
+
+- Each row of a machine list has a menu (the ⋮ button, or Shift F10 and the
+  context-menu key on the chosen row): open the machine, patch it, the
+  cluster's Activity, copy its address, and copy a `talosctl -n <address>
+  version` command that uses your own talosconfig.
+
 ## 0.2.0-alpha.3
 
 A pre-release that makes the Helm chart the main way to install the hub:
