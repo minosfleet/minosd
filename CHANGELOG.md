@@ -22,16 +22,21 @@ first start of this version that serves the agent link records it.
   Deployments with more replicas of `api` and `worker`; `all` and `gateway`
   stay at one, and only a pod that serves the agent link gets the data
   volume. A changed password takes a `kubectl rollout restart`. Moving a
-  SQLite store into PostgreSQL is not offered.
+  SQLite store into PostgreSQL is not offered. `store.postgres.host` is
+  one host name or address, and `params` refuses what the chart sets
+  itself, `dbname`'s alias `database` included.
 - The hub takes `--store-password-file` and `--store-user-file`
   (`MINOSD_STORE_PASSWORD_FILE`, `MINOSD_STORE_USER_FILE`) beside
   `--store-dsn-file`: the password and the user from files of their own,
   never through the text of the connection string. A password file next to
   a string that gives a password is refused.
 - A process without the agent link (`--role=api`) takes the link CA
-  certificate for attach links and `GET /link-ca` from the store, checked
-  against the recorded fingerprint, and needs no file of the gateway's
-  volume. A certificate file given to it must be the recorded CA's and one
+  certificate for attach links and `GET /link-ca` from the store at each
+  use, checked against the recorded fingerprint, and needs no file of the
+  gateway's volume; after the link CA is started over it serves the new
+  one, and a file of the old one given to it is refused, not served. The
+  chart gives such a pod `hub.link.publicAddress`, which every attach link
+  names. A certificate file given to it must be the recorded CA's and one
   plain certificate, or it does not start: a bundle or text in that file
   used to pass the start and fail every read of the link CA with a 500.
 

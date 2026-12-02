@@ -50,8 +50,9 @@ store records.
   the schema.
 - The gateway records the link CA certificate (public, never the key) in
   the store beside its fingerprint, and fills it once in a record of an
-  earlier version. A process without the gateway reads it from there,
-  checked against the fingerprint, and waits for it while it is not there;
+  earlier version. A process without the gateway reads it from there at
+  each use, checked against the fingerprint, and waits for it while it is
+  not there;
   a certificate file given to such a process must be exactly one plain CA
   certificate with the recorded fingerprint, or it does not start.
 
@@ -62,8 +63,14 @@ store records.
 - A changed password takes a restart of the pods: the chart cannot follow a
   Secret it does not render without `lookup`, which `helm template` and
   GitOps tools cannot run. The notes give the commands.
-- API pods need no volume and no file of the link CA; a store changed
-  outside the hub to hold another certificate stops every process.
+- API pods need no volume and no file of the link CA. They read the
+  record at each use and serve only what it holds then, so a link CA
+  started over on purpose is never served in its old form; a file given to
+  one is served only while the record names it. A record changed outside
+  the hub to hold another certificate stops the gateway's start, and API
+  processes refuse to serve it; the worker never reads it.
+- The API pods are given the link's public address too: they name it in
+  every attach link.
 - The database refuses a certificate column that is not PEM of a
   certificate or that names a private key, and any change of the record
   besides filling an empty certificate once.

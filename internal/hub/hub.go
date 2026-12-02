@@ -400,15 +400,17 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		}
 		if linkCAPEM == nil {
 			// No agent link in this process: the link CA certificate is
-			// read from the store, or from a file checked against it.
+			// read from the store at each use, or from a file checked
+			// against the store at each use.
+			var recorded bool
 			if err := startStep(ctx, log, "reading the link CA certificate", func(ctx context.Context) error {
 				var err error
-				links.LinkCAPEM, links.LoadLinkCA, err = apiLinkCA(ctx, st, cfg.LinkCACertFile)
+				links.LoadLinkCA, recorded, err = apiLinkCA(ctx, st, cfg.LinkCACertFile)
 				return err
 			}); err != nil {
 				return err
 			}
-			if links.LoadLinkCA != nil {
+			if !recorded {
 				log.InfoContext(ctx, "the store records no link CA certificate yet: attach links and the read of the link CA wait until the process that runs the agent link records it")
 			}
 		}
@@ -547,7 +549,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 
 // attachLinksOf is what the hub serves attach links with. caPEM is the link
 // CA's certificate when this process runs the gateway; otherwise it is nil,
-// and Run sets it from apiLinkCA. The pin is read from the hub's own
+// and Run sets LoadLinkCA from apiLinkCA. The pin is read from the hub's own
 // certificate when it serves TLS itself and was given none.
 func attachLinksOf(cfg *Config, caPEM []byte) (apiserver.AttachLinks, error) {
 	a := apiserver.AttachLinks{PublicURL: strings.TrimSuffix(cfg.PublicURL, "/"), AgentImage: cfg.AgentImage, AgentManageImage: cfg.AgentManageImage,

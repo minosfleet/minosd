@@ -337,7 +337,7 @@ func TestLinkCAIsHeldToTheStoresRecord(t *testing.T) {
 			continue
 		}
 		for _, want := range []string{"link CA: this store was started with the link CA whose certificate has the SHA-256 fingerprint " + first.Fingerprint(), c.want,
-			"Nothing was created or changed. Restore the two files", "DELETE FROM link_ca", "every cluster must then be attached again"} {
+			"Nothing was created or changed. Restore the two files", "DELETE FROM link_ca", "restart every one of them", "every cluster must then be attached again"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: the refusal lacks %q:\n  %v", name, want, err)
 			}
