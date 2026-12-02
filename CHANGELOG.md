@@ -19,8 +19,12 @@ is still `v1alpha1`; this release only adds to it.
 
 None. `helm upgrade` from 0.2.0-alpha.1 keeps the store and the link CA on
 the volume; attached clusters reconnect on their own. Agents already in
-clusters keep running the alpha.1 agent image until they are attached
-again; the hub accepts them.
+clusters keep running the alpha.1 agent image, and the hub accepts them.
+To move a cluster to the alpha.2 agent, detach it, remove it from the hub
+and attach it again: a cluster whose agent was bound gets no new attach
+link, so its record and the history the hub kept for it go
+([limits](docs/limits.md)). (Corrected after the release: the notes at
+the tag said "until they are attached again".)
 
 ### Attach
 
