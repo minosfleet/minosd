@@ -139,6 +139,11 @@ var rules = map[string]rule{
 	"listOperations": {role: Viewer, where: anywhere},
 	"getOperation":   {role: Viewer, where: anywhere},
 	"streamEvents":   {role: Viewer, where: anywhere},
+	// The bell: the handler shows only the notifications of the clusters
+	// the caller may read, and the caller's own read mark.
+	"listNotifications":           {role: Viewer, where: anywhere},
+	"getNotificationReadMark":     {role: Viewer, where: anywhere},
+	"replaceNotificationReadMark": {role: Viewer, where: anywhere},
 
 	"createUser":  {role: Admin, where: onFleet},
 	"listUsers":   {role: Admin, where: onFleet},

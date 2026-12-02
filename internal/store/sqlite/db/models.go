@@ -253,6 +253,22 @@ type Machine struct {
 	Doc       string
 }
 
+type Notification struct {
+	Seq            int64
+	NaturalKey     string
+	At             int64
+	ClusterID      string
+	Kind           string
+	Outcome        sql.NullString
+	ApplyRequestID sql.NullString
+}
+
+type NotificationReadMark struct {
+	UserID      sql.NullString
+	TokenID     sql.NullString
+	ReadThrough int64
+}
+
 type Operation struct {
 	ID         string
 	Kind       string

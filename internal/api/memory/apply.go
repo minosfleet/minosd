@@ -99,8 +99,11 @@ func (s *Server) ReportApply(id string, state server.ApplyRequestState, reason *
 	}
 	r.UpdatedAt = now
 	if applyFinal(state) {
-		s.endApply(r, state, "")
-		r.Reason = reason
+		var why server.ApplyRequestReason
+		if reason != nil {
+			why = *reason
+		}
+		s.endApply(r, state, why)
 		return nil
 	}
 	r.State = state
@@ -119,6 +122,7 @@ func (s *Server) endApply(r *server.ApplyRequest, state server.ApplyRequestState
 		r.Reason = ptr(reason)
 	}
 	s.events.publish(server.ResourceKindApplyRequest, r.Id, server.Updated, r.ClusterId)
+	s.notifyApplyEnded(r)
 }
 
 // cancelOpen cancels a cluster's unfinished requests: its setting went to

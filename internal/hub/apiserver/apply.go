@@ -300,6 +300,11 @@ func (e *applyEnder) endAt(ctx context.Context, q store.Queries, r *store.ApplyR
 		return err
 	}
 	e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, r.ClusterID)
+	// The bell: every end of a request is recorded here, in the
+	// transaction that makes it final.
+	if err := notify(ctx, q, e.batch, applyEndedNotification(*r, now)); err != nil {
+		return err
+	}
 	if e.audit == nil {
 		return nil
 	}

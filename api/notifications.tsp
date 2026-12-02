@@ -1,0 +1,169 @@
+// Notifications: the bell of the console. A short feed of a closed list of
+// events about the clusters the caller may read, kept by the hub, and one
+// read mark per caller. A notification carries no text from a cluster: it
+// names its cluster by id, its kind, and for an apply request its outcome.
+
+import "@typespec/http";
+import "@typespec/openapi";
+
+using Http;
+using OpenAPI;
+
+namespace Minosd;
+
+/** What a notification is about. A later version may add a kind. */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #[
+    "NotificationApplyEnded",
+    "NotificationDisconnected",
+    "NotificationReconnected",
+    "NotificationGoodbye"
+  ]
+)
+enum NotificationKind {
+  /** An apply request of the cluster ended; outcome says how, applyRequestId which one. */
+  applyEnded,
+
+  /** The cluster's agent stopped reporting: the cluster is shown disconnected. */
+  disconnected,
+
+  /** The cluster's agent reports again after the cluster was shown disconnected. */
+  reconnected,
+
+  /** The cluster's agent said goodbye: its Deployment was deleted in the cluster. */
+  goodbye,
+}
+
+/** How an apply request ended, in one word. */
+// The Go names say whose values they are: failed and canceled are also states of requests.
+@extension(
+  "x-enum-varnames",
+  #[
+    "NotificationSucceeded",
+    "NotificationFailed",
+    "NotificationRefused",
+    "NotificationStopped",
+    "NotificationCanceled"
+  ]
+)
+enum NotificationOutcome {
+  /** Every machine was confirmed or already met the intent: the request is done. */
+  succeeded,
+
+  /** A machine was not confirmed, or the run ended unexpectedly: see the request. */
+  failed,
+
+  /** Nothing was changed: the agent or the hub refused the request before any machine. */
+  refused,
+
+  /** The hub stopped following the run: it lost the agent, or the intent changed. */
+  stopped,
+
+  /** A caller canceled the request. */
+  canceled,
+}
+
+/**
+ * One notification of the bell. Kept by the hub, the newest 1,000 of the fleet; gone with its
+ * cluster. It is shown to whoever may read its cluster, decided at each read.
+ */
+model Notification {
+  /** The notification's sequence number, in decimal. */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  /** The hub's sequence number: a later notification has a larger one, and none is given twice. */
+  @minValue(1)
+  sequence: int64;
+
+  /** When the hub recorded it. */
+  at: utcDateTime;
+
+  /** The cluster it is about. Its name is read from the cluster. */
+  @minLength(1)
+  clusterId: string;
+
+  kind: NotificationKind;
+
+  /** For applyEnded only. */
+  outcome?: NotificationOutcome;
+
+  /** For applyEnded only: the request, which may no longer be kept. */
+  @minLength(1)
+  applyRequestId?: string;
+}
+
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["NotificationAscending", "NotificationDescending"])
+enum NotificationSort {
+  sequence: "sequence",
+  sequenceDesc: "-sequence",
+}
+
+/** The caller's read mark: everything up to readThrough is read. */
+model NotificationReadMark {
+  /** The sequence number read through; 0 before the caller set one. */
+  @minValue(0)
+  readThrough: int64;
+
+  /** How many notifications the caller may read now have a larger sequence number. */
+  @minValue(0)
+  unread: int32;
+
+  /**
+   * The version of readThrough. To set the mark, send it back in If-Match in double quotes, exactly
+   * as the ETag header carries it, or "*".
+   */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  etag: string;
+}
+
+/** What a client sends to set its read mark. */
+model NotificationReadMarkReplace {
+  /** The sequence number read through. */
+  @minValue(0)
+  readThrough: int64;
+}
+
+@route("/notifications")
+@tag("Notifications")
+interface Notifications {
+  /**
+   * List the notifications of the clusters the caller may read, newest first by default: the
+   * same rule as the list of clusters, decided at each read.
+   */
+  @operationId("listNotifications")
+  @get
+  list(
+    ...PageParams,
+    @query sort?: NotificationSort = NotificationSort.sequenceDesc,
+  ): PageResponse<Notification> | CommonErrors;
+
+  /**
+   * Read the caller's read mark and how many notifications the caller may read are newer. One
+   * mark per person (a browser session and the token of their `minosctl login` share it) and per
+   * token of the kind api; it goes with its person or token.
+   */
+  @operationId("getNotificationReadMark")
+  @get
+  @route("/read-mark")
+  getReadMark(): ETagged<200, NotificationReadMark> | CommonErrors;
+
+  /**
+   * Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+   * and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+   * number of the newest notification it showed. If-Match carries the etag of the last read, or
+   * "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+   */
+  @operationId("replaceNotificationReadMark")
+  @put
+  @route("/read-mark")
+  replaceReadMark(...IfMatchHeader, @bodyRoot mark: NotificationReadMarkReplace):
+    | ETagged<200, NotificationReadMark>
+    | CommonErrors
+    | ProblemResponse<412>;
+}

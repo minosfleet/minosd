@@ -40,12 +40,14 @@ func (s *Server) leave(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	defer unlock()
 
 	var (
-		refusal Refusal
-		fenced  bool
-		changed bool
+		refusal  Refusal
+		fenced   bool
+		changed  bool
+		announce func()
 	)
+	now := s.now()
 	err = s.store.Write(ctx, func(q store.Queries) error {
-		refusal, fenced, changed = "", false, false
+		refusal, fenced, changed, announce = "", false, false, nil
 		// H0.
 		var err error
 		if refusal, err = bindingRefusal(ctx, q, id); err != nil || refusal != "" {
@@ -78,6 +80,10 @@ func (s *Server) leave(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 			return errors.New("the cluster's record was not updated")
 		}
 		changed = true
+		if s.goodbye != nil {
+			announce, err = s.goodbye(ctx, q, id.ClusterID, sess.Epoch, now)
+			return err
+		}
 		return nil
 	})
 	switch {
@@ -101,6 +107,9 @@ func (s *Server) leave(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	// announces nothing: the state did not change.
 	if changed && s.attachment != nil {
 		s.attachment(id.ClusterID)
+	}
+	if announce != nil {
+		announce()
 	}
 	return &linkv1alpha1.LeaveResponse{Reply: &linkv1alpha1.LeaveResponse_Left{Left: &linkv1alpha1.Left{}}}, nil
 }

@@ -80,6 +80,13 @@ type Server struct {
 	// is of a version that does.
 	agentLayers map[string]bool
 
+	// notifications are the bell's, the oldest first, at most
+	// notificationsKept; noteSeq the last sequence number given, readMark
+	// the one caller's read mark.
+	notifications []server.Notification
+	noteSeq       int64
+	readMark      int64
+
 	events *eventLog
 
 	// refreshStep is how long each step of a refresh operation takes.

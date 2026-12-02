@@ -140,6 +140,12 @@ type Options struct {
 	// attachment state of a cluster outside a publication: a goodbye that
 	// recorded detached, a Hello that cleared it.
 	OnAttachment func(clusterID string)
+	// Goodbye, when set, is called in the transaction of a goodbye that
+	// recorded the cluster detached, with the epoch of the session that
+	// ended; it writes with q what the hub keeps of the goodbye (a
+	// notification) and returns what to announce once the transaction is
+	// committed. An error undoes the goodbye's record.
+	Goodbye func(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (announce func(), err error)
 	// Publish, when set, is called for a snapshot whose last chunk has
 	// come, outside any transaction: it derives what the hub shows of the
 	// cluster and returns write, which the link calls in the transaction
@@ -209,6 +215,7 @@ type Server struct {
 	now        func() time.Time
 	enrolled   func(clusterID, joinTokenID string, revokedJoinTokenIDs []string)
 	attachment func(clusterID string)
+	goodbye    func(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (func(), error)
 	publish    func(ctx context.Context, p Publication) (func(context.Context, store.Queries) (func(), error), error)
 	// intentReport keeps comparisons; nil answers the intent calls
 	// "unimplemented".
@@ -270,7 +277,7 @@ func New(o Options) (*Server, error) {
 		return nil, errors.New("link: the intent calls need IntentServed, which judges a stored text before it is given")
 	}
 	s := &Server{ca: o.CA, store: o.Store, dnsNames: o.DNSNames, ips: o.IPs, log: o.Log, refused: o.OnRefused, now: o.Now,
-		enrolled: o.OnEnrolled, attachment: o.OnAttachment, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentServed: o.IntentServed, intentSet: o.IntentSet, apply: o.Apply, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
+		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentServed: o.IntentServed, intentSet: o.IntentSet, apply: o.Apply, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
 		assemblies: assemblies{of: map[string]*assembly{}, max: o.MaxAssemblyBytes, published: map[string]publishedIn{}},
 		sessions:   sessions{last: map[string]heard{}, locks: map[string]chan struct{}{}, versions: map[string]saidVersion{}}, enrolSlots: make(chan struct{}, enrolments)}
 	if s.refused == nil {

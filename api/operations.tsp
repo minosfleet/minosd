@@ -99,6 +99,9 @@ enum ResourceKind {
 
   /** A cluster's apply request; id is the request's id. */
   applyRequest,
+
+  /** A notification of the bell; id is the notification's id, and clusterId its cluster. */
+  notification,
 }
 
 enum ResourceAction {

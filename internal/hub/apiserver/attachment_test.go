@@ -220,20 +220,29 @@ func TestTheStreamsHearOfAClusterThatWentQuiet(t *testing.T) {
 		t.Fatalf("%d events while it stayed stale", n)
 	}
 	c.add(30 * time.Second)
-	waitFor(2, "went disconnected")
+	// The cluster's event, and the bell's notification of it.
+	waitFor(3, "went disconnected")
 
 	evs, _, _ := s.events.After(0)
-	if len(evs) != 2 {
-		t.Fatalf("%d events, want two", len(evs))
+	if len(evs) != 3 {
+		t.Fatalf("%d events, want three", len(evs))
 	}
+	clusters := 0
 	for _, ev := range evs {
 		var e server.ResourceEvent
 		if err := json.Unmarshal(ev.Data, &e); err != nil {
 			t.Fatal(err)
 		}
-		if e.Kind != server.ResourceKindCluster || e.Id != "cl-1" || e.Action != server.Updated {
+		switch {
+		case e.Kind == server.ResourceKindCluster && e.Id == "cl-1" && e.Action == server.Updated:
+			clusters++
+		case e.Kind == server.ResourceKindNotification && e.ClusterId != nil && *e.ClusterId == "cl-1" && e.Action == server.Created:
+		default:
 			t.Fatalf("event %s", ev.Data)
 		}
+	}
+	if clusters != 2 {
+		t.Fatalf("%d events of the cluster, want two", clusters)
 	}
 }
 

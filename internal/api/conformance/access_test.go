@@ -189,6 +189,10 @@ var needs = map[string]need{
 	"listOperations": {1, "any", false},
 	"getOperation":   {1, "any", false},
 	"streamEvents":   {1, "any", false},
+	// The bell: what the caller may read, and the caller's own mark.
+	"listNotifications":           {1, "any", false},
+	"getNotificationReadMark":     {1, "any", false},
+	"replaceNotificationReadMark": {1, "any", false},
 
 	"createUser": {3, "fleet", false}, "listUsers": {3, "fleet", false}, "getUser": {3, "fleet", false},
 	"listGroups":  {3, "fleet", false},

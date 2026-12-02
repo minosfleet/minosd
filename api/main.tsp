@@ -13,6 +13,7 @@ import "./access.tsp";
 import "./intent.tsp";
 import "./apply.tsp";
 import "./history.tsp";
+import "./notifications.tsp";
 import "./operations.tsp";
 
 using Http;

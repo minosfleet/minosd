@@ -503,6 +503,8 @@ const NOT_A_LIST = [
   'getAgentImages',
   // The hub's link CA certificate: one fixed object.
   'getLinkCA',
+  // The caller's read mark of the notifications: one object per caller.
+  'getNotificationReadMark',
 ];
 
 // Query parameters of a list that are not filters.

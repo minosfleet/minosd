@@ -1707,6 +1707,75 @@ func (e MachineStage) Valid() bool {
 	}
 }
 
+// Defines values for NotificationKind.
+const (
+	NotificationApplyEnded   NotificationKind = "applyEnded"
+	NotificationDisconnected NotificationKind = "disconnected"
+	NotificationGoodbye      NotificationKind = "goodbye"
+	NotificationReconnected  NotificationKind = "reconnected"
+)
+
+// Valid indicates whether the value is a known member of the NotificationKind enum.
+func (e NotificationKind) Valid() bool {
+	switch e {
+	case NotificationApplyEnded:
+		return true
+	case NotificationDisconnected:
+		return true
+	case NotificationGoodbye:
+		return true
+	case NotificationReconnected:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationOutcome.
+const (
+	NotificationCanceled  NotificationOutcome = "canceled"
+	NotificationFailed    NotificationOutcome = "failed"
+	NotificationRefused   NotificationOutcome = "refused"
+	NotificationStopped   NotificationOutcome = "stopped"
+	NotificationSucceeded NotificationOutcome = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the NotificationOutcome enum.
+func (e NotificationOutcome) Valid() bool {
+	switch e {
+	case NotificationCanceled:
+		return true
+	case NotificationFailed:
+		return true
+	case NotificationRefused:
+		return true
+	case NotificationStopped:
+		return true
+	case NotificationSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationSort.
+const (
+	NotificationAscending  NotificationSort = "sequence"
+	NotificationDescending NotificationSort = "-sequence"
+)
+
+// Valid indicates whether the value is a known member of the NotificationSort enum.
+func (e NotificationSort) Valid() bool {
+	switch e {
+	case NotificationAscending:
+		return true
+	case NotificationDescending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OperationKind.
 const (
 	Refresh OperationKind = "refresh"
@@ -1798,6 +1867,7 @@ const (
 	ResourceKindIntentReport  ResourceKind = "intentReport"
 	ResourceKindJoinToken     ResourceKind = "joinToken"
 	ResourceKindMachine       ResourceKind = "machine"
+	ResourceKindNotification  ResourceKind = "notification"
 	ResourceKindOperation     ResourceKind = "operation"
 	ResourceKindRoleBinding   ResourceKind = "roleBinding"
 	ResourceKindToken         ResourceKind = "token"
@@ -1828,6 +1898,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindJoinToken:
 		return true
 	case ResourceKindMachine:
+		return true
+	case ResourceKindNotification:
 		return true
 	case ResourceKindOperation:
 		return true
@@ -3982,6 +4054,67 @@ type MachineVersions struct {
 	Talos      string             `json:"talos"`
 }
 
+// Notification One notification of the bell. Kept by the hub, the newest 1,000 of the fleet; gone with its
+// cluster. It is shown to whoever may read its cluster, decided at each read.
+type Notification struct {
+	// ApplyRequestId For applyEnded only: the request, which may no longer be kept.
+	ApplyRequestId *string `json:"applyRequestId,omitempty"`
+
+	// At When the hub recorded it.
+	At time.Time `json:"at"`
+
+	// ClusterId The cluster it is about. Its name is read from the cluster.
+	ClusterId string `json:"clusterId"`
+
+	// Id The notification's sequence number, in decimal.
+	Id string `json:"id"`
+
+	// Kind What a notification is about. A later version may add a kind.
+	Kind NotificationKind `json:"kind"`
+
+	// Outcome For applyEnded only.
+	Outcome *NotificationOutcome `json:"outcome,omitempty"`
+
+	// Sequence The hub's sequence number: a later notification has a larger one, and none is given twice.
+	Sequence int64 `json:"sequence"`
+}
+
+// NotificationKind What a notification is about. A later version may add a kind.
+type NotificationKind string
+
+// NotificationOutcome How an apply request ended, in one word.
+type NotificationOutcome string
+
+// NotificationPage One page of a list.
+type NotificationPage struct {
+	Items []Notification `json:"items"`
+
+	// NextCursor Opaque cursor for the next page; absent on the last page.
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
+// NotificationReadMark The caller's read mark: everything up to readThrough is read.
+type NotificationReadMark struct {
+	// Etag The version of readThrough. To set the mark, send it back in If-Match in double quotes, exactly
+	// as the ETag header carries it, or "*".
+	Etag string `json:"etag"`
+
+	// ReadThrough The sequence number read through; 0 before the caller set one.
+	ReadThrough int64 `json:"readThrough"`
+
+	// Unread How many notifications the caller may read now have a larger sequence number.
+	Unread int32 `json:"unread"`
+}
+
+// NotificationReadMarkReplace What a client sends to set its read mark.
+type NotificationReadMarkReplace struct {
+	// ReadThrough The sequence number read through.
+	ReadThrough int64 `json:"readThrough"`
+}
+
+// NotificationSort defines model for NotificationSort.
+type NotificationSort string
+
 // ObservedValue A value of a field of a machine's configuration, in clear or as a digest.
 type ObservedValue struct {
 	union json.RawMessage
@@ -4903,6 +5036,24 @@ type ListMachinesParams struct {
 	ClusterId *[]string        `form:"clusterId,omitempty" json:"clusterId,omitempty"`
 }
 
+// ListNotificationsParams defines parameters for ListNotifications.
+type ListNotificationsParams struct {
+	// PageSize Maximum number of items on the page.
+	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Sort   *NotificationSort `form:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// ReplaceNotificationReadMarkParams defines parameters for ReplaceNotificationReadMark.
+type ReplaceNotificationReadMarkParams struct {
+	// IfMatch The ETag header of the last read: the etag field in double quotes, or "*". Compared strongly:
+	// a weak tag (W/"...") never matches. A stale tag gets 412, unless the object already is what the
+	// request asks for: then the request has in effect succeeded and gets 200.
+	IfMatch IfMatchHeader `json:"If-Match"`
+}
+
 // ListOperationsParams defines parameters for ListOperations.
 type ListOperationsParams struct {
 	// PageSize Maximum number of items on the page.
@@ -5069,6 +5220,9 @@ type ReplaceClusterJSONRequestBody = ClusterReplace
 
 // ExchangeLoginCodeJSONRequestBody defines body for ExchangeLoginCode for application/json ContentType.
 type ExchangeLoginCodeJSONRequestBody = LoginCodeExchange
+
+// ReplaceNotificationReadMarkJSONRequestBody defines body for ReplaceNotificationReadMark for application/json ContentType.
+type ReplaceNotificationReadMarkJSONRequestBody = NotificationReadMarkReplace
 
 // CreateRoleBindingJSONRequestBody defines body for CreateRoleBinding for application/json ContentType.
 type CreateRoleBindingJSONRequestBody = RoleBindingCreate
@@ -6136,6 +6290,37 @@ type ClientInterface interface {
 	// Read who the caller is and what they may do. Any accepted credential may call it, also one that
 	// is granted nothing. Without one the answer is 401: there is no anonymous caller.
 	GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListNotifications performs a GET /api/v1alpha1/notifications (the `ListNotifications` operationId) request.
+	//
+	// List the notifications of the clusters the caller may read, newest first by default: the
+	// same rule as the list of clusters, decided at each read.
+	ListNotifications(ctx context.Context, params *ListNotificationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetNotificationReadMark performs a GET /api/v1alpha1/notifications/read-mark (the `GetNotificationReadMark` operationId) request.
+	//
+	// Read the caller's read mark and how many notifications the caller may read are newer. One
+	// mark per person (a browser session and the token of their `minosctl login` share it) and per
+	// token of the kind api; it goes with its person or token.
+	GetNotificationReadMark(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceNotificationReadMarkWithBody performs a PUT /api/v1alpha1/notifications/read-mark (the `ReplaceNotificationReadMark` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+	// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+	// number of the newest notification it showed. If-Match carries the etag of the last read, or
+	// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+	ReplaceNotificationReadMarkWithBody(ctx context.Context, params *ReplaceNotificationReadMarkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceNotificationReadMark performs a PUT /api/v1alpha1/notifications/read-mark (the `ReplaceNotificationReadMark` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+	// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+	// number of the newest notification it showed. If-Match carries the etag of the last read, or
+	// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+	ReplaceNotificationReadMark(ctx context.Context, params *ReplaceNotificationReadMarkParams, body ReplaceNotificationReadMarkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListOperations performs a GET /api/v1alpha1/operations (the `ListOperations` operationId) request.
 	//
@@ -7570,6 +7755,77 @@ func (c *Client) GetMachineIntentReport(ctx context.Context, machineId string, r
 // is granted nothing. Without one the answer is 401: there is no anonymous caller.
 func (c *Client) GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetMeRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListNotifications performs a GET /api/v1alpha1/notifications (the `ListNotifications` operationId) request.
+//
+// List the notifications of the clusters the caller may read, newest first by default: the
+// same rule as the list of clusters, decided at each read.
+func (c *Client) ListNotifications(ctx context.Context, params *ListNotificationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListNotificationsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetNotificationReadMark performs a GET /api/v1alpha1/notifications/read-mark (the `GetNotificationReadMark` operationId) request.
+//
+// Read the caller's read mark and how many notifications the caller may read are newer. One
+// mark per person (a browser session and the token of their `minosctl login` share it) and per
+// token of the kind api; it goes with its person or token.
+func (c *Client) GetNotificationReadMark(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetNotificationReadMarkRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceNotificationReadMarkWithBody performs a PUT /api/v1alpha1/notifications/read-mark (the `ReplaceNotificationReadMark` operationId) request,
+// with any type of body and a specified content type.
+//
+// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+// number of the newest notification it showed. If-Match carries the etag of the last read, or
+// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+func (c *Client) ReplaceNotificationReadMarkWithBody(ctx context.Context, params *ReplaceNotificationReadMarkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceNotificationReadMarkRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceNotificationReadMark performs a PUT /api/v1alpha1/notifications/read-mark (the `ReplaceNotificationReadMark` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+// number of the newest notification it showed. If-Match carries the etag of the last read, or
+// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+func (c *Client) ReplaceNotificationReadMark(ctx context.Context, params *ReplaceNotificationReadMarkParams, body ReplaceNotificationReadMarkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceNotificationReadMarkRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -11650,6 +11906,164 @@ func NewGetMeRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListNotificationsRequest constructs an http.Request for the ListNotifications method
+func NewListNotificationsRequest(server string, params *ListNotificationsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/notifications")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetNotificationReadMarkRequest constructs an http.Request for the GetNotificationReadMark method
+func NewGetNotificationReadMarkRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/notifications/read-mark")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceNotificationReadMarkRequest calls the generic ReplaceNotificationReadMark builder with application/json body
+func NewReplaceNotificationReadMarkRequest(server string, params *ReplaceNotificationReadMarkParams, body ReplaceNotificationReadMarkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceNotificationReadMarkRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewReplaceNotificationReadMarkRequestWithBody constructs an http.Request for the ReplaceNotificationReadMark method, with any body, and a specified content type
+func NewReplaceNotificationReadMarkRequestWithBody(server string, params *ReplaceNotificationReadMarkParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/notifications/read-mark")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewListOperationsRequest constructs an http.Request for the ListOperations method
 func NewListOperationsRequest(server string, params *ListOperationsParams) (*http.Request, error) {
 	var err error
@@ -13438,6 +13852,43 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetMeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMeResponse, error)
+
+	// ListNotificationsWithResponse performs a GET /api/v1alpha1/notifications (the `ListNotifications` operationId) request.
+	//
+	// List the notifications of the clusters the caller may read, newest first by default: the
+	// same rule as the list of clusters, decided at each read.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListNotificationsWithResponse(ctx context.Context, params *ListNotificationsParams, reqEditors ...RequestEditorFn) (*ListNotificationsResponse, error)
+
+	// GetNotificationReadMarkWithResponse performs a GET /api/v1alpha1/notifications/read-mark (the `GetNotificationReadMark` operationId) request.
+	//
+	// Read the caller's read mark and how many notifications the caller may read are newer. One
+	// mark per person (a browser session and the token of their `minosctl login` share it) and per
+	// token of the kind api; it goes with its person or token.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetNotificationReadMarkWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetNotificationReadMarkResponse, error)
+
+	// ReplaceNotificationReadMarkWithBodyWithResponse performs a PUT /api/v1alpha1/notifications/read-mark (the `ReplaceNotificationReadMark` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+	// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+	// number of the newest notification it showed. If-Match carries the etag of the last read, or
+	// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReplaceNotificationReadMarkWithBodyWithResponse(ctx context.Context, params *ReplaceNotificationReadMarkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceNotificationReadMarkResponse, error)
+
+	// ReplaceNotificationReadMarkWithResponse performs a PUT /api/v1alpha1/notifications/read-mark (the `ReplaceNotificationReadMark` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+	// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+	// number of the newest notification it showed. If-Match carries the etag of the last read, or
+	// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+	ReplaceNotificationReadMarkWithResponse(ctx context.Context, params *ReplaceNotificationReadMarkParams, body ReplaceNotificationReadMarkJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceNotificationReadMarkResponse, error)
 
 	// ListOperationsWithResponse performs a GET /api/v1alpha1/operations (the `ListOperations` operationId) request.
 	//
@@ -18480,6 +18931,255 @@ func (r GetMeResponse) ContentType() string {
 	return ""
 }
 
+type ListNotificationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *NotificationPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListNotificationsResponse) GetJSON200() *NotificationPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListNotificationsResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListNotificationsResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListNotificationsResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListNotificationsResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ListNotificationsResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListNotificationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListNotificationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListNotificationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListNotificationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetNotificationReadMarkResponse200Headers the declared response headers of an HTTP 200 response for GetNotificationReadMark
+type GetNotificationReadMarkResponse200Headers struct {
+	ETag string
+}
+
+type GetNotificationReadMarkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *NotificationReadMark
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetNotificationReadMarkResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetNotificationReadMarkResponse) GetJSON200() *NotificationReadMark {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetNotificationReadMarkResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetNotificationReadMarkResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetNotificationReadMarkResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetNotificationReadMarkResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetNotificationReadMarkResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetNotificationReadMarkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetNotificationReadMarkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetNotificationReadMarkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetNotificationReadMarkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ReplaceNotificationReadMarkResponse200Headers the declared response headers of an HTTP 200 response for ReplaceNotificationReadMark
+type ReplaceNotificationReadMarkResponse200Headers struct {
+	ETag string
+}
+
+type ReplaceNotificationReadMarkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *NotificationReadMark
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON412 the response for an HTTP 412 `application/problem+json` response
+	ApplicationproblemJSON412 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ReplaceNotificationReadMarkResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceNotificationReadMarkResponse) GetJSON200() *NotificationReadMark {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ReplaceNotificationReadMarkResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ReplaceNotificationReadMarkResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ReplaceNotificationReadMarkResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
+func (r ReplaceNotificationReadMarkResponse) GetApplicationproblemJSON412() *Problem {
+	return r.ApplicationproblemJSON412
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ReplaceNotificationReadMarkResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ReplaceNotificationReadMarkResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceNotificationReadMarkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceNotificationReadMarkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceNotificationReadMarkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceNotificationReadMarkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListOperationsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -21075,6 +21775,67 @@ func (c *ClientWithResponses) GetMeWithResponse(ctx context.Context, reqEditors 
 		return nil, err
 	}
 	return ParseGetMeResponse(rsp)
+}
+
+// ListNotificationsWithResponse performs a GET /api/v1alpha1/notifications (the `ListNotifications` operationId) request.
+//
+// List the notifications of the clusters the caller may read, newest first by default: the
+// same rule as the list of clusters, decided at each read.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListNotificationsWithResponse(ctx context.Context, params *ListNotificationsParams, reqEditors ...RequestEditorFn) (*ListNotificationsResponse, error) {
+	rsp, err := c.ListNotifications(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListNotificationsResponse(rsp)
+}
+
+// GetNotificationReadMarkWithResponse performs a GET /api/v1alpha1/notifications/read-mark (the `GetNotificationReadMark` operationId) request.
+//
+// Read the caller's read mark and how many notifications the caller may read are newer. One
+// mark per person (a browser session and the token of their `minosctl login` share it) and per
+// token of the kind api; it goes with its person or token.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetNotificationReadMarkWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetNotificationReadMarkResponse, error) {
+	rsp, err := c.GetNotificationReadMark(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetNotificationReadMarkResponse(rsp)
+}
+
+// ReplaceNotificationReadMarkWithBodyWithResponse performs a PUT /api/v1alpha1/notifications/read-mark (the `ReplaceNotificationReadMark` operationId) request,
+// with any type of body and a specified content type.
+//
+// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+// number of the newest notification it showed. If-Match carries the etag of the last read, or
+// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReplaceNotificationReadMarkWithBodyWithResponse(ctx context.Context, params *ReplaceNotificationReadMarkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceNotificationReadMarkResponse, error) {
+	rsp, err := c.ReplaceNotificationReadMarkWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceNotificationReadMarkResponse(rsp)
+}
+
+// ReplaceNotificationReadMarkWithResponse performs a PUT /api/v1alpha1/notifications/read-mark (the `ReplaceNotificationReadMark` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+// number of the newest notification it showed. If-Match carries the etag of the last read, or
+// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+func (c *ClientWithResponses) ReplaceNotificationReadMarkWithResponse(ctx context.Context, params *ReplaceNotificationReadMarkParams, body ReplaceNotificationReadMarkJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceNotificationReadMarkResponse, error) {
+	rsp, err := c.ReplaceNotificationReadMark(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceNotificationReadMarkResponse(rsp)
 }
 
 // ListOperationsWithResponse performs a GET /api/v1alpha1/operations (the `ListOperations` operationId) request.
@@ -25557,6 +26318,222 @@ func ParseGetMeResponse(rsp *http.Response) (*GetMeResponse, error) {
 		}
 		response.ApplicationproblemJSON503 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseListNotificationsResponse parses an HTTP response from a ListNotificationsWithResponse call
+func ParseListNotificationsResponse(rsp *http.Response) (*ListNotificationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListNotificationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest NotificationPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetNotificationReadMarkResponse parses an HTTP response from a GetNotificationReadMarkWithResponse call
+func ParseGetNotificationReadMarkResponse(rsp *http.Response) (*GetNotificationReadMarkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetNotificationReadMarkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest NotificationReadMark
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetNotificationReadMarkResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseReplaceNotificationReadMarkResponse parses an HTTP response from a ReplaceNotificationReadMarkWithResponse call
+func ParseReplaceNotificationReadMarkResponse(rsp *http.Response) (*ReplaceNotificationReadMarkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceNotificationReadMarkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest NotificationReadMark
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ReplaceNotificationReadMarkResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil
