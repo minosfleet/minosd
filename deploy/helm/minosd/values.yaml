@@ -166,7 +166,7 @@ store:
     # Other libpq parameters, as name: value, such as connect_timeout or
     # target_session_attrs. Refused here: password, passfile, sslpassword,
     # sslkey, sslcert, service, servicefile, and what the keys above set
-    # (host, port, dbname, user, sslmode, sslrootcert).
+    # (host, hostaddr, port, dbname, user, sslmode, sslrootcert).
     params: {}
 
 # The data volume: the SQLite file, and the link CA's two files on a pod
