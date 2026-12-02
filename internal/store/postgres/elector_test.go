@@ -123,7 +123,19 @@ func TestTwoReplicasThatStartTogetherDoNotBothLead(t *testing.T) {
 			}()
 		}
 		close(start)
-		time.Sleep(150 * time.Millisecond) // several renewals of each replica
+		// The first lease can take longer than a fixed wait on a database
+		// that has just started (seen on a hosted runner: no leader after
+		// 150 ms in round 1). Wait for a leader, bounded, then watch several
+		// renewals of each replica.
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			mu.Lock()
+			n := ever
+			mu.Unlock()
+			if n > 0 || time.Now().After(deadline) {
+				break
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
 		mu.Lock()
 		atOnce, began := most, ever // what happened before the replicas stop
 		mu.Unlock()
