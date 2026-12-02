@@ -7,8 +7,21 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-None. The store gains the link CA certificate beside its fingerprint; the
-first start of this version that serves the agent link records it.
+None.
+
+## 0.2.0-alpha.3
+
+A pre-release that makes the Helm chart the main way to install the hub:
+the chart now takes your own PostgreSQL, and with it runs the hub's roles
+as separate Deployments. The API is still `v1alpha1` and unchanged.
+
+### Upgrade notes
+
+None. `helm upgrade` from 0.2.0-alpha.2 keeps the SQLite store and the link
+CA on the volume; the store gains the link CA certificate beside its
+fingerprint, recorded at the first start of this version that serves the
+agent link. A SQLite release stays on SQLite: moving its data into
+PostgreSQL is not offered.
 
 ### Install
 
