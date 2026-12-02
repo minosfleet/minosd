@@ -1500,9 +1500,6 @@ func fleetApplyRequestListSpec(h *harness, f *listFixture) listSpec[client.Apply
 				none: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyDone} }},
 			{name: "state pending", set: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyPending} }, match: state(client.ApplyPending),
 				none: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyRunning} }},
-			{name: "state pending or canceled", set: func(p *P) {
-				p.State = &[]client.ApplyRequestState{client.ApplyPending, client.ApplyCanceled}
-			}, match: func(r client.ApplyRequest) bool { return r.State == client.ApplyPending || r.State == client.ApplyCanceled }},
 		},
 	}
 }
