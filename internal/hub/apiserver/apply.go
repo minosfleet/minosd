@@ -729,20 +729,28 @@ func (s *Server) applyRows(ctx context.Context, clusterID string) (rows []store.
 		if rows, err = q.ListApplyRequests(ctx, clusterID); err != nil {
 			return err
 		}
-		for _, r := range rows {
-			if err := names.read(ctx, q, &server.Actor{Kind: server.ActorKind(r.RequestedByKind), Id: store.StringPtr(r.RequestedByID)}); err != nil {
-				return err
-			}
-			if r.CanceledByKind.Valid {
-				if err := names.read(ctx, q, &server.Actor{Kind: server.ActorKind(r.CanceledByKind.String), Id: store.StringPtr(r.CanceledByID)}); err != nil {
-					return err
-				}
-			}
+		if err := names.readApply(ctx, q, rows); err != nil {
+			return err
 		}
 		machines, err = machineIDs(ctx, q, clusterID)
 		return err
 	})
 	return rows, machines, names, found, err
+}
+
+// readApply looks up the users who asked for or canceled rows.
+func (n userNames) readApply(ctx context.Context, q store.Queries, rows []store.ApplyRequest) error {
+	for _, r := range rows {
+		if err := n.read(ctx, q, &server.Actor{Kind: server.ActorKind(r.RequestedByKind), Id: store.StringPtr(r.RequestedByID)}); err != nil {
+			return err
+		}
+		if r.CanceledByKind.Valid {
+			if err := n.read(ctx, q, &server.Actor{Kind: server.ActorKind(r.CanceledByKind.String), Id: store.StringPtr(r.CanceledByID)}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // named sets the names of a request's actors from names.
@@ -793,6 +801,98 @@ func (s *Server) ListApplyRequests(ctx context.Context, req server.ListApplyRequ
 		return server.ListApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
 	}
 	return server.ListApplyRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
+// onlyOpen reports whether every state of a filter is one a request has
+// only before it ends: such a list reads the open rows alone. A row stored
+// open may be shown failed (applyDue), so the filter is still applied to
+// what is shown.
+func onlyOpen(states *[]server.ApplyRequestState) bool {
+	if states == nil || len(*states) == 0 {
+		return false
+	}
+	for _, st := range *states {
+		if applyFinal(string(st)) {
+			return false
+		}
+	}
+	return true
+}
+
+// ListFleetApplyRequests lists the requests of every cluster the caller
+// may read, by the rule of the list of clusters (canSee).
+func (s *Server) ListFleetApplyRequests(ctx context.Context, req server.ListFleetApplyRequestsRequestObject) (server.ListFleetApplyRequestsResponseObject, error) {
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.ApplyRequestSortMinusCreatedAt)
+	}
+	spec, ok := applySorts[*p.Sort]
+	if !ok {
+		return server.ListFleetApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
+	}
+	var rows []store.ApplyRequest
+	machines := map[string]map[string]bool{}
+	names := userNames{}
+	err := s.store.Read(ctx, func(q store.Queries) error {
+		if onlyOpen(p.State) {
+			open, err := q.ListOpenApplyRequests(ctx)
+			if err != nil {
+				return err
+			}
+			for _, r := range open {
+				if canSee(ctx, r.ClusterID) {
+					rows = append(rows, r)
+				}
+			}
+		} else {
+			clusters, err := q.ListClusters(ctx)
+			if err != nil {
+				return err
+			}
+			for _, c := range clusters {
+				if !canSee(ctx, c.ID) {
+					continue
+				}
+				of, err := q.ListApplyRequests(ctx, c.ID)
+				if err != nil {
+					return err
+				}
+				rows = append(rows, of...)
+			}
+		}
+		for _, r := range rows {
+			if _, ok := machines[r.ClusterID]; ok {
+				continue
+			}
+			ids, err := machineIDs(ctx, q, r.ClusterID)
+			if err != nil {
+				return err
+			}
+			machines[r.ClusterID] = ids
+		}
+		return names.readApply(ctx, q, rows)
+	})
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	var items []server.ApplyRequest
+	for _, r := range rows {
+		v, err := applyView(r, now, s.applyLostAfter(), machines[r.ClusterID])
+		if err != nil {
+			return nil, err
+		}
+		named(&v, names)
+		if p.State != nil && !contains(*p.State, v.State) {
+			continue
+		}
+		items = append(items, v)
+	}
+	page, next, err := paginate(items, func(r server.ApplyRequest) string { return r.Id }, spec, signature(p), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListFleetApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListFleetApplyRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
 
 func contains[T comparable](list []T, v T) bool {

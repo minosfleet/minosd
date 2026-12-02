@@ -4490,6 +4490,17 @@ type PageParamsCursor = string
 // PageParamsPageSize defines model for PageParams.pageSize.
 type PageParamsPageSize = int32
 
+// ListFleetApplyRequestsParams defines parameters for ListFleetApplyRequests.
+type ListFleetApplyRequestsParams struct {
+	// PageSize Maximum number of items on the page.
+	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	Cursor *PageParamsCursor    `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Sort   *ApplyRequestSort    `form:"sort,omitempty" json:"sort,omitempty"`
+	State  *[]ApplyRequestState `form:"state,omitempty" json:"state,omitempty"`
+}
+
 // ListAuditEventsParams defines parameters for ListAuditEvents.
 type ListAuditEventsParams struct {
 	// PageSize Maximum number of items on the page.
@@ -5530,6 +5541,15 @@ type ClientInterface interface {
 	// every cluster.
 	GetAgentImages(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListFleetApplyRequests performs a GET /api/v1alpha1/apply-requests (the `ListFleetApplyRequests` operationId) request.
+	//
+	// List the apply requests of every cluster the caller may read, newest first by default: the
+	// same requests as each cluster's own list, read with the same rule as the list of clusters (a
+	// role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+	// cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+	// cluster.
+	ListFleetApplyRequests(ctx context.Context, params *ListFleetApplyRequestsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListAuditEvents performs a GET /api/v1alpha1/audit-events (the `ListAuditEvents` operationId) request.
 	//
 	// List the audit log, newest first by default.
@@ -6254,6 +6274,25 @@ type ClientInterface interface {
 // every cluster.
 func (c *Client) GetAgentImages(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetAgentImagesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListFleetApplyRequests performs a GET /api/v1alpha1/apply-requests (the `ListFleetApplyRequests` operationId) request.
+//
+// List the apply requests of every cluster the caller may read, newest first by default: the
+// same requests as each cluster's own list, read with the same rule as the list of clusters (a
+// role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+// cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+// cluster.
+func (c *Client) ListFleetApplyRequests(ctx context.Context, params *ListFleetApplyRequestsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListFleetApplyRequestsRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -7907,6 +7946,96 @@ func NewGetAgentImagesRequest(server string) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListFleetApplyRequestsRequest constructs an http.Request for the ListFleetApplyRequests method
+func NewListFleetApplyRequestsRequest(server string, params *ListFleetApplyRequestsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/apply-requests")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.State != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "state", *params.State, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -12604,6 +12733,17 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetAgentImagesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentImagesResponse, error)
 
+	// ListFleetApplyRequestsWithResponse performs a GET /api/v1alpha1/apply-requests (the `ListFleetApplyRequests` operationId) request.
+	//
+	// List the apply requests of every cluster the caller may read, newest first by default: the
+	// same requests as each cluster's own list, read with the same rule as the list of clusters (a
+	// role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+	// cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+	// cluster.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListFleetApplyRequestsWithResponse(ctx context.Context, params *ListFleetApplyRequestsParams, reqEditors ...RequestEditorFn) (*ListFleetApplyRequestsResponse, error)
+
 	// ListAuditEventsWithResponse performs a GET /api/v1alpha1/audit-events (the `ListAuditEvents` operationId) request.
 	//
 	// List the audit log, newest first by default.
@@ -13533,6 +13673,82 @@ func (r GetAgentImagesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetAgentImagesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListFleetApplyRequestsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ApplyRequestPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListFleetApplyRequestsResponse) GetJSON200() *ApplyRequestPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListFleetApplyRequestsResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListFleetApplyRequestsResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListFleetApplyRequestsResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListFleetApplyRequestsResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ListFleetApplyRequestsResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListFleetApplyRequestsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListFleetApplyRequestsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListFleetApplyRequestsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListFleetApplyRequestsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -19735,6 +19951,23 @@ func (c *ClientWithResponses) GetAgentImagesWithResponse(ctx context.Context, re
 	return ParseGetAgentImagesResponse(rsp)
 }
 
+// ListFleetApplyRequestsWithResponse performs a GET /api/v1alpha1/apply-requests (the `ListFleetApplyRequests` operationId) request.
+//
+// List the apply requests of every cluster the caller may read, newest first by default: the
+// same requests as each cluster's own list, read with the same rule as the list of clusters (a
+// role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+// cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+// cluster.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListFleetApplyRequestsWithResponse(ctx context.Context, params *ListFleetApplyRequestsParams, reqEditors ...RequestEditorFn) (*ListFleetApplyRequestsResponse, error) {
+	rsp, err := c.ListFleetApplyRequests(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListFleetApplyRequestsResponse(rsp)
+}
+
 // ListAuditEventsWithResponse performs a GET /api/v1alpha1/audit-events (the `ListAuditEvents` operationId) request.
 //
 // List the audit log, newest first by default.
@@ -21155,6 +21388,67 @@ func ParseGetAgentImagesResponse(rsp *http.Response) (*GetAgentImagesResponse, e
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest AgentImages
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListFleetApplyRequestsResponse parses an HTTP response from a ListFleetApplyRequestsWithResponse call
+func ParseListFleetApplyRequestsResponse(rsp *http.Response) (*ListFleetApplyRequestsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListFleetApplyRequestsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ApplyRequestPage
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

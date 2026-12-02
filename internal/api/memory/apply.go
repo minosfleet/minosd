@@ -282,6 +282,34 @@ func (s *Server) ListApplyRequests(_ context.Context, req server.ListApplyReques
 	return server.ListApplyRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
 
+// ListFleetApplyRequests lists the requests of every cluster: this
+// implementation checks no credential, so every cluster is the caller's.
+func (s *Server) ListFleetApplyRequests(_ context.Context, req server.ListFleetApplyRequestsRequestObject) (server.ListFleetApplyRequestsResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	p := req.Params
+	if p.Sort == nil {
+		p.Sort = ptr(server.ApplyRequestSortMinusCreatedAt)
+	}
+	spec, ok := applySorts[*p.Sort]
+	if !ok {
+		return server.ListFleetApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, "unknown sort")), nil
+	}
+	var items []server.ApplyRequest
+	for _, r := range s.applyRequests {
+		if p.State != nil && !slices.Contains(*p.State, r.State) {
+			continue
+		}
+		items = append(items, clone(*r))
+	}
+	page, next, err := paginate(items, func(r server.ApplyRequest) string { return r.Id }, spec, signature(p), p.Cursor, p.PageSize)
+	if err != nil {
+		return server.ListFleetApplyRequests400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
+	}
+	return server.ListFleetApplyRequests200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
+}
+
 // GetApplyRequest reads one request of a cluster.
 func (s *Server) GetApplyRequest(_ context.Context, req server.GetApplyRequestRequestObject) (server.GetApplyRequestResponseObject, error) {
 	s.mu.Lock()

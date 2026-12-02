@@ -2381,6 +2381,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
+			r, err := h.c.ListFleetApplyRequestsWithResponse(ctx, nil)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
 			r, err := h.c.GetChangeWithResponse(ctx, changes.JSON200.Items[0].Id)
 			return code(r, err)
 		},
