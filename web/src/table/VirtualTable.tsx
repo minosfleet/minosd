@@ -6,13 +6,13 @@
 // (src/table/columns.tsx); the widths never depend on the data.
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { useServerPages, type FetchPage } from "../api/paged";
 import { useListKeys } from "../shell/keys";
 import { ColGroup, Resizer, useColumnWidths, type ColumnWidths } from "./columns";
-import { opensRow } from "./rowClick";
+import { openRowMenu, opensRow } from "./rowClick";
 
 export const ROW_HEIGHT = 32;
 export const HEAD_HEIGHT = 30;
@@ -100,6 +100,8 @@ export function VirtualTable<T>(p: VirtualTableProps<T>) {
   const { rows, hasNextPage, isFetchingNextPage, fetchNextPage } = q;
   const [cursor, setCursor] = useState(-1);
   const focusCursor = useRef(false);
+  // When a key last opened a row's menu (the menu of a row, src/ui/menu.tsx).
+  const menuKeyAt = useRef(-Infinity);
 
   const endRow = !hasNextPage && rows.length > 0 && p.endRow ? p.endRow : null;
   const count = rows.length + (hasNextPage || endRow ? 1 : 0);
@@ -274,6 +276,19 @@ export function VirtualTable<T>(p: VirtualTableProps<T>) {
                       void navigate(p.rowHref(row));
                     }
                   }}
+                  onKeyDown={(e) => {
+                    if (isMenuKey(e) && openRowMenu(e.currentTarget)) {
+                      e.preventDefault();
+                      setCursor(it.index);
+                      menuKeyAt.current = e.timeStamp;
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    // The browser's own menu that follows the same key press, where it comes on keyup.
+                    if (e.timeStamp - menuKeyAt.current < 1000) {
+                      e.preventDefault();
+                    }
+                  }}
                 >
                   {p.columns.map((c, i) => (
                     <td key={c.id} className={[c.align, c.className].filter(Boolean).join(" ") || undefined}>
@@ -299,6 +314,11 @@ export function VirtualTable<T>(p: VirtualTableProps<T>) {
       </table>
     </div>
   );
+}
+
+/** Shift F10 or the context-menu key: the keys that open a row's menu. */
+function isMenuKey(e: KeyboardEvent): boolean {
+  return !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"));
 }
 
 function fixedRect(rect: { width: number; height: number }) {

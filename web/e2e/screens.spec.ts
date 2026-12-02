@@ -414,6 +414,56 @@ test("a cluster's pages switch with the digits, and the attachment page gives th
   expect(w.problems).toEqual([]);
 });
 
+test("a machine's row menu opens from the keyboard and by the mouse, goes where it says and copies the exact text", async ({ page, request }) => {
+  const w = watch(page, DEMO);
+  // What the page puts on the clipboard, without the browser's permission.
+  await page.addInitScript(() => {
+    const kept: string[] = [];
+    (window as unknown as { copied: string[] }).copied = kept;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void kept.push(t) } });
+  });
+  const cl = await clusterId(request, DEMO, "stg-us-data");
+  const first = await json<{ items: { id: string; hostname: string; addresses: string[] }[] }>(request, `${DEMO}${api}/clusters/${cl}/machines?pageSize=1&sort=hostname`);
+  const m = first.items[0];
+  expect(m).toBeTruthy();
+  const ip = /^[0-9.]+$|:/;
+  const addr = ip.test(m?.hostname ?? "") ? m?.hostname : m?.addresses.find((a) => ip.test(a));
+  expect(addr, "the first machine has an address").toBeTruthy();
+  await page.goto(`${DEMO}/clusters/${cl}/machines`);
+  await expect(rows(page).first()).toContainText(m?.hostname ?? "");
+  const before = await rows(page).first().boundingBox();
+  // From the keyboard: j chooses the row, Shift F10 opens its menu on its first item.
+  await page.keyboard.press("j");
+  await page.keyboard.press("Shift+F10");
+  const menu = page.locator(".menu:popover-open");
+  await expect(menu).toHaveCount(1);
+  await expect(menu.getByRole("link", { name: "Open" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("link", { name: "Patch this machine" })).toBeFocused();
+  // The arrows moved in the menu, not the list's chosen row.
+  await expect(rows(page).first()).toHaveAttribute("aria-current", "true");
+  expect(await rows(page).first().boundingBox()).toEqual(before);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  // By the mouse: the copies, then the links.
+  const kebab = rows(page).first().getByRole("button", { name: `Actions for ${m?.hostname}` });
+  await kebab.click();
+  await page.locator(".menu:popover-open").getByRole("button", { name: "Copy address" }).click();
+  await expect(page.locator(".menu:popover-open")).toHaveCount(0);
+  await kebab.click();
+  await page.locator(".menu:popover-open").getByRole("button", { name: "Copy talosctl command" }).click();
+  expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([addr, `talosctl -n ${addr} version`]);
+  await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/machines`);
+  await kebab.click();
+  await page.locator(".menu:popover-open").getByRole("link", { name: "Changes in Activity" }).click();
+  await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/history`);
+  await page.goBack();
+  await kebab.click();
+  await page.locator(".menu:popover-open").getByRole("link", { name: "Patch this machine" }).click();
+  await expect(page).toHaveURL(`${DEMO}/machines/${m?.id}/patches?patch`);
+  expect(w.problems).toEqual([]);
+});
+
 test("the changes timeline says where its record starts", async ({ page }) => {
   const w = watch(page, DEMO);
   const asked = page.waitForRequest((r) => r.url().includes(`${api}/changes?`) && r.url().includes("clusterId="));

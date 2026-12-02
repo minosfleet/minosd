@@ -26,3 +26,29 @@ export function opensRow(e: MouseEvent<HTMLElement>): boolean {
   }
   return true;
 }
+
+/**
+ * Opens the ⋮ menu of a list's row (src/ui/menu.tsx), if it has one, and puts the focus on its
+ * first item. Returns whether there was a menu to open.
+ */
+export function openRowMenu(row: HTMLElement): boolean {
+  const button = row.querySelector<HTMLButtonElement>("button.kebab");
+  const menu = button?.nextElementSibling;
+  if (!button || !(menu instanceof HTMLElement)) {
+    return false;
+  }
+  if (!isOpen(menu)) {
+    button.click();
+  }
+  menu.querySelector<HTMLElement>(":scope > a, :scope > button")?.focus();
+  return true;
+}
+
+function isOpen(menu: HTMLElement): boolean {
+  try {
+    return menu.matches(":popover-open");
+  } catch {
+    // A browser (or jsdom) without popovers.
+    return false;
+  }
+}
