@@ -105,7 +105,7 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
   machine's host name in clear when it has the strict form of a DNS name,
   lower-case labels of letters, digits and inner `-`, at most 253
   characters, and as a digest otherwise:
-  [ADR-0093](adr/0093-member-host-names-in-clear.md)), with the
+  [ADR-0094](adr/0094-member-host-names-in-clear.md)), with the
   settings above, the
   agent's own version, the certificate request of its own key, and the
   join token: always to the
