@@ -3162,6 +3162,119 @@ export const MachineSort = {
   '-lastSeenAt': '-lastSeenAt',
 } as const;
 
+/**
+ * What a notification is about. A later version may add a kind.
+ */
+export type NotificationKind = typeof NotificationKind[keyof typeof NotificationKind];
+
+
+export const NotificationKind = {
+  NotificationApplyEnded: 'applyEnded',
+  NotificationDisconnected: 'disconnected',
+  NotificationReconnected: 'reconnected',
+  NotificationGoodbye: 'goodbye',
+} as const;
+
+/**
+ * How an apply request ended, in one word.
+ */
+export type NotificationOutcome = typeof NotificationOutcome[keyof typeof NotificationOutcome];
+
+
+export const NotificationOutcome = {
+  NotificationSucceeded: 'succeeded',
+  NotificationFailed: 'failed',
+  NotificationRefused: 'refused',
+  NotificationStopped: 'stopped',
+  NotificationCanceled: 'canceled',
+} as const;
+
+/**
+ * One notification of the bell. Kept by the hub, the newest 1,000 of the fleet; gone with its
+ * cluster. It is shown to whoever may read its cluster, decided at each read.
+ */
+export interface Notification {
+  /**
+     * The notification's sequence number, in decimal.
+     * @minLength 1
+     */
+  readonly id: string;
+  /**
+     * The hub's sequence number: a later notification has a larger one, and none is given twice.
+     * @minimum 1
+     */
+  sequence: number;
+  /** When the hub recorded it. */
+  at: string;
+  /**
+     * The cluster it is about. Its name is read from the cluster.
+     * @minLength 1
+     */
+  clusterId: string;
+  kind: NotificationKind;
+  /** For applyEnded only. */
+  outcome?: NotificationOutcome;
+  /**
+     * For applyEnded only: the request, which may no longer be kept.
+     * @minLength 1
+     */
+  applyRequestId?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * One page of a list.
+ */
+export interface NotificationPage {
+  items: Notification[];
+  /** Opaque cursor for the next page; absent on the last page. */
+  nextCursor?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The caller's read mark: everything up to readThrough is read.
+ */
+export interface NotificationReadMark {
+  /**
+     * The sequence number read through; 0 before the caller set one.
+     * @minimum 0
+     */
+  readThrough: number;
+  /**
+     * How many notifications the caller may read now have a larger sequence number.
+     * @minimum 0
+     */
+  unread: number;
+  /**
+     * The version of readThrough. To set the mark, send it back in If-Match in double quotes, exactly
+     * as the ETag header carries it, or "*".
+     * @minLength 1
+     */
+  readonly etag: string;
+  [key: string]: unknown;
+}
+
+/**
+ * What a client sends to set its read mark.
+ */
+export interface NotificationReadMarkReplace {
+  /**
+     * The sequence number read through.
+     * @minimum 0
+     */
+  readThrough: number;
+  [key: string]: unknown;
+}
+
+export type NotificationSort = typeof NotificationSort[keyof typeof NotificationSort];
+
+
+export const NotificationSort = {
+  NotificationAscending: 'sequence',
+  NotificationDescending: '-sequence',
+} as const;
+
 export type OperationKind = typeof OperationKind[keyof typeof OperationKind];
 
 
@@ -3274,6 +3387,7 @@ export const ResourceKind = {
   intentReport: 'intentReport',
   attachLink: 'attachLink',
   applyRequest: 'applyRequest',
+  notification: 'notification',
 } as const;
 
 /**
@@ -4089,6 +4203,22 @@ export type ListMachinesParams = {
    */
   q?: MachineFiltersQParameter;
   clusterId?: string[];
+};
+
+export type ListNotificationsParams = {
+  /**
+   * Maximum number of items on the page.
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: PageParamsPageSizeParameter;
+  /**
+   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: PageParamsCursorParameter;
+  sort?: NotificationSort;
 };
 
 export type ListOperationsParams = {

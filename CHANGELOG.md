@@ -14,7 +14,23 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-None.
+None. The store gains two tables, `notifications` and
+`notification_read_marks`; the bell starts empty.
+
+### API
+
+- `GET /notifications` lists the newest notifications of the clusters the
+  caller may read: an apply request ended (with its outcome), a cluster
+  went disconnected or came back, an agent said goodbye. Each holds ids, a
+  kind and an outcome, nothing from the cluster. `GET` and
+  `PUT /notifications/read-mark` read and move the caller's read mark,
+  which only moves forward, with the count of what is newer. The event
+  stream gains the kind `notification`.
+
+### Console
+
+- A bell in the top bar: the count of unread notifications and their list,
+  each linking to its cluster or apply request, and Mark all read.
 
 ### Console
 
