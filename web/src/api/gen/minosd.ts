@@ -94,6 +94,7 @@ import type {
   ListClusterIntentVersionsParams,
   ListClusterMachinesParams,
   ListClustersParams,
+  ListFleetApplyRequestsParams,
   ListGroupsParams,
   ListIntentLayersParams,
   ListIntentPathsParams,
@@ -255,6 +256,150 @@ export function useGetAgentImages<TData = Awaited<ReturnType<typeof getAgentImag
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetAgentImagesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListFleetApplyRequestsUrl = (params?: ListFleetApplyRequestsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["state"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1alpha1/apply-requests?${stringifiedParams}` : `/api/v1alpha1/apply-requests`
+}
+
+/**
+ * List the apply requests of every cluster the caller may read, newest first by default: the
+ * same requests as each cluster's own list, read with the same rule as the list of clusters (a
+ * role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+ * cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+ * cluster.
+ */
+export const listFleetApplyRequests = async (params?: ListFleetApplyRequestsParams, options?: Parameters<typeof apiFetch>[1]): Promise<ApplyRequestPage> => {
+
+  return apiFetch<ApplyRequestPage>(getListFleetApplyRequestsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFleetApplyRequestsQueryKey = (params?: ListFleetApplyRequestsParams,) => {
+    return [
+    `/api/v1alpha1/apply-requests`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListFleetApplyRequestsQueryOptions = <TData = Awaited<ReturnType<typeof listFleetApplyRequests>>, TError = Problem>(params?: ListFleetApplyRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFleetApplyRequests>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFleetApplyRequestsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFleetApplyRequests>>> = ({ signal }) => listFleetApplyRequests(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFleetApplyRequests>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListFleetApplyRequestsQueryResult = NonNullable<Awaited<ReturnType<typeof listFleetApplyRequests>>>
+export type ListFleetApplyRequestsQueryError = Problem
+
+
+/**
+ * List the apply requests of every cluster the caller may read, newest first by default: the
+ * same requests as each cluster's own list, read with the same rule as the list of clusters (a
+ * role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+ * cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+ * cluster.
+ */
+export function useListFleetApplyRequests<TData = Awaited<ReturnType<typeof listFleetApplyRequests>>, TError = Problem>(
+ params: undefined |  ListFleetApplyRequestsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFleetApplyRequests>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFleetApplyRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listFleetApplyRequests>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the apply requests of every cluster the caller may read, newest first by default: the
+ * same requests as each cluster's own list, read with the same rule as the list of clusters (a
+ * role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+ * cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+ * cluster.
+ */
+export function useListFleetApplyRequests<TData = Awaited<ReturnType<typeof listFleetApplyRequests>>, TError = Problem>(
+ params?: ListFleetApplyRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFleetApplyRequests>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFleetApplyRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listFleetApplyRequests>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the apply requests of every cluster the caller may read, newest first by default: the
+ * same requests as each cluster's own list, read with the same rule as the list of clusters (a
+ * role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+ * cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+ * cluster.
+ */
+export function useListFleetApplyRequests<TData = Awaited<ReturnType<typeof listFleetApplyRequests>>, TError = Problem>(
+ params?: ListFleetApplyRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFleetApplyRequests>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the apply requests of every cluster the caller may read, newest first by default: the
+ * same requests as each cluster's own list, read with the same rule as the list of clusters (a
+ * role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+ * cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+ * cluster.
+ */
+export function useListFleetApplyRequests<TData = Awaited<ReturnType<typeof listFleetApplyRequests>>, TError = Problem>(
+ params?: ListFleetApplyRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFleetApplyRequests>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFleetApplyRequestsQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

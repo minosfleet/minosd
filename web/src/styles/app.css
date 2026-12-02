@@ -92,6 +92,12 @@ header.top kbd { margin-left: auto; background: transparent; color: var(--top-te
 .kebab { width: 28px; height: 28px; display: inline-grid; place-items: center; border: 0; border-radius: var(--r); background: none; color: var(--fg-3); cursor: pointer; }
 .kebab:hover { background: var(--surface-3); color: var(--fg); }
 .kebab + .menu { position-area: bottom span-left; margin-top: 4px; }
+.tbtn.ops { border-color: var(--top-border); background: var(--top-2); }
+.tbtn.ops .i { width: 14px; height: 14px; color: #6aa5ff; }
+.tbtn.ops .sep, .tbtn.ops .on { color: var(--top-text-2); }
+.tbtn.ops .on { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.ops + .ops-menu { position-area: bottom span-left; margin-top: 4px; width: 320px; }
+.ops-menu > a .dim { flex: none; }
 
 .nav { min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 12px 0 16px; background: var(--nav); border-right: 1px solid var(--line-2); }
 .nav > nav { display: flex; flex-direction: column; flex: 1; }
@@ -394,7 +400,7 @@ input.filter.plain { padding-left: 10px; }
   .nav .sect, .nav .ctx, .nav .foot, .nav .back { display: none; }
   .nav .item.child { padding-left: 12px; }
   .scope { width: auto; max-width: 150px; }
-  .scope .lbl, .gsearch span, .gsearch kbd, .keysbtn, .vline, .who-b { display: none; }
+  .scope .lbl, .gsearch span, .gsearch kbd, .keysbtn, .vline, .who-b, .tbtn.ops .sep, .tbtn.ops .on { display: none; }
   .gsearch { flex: none; margin: 0; }
   header.top { gap: 6px; }
   main { padding: 0 16px 24px; }
