@@ -167,7 +167,8 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
               {machines.map((x) => (
                 <label key={x.id}>
                   <input type="checkbox" checked={chosen.includes(x.id)} onChange={(e) => toggle(x.id, e.target.checked)} />
-                  {x.hostname} <span className="dim">{x.role === "controlplane" ? "control plane" : "worker"}</span>
+                  {x.hostname} {x.addresses[0] && x.addresses[0] !== x.hostname && <span className="mono dim">{x.addresses[0]}</span>}{" "}
+                  <span className="dim">{x.role === "controlplane" ? "control plane" : "worker"}</span>
                 </label>
               ))}
               {listed.data?.nextCursor && <p className="note dim">The first {LISTED} machines.</p>}

@@ -48,11 +48,16 @@ model Machine {
   id: string;
 
   clusterId: string;
+
+  /** The machine's host name as Talos reports it, sent by the agent only when it has the strict form of a DNS name (lower-case labels of letters, digits and inner hyphens, each of 1 to 63 characters, at most 253 in all, no trailing dot). Otherwise, and from an agent that sends no host name, the address the machine is read at, the first of its addresses. */
   hostname: string;
+
   role: MachineRole;
   versions: MachineVersions;
   stage: MachineStage;
   ready: boolean;
+
+  /** The machine's addresses; the first is the one the agent reads it at, from which its id is made. */
   addresses: string[];
 
   /** When the machine last booted; uptime is the time since. */
