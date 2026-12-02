@@ -62,6 +62,7 @@ func TestContract(t *testing.T) {
 		t.Run("apply requests", func(t *testing.T) { testApply(t, h) })
 		t.Run("history", func(t *testing.T) { testHistory(t, h) })
 		t.Run("revert", func(t *testing.T) { testRevert(t, h) })
+		t.Run("notifications", func(t *testing.T) { testNotifications(t, h) })
 
 		t.Run("every operation of the contract was called", func(t *testing.T) {
 			for _, op := range h.operations() {

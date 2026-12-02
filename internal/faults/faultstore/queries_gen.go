@@ -369,6 +369,14 @@ func (q queries) GetMachine(a0 context.Context, a1 string) (store.Machine, error
 	return q.q.GetMachine(a0, a1)
 }
 
+func (q queries) GetNotificationReadMark(a0 context.Context, a1 string, a2 string) (int64, error) {
+	if err := q.s.step(Statement, "GetNotificationReadMark"); err != nil {
+		var zero int64
+		return zero, err
+	}
+	return q.q.GetNotificationReadMark(a0, a1, a2)
+}
+
 func (q queries) GetOperation(a0 context.Context, a1 string) (store.Operation, error) {
 	if err := q.s.step(Statement, "GetOperation"); err != nil {
 		var zero store.Operation
@@ -486,6 +494,14 @@ func (q queries) InsertLinkGap(a0 context.Context, a1 store.LinkGap) error {
 		return err
 	}
 	return q.q.InsertLinkGap(a0, a1)
+}
+
+func (q queries) InsertNotification(a0 context.Context, a1 store.Notification) (int64, error) {
+	if err := q.s.step(Statement, "InsertNotification"); err != nil {
+		var zero int64
+		return zero, err
+	}
+	return q.q.InsertNotification(a0, a1)
 }
 
 func (q queries) InsertOperation(a0 context.Context, a1 store.Operation) error {
@@ -643,6 +659,14 @@ func (q queries) ListMachines(a0 context.Context) ([]store.Machine, error) {
 	return q.q.ListMachines(a0)
 }
 
+func (q queries) ListNotifications(a0 context.Context) ([]store.Notification, error) {
+	if err := q.s.step(Statement, "ListNotifications"); err != nil {
+		var zero []store.Notification
+		return zero, err
+	}
+	return q.q.ListNotifications(a0)
+}
+
 func (q queries) ListOpenApplyRequests(a0 context.Context) ([]store.ApplyRequest, error) {
 	if err := q.s.step(Statement, "ListOpenApplyRequests"); err != nil {
 		var zero []store.ApplyRequest
@@ -795,6 +819,14 @@ func (q queries) RaiseLinkStreamMark(a0 context.Context, a1 string, a2 string, a
 		return err
 	}
 	return q.q.RaiseLinkStreamMark(a0, a1, a2, a3)
+}
+
+func (q queries) RaiseNotificationReadMark(a0 context.Context, a1 string, a2 string, a3 int64) (int64, error) {
+	if err := q.s.step(Statement, "RaiseNotificationReadMark"); err != nil {
+		var zero int64
+		return zero, err
+	}
+	return q.q.RaiseNotificationReadMark(a0, a1, a2, a3)
 }
 
 func (q queries) ReleaseLease(a0 context.Context, a1 string, a2 string) (bool, error) {

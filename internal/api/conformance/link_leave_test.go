@@ -14,6 +14,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub"
+	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/link"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
@@ -46,6 +47,7 @@ func TestAGoodbyeOfTheAgentIsWhatTheAPIShows(t *testing.T) {
 		OnAttachment: func(clusterID string) {
 			h.hub.api.Events.Publish(server.ResourceKindCluster, clusterID, server.Updated, clusterID)
 		},
+		Goodbye: apiserver.Goodbye(func() events.Publisher { return h.hub.api.Events }),
 		Publish: hub.ViewPublisher(discard, func() events.Publisher { return h.hub.api.Events })})
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +136,37 @@ func TestAGoodbyeOfTheAgentIsWhatTheAPIShows(t *testing.T) {
 	}
 	if told != 1 {
 		t.Errorf("the event stream was told %d times of the cluster, want once", told)
+	}
+	// The bell: one notification of the goodbye, announced once.
+	goodbyes := func() int {
+		t.Helper()
+		items, _ := notificationsOf(t, h.c)
+		n := 0
+		for _, it := range items {
+			if it.ClusterId == cl.Id && it.Kind == client.NotificationGoodbye && it.Outcome == nil && it.ApplyRequestId == nil {
+				n++
+			}
+		}
+		return n
+	}
+	if n := goodbyes(); n != 1 {
+		t.Errorf("%d notifications of the goodbye, want 1", n)
+	}
+	noted := 0
+	for _, e := range announced {
+		if e.ClusterID == cl.Id && e.Kind == server.ResourceKindNotification {
+			noted++
+		}
+	}
+	if noted != 1 {
+		t.Errorf("the event stream was told %d times of a notification, want once", noted)
+	}
+	// A second goodbye of the same session is answered and changes nothing.
+	if err := agent.Leave(ctx, epoch, "s1"); err != nil {
+		t.Fatalf("the goodbye again: %v", err)
+	}
+	if n := goodbyes(); n != 1 {
+		t.Errorf("%d notifications after the goodbye was said twice, want 1", n)
 	}
 	// The session is over: a new stream is granted one at once, and its
 	// snapshot shows the cluster connected again.

@@ -2120,6 +2120,8 @@ func Run(t *testing.T, d Dialect) {
 			t.Error("a certificate with a NUL byte was recorded")
 		}
 	})
+
+	notifications(t, d)
 }
 
 func containsFold(s, sub string) bool {

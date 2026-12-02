@@ -605,6 +605,39 @@ type LinkGap struct {
 	At           int64
 }
 
+// NotificationsKept is how many notifications the store keeps of the whole
+// hub: the write of one deletes the older ones in the same transaction.
+const NotificationsKept = 1000
+
+// The kinds of a notification: a closed list, as the API names them.
+const (
+	NotificationApplyEnded   = "applyEnded"
+	NotificationDisconnected = "disconnected"
+	NotificationReconnected  = "reconnected"
+	NotificationGoodbye      = "goodbye"
+)
+
+// Notification is one notification of the bell (minosd-owned): an event the
+// hub saw, by its cluster and kind, never a text or a value of a cluster.
+// Key is made from stored data so that every hub process that notices the
+// same event writes the same key, and one row results.
+type Notification struct {
+	Seq       int64 // set by the store
+	Key       string
+	At        int64
+	ClusterID string
+	Kind      string
+	// Outcome and ApplyRequestID are of NotificationApplyEnded only.
+	Outcome        sql.NullString
+	ApplyRequestID sql.NullString
+}
+
+// The kinds of principal a read mark belongs to.
+const (
+	MarkOfUser  = "user"
+	MarkOfToken = "token"
+)
+
 type IdempotencyKey struct {
 	Scope       string
 	Key         string
@@ -896,6 +929,24 @@ type Queries interface {
 	// the fingerprint and no certificate yet. It reports false, and changes
 	// nothing, when there is no such record.
 	FillLinkCACertificate(ctx context.Context, fingerprint, certificate string) (bool, error)
+
+	// InsertNotification records a notification unless one with its key is
+	// kept already, and deletes the notifications beyond the newest
+	// NotificationsKept. It returns the sequence number the new one was
+	// given (1 or more), or 0 when the key was there and nothing was
+	// written. A sequence number is never given twice. No method changes a
+	// notification.
+	InsertNotification(ctx context.Context, n Notification) (int64, error)
+	// ListNotifications lists every kept notification, the newest first.
+	ListNotifications(ctx context.Context) ([]Notification, error)
+	// GetNotificationReadMark returns the read mark of a person (MarkOfUser
+	// and the user's id) or of a token (MarkOfToken and its id); 0 when it
+	// has none.
+	GetNotificationReadMark(ctx context.Context, kind, id string) (int64, error)
+	// RaiseNotificationReadMark sets the read mark to the larger of the one
+	// kept and through, and returns it: a mark never goes down. The person
+	// or the token must exist; the mark goes with it.
+	RaiseNotificationReadMark(ctx context.Context, kind, id string, through int64) (int64, error)
 
 	// AcquireLease takes or renews the lease name for holder until
 	// expiresAt. It reports false while another holder has it and it has

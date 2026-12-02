@@ -226,6 +226,7 @@ func (s *Server) DeleteCluster(_ context.Context, req server.DeleteClusterReques
 		s.events.publish(server.ResourceKindAttachLink, id, server.Deleted, req.Id)
 	}
 	s.forgetObserved(req.Id)
+	s.forgetNotifications(req.Id)
 	delete(s.health, req.Id)
 	delete(s.components, req.Id)
 	delete(s.settings, req.Id)

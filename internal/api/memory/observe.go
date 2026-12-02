@@ -363,7 +363,17 @@ func (s *Server) SetAttachmentState(clusterID string, state server.AttachmentSta
 	if c.Attachment.State == server.AttachmentStatePending || state == server.AttachmentStatePending {
 		return errors.New("cluster " + clusterID + ": no agent has joined, or pending asked for")
 	}
+	was := c.Attachment.State
 	c.Attachment.State = state
 	s.events.publish(server.ResourceKindCluster, c.Id, server.Updated, c.Id)
+	// The bell, as the hub records it.
+	switch {
+	case state == server.AttachmentStateDetached && was != state:
+		s.notify(c.Id, server.NotificationGoodbye, nil, nil)
+	case state == server.AttachmentStateDisconnected && (was == server.AttachmentStateConnected || was == server.AttachmentStateStale):
+		s.notify(c.Id, server.NotificationDisconnected, nil, nil)
+	case was == server.AttachmentStateDisconnected && (state == server.AttachmentStateConnected || state == server.AttachmentStateStale):
+		s.notify(c.Id, server.NotificationReconnected, nil, nil)
+	}
 	return nil
 }
