@@ -5,6 +5,15 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### Added
+
+- The etcd members table says whether each member is healthy and which
+  machine runs it. Each control plane's etcd reports its own member id,
+  the number of its errors and whether it knows a leader; a member whose
+  etcd reports no error, knows a leader and whose Talos service is running
+  and healthy is shown healthy. Members of a cluster whose agent is older
+  stay "unknown".
+
 ### Fixed
 
 - A cluster's overview said "0 of N members healthy" for etcd, in red, on

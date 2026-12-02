@@ -140,6 +140,7 @@ const (
 	image                  // allowlist.FormatImage
 	count                  // a whole number of at most six digits
 	hostname               // allowlist.FormatHostname: a member's host name
+	memberID               // an etcd member id: lowercase hexadecimal, at most 16 digits
 )
 
 // reported is, for each kind of what Talos reports about itself, every path
@@ -185,6 +186,9 @@ var reported = map[string][]struct {
 	},
 	KindEtcdStatus: {
 		{regexp.MustCompile(`^version$`), version},
+		{regexp.MustCompile(`^memberId$`), memberID},
+		{regexp.MustCompile(`^errors$`), count},
+		{regexp.MustCompile(`^hasLeader$`), flag},
 	},
 	KindDeployment: workloadPaths,
 	KindDaemonSet:  workloadPaths,
@@ -203,6 +207,9 @@ var workloadPaths = []struct {
 
 var reCount = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})$`)
 
+// reMemberID is an etcd member id as strconv.FormatUint(id, 16) writes it.
+var reMemberID = regexp.MustCompile(`^[1-9a-f][0-9a-f]{0,15}$`)
+
 func (f form) has(s string) bool {
 	switch f {
 	case flag:
@@ -219,6 +226,8 @@ func (f form) has(s string) bool {
 		return reCount.MatchString(s)
 	case hostname:
 		return allowlist.HasForm(allowlist.FormatHostname, s)
+	case memberID:
+		return reMemberID.MatchString(s)
 	}
 	return false
 }

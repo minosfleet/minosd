@@ -275,6 +275,9 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		// the two images; on Talos 1.13 they are fields of the legacy one.
 		kubelet, apiServer *linkv1alpha1.ObservedObject
 		version            *linkv1alpha1.ObservedObject
+		// etcdStatus is what the machine's etcd says about itself, and
+		// etcdService is Talos's etcd service on it.
+		etcdStatus, etcdService *linkv1alpha1.ObservedObject
 		// read says that something of the machine itself was read in this
 		// pass: more than its line in the member list.
 		read bool
@@ -311,6 +314,12 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 			m.kubelet = obj
 		case content.ConfigKindPrefix + apiServerDocument:
 			m.apiServer = obj
+		case content.KindEtcdStatus:
+			m.etcdStatus = obj
+		case content.KindService:
+			if id, _ := clearOf(obj.GetName()); id == "etcd" {
+				m.etcdService = obj
+			}
 		case content.KindEtcdMember:
 			if id, ok := clearOf(obj.GetName()); ok {
 				learner, _ := clearOf(fieldOf(obj, "learner"))
@@ -415,6 +424,38 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 	if len(o.Health.Conditions) > maxReportConditions {
 		o.Health.Conditions = o.Health.Conditions[:maxReportConditions]
 		notes = append(notes, "more health conditions than a view holds; the rest is left out")
+	}
+	// Each etcd member's machine and health come from the control plane
+	// whose etcd names that member as its own. A member that no machine,
+	// or more than one, names keeps neither: unknown. Its health is false
+	// when that etcd reports errors or knows no leader, or when Talos's etcd
+	// service on the machine is not running and healthy; true when none of
+	// that; unknown when the service was not read.
+	owners := map[string][]*machine{}
+	for _, m := range order {
+		if id, ok := clearOf(fieldOf(m.etcdStatus, "memberId")); ok {
+			owners[id] = append(owners[id], m)
+		}
+	}
+	for id, member := range etcd {
+		if len(owners[id]) != 1 {
+			continue
+		}
+		m := owners[id][0]
+		member.MachineId = ptr(m.id)
+		errs, errsRead := clearOf(fieldOf(m.etcdStatus, "errors"))
+		leader, leaderRead := clearOf(fieldOf(m.etcdStatus, "hasLeader"))
+		state, _ := clearOf(fieldOf(m.etcdService, "state"))
+		healthy, _ := clearOf(fieldOf(m.etcdService, "health.healthy"))
+		switch {
+		case !errsRead || !leaderRead:
+		case errs != "0" || leader != "true":
+			member.Healthy = ptr(false)
+		case m.etcdService == nil:
+		default:
+			member.Healthy = ptr(state == "Running" && healthy == "true")
+		}
+		etcd[id] = member
 	}
 	ids := make([]string, 0, len(etcd))
 	for id := range etcd {

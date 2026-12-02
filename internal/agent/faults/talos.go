@@ -22,14 +22,14 @@ const (
 
 	StaticPodStatuses = "StaticPodStatuses"
 	KubeletImage      = "KubeletImage"
-	EtcdVersion       = "EtcdVersion"
+	EtcdStatus        = "EtcdStatus"
 	NodeIP            = "NodeIP"
 )
 
 // TalosMethods lists the methods that read one machine. Each leaves a
 // problem when it fails, except NodeIP: when it fails the machine keeps the
 // name it had, and nothing of the machine is missing.
-var TalosMethods = []string{Version, MachineStatus, Services, EtcdMembers, MachineConfig, StaticPodStatuses, KubeletImage, EtcdVersion, NodeIP}
+var TalosMethods = []string{Version, MachineStatus, Services, EtcdMembers, MachineConfig, StaticPodStatuses, KubeletImage, EtcdStatus, NodeIP}
 
 // TalosFault is what one call answers instead of the machine.
 type TalosFault struct {
@@ -169,11 +169,11 @@ func (t *Talos) KubeletImage(ctx context.Context, node string) (string, error) {
 	return t.Inner.KubeletImage(ctx, node)
 }
 
-func (t *Talos) EtcdVersion(ctx context.Context, node string) (string, error) {
-	if _, err, ok := t.enter(ctx, EtcdVersion, node); ok && err != nil {
-		return "", err
+func (t *Talos) EtcdStatus(ctx context.Context, node string) (observe.EtcdStatus, error) {
+	if _, err, ok := t.enter(ctx, EtcdStatus, node); ok && err != nil {
+		return observe.EtcdStatus{}, err
 	}
-	return t.Inner.EtcdVersion(ctx, node)
+	return t.Inner.EtcdStatus(ctx, node)
 }
 
 func (t *Talos) NodeIP(ctx context.Context, node string) ([]netip.Addr, error) {

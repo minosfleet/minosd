@@ -46,9 +46,11 @@ type TalosReader interface {
 	// KubeletStatuses.kubernetes.talos.dev, which Talos 1.14 has and 1.13
 	// has not. Never KubeletSpec, which holds the kubelet's arguments.
 	KubeletImage(ctx context.Context, node string) (string, error)
-	// EtcdVersion reads the version of the etcd server of a control plane
-	// machine through MachineService/EtcdStatus.
-	EtcdVersion(ctx context.Context, node string) (string, error)
+	// EtcdStatus reads what the etcd server of a control plane machine
+	// says about itself through MachineService/EtcdStatus: its version, its
+	// own member id, the number of errors it reports and whether it knows a
+	// leader. Never the errors' text.
+	EtcdStatus(ctx context.Context, node string) (EtcdStatus, error)
 	// NodeIP reads the addresses Talos picks for the kubelet's node IP
 	// (NodeIPs.kubernetes.talos.dev, id "kubelet"): those the node registers
 	// in Kubernetes as its InternalIP, unless the owner passes the kubelet a
@@ -110,6 +112,15 @@ type EtcdMember struct {
 	ID       uint64
 	Hostname string
 	Learner  bool
+}
+
+// EtcdStatus is what the etcd server of one control plane says about
+// itself. Errors is a count: their text can name anything.
+type EtcdStatus struct {
+	Version   string
+	MemberID  uint64
+	Errors    int
+	HasLeader bool
 }
 
 // talosClient reads through the Talos machinery client.
@@ -353,17 +364,27 @@ func (t *talosClient) KubeletImage(ctx context.Context, node string) (string, er
 	return st.TypedSpec().Image, nil
 }
 
-func (t *talosClient) EtcdVersion(ctx context.Context, node string) (string, error) {
+func (t *talosClient) EtcdStatus(ctx context.Context, node string) (EtcdStatus, error) {
 	resp, err := t.c.EtcdStatus(client.WithNode(ctx, node))
 	if err != nil {
-		return "", err
+		return EtcdStatus{}, err
 	}
-	for _, m := range resp.GetMessages() {
-		// The version etcd's own status reports as its version, which
-		// Talos passes on as the protocol version.
-		if v := m.GetMemberStatus().GetProtocolVersion(); v != "" {
-			return v, nil
-		}
+	// A call to one node answers with one message: the member of that
+	// node. More than one would not say which member is the node's own.
+	msgs := resp.GetMessages()
+	if len(msgs) != 1 || msgs[0].GetMemberStatus() == nil {
+		return EtcdStatus{}, errors.New("observe: an etcd status answer without exactly one member")
 	}
-	return "", errors.New("observe: an etcd status answer without a version")
+	ms := msgs[0].GetMemberStatus()
+	// The version etcd's own status reports as its version, which Talos
+	// passes on as the protocol version.
+	if ms.GetProtocolVersion() == "" {
+		return EtcdStatus{}, errors.New("observe: an etcd status answer without a version")
+	}
+	return EtcdStatus{
+		Version:   ms.GetProtocolVersion(),
+		MemberID:  ms.GetMemberId(),
+		Errors:    len(ms.GetErrors()),
+		HasLeader: ms.GetLeader() != 0,
+	}, nil
 }

@@ -231,7 +231,9 @@ func (oneNode) StaticPodStatuses(context.Context, string) ([]observe.StaticPodSt
 }
 func (oneNode) KubeletImage(context.Context, string) (string, error) { return "", nil }
 func (oneNode) NodeIP(context.Context, string) ([]netip.Addr, error) { return nil, nil }
-func (oneNode) EtcdVersion(context.Context, string) (string, error)  { return "", nil }
+func (oneNode) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {
+	return observe.EtcdStatus{}, nil
+}
 
 func (oneNode) MachineConfig(context.Context, string) ([]byte, error) { return []byte("abcdef"), nil }
 
