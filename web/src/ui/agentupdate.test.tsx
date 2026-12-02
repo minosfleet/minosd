@@ -157,6 +157,8 @@ describe("the Attachment tab", () => {
   });
 
   it("shows a failed update with the command that puts the previous image back", async () => {
+    // The new pod did not start: the cluster has no agent, and none says an image.
+    cluster = { ...base, attachment: { state: "disconnected", mode: "manage", attachedAt: now, lastSeenAt: now } };
     updates = [update({ state: "failed", reason: "notBack", patchedAt: now, endedAt: now })];
     hub();
     show();
