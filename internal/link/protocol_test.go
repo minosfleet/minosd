@@ -51,7 +51,7 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// That it takes apply requests is likewise what a manage agent may
 		// ask, never a command, and so is that it takes waits for their
 		// words.
-		"AgentLink.Hello": "busy session.apply_requests session.apply_wait session.components session.epoch session.host_names session.numbered_snapshots session.position session.resume session.settings",
+		"AgentLink.Hello": "busy session.apply_requests session.apply_wait session.components session.epoch session.etcd_member_status session.host_names session.numbered_snapshots session.position session.resume session.settings",
 		// "Send a snapshot" is the one thing an answer asks for, and it is
 		// what the protocol has the agent do by itself after any break.
 		"AgentLink.SnapshotChunk": "chunk_ack.index fenced need_snapshot.position need_snapshot.why",
