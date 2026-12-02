@@ -49,7 +49,9 @@ func (*reader) StaticPodStatuses(context.Context, string) ([]observe.StaticPodSt
 }
 func (*reader) KubeletImage(context.Context, string) (string, error) { return "", nil }
 func (*reader) NodeIP(context.Context, string) ([]netip.Addr, error) { return nil, nil }
-func (*reader) EtcdVersion(context.Context, string) (string, error)  { return "", nil }
+func (*reader) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {
+	return observe.EtcdStatus{}, nil
+}
 
 func (r *reader) MachineConfig(_ context.Context, n string) ([]byte, error) { return r.configs[n], nil }
 func (r *reader) Close() error                                              { r.closed = true; return nil }

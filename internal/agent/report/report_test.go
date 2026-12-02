@@ -50,7 +50,9 @@ func (cluster) StaticPodStatuses(context.Context, string) ([]observe.StaticPodSt
 }
 func (cluster) KubeletImage(context.Context, string) (string, error) { return "", nil }
 func (cluster) NodeIP(context.Context, string) ([]netip.Addr, error) { return nil, nil }
-func (cluster) EtcdVersion(context.Context, string) (string, error)  { return "", nil }
+func (cluster) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {
+	return observe.EtcdStatus{}, nil
+}
 
 func (c cluster) MachineConfig(_ context.Context, node string) ([]byte, error) {
 	return c.configs[node], nil

@@ -83,6 +83,11 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
   which reads no components at all: the hub then shows only etcd and the
   kubelet, and says the agent is older than the hub
   ([ADR-0063](adr/0063-system-components.md)).
+- **It reports etcd's own status** on each control plane: its version,
+  its member id, how many errors it reports (a count, never their text)
+  and whether it knows a leader. The hub shows a member healthy from these
+  and the etcd service of the same machine
+  ([ADR-0063](adr/0063-system-components.md)).
 - **It reports the cluster's settings** to a hub that takes them, in the
   observe mode as in the manage mode (it is a read): per
   machine, each field the manage mode may change on the machine's Talos

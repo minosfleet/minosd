@@ -79,7 +79,9 @@ func (fleetCluster) StaticPodStatuses(context.Context, string) ([]observe.Static
 }
 func (fleetCluster) KubeletImage(context.Context, string) (string, error) { return "", nil }
 func (fleetCluster) NodeIP(context.Context, string) ([]netip.Addr, error) { return nil, nil }
-func (fleetCluster) EtcdVersion(context.Context, string) (string, error)  { return "", nil }
+func (fleetCluster) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {
+	return observe.EtcdStatus{}, nil
+}
 
 func (c fleetCluster) MachineConfig(_ context.Context, node string) ([]byte, error) {
 	for i := range 3 {

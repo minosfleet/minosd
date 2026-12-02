@@ -199,13 +199,13 @@ var reads = map[string]string{
 // in the code the agent reaches, each with its exact methods. TalosReader has
 // read methods only; SecretClient has the one write, counted below.
 var ownInterfaces = map[string]string{
-	modulePath + "/internal/agent/observe.TalosReader {Close EtcdMembers EtcdVersion KubeletImage MachineConfig MachineStatus Members NodeIP Services StaticPodStatuses Version}": "everything the agent asks of the Talos API: reads",
-	modulePath + "/internal/agent/observe.SystemWorkloads {DaemonSets Deployments}":                                                                                               "lists of kube-system as Tables: reads",
-	modulePath + "/internal/agent/observe.SecretClient {Get Update}":                                                                                                              "the digest key Secret: read it, and fill it once",
-	modulePath + "/internal/agent/observe.LabelReader {NodeLabels}":                                                                                                               "reads the labels of a machine's node, as Talos holds them",
-	modulePath + "/internal/agent/observe.NodeMetaReader {NodeMeta}":                                                                                                              "reads the labels and annotations of a machine's node, as Talos holds them",
-	modulePath + "/internal/agent/observe.KeyStore {Key}":                                                                                                                         "gives the digest key",
-	modulePath + "/internal/agent/observe.Sink {Report}":                                                                                                                          "takes a snapshot; implemented by the link, not called here",
+	modulePath + "/internal/agent/observe.TalosReader {Close EtcdMembers EtcdStatus KubeletImage MachineConfig MachineStatus Members NodeIP Services StaticPodStatuses Version}": "everything the agent asks of the Talos API: reads",
+	modulePath + "/internal/agent/observe.SystemWorkloads {DaemonSets Deployments}":                                                                                              "lists of kube-system as Tables: reads",
+	modulePath + "/internal/agent/observe.SecretClient {Get Update}":                                                                                                             "the digest key Secret: read it, and fill it once",
+	modulePath + "/internal/agent/observe.LabelReader {NodeLabels}":                                                                                                              "reads the labels of a machine's node, as Talos holds them",
+	modulePath + "/internal/agent/observe.NodeMetaReader {NodeMeta}":                                                                                                             "reads the labels and annotations of a machine's node, as Talos holds them",
+	modulePath + "/internal/agent/observe.KeyStore {Key}":                                                                                                                        "gives the digest key",
+	modulePath + "/internal/agent/observe.Sink {Report}":                                                                                                                         "takes a snapshot; implemented by the link, not called here",
 }
 
 // ownCalls are the calls of methods of this module's interfaces.
@@ -220,7 +220,7 @@ var ownCalls = map[string]string{
 	"(" + modulePath + "/internal/agent/observe.TalosReader).NodeIP":            "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).StaticPodStatuses": "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).KubeletImage":      "read",
-	"(" + modulePath + "/internal/agent/observe.TalosReader).EtcdVersion":       "read",
+	"(" + modulePath + "/internal/agent/observe.TalosReader).EtcdStatus":        "read",
 	"(" + modulePath + "/internal/agent/observe.SystemWorkloads).Deployments":   "read",
 	"(" + modulePath + "/internal/agent/observe.SystemWorkloads).DaemonSets":    "read",
 	"(" + modulePath + "/internal/agent/observe.KeyStore).Key":                  "the digest key; SecretKeyStore reads the Secret and fills it once",
@@ -548,7 +548,7 @@ func TestObserveMakesNoWriteCall(t *testing.T) {
 // TalosReader, the only way the collector reaches Talos, has read methods
 // only, and they are the reviewed ones.
 func TestTalosReaderIsReadOnly(t *testing.T) {
-	want := []string{"Close", "EtcdMembers", "EtcdVersion", "KubeletImage", "MachineConfig", "MachineStatus", "Members", "NodeIP", "Services", "StaticPodStatuses", "Version"}
+	want := []string{"Close", "EtcdMembers", "EtcdStatus", "KubeletImage", "MachineConfig", "MachineStatus", "Members", "NodeIP", "Services", "StaticPodStatuses", "Version"}
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedTypes | packages.NeedName, Dir: "."}, ".")
 	if err != nil || len(pkgs) != 1 {
 		t.Fatalf("load: %v", err)

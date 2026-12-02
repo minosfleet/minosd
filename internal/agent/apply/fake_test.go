@@ -366,9 +366,9 @@ func (f *fake) NodeIP(_ context.Context, at string) ([]netip.Addr, error) {
 	return nil, errors.New("not here")
 }
 
-func (f *fake) EtcdVersion(context.Context, string) (string, error) {
-	f.c.t.Error("the engine read etcd's version")
-	return "", errors.New("not here")
+func (f *fake) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {
+	f.c.t.Error("the engine read etcd's status through the observer")
+	return observe.EtcdStatus{}, errors.New("not here")
 }
 
 func (f *fake) Apply(_ context.Context, a string, cfg []byte, mode Mode, window time.Duration) error {
