@@ -55,8 +55,10 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
   observe mode it creates nothing, lists nothing, deletes nothing and
   records no Event, and its Roles allow no create; in the manage mode, under
   the Role `minosd-agent-manage` that `manage.yaml` adds, it creates one
-  Event in `minosd-system` for each step of an apply on a machine, and
-  nothing else. When one of
+  Event in `minosd-system` for each step of an apply on a machine and for
+  each agent update, reads its own Deployment for its image at every
+  session, and changes that image in an agent update (below), and nothing
+  else. When one of
   the three is missing it says so and waits; applying `agent.yaml` again is
   the repair.
 - **It says goodbye when it is removed.** Told to end (SIGTERM), the pod
@@ -120,7 +122,9 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
   digest key and the agent's own key never leave the pod.
 - **The hub cannot command it.** An answer of the hub makes the agent send
   a snapshot, wait, or stop reporting. Nothing else. The hub's answer to a
-  goodbye asks for nothing.
+  goodbye asks for nothing. In the manage mode, and only there, the hub
+  offers apply requests and agent updates the owner asked for through the
+  API, and the agent checks each before it acts (below).
 
 ## The manage mode
 
@@ -153,7 +157,8 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
 - `on` applies the Role and then the RoleBinding `minosd-agent-manage`,
   which let the agent create Events in `minosd-system`, and get and patch
   its own Deployment `minosd-agent` by its name (the agent update, below),
-  and nothing else,
+  and nothing else. The rule covers the whole Deployment; the agent's code
+  changes only its image,
   reads them back (each must hold what `manage.yaml` says and nothing
   else) and asks the cluster that the agent's account still may not
   create Secrets or Leases; then the agent's Deployment with the manage
@@ -204,27 +209,68 @@ mode can also be updated from the console or the API
 ([ADR-0096](adr/0096-agent-update.md)):
 `POST /api/v1alpha1/clusters/{id}/agent-updates`, with no body, asks the
 agent to change the image of its own container to the hub's
-`agent-manage-image`.
+`agent-manage-image`. The agent takes it only when the image is a release
+of this project's manage agent, newer than the one it runs, which it checks
+itself:
 
-- In the manage mode the agent reads its own Deployment for its image and
-  says it in every Hello; the console offers "Update agent to ..." only when
-  that image is of the hub's repository with another digest.
-- The agent changes only the image of its container, by a JSON patch that
-  first tests attach's mark, the container's name and the image it read: a
-  Deployment you changed meanwhile is not overwritten. It writes an Event
-  naming both images first. It refuses an image not pinned by digest, of
-  another repository, or the one it runs.
-- The right is one rule of the manage mode's Role (`get` and `patch` of the
-  Deployment `minosd-agent`, by its name). A cluster switched on by an older
-  minosctl lacks it: the update is refused (`noRight`); run `minosctl manage
-  on` again to allow updates. `minosctl manage off` and detach remove it
-  with the Role.
-- The update is done when the agent comes back saying the new image. The
-  Deployment is Recreate: the old pod stops before the new one starts. If
-  the new image does not start, the cluster has no agent and is shown
-  disconnected; Talos and Kubernetes are untouched, and the update fails
-  after ten minutes. minosd cannot roll back without an agent: put the
-  previous image back yourself, with the command the console shows,
+- **The signature.** The hub relays the image's signature, a Sigstore
+  bundle that the release workflow made with cosign and attached to the
+  image in the registry (the hub reads it there, or from
+  `agent-manage-image-bundle-file`, [the hub](hub.md)). The agent verifies
+  it offline, against a Sigstore trusted root built into it (the public
+  Sigstore instance's `trusted_root.json`, in the source tree with its
+  SHA-256); the hub cannot replace that root, and its check makes no
+  network call. It takes the image only when all hold, and otherwise
+  refuses with one word:
+  - the bundle verifies, with a transparency log entry, an embedded
+    certificate timestamp and a timestamp of a timestamping authority
+    (`signatureMissing`, `signatureInvalid`);
+  - it was made by GitHub Actions for this repository's release workflow at
+    a release tag, `https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/v…`
+    (`signerNotRelease`);
+  - it is an image signature, not an SBOM attestation (`notSignature`), of
+    exactly the image's digest (`otherDigest`);
+  - its signed `image` is `minosd-agent-manage`, not the observe agent's
+    (`otherAgentImage`), and its signed `version` is the release tag
+    (`versionNotSigned`);
+  - that version is higher than the agent's own: no downgrade and no
+    sideways move (`notNewer`). An agent built without a release version
+    (your own build) takes no update (`ownVersionUnknown`).
+- **What changes.** Only the image of its container. In the manage mode the
+  agent reads its own Deployment for its image and says it in every Hello;
+  the console offers "Update agent" only when that image is of the hub's
+  repository with another digest. The agent applies the change server-side
+  under the field manager `minosctl`, as attach does, with the fields
+  `minosctl` applied and only the image replaced, at the version of the
+  Deployment it read: a Deployment you changed meanwhile is not overwritten
+  (`deploymentChanged`), and an image you last set another way (`kubectl
+  apply` without `--server-side`, `kubectl edit`) is not taken over
+  (`ownedElsewhere`; run `minosctl manage on` again). It first asks the
+  cluster for a dry run, which must change nothing but the image
+  (`notOnlyImage`), and writes an Event naming both images and the signed
+  version; without the Event nothing changes. It refuses an image not
+  pinned by digest, of another repository, or the one it runs. Because the
+  image stays `minosctl`'s, the ways back below meet no conflict.
+- **The right** is one rule of the manage mode's Role (`get` and `patch`
+  of the Deployment `minosd-agent`, by its name). A cluster switched on by
+  an older minosctl lacks it: the agent reads its image through its
+  observe Role, and the cluster refuses the change at its dry run, before
+  anything is written (`noRight`); where the observe Role of an older
+  attach cannot read the Deployment either, the agent says no image and the
+  hub refuses the update (`imageUnknown`). Either way, run `minosctl manage
+  on` again to allow updates. `minosctl manage off` and detach remove the
+  rule with the Role.
+- **The trusted root ages.** A release signed with a Sigstore key added
+  after your agent was built is refused (`signatureInvalid`): update the
+  agent once with `minosctl manage on`; the new image carries a newer root.
+- The update is done when the agent of a new pod comes back saying the new
+  image's digest; the pod that made the change says no image and takes no
+  apply request until it stops. The Deployment is Recreate: the old pod
+  stops before the new one starts. If the new image does not start, the
+  cluster has no agent and is shown disconnected; Talos and Kubernetes are
+  untouched, and the update fails after ten minutes. minosd cannot roll
+  back without an agent: put the previous image back yourself, with the
+  command the console shows when the agent had changed its Deployment,
 
   ```sh
   minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \
@@ -233,8 +279,9 @@ agent to change the image of its own container to the hub's
 
   or `kubectl --kubeconfig FILE --context NAME -n minosd-system rollout
   undo deployment/minosd-agent`.
-- One update of a cluster is open at a time, and none while an apply
-  request is open.
+- One update of a cluster is open at a time; none while an apply request
+  is open, no apply request while it is open, and none while the cluster's
+  setting `apply` is `report`.
 
 **Apply requests.** In the manage mode the agent says so in every Hello
 to the hub, and asks every 30 seconds for an apply request of its cluster

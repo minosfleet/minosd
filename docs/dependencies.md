@@ -291,6 +291,44 @@ under the Business Source License, and none comes from the Omni repository.
 The Talos client pulls in more than the agent calls: OpenPGP for a sign-in
 method the agent does not use, and CEL and CNI types for the configuration.
 
+## The manage agent's signature check, and the hub's read of it
+
+Read on 2026-12-03. The agent checks the signature of an image it is asked
+to update to ([ADR-0096](adr/0096-agent-update.md)); the hub reads that
+signature from the registry and relays it.
+
+| Name | Version (released) | Licence | Why | Health |
+|---|---|---|---|---|
+| `github.com/sigstore/sigstore-go` | v1.4.0 (2026-10-29) | Apache-2.0 | Verifies a Sigstore bundle offline against a trusted root: the certificate chain, the transparency log entry against the checkpoint in the bundle, the timestamps, the DSSE signature, the certificate's identity and the digest. Linked into the manage agent only (the observe binary holds none of it: `TestTheObserveBinaryLinksNoWriteCall`); `tools/trustedroot` (a build tool) uses its TUF client to refresh the trusted root | The Sigstore project's Go verifier (OpenSSF); maintainers from several companies, a team owns the code, commits every week in November 2026. v1.4.1 (2026-11-22) was too new; it changes dependencies, its embedded TUF root and adds interfaces. Three advisories so far (GHSA-cq38-jh5f-37mq, GHSA-9vcr-p3rj-q5q6, GHSA-wqqc-jjcq-vfxm), all fixed by v1.2.1. **Two traps, held by our own code and its tests:** its digest check accepts any subject of the statement and does not look at the predicate type, so an SBOM attestation by the same identity passes it (`notSignature`); and `WithoutStatementPredicate` drops the subject's annotations, so it is not used. It links an HTTP client (its TUF client, the Rekor and CT clients); the verify path calls none of it (`TestTheCheckMakesNoNetworkCall`), and the packages that import `net/http` in the manage build are a stated list (`TestTheManageBuildsHTTPIsStated`). |
+| Sigstore trusted root (`internal/agent/signature/trusted_root.json`) | of 2025-09-22, the target `trusted_root.json` of Sigstore's public TUF repository (targets v14), sha256 `6494e21ea73fa7ee…0b66` | Apache-2.0 (sigstore/root-signing) | The keys the agent checks a signature against: Fulcio, Rekor v1 and v2, the CT log and the timestamping authority of the public instance. Built into the manage agent; never fetched at run time. `make agent-trusted-root` refreshes it through sigstore-go's TUF client, which checks the TUF chain, and writes its sha256 next to it; a test holds the file to that sha256 | Changed seven times since 2023, the last on 2025-09-22, none in 2026 up to 2026-12-03. A signature made with a key added after the copy in an agent fails closed: that agent is updated once with `minosctl manage on`. |
+| `golang.org/x/mod` (`semver`) | v0.42.0 | BSD-3-Clause | Compares the signed version with the agent's own. Already in the module graph; now linked into the manage agent | Maintained by the Go project. |
+| `github.com/google/go-containerregistry` | v0.22.1 (2026-09-04) | Apache-2.0 | The hub reads the signature of its manage image: the OCI referrers of the digest, falling back to the tag `sha256-<hex>` where the registry has no referrers API (ghcr.io has none), then the bundle's blob, checked against its digest. Anonymous pulls only. Was in the module graph at v0.21.7 (the hub linked its `name` package); sigstore-go v1.4.0 requires v0.22.1, which is the newest release | Started at Google; 4,159 stars, last push 2026-12-02, v0.22.1 the latest release (GitHub, read 2026-12-03); ko, which builds our images, is built on it. That it has several maintainers is from the study of 2026-12-03, not re-read. The tests serve its in-memory registry with the real referrers of the v0.2.0-alpha.4 manage image. |
+
+Modules newly linked into the manage agent through sigstore-go, with the
+licences read from their licence files (2026-12-03): 29 under Apache-2.0
+(the Sigstore modules `sigstore`, `protobuf-specs`, `rekor`, `rekor-tiles`,
+`timestamp-authority`; `theupdateframework/go-tuf`; `in-toto/attestation`
+and `in-toto-golang`; `google/certificate-transparency-go`;
+`transparency-dev/formats` and `merkle`; eight `go-openapi` modules;
+`cyberphone/json-canonicalization`, `oklog/ulid`, `shibumi/go-pathspec`,
+`go-logr/stdr`; five OpenTelemetry modules), 7 under MIT
+(`asaskevich/govalidator`, `cenkalti/backoff`, `cespare/xxhash`,
+`digitorus/pkcs7`, `go-viper/mapstructure`,
+`secure-systems-lab/go-securesystemslib`, `youmark/pkcs8`), 2 under
+BSD-2-Clause (`digitorus/timestamp`, `pkg/errors`) and `golang.org/x/mod`
+(BSD-3-Clause). Newly linked into the hub through go-containerregistry's
+`remote`: `docker/cli` (Apache-2.0; its configuration reader, which the
+anonymous pull does not use), `opencontainers/image-spec` (Apache-2.0),
+`docker/docker-credential-helpers`, `sirupsen/logrus` (MIT) and
+`klauspost/compress` (BSD-3-Clause and Apache-2.0 parts). None is under the
+Business Source License, and none comes from the Omni repository. Raised
+with them by the versions sigstore-go requires, each older than two weeks:
+`go-openapi/swag` v0.28.0 to v0.29.2 and `go-openapi/jsonreference` v1.0.0
+to v1.0.2 (2026-09-04), `grpc-ecosystem/grpc-gateway/v2` v2.30.0 to v2.32.0
+(2026-10-14), and the untagged `golang.org/x/exp` and
+`google.golang.org/genproto/googleapis/api` of 2026-10-14 and 2026-10-12.
+gRPC stays at v1.84.0.
+
 ## The web interface
 
 Pinned exactly in `web/package.json`, installed with `npm ci
