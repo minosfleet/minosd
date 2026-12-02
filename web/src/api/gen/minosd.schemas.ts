@@ -3731,6 +3731,23 @@ export type PageParamsCursorParameter = string;
  */
 export type PageParamsPageSizeParameter = number;
 
+export type ListFleetApplyRequestsParams = {
+  /**
+   * Maximum number of items on the page.
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: PageParamsPageSizeParameter;
+  /**
+   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: PageParamsCursorParameter;
+  sort?: ApplyRequestSort;
+  state?: ApplyRequestState[];
+};
+
 export type ListAuditEventsParams = {
   /**
    * Maximum number of items on the page.

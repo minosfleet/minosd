@@ -17,6 +17,7 @@ import { clusterTree } from "./clusterTree";
 import { Icon } from "./icons";
 import { KeysContext, leave, useGlobalKeys, type KeysApi, type ListKeys, type TabKeys } from "./keys";
 import { Logo } from "./logo";
+import { Running } from "./running";
 import { screenOf, screens } from "./screens";
 import { WhoAmI } from "./session";
 import { effectiveTheme, setTheme, THEME_EVENT } from "./theme";
@@ -140,6 +141,7 @@ export function Shell({ children, me }: { children: ReactNode; me?: Caller }) {
             <kbd>Ctrl K</kbd>
           </button>
           <span className="spacer" />
+          <Running />
           <Live state={live} />
           <button className="tbtn keysbtn" type="button" onClick={api.openKeys} aria-label="Keys" title="Keys (?)" aria-keyshortcuts="?">
             <Icon name="keyboard" />

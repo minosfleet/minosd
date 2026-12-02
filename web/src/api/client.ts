@@ -8,13 +8,15 @@ import { getGetMeQueryKey } from "./gen/minosd";
 /**
  * A new client. A 401 of any read or write but GET /me means the session
  * has ended: GET /me is asked again, and the console shows the sign-in when
- * it says so too.
+ * it says so too. A burst of 401s (the screen's reads and the top bar's)
+ * asks it once while it is in flight.
  */
 export function newQueryClient(): QueryClient {
   const me = getGetMeQueryKey();
   const onError = (err: unknown, key?: readonly unknown[]) => {
     if (err instanceof ApiError && err.status === 401 && key?.[0] !== me[0]) {
-      void client.invalidateQueries({ queryKey: me });
+      // Several reads refused at once ask once: a GET /me in flight is not started again.
+      void client.invalidateQueries({ queryKey: me }, { cancelRefetch: false });
     }
   };
   const client: QueryClient = new QueryClient({

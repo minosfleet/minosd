@@ -938,6 +938,10 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   await expect(line).toContainText("Taken by the agent");
   await step("run");
   await expect(line).toContainText(`Applying version ${version}`);
+  // The top bar shows the run from the fleet's list, kept live by the same stream, and opens it.
+  const running = page.locator("header.top").getByRole("link", { name: `1 running · v${version} on prod-us-gw` });
+  await expect(running).toBeVisible();
+  expect(await running.getAttribute("href")).toBe(new URL(own).pathname);
   await expect(line).toContainText("1 of 24 confirmed");
   await expect(line).toContainText("under its try");
   const machines = page.getByRole("table", { name: "Machines, in the order the agent takes them" });
@@ -945,6 +949,7 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   await expect(machines.locator("tbody tr.now")).toContainText("Under Talos's try");
   await step("fail");
   await expect(line).toContainText("rolled back");
+  await expect(running).toHaveCount(0);
   await expect(line).toContainText("1 confirmed, 1 rolled back, 22 not reached");
   await expect(page.locator("main .ap")).toContainText("What to do");
   await expect(page.locator("main .ap .todo pre")).toHaveText("kubectl --context admin@prod-us-gw -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent");
