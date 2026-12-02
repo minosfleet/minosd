@@ -434,7 +434,9 @@ func TestCollectSendsAHostNameInClearOnlyInForm(t *testing.T) {
 	}{
 		{"cp-1", true},
 		{"node-17.example.com", true},
-		{"10", true},
+		{"10", false},
+		{"10.0.0.3", false},
+		{"1.example.com", true},
 		{label, true},
 		{longest, true},
 		{"CP-1", false},
@@ -492,6 +494,23 @@ func TestCollectSendsAHostNameInClearOnlyInForm(t *testing.T) {
 		}
 		if seen != 2 {
 			t.Errorf("%q: %d host name fields, want 2 (a member and an etcd member)", c.name, seen)
+		}
+		// A hub that does not take host names in clear is sent each one's
+		// digest, and nothing else of the snapshot changes.
+		without := WithoutHostNames(snap)
+		if len(without.Objects) != len(snap.Objects) {
+			t.Fatalf("%q: without host names, %d objects of %d", c.name, len(without.Objects), len(snap.Objects))
+		}
+		for i, o := range without.Objects {
+			for j, fl := range o.Fields {
+				if (o.Kind == KindMember || o.Kind == KindEtcdMember) && fl.Path == "hostname" {
+					if fl.Value != key.Digest(o.Kind, "hostname", []byte("s:"+c.name)) {
+						t.Errorf("%q: without host names, the host name of a %s is not its digest: %+v", c.name, o.Kind, fl.Value)
+					}
+				} else if fl != snap.Objects[i].Fields[j] {
+					t.Errorf("%q: without host names, %s %s changed", c.name, o.Kind, fl.Path)
+				}
+			}
 		}
 	}
 }

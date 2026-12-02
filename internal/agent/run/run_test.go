@@ -80,6 +80,9 @@ type scripted struct {
 	// components makes the session say that the hub takes the system
 	// components; sentKinds counts the kinds of the objects sent.
 	components bool
+	hostNames  bool
+	// clearNames counts host names sent in clear.
+	clearNames int
 	sentKinds  map[string]int
 
 	// applyRequests makes the session say that the hub takes apply
@@ -245,7 +248,7 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 		}
 	}
 	s.epoch++
-	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits}, nil
+	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits}, nil
 }
 
 func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient.Snapshot, from int) (int, error) {
@@ -258,6 +261,11 @@ func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient
 	for _, c := range snap.Chunks {
 		for _, o := range c.Objects {
 			s.sentKinds[o.GetKind()]++
+			for _, f := range o.GetFields() {
+				if f.GetPath() == "hostname" && f.GetValue().GetClear() != "" {
+					s.clearNames++
+				}
+			}
 		}
 		for _, p := range c.Problems {
 			s.sentKinds["problem "+p.GetWhat()]++

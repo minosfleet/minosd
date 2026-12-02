@@ -32,7 +32,9 @@ None. The store gains two tables, `notifications` and
 - A bell in the top bar: the count of unread notifications and their list,
   each linking to its cluster or apply request, and Mark all read.
 None. A cluster whose agent is of an earlier release keeps showing its
-machines by address until its agent is updated.
+machines by address until its agent is updated. An agent of this release
+sends host names in clear only to a hub that says it takes them, so an
+older hub (a rollback) still takes its reports.
 
 ### Observation
 

@@ -8,7 +8,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Machine } from "../api/gen/minosd.schemas";
 import Machines from "../screens/Machines";
+import { machineAddress } from "./machineMenu";
 
 const at = "2026-12-02T10:00:00Z";
 
@@ -168,4 +170,11 @@ describe("a machine's row menu", () => {
     expect(document.activeElement).toBe(item("worker-2", "Copy talosctl command"));
     expect(where()).toBe("/machines");
   });
+});
+
+// A host name that looks like an address is never copied as the machine's
+// address: it could be another machine's.
+it("the address copied is a reported address, never the host name", () => {
+  expect(machineAddress({ hostname: "10.0.0.2", addresses: ["10.0.0.1"] } as Machine)).toBe("10.0.0.1");
+  expect(machineAddress({ hostname: "10.0.0.2", addresses: [] } as unknown as Machine)).toBeUndefined();
 });

@@ -100,6 +100,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"github.com/minosfleet/minosd/internal/agent/allowlist"
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/link/content"
 )
@@ -866,12 +867,16 @@ func checkE2EView(tr *e2eTruth, c *client.Cluster, machines []client.Machine, h 
 		if m.Versions.Kubelet == nil || bare(*m.Versions.Kubelet) != bare(tr.kubelet[n.Name]) {
 			bad("machine %s runs the kubelet %v by the API; kubectl says %s", n.Name, deref(m.Versions.Kubelet), tr.kubelet[n.Name])
 		}
-		// A machine's host name leaves its cluster as a digest: the hub
-		// names the machine by the address it was read at, the node's
-		// InternalIP (n.Address, read from the Node), which stands first
-		// among its addresses.
-		if m.Hostname != n.Address {
-			bad("machine %s is called %q by the API; a machine is named by its node's InternalIP, %s", n.Name, m.Hostname, n.Address)
+		// A machine is named by its host name when that has the form of
+		// one (Talos names the node after it), else by the address it was
+		// read at, the node's InternalIP (n.Address, read from the Node),
+		// which stands first among its addresses either way.
+		wantName := n.Address
+		if allowlist.HasForm(allowlist.FormatHostname, n.Name) {
+			wantName = n.Name
+		}
+		if m.Hostname != wantName {
+			bad("machine %s is called %q by the API; want %q", n.Name, m.Hostname, wantName)
 		}
 		if len(m.Addresses) == 0 || m.Addresses[0] != n.Address {
 			bad("machine %s has the addresses %v by the API; the first should be its node's InternalIP, %s", n.Name, m.Addresses, n.Address)
