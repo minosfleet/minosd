@@ -122,6 +122,8 @@ describe("the forms of an image", () => {
     expect(rollbackCommand(failed, "cl-a", where, "stale", OLD)).toBeUndefined();
     // The new pod came back after all, then went quiet.
     expect(rollbackCommand(failed, "cl-a", where, "disconnected", NEW)).toBeUndefined();
+    // A third image the owner put on another way: the way back is obsolete.
+    expect(rollbackCommand(failed, "cl-a", where, "disconnected", OTHER)).toBeUndefined();
     expect(rollbackCommand(update({ state: "failed", reason: "notTaken" }), "cl-a", where, "disconnected", OLD)).toBeUndefined();
     expect(rollbackCommand(update({ state: "failed", reason: "noSignature" }), "cl-a", where, "disconnected", OLD)).toBeUndefined();
     expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), "cl-a", where, "disconnected", OLD)).toBeUndefined();
