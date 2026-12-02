@@ -1,0 +1,14 @@
+{{- if eq (include "minosd.storeType" .) "postgres" }}
+{{- /* The connection string of the store. It holds no password: the hub
+       reads that from the Secret store.postgres.existingSecret names,
+       mounted as a file of its own. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-store" (include "minosd.fullname" .) }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "minosd.labels" . | nindent 4 }}
+data:
+  dsn: {{ include "minosd.storeDSN" . | toJson }}
+{{- end }}

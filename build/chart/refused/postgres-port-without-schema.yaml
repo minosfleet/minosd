@@ -1,0 +1,16 @@
+# expect: minosd: store.postgres.port 70000 is not a port
+# flags: --skip-schema-validation
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+store:
+  type: postgres
+  postgres:
+    host: db.example.com
+    port: 70000
+    existingSecret:
+      name: minosd-db

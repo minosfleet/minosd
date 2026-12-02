@@ -1,0 +1,15 @@
+# expect: at '/store/postgres/sslMode'
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+store:
+  type: postgres
+  postgres:
+    host: db.example.com
+    existingSecret:
+      name: minosd-db
+    sslMode: verify

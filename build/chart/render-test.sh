@@ -232,6 +232,96 @@ notes --set hub.publicTLSTrusted=false --set hub.tls.existingSecret=minosd-tls
 lacks 'WARNING'
 end
 
+# The store in PostgreSQL (render-test-postgres.yaml).
+pg=(-f "$here/render-test-postgres.yaml")
+# devtool NAME [flags]: a development command of build/chart, on standard
+# input, from the module's root.
+devtool() { local n=$1; shift; (cd "$here/../.." && go run -tags devtool "./build/chart/$n" "$@"); }
+# dsn [helm flags]: the connection string in the ConfigMap, as the text of
+# the file the hub reads.
+dsn() {
+  render templates/store-configmap.yaml "$@"
+  out=$(sed -n 's/^  dsn: //p' <<<"$out" | devtool json-string 2>&1) || bad "the dsn is not one JSON string: $out"
+}
+begin "postgres: the connection string is quoted as libpq reads it, with no password and no user from the Secret"
+dsn "${pg[@]}"
+has 1 "host='minosd-db-rw.databases.svc' port='5432' dbname='it\\'s a \\\\db' sslmode='verify-full' sslrootcert='/etc/minosd/store-ca/ca.crt' application_name='my hub\\'s \\\\ name' connect_timeout='10'"
+lacks 'password|user='
+# pgx, as the hub uses it, reads back what the values said.
+out=$(devtool dsn -rootcert /etc/minosd/store-ca/ca.crt <<<"$out" 2>&1) || bad "pgx does not read it: $out"
+has 1 'host="minosd-db-rw.databases.svc"'
+has 1 'port=5432'
+has 1 "database=\"it's a \\\\db\""
+has 1 'sslrootcert=true'
+has 1 "param application_name=\"my hub's \\\\ name\""
+has 1 'tls=on servername="minosd-db-rw.databases.svc" verify=true'
+end
+begin "postgres: the user from values goes into the string when the Secret has no user key"
+dsn "${pg[@]}" --set store.postgres.existingSecret.userKey= --set store.postgres.user=hub
+matches " user='hub' "
+end
+begin "postgres: only the Secret's password and user keys are mounted, readable by the group only"
+render templates/deployment.yaml "${pg[@]}"
+has 3 'secretName: minosd-db-app'
+has 3 '- key: password'
+has 3 '- key: username'
+has 3 'path: user'
+has 6 'defaultMode: 0440'
+has 3 'value: /etc/minosd/store/dsn'
+has 3 'value: /run/secrets/minosd/store/password'
+has 3 'value: /run/secrets/minosd/store/user'
+lacks 'MINOSD_STORE_PATH'
+end
+begin "postgres: the CA's one key from a Secret, never the CA's key; or from a ConfigMap"
+render templates/deployment.yaml "${pg[@]}"
+has 3 'secretName: minosd-db-ca'
+has 3 '- key: ca.crt'
+lacks '- key: ca\.key'
+render templates/deployment.yaml "${pg[@]}" --set store.postgres.ca.secret.name= --set store.postgres.ca.configMap.name=db-ca --set store.postgres.ca.configMap.key=root.pem
+has 3 '- key: root.pem'
+lacks 'secretName: minosd-db-ca'
+end
+begin "postgres: the data volume only on the pod that serves the link; no claim for a release without it"
+render templates/deployment.yaml "${pg[@]}"
+has 1 'mountPath: /var/lib/minosd'
+has 1 'claimName: minosd-data'
+out=$("$HELM" template minosd "$chart" --namespace minosd -f "$base" "${pg[@]}" --set roles.gateway.enabled=false 2>&1) ||
+  bad "helm template failed: $(head -3 <<<"$out")"
+lacks 'kind: PersistentVolumeClaim'
+lacks 'mountPath: /var/lib/minosd'
+end
+begin "postgres: every pod carries the checksum of the connection string, which follows it"
+render templates/deployment.yaml "${pg[@]}"
+sum=$(grep -E '^ *checksum/store: [0-9a-f]{64}$' <<<"$out" | sort -u)
+{ [ "$(wc -l <<<"$sum")" -eq 1 ] && [ "$(grep -c 'checksum/store:' <<<"$out")" -eq 3 ]; } ||
+  bad "not one checksum on the three Deployments: $sum"
+render templates/deployment.yaml "${pg[@]}" --set store.postgres.port=5433
+! grep -qF -- "$sum" <<<"$out" || bad "the checksum did not change with the port"
+end
+begin "postgres: the network policy lets the hub out to the store's port"
+render templates/networkpolicy.yaml "${pg[@]}" --set store.postgres.port=6432
+has 1 'port: 6432'
+end
+begin "sqlite: the file on the data volume, no connection string"
+render templates/deployment.yaml
+has 1 'value: /var/lib/minosd/minosd.db'
+lacks 'MINOSD_STORE_DSN_FILE|checksum/store'
+end
+begin "notes: PostgreSQL, where the password comes from, the restart after it changes, and no move from SQLite"
+notes "${pg[@]}"
+has 1 "store       PostgreSQL at minosd-db-rw.databases.svc:5432, database it's a \\db, sslmode verify-full"
+has 1 'user from the Secret minosd-db-app, key username; password from the Secret minosd-db-app, key password'
+has 1 'kubectl -n minosd rollout restart deployment/minosd-api'
+has 1 'kubectl -n minosd rollout restart deployment/minosd-gateway'
+has 1 'Moving the data of a SQLite store into PostgreSQL is not offered.'
+has 1 'link CA     on the claim minosd-data, kept on uninstall'
+lacks 'WARNING'
+end
+begin "notes: a warning when the database server's certificate is not checked"
+notes "${pg[@]}" --set store.postgres.sslMode=require
+matches '^WARNING: store\.postgres\.sslMode is require: the hub does not check the database server'
+end
+
 if [ ${#failed[@]} -gt 0 ]; then
   echo "render-test: ${#failed[@]} cases failed:" >&2
   printf '  %s\n' "${failed[@]}" >&2

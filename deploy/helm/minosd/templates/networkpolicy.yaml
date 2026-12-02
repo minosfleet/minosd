@@ -38,9 +38,18 @@ spec:
       from:
         {{- toYaml . | nindent 8 }}
     {{- end }}
-  {{- with .Values.networkPolicy.egress }}
+  {{- $postgres := eq (include "minosd.storeType" .) "postgres" }}
+  {{- if or .Values.networkPolicy.egress $postgres }}
   egress:
+    {{- with .Values.networkPolicy.egress }}
     {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if $postgres }}
+    # The store: your PostgreSQL, at store.postgres.port on any address.
+    - ports:
+        - protocol: TCP
+          port: {{ int (dig "postgres" "port" 5432 .Values.store) }}
+    {{- end }}
   {{- else }}
   egress: []
   {{- end }}

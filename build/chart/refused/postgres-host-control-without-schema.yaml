@@ -1,0 +1,15 @@
+# expect: minosd: store.postgres.host holds a control character
+# flags: --skip-schema-validation
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+store:
+  type: postgres
+  postgres:
+    host: "db.example.com\tpassword=x"
+    existingSecret:
+      name: minosd-db

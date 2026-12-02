@@ -3,7 +3,9 @@
 The hub of minosd for Talos Linux clusters, as one Deployment of the
 `minosd` binary: the API and the web interface on port 8080, the agent link
 on port 8443, health and metrics on port 9090, and a SQLite file on a
-PersistentVolumeClaim. It needs Kubernetes 1.34 or later. The full guide is
+PersistentVolumeClaim; or, with your own PostgreSQL, the roles as separate
+Deployments and more replicas of the API and the jobs. It needs Kubernetes
+1.34 or later. The full guide is
 [docs/install.md](https://github.com/minosfleet/minosd/blob/main/docs/install.md); this page is the short form.
 
 The chart installs images only by digest. The chart of a release names the
@@ -85,7 +87,12 @@ from Secrets you create, by name.
 | `hub.agentManageImage` | the release's; empty in the tree | The manage mode's agent image, pinned the same way |
 | `hub.publicTLSPin`, `hub.publicTLSTrusted` | empty, `false` | How a machine fetching an attach link trusts the certificate at `hub.publicURL` |
 | `hub.tls.existingSecret` | empty: plain HTTP behind your proxy | A `kubernetes.io/tls` Secret for the hub to serve TLS itself |
-| `persistence.enabled` | `true` | `false` puts the store on an `emptyDir`, lost with the pod: tests only |
+| `store.type` | `sqlite` | `postgres` for your own PostgreSQL: separate roles and more replicas of `api` and `worker` |
+| `store.postgres.host`, `.port`, `.database`, `.user` | none, `5432`, `minosd`, `minosd` | Where the database is. `host` is required with `postgres` |
+| `store.postgres.existingSecret.name`, `.passwordKey`, `.userKey` | none, `password`, empty | The Secret with the password (and the user, when `userKey` is set: `username` for CloudNativePG and Zalando, `user` for Crunchy PGO), mounted as files. `name` is required with `postgres` |
+| `store.postgres.sslMode`, `.ca` | `verify-full`, none | TLS to the database, and its CA from one key of a Secret or a ConfigMap |
+| `roles.<role>.enabled`, `.replicas` | `all` alone, 1 | The roles as Deployments; more than one pod only with `postgres`, and one of `all` or `gateway` |
+| `persistence.enabled` | `true` | `false` puts the data volume (the SQLite file, the link CA) on an `emptyDir`, lost with the pod: tests only |
 | `persistence.existingClaim` | empty | Use this claim instead of creating one |
 | `persistence.keepOnUninstall` | `true` | Keep the created claim when the release is uninstalled |
 | `service.link.type` | `ClusterIP` | Publish the agent link (a load balancer, a node port); TLS must pass through untouched |
@@ -107,10 +114,31 @@ helm upgrade minosd ./minosd-X.Y.Z.tgz -n minosd --reset-then-reuse-values -f va
 Use `--reset-then-reuse-values`, or pass your values files again with
 neither flag. Do not use `--reuse-values`: it keeps the old chart's
 defaults, its image digests included, so the new chart would run the old
-images. The Deployment uses the `Recreate` strategy, because one process
-writes the SQLite file: the hub is down from the moment the old pod stops
-until the new one is ready. Read the upgrade sections of
+images. The Deployments use the `Recreate` strategy, because one process
+writes the SQLite file, the agent link is one process, and with PostgreSQL
+there is no rolling upgrade across a change of the schema: the hub is down
+from the moment the old pods stop until the new ones are ready. Read the upgrade sections of
 [docs/install.md](https://github.com/minosfleet/minosd/blob/main/docs/install.md) for the release you come from.
+
+## PostgreSQL
+
+```yaml
+store:
+  type: postgres
+  postgres:
+    host: minosd-db-rw.databases.svc   # CloudNativePG's Service
+    existingSecret:
+      name: minosd-db-app              # holds username and password
+      userKey: username
+    ca:
+      secret:
+        name: minosd-db-ca             # only ca.crt is mounted
+```
+
+No password is a value: the chart mounts it from the Secret as a file. A
+changed password takes `kubectl rollout restart` of the Deployments (the
+notes list them). Moving a SQLite store into PostgreSQL is not offered.
+The full section: [docs/install.md](https://github.com/minosfleet/minosd/blob/main/docs/install.md#postgresql).
 
 ## Uninstall
 

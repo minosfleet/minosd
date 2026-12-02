@@ -161,3 +161,7 @@ Weighed for "when is a CA created":
 - **No hardware module or key service** is ruled out by this: the two
   settings name files, and a signer of another kind gets settings of its
   own ([ADR-0035](0035-link-ca.md)).
+
+Later: the certificate (never the key) is also recorded in the store, for
+processes that do not serve the link
+([ADR-0092](0092-chart-postgresql-and-the-link-ca-in-the-store.md)).

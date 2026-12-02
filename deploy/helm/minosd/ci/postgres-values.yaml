@@ -1,0 +1,27 @@
+# PostgreSQL with one process: the user from values, the server's CA from a
+# ConfigMap, and an egress list of its own (the store's rule is added).
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+store:
+  type: postgres
+  postgres:
+    host: db.example.com
+    port: 6432
+    existingSecret:
+      name: minosd-db
+    ca:
+      configMap:
+        name: db-ca
+        key: root.pem
+    params:
+      connect_timeout: 10
+networkPolicy:
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53

@@ -1,7 +1,13 @@
 {{- $root := . -}}
 {{- $fullname := include "minosd.fullname" . -}}
+{{- $postgres := eq (include "minosd.storeType" .) "postgres" -}}
+{{- $pg := dig "postgres" (dict) .Values.store -}}
+{{- $pgUserKey := dig "existingSecret" "userKey" "" $pg -}}
+{{- $pgCASecret := dig "ca" "secret" "name" "" $pg -}}
+{{- $pgCAConfigMap := dig "ca" "configMap" "name" "" $pg -}}
 {{- range $role := splitList "," (include "minosd.roles" .) }}
 {{- $r := index $root.Values.roles $role }}
+{{- $data := eq (include "minosd.hasData" (dict "role" $role "root" $root)) "true" }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -14,8 +20,11 @@ metadata:
 spec:
   replicas: {{ $r.replicas }}
   revisionHistoryLimit: 3
-  # SQLite is one file that one process writes: the old pod stops before
-  # the new one starts.
+  # The old pods stop before the new ones start. SQLite is one file that
+  # one process writes, and the agent link is one process. With PostgreSQL
+  # too: a new version migrates the schema at its start, and there is no
+  # rolling upgrade across a change of the schema (docs/hub.md, "Several
+  # replicas").
   strategy:
     type: Recreate
   selector:
@@ -32,9 +41,16 @@ spec:
         app.kubernetes.io/component: {{ $role }}
         minosd.io/serves-api: {{ include "minosd.servesAPI" $role | quote }}
         minosd.io/serves-link: {{ include "minosd.servesLink" $role | quote }}
-      {{- with $root.Values.podAnnotations }}
+      {{- if or $root.Values.podAnnotations $postgres }}
       annotations:
+        {{- with $root.Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if $postgres }}
+        # A changed connection string restarts the pods; a changed password
+        # in the Secret does not (kubectl rollout restart).
+        checksum/store: {{ include "minosd.storeDSN" $root | sha256sum }}
+        {{- end }}
       {{- end }}
     spec:
       serviceAccountName: {{ include "minosd.serviceAccountName" $root }}
@@ -75,8 +91,19 @@ spec:
               value: ":8080"
             - name: MINOSD_OPS_LISTEN
               value: ":9090"
+            {{- if $postgres }}
+            - name: MINOSD_STORE_DSN_FILE
+              value: {{ include "minosd.storeDSNPath" $root }}
+            - name: MINOSD_STORE_PASSWORD_FILE
+              value: {{ include "minosd.storePasswordPath" $root }}
+            {{- if $pgUserKey }}
+            - name: MINOSD_STORE_USER_FILE
+              value: {{ include "minosd.storeUserPath" $root }}
+            {{- end }}
+            {{- else }}
             - name: MINOSD_STORE_PATH
               value: /var/lib/minosd/minosd.db
+            {{- end }}
             {{- if eq (include "minosd.servesLink" $role) "true" }}
             - name: MINOSD_LINK_LISTEN
               value: ":8443"
@@ -211,10 +238,25 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           volumeMounts:
+            {{- if $data }}
             - name: data
               mountPath: /var/lib/minosd
+            {{- end }}
             - name: tmp
               mountPath: /tmp
+            {{- if $postgres }}
+            - name: store
+              mountPath: /etc/minosd/store
+              readOnly: true
+            - name: store-credentials
+              mountPath: /run/secrets/minosd/store
+              readOnly: true
+            {{- if or $pgCASecret $pgCAConfigMap }}
+            - name: store-ca
+              mountPath: /etc/minosd/store-ca
+              readOnly: true
+            {{- end }}
+            {{- end }}
             {{- if $root.Values.hub.oidc.clientSecret.existingSecret }}
             - name: oidc-client-secret
               mountPath: /run/secrets/minosd/oidc
@@ -231,6 +273,7 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
+        {{- if $data }}
         - name: data
           {{- if $root.Values.persistence.enabled }}
           persistentVolumeClaim:
@@ -238,9 +281,48 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+        {{- end }}
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        {{- if $postgres }}
+        # The connection string, which holds no password.
+        - name: store
+          configMap:
+            name: {{ printf "%s-store" $fullname }}
+            items:
+              - key: dsn
+                path: dsn
+        # Only the keys named: an operator's Secret holds more.
+        - name: store-credentials
+          secret:
+            secretName: {{ dig "existingSecret" "name" "" $pg }}
+            defaultMode: 0440
+            items:
+              - key: {{ dig "existingSecret" "passwordKey" "password" $pg }}
+                path: password
+              {{- if $pgUserKey }}
+              - key: {{ $pgUserKey }}
+                path: user
+              {{- end }}
+        {{- if $pgCASecret }}
+        # Only the certificate: a CA Secret may hold the CA's key too.
+        - name: store-ca
+          secret:
+            secretName: {{ $pgCASecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ dig "ca" "secret" "key" "ca.crt" $pg }}
+                path: ca.crt
+        {{- else if $pgCAConfigMap }}
+        - name: store-ca
+          configMap:
+            name: {{ $pgCAConfigMap }}
+            items:
+              - key: {{ dig "ca" "configMap" "key" "ca.crt" $pg }}
+                path: ca.crt
+        {{- end }}
+        {{- end }}
         {{- if $root.Values.hub.oidc.clientSecret.existingSecret }}
         - name: oidc-client-secret
           secret:

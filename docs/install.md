@@ -16,8 +16,10 @@ chart of a release already names all three by digest.
 
 The hub is one static binary (see [the hub](hub.md)). It runs as a process
 on a machine, in a container, or in Kubernetes with the Helm chart in
-[`deploy/helm/minosd`](../deploy/helm/minosd). It needs no Kubernetes cluster
-of its own; the chart is only packaging of the same binary.
+[`deploy/helm/minosd`](../deploy/helm/minosd). The chart is the main way to
+install it: every setting of the hub is a value of the chart, the store
+included ([The Helm chart](#the-helm-chart)). The hub needs no Kubernetes
+cluster of its own; the chart is only packaging of the same binary.
 
 ## What you need
 
@@ -28,8 +30,10 @@ of its own; the chart is only packaging of the same binary.
   a certificate and key that the hub serves itself;
 - a directory the hub can write, for its one SQLite file and for the two
   files of its link CA, `link-ca.crt` and `link-ca.key`
-  ([The store and its backup](#the-store-and-its-backup)). The file system
-  must keep a file's owner and mode;
+  ([The store and its backup](#the-store-and-its-backup)), or a PostgreSQL
+  database of your own and that directory for the link CA alone
+  ([PostgreSQL](#postgresql)). The file system must keep a file's owner
+  and mode;
 - an address agents can reach the hub's link at, on a port of its own
   (`link-public-address`), where no proxy ends TLS
   ([Where agents connect](#where-agents-connect)).
@@ -156,7 +160,9 @@ differ. A tree with uncommitted changes builds as `<version>-dirty`.
 The chart runs one Deployment of the binary with `--role=all`, a Service for
 the API (port 8080), one for the agent link (port 8443) and one for
 `/healthz`, `/readyz` and `/metrics` (port 9090), a PersistentVolumeClaim for the SQLite file, a ServiceAccount without
-a token, and a NetworkPolicy. It needs Kubernetes 1.34 or later.
+a token, and a NetworkPolicy. It needs Kubernetes 1.34 or later. With your
+own PostgreSQL ([below](#postgresql)) it can run the roles as separate
+Deployments, with more replicas of the API and the jobs.
 
 The chart of a release names the hub's image and both agent images of
 that release by digest (`image.digest`, `hub.agentImage`,
@@ -236,9 +242,11 @@ a typing mistake fails the install instead of being ignored.
 ### Secrets
 
 The chart takes no secret as a value and renders no Secret. The OIDC client
-secret and, when the hub terminates TLS itself, its certificate and key come
-from Secrets you create in the release namespace; the pod mounts them as
-files (mode 0440, readable by the hub's group) and the hub reads the files.
+secret, the database password with PostgreSQL and, when the hub terminates
+TLS itself, its certificate and key come from Secrets you create in the
+release namespace (or an operator creates); the pod mounts only the keys it
+names, as files (mode 0440, readable by the hub's group), and the hub reads
+the files.
 A value of a secret therefore never appears in the Helm release, in the pod
 spec or in `kubectl describe`.
 
@@ -303,6 +311,86 @@ cache, read again from them (see [the hub](hub.md), "What is in the store").
   something costs two (the change and its audit entry). A slow volume shows
   as slow changes first, then as `/readyz` failing while writes queue, and
   the pod leaves its Service until they drain.
+
+### PostgreSQL
+
+`store.type: postgres` runs the hub on a PostgreSQL database of yours
+([the hub](hub.md#postgresql)). The chart creates no database and no
+Secret: give the hub a database and a user of its own that is not a
+superuser, and a Secret with the password. The connection takes the host,
+port, database and user from values and the password from the Secret, as
+other charts do:
+
+```yaml
+store:
+  type: postgres
+  postgres:
+    host: db.example.com        # required
+    port: 5432
+    database: minosd
+    user: minosd
+    existingSecret:
+      name: minosd-db           # required: a Secret in the release namespace
+      passwordKey: password
+    sslMode: verify-full        # the default
+    ca:
+      configMap:
+        name: db-ca             # the server's CA, if the image's authorities do not trust it
+        key: ca.crt
+```
+
+```sh
+kubectl -n minosd create secret generic minosd-db --from-file=password=./db-password
+```
+
+With [CloudNativePG](https://cloudnative-pg.io/), its `<cluster>-app` Secret
+holds the user and the password, and its `<cluster>-ca` Secret the server's
+CA. A cluster `minosd-db` in the namespace `databases`, bootstrapped with
+the database `minosd` and owner `minosd`:
+
+```yaml
+store:
+  type: postgres
+  postgres:
+    host: minosd-db-rw.databases.svc   # the Secret's host key is the bare Service name
+    database: minosd
+    existingSecret:
+      name: minosd-db-app              # copied into the hub's namespace
+      userKey: username                # the user comes from the Secret
+    ca:
+      secret:
+        name: minosd-db-ca             # only its ca.crt is mounted, never ca.key
+```
+
+A Secret must be in the release namespace: an operator's Secret in another
+namespace is copied there, by hand or by a tool you trust. The Zalando
+operator's Secret holds `username` and `password` too; Crunchy PGO's holds
+`user` and `password` (`userKey: user`).
+
+- **The password is a file.** The chart renders a connection string
+  without the password into the ConfigMap `<name>-store`, every value
+  quoted as libpq reads it, and mounts the password (and with `userKey` the
+  user) from the Secret as files of their own: the hub reads them with
+  `--store-password-file` and `--store-user-file`. No password is ever a
+  value, and the chart refuses one (`store.postgres.password`, or
+  `password`, `passfile` and the like under `store.postgres.params`).
+- **A new password takes a restart.** The hub reads the files once, at its
+  start, and the chart does not follow a Secret it did not render. After
+  changing it, `kubectl -n minosd rollout restart deployment/<name>` for
+  each Deployment (the notes list them). A change of the values that make
+  the connection string restarts the pods by itself.
+- **`sslMode`** is `verify-full` by default: the server's certificate is
+  checked against `ca` (one key of a Secret or of a ConfigMap, not both) or
+  the image's authorities, and its name against `host`. A weaker mode is
+  warned about in the notes. `params` takes other libpq parameters, such as
+  `connect_timeout` or `target_session_attrs`.
+- **The network policy** lets the hub out to `store.postgres.port` on any
+  address, besides `networkPolicy.egress`.
+- **Moving a SQLite store into PostgreSQL is not offered.** A hub moved to
+  PostgreSQL starts with an empty store: its users, role bindings, tokens,
+  audit log and attachment records stay in the SQLite file, and the
+  clusters are attached again. The link CA stays on the data volume.
+- **Backups of the database are yours**, like the database itself.
 
 ### The link CA
 
@@ -416,12 +504,20 @@ default of Talos, ignores it.
 
 `roles` has an entry for each role of the binary (`all`, `api`, `worker`,
 `gateway`). Each enabled entry becomes a Deployment running
-`--role=<name>`, and is meant to get a PodDisruptionBudget when it has more
-than one replica. The chart runs SQLite, and refuses more than one pod in
-all: running the roles separately or with more replicas needs a store that
-several processes share. The hub can use PostgreSQL
-([the hub](hub.md#postgresql)), but the chart does not offer it yet, so
-the budget is never rendered (see Limits).
+`--role=<name>`, with a PodDisruptionBudget when it has more than one
+replica. With SQLite the chart refuses more than one pod in all: one
+process writes the file. With PostgreSQL the roles can run apart, and
+`api` and `worker` with more replicas; `all` and `gateway` run one replica
+in any case, because the agent link is served by one process
+([the hub](hub.md#several-replicas)).
+
+- Only a pod that serves the link (`all` or `gateway`) gets the data
+  volume, for the link CA's two files. The others read the link CA's
+  certificate from the store, where the gateway records it, and need no
+  volume; until the gateway has started once they refuse attach links.
+- Every Deployment keeps the `Recreate` strategy: a new version migrates
+  the schema at its start, and there is no rolling upgrade across a change
+  of the schema. An upgrade stops the hub until the new pods are ready.
 
 ### Exposing the hub
 
@@ -643,10 +739,10 @@ configuration.
 
 ## The store and its backup
 
-As the chart runs it, the hub keeps everything of its own in one SQLite
-file, `store-path` (`/var/lib/minosd/minosd.db` in the chart); a hub on
-PostgreSQL keeps it in its database ([the hub](hub.md#postgresql)), whose
-backups are yours to make. Beside the file, SQLite keeps
+As the chart runs it by default, the hub keeps everything of its own in one
+SQLite file, `store-path` (`/var/lib/minosd/minosd.db` in the chart); a hub
+on PostgreSQL keeps it in its database ([the hub](hub.md#postgresql),
+[the chart](#postgresql)), whose backups are yours to make. Beside the file, SQLite keeps
 `minosd.db-wal` and `minosd.db-shm` while the hub runs. The hub creates
 the file and its tables at its first start and upgrades the tables when a
 newer hub starts on it.
@@ -782,12 +878,16 @@ removed afterwards, with the image the nodes pulled.
 - **The images carry no licence files** of the modules linked into the
   binaries; the modules' licences are in
   [the dependency record](dependencies.md). This is a standing limit.
-- **One pod.** The chart runs the hub on SQLite, as one pod: a node drain
-  or an upgrade stops it until the new pod is ready. The chart does not
-  offer PostgreSQL yet.
-- **The PodDisruptionBudget is untested.** No values file this version
-  accepts renders it, so neither `helm lint` nor kubeconform has seen it;
-  it is checked when the shared store makes more than one pod possible.
+- **One pod with SQLite, one link with PostgreSQL.** On SQLite the chart
+  runs the hub as one pod; on PostgreSQL the API and the jobs can have
+  several, the agent link one. An upgrade stops the hub until the new pods
+  are ready (`Recreate`).
+- **PostgreSQL through the chart is not run on a stand yet.** The rendered
+  connection string is read back by the driver the hub uses, and the hub's
+  password and user files are tested against PostgreSQL 18.6; an install
+  of the chart against a real PostgreSQL with TLS is not.
+- **A changed database password takes a restart** of the pods by hand.
+- **No move of a SQLite store into PostgreSQL.**
 - **The image checks do not run in CI yet.** `make image-build` and `make
   image-reproducible` are run by hand. `make image-reproducible` builds
   twice in one checkout; it does not repeat the build from a second, fresh

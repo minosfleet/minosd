@@ -1,0 +1,19 @@
+# expect: minosd: store.postgres.ca names both a Secret and a ConfigMap
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+store:
+  type: postgres
+  postgres:
+    host: db.example.com
+    existingSecret:
+      name: minosd-db
+    ca:
+      secret:
+        name: db-ca
+      configMap:
+        name: db-ca

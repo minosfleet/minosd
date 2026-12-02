@@ -1,0 +1,32 @@
+# PostgreSQL run by CloudNativePG in another namespace, with the roles as
+# separate Deployments and more replicas of the API and the jobs.
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+roles:
+  all:
+    enabled: false
+  api:
+    enabled: true
+    replicas: 3
+  worker:
+    enabled: true
+    replicas: 2
+  gateway:
+    enabled: true
+    replicas: 1
+store:
+  type: postgres
+  postgres:
+    host: minosd-db-rw.databases.svc
+    database: app
+    existingSecret:
+      name: minosd-db-app
+      userKey: username
+    ca:
+      secret:
+        name: minosd-db-ca

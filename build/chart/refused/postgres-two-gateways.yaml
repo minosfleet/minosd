@@ -1,0 +1,22 @@
+# expect: roles.gateway.replicas is 2: the agent link is served by one process
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+roles:
+  all:
+    enabled: false
+  api:
+    enabled: true
+  gateway:
+    enabled: true
+    replicas: 2
+store:
+  type: postgres
+  postgres:
+    host: db.example.com
+    existingSecret:
+      name: minosd-db

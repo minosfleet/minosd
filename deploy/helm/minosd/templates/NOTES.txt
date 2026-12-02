@@ -2,6 +2,8 @@
 {{- $ns := .Release.Namespace -}}
 {{- $roles := splitList "," (include "minosd.roles" .) -}}
 {{- $hub := .Values.hub -}}
+{{- $postgres := eq (include "minosd.storeType" .) "postgres" -}}
+{{- $pg := dig "postgres" (dict) .Values.store -}}
 {{- $first := ternary $fullname (printf "%s-%s" $fullname (first $roles)) (eq (first $roles) "all") -}}
 minosd {{ .Chart.AppVersion }} (chart {{ .Chart.Version }}), release {{ .Release.Name }} in namespace {{ $ns }}.
 
@@ -10,7 +12,20 @@ What runs
 {{- range $role := $roles }}
   deployment  {{ if eq $role "all" }}{{ $fullname }}{{ else }}{{ printf "%s-%s" $fullname $role }}{{ end }}, --role={{ $role }}, {{ (index $.Values.roles $role).replicas }} pod(s)
 {{- end }}
+{{- if $postgres }}
+  store       PostgreSQL at {{ dig "host" "" $pg }}:{{ int (dig "port" 5432 $pg) }}, database {{ dig "database" "minosd" $pg }}, sslmode {{ dig "sslMode" "verify-full" $pg }}
+              user {{ with dig "existingSecret" "userKey" "" $pg }}from the Secret {{ dig "existingSecret" "name" "" $pg }}, key {{ . }}{{ else }}{{ dig "user" "minosd" $pg }}{{ end }}; password from the Secret {{ dig "existingSecret" "name" "" $pg }}, key {{ dig "existingSecret" "passwordKey" "password" $pg }}
+              The hub reads the password once, at its start: after you change it in the Secret,
+{{- range $role := $roles }}
+              kubectl -n {{ $ns }} rollout restart deployment/{{ if eq $role "all" }}{{ $fullname }}{{ else }}{{ printf "%s-%s" $fullname $role }}{{ end }}
+{{- end }}
+              Moving the data of a SQLite store into PostgreSQL is not offered.
+{{- if eq (include "minosd.anyData" .) "true" }}
+  link CA     {{ if .Values.persistence.enabled }}on the claim {{ include "minosd.claimName" . }}{{ if and (not .Values.persistence.existingClaim) .Values.persistence.keepOnUninstall }}, kept on uninstall{{ end }}{{ else }}on an emptyDir, lost with the pod{{ end }}
+{{- end }}
+{{- else }}
   store       {{ if .Values.persistence.enabled }}SQLite on the claim {{ include "minosd.claimName" . }}{{ if and (not .Values.persistence.existingClaim) .Values.persistence.keepOnUninstall }}, kept on uninstall{{ end }}{{ else }}SQLite on an emptyDir, lost with the pod{{ end }}
+{{- end }}
 
 Check that it is ready
   kubectl -n {{ $ns }} rollout status deployment/{{ $first }} --timeout=3m
@@ -68,10 +83,19 @@ WARNING: the hub runs the tag {{ include "minosd.image" . }} (image.allowTagOnly
 moved to another image. This is for local development only: install the chart of a release, or
 set image.digest.
 {{- end }}
-{{- if not .Values.persistence.enabled }}
+{{- if and (not .Values.persistence.enabled) (not $postgres) }}
 
 WARNING: persistence.enabled is false: the hub's users, role bindings, tokens, audit log and
 link CA are on an emptyDir and are lost with the pod. For tests only.
+{{- else if and (not .Values.persistence.enabled) (eq (include "minosd.anyData" .) "true") }}
+
+WARNING: persistence.enabled is false: the link CA is on an emptyDir and is lost with the pod,
+and the store then refuses the new one. For tests only.
+{{- end }}
+{{- if and $postgres (has (dig "sslMode" "verify-full" $pg) (list "disable" "allow" "prefer" "require")) }}
+
+WARNING: store.postgres.sslMode is {{ dig "sslMode" "verify-full" $pg }}: the hub does not check the database server's
+certificate, so whoever is on the path can stand in for it and read the password. Use verify-full.
 {{- end }}
 {{- if not $hub.agentImage }}
 

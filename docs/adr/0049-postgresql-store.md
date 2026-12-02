@@ -89,3 +89,7 @@ the scope of an Idempotency-Key to a digest leaves the scopes stored
 before it unmatched: a create retried with the same key across that
 upgrade, within the day keys are kept, makes a second object. Nothing was
 released with the old form.
+
+Later: the password and the user can come from files of their own, and the
+chart takes PostgreSQL by host and an existing Secret
+([ADR-0092](0092-chart-postgresql-and-the-link-ca-in-the-store.md)).

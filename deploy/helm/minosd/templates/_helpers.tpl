@@ -61,8 +61,14 @@ so with it the chart runs exactly one pod.
 {{- if and (has "all" $enabled) (gt (len $enabled) 1) -}}
 {{- fail "roles: \"all\" already runs every role; enable either \"all\" or the separate roles" -}}
 {{- end -}}
-{{- if and (eq .Values.store.type "sqlite") (gt (int $pods) 1) -}}
-{{- fail (printf "roles: %d pods would share one SQLite file; with store.type sqlite the hub runs as one pod (roles.all, replicas 1). Separate roles and more replicas need a shared store: an external PostgreSQL, which the chart does not take yet" (int $pods)) -}}
+{{- if and (eq (include "minosd.storeType" .) "sqlite") (gt (int $pods) 1) -}}
+{{- fail (printf "roles: %d pods would share one SQLite file; with store.type sqlite the hub runs as one pod (roles.all, replicas 1). Separate roles and more replicas need a shared store: your own PostgreSQL, with store.type postgres" (int $pods)) -}}
+{{- end -}}
+{{- range $name := list "all" "gateway" -}}
+{{- $r := index $.Values.roles $name -}}
+{{- if and $r.enabled (gt (int $r.replicas) 1) -}}
+{{- fail (printf "roles.%s.replicas is %d: the agent link is served by one process (docs/hub.md, \"Several replicas\"), so roles.%s runs one replica; run more replicas of roles.api and roles.worker instead" $name (int $r.replicas) $name) -}}
+{{- end -}}
 {{- end -}}
 {{- $minGrace := add .Values.preStopSleepSeconds .Values.hub.drainDelaySeconds .Values.hub.shutdownGraceSeconds -}}
 {{- if lt (int .Values.terminationGracePeriodSeconds) (int $minGrace) -}}
@@ -79,4 +85,65 @@ so with it the chart runs exactly one pod.
 {{/* Whether a role serves the agent link. */}}
 {{- define "minosd.servesLink" -}}
 {{- if or (eq . "all") (eq . "gateway") }}true{{ else }}false{{ end -}}
+{{- end -}}
+
+{{/* The store: sqlite or postgres. Read with dig: an upgrade with
+--reuse-values keeps an older values tree. */}}
+{{- define "minosd.storeType" -}}
+{{- dig "type" "sqlite" .Values.store -}}
+{{- end -}}
+
+{{/* Whether a pod of the role has the data volume: every pod with SQLite,
+whose file is there; with PostgreSQL only a pod that serves the agent link,
+whose CA's two files are there. Called with (dict "role" ... "root" $). */}}
+{{- define "minosd.hasData" -}}
+{{- if or (eq (include "minosd.storeType" .root) "sqlite") (eq (include "minosd.servesLink" .role) "true") }}true{{ else }}false{{ end -}}
+{{- end -}}
+
+{{/* Whether any pod of the release has the data volume. */}}
+{{- define "minosd.anyData" -}}
+{{- $any := false -}}
+{{- range $role := splitList "," (include "minosd.roles" .) -}}
+{{- if eq (include "minosd.hasData" (dict "role" $role "root" $)) "true" -}}
+{{- $any = true -}}
+{{- end -}}
+{{- end -}}
+{{- $any -}}
+{{- end -}}
+
+{{/* A value in libpq's key=value form: in single quotes, with a backslash
+and a single quote escaped by a backslash. */}}
+{{- define "minosd.pgQuote" -}}
+'{{ toString . | replace "\\" "\\\\" | replace "'" "\\'" }}'
+{{- end -}}
+
+{{/* Where the store's files are mounted in the pod. */}}
+{{- define "minosd.storeDSNPath" -}}/etc/minosd/store/dsn{{- end -}}
+{{- define "minosd.storePasswordPath" -}}/run/secrets/minosd/store/password{{- end -}}
+{{- define "minosd.storeUserPath" -}}/run/secrets/minosd/store/user{{- end -}}
+{{- define "minosd.storeCAPath" -}}/etc/minosd/store-ca/ca.crt{{- end -}}
+
+{{/* The connection string of store.postgres, in libpq's key=value form,
+every value quoted. It holds no password and no user name from a Secret:
+those reach the hub as files of their own. */}}
+{{- define "minosd.storeDSN" -}}
+{{- $pg := dig "postgres" (dict) .Values.store -}}
+{{- $secret := dig "existingSecret" (dict) $pg -}}
+{{- $ca := dig "ca" (dict) $pg -}}
+{{- $parts := list -}}
+{{- $parts = append $parts (printf "host=%s" (include "minosd.pgQuote" (dig "host" "" $pg))) -}}
+{{- $parts = append $parts (printf "port=%s" (include "minosd.pgQuote" (int (dig "port" 5432 $pg)))) -}}
+{{- $parts = append $parts (printf "dbname=%s" (include "minosd.pgQuote" (dig "database" "minosd" $pg))) -}}
+{{- if not (dig "userKey" "" $secret) -}}
+{{- $parts = append $parts (printf "user=%s" (include "minosd.pgQuote" (dig "user" "minosd" $pg))) -}}
+{{- end -}}
+{{- $parts = append $parts (printf "sslmode=%s" (include "minosd.pgQuote" (dig "sslMode" "verify-full" $pg))) -}}
+{{- if or (dig "secret" "name" "" $ca) (dig "configMap" "name" "" $ca) -}}
+{{- $parts = append $parts (printf "sslrootcert=%s" (include "minosd.pgQuote" (include "minosd.storeCAPath" .))) -}}
+{{- end -}}
+{{- $params := dig "params" (dict) $pg -}}
+{{- range $k := keys $params | sortAlpha -}}
+{{- $parts = append $parts (printf "%s=%s" $k (include "minosd.pgQuote" (index $params $k))) -}}
+{{- end -}}
+{{- join " " $parts -}}
 {{- end -}}
