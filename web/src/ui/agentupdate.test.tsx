@@ -105,21 +105,26 @@ describe("the forms of an image", () => {
     expect(updatable(OLD, undefined)).toBe(false);
   });
 
-  it("gives the command that puts the previous image back only when the agent did not come back and no agent says its image", () => {
+  it("gives the command that puts the previous image back only when the agent did not come back and none reports", () => {
     const where = { kubeconfig: "~/.kube/config", context: "admin@alpha" };
     const at = "2026-12-03T00:00:00Z";
-    expect(rollbackCommand(update({ state: "failed", reason: "notBack", patchedAt: at }), "cl-a", where)).toBe(
+    const failed = update({ state: "failed", reason: "notBack", patchedAt: at });
+    // The hub still shows the image of the old pod's last session.
+    expect(rollbackCommand(failed, "cl-a", where, "disconnected", OLD)).toBe(
       `minosctl manage on --cluster-id cl-a --kubeconfig ~/.kube/config --kube-context admin@alpha --agent-manage-image ${OLD}`,
     );
     // The report of the change can be lost with the old pod: no patchedAt is needed.
-    expect(rollbackCommand(update({ state: "failed", reason: "notBack" }), "cl-a", where)).toContain(OLD);
-    expect(rollbackCommand(update({ state: "failed", reason: "notTaken" }), "cl-a", where)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "failed", reason: "noSignature" }), "cl-a", where)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), "cl-a", where)).toBeUndefined();
-    // The agent runs the new image after all (it came back late).
-    expect(rollbackCommand(update({ state: "failed", reason: "notBack", patchedAt: at }), "cl-a", where, NEW)).toBeUndefined();
-    // The old image put back already: nothing more to do.
-    expect(rollbackCommand(update({ state: "failed", reason: "notBack", patchedAt: at }), "cl-a", where, OLD)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "failed", reason: "notBack" }), "cl-a", where, "disconnected", OLD)).toContain(OLD);
+    expect(rollbackCommand(failed, "cl-a", where, "disconnected")).toContain(OLD);
+    // An agent reports: whatever its image, it runs and needs no command.
+    expect(rollbackCommand(failed, "cl-a", where, "connected", OLD)).toBeUndefined();
+    expect(rollbackCommand(failed, "cl-a", where, "connected")).toBeUndefined();
+    expect(rollbackCommand(failed, "cl-a", where, "stale", OLD)).toBeUndefined();
+    // The new pod came back after all, then went quiet.
+    expect(rollbackCommand(failed, "cl-a", where, "disconnected", NEW)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "failed", reason: "notTaken" }), "cl-a", where, "disconnected", OLD)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "failed", reason: "noSignature" }), "cl-a", where, "disconnected", OLD)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), "cl-a", where, "disconnected", OLD)).toBeUndefined();
   });
 });
 
@@ -157,8 +162,9 @@ describe("the Attachment tab", () => {
   });
 
   it("shows a failed update with the command that puts the previous image back", async () => {
-    // The new pod did not start: the cluster has no agent, and none says an image.
-    cluster = { ...base, attachment: { state: "disconnected", mode: "manage", attachedAt: now, lastSeenAt: now } };
+    // The new pod did not start: the cluster is disconnected, and the hub
+    // still shows the image the old pod said, as it does.
+    cluster = { ...base, attachment: { ...base.attachment, state: "disconnected" } };
     updates = [update({ state: "failed", reason: "notBack", patchedAt: now, endedAt: now })];
     hub();
     show();

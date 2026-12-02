@@ -23,8 +23,8 @@ type Updater interface {
 	Update(ctx context.Context, image string, bundle []byte) (refused string)
 }
 
-// UpdateUnknown is what Update returns when the answer to the change was
-// lost and the Deployment could not be read back: the agent reports
+// UpdateUnknown is what Update returns when whether the change was made is
+// not known (its answer lost, or not the one expected): the agent reports
 // nothing, and acts as one that took it.
 const UpdateUnknown = "-"
 
@@ -77,7 +77,7 @@ func (a *Agent) update(ctx context.Context, offer linkclient.UpdateOffer) {
 	}
 	switch refused {
 	case UpdateUnknown:
-		a.log.Warn("agent: an agent update was asked of the cluster and its answer was lost; whether the image changed is not known, so nothing is reported and nothing more is taken until this pod is replaced or restarted", "request", offer.Request, "image", offer.Image)
+		a.log.Warn("agent: an agent update was asked of the cluster and whether the image changed is not known (its answer was lost or not the one expected), so nothing is reported and nothing more is taken until this pod is replaced or restarted", "request", offer.Request, "image", offer.Image)
 		return
 	case "":
 		a.log.Info("agent: an agent update was taken: the image of the agent's own Deployment was changed, and this pod is replaced by one of the new image", "request", offer.Request, "image", offer.Image)

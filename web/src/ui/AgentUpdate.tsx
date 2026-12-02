@@ -45,7 +45,7 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
       setBusy(false);
     }
   };
-  const rollback = last ? rollbackCommand(last, c.id, loadWhere(c.id, c.name), c.attachment.agentImage) : undefined;
+  const rollback = last ? rollbackCommand(last, c.id, loadWhere(c.id, c.name), c.attachment.state, c.attachment.agentImage) : undefined;
   const can = updatable(c.attachment.agentImage, target);
   const offer = !open(last) && can && operates(me, c.id);
   return (

@@ -80,8 +80,10 @@ const (
 	UpdateNotOnlyImage = "notOnlyImage"
 )
 
-// UpdateUnknown is not a refusal: the answer to the apply was lost and the
-// Deployment could not be read back, so whether it changed is not known.
+// UpdateUnknown is not a refusal: whether the Deployment changed is not
+// known. The answer to the apply was lost and the read back failed or still
+// showed the old image (a write whose answer was lost may land later), or
+// the apply was accepted with an answer this code did not expect.
 // The agent reports nothing and takes nothing more; the hub learns the end
 // from the agent's next start, or from its bound.
 const UpdateUnknown = "-"
