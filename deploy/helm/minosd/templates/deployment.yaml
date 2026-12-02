@@ -104,11 +104,15 @@ spec:
             - name: MINOSD_STORE_PATH
               value: /var/lib/minosd/minosd.db
             {{- end }}
+            {{- if or (eq (include "minosd.servesLink" $role) "true") (eq (include "minosd.servesAPI" $role) "true") }}
+            # The address agents dial: the gateway serves the link there, and
+            # the API names it in every attach link it makes.
+            - name: MINOSD_LINK_PUBLIC_ADDRESS
+              value: {{ $root.Values.hub.link.publicAddress | quote }}
+            {{- end }}
             {{- if eq (include "minosd.servesLink" $role) "true" }}
             - name: MINOSD_LINK_LISTEN
               value: ":8443"
-            - name: MINOSD_LINK_PUBLIC_ADDRESS
-              value: {{ $root.Values.hub.link.publicAddress | quote }}
             # The link CA is on the data volume, beside the store: the hub
             # creates it there at its first start, as its own user and with
             # mode 0600, and loads it at every start after. It cannot come

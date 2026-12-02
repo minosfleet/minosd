@@ -51,6 +51,9 @@ Console and API
   Agents dial {{ $hub.link.publicAddress }}: publish the Service {{ $fullname }}-link (type {{ .Values.service.link.type }}, port {{ .Values.service.link.port }}) there, passing TLS through untouched.
 {{- else }}
   No role of this release serves the agent link: it is served by the release that runs the role gateway.
+{{- if has "api" $roles }}
+  Attach links made here name {{ $hub.link.publicAddress }} as the address agents dial: it must lead to that gateway.
+{{- end }}
 {{- end }}
 
 Sign-in

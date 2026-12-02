@@ -383,7 +383,12 @@ operator's Secret holds `username` and `password` too; Crunchy PGO's holds
   checked against `ca` (one key of a Secret or of a ConfigMap, not both) or
   the image's authorities, and its name against `host`. A weaker mode is
   warned about in the notes. `params` takes other libpq parameters, such as
-  `connect_timeout` or `target_session_attrs`.
+  `connect_timeout` or `target_session_attrs`, and refuses those the chart
+  sets from `store.postgres` itself (`host`, `hostaddr`, `port`, `dbname`
+  and its alias `database`, `user`, `sslmode`, `sslrootcert`): a later key
+  of the string would win over the value.
+- **`host`** is one host name or IP address: the chart refuses a list of
+  hosts and a socket directory.
 - **The network policy** lets the hub out to `store.postgres.port` on any
   address, besides `networkPolicy.egress`.
 - **A password, not a client certificate.** The chart signs the hub in
@@ -519,6 +524,9 @@ in any case, because the agent link is served by one process
   volume, for the link CA's two files. The others read the link CA's
   certificate from the store, where the gateway records it, and need no
   volume; until the gateway has started once they refuse attach links.
+- Every pod that serves the API (`all` or `api`) gets
+  `hub.link.publicAddress` too, as the gateway does: the API names that
+  address in each attach link it makes.
 - Every Deployment keeps the `Recreate` strategy: a new version migrates
   the schema at its start, and there is no rolling upgrade across a change
   of the schema. An upgrade stops the hub until the new pods are ready.
