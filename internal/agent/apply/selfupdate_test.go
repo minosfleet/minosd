@@ -626,9 +626,10 @@ func TestNoApplyWithoutAResourceVersion(t *testing.T) {
 		t.Error("an apply was made of a Deployment with no resource version")
 	}
 	d.ResourceVersion = "7"
+	// With one, the apply is made of what minosctl holds: here nothing (the
+	// fixture has no managed fields), so the image is another's.
 	ac, elsewhere, err := change(d, updTo)
-	if err != nil || ac == nil || !elsewhere {
-		// The fixture's Deployment has no managed fields: minosctl holds nothing of it.
+	if err != nil || ac != nil || !elsewhere {
 		t.Errorf("%v %v %v", ac, elsewhere, err)
 	}
 }

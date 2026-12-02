@@ -46,6 +46,8 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
       return "The agent has not said it takes removals: update it, or restart its pod after a hub upgrade.";
     case "agentCannotBatch":
       return "The agent has not said it takes workers in batches: update it, or apply one at a time.";
+    case "agentUpdateOpen":
+      return "An update of the agent is not finished: apply after it ends.";
     default:
       return conflict ? `The hub refused it (${conflict}).` : "The hub refused it.";
   }

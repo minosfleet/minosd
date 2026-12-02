@@ -1012,6 +1012,15 @@ $(KUBECTL_PINNED):
 agent-trusted-root:
 	go run -tags devtool ./tools/trustedroot internal/agent/signature
 
+# The sizes of the agent's two binaries as the images carry them (static,
+# linux/amd64, stripped, as build/image/.ko.yaml builds them), in bytes.
+.PHONY: agent-size
+agent-size:
+	mkdir -p $(STORE_WORK)/agent-size
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w -buildid=' -o $(STORE_WORK)/agent-size/observe ./cmd/minosd-agent
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags=manage -ldflags='-s -w -buildid=' -o $(STORE_WORK)/agent-size/manage ./cmd/minosd-agent
+	@for b in observe manage; do printf 'agent-size: %s %s bytes\n' $$b $$(wc -c < $(STORE_WORK)/agent-size/$$b | tr -d ' '); done
+
 allowlist-gen:
 	$(ALLOWLIST_GEN) -line 1.14
 	$(ALLOWLIST_GEN_113) -line 1.13
