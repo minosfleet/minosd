@@ -215,7 +215,7 @@
               "propertyNames": {
                 "pattern": "^[a-z_]+$",
                 "not": {
-                  "enum": ["password", "passfile", "sslpassword", "sslkey", "sslcert", "sslrootcert", "service", "servicefile", "host", "hostaddr", "port", "dbname", "user", "sslmode"]
+                  "enum": ["password", "passfile", "sslpassword", "sslkey", "sslcert", "sslrootcert", "service", "servicefile", "host", "hostaddr", "port", "dbname", "database", "user", "sslmode"]
                 }
               },
               "additionalProperties": { "type": ["string", "integer", "number", "boolean"] }
