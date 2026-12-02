@@ -9,6 +9,47 @@ Each release upgrades in place from the previous one. Every version has
 
 None.
 
+## 0.2.0-alpha.2
+
+A pre-release that fixes what installing alpha.1 from its chart showed, a
+layout shift of the console, and updates the Talos client library. The API
+is still `v1alpha1`; this release only adds to it.
+
+### Upgrade notes
+
+None. `helm upgrade` from 0.2.0-alpha.1 keeps the store and the link CA on
+the volume; attached clusters reconnect on their own. Agents already in
+clusters keep running the alpha.1 agent image until they are attached
+again; the hub accepts them.
+
+### Attach
+
+- `GET /link-ca` reads the hub's link CA certificate and its SHA-256
+  fingerprint (never the key), for any person who can view something.
+  `minosctl link-ca --out FILE` saves it and prints the fingerprint to
+  compare with the hub's log: the file for `attach --apply --hub-ca-file`
+  on a chart install, where the certificate was only on the hub's volume.
+- `minosctl attach --link-file FILE` (mode 0600 or stricter) and
+  `--link -` (standard input) take the one-time attach link without putting
+  it in shell history or the process list; `--link URL` still works and
+  says so.
+- The chart's notes say that `minosctl attach --link` fetches from the
+  hub's public address (and honours `HTTPS_PROXY`), and hint at the scope
+  `groups` when the configured scopes lack it.
+
+### Console
+
+- A cluster's overview is drawn once all of its reads have answered, so
+  nothing moves when the machines answer last.
+
+### Dependencies
+
+- Talos machinery v1.14.6 (the client library; `minosctl version` shows
+  it), pgx v5.13.0, golang.org/x/crypto v0.59.0, oapi-codegen runtime
+  v1.9.0. goose and gRPC stay where they were: see docs/dependencies.md.
+  The release build and CI use actions/setup-go v7.1.0; the API's lint uses
+  @redocly/cli 2.79.0.
+
 ## 0.2.0-alpha.1 (first public release)
 
 The first public release of minosd, an alpha. It observes clusters by
