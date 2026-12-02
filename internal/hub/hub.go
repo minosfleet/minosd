@@ -576,7 +576,7 @@ type observedStore interface {
 // gives a connection string file, the SQLite file otherwise.
 func openConfigured(ctx context.Context, cfg *Config) (observedStore, error) {
 	if cfg.StoreDSNFile != "" {
-		return postgres.OpenFile(ctx, cfg.StoreDSNFile)
+		return postgres.OpenFiles(ctx, postgres.Files{DSN: cfg.StoreDSNFile, Password: cfg.StorePasswordFile, User: cfg.StoreUserFile})
 	}
 	return sqlite.Open(ctx, cfg.StorePath)
 }

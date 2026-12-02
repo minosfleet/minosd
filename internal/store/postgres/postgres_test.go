@@ -66,7 +66,7 @@ func TestOpenRefusesATableWithoutAClass(t *testing.T) {
 		"migrations/00001_init.sql":     {Data: first},
 		"migrations/00002_unmarked.sql": {Data: []byte("-- +goose Up\nCREATE TABLE cluster_secrets (id TEXT PRIMARY KEY, bundle TEXT NOT NULL);\n")},
 	}
-	s, err := open(context.Background(), testServer(t).database(t), fsys)
+	s, err := open(context.Background(), testServer(t).database(t), credentials{}, fsys)
 	if err == nil {
 		_ = s.Close()
 		t.Fatal("a store with a table that has no class was opened")
@@ -736,7 +736,7 @@ func TestTheMigrationKeepsTheCurrentIntentAsAVersion(t *testing.T) {
 		before["migrations/"+e.Name()] = &fstest.MapFile{Data: data}
 	}
 	dsn := testServer(t).database(t)
-	old, err := open(ctx, dsn, before)
+	old, err := open(ctx, dsn, credentials{}, before)
 	if err != nil {
 		t.Fatal(err)
 	}
