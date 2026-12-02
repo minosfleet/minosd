@@ -376,3 +376,37 @@ func TestTheAgentSendsHostNamesInClearOnlyToAHubThatTakesThem(t *testing.T) {
 		}
 	}
 }
+
+// etcd's member id, error count and leader flag go only to a hub whose
+// session says it takes them; another hub is sent etcd's version alone.
+func TestTheAgentSendsEtcdMemberStatusOnlyToAHubThatTakesIt(t *testing.T) {
+	clear := func(s string) observe.Value { return observe.Value{Kind: observe.KindClear, Clear: s} }
+	read := observe.Snapshot{KeyGen: "k1",
+		Objects: []observe.Object{
+			{Machine: "10.0.0.1", Kind: observe.KindVersion, Fields: []observe.Field{{Path: "tag", Value: clear("v1.14.5")}}},
+			{Machine: "10.0.0.1", Kind: observe.KindEtcdStatus, Fields: []observe.Field{
+				{Path: "errors", Value: clear("0")}, {Path: "hasLeader", Value: clear("true")}, {Path: "memberId", Value: clear("a1")}, {Path: "version", Value: clear("3.6.5")}}},
+		},
+	}
+	for _, takes := range []bool{false, true} {
+		link := &scripted{has: true, components: true, etcdStatus: takes}
+		f := newFixture(t, link)
+		f.reads = read
+		f.start()
+		f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
+		f.end()
+		link.mu.Lock()
+		got := link.etcdFields
+		link.mu.Unlock()
+		if got["version"] == 0 {
+			t.Fatalf("takes=%v: etcd's version was not sent: %v", takes, got)
+		}
+		member := got["memberId"] + got["errors"] + got["hasLeader"]
+		if takes && member == 0 {
+			t.Errorf("a hub that takes etcd's member status was sent none of it: %v", got)
+		}
+		if !takes && member != 0 {
+			t.Errorf("a hub that does not take etcd's member status was sent it: %v", got)
+		}
+	}
+}

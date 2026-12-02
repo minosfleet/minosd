@@ -43,6 +43,8 @@ func TestAnEtcdMembersHealthComesFromItsOwnMachine(t *testing.T) {
 		"an older agent":          {[]string{"version", "3.6.5"}, []string{"state", "Running", "health.healthy", "true"}, want{nil, false}},
 		"another member's status": {[]string{"memberId", "b2", "errors", "0", "hasLeader", "true"}, []string{"state", "Running", "health.healthy", "true"}, want{nil, false}},
 		"no count sent":           {[]string{"memberId", "a1", "hasLeader", "true"}, []string{"state", "Running", "health.healthy", "true"}, want{nil, true}},
+		"no leader flag sent":     {[]string{"memberId", "a1", "errors", "0"}, []string{"state", "Running", "health.healthy", "true"}, want{nil, true}},
+		"health not yet known":    {[]string{"memberId", "a1", "errors", "0", "hasLeader", "true"}, []string{"state", "Running", "health.unknown", "true", "health.healthy", "false"}, want{nil, true}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

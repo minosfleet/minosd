@@ -447,11 +447,13 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		leader, leaderRead := clearOf(fieldOf(m.etcdStatus, "hasLeader"))
 		state, _ := clearOf(fieldOf(m.etcdService, "state"))
 		healthy, _ := clearOf(fieldOf(m.etcdService, "health.healthy"))
+		unknown, _ := clearOf(fieldOf(m.etcdService, "health.unknown"))
 		switch {
 		case !errsRead || !leaderRead:
 		case errs != "0" || leader != "true":
 			member.Healthy = ptr(false)
-		case m.etcdService == nil:
+		// A service whose health check has not answered yet says nothing.
+		case m.etcdService == nil || (state == "Running" && unknown == "true"):
 		default:
 			member.Healthy = ptr(state == "Running" && healthy == "true")
 		}

@@ -248,6 +248,12 @@ message Session {
   // chunk that holds one, and an agent sends it as a digest unless told
   // this in its session.
   bool host_names = 9;
+
+  // The hub takes the fields "memberId", "errors" and "hasLeader" of an
+  // object of the kind "talos/etcd-status". A hub that does not say so
+  // refuses a chunk that holds one, and an agent sends them only when told
+  // this in its session.
+  bool etcd_member_status = 10;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent

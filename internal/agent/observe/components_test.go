@@ -336,3 +336,21 @@ func TestAListOfMoreThan256KeepsTheFirst256(t *testing.T) {
 		t.Errorf("256 rows: %d kept, more %v, %v", len(ws.Items), ws.More, err)
 	}
 }
+
+// A member id of zero names no member: it is left out, since the hub refuses
+// a chunk that holds it. Every other id is sent in hexadecimal.
+func TestAnEtcdMemberIDOfZeroIsLeftOut(t *testing.T) {
+	for id, want := range map[uint64]string{0: "", 0xabc: "abc", 1<<64 - 1: "ffffffffffffffff"} {
+		var b builder
+		b.etcdStatus("10.0.0.1", EtcdStatus{Version: "3.6.5", MemberID: id, HasLeader: true})
+		got := fieldValue(b.snap.Objects[0], "memberId")
+		if got.Clear != want || (want == "" && got != (Value{})) {
+			t.Errorf("member id %d: sent %+v, want %q", id, got, want)
+		}
+	}
+	without := WithoutEtcdMemberStatus(Snapshot{Objects: []Object{{Kind: KindEtcdStatus, Fields: []Field{
+		{Path: "errors"}, {Path: "hasLeader"}, {Path: "memberId"}, {Path: "version", Value: Value{Kind: KindClear, Clear: "3.6.5"}}}}}})
+	if f := without.Objects[0].Fields; len(f) != 1 || f[0].Path != "version" {
+		t.Errorf("without etcd's member status: %+v, want the version alone", f)
+	}
+}
