@@ -34,7 +34,10 @@ as it does for its snapshots, and writes nothing in the cluster.
 
 The agent holds `os:admin` because only that role can read the machine
 configuration. What it may do with it is held by its code, which you
-install at a version you pin by digest; the hub cannot change the image.
+install at a version you pin by digest. In the observe mode the hub cannot
+change the image; in the manage mode it can ask the agent to update itself
+to a newer signed release of the manage agent, which the agent checks
+itself ([the agent](agent.md#the-manage-mode)).
 Your own `talosconfig` and `kubeconfig` keep working, and nothing of your
 cluster's CAs, keys or tokens is changed or copied.
 
@@ -149,9 +152,9 @@ used at all: the cluster is then treated as one without a record.
 | Object | Created by | What it is for |
 |---|---|---|
 | `Namespace minosd-system` | attach | holds everything else attach creates; enforces the Pod Security Standard "restricted" |
-| `Deployment.apps minosd-system/minosd-agent` | attach | the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub |
+| `Deployment.apps minosd-system/minosd-agent` | attach | the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself |
 | `RoleBinding.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: gives the Role below to the agent's service account |
-| `Role.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name, to change the image of its container to the hub's manage image; nothing else |
+| `Role.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name: the rule covers the whole Deployment, and the agent's code changes only the image of its container, to the hub's manage image, a signed release newer than its own; nothing else |
 | `NetworkPolicy.networking.k8s.io minosd-system/minosd-agent` | attach | allows no connection into the agent's pod: its list of rules is written out empty, and attach reads it back. It does not limit connections out |
 | `ServiceAccount.talos.dev minosd-system/minosd-agent-talos-secrets` | attach | asks Talos for a Talos API certificate with the role `os:admin` |
 | `Secret minosd-system/minosd-agent-talos-secrets` | Talos | the Talos API certificate and key of the agent, issued for six hours and renewed by Talos; goes when the object above is deleted |
@@ -199,9 +202,9 @@ used at all: the cluster is then treated as one without a record.
 | Object | Created by | What it is for |
 |---|---|---|
 | `Namespace minosd-system` | attach | holds everything else attach creates; enforces the Pod Security Standard "restricted" |
-| `Deployment.apps minosd-system/minosd-agent` | attach | the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub |
+| `Deployment.apps minosd-system/minosd-agent` | attach | the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself |
 | `RoleBinding.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: gives the Role below to the agent's service account |
-| `Role.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name, to change the image of its container to the hub's manage image; nothing else |
+| `Role.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name: the rule covers the whole Deployment, and the agent's code changes only the image of its container, to the hub's manage image, a signed release newer than its own; nothing else |
 | `NetworkPolicy.networking.k8s.io minosd-system/minosd-agent` | attach | allows no connection into the agent's pod: its list of rules is written out empty, and attach reads it back. It does not limit connections out |
 | `ServiceAccount.talos.dev minosd-system/minosd-agent-talos-secrets` | attach | asks Talos for a Talos API certificate with the role `os:admin` |
 | `Secret minosd-system/minosd-agent-talos-secrets` | Talos | the Talos API certificate and key of the agent, issued for six hours and renewed by Talos; goes when the object above is deleted |
@@ -572,8 +575,13 @@ mode:
   name, so a Role that allowed it would let the account leave objects this
   page does not list. In the manage mode, which the owner switches on by
   applying `manage.yaml`, the Role `minosd-agent-manage` adds `create` on
-  Events in `minosd-system` and nothing else; Events are in the inventory
-  and go with the namespace. This is what the cluster enforces. It bounds
+  Events in `minosd-system`, and `get` and `patch` on the agent's own
+  Deployment `minosd-agent` by its name, and nothing else; Events are in
+  the inventory and go with the namespace. The `patch` covers the whole
+  Deployment: that the agent changes only its image, and only to a signed
+  newer release of the manage agent, is held by the agent's code
+  ([the agent](agent.md#the-manage-mode)), not by the cluster. This is what
+  the cluster enforces. It bounds
   the account, not the pod: see "What bounds the agent" under "Limits".
 - **Attach again over the manage mode refuses**, and changes nothing:
   `agent.yaml` would switch the agent back to the observe mode and leave

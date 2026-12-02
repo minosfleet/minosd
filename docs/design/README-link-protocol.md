@@ -144,7 +144,7 @@ and, except `Hello`, the `epoch`.
 | `Leave` | epoch, stream | `Left`, `Fenced`, `Unknown`, `Revoked` |
 | `Intent` | epoch, stream | `Intent(text, version, digest)`, `None`, `Fenced`, `Unknown`, `Revoked` |
 | `IntentReport` | epoch, stream, machine, intent version and digest, Talos version, a state per path | `Taken`, `Changed`, `Fenced`, `Unknown`, `Revoked`, `report` |
-| `ApplyPoll` | epoch, stream | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `Update(update, image)`, `None`, `Fenced`, `Unknown`, `Revoked` |
+| `ApplyPoll` | epoch, stream | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `Update(update, image, bundle)`, `None`, `Fenced`, `Unknown`, `Revoked` |
 | `ApplyProgress` | epoch, stream, request, running or ended, a state and a reason per machine, or why the run reached no machine | `Taken(stop)`, `Unknown request`, `Fenced`, `Unknown`, `Revoked`, `report` |
 | `ApplyWait` | epoch, stream, the mark of the last answer | `Word(mark)`, `Quiet(mark)`, `Fenced`, `Unknown`, `Revoked`, `request` |
 | `AgentUpdateReport` | epoch, stream, update, a refusal word or none | `Taken`, `Unknown update`, `Fenced`, `Unknown`, `Revoked`, `request`, `report` |
@@ -538,35 +538,51 @@ carries no image: the hub names its own.
    agent that says the manage mode; an agent that says another mode says
    no image, and its open update fails. A `Session` says `agent_updates`
    when the hub takes them.
-2. `ApplyPoll` answers `Update(update, image)` only to the session whose
-   `Hello` said the manage mode and `agent_updates`, only when it gives no
-   apply request, and only once: the update is then sent, and is not
-   offered again. An update whose image is no longer the hub's manage image
-   fails instead. It is a reply of its own: an agent that does not know it
-   takes it for an answer it cannot read and does nothing.
+2. `ApplyPoll` answers `Update(update, image, bundle)` only to the session
+   whose `Hello` said the manage mode and `agent_updates` and the image the
+   update was asked against, only when it gives no apply request, and only
+   once: the update is then sent, and is not offered again. While an update
+   is open no apply request is given. `bundle` is the Sigstore bundle of the
+   image's signature, at most 48 KiB, which the hub read from the registry
+   or from its operator's file; a hub without one gives no update, and the
+   update fails (`noSignature`). An update whose image is no longer the
+   hub's manage image, whose agent says another image than the one it was
+   asked against, or whose cluster's setting `apply` is `report` fails
+   instead. It is a reply of its own: an agent that does not know it takes
+   it for an answer it cannot read and does nothing.
 3. The agent refuses unless it is in the manage mode, the image is in the
    pinned form, of the same repository (registry and name) as the image it
-   runs, with another digest, and its Deployment is attach's. Otherwise it
-   writes an Event naming both images and sends a JSON patch to its own
-   Deployment that tests attach's mark, the container's name and the
-   current image, then replaces the image; nothing else. The cluster's
-   right for it is one rule of the manage mode's Role (`get` and `patch` of
-   the Deployment `minosd-agent`); without it the patch is refused.
-4. `AgentUpdateReport` says what the agent did: no word when the patch
+   runs, with another digest, its Deployment is attach's, and the bundle
+   verifies against the Sigstore root built into the agent as this
+   project's release of the manage agent, for exactly that digest, at a
+   version higher than its own (package `signature`). Then it applies
+   server-side, as the field manager `minosctl`, the fields `minosctl`
+   applied with the image replaced, at the resource version it read: first
+   as a dry run, whose result must differ in the image alone, then, after
+   an Event naming both images and the signed version, for real. The
+   cluster's right for it is one rule of the manage mode's Role (`get` and
+   `patch` of the Deployment `minosd-agent`); without it the dry run is
+   refused.
+4. `AgentUpdateReport` says what the agent did: no word when the change
    was taken, or one word of a closed list. A report of an update not given
    in that session is answered `Unknown update`; a word outside the list is
-   refused (`report`). A refusal ends the update `refused`.
-5. The update is `done` when a later `Hello` says the new image; it fails
-   when the agent does not take it within ten minutes, or does not come
-   back with the new image within ten minutes of taking it. The
+   refused (`report`). A refusal ends the update `refused`. An agent whose
+   answer to the change was lost and that cannot read its Deployment back
+   sends no report.
+5. The process that took an update says no image in any later `Hello` and
+   asks for no apply request. The update is `done` when the `Hello` of a
+   later session than the one it was given in says the new image's digest;
+   it fails when the agent does not take it within ten minutes, or does not
+   come back with the new image within ten minutes of taking it. The
    Deployment is Recreate: if the new image does not start, the cluster has
    no agent, and the owner puts the previous image back with minosctl or
    kubectl.
 
 The tests are in `internal/link/update_test.go`, the hub's in
 `internal/hub/apiserver/agentupdates_test.go`, the agent's in
-`internal/agent/run/update_test.go` and
-`internal/agent/apply/selfupdate_test.go`.
+`internal/agent/run/update_test.go`,
+`internal/agent/apply/selfupdate_test.go` and
+`internal/agent/signature/signature_test.go`.
 
 **H5 The owner**
 

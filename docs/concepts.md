@@ -126,8 +126,14 @@ it do so on a stand. The list below is *decided*, and *built* where it says so.
   would grant `os:admin` itself
   ([the attach inventory](attach.md#what-stays-and-why)).
 - What the agent may do with `os:admin` is held by its code, which you
-  install at a version pinned by digest. The hub cannot change the agent's
-  image.
+  install at a version pinned by digest. In the observe mode the hub cannot
+  change the agent's image. In the manage mode the hub can ask the agent to
+  update itself to the hub's manage image; the agent takes it only when the
+  image's signature, which it checks itself against a Sigstore root built
+  into it, shows this project's release of the manage agent at a higher
+  version than its own ([the agent](agent.md#the-manage-mode)). So a hub
+  can move the agent only to a newer release, never back and never to code
+  of its own.
 
 *Decided* ([ADR-0012](adr/0012-agent-holds-os-admin.md)); the Secret,
 its mount in the manifest and the pinned image are *built* in attach. The

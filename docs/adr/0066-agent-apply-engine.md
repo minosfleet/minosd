@@ -184,3 +184,10 @@ log of its own steps for each machine, words of closed lists with times,
 gates and the intent's paths, and the report carries it.
 
 Later: 2026-11-29, [ADR-0085](0085-rollout-speed.md): a change of node labels and annotations only waits for the Node instead of the settling time; workers may go in batches after the first, control planes always alone.
+
+Later: 2026-12-03, [ADR-0096](0096-agent-update.md): the Role
+`minosd-agent-manage` also lets the agent get and patch its own Deployment
+`minosd-agent`, by its name, for the agent update; the rule covers the whole
+Deployment and the agent's code changes only its image, to a signed release
+of the manage agent newer than its own. The Decision's "allow creating
+Events in `minosd-system` and nothing else" no longer describes this Role.

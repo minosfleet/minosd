@@ -42,6 +42,33 @@ not switch it on in production yet.
   back, also when the hub is gone. A strict mode, in which the agent
   applies only what the owner signed with a key the hub never holds, is
   planned and not built ([the manage mode](agent.md#the-manage-mode)).
+- **Whoever controls the hub can update the agent of a cluster in the
+  manage mode**, to the hub's manage image, and the agent then runs that
+  image with `os:admin`. The agent takes only an image whose signature it
+  checks itself: this project's release of the manage agent, signed by its
+  release workflow at a release tag, of a higher version than its own. A
+  compromised hub can therefore not move the agent back or to code of its
+  own; whoever can make the release workflow sign can. The `patch` right
+  the manage mode's Role grants covers the whole Deployment `minosd-agent`;
+  that only its image changes is held by the agent's code, not by the
+  cluster ([the agent](agent.md#the-manage-mode)).
+- **An agent update fails closed in several ways that need the owner.**
+  The agent's built-in Sigstore root refuses a signature made with a key
+  Sigstore adds later; a registry without OCI referrers needs the bundle
+  as a file on the hub (`agent-manage-image-bundle-file`); a private
+  registry needs that file too (the hub reads anonymously); an agent you
+  built yourself, without a release version, takes no update; an image
+  last set by `kubectl apply` without `--server-side` or by an edit is not
+  taken over. In each case `minosctl manage on` updates the agent. If the
+  new image does not start, the cluster has no agent until the owner puts
+  the previous image back: the Deployment is Recreate, and there is no
+  hand-over between two agent pods.
+- **The update is not tested end to end on a stand.** Its parts are: the
+  check against the real signatures of the v0.2.0-alpha.4 images, the
+  server-side apply against a Kubernetes API server (by hand, on a kind
+  cluster), the hub's read against a registry in memory serving the real
+  referrers. A stand cannot sign a release, so no test runs an update from
+  one signed release to the next.
 - **It was seen on stands of two virtual machines only.** `make
   stand-e2e-apply` switches the mode on, applies a node label that must be
   kept and a network change that cuts the worker off, which must roll

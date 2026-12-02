@@ -58,3 +58,10 @@ revocable. The documentation now treats a leaked copy as a compromise of
 the cluster that a CA rotation ends. The agent reads only the cluster
 members, the machine status and the machine configuration, and never calls
 Kubeconfig.
+
+Later (2026-12-03, [ADR-0096](0096-agent-update.md)): "minosd cannot change
+the agent's image" holds in the observe mode. In the manage mode the hub can
+ask the agent to change its own image to the hub's manage image, and the
+agent takes only an image whose signature it checks itself: this project's
+release of the manage agent, of a higher version than its own. The mode
+stays the owner's.

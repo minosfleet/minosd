@@ -3,6 +3,61 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+The agent of a cluster in the manage mode can be updated from the hub, and
+it checks the update's signature itself. The API gains the resource
+`agent-updates`, the field `agentImage` of a cluster's attachment, the
+event kind `agentUpdate` and the conflict `agentUpdateOpen` of an apply
+request; no existing operation changes.
+
+### Upgrade notes
+
+- An agent of 0.2.0-alpha.4 or earlier in the manage mode takes no update
+  from the hub: it holds no signature check, says no image, and its Role
+  lacks the rule. Run `minosctl manage on` once with this release's manage
+  image; it writes the Role with the new rule and the agent that checks
+  signatures. Agents in the observe mode are updated by `minosctl attach`
+  as before.
+- The store gains two tables, `agent_images` (a cache, said again at every
+  agent's session) and `agent_updates`.
+- The hub reads the signature of its `agent-manage-image` from the image's
+  registry when an update is asked for: an anonymous pull of the image's
+  OCI referrers, or of the tag `sha256-<hex>` where the registry has no
+  referrers API. A hub that cannot reach the registry, or a registry that
+  serves no referrers or needs credentials, takes the signature as a file:
+  `agent-manage-image-bundle-file`. Without either, agent updates are
+  refused and everything else works as before.
+- While an agent update of a cluster is open, an apply request of it is
+  refused (409, `agentUpdateOpen`) and none is offered to the agent.
+
+### Management
+
+- `POST /clusters/{id}/agent-updates` asks the agent of a cluster in the
+  manage mode to change the image of its own container to the hub's
+  `agent-manage-image`; `GET` lists and reads them. States `requested`,
+  `sent`, `done`, `refused` and `failed`, each with a reason from a closed
+  list. The console's Attachment tab offers "Update agent" when the agent
+  runs another image of the same repository, and shows the owner's command
+  that puts the previous image back when an update changed the Deployment
+  and the agent did not come back
+  ([ADR-0096](docs/adr/0096-agent-update.md)).
+- The agent takes the update only when the image's signature, relayed by
+  the hub and checked by the agent offline against a Sigstore trusted root
+  built into it, shows a release of the manage agent made by this
+  project's release workflow at a release tag, for exactly that digest, of
+  a version higher than the agent's own. It changes only the image, by a
+  server-side apply under the field manager `minosctl` at the version of
+  the Deployment it read, after a dry run that must change nothing else
+  and an Event naming both images; the ways back (`minosctl manage on`,
+  `kubectl apply --server-side --field-manager=minosctl`) meet no conflict.
+- The manage mode's Role `minosd-agent-manage` gains `get` and `patch` of
+  the agent's own Deployment `minosd-agent`, by its name. The attach
+  inventory says so.
+- New dependencies: `github.com/sigstore/sigstore-go` v1.4.0 in the manage
+  agent only, and `github.com/google/go-containerregistry` raised to
+  v0.22.1 in the hub ([dependencies](docs/dependencies.md)).
+
 ## 0.2.0-alpha.4
 
 A pre-release that names machines by their host names, says which etcd
