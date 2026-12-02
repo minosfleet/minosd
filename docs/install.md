@@ -386,6 +386,10 @@ operator's Secret holds `username` and `password` too; Crunchy PGO's holds
   `connect_timeout` or `target_session_attrs`.
 - **The network policy** lets the hub out to `store.postgres.port` on any
   address, besides `networkPolicy.egress`.
+- **A password, not a client certificate.** The chart signs the hub in
+  with the user's password; `sslcert`, `sslkey` and a password-less sign-in
+  by certificate are not offered through it (the hub's own
+  `--store-dsn-file` takes them).
 - **Moving a SQLite store into PostgreSQL is not offered.** A hub moved to
   PostgreSQL starts with an empty store: its users, role bindings, tokens,
   audit log and attachment records stay in the SQLite file, and the
@@ -518,6 +522,12 @@ in any case, because the agent link is served by one process
 - Every Deployment keeps the `Recreate` strategy: a new version migrates
   the schema at its start, and there is no rolling upgrade across a change
   of the schema. An upgrade stops the hub until the new pods are ready.
+- The event stream is served per process: with the roles apart, or several
+  API replicas, the console's live updates do not carry what another
+  process made (a report that reached the gateway, a job's end, a change
+  through another API pod) until the page reads again
+  ([the hub](hub.md#limits)). `roles.all` on PostgreSQL keeps one process
+  with a shared store; split the roles when the load asks for it.
 
 ### Exposing the hub
 
