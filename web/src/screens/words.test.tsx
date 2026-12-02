@@ -66,8 +66,10 @@ const CAPS: Record<string, number> = {
   // 108, and the Components block: its heading and four column names
   // (its rows are data); 131 with the admin console's overview (its
   // Details card, a Machines card, Conditions and System components with
-  // the reference's columns).
-  "/clusters/cl-a": 131,
+  // the reference's columns); 135 since the etcd row reads the etcd
+  // component ("3 of 3 healthy") where this fixture, with no etcd member,
+  // showed a dash.
+  "/clusters/cl-a": 135,
   "/clusters/cl-a/machines": 38, // 29, then the page's own header (its badge, line of facts and actions)
   "/clusters/cl-a/changes": 38, // 32, then the page's own header (its badge, line of facts and actions)
   // 185 until the inventory moved to the wizards' folds; the by-hand fold (137
