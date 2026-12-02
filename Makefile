@@ -684,6 +684,10 @@ auth-keycloak-test:
 #                            namespace that enforces "restricted", wait for
 #                            /readyz, uninstall, check that nothing is left (needs
 #                            Docker and the stand; not part of make check)
+#   make vm-test             install the hub with deploy/systemd as
+#                            docs/install.md says, under systemd in a container,
+#                            and check /readyz, its sandbox, a backup, a restart
+#                            and a stop (needs Docker; not part of make check)
 #   make image-build         build the image of cmd/minosd for linux/amd64 and
 #                            linux/arm64 with ko into tmp/_image/oci, an OCI
 #                            layout; nothing is pushed
@@ -774,7 +778,7 @@ IMAGE_LABELS   := --image-label=org.opencontainers.image.title=minosd \
 # repository of distroless, and tools that read annotations link to it.
 IMAGE_ANNOTATIONS := $(subst --image-label=,--image-annotation=,$(IMAGE_LABELS))
 
-.PHONY: chart-check chart-test-stand image-build image-reproducible
+.PHONY: chart-check chart-test-stand vm-test image-build image-reproducible
 
 check-contract: chart-check
 
@@ -808,6 +812,14 @@ chart-test-stand: $(HELM) $(KO) web-build
 	  KO_CONFIG_PATH=build/image/.ko.yaml IMAGE_MAIN=$(IMAGE_MAIN) IMAGE_LABELS='$(IMAGE_LABELS)' \
 	  STAND='$(STAND)' STAND_DIR='$(STAND_DIR)' TALOSCTL='$(TALOSCTL)' \
 	  build/chart/stand-test.sh $(CHART)
+
+# The hub on one machine under systemd, installed as docs/install.md ("One
+# machine") says, with deploy/systemd/minosd.service and minosd.json, in a
+# container that runs systemd (build/vm/unit-test.sh). Needs Docker and
+# --privileged; not part of make check. VM_BINARY tests a given linux
+# binary, such as a release's, instead of one built from the tree.
+vm-test:
+	build/vm/unit-test.sh $(VM_BINARY)
 
 # $(call ko-build,NAME): build the image into the OCI layout
 # $(IMAGE_WORK)/NAME, emptied first, and write its digest to
