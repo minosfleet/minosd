@@ -128,7 +128,10 @@ export function rollbackCommand(u: AgentUpdate, clusterId: string, w: Where, att
   if (u.state !== "failed" || u.reason !== "notBack" || attachment !== "disconnected") {
     return undefined;
   }
-  if (agentImage && digest(agentImage) === digest(u.toImage)) {
+  // The image shown is the last session's: the old pod's (fromImage) when no
+  // new pod came. Any other (the new image, or a third one the owner put on
+  // another way) means the way back is obsolete.
+  if (agentImage && digest(agentImage) !== digest(u.fromImage)) {
     return undefined;
   }
   return manageCommand(true, clusterId, w, u.fromImage);

@@ -3,9 +3,9 @@
 // another digest), an operator may ask the agent to change its own image to
 // the hub's: one button that names the image, then a state line while it
 // runs. The agent takes it only when the image's signature shows a newer
-// release of the manage agent. A failed update whose agent had changed its
-// Deployment shows the owner's command that puts the previous image back;
-// minosd cannot do it without an agent. An agent that observes
+// release of the manage agent. An update that failed because the agent did
+// not come back, on a cluster now disconnected, shows the owner's command
+// that puts the previous image back; minosd cannot do it without an agent. An agent that observes
 // is updated by running attach again.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
