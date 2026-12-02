@@ -189,13 +189,14 @@ rules are on [what the agent observes](design/agent-observe.md).
 The cluster's system components leave the same way. From Talos the agent
 reads the status of the control plane's static pods (whether ready, their
 images, how often restarted; never the static pods themselves, which hold
-your arguments and environment), the version etcd reports, and on Talos
-1.14 the kubelet's image. From Kubernetes it lists the Deployments and
+your arguments and environment), what etcd reports about itself (its
+version, its member id, how many errors it reports and whether it knows a
+leader; never the errors' text), and on Talos 1.14 the kubelet's image. From Kubernetes it lists the Deployments and
 DaemonSets of `kube-system` only in the Table form, without the objects:
 the columns `kubectl get` prints. No pod template and no environment value
 reaches the agent. What leaves: names in the form of a Kubernetes name,
-images in the form of an image, ready and desired counts; anything else as
-a digest. Workloads outside `kube-system` are not read. *Built*
+images in the form of an image, ready and desired counts, etcd's member id
+in hexadecimal and its error count; anything else as a digest. Workloads outside `kube-system` are not read. *Built*
 ([ADR-0063](adr/0063-system-components.md)).
 
 ## Detach

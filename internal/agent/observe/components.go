@@ -360,6 +360,29 @@ func (b *builder) etcdStatus(addr string, s EtcdStatus) {
 	b.add(o)
 }
 
+// etcdMemberStatusPaths are the fields of etcd's status that an older hub
+// does not take.
+var etcdMemberStatusPaths = map[string]bool{"memberId": true, "errors": true, "hasLeader": true}
+
+// WithoutEtcdMemberStatus is the snapshot with etcd's status holding its
+// version alone: for a hub that does not take the rest.
+func WithoutEtcdMemberStatus(s Snapshot) Snapshot {
+	out := Snapshot{KeyGen: s.KeyGen, Problems: s.Problems}
+	for _, o := range s.Objects {
+		if o.Kind == KindEtcdStatus {
+			var fields []Field
+			for _, f := range o.Fields {
+				if !etcdMemberStatusPaths[f.Path] {
+					fields = append(fields, f)
+				}
+			}
+			o.Fields = fields
+		}
+		out.Objects = append(out.Objects, o)
+	}
+	return out
+}
+
 func (b *builder) workload(kind string, w Workload) {
 	o := Object{Kind: kind, Name: b.formed(kind, "name", allowlist.FormatName, w.Name).Value}
 	o.Fields = append(o.Fields,

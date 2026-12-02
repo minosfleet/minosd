@@ -260,7 +260,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	// words, so that an agent in the manage mode asks for them only where
 	// it does.
 	return &linkv1alpha1.HelloResponse{Reply: &linkv1alpha1.HelloResponse_Session{Session: &linkv1alpha1.Session{
-		Epoch: uint64(epoch), Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, NumberedSnapshots: true, Components: true, Settings: true, HostNames: true,
+		Epoch: uint64(epoch), Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, NumberedSnapshots: true, Components: true, Settings: true, HostNames: true, EtcdMemberStatus: true,
 		ApplyRequests: s.apply != nil, ApplyWait: s.apply != nil && s.applyWords,
 	}}}, nil
 }

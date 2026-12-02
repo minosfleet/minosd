@@ -57,8 +57,8 @@ function Summary({ c }: { c: Cluster }) {
   const commands = [...new Set(issues.flatMap((i) => i.commands))];
   const members = health.data?.etcdMembers ?? [];
   // etcd's row counts the control planes whose etcd service Talos reports
-  // running and healthy (the etcd component); a member's own health is not
-  // reported, and unknown is not unhealthy.
+  // running and healthy (the etcd component), and unknown is not
+  // unhealthy; each member's own health is in the members table below.
   const etcd = components.data?.components.find((x) => x.kind === "service" && x.name === "etcd");
   const notMet = (health.data?.conditions ?? []).filter((x) => x.status !== "true").length;
   return (
