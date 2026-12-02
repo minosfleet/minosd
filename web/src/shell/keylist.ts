@@ -10,6 +10,7 @@ export const keyList: [string, string][] = [
   ["j / ↓", "next row"],
   ["k / ↑", "previous row"],
   ["Enter", "open the row"],
+  ["Shift F10 / ContextMenu", "the row's menu"],
   ["1 … 9", "switch pages"],
   ["[ ]", "previous, next page"],
   ["e", "edit intent"],

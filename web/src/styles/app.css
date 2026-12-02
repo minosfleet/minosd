@@ -82,6 +82,7 @@ header.top kbd { margin-left: auto; background: transparent; color: var(--top-te
 .menu > .danger { color: var(--crit); }
 .menu > a[aria-current] { background: var(--sel); color: var(--accent); font-weight: 600; }
 .menu > p { margin: 0; padding: 6px 10px; }
+.menu > hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }
 .menu > a > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu input.filter { margin: 4px 0; }
 .scope-menu { position: fixed; top: 44px; left: 232px; width: 320px; }

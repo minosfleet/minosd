@@ -7,6 +7,7 @@ import { lastKnown, machineTone } from "../lib/tone";
 import { ago } from "../lib/format";
 import type { Column } from "../table/VirtualTable";
 import { Known, KnownStatus } from "./bits";
+import { MachineMenu } from "./machineMenu";
 
 export const machineSorts: readonly string[] = Object.values(MachineSort);
 
@@ -41,6 +42,7 @@ export function machineColumns(now: number, withState: WithState, cluster?: (m: 
     { id: "addr", header: "Other addresses", cell: (m) => <OtherAddresses m={m} /> },
     { id: "up", header: "Up", width: "80px", align: "r", cell: (m) => ago(m.bootedAt, now) },
     { id: "seen", header: "Last report", width: "96px", align: "r", sort: "lastSeenAt", cell: (m) => ago(m.lastSeenAt, now) },
+    { id: "actions", header: "Actions", head: <span className="vh">Actions</span>, width: "60px", align: "r", cell: (m) => <MachineMenu m={m} /> },
   ];
 }
 

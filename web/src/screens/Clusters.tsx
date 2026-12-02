@@ -240,6 +240,7 @@ export default function Clusters() {
         align: "r",
         cell: (c) => (
           <RowMenu
+            row
             label={`Actions for ${c.name}`}
             items={[
               ...(c.attachment.state === "pending" ? [{ label: "Attach steps", onSelect: () => setWizard({ kind: "connect", id: c.id }) }] : []),
