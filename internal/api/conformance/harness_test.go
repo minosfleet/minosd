@@ -382,6 +382,12 @@ type backend interface {
 	// ReportApply stands in for the agent's report of an apply request:
 	// the request comes to state with its machines.
 	ReportApply(id string, state server.ApplyRequestState, reason *server.ApplyRequestReason, machines []server.MachineApplyProgress) error
+	// SayAgentImage records the image the cluster's agent says in its
+	// Hello, in the mode it said last, taking agent updates.
+	SayAgentImage(clusterID, image string) error
+	// ReportAgentUpdate stands in for the agent: the update is given to it,
+	// and it refuses with refused, or changed its image ("").
+	ReportAgentUpdate(id, refused string) error
 }
 
 // The implementations the contract is tested against.

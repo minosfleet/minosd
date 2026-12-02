@@ -743,3 +743,54 @@ func (a queries) FillLinkCACertificate(ctx context.Context, fingerprint, certifi
 	n, err := a.q.FillLinkCACertificate(ctx, db.FillLinkCACertificateParams{Certificate: certificate, Fingerprint: fingerprint})
 	return n == 1, wrap(err)
 }
+
+func (a queries) SetAgentImage(ctx context.Context, i store.AgentImage) error {
+	return wrap(a.q.SetAgentImage(ctx, db.SetAgentImageParams(i)))
+}
+
+func (a queries) GetAgentImage(ctx context.Context, clusterID string) (store.AgentImage, error) {
+	r, err := a.q.GetAgentImage(ctx, clusterID)
+	return store.AgentImage(r), wrap(err)
+}
+
+func (a queries) ListAgentImages(ctx context.Context) ([]store.AgentImage, error) {
+	r, err := a.q.ListAgentImages(ctx)
+	return many(r, err, func(r db.AgentImage) store.AgentImage { return store.AgentImage(r) })
+}
+
+func (a queries) InsertAgentUpdate(ctx context.Context, u store.AgentUpdate) error {
+	return wrap(a.q.InsertAgentUpdate(ctx, db.InsertAgentUpdateParams(u)))
+}
+
+func (a queries) GetAgentUpdate(ctx context.Context, id string) (store.AgentUpdate, error) {
+	r, err := a.q.GetAgentUpdate(ctx, id)
+	return store.AgentUpdate(r), wrap(err)
+}
+
+func (a queries) ListAgentUpdates(ctx context.Context, clusterID string) ([]store.AgentUpdate, error) {
+	r, err := a.q.ListAgentUpdates(ctx, clusterID)
+	return many(r, err, func(r db.AgentUpdate) store.AgentUpdate { return store.AgentUpdate(r) })
+}
+
+func (a queries) ListOpenAgentUpdates(ctx context.Context) ([]store.AgentUpdate, error) {
+	r, err := a.q.ListOpenAgentUpdates(ctx)
+	return many(r, err, func(r db.AgentUpdate) store.AgentUpdate { return store.AgentUpdate(r) })
+}
+
+func (a queries) ListOpenAgentUpdatesOfCluster(ctx context.Context, clusterID string) ([]store.AgentUpdate, error) {
+	r, err := a.q.ListOpenAgentUpdatesOfCluster(ctx, clusterID)
+	return many(r, err, func(r db.AgentUpdate) store.AgentUpdate { return store.AgentUpdate(r) })
+}
+
+func (a queries) UpdateAgentUpdate(ctx context.Context, u store.AgentUpdate) (bool, error) {
+	return found(a.q.UpdateAgentUpdate(ctx, db.UpdateAgentUpdateParams{State: u.State, Reason: u.Reason, UpdatedAt: u.UpdatedAt,
+		SentAt: u.SentAt, SentEpoch: u.SentEpoch, PatchedAt: u.PatchedAt, EndedAt: u.EndedAt, ID: u.ID}))
+}
+
+func (a queries) DeleteAgentUpdatesBeyond(ctx context.Context, clusterID string, keep int) ([]string, error) {
+	ids, err := a.q.DeleteAgentUpdatesBeyond(ctx, db.DeleteAgentUpdatesBeyondParams{ClusterID: clusterID, Keep: int64(keep)})
+	if ids == nil {
+		ids = []string{}
+	}
+	return ids, wrap(err)
+}

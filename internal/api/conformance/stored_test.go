@@ -442,6 +442,73 @@ func (s *storedHub) SetAgentMode(clusterID string, manage, chooses bool) error {
 	return err
 }
 
+// updateLink is the hub's side of agent updates on the agent link, on the
+// store of this hub.
+func (s *storedHub) updateLink() *apiserver.UpdateLink {
+	return &apiserver.UpdateLink{Audit: s.api.Audit, Events: func() events.Publisher { return s.api.Events }, Image: testAgentManageImage}
+}
+
+// storedWrite runs fn in a transaction of the store and announces after it.
+func (s *storedHub) storedWrite(fn func(q store.Queries) (func(), error)) error {
+	var announce func()
+	err := s.store.Write(context.Background(), func(q store.Queries) (err error) {
+		announce, err = fn(q)
+		return err
+	})
+	if err == nil && announce != nil {
+		announce()
+	}
+	return err
+}
+
+func (s *storedHub) SayAgentImage(clusterID, image string) error {
+	ctx := context.Background()
+	return s.storedWrite(func(q store.Queries) (func(), error) {
+		c, err := q.GetCluster(ctx, clusterID)
+		if err != nil {
+			return nil, err
+		}
+		return s.updateLink().Hello(ctx, q, clusterID, c.AgentMode == store.AgentManage, image, 1, time.Now().UTC())
+	})
+}
+
+func (s *storedHub) ReportAgentUpdate(id, refused string) error {
+	ctx := context.Background()
+	var u store.AgentUpdate
+	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		u, err = q.GetAgentUpdate(ctx, id)
+		return err
+	}); err != nil {
+		return err
+	}
+	link := s.updateLink()
+	if u.State == string(server.AgentUpdateRequested) {
+		offered := false
+		if err := s.storedWrite(func(q store.Queries) (func(), error) {
+			offer, announce, err := link.Offer(ctx, q, u.ClusterID, 1, time.Now().UTC())
+			offered = offer.GetRequest() == id
+			return announce, err
+		}); err != nil {
+			return err
+		}
+		if !offered {
+			return errors.New("the agent update was not offered")
+		}
+	}
+	known := false
+	if err := s.storedWrite(func(q store.Queries) (func(), error) {
+		k, announce, err := link.Report(ctx, q, u.ClusterID, 1, id, refused, time.Now().UTC())
+		known = k
+		return announce, err
+	}); err != nil {
+		return err
+	}
+	if !known {
+		return errors.New("the agent update is not known")
+	}
+	return nil
+}
+
 // ReportApply drives the hub's side of the link as the agent would: the
 // request is offered, and the machines are reported, running or ended.
 func (s *storedHub) ReportApply(id string, state server.ApplyRequestState, reason *server.ApplyRequestReason, machines []server.MachineApplyProgress) error {

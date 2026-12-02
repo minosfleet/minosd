@@ -41,7 +41,14 @@ spec:
           type: RuntimeDefault
       containers:
         - name: agent
+{{- if .ManageMode}}
+          # Pinned by digest. In the manage mode the hub can ask the agent
+          # to change this one field to the hub's manage image, of the same
+          # repository and pinned by digest; nothing else of this
+          # Deployment. "minosctl manage off" takes that right back.
+{{- else}}
           # Pinned by digest. The hub cannot change it: only you can.
+{{- end}}
           image: "{{.AgentImage}}"
           args:
             - "--hub-url={{.HubURL}}"

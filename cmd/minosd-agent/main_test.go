@@ -34,7 +34,8 @@ var agentPackages = map[string]string{
 	"internal/link/settingrule":                      "the rule of a setting's value in clear: the standard library only",
 	"internal/agent/report":                          "a snapshot in the form of the link",
 	"internal/agent/compare":                         "the comparison with the owner's intent; reaches machines only through observe's reader, held by its own test, TestTheComparisonWritesNothing",
-	"internal/agent/apply":                           "the manage mode's engine: only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild), built there only with --mode=manage (TestTheObserveModeBuildsNoEngine); the only writer to a machine, held by TestOnlyTheEngineWritesToAMachine",
+	"internal/agent/apply":                           "the manage mode's engine and the agent update (the one patch of the agent's own Deployment): only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild), built there only with --mode=manage (TestTheObserveModeBuildsNoEngine); the only writer to a machine, held by TestOnlyTheEngineWritesToAMachine",
+	"internal/agentimage":                            "the form of the agent's image, for its Hello and the update: the standard library only",
 	"internal/intent":                                "the paths of an intent, the table of kinds and the fixed messages, shared with the hub; it reaches nothing",
 	"internal/link/linkclient":                       "the agent's end of the link",
 	"internal/link/content":                          "the bounds and the form of what a chunk may carry, shared with the hub; it reaches nothing",
@@ -241,6 +242,24 @@ func TestTheObserveModeBuildsNoEngine(t *testing.T) {
 	asked := false
 	if _, err := engineFor(modeManage, func() (run.Applier, error) { asked = true; return nil, nil }); err != nil || !asked {
 		t.Errorf("the manage mode did not ask for the engine: %v", err)
+	}
+}
+
+// In the observe mode the command builds no agent update either: the agent
+// reads nothing of its Deployment for it and changes nothing of it.
+func TestTheObserveModeBuildsNoUpdater(t *testing.T) {
+	for _, mode := range []string{modeObserve, "", "Manage"} {
+		built, err := updaterFor(mode, func() (run.Updater, error) {
+			t.Errorf("the mode %q asked for the agent update", mode)
+			return nil, nil
+		})
+		if built != nil || err != nil {
+			t.Errorf("the mode %q: %v, %v", mode, built, err)
+		}
+	}
+	asked := false
+	if _, err := updaterFor(modeManage, func() (run.Updater, error) { asked = true; return nil, nil }); err != nil || !asked {
+		t.Errorf("the manage mode did not ask for the agent update: %v", err)
 	}
 }
 

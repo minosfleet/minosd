@@ -181,6 +181,11 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// So is the agent update: the change of the agent's own image.
+	updater, err := updaterFor(o.mode, newUpdater)
+	if err != nil {
+		return err
+	}
 	// The comparison with the owner's intent reads as the collector does,
 	// with the same credential, and writes nothing.
 	comparison := &compare.Pass{Open: collector.Open, Log: log}
@@ -202,6 +207,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		Period:          o.period,
 		Log:             log,
 		Apply:           applier,
+		Update:          updater,
 	})
 	if err != nil {
 		return err
@@ -231,6 +237,16 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 // other: in the observe mode no code that writes to a machine is made. In
 // the observe build (manage_off.go) build fails: that image has no engine.
 func engineFor(mode string, build func() (run.Applier, error)) (run.Applier, error) {
+	if mode != modeManage {
+		return nil, nil
+	}
+	return build()
+}
+
+// updaterFor builds the agent update in the manage mode and nothing in any
+// other: an agent that observes does not read its own image and changes
+// nothing of its Deployment.
+func updaterFor(mode string, build func() (run.Updater, error)) (run.Updater, error) {
 	if mode != modeManage {
 		return nil, nil
 	}

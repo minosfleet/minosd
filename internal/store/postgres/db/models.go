@@ -8,6 +8,30 @@ import (
 	"database/sql"
 )
 
+type AgentImage struct {
+	ClusterID    string
+	Image        sql.NullString
+	UpdatesEpoch int64
+	SaidAt       int64
+}
+
+type AgentUpdate struct {
+	ID              string
+	ClusterID       string
+	FromImage       string
+	ToImage         string
+	State           string
+	Reason          sql.NullString
+	RequestedByKind string
+	RequestedByID   sql.NullString
+	CreatedAt       int64
+	UpdatedAt       int64
+	SentAt          sql.NullInt64
+	SentEpoch       sql.NullInt64
+	PatchedAt       sql.NullInt64
+	EndedAt         sql.NullInt64
+}
+
 type ApplyRequest struct {
 	ID              string
 	ClusterID       string

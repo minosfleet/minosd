@@ -331,6 +331,13 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 				Audit:  audit.NewRecorder(st, lazyEvents(func() events.Publisher { return linkEvents }), log),
 				Events: func() events.Publisher { return linkEvents },
 			},
+			// The image the agent says in its Hello, and the agent updates
+			// the API recorded, to the hub's own manage image only.
+			Update: &apiserver.UpdateLink{
+				Audit:  audit.NewRecorder(st, lazyEvents(func() events.Publisher { return linkEvents }), log),
+				Events: func() events.Publisher { return linkEvents },
+				Image:  cfg.AgentManageImage,
+			},
 			// The API of this process tells the link of requests made and
 			// canceled; a link alone in its process says nothing of it.
 			ApplyWords: linkHearsWords(cfg),

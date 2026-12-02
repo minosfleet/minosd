@@ -79,6 +79,14 @@ service AgentLink {
   // poll. Only an agent in the manage mode asks, and only a hub whose
   // Session said apply_wait is asked.
   rpc ApplyWait(ApplyWaitRequest) returns (ApplyWaitResponse);
+
+  // AgentUpdateReport says what the agent did with an agent update the hub
+  // offered (ApplyPollResponse.update): it changed the image of its own
+  // Deployment, or refused, with one word of a closed list. Only an agent
+  // in the manage mode whose Hello said agent_updates asks, and only a hub
+  // whose Session said agent_updates is asked. Whether the update is done
+  // is told by the next Hello's agent_image, not by this call.
+  rpc AgentUpdateReport(AgentUpdateReportRequest) returns (AgentUpdateReportResponse);
 }
 
 // The agent's mode, as the owner set it on the agent's Deployment.
@@ -184,6 +192,23 @@ message HelloRequest {
   // one machine at a time a request the owner was told runs in batches. A
   // hub that does not know the field ignores it.
   bool apply_batches = 10;
+
+  // Only in the manage mode: the image of the agent's own container, as
+  // the agent read it from its own Deployment (the one that carries
+  // attach's mark), pinned by digest (registry/name[:tag]@sha256:<64 hex>).
+  // An agent that could not read it, or reads one of another form, leaves
+  // it empty. An agent in the observe mode does not read its Deployment for
+  // it and leaves it empty. The hub shows it, and offers an agent update
+  // only when it is not the hub's manage image. A hub that does not know
+  // the field ignores it.
+  string agent_image = 11;
+
+  // Only in the manage mode: the agent takes an agent update
+  // (ApplyPollResponse.update) and reports it with AgentUpdateReport. A hub
+  // offers one only to the session whose Hello said so; an agent that does
+  // not know the field never says it. A hub that does not know the field
+  // ignores it.
+  bool agent_updates = 12;
 }
 
 message HelloResponse {
@@ -254,6 +279,11 @@ message Session {
   // refuses a chunk that holds one, and an agent sends them only when told
   // this in its session.
   bool etcd_member_status = 10;
+
+  // The hub takes AgentUpdateReport and may offer an agent update in the
+  // reply of ApplyPoll. An agent reports one only when told this in its
+  // session.
+  bool agent_updates = 11;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
@@ -601,7 +631,26 @@ message ApplyPollResponse {
     // never runs it as a request of every machine: such an agent takes the
     // reply for an answer it cannot read and runs nothing.
     ApplyOffer chosen = 4;
+    // An agent update: change the image of the agent's own container to
+    // this one. Given only to a session whose Hello said the manage mode
+    // and agent_updates, so that an agent that does not know it never
+    // reads it (such an agent takes the reply for an answer it cannot
+    // read and runs nothing).
+    AgentUpdateOffer update = 5;
   }
+}
+
+// An agent update the owner asked for through the API: the agent changes
+// the image of its own container, in its own Deployment, to image, and
+// nothing else. The image is the hub's manage image; the agent refuses one
+// that is not pinned by digest, of another repository than the image it
+// runs, or the same as it.
+message AgentUpdateOffer {
+  // The update's id: "au-" and 24 hex digits.
+  string request = 1;
+  // registry/name[:tag]@sha256:<64 hex digits>, in lower case, at most 512
+  // characters.
+  string image = 2;
 }
 
 // An apply request of the agent's own cluster, made by the owner through
@@ -770,6 +819,34 @@ message ApplyWord {
 message ApplyQuiet {
   uint64 mark = 1;
 }
+
+message AgentUpdateReportRequest {
+  // The session the report is sent in.
+  uint64 epoch = 1;
+  string stream = 2;
+  // The update, as its offer named it.
+  string request = 3;
+  // Empty: the agent changed the image of its own Deployment, and expects
+  // to be replaced by a pod of the new image. Otherwise the agent changed
+  // nothing, and this is one word of a closed list: observeMode,
+  // imageNotPinned, otherRepository, sameImage, notAttach, unreadable,
+  // deploymentChanged, noRight, eventNotWritten, unexpected.
+  string refused = 4;
+}
+
+message AgentUpdateReportResponse {
+  oneof reply {
+    AgentUpdateTaken taken = 1;
+    Fenced fenced = 2;
+    // The hub has no such update of this cluster offered in this session:
+    // the agent reports it no more.
+    AgentUpdateUnknown unknown = 3;
+  }
+}
+
+message AgentUpdateTaken {}
+
+message AgentUpdateUnknown {}
 
 // Not sent by anybody: the form in which the hub keeps what it took of one
 // machine of a published snapshot.

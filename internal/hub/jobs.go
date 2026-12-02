@@ -183,4 +183,8 @@ func (j *Jobs) sweep(ctx context.Context) {
 	if err := apiserver.SweepApplyRequests(ctx, j.Store, j.Audit, j.Events, j.ApplyLost, t); err != nil && ctx.Err() == nil {
 		j.Log.ErrorContext(ctx, "apply requests that waited too long could not be ended", "error", err.Error())
 	}
+	// So does an agent update.
+	if err := apiserver.SweepAgentUpdates(ctx, j.Store, j.Audit, j.Events, 0, t); err != nil && ctx.Err() == nil {
+		j.Log.ErrorContext(ctx, "agent updates that waited too long could not be ended", "error", err.Error())
+	}
 }

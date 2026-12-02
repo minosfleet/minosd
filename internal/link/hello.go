@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/minosfleet/minosd/internal/agentimage"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -165,15 +166,23 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	// Only an agent in the manage mode takes requests at all; what an
 	// observing agent says of chosen machines means nothing.
 	chooses := manage && req.GetChosenMachines()
+	// The agent's image is said only in the manage mode, and only one of
+	// the pinned form is kept: anything else is taken as none, so that no
+	// update is offered against it.
+	image := ""
+	if manage && agentimage.Valid(req.GetAgentImage()) == nil {
+		image = req.GetAgentImage()
+	}
 	var (
-		refusal  Refusal
-		busy     bool
-		epoch    int64
-		returned bool
-		modeSaid func()
+		refusal   Refusal
+		busy      bool
+		epoch     int64
+		returned  bool
+		modeSaid  func()
+		imageSaid func()
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
-		refusal, busy, epoch, returned, modeSaid = "", false, 0, false, nil
+		refusal, busy, epoch, returned, modeSaid, imageSaid = "", false, 0, false, nil, nil
 		// H1.1 (H0): the binding is held against the record again here, in
 		// the transaction that grants. The check of the request's
 		// certificate ran before it, on another view of the store.
@@ -220,6 +229,18 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 				batchesEpoch = epoch
 			}
 			modeSaid, err = s.apply.Mode(ctx, q, id.ClusterID, manage, chooses, layersEpoch, removalsEpoch, batchesEpoch, now)
+			if err != nil {
+				return err
+			}
+			if s.update != nil {
+				// Updates are a word of the manage mode only, taken in this
+				// session only.
+				var updatesEpoch int64
+				if manage && req.GetAgentUpdates() {
+					updatesEpoch = epoch
+				}
+				imageSaid, err = s.update.Hello(ctx, q, id.ClusterID, manage, image, updatesEpoch, now)
+			}
 		}
 		return err
 	})
@@ -250,6 +271,9 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	if modeSaid != nil {
 		modeSaid()
 	}
+	if imageSaid != nil {
+		imageSaid()
+	}
 	s.log.InfoContext(ctx, "link: a session was granted", "cluster", id.ClusterID, "epoch", epoch, "stream", stream, "remote", remote)
 	// H1.6: deltas are not built yet, so there is nothing to go on with:
 	// every session starts with a snapshot, and no Hello is told a
@@ -262,6 +286,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	return &linkv1alpha1.HelloResponse{Reply: &linkv1alpha1.HelloResponse_Session{Session: &linkv1alpha1.Session{
 		Epoch: uint64(epoch), Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, NumberedSnapshots: true, Components: true, Settings: true, HostNames: true, EtcdMemberStatus: true,
 		ApplyRequests: s.apply != nil, ApplyWait: s.apply != nil && s.applyWords,
+		AgentUpdates: s.apply != nil && s.update != nil,
 	}}}, nil
 }
 

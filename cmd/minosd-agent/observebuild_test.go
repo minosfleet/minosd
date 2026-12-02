@@ -21,6 +21,9 @@ func TestTheObserveBuildRefusesTheManageMode(t *testing.T) {
 	if buildKind != "observe" {
 		t.Errorf("the build says it is %q", buildKind)
 	}
+	if u, err := newUpdater(); u != nil || !errors.Is(err, errObserveOnly) {
+		t.Errorf("the observe build's agent update: %v, %v", u, err)
+	}
 }
 
 // The observe binary links no code of the engine: its symbols are read
@@ -74,6 +77,15 @@ func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
 	}
 	if count(man, engine) == 0 {
 		t.Error("the manage binary holds no symbol of the engine: the check is not looking")
+	}
+	// The agent update, the one patch of the agent's own Deployment, is
+	// the engine's package: only the manage binary holds it.
+	const update = engine + "(*SelfUpdate)."
+	if n := count(obs, update); n != 0 {
+		t.Errorf("the observe binary holds %d symbols of the agent update", n)
+	}
+	if count(man, update) == 0 {
+		t.Error("the manage binary holds no symbol of the agent update: the check is not looking")
 	}
 	for _, lib := range []string{
 		"pkg/machinery/client.(*Client).ApplyConfiguration",

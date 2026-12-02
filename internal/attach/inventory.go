@@ -59,11 +59,11 @@ var TheNamespace = Object{
 // the order in which it deletes them.
 var Objects = []Object{
 	{"apps/v1", "Deployment", Namespace, AgentName, "attach",
-		"the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`"},
+		"the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub"},
 	{"rbac.authorization.k8s.io/v1", "RoleBinding", Namespace, ManageRBAC, "attach",
 		"only in the manage mode, from `manage.yaml`, which the owner applies: gives the Role below to the agent's service account"},
 	{"rbac.authorization.k8s.io/v1", "Role", Namespace, ManageRBAC, "attach",
-		"only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine, and nothing else"},
+		"only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name, to change the image of its container to the hub's manage image; nothing else"},
 	{"networking.k8s.io/v1", "NetworkPolicy", Namespace, AgentName, "attach",
 		"allows no connection into the agent's pod: its list of rules is written out empty, and attach reads it back. It does not limit connections out"},
 	{"talos.dev/v1alpha1", "ServiceAccount", Namespace, TalosServiceAccount, "attach",
@@ -111,7 +111,7 @@ var Followers = []Object{
 	{"v1", "Pod", Namespace, "minosd-agent-*", "Kubernetes", "the agent's pod, made for the Deployment, as `minosd-agent-<hash>-<5 characters>`. Detach knows it as it knows the ReplicaSet, deletes it after the Deployment and waits until it is gone, also when nothing owns it any more. Any other pod whose name begins with `minosd-agent-` is not attach's and is left"},
 	{"v1", "ConfigMap", Namespace, "kube-root-ca.crt", "Kubernetes", "made in every namespace; goes with the namespace"},
 	{"v1", "ServiceAccount", Namespace, "default", "Kubernetes", "made in every namespace; goes with the namespace"},
-	{"v1", "Event", Namespace, "*", "Kubernetes", "records about the objects above, and in the manage mode the agent's record of each step of an apply on a machine (its reason is the state, its message the machine, the state and the reason); expire after the cluster's time to live for Events, an hour by default, and go with the namespace"},
+	{"v1", "Event", Namespace, "*", "Kubernetes", "records about the objects above, and in the manage mode the agent's record of each step of an apply on a machine (its reason is the state, its message the machine, the state and the reason) and of each agent update (its message the image before and after); expire after the cluster's time to live for Events, an hour by default, and go with the namespace"},
 }
 
 // Remain is something Talos creates when the feature is switched on and

@@ -50,7 +50,7 @@
       "namespace": "minosd-system",
       "name": "minosd-agent",
       "by": "attach",
-      "why": "the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`",
+      "why": "the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub",
       "removal": "by-name"
     },
     {
@@ -70,7 +70,7 @@
       "namespace": "minosd-system",
       "name": "minosd-agent-manage",
       "by": "attach",
-      "why": "only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine, and nothing else",
+      "why": "only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name, to change the image of its container to the hub's manage image; nothing else",
       "removal": "by-name"
     },
     {
@@ -260,7 +260,7 @@
       "namespace": "minosd-system",
       "name": "*",
       "by": "Kubernetes",
-      "why": "records about the objects above, and in the manage mode the agent's record of each step of an apply on a machine (its reason is the state, its message the machine, the state and the reason); expire after the cluster's time to live for Events, an hour by default, and go with the namespace",
+      "why": "records about the objects above, and in the manage mode the agent's record of each step of an apply on a machine (its reason is the state, its message the machine, the state and the reason) and of each agent update (its message the image before and after); expire after the cluster's time to live for Events, an hour by default, and go with the namespace",
       "removal": "with-owner"
     },
     {

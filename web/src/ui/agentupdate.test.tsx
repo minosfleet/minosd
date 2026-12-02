@@ -1,0 +1,174 @@
+// The agent's update on the Attachment tab: offered only in the manage mode
+// when the agent says an image of the hub's repository with another digest,
+// to an operator, by a button that names the image; a state line while it
+// runs; the owner's command with an explicit --kube-context when it failed
+// without the agent coming back; and a line for an agent that observes.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import ClusterAttachment from "../screens/ClusterAttachment";
+import { digest, repository, rollbackCommand, shortImage, updatable } from "../lib/agentupdate";
+import type { AgentUpdate } from "../api/gen/minosd.schemas";
+
+const api = "/api/v1alpha1";
+const now = "2026-12-02T23:00:00Z";
+const REPO = "registry.example.test/minosd/minosd-agent-manage";
+const OLD = `${REPO}:v0.1.0@sha256:${"a".repeat(64)}`;
+const NEW = `${REPO}:v0.2.0@sha256:${"b".repeat(64)}`;
+const OTHER = `registry.example.test/else/agent:v1@sha256:${"c".repeat(64)}`;
+
+const base = {
+  id: "cl-a",
+  name: "alpha",
+  apply: "onRequest",
+  etag: "7",
+  createdAt: now,
+  attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now, agentImage: OLD },
+};
+const operator = { kind: "user", userId: "us-2", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: "2026-12-03T00:00:00Z" };
+const viewer = { ...operator, grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }] };
+
+let cluster: Record<string, unknown> = base;
+let me: object = operator;
+let updates: AgentUpdate[] = [];
+let posts: string[] = [];
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
+}
+
+function update(over: Partial<AgentUpdate>): AgentUpdate {
+  return { id: "au-1", clusterId: "cl-a", fromImage: OLD, toImage: NEW, state: "requested", requestedBy: { kind: "user" }, createdAt: now, updatedAt: now, ...over };
+}
+
+function hub() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url), location.origin);
+      if ((init?.method ?? "GET") === "POST") {
+        posts.push(u.pathname);
+        const made = update({});
+        updates = [made];
+        return json(201, made);
+      }
+      switch (u.pathname) {
+        case `${api}/me`:
+          return json(200, me);
+        case `${api}/clusters/cl-a`:
+          return json(200, cluster);
+        case `${api}/agent-images`:
+          return json(200, { agentManageImage: NEW });
+        case `${api}/clusters/cl-a/agent-updates`:
+          return json(200, { items: updates });
+      }
+      return json(200, { items: [] });
+    }),
+  );
+}
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/clusters/cl-a/attachment"]}>
+        <Routes>
+          <Route path="/clusters/:id/attachment" element={<ClusterAttachment />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  cluster = base;
+  me = operator;
+  updates = [];
+  posts = [];
+});
+
+describe("the forms of an image", () => {
+  it("reads the repository and the digest, and offers only another digest of the same repository", () => {
+    expect(repository(NEW)).toBe(REPO);
+    expect(repository(`localhost:5000/a/b@sha256:${"d".repeat(64)}`)).toBe("localhost:5000/a/b");
+    expect(digest(NEW)).toBe(`sha256:${"b".repeat(64)}`);
+    expect(shortImage(NEW)).toBe("minosd-agent-manage:v0.2.0");
+    expect(updatable(OLD, NEW)).toBe(true);
+    expect(updatable(NEW, NEW)).toBe(false);
+    expect(updatable(OTHER, NEW)).toBe(false);
+    expect(updatable(undefined, NEW)).toBe(false);
+    expect(updatable(OLD, undefined)).toBe(false);
+  });
+
+  it("gives the command that puts the previous image back only for an update that did not come back", () => {
+    const where = { kubeconfig: "~/.kube/config", context: "admin@alpha" };
+    expect(rollbackCommand(update({ state: "failed", reason: "notBack" }), "cl-a", where)).toBe(
+      `minosctl manage on --cluster-id cl-a --kubeconfig ~/.kube/config --kube-context admin@alpha --agent-manage-image ${OLD}`,
+    );
+    expect(rollbackCommand(update({ state: "failed", reason: "notTaken" }), "cl-a", where)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), "cl-a", where)).toBeUndefined();
+  });
+});
+
+describe("the Attachment tab", () => {
+  it("offers an operator the update that names the hub's image, and asks the hub", async () => {
+    hub();
+    show();
+    const b = await screen.findByRole("button", { name: "Update agent to minosd-agent-manage:v0.2.0" });
+    expect(b.getAttribute("title")).toBe(NEW);
+    fireEvent.click(b);
+    await waitFor(() => expect(posts).toEqual([`${api}/clusters/cl-a/agent-updates`]));
+    expect(await screen.findByText("Update to minosd-agent-manage:v0.2.0: waiting for the agent to take it.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+  });
+
+  it("offers nothing to a viewer, for the hub's image, or for another repository", async () => {
+    me = viewer;
+    hub();
+    const { unmount } = show();
+    expect(await screen.findByText("The hub has minosd-agent-manage:v0.2.0.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+    unmount();
+    me = operator;
+    const cases: [string, string][] = [
+      [NEW, "Runs the hub's image."],
+      [OTHER, "The hub's image is of another repository: use minosctl manage on."],
+    ];
+    for (const [image, line] of cases) {
+      cluster = { ...base, attachment: { ...base.attachment, agentImage: image } };
+      const v = show();
+      expect(await screen.findByText(line)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+      v.unmount();
+    }
+  });
+
+  it("shows a failed update with the command that puts the previous image back", async () => {
+    updates = [update({ state: "failed", reason: "notBack", patchedAt: now, endedAt: now })];
+    hub();
+    show();
+    expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: the agent did not come back/)).toBeTruthy();
+    const cmds = screen.getByRole("list", { name: "Put the previous image back" });
+    expect(cmds.textContent).toContain(`--kube-context admin@alpha --agent-manage-image ${OLD}`);
+  });
+
+  it("says that the right is missing when the agent refused for it", async () => {
+    updates = [update({ state: "refused", reason: "noRight", endedAt: now })];
+    hub();
+    show();
+    expect(await screen.findByText(/Switch the mode on again with minosctl to allow updates/)).toBeTruthy();
+  });
+
+  it("tells an observe cluster to run attach again, and asks nothing of updates", async () => {
+    cluster = { ...base, attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } };
+    hub();
+    show();
+    expect(await screen.findByText("Attach again with the new image.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+  });
+});

@@ -107,6 +107,12 @@ type scripted struct {
 	applied   []linkclient.ApplyProgress
 	// reportErr, when set, fails every report of a run.
 	reportErr error
+	// agentUpdates makes the session say that the hub takes agent update
+	// reports; updated are the reports, as "request refused";
+	// updateErrs answer them one by one.
+	agentUpdates bool
+	updated      []string
+	updateErrs   []error
 }
 
 func (s *scripted) Binding() string {
@@ -236,7 +242,13 @@ func (s *scripted) Renew(context.Context) error {
 func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.note("hello stream=%s manage=%v version=%s gen=%s buffered=%d..%d", h.Stream, h.Manage, h.AgentVersion, h.KeyGeneration, h.BufferedLow, h.BufferedHigh)
+	update := ""
+	if h.Image != "" || h.Updates {
+		// Said only when the agent says them: the other tests read the
+		// line as it was.
+		update = fmt.Sprintf(" image=%s updates=%v", h.Image, h.Updates)
+	}
+	s.note("hello stream=%s manage=%v version=%s gen=%s buffered=%d..%d%s", h.Stream, h.Manage, h.AgentVersion, h.KeyGeneration, h.BufferedLow, h.BufferedHigh, update)
 	if s.lapsed() {
 		return linkclient.Session{}, linkclient.ErrExpired
 	}
@@ -251,7 +263,7 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 		}
 	}
 	s.epoch++
-	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits}, nil
+	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates}, nil
 }
 
 func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient.Snapshot, from int) (int, error) {

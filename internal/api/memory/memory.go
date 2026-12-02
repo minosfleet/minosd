@@ -72,6 +72,10 @@ type Server struct {
 	intentReports map[string]map[string]server.IntentReport
 	// applyRequests are the apply requests by id.
 	applyRequests map[string]*server.ApplyRequest
+	// agentUpdates are the agent updates by id; agentImages the image each
+	// cluster's agent said it runs.
+	agentUpdates map[string]*server.AgentUpdate
+	agentImages  map[string]string
 	// agentChooses are the clusters whose agent said it takes a request
 	// limited to chosen machines.
 	agentChooses map[string]bool
@@ -150,6 +154,8 @@ func New(refreshStep time.Duration) *Server {
 		intentLayers:   map[string]map[string]*server.IntentLayer{},
 		intentReports:  map[string]map[string]server.IntentReport{},
 		applyRequests:  map[string]*server.ApplyRequest{},
+		agentUpdates:   map[string]*server.AgentUpdate{},
+		agentImages:    map[string]string{},
 		agentChooses:   map[string]bool{},
 		agentLayers:    map[string]bool{},
 		events:         newEventLog(1000),

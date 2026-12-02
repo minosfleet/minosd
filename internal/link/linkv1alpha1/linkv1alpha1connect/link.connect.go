@@ -76,6 +76,9 @@ const (
 	AgentLinkApplyProgressProcedure = "/minosd.link.v1alpha1.AgentLink/ApplyProgress"
 	// AgentLinkApplyWaitProcedure is the fully-qualified name of the AgentLink's ApplyWait RPC.
 	AgentLinkApplyWaitProcedure = "/minosd.link.v1alpha1.AgentLink/ApplyWait"
+	// AgentLinkAgentUpdateReportProcedure is the fully-qualified name of the AgentLink's
+	// AgentUpdateReport RPC.
+	AgentLinkAgentUpdateReportProcedure = "/minosd.link.v1alpha1.AgentLink/AgentUpdateReport"
 )
 
 // AgentEnrolmentClient is a client for the minosd.link.v1alpha1.AgentEnrolment service.
@@ -191,6 +194,13 @@ type AgentLinkClient interface {
 	// poll. Only an agent in the manage mode asks, and only a hub whose
 	// Session said apply_wait is asked.
 	ApplyWait(context.Context, *connect.Request[linkv1alpha1.ApplyWaitRequest]) (*connect.Response[linkv1alpha1.ApplyWaitResponse], error)
+	// AgentUpdateReport says what the agent did with an agent update the hub
+	// offered (ApplyPollResponse.update): it changed the image of its own
+	// Deployment, or refused, with one word of a closed list. Only an agent
+	// in the manage mode whose Hello said agent_updates asks, and only a hub
+	// whose Session said agent_updates is asked. Whether the update is done
+	// is told by the next Hello's agent_image, not by this call.
+	AgentUpdateReport(context.Context, *connect.Request[linkv1alpha1.AgentUpdateReportRequest]) (*connect.Response[linkv1alpha1.AgentUpdateReportResponse], error)
 }
 
 // NewAgentLinkClient constructs a client for the minosd.link.v1alpha1.AgentLink service. By
@@ -258,20 +268,27 @@ func NewAgentLinkClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(agentLinkMethods.ByName("ApplyWait")),
 			connect.WithClientOptions(opts...),
 		),
+		agentUpdateReport: connect.NewClient[linkv1alpha1.AgentUpdateReportRequest, linkv1alpha1.AgentUpdateReportResponse](
+			httpClient,
+			baseURL+AgentLinkAgentUpdateReportProcedure,
+			connect.WithSchema(agentLinkMethods.ByName("AgentUpdateReport")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // agentLinkClient implements AgentLinkClient.
 type agentLinkClient struct {
-	renew         *connect.Client[linkv1alpha1.RenewRequest, linkv1alpha1.RenewResponse]
-	hello         *connect.Client[linkv1alpha1.HelloRequest, linkv1alpha1.HelloResponse]
-	snapshotChunk *connect.Client[linkv1alpha1.SnapshotChunkRequest, linkv1alpha1.SnapshotChunkResponse]
-	leave         *connect.Client[linkv1alpha1.LeaveRequest, linkv1alpha1.LeaveResponse]
-	intent        *connect.Client[linkv1alpha1.IntentRequest, linkv1alpha1.IntentResponse]
-	intentReport  *connect.Client[linkv1alpha1.IntentReportRequest, linkv1alpha1.IntentReportResponse]
-	applyPoll     *connect.Client[linkv1alpha1.ApplyPollRequest, linkv1alpha1.ApplyPollResponse]
-	applyProgress *connect.Client[linkv1alpha1.ApplyProgressRequest, linkv1alpha1.ApplyProgressResponse]
-	applyWait     *connect.Client[linkv1alpha1.ApplyWaitRequest, linkv1alpha1.ApplyWaitResponse]
+	renew             *connect.Client[linkv1alpha1.RenewRequest, linkv1alpha1.RenewResponse]
+	hello             *connect.Client[linkv1alpha1.HelloRequest, linkv1alpha1.HelloResponse]
+	snapshotChunk     *connect.Client[linkv1alpha1.SnapshotChunkRequest, linkv1alpha1.SnapshotChunkResponse]
+	leave             *connect.Client[linkv1alpha1.LeaveRequest, linkv1alpha1.LeaveResponse]
+	intent            *connect.Client[linkv1alpha1.IntentRequest, linkv1alpha1.IntentResponse]
+	intentReport      *connect.Client[linkv1alpha1.IntentReportRequest, linkv1alpha1.IntentReportResponse]
+	applyPoll         *connect.Client[linkv1alpha1.ApplyPollRequest, linkv1alpha1.ApplyPollResponse]
+	applyProgress     *connect.Client[linkv1alpha1.ApplyProgressRequest, linkv1alpha1.ApplyProgressResponse]
+	applyWait         *connect.Client[linkv1alpha1.ApplyWaitRequest, linkv1alpha1.ApplyWaitResponse]
+	agentUpdateReport *connect.Client[linkv1alpha1.AgentUpdateReportRequest, linkv1alpha1.AgentUpdateReportResponse]
 }
 
 // Renew calls minosd.link.v1alpha1.AgentLink.Renew.
@@ -319,6 +336,11 @@ func (c *agentLinkClient) ApplyWait(ctx context.Context, req *connect.Request[li
 	return c.applyWait.CallUnary(ctx, req)
 }
 
+// AgentUpdateReport calls minosd.link.v1alpha1.AgentLink.AgentUpdateReport.
+func (c *agentLinkClient) AgentUpdateReport(ctx context.Context, req *connect.Request[linkv1alpha1.AgentUpdateReportRequest]) (*connect.Response[linkv1alpha1.AgentUpdateReportResponse], error) {
+	return c.agentUpdateReport.CallUnary(ctx, req)
+}
+
 // AgentLinkHandler is an implementation of the minosd.link.v1alpha1.AgentLink service.
 type AgentLinkHandler interface {
 	// Renew returns a new certificate for the cluster and the binding of the
@@ -358,6 +380,13 @@ type AgentLinkHandler interface {
 	// poll. Only an agent in the manage mode asks, and only a hub whose
 	// Session said apply_wait is asked.
 	ApplyWait(context.Context, *connect.Request[linkv1alpha1.ApplyWaitRequest]) (*connect.Response[linkv1alpha1.ApplyWaitResponse], error)
+	// AgentUpdateReport says what the agent did with an agent update the hub
+	// offered (ApplyPollResponse.update): it changed the image of its own
+	// Deployment, or refused, with one word of a closed list. Only an agent
+	// in the manage mode whose Hello said agent_updates asks, and only a hub
+	// whose Session said agent_updates is asked. Whether the update is done
+	// is told by the next Hello's agent_image, not by this call.
+	AgentUpdateReport(context.Context, *connect.Request[linkv1alpha1.AgentUpdateReportRequest]) (*connect.Response[linkv1alpha1.AgentUpdateReportResponse], error)
 }
 
 // NewAgentLinkHandler builds an HTTP handler from the service implementation. It returns the path
@@ -421,6 +450,12 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 		connect.WithSchema(agentLinkMethods.ByName("ApplyWait")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentLinkAgentUpdateReportHandler := connect.NewUnaryHandler(
+		AgentLinkAgentUpdateReportProcedure,
+		svc.AgentUpdateReport,
+		connect.WithSchema(agentLinkMethods.ByName("AgentUpdateReport")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/minosd.link.v1alpha1.AgentLink/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentLinkRenewProcedure:
@@ -441,6 +476,8 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 			agentLinkApplyProgressHandler.ServeHTTP(w, r)
 		case AgentLinkApplyWaitProcedure:
 			agentLinkApplyWaitHandler.ServeHTTP(w, r)
+		case AgentLinkAgentUpdateReportProcedure:
+			agentLinkAgentUpdateReportHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -484,4 +521,8 @@ func (UnimplementedAgentLinkHandler) ApplyProgress(context.Context, *connect.Req
 
 func (UnimplementedAgentLinkHandler) ApplyWait(context.Context, *connect.Request[linkv1alpha1.ApplyWaitRequest]) (*connect.Response[linkv1alpha1.ApplyWaitResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.ApplyWait is not implemented"))
+}
+
+func (UnimplementedAgentLinkHandler) AgentUpdateReport(context.Context, *connect.Request[linkv1alpha1.AgentUpdateReportRequest]) (*connect.Response[linkv1alpha1.AgentUpdateReportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.AgentUpdateReport is not implemented"))
 }

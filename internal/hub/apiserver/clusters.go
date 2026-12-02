@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/minosfleet/minosd/internal/agentimage"
 	"github.com/minosfleet/minosd/internal/api/ids"
 	"github.com/minosfleet/minosd/internal/api/search"
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -90,7 +91,20 @@ func (s *Server) getCluster(ctx context.Context, q store.Queries, id string) (vi
 		return view, row, false, err
 	}
 	view, err = s.clusterView(row, obs)
+	if err != nil {
+		return view, row, false, err
+	}
+	image, err := agentImageOf(ctx, q, id)
+	withImage(&view, image)
 	return view, row, err == nil, err
+}
+
+// withImage shows the image the agent said it runs, only for an agent in
+// the manage mode (the only one that says it).
+func withImage(v *server.Cluster, image string) {
+	if image != "" && v.Attachment.Mode == server.Manage {
+		v.Attachment.AgentImage = &image
+	}
 }
 
 func clusterExists(ctx context.Context, q store.Queries, id string) (bool, error) {
@@ -204,6 +218,16 @@ func (s *Server) ListClusters(ctx context.Context, req server.ListClustersReques
 		for i := range observed {
 			byCluster[observed[i].ClusterID] = &observed[i]
 		}
+		said, err := q.ListAgentImages(ctx)
+		if err != nil {
+			return err
+		}
+		images := map[string]string{}
+		for _, a := range said {
+			if a.Image.Valid && agentimage.Valid(a.Image.String) == nil {
+				images[a.ClusterID] = a.Image.String
+			}
+		}
 		for _, row := range rows {
 			if !canSee(ctx, row.ID) {
 				continue
@@ -212,6 +236,7 @@ func (s *Server) ListClusters(ctx context.Context, req server.ListClustersReques
 			if err != nil {
 				return err
 			}
+			withImage(&c, images[row.ID])
 			health := server.HealthStatusUnknown
 			var versions []string
 			if c.Observed != nil {

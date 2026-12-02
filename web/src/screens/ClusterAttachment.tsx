@@ -24,6 +24,7 @@ import { useApplyWrite } from "../ui/applyWrite";
 import { Status } from "../ui/bits";
 import { Cmds } from "../ui/cluster";
 import { Card, Details } from "../ui/parts";
+import { AgentUpdateLine } from "../ui/AgentUpdate";
 import { switchable } from "../ui/ManageSwitch";
 import { useInventory } from "../api/inventory";
 import { plain, removalWords } from "../lib/inventory";
@@ -232,6 +233,8 @@ function Attachment({ c }: { c: Cluster }) {
           <Details
             items={[
               ["Version", c.attachment.agentVersion ? <span className="mono">{c.attachment.agentVersion}</span> : "—"],
+              ...(c.attachment.agentImage ? [["Image", <span className="mono">{c.attachment.agentImage}</span>] as [string, ReactNode]] : []),
+              ["Update", <AgentUpdateLine c={c} />],
               ["Where", <span className="mono">{inv.data?.namespace ?? "minosd-system"}/minosd-agent</span>],
               ["Last report", c.attachment.lastSeenAt ? <span>{ago(c.attachment.lastSeenAt, now)} ago · <span className="mono">{utc(c.attachment.lastSeenAt)}</span></span> : "—"],
               ["Attached", c.attachment.attachedAt ? <span className="mono">{utc(c.attachment.attachedAt)}</span> : "not yet"],

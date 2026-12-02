@@ -176,6 +176,9 @@ func (a *Agent) applyStep(ctx context.Context) (wait time.Duration, ended bool) 
 	if a.run != nil {
 		return a.reportRun(ctx, woken)
 	}
+	if a.updateReport != nil {
+		return a.reportUpdate(ctx)
+	}
 	if !woken && a.now().Before(a.nextPoll) {
 		return 0, false
 	}
@@ -191,6 +194,10 @@ func (a *Agent) applyStep(ctx context.Context) (wait time.Duration, ended bool) 
 	})
 	if done, w, ended := a.applyAnswer(ctx, "asking for an apply request", err); done || !ok {
 		return w, ended
+	}
+	if offer.Update != nil {
+		a.update(ctx, *offer.Update)
+		return a.reportUpdate(ctx)
 	}
 	a.start(ctx, offer)
 	return a.reportRun(ctx, true)

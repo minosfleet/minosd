@@ -36,6 +36,9 @@ import type {
 
 import type {
   AgentImages,
+  AgentUpdate,
+  AgentUpdatePage,
+  AgentUpdateProblem,
   ApplyCreateProblem,
   ApplyProblem,
   ApplyRequest,
@@ -85,6 +88,7 @@ import type {
   JoinTokenIssued,
   JoinTokenPage,
   LinkCA,
+  ListAgentUpdatesParams,
   ListApplyRequestsParams,
   ListAttachLinksParams,
   ListAuditEventsParams,
@@ -1178,6 +1182,321 @@ export function useListClusterAccess<TData = Awaited<ReturnType<typeof listClust
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListClusterAccessQueryOptions(clusterId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateAgentUpdateUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/agent-updates`
+}
+
+/**
+ * Ask the cluster's agent to change the image of its own container to the hub's manage image. The
+ * request has no body: the image is the hub's. Returns at once with the update, requested; poll it
+ * or follow the event stream until its state is final. One update of a cluster is open at a time;
+ * one the rules refuse gets 409 with the rule. Nothing changes in the cluster until the agent takes
+ * it. An update is never deleted; the newest 100 of a cluster are kept.
+ */
+export const createAgentUpdate = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<AgentUpdate> => {
+
+  return apiFetch<AgentUpdate>(getCreateAgentUpdateUrl(clusterId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateAgentUpdateMutationKey = () => ['createAgentUpdate'] as const;
+
+export const getCreateAgentUpdateMutationOptions = <TError = Problem | AgentUpdateProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAgentUpdate>>, TError,CreateAgentUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAgentUpdate>>, TError,CreateAgentUpdateMutationVariables, TContext> => {
+
+const mutationKey = getCreateAgentUpdateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAgentUpdate>>, CreateAgentUpdateMutationVariables> = (props) => {
+          const {clusterId} = props ?? {};
+
+          return  createAgentUpdate(clusterId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAgentUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof createAgentUpdate>>>
+
+    export type CreateAgentUpdateMutationError = Problem | AgentUpdateProblem
+    export type CreateAgentUpdateMutationVariables = {clusterId: string}
+
+    /**
+ * Ask the cluster's agent to change the image of its own container to the hub's manage image. The
+ * request has no body: the image is the hub's. Returns at once with the update, requested; poll it
+ * or follow the event stream until its state is final. One update of a cluster is open at a time;
+ * one the rules refuse gets 409 with the rule. Nothing changes in the cluster until the agent takes
+ * it. An update is never deleted; the newest 100 of a cluster are kept.
+ */
+export const useCreateAgentUpdate = <TError = Problem | AgentUpdateProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAgentUpdate>>, TError,CreateAgentUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createAgentUpdate>>,
+        TError,
+        CreateAgentUpdateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateAgentUpdateMutationOptions(options), queryClient);
+    }
+
+export const getListAgentUpdatesUrl = (clusterId: string,
+    params?: ListAgentUpdatesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["state"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/agent-updates?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/agent-updates`
+}
+
+/**
+ * List the cluster's agent updates, newest first by default.
+ */
+export const listAgentUpdates = async (clusterId: string,
+    params?: ListAgentUpdatesParams, options?: Parameters<typeof apiFetch>[1]): Promise<AgentUpdatePage> => {
+
+  return apiFetch<AgentUpdatePage>(getListAgentUpdatesUrl(clusterId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAgentUpdatesQueryKey = (clusterId: string,
+    params?: ListAgentUpdatesParams,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/agent-updates`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAgentUpdatesQueryOptions = <TData = Awaited<ReturnType<typeof listAgentUpdates>>, TError = Problem>(clusterId: string,
+    params?: ListAgentUpdatesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAgentUpdates>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAgentUpdatesQueryKey(clusterId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAgentUpdates>>> = ({ signal }) => listAgentUpdates(clusterId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAgentUpdates>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAgentUpdatesQueryResult = NonNullable<Awaited<ReturnType<typeof listAgentUpdates>>>
+export type ListAgentUpdatesQueryError = Problem
+
+
+/** List the cluster's agent updates, newest first by default. */
+export function useListAgentUpdates<TData = Awaited<ReturnType<typeof listAgentUpdates>>, TError = Problem>(
+ clusterId: string,
+    params: undefined |  ListAgentUpdatesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAgentUpdates>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAgentUpdates>>,
+          TError,
+          Awaited<ReturnType<typeof listAgentUpdates>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's agent updates, newest first by default. */
+export function useListAgentUpdates<TData = Awaited<ReturnType<typeof listAgentUpdates>>, TError = Problem>(
+ clusterId: string,
+    params?: ListAgentUpdatesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAgentUpdates>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAgentUpdates>>,
+          TError,
+          Awaited<ReturnType<typeof listAgentUpdates>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's agent updates, newest first by default. */
+export function useListAgentUpdates<TData = Awaited<ReturnType<typeof listAgentUpdates>>, TError = Problem>(
+ clusterId: string,
+    params?: ListAgentUpdatesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAgentUpdates>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's agent updates, newest first by default. */
+export function useListAgentUpdates<TData = Awaited<ReturnType<typeof listAgentUpdates>>, TError = Problem>(
+ clusterId: string,
+    params?: ListAgentUpdatesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAgentUpdates>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAgentUpdatesQueryOptions(clusterId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAgentUpdateUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/agent-updates/${id}`
+}
+
+/**
+ * Read one agent update.
+ */
+export const getAgentUpdate = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<AgentUpdate> => {
+
+  return apiFetch<AgentUpdate>(getGetAgentUpdateUrl(clusterId,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAgentUpdateQueryKey = (clusterId: string,
+    id: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/agent-updates/${id}`
+    ] as const;
+    }
+
+
+export const getGetAgentUpdateQueryOptions = <TData = Awaited<ReturnType<typeof getAgentUpdate>>, TError = Problem>(clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentUpdate>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAgentUpdateQueryKey(clusterId,id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAgentUpdate>>> = ({ signal }) => getAgentUpdate(clusterId,id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAgentUpdate>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAgentUpdateQueryResult = NonNullable<Awaited<ReturnType<typeof getAgentUpdate>>>
+export type GetAgentUpdateQueryError = Problem
+
+
+/** Read one agent update. */
+export function useGetAgentUpdate<TData = Awaited<ReturnType<typeof getAgentUpdate>>, TError = Problem>(
+ clusterId: string,
+    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentUpdate>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAgentUpdate>>,
+          TError,
+          Awaited<ReturnType<typeof getAgentUpdate>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one agent update. */
+export function useGetAgentUpdate<TData = Awaited<ReturnType<typeof getAgentUpdate>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentUpdate>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAgentUpdate>>,
+          TError,
+          Awaited<ReturnType<typeof getAgentUpdate>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one agent update. */
+export function useGetAgentUpdate<TData = Awaited<ReturnType<typeof getAgentUpdate>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentUpdate>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one agent update. */
+export function useGetAgentUpdate<TData = Awaited<ReturnType<typeof getAgentUpdate>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentUpdate>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAgentUpdateQueryOptions(clusterId,id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

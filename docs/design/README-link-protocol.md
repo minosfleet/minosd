@@ -95,7 +95,8 @@ an error in the specification or in the run.
   snapshot. One stated exception, in the code and not in the model: an
   agent in the manage mode, which the owner sets in the cluster, asks for
   apply requests, and a reply may give it one or ask it to stop the one it
-  runs ("Apply requests", below). One call of that agent, `ApplyWait`, is
+  runs ("Apply requests", below), or give it an agent update: change the
+  image of its own container ("Agent updates", below). One call of that agent, `ApplyWait`, is
   answered late on purpose: the hub holds it a few seconds and answers it
   with a word that the cluster's requests changed, so that the agent asks
   now; the word carries nothing and asks for nothing the agent would not
@@ -143,9 +144,10 @@ and, except `Hello`, the `epoch`.
 | `Leave` | epoch, stream | `Left`, `Fenced`, `Unknown`, `Revoked` |
 | `Intent` | epoch, stream | `Intent(text, version, digest)`, `None`, `Fenced`, `Unknown`, `Revoked` |
 | `IntentReport` | epoch, stream, machine, intent version and digest, Talos version, a state per path | `Taken`, `Changed`, `Fenced`, `Unknown`, `Revoked`, `report` |
-| `ApplyPoll` | epoch, stream | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `None`, `Fenced`, `Unknown`, `Revoked` |
+| `ApplyPoll` | epoch, stream | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `Update(update, image)`, `None`, `Fenced`, `Unknown`, `Revoked` |
 | `ApplyProgress` | epoch, stream, request, running or ended, a state and a reason per machine, or why the run reached no machine | `Taken(stop)`, `Unknown request`, `Fenced`, `Unknown`, `Revoked`, `report` |
 | `ApplyWait` | epoch, stream, the mark of the last answer | `Word(mark)`, `Quiet(mark)`, `Fenced`, `Unknown`, `Revoked`, `request` |
+| `AgentUpdateReport` | epoch, stream, update, a refusal word or none | `Taken`, `Unknown update`, `Fenced`, `Unknown`, `Revoked`, `request`, `report` |
 
 What the replies mean:
 
@@ -523,6 +525,48 @@ to its configuration from before when its window ends. The tests are in
 the agent's in `internal/agent/run/apply_test.go`,
 `internal/agent/run/words_test.go` and, over the hub's own listener,
 `internal/agent/run/hubapply_test.go`.
+
+**Agent updates (in the code, not transitions of the model).** The owner
+asks through the API that the agent of a cluster in the manage mode change
+the image of its own container to the hub's manage image. The request
+carries no image: the hub names its own.
+
+1. `Hello` in the manage mode carries `agent_image`, the image the agent
+   read from its own Deployment (the one with attach's mark), and
+   `agent_updates` when it takes an update. The hub keeps the image only in
+   the pinned form (`registry/name[:tag]@sha256:<64 hex>`) and only from an
+   agent that says the manage mode; an agent that says another mode says
+   no image, and its open update fails. A `Session` says `agent_updates`
+   when the hub takes them.
+2. `ApplyPoll` answers `Update(update, image)` only to the session whose
+   `Hello` said the manage mode and `agent_updates`, only when it gives no
+   apply request, and only once: the update is then sent, and is not
+   offered again. An update whose image is no longer the hub's manage image
+   fails instead. It is a reply of its own: an agent that does not know it
+   takes it for an answer it cannot read and does nothing.
+3. The agent refuses unless it is in the manage mode, the image is in the
+   pinned form, of the same repository (registry and name) as the image it
+   runs, with another digest, and its Deployment is attach's. Otherwise it
+   writes an Event naming both images and sends a JSON patch to its own
+   Deployment that tests attach's mark, the container's name and the
+   current image, then replaces the image; nothing else. The cluster's
+   right for it is one rule of the manage mode's Role (`get` and `patch` of
+   the Deployment `minosd-agent`); without it the patch is refused.
+4. `AgentUpdateReport` says what the agent did: no word when the patch
+   was taken, or one word of a closed list. A report of an update not given
+   in that session is answered `Unknown update`; a word outside the list is
+   refused (`report`). A refusal ends the update `refused`.
+5. The update is `done` when a later `Hello` says the new image; it fails
+   when the agent does not take it within ten minutes, or does not come
+   back with the new image within ten minutes of taking it. The
+   Deployment is Recreate: if the new image does not start, the cluster has
+   no agent, and the owner puts the previous image back with minosctl or
+   kubectl.
+
+The tests are in `internal/link/update_test.go`, the hub's in
+`internal/hub/apiserver/agentupdates_test.go`, the agent's in
+`internal/agent/run/update_test.go` and
+`internal/agent/apply/selfupdate_test.go`.
 
 **H5 The owner**
 

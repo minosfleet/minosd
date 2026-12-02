@@ -132,6 +132,12 @@ var rules = map[string]rule{
 	// clusters the caller may read, as the list of clusters does.
 	"listFleetApplyRequests": {role: Viewer, where: anywhere},
 
+	// Agent updates: asked for by whoever may ask for an apply request of
+	// the cluster, read by its viewers.
+	"createAgentUpdate": {role: Operator, where: onCluster, param: "clusterId"},
+	"listAgentUpdates":  {role: Viewer, where: onCluster, param: "clusterId"},
+	"getAgentUpdate":    {role: Viewer, where: onCluster, param: "clusterId"},
+
 	"listMachines":   {role: Viewer, where: anywhere},
 	"getMachine":     {role: Viewer, where: anywhere},
 	"listChanges":    {role: Viewer, where: anywhere},

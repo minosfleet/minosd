@@ -64,6 +64,14 @@ model Attachment {
   /** Version of the agent, from its last report. */
   agentVersion?: string;
 
+  /**
+   * The image the agent said it runs in its last session, pinned by digest. Only an agent in the
+   * manage mode reads its own Deployment for it and says it; absent otherwise, and from an agent of an
+   * earlier version.
+   */
+  @maxLength(512)
+  agentImage?: string;
+
   /** When the agent first joined. */
   attachedAt?: utcDateTime;
 
