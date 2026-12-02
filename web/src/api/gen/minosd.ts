@@ -101,6 +101,7 @@ import type {
   ListIntentReportsParams,
   ListJoinTokensParams,
   ListMachinesParams,
+  ListNotificationsParams,
   ListOperationsParams,
   ListRoleBindingsParams,
   ListTokensParams,
@@ -108,6 +109,9 @@ import type {
   LoginCodeExchange,
   Machine,
   MachinePage,
+  NotificationPage,
+  NotificationReadMark,
+  NotificationReadMarkReplace,
   Operation,
   OperationPage,
   Problem,
@@ -6264,6 +6268,340 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Pro
 
 
 
+
+export const getListNotificationsUrl = (params?: ListNotificationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1alpha1/notifications?${stringifiedParams}` : `/api/v1alpha1/notifications`
+}
+
+/**
+ * List the notifications of the clusters the caller may read, newest first by default: the
+ * same rule as the list of clusters, decided at each read.
+ */
+export const listNotifications = async (params?: ListNotificationsParams, options?: Parameters<typeof apiFetch>[1]): Promise<NotificationPage> => {
+
+  return apiFetch<NotificationPage>(getListNotificationsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListNotificationsQueryKey = (params?: ListNotificationsParams,) => {
+    return [
+    `/api/v1alpha1/notifications`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListNotificationsQueryOptions = <TData = Awaited<ReturnType<typeof listNotifications>>, TError = Problem>(params?: ListNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListNotificationsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listNotifications>>> = ({ signal }) => listNotifications(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListNotificationsQueryResult = NonNullable<Awaited<ReturnType<typeof listNotifications>>>
+export type ListNotificationsQueryError = Problem
+
+
+/**
+ * List the notifications of the clusters the caller may read, newest first by default: the
+ * same rule as the list of clusters, decided at each read.
+ */
+export function useListNotifications<TData = Awaited<ReturnType<typeof listNotifications>>, TError = Problem>(
+ params: undefined |  ListNotificationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listNotifications>>,
+          TError,
+          Awaited<ReturnType<typeof listNotifications>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the notifications of the clusters the caller may read, newest first by default: the
+ * same rule as the list of clusters, decided at each read.
+ */
+export function useListNotifications<TData = Awaited<ReturnType<typeof listNotifications>>, TError = Problem>(
+ params?: ListNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listNotifications>>,
+          TError,
+          Awaited<ReturnType<typeof listNotifications>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the notifications of the clusters the caller may read, newest first by default: the
+ * same rule as the list of clusters, decided at each read.
+ */
+export function useListNotifications<TData = Awaited<ReturnType<typeof listNotifications>>, TError = Problem>(
+ params?: ListNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * List the notifications of the clusters the caller may read, newest first by default: the
+ * same rule as the list of clusters, decided at each read.
+ */
+export function useListNotifications<TData = Awaited<ReturnType<typeof listNotifications>>, TError = Problem>(
+ params?: ListNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotifications>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListNotificationsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetNotificationReadMarkUrl = () => {
+
+
+
+
+  return `/api/v1alpha1/notifications/read-mark`
+}
+
+/**
+ * Read the caller's read mark and how many notifications the caller may read are newer. One
+ * mark per person (a browser session and the token of their `minosctl login` share it) and per
+ * token of the kind api; it goes with its person or token.
+ */
+export const getNotificationReadMark = async ( options?: Parameters<typeof apiFetch>[1]): Promise<NotificationReadMark> => {
+
+  return apiFetch<NotificationReadMark>(getGetNotificationReadMarkUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetNotificationReadMarkQueryKey = () => {
+    return [
+    `/api/v1alpha1/notifications/read-mark`
+    ] as const;
+    }
+
+
+export const getGetNotificationReadMarkQueryOptions = <TData = Awaited<ReturnType<typeof getNotificationReadMark>>, TError = Problem>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNotificationReadMark>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNotificationReadMarkQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNotificationReadMark>>> = ({ signal }) => getNotificationReadMark({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNotificationReadMark>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetNotificationReadMarkQueryResult = NonNullable<Awaited<ReturnType<typeof getNotificationReadMark>>>
+export type GetNotificationReadMarkQueryError = Problem
+
+
+/**
+ * Read the caller's read mark and how many notifications the caller may read are newer. One
+ * mark per person (a browser session and the token of their `minosctl login` share it) and per
+ * token of the kind api; it goes with its person or token.
+ */
+export function useGetNotificationReadMark<TData = Awaited<ReturnType<typeof getNotificationReadMark>>, TError = Problem>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNotificationReadMark>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNotificationReadMark>>,
+          TError,
+          Awaited<ReturnType<typeof getNotificationReadMark>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the caller's read mark and how many notifications the caller may read are newer. One
+ * mark per person (a browser session and the token of their `minosctl login` share it) and per
+ * token of the kind api; it goes with its person or token.
+ */
+export function useGetNotificationReadMark<TData = Awaited<ReturnType<typeof getNotificationReadMark>>, TError = Problem>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNotificationReadMark>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNotificationReadMark>>,
+          TError,
+          Awaited<ReturnType<typeof getNotificationReadMark>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the caller's read mark and how many notifications the caller may read are newer. One
+ * mark per person (a browser session and the token of their `minosctl login` share it) and per
+ * token of the kind api; it goes with its person or token.
+ */
+export function useGetNotificationReadMark<TData = Awaited<ReturnType<typeof getNotificationReadMark>>, TError = Problem>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNotificationReadMark>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the caller's read mark and how many notifications the caller may read are newer. One
+ * mark per person (a browser session and the token of their `minosctl login` share it) and per
+ * token of the kind api; it goes with its person or token.
+ */
+export function useGetNotificationReadMark<TData = Awaited<ReturnType<typeof getNotificationReadMark>>, TError = Problem>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNotificationReadMark>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNotificationReadMarkQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getReplaceNotificationReadMarkUrl = () => {
+
+
+
+
+  return `/api/v1alpha1/notifications/read-mark`
+}
+
+/**
+ * Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+ * and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+ * number of the newest notification it showed. If-Match carries the etag of the last read, or
+ * "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+ */
+export const replaceNotificationReadMark = async (notificationReadMarkReplace: NotificationReadMarkReplace, options?: Parameters<typeof apiFetch>[1]): Promise<NotificationReadMark> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<NotificationReadMark>(getReplaceNotificationReadMarkUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(notificationReadMarkReplace)
+  }
+);}
+
+
+
+
+
+export const getReplaceNotificationReadMarkMutationKey = () => ['replaceNotificationReadMark'] as const;
+
+export const getReplaceNotificationReadMarkMutationOptions = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceNotificationReadMark>>, TError,ReplaceNotificationReadMarkMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaceNotificationReadMark>>, TError,ReplaceNotificationReadMarkMutationVariables, TContext> => {
+
+const mutationKey = getReplaceNotificationReadMarkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaceNotificationReadMark>>, ReplaceNotificationReadMarkMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  replaceNotificationReadMark(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaceNotificationReadMarkMutationResult = NonNullable<Awaited<ReturnType<typeof replaceNotificationReadMark>>>
+    export type ReplaceNotificationReadMarkMutationBody = NotificationReadMarkReplace
+    export type ReplaceNotificationReadMarkMutationError = Problem
+    export type ReplaceNotificationReadMarkMutationVariables = {data: NotificationReadMarkReplace}
+
+    /**
+ * Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
+ * and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+ * number of the newest notification it showed. If-Match carries the etag of the last read, or
+ * "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
+ */
+export const useReplaceNotificationReadMark = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceNotificationReadMark>>, TError,ReplaceNotificationReadMarkMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaceNotificationReadMark>>,
+        TError,
+        ReplaceNotificationReadMarkMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaceNotificationReadMarkMutationOptions(options), queryClient);
+    }
 
 export const getListOperationsUrl = (params?: ListOperationsParams,) => {
   const normalizedParams = new URLSearchParams();

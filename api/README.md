@@ -53,6 +53,7 @@ generator), `redocly.yaml` and `lint/` (lint rules), `package.json` and
 | History | `/clusters/{clusterId}/history` | list: the cluster's kept intent versions, apply requests and observed changes in one feed, newest first, filtered by kind; read-only, stored nowhere ([docs/hub.md](../docs/hub.md#a-clusters-history)) |
 | Apply requests | `/clusters/{clusterId}/apply-requests`, `.../{id}`, `.../{id}/cancel` | create, list, read, cancel: the owner asks the cluster's agent, in the manage mode, to apply a version of the intent ([docs/hub.md](../docs/hub.md#apply-requests)) |
 | Apply requests of the fleet | `/apply-requests` | list: the requests of every cluster the caller may read, by the rule of the list of clusters; read-only |
+| Notifications | `/notifications`, `/notifications/read-mark` | list: the newest notifications of the clusters the caller may read (an apply request ended, a cluster went disconnected or came back, an agent said goodbye); read and replace the caller's read mark, which only moves forward ([docs/hub.md](../docs/hub.md#notifications)) |
 | Users | `/users`, `/users/{id}` | create, list, read, replace, delete |
 | Groups | `/groups` | list: the groups of users' last sign-ins; nothing writes them (they belong to the identity provider) |
 | Role bindings | `/role-bindings`, `/role-bindings/{id}` | create, list, read, replace, delete: a role on the fleet, on chosen clusters, or on clusters by labels |

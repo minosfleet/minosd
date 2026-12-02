@@ -87,6 +87,19 @@ header.top kbd { margin-left: auto; background: transparent; color: var(--top-te
 .menu input.filter { margin: 4px 0; }
 .scope-menu { position: fixed; top: 44px; left: 232px; width: 320px; }
 .who-menu { position: fixed; top: 44px; right: 12px; width: 300px; }
+/* The bell: the count keeps its width when it is empty, so nothing moves when it arrives. */
+.bell { padding: 0 6px; gap: 3px; }
+.bell .i { width: 16px; height: 16px; }
+.bell .cnt { width: 30px; height: 16px; padding: 0; border-radius: 8px; background: var(--accent-solid); color: var(--accent-ink); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.bell .cnt[data-zero] { visibility: hidden; }
+.bell-menu { position: fixed; top: 44px; right: 12px; width: 360px; max-height: min(480px, calc(100vh - 60px)); overflow: auto; }
+.bell-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; }
+.bell-menu > a.note { align-items: baseline; }
+.bell-menu .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; align-self: center; }
+.bell-menu .unread .dot { background: var(--accent-solid); }
+.bell-menu .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bell-menu .what b { font-weight: 600; }
+.bell-menu small { color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .who-menu .so { padding: 6px 10px 6px; }
 .who-menu .so .btn { width: 100%; justify-content: center; }
 .kebab { width: 28px; height: 28px; display: inline-grid; place-items: center; border: 0; border-radius: var(--r); background: none; color: var(--fg-3); cursor: pointer; }
@@ -646,3 +659,4 @@ pre.diff .del { color: var(--crit); }
 .newgrant .acts { display: flex; gap: 8px; justify-content: flex-end; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
 .chips .x { background: none; border: 0; padding: 0 0 0 4px; color: inherit; cursor: pointer; }
+.bell-head .lnk:disabled { color: var(--fg-3); cursor: default; text-decoration: none; }

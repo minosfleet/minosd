@@ -44,6 +44,7 @@ import Settings from "./Settings";
 import inventoryData from "../lib/attach-inventory.gen.json";
 import AddPanel from "./ClustersAdd";
 import RemovePanel from "./ClustersRemove";
+import { BellItems } from "../shell/bell";
 import { listedKeys } from "../shell/keylist";
 import { NoRole, SignedOut, SignIn, SignOutFailed, Unreachable, WhoAmI } from "../shell/session";
 import { ApiError } from "../api/fetcher";
@@ -679,6 +680,29 @@ describe("the word budget of who is signed in", () => {
     report(name, c);
     expect(longSentences(c)).toEqual([]);
     expect(c.view).toBeLessThanOrEqual(SESSION_CAPS[name]!);
+  });
+});
+
+// The bell's list: its heading and its one action; the notifications are
+// rows (data: a cluster's name, what happened, when). Its count plus 10%.
+describe("the word budget of the bell", () => {
+  const items = [
+    { id: "2", sequence: 2, at: "2026-12-02T10:00:00Z", clusterId: "cl-a", kind: "applyEnded" as const, outcome: "failed" as const, applyRequestId: "ar-1" },
+    { id: "1", sequence: 1, at: "2026-12-02T09:00:00Z", clusterId: "cl-a", kind: "disconnected" as const },
+  ];
+  it.each([
+    ["with notifications", items, 5],
+    ["with none", [], 7],
+  ] as const)("%s", (name, shownItems, cap) => {
+    const { container } = render(
+      <MemoryRouter>
+        <BellItems items={[...shownItems]} names={new Map([["cl-a", "alpha"]])} readThrough={1} now={0} failed={false} busy={false} onMarkAll={() => {}} onPick={() => {}} />
+      </MemoryRouter>,
+    );
+    const c = countWords(container);
+    report(`the bell, ${name}`, c);
+    expect(longSentences(c)).toEqual([]);
+    expect(c.view).toBeLessThanOrEqual(cap);
   });
 });
 

@@ -1084,6 +1084,9 @@ Every table is recorded with its class in the table `table_classes`:
   versions of each cluster with the layers each had, trimmed when one is
   saved, kept after the intent is deleted: a record of what the owner asked
   the hub for, not the cluster's configuration),
+  the notifications of the bell and each person's or token's read mark
+  (`notifications`, the newest 1,000 of the hub, deleted with their
+  cluster; `notification_read_marks`, deleted with their person or token),
   and the history of observed changes and of where a cluster's view jumped
   (`link_gaps`, the newest 1,000 of each cluster: writing one deletes the
   older ones, and no other change of them is allowed): the hub's own
@@ -1176,6 +1179,53 @@ and **Diff with N**, which read the kept versions and compare them line by
 line in the browser. An apply's **Details** opens the request on the Intent
 tab. The keys are those of the other tabs: the digits and `[ ]` switch
 tabs, `j`/`k` move between entries and Enter opens the entry's first link.
+
+## Notifications
+
+The bell in the top bar of the console reads `GET /notifications`: a short
+feed, newest first, of a closed list of events the hub saw
+([ADR-0094](adr/0094-notifications.md)):
+
+- **`applyEnded`:** an apply request of the cluster ended, with an
+  `outcome`: `succeeded`, `failed` (a machine was not confirmed, or the run
+  ended unexpectedly), `refused` (nothing was given to the machines, or the
+  agent refused the run before any of them), `stopped` (the hub lost the
+  agent while it ran) or `canceled`, and the request's id. A revert is an
+  apply request and is included.
+- **`disconnected`:** the cluster's agent stopped reporting for the
+  `--agent-silence` time. `stale` alone is not a notification.
+- **`reconnected`:** it reports again after it was shown disconnected.
+- **`goodbye`:** the agent said goodbye: its Deployment was deleted in the
+  cluster.
+
+A notification holds its sequence number, its time, the cluster's id, its
+kind, and for an apply its outcome and request id: nothing from the
+cluster, no value and no text. The console reads the cluster's name from
+the cluster. Observed changes are not notifications; the cluster's history
+holds them.
+
+A caller sees the notifications of the clusters it may read, decided at
+each read with the rule of the list of clusters: a binding to the fleet, to
+chosen clusters, or by labels, so a cluster that loses a label also leaves
+the bell of those it reached by it. The event stream sends a `notification`
+event only to the same callers.
+
+The hub keeps the newest 1,000; a notification goes with its cluster. Each
+hub process notices the events it watches and writes them with a key made
+from stored data (the request and its final state; the cluster and the
+report time it went silent after; the session that said goodbye), so
+several processes on one PostgreSQL write one notification of each event.
+A hub that starts while a cluster is disconnected says nothing of it; a
+hub that was down when an event happened does not notice it later.
+
+**Read marks.** `GET /notifications/read-mark` gives the caller's mark
+(`readThrough`, a sequence number) and how many of the notifications it may
+read are newer (`unread`). A person has one mark, for the console and the
+token of their `minosctl login` alike; a token of the kind `api` has its
+own. `PUT` with `{"readThrough": n}` and `If-Match` moves it to the larger
+of the two: it never goes back, and the same request sent twice changes
+nothing. The mark goes with its person or token. **Mark all read** in the
+console sets it to the newest notification shown.
 
 ## Validation of an intent's text
 

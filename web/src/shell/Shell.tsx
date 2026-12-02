@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 
-import { getGetClusterQueryOptions, getGetMachineQueryOptions } from "../api/gen/minosd";
+import { getGetClusterQueryOptions, getGetMachineQueryOptions, getGetNotificationReadMarkQueryOptions } from "../api/gen/minosd";
 import type { Caller, Cluster } from "../api/gen/minosd.schemas";
 import { useLiveUpdates, type LiveState } from "../api/live";
 import { healthTone, lastKnown } from "../lib/tone";
@@ -27,6 +27,7 @@ import { effectiveTheme, setTheme, THEME_EVENT } from "./theme";
 const Palette = lazy(() => import("./overlays").then((m) => ({ default: m.Palette })));
 const KeysDialog = lazy(() => import("./overlays").then((m) => ({ default: m.KeysDialog })));
 const ScopeList = lazy(() => import("./scope"));
+const BellList = lazy(() => import("./bell"));
 
 /** The cluster an address is about: its own pages, or a machine's, through the machine. */
 function useScopeCluster(pathname: string): { id?: string; rest?: string; cluster?: Cluster; machine: boolean } {
@@ -142,6 +143,7 @@ export function Shell({ children, me }: { children: ReactNode; me?: Caller }) {
           </button>
           <span className="spacer" />
           <Running />
+          <Bell />
           <Live state={live} />
           <button className="tbtn keysbtn" type="button" onClick={api.openKeys} aria-label="Keys" title="Keys (?)" aria-keyshortcuts="?">
             <Icon name="keyboard" />
@@ -193,6 +195,42 @@ function Scope({ cluster, id, name }: { cluster: boolean; id?: string; name?: st
         {open && (
           <Suspense fallback={null}>
             <ScopeList current={id} onPick={close} />
+          </Suspense>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * The bell: how many notifications of the clusters the caller may read are
+ * newer than the caller's read mark, and their list in a menu. The count
+ * keeps its place when it is empty, so that nothing moves when it arrives.
+ */
+function Bell() {
+  const mark = useQuery({ ...getGetNotificationReadMarkQueryOptions(), retry: false });
+  const [open, setOpen] = useState(false);
+  const pop = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => pop.current?.hidePopover?.(), []);
+  const n = mark.data?.unread ?? 0;
+  return (
+    <>
+      <button
+        type="button"
+        className="tbtn bell"
+        popoverTarget="bell-menu"
+        aria-label={n > 0 ? `Notifications, ${n} unread` : "Notifications"}
+        title="Notifications"
+      >
+        <Icon name="bell" />
+        <span className="cnt" data-zero={n === 0 ? "" : undefined} aria-hidden="true">
+          {n > 99 ? "99+" : n}
+        </span>
+      </button>
+      <div id="bell-menu" className="menu bell-menu" popover="auto" ref={pop} onToggle={(e) => setOpen((e.nativeEvent as ToggleEvent).newState === "open")}>
+        {open && (
+          <Suspense fallback={null}>
+            <BellList onPick={close} />
           </Suspense>
         )}
       </div>

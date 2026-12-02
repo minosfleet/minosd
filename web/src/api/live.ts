@@ -29,6 +29,8 @@ const affects: Record<string, string[]> = {
   intentReport: ["clusters", "machines"],
   attachLink: ["clusters"],
   applyRequest: ["clusters", "apply-requests"],
+  // The list of the bell and the caller's count of what is new.
+  notification: ["notifications"],
 };
 
 const prefix = "/api/v1alpha1/";
