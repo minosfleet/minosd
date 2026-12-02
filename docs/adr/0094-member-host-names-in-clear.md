@@ -1,4 +1,4 @@
-# 0093. A machine's host name leaves the cluster in clear when it has the form of a DNS name
+# 0094. A machine's host name leaves the cluster in clear when it has the form of a DNS name
 
 Date: 2026-12-02
 

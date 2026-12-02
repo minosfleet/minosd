@@ -117,4 +117,4 @@ stay digests ([ADR-0068](0068-machine-named-by-node-ip.md)).
 Later (2026-12-02): the host name of a member and of an etcd member leaves
 in clear when it has the strict form of a DNS name, and the machine is
 named by it; it is still read at its node IP
-([ADR-0093](0093-member-host-names-in-clear.md)).
+([ADR-0094](0094-member-host-names-in-clear.md)).

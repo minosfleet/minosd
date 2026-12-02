@@ -182,7 +182,7 @@ and keeps there ([ADR-0017](adr/0017-agent-link.md),
 What does leave, in clear, is the owner's text where it has an allowed
 form: the name of a document, an image reference, an address, a machine's
 host name in the form of a DNS name
-([ADR-0093](adr/0093-member-host-names-in-clear.md)). A secret
+([ADR-0094](adr/0094-member-host-names-in-clear.md)). A secret
 written into an image tag leaves with the image reference. The exact
 rules are on [what the agent observes](design/agent-observe.md).
 

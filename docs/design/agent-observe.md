@@ -239,7 +239,7 @@ The hub holds a clear host name to the same form and refuses a report that
 holds other text there. An agent sends it in clear only to a hub whose
 session says it takes it; an older hub is sent its digest. The member's id (the
 node name) is a digest, and in the configuration a host name is a digest
-too ([ADR-0093](../adr/0093-member-host-names-in-clear.md)). A machine is
+too ([ADR-0094](../adr/0094-member-host-names-in-clear.md)). A machine is
 named by its host name and read at its node IP, the address Talos gives the kubelet and Kubernetes shows as
 the node's `InternalIP` (the resource `NodeIPs.kubernetes.talos.dev`, read
 at the member's first address), when that is one of the addresses the
