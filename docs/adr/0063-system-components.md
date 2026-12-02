@@ -90,3 +90,13 @@ Deployment returns its pod template with every environment value.
   images of one object are sent (more is `moreImages`), at most 8 are shown.
 - Only what is shown leaves: name, ready and desired, images, versions.
   Restarts, up-to-date and available counts are not read.
+
+Later (2026-12-03): etcd's status on each control plane now also carries
+its own member id (in clear: etcd draws it, as the member's name already
+shows), the number of errors it reports (never their text) and whether it
+knows a leader. The hub matches each etcd member to the one control plane
+whose etcd names it, and shows the member healthy only when that etcd
+reports no error, knows a leader, and Talos's etcd service there is running
+and healthy; a member no control plane names, or two do, stays unknown, as
+does every member reported by an older agent. The same test the apply
+engine uses for its etcd gate, without the alarm list.

@@ -43,8 +43,9 @@ const (
 	// KindKubeletStatus is the image of the kubelet of one machine (Talos
 	// 1.14 and later).
 	KindKubeletStatus = "talos/kubelet-status"
-	// KindEtcdStatus is the version etcd reports on one control plane
-	// machine.
+	// KindEtcdStatus is what etcd reports about itself on one control plane
+	// machine: its version, its member id, a count of its errors and
+	// whether it knows a leader.
 	KindEtcdStatus = "talos/etcd-status"
 	// KindDeployment and KindDaemonSet are workloads of kube-system. They
 	// are of the cluster, not of a machine: their Machine is empty.
@@ -344,8 +345,19 @@ func (b *builder) kubeletStatus(addr, image string) {
 	b.add(Object{Machine: addr, Kind: KindKubeletStatus, Fields: []Field{b.formed(KindKubeletStatus, "image", allowlist.FormatImage, image)}})
 }
 
-func (b *builder) etcdStatus(addr, version string) {
-	b.add(Object{Machine: addr, Kind: KindEtcdStatus, Fields: []Field{b.formed(KindEtcdStatus, "version", allowlist.FormatVersion, version)}})
+func (b *builder) etcdStatus(addr string, s EtcdStatus) {
+	o := Object{Machine: addr, Kind: KindEtcdStatus, Fields: []Field{
+		countField("errors", int64(s.Errors)),
+		flag("hasLeader", s.HasLeader),
+		b.formed(KindEtcdStatus, "version", allowlist.FormatVersion, s.Version),
+	}}
+	// The member's id, as the etcd member object of the same member is
+	// named: a number etcd draws, not the owner's text. Zero names no
+	// member and is left out.
+	if s.MemberID != 0 {
+		o.Fields = append(o.Fields, Field{Path: "memberId", Value: Value{Kind: KindClear, Clear: strconv.FormatUint(s.MemberID, 16)}})
+	}
+	b.add(o)
 }
 
 func (b *builder) workload(kind string, w Workload) {
@@ -375,10 +387,10 @@ func (b *builder) components(ctx context.Context, r TalosReader, t target, tag s
 				b.staticPod(t.addr, name, p)
 			}
 		}
-		if v, err := r.EtcdVersion(ctx, t.addr); err != nil {
+		if st, err := r.EtcdStatus(ctx, t.addr); err != nil {
 			b.problem(t.addr, KindEtcdStatus, err)
 		} else {
-			b.etcdStatus(t.addr, v)
+			b.etcdStatus(t.addr, st)
 		}
 	}
 	// Talos 1.13 has no status of the kubelet: its image is in the

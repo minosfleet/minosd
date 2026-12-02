@@ -155,7 +155,9 @@ func (*memTalos) StaticPodStatuses(context.Context, string) ([]observe.StaticPod
 }
 func (*memTalos) KubeletImage(context.Context, string) (string, error) { return "", nil }
 func (*memTalos) NodeIP(context.Context, string) ([]netip.Addr, error) { return nil, nil }
-func (*memTalos) EtcdVersion(context.Context, string) (string, error)  { return "", nil }
+func (*memTalos) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {
+	return observe.EtcdStatus{}, nil
+}
 
 func (m *memTalos) MachineConfig(_ context.Context, node string) ([]byte, error) {
 	m.call()

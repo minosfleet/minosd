@@ -209,8 +209,10 @@ func TestCollectComponents(t *testing.T) {
 	if v := fieldValue(api, "images[0]"); v.Clear != "registry.k8s.io/kube-apiserver:v1.35.0" {
 		t.Errorf("the image of the API server: %+v", v)
 	}
-	if v := fieldValue(got[KindEtcdStatus+" "+cp+" "], "version"); v.Clear != "3.6.5" {
-		t.Errorf("etcd's version: %+v", v)
+	for path, want := range map[string]string{"version": "3.6.5", "memberId": "abc", "errors": "2", "hasLeader": "true"} {
+		if v := fieldValue(got[KindEtcdStatus+" "+cp+" "], path); v.Kind != KindClear || v.Clear != want {
+			t.Errorf("etcd's %s: %+v, want %q in clear", path, v, want)
+		}
 	}
 	if v := fieldValue(got[KindStaticPod+" "+cp+" kube-scheduler"], "images[0]"); v.Kind != KindDigest {
 		t.Errorf("an image that is not in the form of one: %+v", v)
