@@ -139,6 +139,7 @@ const (
 	address                // an address without a zone
 	image                  // allowlist.FormatImage
 	count                  // a whole number of at most six digits
+	hostname               // allowlist.FormatHostname: a member's host name
 )
 
 // reported is, for each kind of what Talos reports about itself, every path
@@ -150,7 +151,7 @@ var reported = map[string][]struct {
 	form form
 }{
 	KindMember: {
-		{regexp.MustCompile(`^hostname$`), digestOnly},
+		{regexp.MustCompile(`^hostname$`), hostname},
 		{regexp.MustCompile(`^id$`), digestOnly},
 		{regexp.MustCompile(`^machineType$`), word},
 		{regexp.MustCompile(`^controlPlane$`), flag},
@@ -172,7 +173,7 @@ var reported = map[string][]struct {
 		{regexp.MustCompile(`^health\.lastMessage$`), digestOnly},
 	},
 	KindEtcdMember: {
-		{regexp.MustCompile(`^hostname$`), digestOnly},
+		{regexp.MustCompile(`^hostname$`), hostname},
 		{regexp.MustCompile(`^learner$`), flag},
 	},
 	KindStaticPod: {
@@ -216,6 +217,8 @@ func (f form) has(s string) bool {
 		return allowlist.HasForm(allowlist.FormatImage, s)
 	case count:
 		return reCount.MatchString(s)
+	case hostname:
+		return allowlist.HasForm(allowlist.FormatHostname, s)
 	}
 	return false
 }

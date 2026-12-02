@@ -17,6 +17,7 @@ package observe
 
 import (
 	"bytes"
+	"context"
 	"encoding"
 	"encoding/base64"
 	"encoding/hex"
@@ -24,11 +25,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -852,6 +855,102 @@ func TestMarkerChecksSeeLeaks(t *testing.T) {
 				t.Fatalf("a pipeline without the redaction sends digests of secrets, and the check saw only %d such fields", n)
 			}
 		})
+	}
+}
+
+// hostShaped is a marker in the form of a host name and of nothing else that
+// leaves in clear: longer than a name (63 characters), with no slash, no
+// version and no address in it.
+func hostShaped(n int) string {
+	return fmt.Sprintf("minosdmarker%06dqzx.%s", n, strings.Repeat("h", 50))
+}
+
+// TestTheHostNameIsTheOneExceptionOfTheMarkers runs the whole collector on a
+// planted configuration whose machine answers, as Talos does, with the
+// configuration's host name as its member's and its etcd member's host name.
+// The one decided exception to "no marker leaves" is that host name, at the
+// path "hostname" of a member and of an etcd member, and only in the form of
+// a DNS name: a marker in that form comes out there and nowhere else, and a
+// marker out of form comes out nowhere. The settings are left out of this
+// search: TestSettingsLetNoMarkerOut holds them, with their own exceptions.
+func TestTheHostNameIsTheOneExceptionOfTheMarkers(t *testing.T) {
+	tags := map[string]string{"1.13": "v1.13.12", "1.14": "v1.14.5"}
+	for _, line := range allowlist.Lines {
+		src := generated(t, line)[0]
+		for _, c := range []struct {
+			name string
+			form func(int) string
+			out  bool
+		}{
+			{"a host name in form", hostShaped, true},
+			{"a host name out of form", freeText, false},
+		} {
+			t.Run(line+"/"+c.name, func(t *testing.T) {
+				m := &markers{form: c.form}
+				raw, present := planted(t, line, src.raw, m)
+				p, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+				if err != nil {
+					t.Fatal(err)
+				}
+				hc := p.NetworkHostnameConfig()
+				if hc == nil || !slices.Contains(present, hc.Hostname()) {
+					t.Fatal("the planted configuration's host name holds no marker, so this test shows nothing")
+				}
+				host := hc.Hostname()
+				addr := "10.0.0.2"
+				f := &fakeTalos{
+					members:  []Member{{ID: host, Hostname: host, MachineType: "controlplane", ControlPlane: true, Addresses: []netip.Addr{netip.MustParseAddr(addr)}}},
+					versions: map[string]Version{addr: {Tag: tags[line]}},
+					configs:  map[string][]byte{addr: raw},
+					etcd:     []EtcdMember{{ID: 0xabc, Hostname: host}},
+				}
+				snap, err := collector(f, testKey(t)).Collect(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				var rest []Object
+				config, exception := 0, 0
+				for _, o := range snap.Objects {
+					if strings.HasPrefix(o.Kind, SettingsKindPrefix) {
+						continue
+					}
+					if strings.HasPrefix(o.Kind, ConfigKindPrefix) {
+						config++
+					}
+					kept := o
+					kept.Fields = nil
+					for _, fl := range o.Fields {
+						if (o.Kind == KindMember || o.Kind == KindEtcdMember) && fl.Path == "hostname" && fl.Value.Kind == KindClear {
+							exception++
+							if fl.Value.Clear != host {
+								t.Errorf("LEAK: the host name of a %s in clear is not the machine's host name", o.Kind)
+							}
+							continue
+						}
+						kept.Fields = append(kept.Fields, fl)
+					}
+					rest = append(rest, kept)
+				}
+				if config < 10 {
+					t.Fatalf("%d documents of the configuration were read, so this test shows nothing", config)
+				}
+				out, err := json.Marshal(struct {
+					Objects  []Object
+					Problems []Problem
+				}{rest, snap.Problems})
+				if err != nil {
+					t.Fatal(err)
+				}
+				report(t, searchOutput(out, present, "marker"))
+				report(t, locate(rest, present))
+				switch {
+				case c.out && exception != 2:
+					t.Errorf("the host name came out in clear %d times, want 2 (the member and the etcd member): the exception is not reached", exception)
+				case !c.out && exception != 0:
+					t.Errorf("LEAK: a host name out of form came out in clear %d times", exception)
+				}
+			})
+		}
 	}
 }
 
