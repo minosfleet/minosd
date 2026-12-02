@@ -48,6 +48,23 @@ func (q *Queries) DeleteLinkViewObjects(ctx context.Context, clusterID string) e
 	return err
 }
 
+const fillLinkCACertificate = `-- name: FillLinkCACertificate :execrows
+UPDATE link_ca SET certificate = $1 WHERE id = 1 AND fingerprint = $2 AND certificate = ''
+`
+
+type FillLinkCACertificateParams struct {
+	Certificate string
+	Fingerprint string
+}
+
+func (q *Queries) FillLinkCACertificate(ctx context.Context, arg FillLinkCACertificateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, fillLinkCACertificate, arg.Certificate, arg.Fingerprint)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getCurrentLinkBinding = `-- name: GetCurrentLinkBinding :one
 SELECT binding, cluster_id, state, created_at, revoked_at FROM link_bindings WHERE cluster_id = $1 AND state <> 'revoked'
 `
@@ -82,15 +99,20 @@ func (q *Queries) GetLinkBinding(ctx context.Context, binding string) (LinkBindi
 	return i, err
 }
 
-const getLinkCAFingerprint = `-- name: GetLinkCAFingerprint :one
-SELECT fingerprint FROM link_ca WHERE id = 1
+const getLinkCA = `-- name: GetLinkCA :one
+SELECT fingerprint, certificate FROM link_ca WHERE id = 1
 `
 
-func (q *Queries) GetLinkCAFingerprint(ctx context.Context) (string, error) {
-	row := q.db.QueryRowContext(ctx, getLinkCAFingerprint)
-	var fingerprint string
-	err := row.Scan(&fingerprint)
-	return fingerprint, err
+type GetLinkCARow struct {
+	Fingerprint string
+	Certificate string
+}
+
+func (q *Queries) GetLinkCA(ctx context.Context) (GetLinkCARow, error) {
+	row := q.db.QueryRowContext(ctx, getLinkCA)
+	var i GetLinkCARow
+	err := row.Scan(&i.Fingerprint, &i.Certificate)
+	return i, err
 }
 
 const getLinkSession = `-- name: GetLinkSession :one
@@ -162,17 +184,18 @@ func (q *Queries) InsertLinkBinding(ctx context.Context, arg InsertLinkBindingPa
 	return err
 }
 
-const insertLinkCAFingerprint = `-- name: InsertLinkCAFingerprint :exec
-INSERT INTO link_ca (id, fingerprint, recorded_at) VALUES (1, $1, $2)
+const insertLinkCA = `-- name: InsertLinkCA :exec
+INSERT INTO link_ca (id, fingerprint, certificate, recorded_at) VALUES (1, $1, $2, $3)
 `
 
-type InsertLinkCAFingerprintParams struct {
+type InsertLinkCAParams struct {
 	Fingerprint string
+	Certificate string
 	RecordedAt  int64
 }
 
-func (q *Queries) InsertLinkCAFingerprint(ctx context.Context, arg InsertLinkCAFingerprintParams) error {
-	_, err := q.db.ExecContext(ctx, insertLinkCAFingerprint, arg.Fingerprint, arg.RecordedAt)
+func (q *Queries) InsertLinkCA(ctx context.Context, arg InsertLinkCAParams) error {
+	_, err := q.db.ExecContext(ctx, insertLinkCA, arg.Fingerprint, arg.Certificate, arg.RecordedAt)
 	return err
 }
 

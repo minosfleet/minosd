@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net/http/httptest"
 	"strings"
@@ -161,5 +162,52 @@ func TestTheLinkCAReadRefusesWhatIsNotOneCACertificate(t *testing.T) {
 				t.Errorf("status %d, want %d: %s", code, tc.want, body)
 			}
 		})
+	}
+}
+
+// A process without the agent link reads the certificate through
+// LoadLinkCA: from the store, where the gateway may record it after this
+// process started. Until then the read is a 404 and creating a link a 422;
+// a failed read is an error, never a certificate.
+func TestTheLinkCAReadOfAProcessWithoutTheLinkTakesItFromTheLoader(t *testing.T) {
+	ca, err := pki.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded []byte
+	var fail error
+	s := &Server{attach: AttachLinks{LoadLinkCA: func(context.Context) ([]byte, error) { return recorded, fail }}}
+	answer := func() (int, []byte) {
+		resp, err := s.GetLinkCA(context.Background(), server.GetLinkCARequestObject{})
+		if err != nil {
+			return 500, []byte(err.Error())
+		}
+		w := httptest.NewRecorder()
+		if err := resp.VisitGetLinkCAResponse(w); err != nil {
+			t.Fatal(err)
+		}
+		return w.Code, w.Body.Bytes()
+	}
+	if why := s.attach.missing(); why == noLinkCA {
+		t.Errorf("a hub with a loader is said to have no link CA at all")
+	}
+	if code, body := answer(); code != 404 || !strings.Contains(string(body), "reads it from the store") {
+		t.Errorf("nothing recorded yet: status %d: %s", code, body)
+	}
+	fail = errors.New("the store is away")
+	if code, _ := answer(); code != 500 {
+		t.Errorf("a failed read: status %d, want 500", code)
+	}
+	fail, recorded = nil, ca.CertificatePEM()
+	code, body := answer()
+	if code != 200 {
+		t.Fatalf("recorded: status %d: %s", code, body)
+	}
+	var got server.LinkCA
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Authority != string(ca.CertificatePEM()) || got.Fingerprint != ca.Fingerprint() {
+		t.Errorf("the read of a recorded certificate: %+v", got)
 	}
 }

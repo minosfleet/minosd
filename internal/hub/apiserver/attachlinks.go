@@ -45,6 +45,11 @@ type AttachLinks struct {
 	LinkURL string
 	// LinkCAPEM is the hub's link CA certificate.
 	LinkCAPEM []byte
+	// LoadLinkCA, when LinkCAPEM is empty, reads the certificate where it
+	// is kept for a process that does not run the agent link: the store's
+	// record of the link CA, which the gateway may write after this
+	// process started. It returns nil and no error while there is none.
+	LoadLinkCA func(context.Context) ([]byte, error)
 	// PubliclyTrusted: the operator said that the certificate of PublicURL
 	// is one a system's default authorities trust.
 	PubliclyTrusted bool
@@ -67,12 +72,24 @@ func (a AttachLinks) missing() string {
 		return "this hub was not given its public address (public-url): it cannot make a link"
 	case a.LinkURL == "":
 		return "this hub was not given the address agents reach its link at (link-public-address)"
-	case len(a.LinkCAPEM) == 0:
-		return "this hub could not read its link CA certificate (link-ca-cert-file)"
+	case len(a.LinkCAPEM) == 0 && a.LoadLinkCA == nil:
+		return noLinkCA
 	case !a.PubliclyTrusted && a.Pin == "":
 		return "this hub knows no way for a fetch to trust its certificate: give it tls-cert-file, public-tls-pin or public-tls-trusted"
 	}
 	return ""
+}
+
+// noLinkCA is why a hub without its link CA certificate makes no link.
+const noLinkCA = "this hub could not read its link CA certificate: a process that runs the agent link loads it from link-ca-cert-file; any other reads it from the store, where that process records it at its start"
+
+// linkCA returns the link CA certificate: the one given, or what LoadLinkCA
+// reads. nil and no error while the hub has none.
+func (a AttachLinks) linkCA(ctx context.Context) ([]byte, error) {
+	if len(a.LinkCAPEM) > 0 || a.LoadLinkCA == nil {
+		return a.LinkCAPEM, nil
+	}
+	return a.LoadLinkCA(ctx)
 }
 
 // attachLinkView is an attach link as reads show it, with its state brought
@@ -146,6 +163,12 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 		return nil, errors.New("apiserver: an attach link without a principal")
 	}
 	scope := idemScope(ctx, "createAttachLink/"+req.ClusterId)
+	// The link CA certificate is read before the write: a process without
+	// the agent link reads it from the store, which the gateway fills.
+	caPEM, err := s.attach.linkCA(ctx)
+	if err != nil {
+		return nil, err
+	}
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		view, _, found, err := s.getCluster(ctx, q, req.ClusterId)
 		if err != nil {
@@ -170,6 +193,10 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 		}
 		if why := s.attach.missing(); why != "" {
 			resp = server.CreateAttachLink422ApplicationProblemPlusJSONResponse(problem(422, why))
+			return nil
+		}
+		if len(caPEM) == 0 {
+			resp = server.CreateAttachLink422ApplicationProblemPlusJSONResponse(problem(422, noLinkCA))
 			return nil
 		}
 		// The join token of a link replaces the agent a cluster has: a
@@ -389,6 +416,18 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 		s.log.WarnContext(ctx, "an attach link was fetched and cannot be served; it is not spent", "reason", why)
 		return nil, ErrAttachLinkUnavailable
 	}
+	var caPEM []byte
+	if spendable(held, s.now()) {
+		caPEM, err = s.attach.linkCA(ctx)
+		switch {
+		case err != nil:
+			s.log.WarnContext(ctx, "an attach link was fetched and cannot be served; it is not spent", "reason", "the link CA certificate could not be read", "error", err.Error())
+			return nil, ErrAttachLinkUnavailable
+		case len(caPEM) == 0:
+			s.log.WarnContext(ctx, "an attach link was fetched and cannot be served; it is not spent", "reason", noLinkCA)
+			return nil, ErrAttachLinkUnavailable
+		}
+	}
 
 	var (
 		manifest []byte
@@ -459,7 +498,7 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 			refused = true
 			return errAttachLinkRace
 		}
-		m, err := attach.RenderServed(attach.Served{ClusterID: l.ClusterID, HubURL: s.attach.LinkURL, HubCAPEM: s.attach.LinkCAPEM,
+		m, err := attach.RenderServed(attach.Served{ClusterID: l.ClusterID, HubURL: s.attach.LinkURL, HubCAPEM: caPEM,
 			AgentImage: s.attach.AgentImage, JoinToken: token})
 		if err != nil {
 			// The words of a refusal never quote the token.

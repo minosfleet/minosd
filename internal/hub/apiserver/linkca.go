@@ -20,11 +20,15 @@ var errLinkCANotPlain = errors.New("link CA read: what this hub holds as its lin
 // The answer is built from the parsed certificate alone, never from the bytes
 // as they were given, and anything in them besides one plain CA certificate
 // refuses the read: a key that came with them can never be served.
-func (s *Server) GetLinkCA(context.Context, server.GetLinkCARequestObject) (server.GetLinkCAResponseObject, error) {
-	if len(s.attach.LinkCAPEM) == 0 {
-		return server.GetLinkCA404ApplicationProblemPlusJSONResponse(problem(404, "this hub could not read its link CA certificate (link-ca-cert-file)")), nil
+func (s *Server) GetLinkCA(ctx context.Context, _ server.GetLinkCARequestObject) (server.GetLinkCAResponseObject, error) {
+	caPEM, err := s.attach.linkCA(ctx)
+	if err != nil {
+		return nil, err
 	}
-	cert, err := oneCACertificate(s.attach.LinkCAPEM)
+	if len(caPEM) == 0 {
+		return server.GetLinkCA404ApplicationProblemPlusJSONResponse(problem(404, noLinkCA)), nil
+	}
+	cert, err := OneCACertificate(caPEM)
 	if err != nil {
 		return nil, err
 	}
@@ -35,11 +39,11 @@ func (s *Server) GetLinkCA(context.Context, server.GetLinkCARequestObject) (serv
 	}), nil
 }
 
-// oneCACertificate returns the one CA certificate data holds in PEM. It
+// OneCACertificate returns the one CA certificate data holds in PEM. It
 // refuses anything else: no block, a block of another type or with headers,
 // a second block, text outside the block, bytes that do not parse, or a
 // certificate that is not a CA's.
-func oneCACertificate(data []byte) (*x509.Certificate, error) {
+func OneCACertificate(data []byte) (*x509.Certificate, error) {
 	// pem.Decode skips whatever comes before a block: the bytes must begin
 	// with it.
 	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("-----BEGIN CERTIFICATE-----")) {

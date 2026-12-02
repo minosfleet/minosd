@@ -21,11 +21,14 @@ ON CONFLICT (binding, stream) DO UPDATE SET mark = MAX(link_stream_marks.mark, e
 -- name: GetLinkStreamMark :one
 SELECT mark FROM link_stream_marks WHERE binding = ? AND stream = ?;
 
--- name: GetLinkCAFingerprint :one
-SELECT fingerprint FROM link_ca WHERE id = 1;
+-- name: GetLinkCA :one
+SELECT fingerprint, certificate FROM link_ca WHERE id = 1;
 
--- name: InsertLinkCAFingerprint :exec
-INSERT INTO link_ca (id, fingerprint, recorded_at) VALUES (1, ?, ?);
+-- name: InsertLinkCA :exec
+INSERT INTO link_ca (id, fingerprint, certificate, recorded_at) VALUES (1, ?, ?, ?);
+
+-- name: FillLinkCACertificate :execrows
+UPDATE link_ca SET certificate = ? WHERE id = 1 AND fingerprint = ? AND certificate = '';
 
 -- name: GetLinkSession :one
 SELECT * FROM link_sessions WHERE cluster_id = ?;

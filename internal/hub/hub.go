@@ -25,7 +25,6 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
-	"github.com/minosfleet/minosd/internal/attach"
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
@@ -399,6 +398,20 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		if err != nil {
 			return err
 		}
+		if linkCAPEM == nil {
+			// No agent link in this process: the link CA certificate is
+			// read from the store, or from a file checked against it.
+			if err := startStep(ctx, log, "reading the link CA certificate", func(ctx context.Context) error {
+				var err error
+				links.LinkCAPEM, links.LoadLinkCA, err = apiLinkCA(ctx, st, cfg.LinkCACertFile)
+				return err
+			}); err != nil {
+				return err
+			}
+			if links.LoadLinkCA != nil {
+				log.InfoContext(ctx, "the store records no link CA certificate yet: attach links and the read of the link CA wait until the process that runs the agent link records it")
+			}
+		}
 		if why := links.Missing(); why != "" {
 			log.WarnContext(ctx, "attach links are off: "+why)
 		}
@@ -533,26 +546,14 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 }
 
 // attachLinksOf is what the hub serves attach links with. caPEM is the link
-// CA's certificate when this process runs the gateway; otherwise it is read
-// from link-ca-cert-file, when that file is there (it is public). The pin is
-// read from the hub's own certificate when it serves TLS itself and was given
-// none.
+// CA's certificate when this process runs the gateway; otherwise it is nil,
+// and Run sets it from apiLinkCA. The pin is read from the hub's own
+// certificate when it serves TLS itself and was given none.
 func attachLinksOf(cfg *Config, caPEM []byte) (apiserver.AttachLinks, error) {
 	a := apiserver.AttachLinks{PublicURL: strings.TrimSuffix(cfg.PublicURL, "/"), AgentImage: cfg.AgentImage, AgentManageImage: cfg.AgentManageImage,
 		PubliclyTrusted: cfg.PublicTLSTrusted, Pin: cfg.PublicTLSPin, LinkCAPEM: caPEM}
 	if cfg.LinkPublicAddress != "" {
 		a.LinkURL = "https://" + cfg.LinkPublicAddress
-	}
-	if a.LinkCAPEM == nil && cfg.LinkCACertFile != "" {
-		if b, err := os.ReadFile(cfg.LinkCACertFile); err == nil {
-			// Read where it cannot be checked by the gateway's own load:
-			// a file that is not the CA's certificate stops the start, not
-			// the first fetch.
-			if err := attach.CheckHubCA(b); err != nil {
-				return a, fmt.Errorf("link-ca-cert-file, for attach links: %w", err)
-			}
-			a.LinkCAPEM = b
-		}
 	}
 	if cfg.TLSCertFile != "" && cfg.PublicTLSPin == "" {
 		pin, err := tlsPin(cfg.TLSCertFile, cfg.TLSKeyFile)

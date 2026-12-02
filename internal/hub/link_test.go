@@ -278,7 +278,9 @@ func TestLinkCAIsHeldToTheStoresRecord(t *testing.T) {
 		var f string
 		if err := st.Read(ctx, func(q store.Queries) error {
 			var err error
-			f, err = q.GetLinkCAFingerprint(ctx)
+			var r store.LinkCA
+			r, err = q.GetLinkCA(ctx)
+			f = r.Fingerprint
 			if errors.Is(err, store.ErrNotFound) {
 				return nil
 			}
@@ -381,8 +383,8 @@ func TestLinkCAIsHeldToTheStoresRecord(t *testing.T) {
 	if ca, created, err := recordedLinkCA(ctx, quiet(), st2, filepath.Join(otherDir, "ca.crt"), filepath.Join(otherDir, "ca.key")); err != nil || created {
 		t.Fatalf("an existing CA on a store without a record: created %v, %v", created, err)
 	} else if err := st2.Read(ctx, func(q store.Queries) error {
-		f, err := q.GetLinkCAFingerprint(ctx)
-		if err != nil || f != ca.Fingerprint() {
+		r, err := q.GetLinkCA(ctx)
+		if f := r.Fingerprint; err != nil || f != ca.Fingerprint() {
 			t.Errorf("the first load recorded %q, %v", f, err)
 		}
 		return nil
@@ -433,8 +435,8 @@ func TestLinkCAFilesThatVanishDuringTheStart(t *testing.T) {
 	}
 	// The record still names the first CA.
 	if err := st.Read(ctx, func(q store.Queries) error {
-		f, err := q.GetLinkCAFingerprint(ctx)
-		if err != nil || f != first.Fingerprint() {
+		r, err := q.GetLinkCA(ctx)
+		if f := r.Fingerprint; err != nil || f != first.Fingerprint() {
 			t.Errorf("the record: %q, %v", f, err)
 		}
 		return nil
@@ -460,7 +462,7 @@ func TestAFoundLinkCAIsSyncedThenRecorded(t *testing.T) {
 	defer st.Close()
 	recorded := func() string {
 		var f string
-		_ = st.Read(ctx, func(q store.Queries) error { f, _ = q.GetLinkCAFingerprint(ctx); return nil })
+		_ = st.Read(ctx, func(q store.Queries) error { r, _ := q.GetLinkCA(ctx); f = r.Fingerprint; return nil })
 		return f
 	}
 	defer func(orig func(string) error) { syncLinkCADir = orig }(syncLinkCADir)

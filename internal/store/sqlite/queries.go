@@ -730,11 +730,16 @@ func (a queries) ListLinkGaps(ctx context.Context, clusterID string) ([]store.Li
 	return many(rows, err, func(r db.LinkGap) store.LinkGap { return store.LinkGap(r) })
 }
 
-func (a queries) GetLinkCAFingerprint(ctx context.Context) (string, error) {
-	f, err := a.q.GetLinkCAFingerprint(ctx)
-	return f, wrap(err)
+func (a queries) GetLinkCA(ctx context.Context) (store.LinkCA, error) {
+	r, err := a.q.GetLinkCA(ctx)
+	return store.LinkCA{Fingerprint: r.Fingerprint, Certificate: r.Certificate}, wrap(err)
 }
 
-func (a queries) InsertLinkCAFingerprint(ctx context.Context, fingerprint string, recordedAt int64) error {
-	return wrap(a.q.InsertLinkCAFingerprint(ctx, db.InsertLinkCAFingerprintParams{Fingerprint: fingerprint, RecordedAt: recordedAt}))
+func (a queries) InsertLinkCA(ctx context.Context, ca store.LinkCA, recordedAt int64) error {
+	return wrap(a.q.InsertLinkCA(ctx, db.InsertLinkCAParams{Fingerprint: ca.Fingerprint, Certificate: ca.Certificate, RecordedAt: recordedAt}))
+}
+
+func (a queries) FillLinkCACertificate(ctx context.Context, fingerprint, certificate string) (bool, error) {
+	n, err := a.q.FillLinkCACertificate(ctx, db.FillLinkCACertificateParams{Certificate: certificate, Fingerprint: fingerprint})
+	return n == 1, wrap(err)
 }
