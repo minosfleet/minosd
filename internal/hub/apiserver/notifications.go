@@ -45,11 +45,13 @@ func goodbyeKey(clusterID string, epoch int64) string {
 }
 
 // applyOutcome is the word of the bell for how an apply request ended:
-// succeeded, canceled, refused when nothing was given to the machines or the
-// agent refused the run before any of them, stopped when the hub lost the
-// agent, and failed for every other end, a reason this code does not know
-// included.
-func applyOutcome(state, reason string) server.NotificationOutcome {
+// succeeded, canceled, refused when the request ended for one of the
+// reasons that come before any machine and its run never began (started is
+// false), stopped when the hub lost the agent, and failed for every other
+// end: a run that began and ended for one of those reasons too (the agent
+// switched to observe in the middle of a rollout), and a reason this code
+// does not know.
+func applyOutcome(state, reason string, started bool) server.NotificationOutcome {
 	switch server.ApplyRequestState(state) {
 	case server.ApplyDone:
 		return server.NotificationSucceeded
@@ -61,6 +63,9 @@ func applyOutcome(state, reason string) server.NotificationOutcome {
 		server.ApplyReasonIntentChanged, server.ApplyReasonIntentRefused, server.ApplyReasonAgentObserves, server.ApplyReasonNotTaken,
 		server.ApplyReasonChosenMachineGone, server.ApplyReasonAgentCannotChoose, server.ApplyReasonAgentCannotLayer,
 		server.ApplyReasonAgentCannotRemove, server.ApplyReasonMachineLayerUnresolved, server.ApplyReasonAgentCannotBatch:
+		if started {
+			return server.NotificationFailed
+		}
 		return server.NotificationRefused
 	case server.ApplyReasonAgentLost:
 		return server.NotificationStopped
@@ -74,7 +79,7 @@ func applyOutcome(state, reason string) server.NotificationOutcome {
 // to its final state.
 func applyEndedNotification(r store.ApplyRequest, now time.Time) store.Notification {
 	return store.Notification{Key: applyEndedKey(r.ID, r.State), At: store.Micros(now), ClusterID: r.ClusterID, Kind: store.NotificationApplyEnded,
-		Outcome:        sql.NullString{String: string(applyOutcome(r.State, r.Reason.String)), Valid: true},
+		Outcome:        sql.NullString{String: string(applyOutcome(r.State, r.Reason.String, r.StartedAt.Valid)), Valid: true},
 		ApplyRequestID: sql.NullString{String: r.ID, Valid: true}}
 }
 
@@ -261,7 +266,18 @@ func (s *Server) ReplaceNotificationReadMark(ctx context.Context, req server.Rep
 			stale = true
 			return nil
 		}
-		if _, err := q.RaiseNotificationReadMark(ctx, kind, id, want); err != nil {
+		// A mark is never set beyond the newest notification the hub has:
+		// a stray large number would otherwise hide every later one for
+		// good, since the mark only moves forward.
+		all, err := q.ListNotifications(ctx)
+		if err != nil {
+			return err
+		}
+		newest := int64(0)
+		if len(all) > 0 {
+			newest = all[0].Seq
+		}
+		if _, err := q.RaiseNotificationReadMark(ctx, kind, id, min(want, newest)); err != nil {
 			return err
 		}
 		m, err = readMarkOf(ctx, q, kind, id)

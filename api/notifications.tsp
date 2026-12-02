@@ -55,10 +55,10 @@ enum NotificationOutcome {
   /** A machine was not confirmed, or the run ended unexpectedly: see the request. */
   failed,
 
-  /** Nothing was changed: the agent or the hub refused the request before any machine. */
+  /** Nothing was changed: the agent or the hub refused the request before its run began. */
   refused,
 
-  /** The hub stopped following the run: it lost the agent, or the intent changed. */
+  /** The hub stopped following the run: it lost the agent. */
   stopped,
 
   /** A caller canceled the request. */

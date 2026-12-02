@@ -10,6 +10,23 @@ import (
 	"database/sql"
 )
 
+const deleteClusterNotificationsBeyond = `-- name: DeleteClusterNotificationsBeyond :exec
+DELETE FROM notifications
+WHERE notifications.cluster_id = $1 AND notifications.seq NOT IN (
+    SELECT kept.seq FROM notifications AS kept WHERE kept.cluster_id = $1
+    ORDER BY kept.seq DESC LIMIT $2::bigint)
+`
+
+type DeleteClusterNotificationsBeyondParams struct {
+	ClusterID string
+	Keep      int64
+}
+
+func (q *Queries) DeleteClusterNotificationsBeyond(ctx context.Context, arg DeleteClusterNotificationsBeyondParams) error {
+	_, err := q.db.ExecContext(ctx, deleteClusterNotificationsBeyond, arg.ClusterID, arg.Keep)
+	return err
+}
+
 const deleteNotificationsBeyond = `-- name: DeleteNotificationsBeyond :exec
 DELETE FROM notifications
 WHERE notifications.seq NOT IN (

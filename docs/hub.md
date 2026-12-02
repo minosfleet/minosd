@@ -1184,19 +1184,20 @@ tabs, `j`/`k` move between entries and Enter opens the entry's first link.
 
 The bell in the top bar of the console reads `GET /notifications`: a short
 feed, newest first, of a closed list of events the hub saw
-([ADR-0094](adr/0094-notifications.md)):
+([ADR-0095](adr/0095-notifications.md)):
 
 - **`applyEnded`:** an apply request of the cluster ended, with an
   `outcome`: `succeeded`, `failed` (a machine was not confirmed, or the run
-  ended unexpectedly), `refused` (nothing was given to the machines, or the
-  agent refused the run before any of them), `stopped` (the hub lost the
-  agent while it ran) or `canceled`, and the request's id. A revert is an
+  ended unexpectedly, also when the agent was switched to observe in the
+  middle of it), `refused` (the request ended before its run began: nothing
+  was changed), `stopped` (the hub lost the agent while it ran) or
+  `canceled`, and the request's id. A revert is an
   apply request and is included.
 - **`disconnected`:** the cluster's agent stopped reporting for the
   `--agent-silence` time. `stale` alone is not a notification.
 - **`reconnected`:** it reports again after it was shown disconnected.
-- **`goodbye`:** the agent said goodbye: its Deployment was deleted in the
-  cluster.
+- **`goodbye`:** the agent said goodbye: by its own word, its Deployment
+  is being deleted in the cluster.
 
 A notification holds its sequence number, its time, the cluster's id, its
 kind, and for an apply its outcome and request id: nothing from the
@@ -1210,7 +1211,9 @@ chosen clusters, or by labels, so a cluster that loses a label also leaves
 the bell of those it reached by it. The event stream sends a `notification`
 event only to the same callers.
 
-The hub keeps the newest 1,000; a notification goes with its cluster. Each
+The hub keeps the newest 100 of each cluster and the newest 1,000 in all,
+so one busy cluster cannot push the others out; a notification goes with
+its cluster. A read mark is held at the newest notification the hub has. Each
 hub process notices the events it watches and writes them with a key made
 from stored data (the request and its final state; the cluster and the
 report time it went silent after; the session that said goodbye), so
