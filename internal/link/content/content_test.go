@@ -97,6 +97,7 @@ func TestWhatAChunkMayNotCarry(t *testing.T) {
 		"a host name with an underscore":                              {object(KindMember, "hostname", clear("cp_1")), notAllowed},
 		"a host name with a space":                                    {object(KindMember, "hostname", clear("cp 1")), notAllowed},
 		"a host name with a trailing dot":                             {object(KindMember, "hostname", clear("cp-1.")), notAllowed},
+		"a host name in the form of an address":                       {object(KindMember, "hostname", clear("10.0.0.2")), notAllowed},
 		"a host name of 254 characters":                               {object(KindMember, "hostname", clear(strings.Repeat(strings.Repeat("h", 63)+".", 3)+strings.Repeat("h", 62))), notAllowed},
 		"a host name with a label of 64 characters":                   {object(KindMember, "hostname", clear(strings.Repeat("h", 64))), notAllowed},
 		"an etcd member's host name in clear out of form":             {object(KindEtcdMember, "hostname", clear(marker)), notAllowed},

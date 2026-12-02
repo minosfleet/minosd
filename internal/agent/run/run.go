@@ -217,6 +217,9 @@ type Agent struct {
 	// settings says that the hub of the session takes the cluster's
 	// settings; another hub is sent snapshots without them.
 	settings bool
+	// hostNames says that the hub of the session takes host names in
+	// clear; another hub is sent their digests.
+	hostNames bool
 	// noIntent says that the hub of the session has no intent calls: the
 	// agent asks no more until its next session. intent is the last intent
 	// read, in memory only; nil for none.
@@ -342,7 +345,7 @@ func name() string {
 // sent, a snapshot owed (A1, A7).
 func (a *Agent) newStream() {
 	a.stream, a.highestSent = name(), 0
-	a.session, a.epoch, a.numbered, a.components, a.settings, a.applyRequests, a.applyWaits = false, 0, false, false, false, false, false
+	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.applyRequests, a.applyWaits = false, 0, false, false, false, false, false, false
 	a.pending, a.owed = nil, true
 }
 
@@ -774,7 +777,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	}
 	// The hub may say that deltas can go on; this agent has none, and a
 	// snapshot is what follows either way.
-	a.session, a.epoch, a.owed, a.numbered, a.components, a.settings = true, sess.Epoch, true, sess.Numbered, sess.Components, sess.Settings
+	a.session, a.epoch, a.owed, a.numbered, a.components, a.settings, a.hostNames = true, sess.Epoch, true, sess.Numbered, sess.Components, sess.Settings, sess.HostNames
 	// A hub of the new session may have the intent calls that the last
 	// one had not, and may take apply requests.
 	a.noIntent = false
@@ -827,6 +830,10 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		if !a.settings {
 			// Nor does a hub that does not take the settings.
 			observed = observe.WithoutSettings(observed)
+		}
+		if !a.hostNames {
+			// Nor a host name in clear: it is sent as its digest.
+			observed = observe.WithoutHostNames(observed)
 		}
 		chunks, err := report.Chunks(observed)
 		if err != nil {

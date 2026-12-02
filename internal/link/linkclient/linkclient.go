@@ -635,6 +635,9 @@ type Session struct {
 	// Settings says that the hub takes the cluster's settings in a
 	// snapshot; another hub is sent snapshots without them.
 	Settings bool
+	// HostNames says that the hub takes a member's host name in clear in
+	// the form of a host name.
+	HostNames bool
 	// ApplyRequests says that the hub takes ApplyPoll and ApplyProgress.
 	// An agent asks them only of a hub that says so.
 	ApplyRequests bool
@@ -674,7 +677,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		return Session{}, ErrBusy
 	case *linkv1alpha1.HelloResponse_Session:
 		s := r.Session
-		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), ApplyRequests: s.GetApplyRequests(), ApplyWait: s.GetApplyWait()}
+		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), ApplyRequests: s.GetApplyRequests(), ApplyWait: s.GetApplyWait()}
 		switch s.GetResume() {
 		case linkv1alpha1.Resume_RESUME_SNAPSHOT:
 			out.Snapshot = true

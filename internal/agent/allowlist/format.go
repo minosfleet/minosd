@@ -84,6 +84,17 @@ const MaxClear = 512
 // maxHostname is the longest host name of FormatHostname (RFC 1123).
 const maxHostname = 253
 
+// isHostname says whether s has the form of a host name: and never the
+// form of an address, whose last label is all digits (10.0.0.2, 10.1), so
+// that a name is never taken for another machine's address.
+func isHostname(s string) bool {
+	if len(s) > maxHostname || !reHostname.MatchString(s) {
+		return false
+	}
+	last := s[strings.LastIndexByte(s, '.')+1:]
+	return strings.Trim(last, "0123456789") != ""
+}
+
 var (
 	reEnum      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._:+/-]{0,63}$`)
 	rePortRange = regexp.MustCompile(`^[0-9]{1,5}(-[0-9]{1,5})?$`)
@@ -132,7 +143,7 @@ var StringFormats = map[Format]func(string) (string, bool){
 	FormatName:       matching(reName),
 	FormatKeyword:    func(s string) (string, bool) { return s, keywords[s] },
 	FormatVersion:    matching(reVersion),
-	FormatHostname:   func(s string) (string, bool) { return s, len(s) <= maxHostname && reHostname.MatchString(s) },
+	FormatHostname:   func(s string) (string, bool) { return s, isHostname(s) },
 	FormatImage:      matching(reImage),
 	FormatIP:         func(s string) (string, bool) { return parsed(FormatAddr, s) },
 	FormatCIDR:       func(s string) (string, bool) { return parsed(FormatPrefix, s) },

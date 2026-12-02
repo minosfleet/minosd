@@ -9,12 +9,14 @@ import { type MenuItem, RowMenu } from "./menu";
 const isIP = (s: string) => isIPv4(s) || isIPv6(s);
 
 /**
- * The address a machine is reached at: the one it is shown by when that is
- * an IP address, else its first reported address that is one. A reported
- * text that is not an IP address is never offered to copy (lib/commands.ts).
+ * The address a machine is reached at: its first reported address that is
+ * an IP address (the one it is read at comes first). Never its host name,
+ * even one that looks like an address: that could be another machine's. A
+ * reported text that is not an IP address is never offered to copy
+ * (lib/commands.ts).
  */
-export function machineAddress(m: Pick<Machine, "hostname" | "addresses">): string | undefined {
-  return isIP(m.hostname) ? m.hostname : m.addresses.find(isIP);
+export function machineAddress(m: Pick<Machine, "addresses">): string | undefined {
+  return m.addresses.find(isIP);
 }
 
 /**

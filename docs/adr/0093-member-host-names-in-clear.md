@@ -43,7 +43,11 @@ host name, and Kubernetes shows the same name as a node's label
 ## Consequences
 
 - The owner's text leaves the cluster here: whatever fits the form, a
-  short token of lower-case letters and digits included. The form leaves no
+  token of lower-case letters and digits of up to 253 characters included.
+  A name whose last label is all digits (the form of an address) is a
+  digest, so a name is never taken for another machine's address.
+- The agent sends a host name in clear only to a hub whose session says it
+  takes it; an older hub, which would refuse the chunk, is sent its digest. The form leaves no
   room for a PEM block, a URL with credentials, a key=value pair or a
   sentence.
 - The marker test states this path as its one exception: a marker in the

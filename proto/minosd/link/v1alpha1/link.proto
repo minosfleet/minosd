@@ -242,6 +242,12 @@ message Session {
   // session, and only in the manage mode and when the session also says
   // apply_requests.
   bool apply_wait = 8;
+
+  // The hub takes a member's and an etcd member's host name in clear when
+  // it has the form of a host name. A hub that does not say so refuses a
+  // chunk that holds one, and an agent sends it as a digest unless told
+  // this in its session.
+  bool host_names = 9;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent

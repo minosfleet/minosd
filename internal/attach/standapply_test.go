@@ -403,7 +403,9 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	}
 	workerID := ""
 	for _, m := range listed.Items {
-		if m.Hostname == worker.Address {
+		// Found by its address, which stands first; its name is its host
+		// name.
+		if len(m.Addresses) > 0 && m.Addresses[0] == worker.Address {
 			workerID = m.Id
 		}
 	}
