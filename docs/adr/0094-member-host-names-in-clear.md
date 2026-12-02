@@ -45,11 +45,13 @@ host name, and Kubernetes shows the same name as a node's label
 - The owner's text leaves the cluster here: whatever fits the form, a
   token of lower-case letters and digits of up to 253 characters included.
   A name whose last label is all digits (the form of an address) is a
-  digest, so a name is never taken for another machine's address.
+  digest, so a name is never taken for another machine's address. The
+  form leaves no room for a PEM block, a URL with credentials, a key=value
+  pair or a sentence.
 - The agent sends a host name in clear only to a hub whose session says it
-  takes it; an older hub, which would refuse the chunk, is sent its digest. The form leaves no
-  room for a PEM block, a URL with credentials, a key=value pair or a
-  sentence.
+  takes it; an older hub, which would refuse the chunk, is sent its digest.
+  The agent learns this at its next session: a hub rolled back under a live
+  session refuses its reports until the agent's pod is restarted.
 - The marker test states this path as its one exception: a marker in the
   form of a host name, planted in the configuration's host name and
   answered by Talos as the member's, comes out there and nowhere else; a
