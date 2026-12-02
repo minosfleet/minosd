@@ -230,10 +230,14 @@ sentences and always digests. An error of a read enters a snapshot as a code
 `hostname` of a member and of an etcd member, as Talos reports it, is sent
 in clear when it has the strict form of a DNS name: labels of lower-case
 letters, digits and inner `-`, each of 1 to 63 characters, joined by dots,
-at most 253 characters in all, no trailing dot. Any other text is a digest:
-a host name is the owner's text, and the form leaves no room for a
-sentence, a URL or a key. The hub holds a clear host name to the same form
-and refuses a report that holds other text there. The member's id (the
+at most 253 characters in all, no trailing dot, and a last label that is
+not all digits (so that a name never has the form of another machine's
+address). Any other text is a digest: a host name is the owner's text,
+and the form leaves no room for a sentence, a URL, a PEM block or a
+key=value pair, though a token of lower-case letters and digits would fit.
+The hub holds a clear host name to the same form and refuses a report that
+holds other text there. An agent sends it in clear only to a hub whose
+session says it takes it; an older hub is sent its digest. The member's id (the
 node name) is a digest, and in the configuration a host name is a digest
 too ([ADR-0093](../adr/0093-member-host-names-in-clear.md)). A machine is
 named by its host name and read at its node IP, the address Talos gives the kubelet and Kubernetes shows as

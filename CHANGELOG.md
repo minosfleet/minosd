@@ -15,7 +15,9 @@ Each release upgrades in place from the previous one. Every version has
 ### Upgrade notes
 
 None. A cluster whose agent is of an earlier release keeps showing its
-machines by address until its agent is updated.
+machines by address until its agent is updated. An agent of this release
+sends host names in clear only to a hub that says it takes them, so an
+older hub (a rollback) still takes its reports.
 
 ### Observation
 

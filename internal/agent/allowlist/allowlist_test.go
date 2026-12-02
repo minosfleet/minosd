@@ -154,9 +154,11 @@ func TestStringForms(t *testing.T) {
 			[]string{"", "busybox", "user:pass@host/img", "ghcr.io/A/b", "https://ghcr.io/a/b", "ghcr.io/a b", "word"}},
 		{FormatIP, []string{"10.0.0.1", "fd00::1"}, []string{"", "10.0.0", "host", "10.0.0.1/24", "fe80::1%eth0"}},
 		{FormatCIDR, []string{"10.244.0.0/16", "fd00::/64"}, []string{"", "10.0.0.1", "!10.0.0.0/8", "a/b"}},
-		{FormatHostname, []string{"cp-1", "a", "10", "node-17.example.com", strings.Repeat("a", 63), longHost(253)},
+		{FormatHostname, []string{"cp-1", "a", "10a", "1.example.com", "node-17.example.com", strings.Repeat("a", 63), longHost(253)},
 			[]string{"", "CP-1", "Cp-1", "cp_1", "cp 1", "cp-1.", ".cp-1", "-a", "a-", "a..b", "a.-b", strings.Repeat("a", 64), longHost(254),
-				"a/b", "user:pass", "a=b", "x\n", "\u00e9t\u00e9", "-----BEGIN"}},
+				"a/b", "user:pass", "a=b", "x\n", "\u00e9t\u00e9", "-----BEGIN",
+				// The form of an address: it could name another machine.
+				"10", "10.0.0.2", "192.168.1.10", "10.1", "cp-1.10"}},
 		{FormatKind, []string{"KubeletConfig", "HostnameConfig"}, []string{"", "a b", "a.b", "1a", "v1alpha1", "kubeletconfig", "OwnerSecretToken1234567890abcdefXYZ"}},
 		{FormatAPIVersion, []string{"v1alpha1"}, []string{"", "v1alpha2", "V1alpha1", "v1alpha1 ", "OwnerSecretToken1234567890abcdefXYZ"}},
 	}

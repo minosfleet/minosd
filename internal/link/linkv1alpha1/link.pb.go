@@ -896,7 +896,12 @@ type Session struct {
 	// The hub takes ApplyWait. An agent asks it only when told this in its
 	// session, and only in the manage mode and when the session also says
 	// apply_requests.
-	ApplyWait     bool `protobuf:"varint,8,opt,name=apply_wait,json=applyWait,proto3" json:"apply_wait,omitempty"`
+	ApplyWait bool `protobuf:"varint,8,opt,name=apply_wait,json=applyWait,proto3" json:"apply_wait,omitempty"`
+	// The hub takes a member's and an etcd member's host name in clear when
+	// it has the form of a host name. A hub that does not say so refuses a
+	// chunk that holds one, and an agent sends it as a digest unless told
+	// this in its session.
+	HostNames     bool `protobuf:"varint,9,opt,name=host_names,json=hostNames,proto3" json:"host_names,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -983,6 +988,13 @@ func (x *Session) GetSettings() bool {
 func (x *Session) GetApplyWait() bool {
 	if x != nil {
 		return x.ApplyWait
+	}
+	return false
+}
+
+func (x *Session) GetHostNames() bool {
+	if x != nil {
+		return x.HostNames
 	}
 	return false
 }
@@ -4114,7 +4126,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
-	"\x05reply\"\xb4\x02\n" +
+	"\x05reply\"\xd3\x02\n" +
 	"\aSession\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x124\n" +
 	"\x06resume\x18\x02 \x01(\x0e2\x1c.minosd.link.v1alpha1.ResumeR\x06resume\x12\x1f\n" +
@@ -4126,7 +4138,9 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x0eapply_requests\x18\x06 \x01(\bR\rapplyRequests\x12\x1a\n" +
 	"\bsettings\x18\a \x01(\bR\bsettings\x12\x1d\n" +
 	"\n" +
-	"apply_wait\x18\b \x01(\bR\tapplyWaitB\v\n" +
+	"apply_wait\x18\b \x01(\bR\tapplyWait\x12\x1d\n" +
+	"\n" +
+	"host_names\x18\t \x01(\bR\thostNamesB\v\n" +
 	"\t_position\"\x06\n" +
 	"\x04Busy\"\x81\x03\n" +
 	"\x14SnapshotChunkRequest\x12\x14\n" +

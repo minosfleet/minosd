@@ -460,6 +460,38 @@ func (b *builder) formed(kind, path string, f allowlist.Format, s string) Field 
 	return b.digest(kind, path, s)
 }
 
+// hostname is the field "hostname" of a member or an etcd member: in clear
+// in the form of a host name, carrying its digest as well for a hub that
+// does not take it in clear (WithoutHostNames); a digest otherwise.
+func (b *builder) hostname(kind, s string) Field {
+	f := b.formed(kind, "hostname", allowlist.FormatHostname, s)
+	if f.Value.Kind == KindClear {
+		d := b.digest(kind, "hostname", s).Value
+		f.Value.Digest, f.Value.KeyGen = d.Digest, d.KeyGen
+	}
+	return f
+}
+
+// WithoutHostNames is the snapshot with every host name in clear replaced
+// by its digest: for a hub that does not take host names in clear.
+func WithoutHostNames(s Snapshot) Snapshot {
+	out := Snapshot{KeyGen: s.KeyGen, Problems: s.Problems}
+	for _, o := range s.Objects {
+		if o.Kind == KindMember || o.Kind == KindEtcdMember {
+			fields := make([]Field, len(o.Fields))
+			for i, f := range o.Fields {
+				if f.Path == "hostname" && f.Value.Kind == KindClear {
+					f.Value = Value{Kind: KindDigest, Digest: f.Value.Digest, KeyGen: f.Value.KeyGen}
+				}
+				fields[i] = f
+			}
+			o.Fields = fields
+		}
+		out.Objects = append(out.Objects, o)
+	}
+	return out
+}
+
 func (b *builder) word(kind, path, s string) Field {
 	if allowlist.Word(s) {
 		return Field{Path: path, Value: Value{Kind: KindClear, Clear: s}}
@@ -502,9 +534,10 @@ func (b *builder) member(addr string, m Member) {
 	o.Fields = append(o.Fields,
 		// A host name is the owner's text. It leaves in clear only in the
 		// strict form of a DNS name, which has no room for a sentence, a
-		// URL or a key; any other text is a digest. In the configuration it
-		// stays a digest. Machines are still told apart by their addresses.
-		b.formed(KindMember, "hostname", allowlist.FormatHostname, m.Hostname),
+		// URL or a key=value pair; any other text is a digest. In the
+		// configuration it stays a digest. Machines are still told apart
+		// by their addresses.
+		b.hostname(KindMember, m.Hostname),
 		b.word(KindMember, "machineType", m.MachineType),
 		flag("controlPlane", m.ControlPlane),
 		// The member's identifier in the cluster is the owner's choice of
@@ -574,7 +607,7 @@ func (b *builder) etcdMember(addr string, m EtcdMember) {
 	b.add(Object{Machine: addr, Kind: KindEtcdMember,
 		Name: Value{Kind: KindClear, Clear: strconv.FormatUint(m.ID, 16)},
 		Fields: []Field{
-			b.formed(KindEtcdMember, "hostname", allowlist.FormatHostname, m.Hostname),
+			b.hostname(KindEtcdMember, m.Hostname),
 			flag("learner", m.Learner),
 		}})
 }

@@ -87,9 +87,9 @@ export function machineCommands(m: Pick<Machine, "hostname" | "addresses">): Mac
     addr = ADDRESS_PLACEHOLDER;
     withheld.push({ what: m.addresses.length ? "address" : "hostname", value: m.addresses[0] ?? m.hostname, placeholder: ADDRESS_PLACEHOLDER });
   }
-  // While host names leave a cluster only as digests, the hub names a
-  // machine by its address, the node's InternalIP: kubectl finds the node
-  // by that column, not by name.
+  // A machine is named by its host name when the agent sends it (Talos
+  // names the node after it by default), else by its address, the node's
+  // InternalIP: kubectl then finds the node by that column, not by name.
   let node = `kubectl get node ${m.hostname} -o wide`;
   if (isIPv4(m.hostname) || isIPv6(m.hostname)) {
     node = "kubectl get nodes -o wide   # the machine's address is usually its node's INTERNAL-IP";

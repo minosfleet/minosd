@@ -344,3 +344,35 @@ func TestTheAgentSendsComponentsOnlyToAHubThatTakesThem(t *testing.T) {
 		}
 	}
 }
+
+// A host name goes in clear only to a hub whose session says it takes it:
+// an older hub refuses the chunk. Any other hub is sent its digest.
+func TestTheAgentSendsHostNamesInClearOnlyToAHubThatTakesThem(t *testing.T) {
+	name := observe.Value{Kind: observe.KindClear, Clear: "cp-1", Digest: [32]byte{1}, KeyGen: "k1"}
+	read := observe.Snapshot{KeyGen: "k1",
+		Objects: []observe.Object{
+			{Machine: "10.0.0.1", Kind: observe.KindMember, Fields: []observe.Field{{Path: "hostname", Value: name}}},
+			{Machine: "10.0.0.1", Kind: observe.KindVersion, Fields: []observe.Field{{Path: "tag", Value: observe.Value{Kind: observe.KindClear, Clear: "v1.14.5"}}}},
+		},
+	}
+	for _, takes := range []bool{false, true} {
+		link := &scripted{has: true, hostNames: takes}
+		f := newFixture(t, link)
+		f.reads = read
+		f.start()
+		f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
+		f.end()
+		link.mu.Lock()
+		clear, members := link.clearNames, link.sentKinds[observe.KindMember]
+		link.mu.Unlock()
+		if members == 0 {
+			t.Fatalf("takes=%v: no member was sent", takes)
+		}
+		if takes && clear == 0 {
+			t.Errorf("a hub that takes host names was sent none in clear")
+		}
+		if !takes && clear != 0 {
+			t.Errorf("a hub that does not take host names was sent %d in clear", clear)
+		}
+	}
+}
