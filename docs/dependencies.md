@@ -320,7 +320,9 @@ BSD-2-Clause (`digitorus/timestamp`, `pkg/errors`) and `golang.org/x/mod`
 `remote`: `docker/cli` (Apache-2.0; its configuration reader, which the
 anonymous pull does not use), `opencontainers/image-spec` (Apache-2.0),
 `docker/docker-credential-helpers`, `sirupsen/logrus` (MIT) and
-`klauspost/compress` (BSD-3-Clause and Apache-2.0 parts). None is under the
+`klauspost/compress` (BSD-3-Clause and Apache-2.0 parts; taken at v1.20.2 of
+2026-10-12, above the v1.20.1 the graph asks for, because `make vulncheck`
+found GO-2026-6865, a panic on two-block frames, reachable in v1.20.1). None is under the
 Business Source License, and none comes from the Omni repository. Raised
 with them by the versions sigstore-go requires, each older than two weeks:
 `go-openapi/swag` v0.28.0 to v0.29.2 and `go-openapi/jsonreference` v1.0.0

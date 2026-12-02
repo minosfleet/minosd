@@ -80,8 +80,10 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// its own container to the one named, and nothing else: only to an
 		// agent in the manage mode that said it takes one, a reply of its
 		// own; the agent refuses an image not pinned by digest, of another
-		// repository than the one it runs, or the same one.
-		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.image update.request",
+		// repository than the one it runs, or the same one, and one whose
+		// signature (update.bundle, which the hub relays and cannot make)
+		// it does not verify as a newer release of the manage agent.
+		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request",
 		// The receipt of a report with "stop" (the owner canceled, or the
 		// hub no longer follows the request), "fenced", or "unknown"
 		// (stop and report no more).

@@ -22,8 +22,17 @@ const (
 // withUpdates gives the stand's server the hub's apply and update hooks.
 func (s *stand) withUpdates() {
 	s.withApply(0)
-	s.server.update = &apiserver.UpdateLink{Image: updTarget}
+	s.server.update = &apiserver.UpdateLink{Image: updTarget, Bundle: testBundle{}}
 }
+
+// testBundle stands in for the signature of the hub's manage image: the
+// link relays it, and the agent's own tests check real ones.
+type testBundle struct{}
+
+var testBundleJSON = []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`)
+
+func (testBundle) Bundle(context.Context) ([]byte, error) { return testBundleJSON, nil }
+func (testBundle) Peek() ([]byte, error, bool)            { return testBundleJSON, nil, true }
 
 // helloUpdates asks for a session in the mode, saying the image and
 // whether the agent takes updates.
@@ -51,6 +60,10 @@ func (s *stand) agentImage(clusterID string) store.AgentImage {
 func (s *stand) updateRequest(clusterID, id string) {
 	now := s.now()
 	s.write(func(ctx context.Context, q store.Queries) error {
+		// The hub takes an update only under the setting onRequest.
+		if _, err := q.SetClusterApply(ctx, clusterID, store.ApplyOnRequest); err != nil {
+			return err
+		}
 		return q.InsertAgentUpdate(ctx, store.AgentUpdate{ID: id, ClusterID: clusterID, FromImage: updOld, ToImage: updTarget,
 			State: "requested", RequestedByKind: "anonymous", CreatedAt: store.Micros(now), UpdatedAt: store.Micros(now)})
 	})
@@ -112,8 +125,8 @@ func TestTheHelloKeepsTheAgentsImage(t *testing.T) {
 }
 
 // An update is given in the reply of a poll, only to the session whose
-// Hello said the manage mode and that it takes updates, and only when no
-// apply request is given.
+// Hello said the manage mode and that it takes updates, with the signature
+// bundle; while it is open no apply request is given.
 func TestAnUpdateIsGivenInThePollOfAManageAgentThatTakesIt(t *testing.T) {
 	s := newStand(t)
 	s.withUpdates()
@@ -128,24 +141,17 @@ func TestAnUpdateIsGivenInThePollOfAManageAgentThatTakesIt(t *testing.T) {
 		t.Errorf("an agent that observes: %v, %v", resp, err)
 	}
 	s.updateRequest("cl-1", "au-000000000000000000000002")
-	// An apply request is given first.
+	// An apply request open beside it (the API refuses one; two hub
+	// processes, or a row written around the rule) is not given.
 	s.request("cl-1", reqA)
 	e = s.helloUpdates(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, updOld, true).GetEpoch()
-	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetOffer().GetRequest() != reqA {
-		t.Fatalf("with an apply request open: %v, %v", resp, err)
-	}
-	s.write(func(ctx context.Context, q store.Queries) error {
-		r, err := q.GetApplyRequest(ctx, reqA)
-		if err != nil {
-			return err
-		}
-		r.State = "canceled"
-		_, err = q.UpdateApplyRequest(ctx, r)
-		return err
-	})
 	resp, _, err := s.poll(a.id, e, "s1")
-	if err != nil || resp.GetUpdate().GetRequest() != "au-000000000000000000000002" || resp.GetUpdate().GetImage() != updTarget {
+	if err != nil || resp.GetUpdate().GetRequest() != "au-000000000000000000000002" || resp.GetUpdate().GetImage() != updTarget ||
+		string(resp.GetUpdate().GetBundle()) != string(testBundleJSON) {
 		t.Fatalf("the update: %v, %v", resp, err)
+	}
+	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetOffer() != nil {
+		t.Errorf("an apply request was given while the update is sent: %v, %v", resp, err)
 	}
 	if r := s.updateRow("au-000000000000000000000002"); r.State != "sent" || r.SentEpoch.Int64 != int64(e) {
 		t.Errorf("after it was given: %+v", r)

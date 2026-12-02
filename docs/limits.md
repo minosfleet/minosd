@@ -56,7 +56,9 @@ not switch it on in production yet.
   The agent's built-in Sigstore root refuses a signature made with a key
   Sigstore adds later; a registry without OCI referrers needs the bundle
   as a file on the hub (`agent-manage-image-bundle-file`); a private
-  registry needs that file too (the hub reads anonymously); an agent you
+  registry needs that file too (the hub reads anonymously), and the chart
+  has no value for that file yet, so a chart install needs a registry the
+  hub can read; an agent you
   built yourself, without a release version, takes no update; an image
   last set by `kubectl apply` without `--server-side` or by an edit is not
   taken over. In each case `minosctl manage on` updates the agent. If the
