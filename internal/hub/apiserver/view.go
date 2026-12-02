@@ -25,11 +25,14 @@ import (
 // the agent sent it in clear, and a digest only ever stands for "the same"
 // or "not the same".
 //
-// A machine is named by the address it was read at: the agent reads a
+// A machine is identified by the address it was read at: the agent reads a
 // member at its node IP, the address Kubernetes shows as the node's
-// InternalIP, when Talos gives one. Its host name leaves the cluster as a
-// digest, so the API's "hostname" holds that address, and it stands first
-// in the machine's addresses.
+// InternalIP, when Talos gives one. That address stands first in the
+// machine's addresses, and the machine's id is derived from it. Its host
+// name leaves the cluster in clear only when it has the strict form of a
+// DNS name, and as a digest otherwise (and from an agent that sends every
+// host name as a digest): the API's "hostname" holds the clear name, or
+// that address when there is none.
 
 // View is a published snapshot, as the link hands it over.
 type View struct {
@@ -56,6 +59,18 @@ func clearOf(v *linkv1alpha1.ObservedValue) (string, bool) {
 		return "", false
 	}
 	return c.Clear, true
+}
+
+// hostnameOf returns the host name of a member or an etcd member when it
+// came in clear. The link's check let it in only in the form of a host
+// name; it is held to that form here again, so that a view never names a
+// machine by other text.
+func hostnameOf(o *linkv1alpha1.ObservedObject) (string, bool) {
+	name, ok := clearOf(fieldOf(o, "hostname"))
+	if !ok || !allowlist.HasForm(allowlist.FormatHostname, name) {
+		return "", false
+	}
+	return name, true
 }
 
 func fieldOf(o *linkv1alpha1.ObservedObject, path string) *linkv1alpha1.ObservedValue {
@@ -299,8 +314,13 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		case content.KindEtcdMember:
 			if id, ok := clearOf(obj.GetName()); ok {
 				learner, _ := clearOf(fieldOf(obj, "learner"))
-				// The member's host name is a digest: it is shown by its id.
-				etcd[id] = server.EtcdMember{MemberId: id, Name: id, Learner: learner == "true", PeerUrls: []string{}}
+				// A member is shown by its host name when that came in
+				// clear, and by its id when it came as a digest.
+				name, ok := hostnameOf(obj)
+				if !ok {
+					name = id
+				}
+				etcd[id] = server.EtcdMember{MemberId: id, Name: name, Learner: learner == "true", PeerUrls: []string{}}
 			}
 		}
 	}
@@ -322,6 +342,9 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 	for _, m := range order {
 		am := server.Machine{Hostname: m.addr, Addresses: []string{}, Role: server.Worker, Stage: server.MachineStageUnknown,
 			Versions: server.MachineVersions{Extensions: []server.MachineExtension{}}}
+		if name, ok := hostnameOf(m.member); ok {
+			am.Hostname = name
+		}
 		// A machine of which nothing was read in this pass was not seen:
 		// the time is left unset, and the one before it stays.
 		if m.read {

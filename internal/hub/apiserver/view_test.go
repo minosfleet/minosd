@@ -407,3 +407,57 @@ func TestAnAgentVersionOfAnotherFormIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A machine is named by the host name its member sent in clear, and by the
+// address it was read at when the host name came as a digest (an older
+// agent, or a name out of form). The address stays first in the
+// addresses either way. An etcd member is named the same way, by its id
+// when its host name is a digest.
+func TestAMachineIsNamedByItsHostName(t *testing.T) {
+	member := func(at string, hostname *linkv1alpha1.ObservedValue) *linkv1alpha1.ObservedObject {
+		return &linkv1alpha1.ObservedObject{Machine: at, Kind: content.KindMember, Fields: []*linkv1alpha1.ObservedField{
+			{Path: "addresses[0]", Value: wireClear(at)},
+			{Path: "hostname", Value: hostname},
+		}}
+	}
+	etcd := func(at, id string, hostname *linkv1alpha1.ObservedValue) *linkv1alpha1.ObservedObject {
+		return &linkv1alpha1.ObservedObject{Machine: at, Kind: content.KindEtcdMember, Name: wireClear(id), Fields: []*linkv1alpha1.ObservedField{
+			{Path: "hostname", Value: hostname},
+			{Path: "learner", Value: wireClear("false")},
+		}}
+	}
+	v := View{Objects: []*linkv1alpha1.ObservedObject{
+		member("10.7.0.2", wireClear("cp-1.example.com")),
+		etcd("10.7.0.2", "8e9e05c52164694d", wireClear("cp-1.example.com")),
+		member("10.7.0.3", wireDigest("cp-2")),
+		etcd("10.7.0.3", "91bc3c398fb3c146", wireDigest("cp-2")),
+		// Text out of form never names a machine, even if it got this far.
+		member("10.7.0.4", wireClear("Node 4")),
+		etcd("10.7.0.4", "fd422379fda50e48", wireClear("Node 4")),
+	}}
+	o, _, err := ObservationOf(context.Background(), "cl-1", v, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"10.7.0.2": "cp-1.example.com", "10.7.0.3": "10.7.0.3", "10.7.0.4": "10.7.0.4"}
+	if len(o.Machines) != len(want) {
+		t.Fatalf("%d machines, want %d", len(o.Machines), len(want))
+	}
+	for _, m := range o.Machines {
+		if m.Machine.Hostname != want[m.UID] {
+			t.Errorf("machine %s is named %q, want %q", m.UID, m.Machine.Hostname, want[m.UID])
+		}
+		if len(m.Machine.Addresses) == 0 || m.Machine.Addresses[0] != m.UID {
+			t.Errorf("machine %s has the addresses %v: its own is not first", m.UID, m.Machine.Addresses)
+		}
+	}
+	names := map[string]string{"8e9e05c52164694d": "cp-1.example.com", "91bc3c398fb3c146": "91bc3c398fb3c146", "fd422379fda50e48": "fd422379fda50e48"}
+	if len(o.Health.EtcdMembers) != len(names) {
+		t.Fatalf("%d etcd members, want %d", len(o.Health.EtcdMembers), len(names))
+	}
+	for _, e := range o.Health.EtcdMembers {
+		if e.Name != names[e.MemberId] {
+			t.Errorf("etcd member %s is named %q, want %q", e.MemberId, e.Name, names[e.MemberId])
+		}
+	}
+}
