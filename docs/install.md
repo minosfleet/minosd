@@ -40,9 +40,15 @@ cluster of its own; the chart is only packaging of the same binary.
 
 ## Run the binary
 
-There is no release to download yet. Build the binary from the tree; it is
-static (no cgo) and carries the web interface, which `make build` builds
-first with Node from `web/package-lock.json`:
+Each release publishes the binary for `linux_amd64`, `linux_arm64` and
+`darwin_arm64` as `minosd_<version>_<os>_<arch>.tar.gz`, with
+`checksums.txt` and a signature over it
+([One machine](#one-machine) downloads and verifies it;
+[releases](release.md#what-a-release-holds)). The binary is static (no
+cgo) and carries the web interface.
+
+To build it from the tree instead, `make build` builds the interface first
+with Node from `web/package-lock.json`:
 
 ```sh
 make build                      # tmp/_store/minosd, with the interface
@@ -95,6 +101,200 @@ minosd --config /etc/minosd/minosd.json
   someone signs in. It starts while the provider is down; a sign-in then
   fails with 503 and the reason is in the log.
 - The log is JSON on standard output, one object per line.
+
+## One machine
+
+The hub on one Linux machine with systemd: the binary of a release, the
+unit and the settings in [`deploy/systemd`](../deploy/systemd), SQLite in
+the state directory, and a proxy in front of it that ends TLS. Ports 443
+and 8443 face the network; 8080 and 9090 stay on the loopback address.
+
+### Download and verify
+
+The archive, `checksums.txt` and its signature come from the release; the
+unit and the settings from the source tree at the same tag. With
+[cosign](https://docs.sigstore.dev/) 3:
+
+```sh
+v=X.Y.Z arch=amd64              # or arm64
+base=https://github.com/minosfleet/minosd/releases/download/v$v
+curl -fsSLO "$base/minosd_${v}_linux_${arch}.tar.gz"
+curl -fsSLO "$base/checksums.txt"
+curl -fsSLO "$base/checksums.txt.sigstore.json"
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/minosfleet/minosd/.github/workflows/release.yml@refs/tags/v$v" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt
+tar xzf "minosd_${v}_linux_${arch}.tar.gz" minosd
+
+src=https://raw.githubusercontent.com/minosfleet/minosd/v$v/deploy/systemd
+curl -fsSLO "$src/minosd.service"
+curl -fsSLO "$src/minosd.json"
+```
+
+`cosign` says `Verified OK` and `sha256sum` says `OK` for the archive, or
+the archive is not the release's. The signature covers the archives and
+their SBOMs, not the two files of `deploy/systemd`, which come over https
+from the tag; read them before you install them. `gh release download
+vX.Y.Z -R minosfleet/minosd` fetches the same files of the release.
+
+### Settings
+
+Edit `minosd.json` before it is installed. It is the JSON file of
+[the hub's settings](hub.md#settings):
+
+```json
+{
+  "listen": "127.0.0.1:8080",
+  "ops-listen": "127.0.0.1:9090",
+  "public-url": "https://minosd.example.com",
+  "public-tls-trusted": "true",
+  "oidc-issuer": "https://idp.example.com",
+  "oidc-client-id": "minosd",
+  "oidc-client-secret-file": "/etc/minosd/oidc-client-secret",
+  "store-path": "/var/lib/minosd/minosd.db",
+  "link-listen": ":8443",
+  "link-public-address": "minosd-link.example.com:8443",
+  "link-ca-cert-file": "/var/lib/minosd/link-ca.crt",
+  "link-ca-key-file": "/var/lib/minosd/link-ca.key",
+  "bootstrap-admin-subject": "248289761001"
+}
+```
+
+- `listen` and `ops-listen` are on the loopback address: the API reaches
+  the network only through the proxy, and `/metrics` not at all.
+- `link-listen` is on every address: agents dial it directly
+  ([The agent link](#the-agent-link-not-behind-the-proxy)).
+  `link-public-address` is the name and port they dial.
+- `public-url` is the proxy's address. `public-tls-trusted` says that the
+  proxy's certificate is publicly trusted, as one from an ACME authority
+  is; with a certificate of your own authority, remove it and set
+  `public-tls-pin` instead ([attach links](hub.md#attach-links)).
+- `oidc-issuer` and `oidc-client-id` are your provider's
+  ([Set up sign-in](#set-up-sign-in)). Put the client secret alone in a
+  file named `oidc-client-secret` beside the others, for the installation
+  below, and remove that copy afterwards.
+- `bootstrap-admin-subject` is your subject at the provider, for
+  [the first admin](#the-first-admin); it is removed once the role
+  bindings are made.
+- For attach links from the console, add `agent-image` (and
+  `agent-manage-image` for the manage mode): the agent's images of the same
+  release by digest, as the release notes give them.
+
+### Install
+
+As root, in the directory that holds the four files:
+
+<!-- make vm-test runs the next block -->
+```sh
+sudo useradd --system --user-group --no-create-home \
+  --home-dir /var/lib/minosd --shell /usr/sbin/nologin minosd
+sudo install -m 0755 minosd /usr/local/bin/minosd
+sudo install -d -m 0750 -g minosd /etc/minosd
+sudo install -m 0640 -g minosd minosd.json /etc/minosd/minosd.json
+sudo install -m 0640 -g minosd oidc-client-secret /etc/minosd/oidc-client-secret
+sudo install -m 0644 minosd.service /etc/systemd/system/minosd.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now minosd
+```
+
+```sh
+systemctl status minosd
+journalctl -u minosd                          # the hub's JSON log
+curl -fsS http://127.0.0.1:9090/readyz        # ready
+```
+
+At its first start the hub creates `/var/lib/minosd/minosd.db` and its
+link CA beside it, and says so in a warning of its log, with the CA's
+fingerprint: back the two files up ([Backup](#backup)).
+
+### The unit
+
+[`minosd.service`](../deploy/systemd/minosd.service) runs the hub as the
+user `minosd`, with:
+
+- `StateDirectory=minosd`: systemd creates `/var/lib/minosd`, mode 0700,
+  owned by `minosd`, and it is the one place the hub can write
+  (`ProtectSystem=strict`; the rest of the file system is read-only to it,
+  homes are hidden, `/tmp` is its own);
+- no capabilities and no way to gain any (`CapabilityBoundingSet=` empty,
+  `NoNewPrivileges=yes`): the ports are above 1024;
+- the kernel's tunables, modules, logs, clock and control groups out of
+  reach, no devices, no new namespaces, no realtime scheduling, no
+  memory that is writable and executable at once;
+- sockets of IPv4, IPv6 and local only, and the system calls of an
+  ordinary service (`@system-service`) without the privileged ones and
+  without changing resource limits; a call outside that fails with EPERM;
+- `Restart=on-failure`: a crash is restarted after 5 s, a stop is not;
+  `TimeoutStopSec=60s` leaves room for the hub's own drain (5 s) and grace
+  (20 s).
+
+Settings that the unit does not set are the hub's defaults. A local
+change goes into a drop-in (`systemctl edit minosd`), so that the file can
+be replaced by a newer release's. `systemd-analyze security minosd`
+scores the sandbox.
+
+### TLS in front
+
+Any reverse proxy that ends TLS and forwards to `127.0.0.1:8080` will do.
+It must pass the event stream (`text/event-stream`) without buffering it.
+With [Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy),
+which gets a certificate by ACME and flushes event streams at once:
+
+```caddyfile
+minosd.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+The hub sets no `Strict-Transport-Security`; set it at the proxy if the
+name is https only. The audit log names the proxy's address as the
+client's ([the hub](hub.md#limits)).
+
+### The agent link: not behind the proxy
+
+Open port 8443 to the clusters' networks as it is. Agents trust only the
+hub's own link CA and prove who they are with a client certificate that
+the hub reads from the TLS connection itself
+([Where agents connect](#where-agents-connect)): a proxy that ends TLS
+there breaks both. A proxy or load balancer that passes TCP through
+untouched may stand in front, with `link-public-address` naming the
+address agents dial.
+
+### Sign in first
+
+Sign in at `https://minosd.example.com/auth/login` as the person of
+`bootstrap-admin-subject` and make the role bindings, as
+[The first admin](#the-first-admin) describes. Then remove the line from
+`/etc/minosd/minosd.json` and `systemctl restart minosd`.
+
+### Backup
+
+What to keep is in [The store and its backup](#the-store-and-its-backup):
+the database and the two files of the link CA, together. While the hub
+runs, with SQLite's online backup as the hub's own user, into a directory
+of yours:
+
+```sh
+sudo install -d -m 0700 -o minosd -g minosd /var/backups/minosd
+sudo runuser -u minosd -- sqlite3 /var/lib/minosd/minosd.db \
+  ".backup /var/backups/minosd/minosd.db"
+sudo cp -p /var/lib/minosd/link-ca.crt /var/lib/minosd/link-ca.key /var/backups/minosd/
+```
+
+Then copy `/var/backups/minosd` off the machine; it holds the link CA's
+key. With the hub stopped (`systemctl stop minosd`), copying
+`/var/lib/minosd` as it is does the same. To restore: stop the hub, put
+the database and both CA files back into `/var/lib/minosd`, owned by
+`minosd`, without the `-wal` and `-shm` files of the database they
+replace, and start it.
+
+### Upgrade
+
+Back up, download and verify the new release as above, replace
+`/usr/local/bin/minosd` and `systemctl restart minosd`. Each release
+upgrades the store in place from the previous one; its notes say what
+else changes.
 
 ## Run in a container
 
@@ -878,9 +1078,13 @@ setting and does not start without it:
 | `make chart-check` (part of `make check`) | `helm lint --strict` with each values file in the chart's `ci/` directory; every rendered manifest valid for Kubernetes 1.34.0 and 1.37.1 (kubeconform, strict); every Deployment "restricted", without a host namespace or an added capability; no Secret and no disruption budget for one pod; the link CA's two paths on the data volume, nothing else mounted at or below its directory, the volume a claim or an `emptyDir`, `fsGroupChangePolicy: OnRootMismatch`, a Service for the link; the NetworkPolicy of each values file in `ci/`, read as YAML (`build/chart/netpol`): every ingress rule names exactly one port, there is one rule for the API port and one for the link port, and the ops port is open only to peers given as pod or namespace selectors (your own values may still name address blocks there; the check is about what the chart's templates write); each file in `build/chart/refused/` refused with its own message; what given values render, the notes included (`build/chart/render-test.sh`): the hub's image only by digest, the escape `image.allowTagOnly` only in the chart of the source tree, the pod's user, revisions and probe timeouts, and the notes of each setting |
 | `make image-build` | the image builds for both platforms, and the binary of each carries the web interface just built |
 | `make image-reproducible` | two builds of one commit have one digest |
+| `make vm-test` | [One machine](#one-machine) under systemd, in a container that runs systemd as its first process (`build/vm/unit-test.sh`): the installation block of this page runs as it is written, with the two files of `deploy/systemd`; the hub answers `/readyz`; the store and both link CA files are the user `minosd`'s, the key 0600; the process has no capability, no new privileges and a system call filter; `systemd-analyze security` scores the unit at most 1.2; the online backup of [Backup](#backup) passes SQLite's integrity check; a restart loads the same link CA; a stop is clean and the log has no error. `VM_BINARY=<file>` tests a given binary, such as a release's, instead of one built from the tree |
 | `make chart-test-stand STAND_DIR=... TALOSCTL=...` | on a Talos stand in Docker: the chart installs in a namespace that enforces "restricted", the pod runs the image just built, creates its link CA on the volume as the user it runs as and answers `/healthz` and `/readyz`, uninstall removes everything, the pod ends within its grace period, and the stand holds afterwards exactly what it held before |
 
-`make chart-test-stand` is not part of `make check` and does not run in CI:
+`make vm-test` and `make chart-test-stand` are not part of `make check`
+and do not run in CI. `make vm-test` needs Docker that may run a
+privileged container, and the network for Debian's packages.
+`make chart-test-stand`
 it needs Docker and a stand whose name starts with `minosd-`. The image
 reaches the stand's nodes without a remote registry: a registry container
 that lives for the test takes it on `127.0.0.1`, and a second one, reading
@@ -928,3 +1132,9 @@ removed afterwards, with the image the nodes pulled.
 - **No backup or restore command.** The store is copied with SQLite's own
   tools; a restore has not been tested.
 - **The container command above is not run by any check.**
+- **One machine is checked in a container, not on a machine.** `make
+  vm-test` runs the unit under the systemd of Debian 13 with the user and
+  files of the installation block. It does not run the download and its
+  verification, a proxy, a sign-in or an attach of a cluster, and it does
+  not restore a backup. The sandbox has been run on that systemd only; an
+  older systemd may not know some of its options and logs them as unknown.
