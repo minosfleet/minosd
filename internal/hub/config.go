@@ -74,6 +74,13 @@ type Config struct {
 	StorePath    string
 	StoreDSNFile string
 
+	// StorePasswordFile and StoreUserFile, with StoreDSNFile only, are files
+	// that hold the password and the user name of the database and nothing
+	// else, as a Kubernetes Secret mounted as files gives them. Each is read
+	// once, at the start.
+	StorePasswordFile string
+	StoreUserFile     string
+
 	// storePathGiven is true when store-path was set rather than defaulted.
 	storePathGiven bool
 
@@ -214,6 +221,8 @@ var settings = []setting{
 	{"link-ca-key-file", "link-ca.key", "path of the key of the hub's link CA, a file of the hub's own user with mode 0600", str(func(c *Config) *string { return &c.LinkCAKeyFile })},
 	{"store-path", "minosd.db", "path of the SQLite database file", str(func(c *Config) *string { return &c.StorePath })},
 	{"store-dsn-file", "", "path of a file with the connection string of a PostgreSQL database, used instead of SQLite", str(func(c *Config) *string { return &c.StoreDSNFile })},
+	{"store-password-file", "", "path of a file with only the password of the PostgreSQL user, read once at the start; with store-dsn-file only, whose string then gives no password", str(func(c *Config) *string { return &c.StorePasswordFile })},
+	{"store-user-file", "", "path of a file with only the PostgreSQL user name, read once at the start; with store-dsn-file only, and it counts over a user in that string", str(func(c *Config) *string { return &c.StoreUserFile })},
 	{"public-url", "", "https address people reach the hub at, without a path", str(func(c *Config) *string { return &c.PublicURL })},
 	{"agent-image", "", "the agent's image, pinned by digest (registry/name[:tag]@sha256:<64 hex>), that attach links serve; empty: the hub makes no attach link", str(func(c *Config) *string { return &c.AgentImage })},
 	{"agent-manage-image", "", "the agent's image of the manage mode, pinned by digest (registry/name[:tag]@sha256:<64 hex>), that the console names in the owner's command to switch an agent to manage; empty: the console asks the owner for it", str(func(c *Config) *string { return &c.AgentManageImage })},
@@ -380,6 +389,13 @@ func (c *Config) validate() error {
 	}
 	if c.StoreDSNFile != "" && c.storePathGiven {
 		return errors.New("store-path and store-dsn-file exclude each other: the store is SQLite or PostgreSQL")
+	}
+	if c.StoreDSNFile == "" {
+		for name, v := range map[string]string{"store-password-file": c.StorePasswordFile, "store-user-file": c.StoreUserFile} {
+			if v != "" {
+				return fmt.Errorf("%s is given without store-dsn-file: it is the password or user of a PostgreSQL store, and the store is SQLite", name)
+			}
+		}
 	}
 	if c.GroupsMaxAge <= 0 {
 		return errors.New("groups-max-age must be more than zero")

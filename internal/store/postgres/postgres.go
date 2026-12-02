@@ -20,6 +20,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -78,23 +79,102 @@ var _ store.Store = (*Store)(nil)
 // nothing else; space around it is ignored. The string may hold a password,
 // so it is read from a file and never repeated in an error.
 func OpenFile(ctx context.Context, path string) (*Store, error) {
-	b, err := os.ReadFile(path)
+	return OpenFiles(ctx, Files{DSN: path})
+}
+
+// Files names the files the store's connection is read from. DSN is
+// required; Password and User are optional, each a file that holds that one
+// value, as a Kubernetes Secret mounted as files gives it.
+type Files struct {
+	DSN      string
+	Password string
+	User     string
+}
+
+// OpenFiles opens the database the files name and brings its schema up to
+// date. The password and the user of their own files go to the connection
+// as they are, never through the text of the connection string, so that
+// no character of theirs needs quoting. A password file is refused when the
+// connection string already gives a password: one place for it. Every file
+// is read once, here; a changed password takes a restart. No value of a file
+// is ever repeated in an error.
+func OpenFiles(ctx context.Context, f Files) (*Store, error) {
+	b, err := os.ReadFile(f.DSN)
 	if err != nil {
 		// The error names the path, never the content.
 		return nil, fmt.Errorf("postgres: read the connection string file: %w", err)
 	}
 	dsn := strings.TrimSpace(string(b))
 	if dsn == "" {
-		return nil, fmt.Errorf("postgres: the connection string file %s is empty", path)
+		return nil, fmt.Errorf("postgres: the connection string file %s is empty", f.DSN)
 	}
-	return Open(ctx, dsn)
+	var c credentials
+	if f.Password != "" {
+		v, err := readValueFile(f.Password, "password")
+		if err != nil {
+			return nil, err
+		}
+		c.password = &v
+	}
+	if f.User != "" {
+		v, err := readValueFile(f.User, "user")
+		if err != nil {
+			return nil, err
+		}
+		c.user = v
+	}
+	return open(ctx, dsn, c, migrations)
+}
+
+// maxValueFile bounds a password or user file: no credential is near it.
+const maxValueFile = 64 << 10
+
+// readValueFile reads a file that holds one value: a password or a user
+// name. Only one line end at its end is taken off ("\n" or "\r\n", as
+// an editor or echo leaves it); spaces and every other character are the
+// value's, since a password may have them. An empty value is refused, and so
+// is a NUL byte, which the server's protocol cannot carry. Errors name the
+// path and what is wrong, never a byte of the content.
+func readValueFile(path, what string) (string, error) {
+	fh, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("postgres: read the %s file: %w", what, err)
+	}
+	defer fh.Close()
+	b, err := io.ReadAll(io.LimitReader(fh, maxValueFile+1))
+	if err != nil {
+		return "", fmt.Errorf("postgres: read the %s file %s: %w", what, path, err)
+	}
+	if len(b) > maxValueFile {
+		return "", fmt.Errorf("postgres: the %s file %s is larger than %d bytes: it is not one %s", what, path, maxValueFile, what)
+	}
+	v := string(b)
+	if t, ok := strings.CutSuffix(v, "\r\n"); ok {
+		v = t
+	} else {
+		v = strings.TrimSuffix(v, "\n")
+	}
+	switch {
+	case v == "":
+		return "", fmt.Errorf("postgres: the %s file %s is empty", what, path)
+	case strings.IndexByte(v, 0) >= 0:
+		return "", fmt.Errorf("postgres: the %s file %s holds a NUL byte, which no %s sent to the server can carry (the content is not shown)", what, path, what)
+	}
+	return v, nil
+}
+
+// credentials are what the files besides the connection string give: a
+// password when one was given (it may not be empty), and a user.
+type credentials struct {
+	password *string
+	user     string
 }
 
 // Open opens the database the connection string names (a URL or key=value
 // pairs, as libpq reads them) and brings its schema up to date. It refuses a
 // schema with a table that has no class.
 func Open(ctx context.Context, dsn string) (*Store, error) {
-	return open(ctx, dsn, migrations)
+	return open(ctx, dsn, credentials{}, migrations)
 }
 
 // passwordsFromTheEnvironment are the variables of the environment that pgx
@@ -104,7 +184,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 // crash dump. The connection string comes from a file for that reason, so
 // the store does not open while either is set, even empty.
 var passwordsFromTheEnvironment = []struct{ name, instead string }{
-	{"PGPASSWORD", "put the password in the connection string file, or in a password file named by passfile= in that string or by PGPASSFILE"},
+	{"PGPASSWORD", "put the password in a file named by store-password-file, in the connection string file, or in a password file named by passfile= in that string or by PGPASSFILE"},
 	{"PGSSLPASSWORD", "put the password of the client key as sslpassword= in the connection string file"},
 }
 
@@ -121,7 +201,17 @@ func refusePasswordsFromTheEnvironment() error {
 	return nil
 }
 
-func open(ctx context.Context, dsn string, fsys fs.FS) (*Store, error) {
+func open(ctx context.Context, dsn string, c credentials, fsys fs.FS) (*Store, error) {
+	cfg, err := connConfig(dsn, c)
+	if err != nil {
+		return nil, err
+	}
+	return openConfig(ctx, cfg, fsys)
+}
+
+// connConfig reads the connection string and puts the credentials of their
+// own files into what it gives.
+func connConfig(dsn string, c credentials) (*pgx.ConnConfig, error) {
 	if err := refusePasswordsFromTheEnvironment(); err != nil {
 		return nil, err
 	}
@@ -136,6 +226,27 @@ func open(ctx context.Context, dsn string, fsys fs.FS) (*Store, error) {
 		// where it recognises one: it is not passed on.
 		return nil, errors.New("postgres: the connection string cannot be read (it is not repeated here: it may hold a password)")
 	}
+	if c.password != nil {
+		// pgx has filled Password from the string, or from a password
+		// file the string, PGPASSFILE or the default ~/.pgpass names; it
+		// cannot tell which. Either way there would be two passwords.
+		if cfg.Password != "" {
+			return nil, errors.New("postgres: a password file is given, and the connection string already gives a password " +
+				"(as password=, in its URL, or through a password file it, PGPASSFILE or ~/.pgpass names; neither is shown): " +
+				"give the password in one place, and remove it from the connection string")
+		}
+		cfg.Password = *c.password
+	}
+	if c.user != "" {
+		// The fallback hosts of a string with several share User and
+		// Password: they are fields of the one configuration.
+		cfg.User = c.user
+	}
+	return cfg, nil
+}
+
+// openConfig connects with cfg and brings the schema up to date.
+func openConfig(ctx context.Context, cfg *pgx.ConnConfig, fsys fs.FS) (*Store, error) {
 	if _, ok := cfg.RuntimeParams["application_name"]; !ok {
 		cfg.RuntimeParams["application_name"] = "minosd"
 	}

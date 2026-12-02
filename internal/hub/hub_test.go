@@ -130,6 +130,8 @@ func TestConfigRefusals(t *testing.T) {
 		"a config file that is not an object":  append([]string{"--config", write("c.json", `["listen"]`)}, api...),
 		"no store":                             append([]string{"--store-path", ""}, api...),
 		"two stores":                           append([]string{"--store-path", "minosd.db", "--store-dsn-file", "/run/secrets/dsn"}, api...),
+		"a store password without PostgreSQL":  append([]string{"--store-password-file", "/run/secrets/password"}, api...),
+		"a store user without PostgreSQL":      append([]string{"--store-user-file", "/run/secrets/user"}, api...),
 		"an agent image without a digest":      append([]string{"--agent-image", "registry.example/minosd/minosd-agent:v0.1.0"}, api...),
 		"a manage image without a digest":      append([]string{"--agent-manage-image", "registry.example/minosd/minosd-agent-manage:v0.1.0"}, api...),
 		"one image for both modes":             append([]string{"--agent-image", "registry.example/minosd/minosd-agent:v0.1.0@sha256:" + strings.Repeat("ab", 32) + "", "--agent-manage-image", "registry.example/minosd/minosd-agent:v0.1.0@sha256:" + strings.Repeat("ab", 32) + ""}, api...),
@@ -606,6 +608,64 @@ func TestRunRefusesABrokenStart(t *testing.T) {
 		cancel()
 		if err == nil {
 			t.Errorf("a hub with %s started and ran", name)
+		}
+	}
+}
+
+// TestTheStoreFilesNeverReachALogOrAnError: the password and the user of
+// their own files, given with a connection string that names no server, a
+// string that gives a password too, or a password file that is empty, stop
+// the start; neither value is in its error or in any line the hub logged.
+// The store is opened before the hub's first log line, so today the error,
+// which the binary prints, is the whole output; the log is scanned so that a
+// line added before the open cannot carry them either.
+func TestTheStoreFilesNeverReachALogOrAnError(t *testing.T) {
+	const marker = "pw-marker-e4a90d"
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	_ = l.Close()
+	password, user := write("password", marker+"-password\n"), write("user", marker+"-user\n")
+	base := []string{"--public-url", "https://hub.example.test", "--oidc-issuer", "https://idp.example.test", "--oidc-client-id", "minosd",
+		"--link-public-address", "hub.example.test:8443", "--log-level", "debug",
+		"--link-ca-cert-file", filepath.Join(dir, "link-ca.crt"), "--link-ca-key-file", filepath.Join(dir, "link-ca.key")}
+	for name, more := range map[string][]string{
+		"no server": {"--store-dsn-file", write("dsn", "host=127.0.0.1 port="+port+" dbname=minosd sslmode=disable connect_timeout=2"),
+			"--store-password-file", password, "--store-user-file", user},
+		"a password in the string too": {"--store-dsn-file", write("dsn2", "host=127.0.0.1 port="+port+" dbname=minosd password="+marker+"-string sslmode=disable"),
+			"--store-password-file", password},
+		"an empty password file": {"--store-dsn-file", write("dsn3", "host=127.0.0.1 port="+port+" dbname=minosd sslmode=disable"),
+			"--store-password-file", write("empty", "")},
+	} {
+		listeners, addrs := bound(t)
+		cfg, err := LoadConfig(append(append(addrs, base...), more...), noEnv, io.Discard)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		cfg.Listeners = listeners
+		var logs bytes.Buffer
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err = Run(ctx, cfg, "test", &logs)
+		cancel()
+		if err == nil {
+			t.Errorf("%s: the hub started", name)
+			continue
+		}
+		if strings.Contains(err.Error(), marker) {
+			t.Errorf("%s: the error holds a value of a file: %v", name, err)
+		}
+		if strings.Contains(logs.String(), marker) {
+			t.Errorf("%s: the log holds a value of a file", name)
 		}
 	}
 }
