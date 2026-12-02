@@ -79,8 +79,13 @@ schema cannot say well. Every value is read with dig: an upgrade with
 {{- fail (printf "minosd: store.postgres.%s holds a control character" $key) -}}
 {{- end -}}
 {{- end -}}
+{{- $host := toString (dig "host" "" $pg) -}}
+{{- if or (gt (len $host) 253) (not (regexMatch "^[-A-Za-z0-9._:]+$" $host)) -}}
+{{- fail (printf "minosd: store.postgres.host %q is not one host name or IP address: letters, digits, '-', '.', '_' and ':' only, at most 253 characters; no list of hosts (a comma) and no socket directory (a leading /)" $host) -}}
+{{- end -}}
 {{- $params := dig "params" (dict) $pg -}}
-{{- $refused := list "password" "passfile" "sslpassword" "sslkey" "sslcert" "sslrootcert" "service" "servicefile" "host" "hostaddr" "port" "dbname" "user" "sslmode" -}}
+{{- /* dbname's alias database: pgx reads either, and the later wins. */ -}}
+{{- $refused := list "password" "passfile" "sslpassword" "sslkey" "sslcert" "sslrootcert" "service" "servicefile" "host" "hostaddr" "port" "dbname" "database" "user" "sslmode" -}}
 {{- range $key, $value := $params -}}
 {{- if not (regexMatch "^[a-z_]+$" $key) -}}
 {{- fail (printf "minosd: store.postgres.params.%s is not a libpq parameter name: lower-case letters and underscores" $key) -}}
