@@ -80,6 +80,11 @@ const (
 	Repository = "https://github.com/minosfleet/minosd"
 	// Workflow is the release workflow's identity, without its tag.
 	Workflow = Repository + "/.github/workflows/release.yml@refs/tags/"
+	// RepositoryID and OwnerID are GitHub's numbers of this repository and
+	// its organisation, which the certificate carries: a name can pass to
+	// someone else (a rename, a transfer, a deletion), these numbers do not.
+	RepositoryID = "1479801543"
+	OwnerID      = "359639031"
 	// SignPredicate is the predicate type of a cosign image signature.
 	SignPredicate = "https://sigstore.dev/cosign/sign/v1"
 	// statementType is the in-toto Statement the signature is.
@@ -91,7 +96,7 @@ const (
 
 // MaxBundle is the largest bundle read. A cosign signature bundle is about
 // 11 kB; an SBOM attestation, which is refused for what it states, is over
-// 1 MB. The link carries at most linkclient.MaxUpdateBundle.
+// 1 MB. The link carries at most agentimage.MaxBundle.
 const MaxBundle = 2 << 20
 
 // releaseVersion is the form of a release tag: semantic version 2.0 with a
@@ -207,13 +212,20 @@ func judge(st *intoto.Statement, cert *certificate.Summary, hexDigest, own strin
 		return "", SignerNotRelease
 	}
 	tag, ok := strings.CutPrefix(cert.SubjectAlternativeName, Workflow)
-	if !ok || !releaseRE.MatchString(tag) || cert.Issuer != Issuer || cert.SourceRepositoryURI != Repository || cert.SourceRepositoryRef != "refs/tags/"+tag {
+	if !ok || !releaseRE.MatchString(tag) || cert.Issuer != Issuer || cert.SourceRepositoryURI != Repository || cert.SourceRepositoryRef != "refs/tags/"+tag ||
+		cert.SourceRepositoryIdentifier != RepositoryID || cert.SourceRepositoryOwnerIdentifier != OwnerID {
 		return "", SignerNotRelease
 	}
 	if notes["version"].GetStringValue() != tag {
 		return "", VersionNotSigned
 	}
-	if !releaseRE.MatchString(own) {
+	// Both must be valid semantic versions for the comparison: an invalid
+	// one sorts below every valid one, which would let any release pass as
+	// newer (a pre-release number with a leading zero passes releaseRE).
+	if !semver.IsValid(tag) {
+		return "", SignerNotRelease
+	}
+	if !releaseRE.MatchString(own) || !semver.IsValid(own) {
 		return "", OwnVersionUnknown
 	}
 	if semver.Compare(tag, own) <= 0 {

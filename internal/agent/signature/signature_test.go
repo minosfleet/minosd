@@ -239,6 +239,7 @@ func TestTheStatementRules(t *testing.T) {
 			Subject: []*intoto.ResourceDescriptor{{Digest: map[string]string{"sha256": hexDigest}, Annotations: notes}}}
 		cert := &certificate.Summary{SubjectAlternativeName: Workflow + "v0.2.0-alpha.4"}
 		cert.Issuer, cert.SourceRepositoryURI, cert.SourceRepositoryRef = Issuer, Repository, "refs/tags/v0.2.0-alpha.4"
+		cert.SourceRepositoryIdentifier, cert.SourceRepositoryOwnerIdentifier = RepositoryID, OwnerID
 		return st, cert
 	}
 	st0, cert0 := good()
@@ -278,6 +279,18 @@ func TestTheStatementRules(t *testing.T) {
 			c.SourceRepositoryURI = "https://github.com/someone/minosd"
 		}, SignerNotRelease},
 		{"another source ref", func(_ *intoto.Statement, c *certificate.Summary) { c.SourceRepositoryRef = "refs/tags/v9.0.0" }, SignerNotRelease},
+		// The same names under another repository, after a rename or a
+		// transfer of the name.
+		{"another repository behind the name", func(_ *intoto.Statement, c *certificate.Summary) {
+			c.SourceRepositoryIdentifier = "1"
+		}, SignerNotRelease},
+		{"another owner behind the name", func(_ *intoto.Statement, c *certificate.Summary) {
+			c.SourceRepositoryOwnerIdentifier = "1"
+		}, SignerNotRelease},
+		{"a signed tag that is no semantic version", func(st *intoto.Statement, c *certificate.Summary) {
+			c.SubjectAlternativeName, c.SourceRepositoryRef = Workflow+"v9.0.0-rc.01", "refs/tags/v9.0.0-rc.01"
+			st.Subject[0].Annotations.Fields["version"] = structpb.NewStringValue("v9.0.0-rc.01")
+		}, SignerNotRelease},
 		{"no signed version", func(st *intoto.Statement, _ *certificate.Summary) {
 			delete(st.Subject[0].Annotations.Fields, "version")
 		}, VersionNotSigned},
@@ -301,6 +314,9 @@ func TestTheStatementRules(t *testing.T) {
 	for own, want := range map[string]string{
 		"v0.2.0-alpha.3": "", "v0.1.9": "", "v0.2.0-alpha.10": NotNewer, "v0.2.0-beta.1": NotNewer,
 		"v0.2.0-alpha.4": NotNewer, "v1.0.0": NotNewer, "0.2.0-alpha.3": OwnVersionUnknown, "v0.2.0-alpha.3+build": OwnVersionUnknown,
+		// Not a semantic version (a leading zero in a numeric
+		// identifier), which sorts below every valid one: never a pass.
+		"v9.0.0-rc.01": OwnVersionUnknown,
 	} {
 		st, cert := good()
 		if _, refused := judge(st, cert, hexDigest, own); refused != want {

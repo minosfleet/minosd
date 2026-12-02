@@ -105,20 +105,21 @@ describe("the forms of an image", () => {
     expect(updatable(OLD, undefined)).toBe(false);
   });
 
-  it("gives the command that puts the previous image back only when the Deployment was changed and the agent did not come back", () => {
+  it("gives the command that puts the previous image back only when the agent did not come back and no agent says its image", () => {
     const where = { kubeconfig: "~/.kube/config", context: "admin@alpha" };
     const at = "2026-12-03T00:00:00Z";
     expect(rollbackCommand(update({ state: "failed", reason: "notBack", patchedAt: at }), "cl-a", where)).toBe(
       `minosctl manage on --cluster-id cl-a --kubeconfig ~/.kube/config --kube-context admin@alpha --agent-manage-image ${OLD}`,
     );
-    // Failed before the agent said it changed anything: nothing to put back.
-    expect(rollbackCommand(update({ state: "failed", reason: "notBack" }), "cl-a", where)).toBeUndefined();
+    // The report of the change can be lost with the old pod: no patchedAt is needed.
+    expect(rollbackCommand(update({ state: "failed", reason: "notBack" }), "cl-a", where)).toContain(OLD);
     expect(rollbackCommand(update({ state: "failed", reason: "notTaken" }), "cl-a", where)).toBeUndefined();
     expect(rollbackCommand(update({ state: "failed", reason: "noSignature" }), "cl-a", where)).toBeUndefined();
     expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), "cl-a", where)).toBeUndefined();
     // The agent runs the new image after all (it came back late).
     expect(rollbackCommand(update({ state: "failed", reason: "notBack", patchedAt: at }), "cl-a", where, NEW)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "failed", reason: "notBack", patchedAt: at }), "cl-a", where, OLD)).toContain(OLD);
+    // The old image put back already: nothing more to do.
+    expect(rollbackCommand(update({ state: "failed", reason: "notBack", patchedAt: at }), "cl-a", where, OLD)).toBeUndefined();
   });
 });
 
