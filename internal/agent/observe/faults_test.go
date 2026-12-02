@@ -77,7 +77,9 @@ func (*cluster) StaticPodStatuses(context.Context, string) ([]observe.StaticPodS
 func (*cluster) KubeletImage(context.Context, string) (string, error) {
 	return "ghcr.io/siderolabs/kubelet:v1.35.0", nil
 }
-func (*cluster) EtcdVersion(context.Context, string) (string, error) { return "3.6.5", nil }
+func (*cluster) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {
+	return observe.EtcdStatus{Version: "3.6.5", MemberID: 1, HasLeader: true}, nil
+}
 func (*cluster) NodeIP(_ context.Context, node string) ([]netip.Addr, error) {
 	return []netip.Addr{netip.MustParseAddr(node)}, nil
 }
@@ -98,11 +100,11 @@ func parts(addr string) []string {
 var partOf = map[string]string{
 	faults.Version: observe.KindVersion, faults.MachineStatus: observe.KindMachineStatus,
 	faults.Services: observe.KindService, faults.EtcdMembers: observe.KindEtcdMember, faults.MachineConfig: observe.WhatConfig,
-	faults.StaticPodStatuses: observe.KindStaticPod, faults.KubeletImage: observe.KindKubeletStatus, faults.EtcdVersion: observe.KindEtcdStatus,
+	faults.StaticPodStatuses: observe.KindStaticPod, faults.KubeletImage: observe.KindKubeletStatus, faults.EtcdStatus: observe.KindEtcdStatus,
 }
 
 // onControlPlanes are the methods only a control plane machine is read with.
-var onControlPlanes = map[string]bool{faults.EtcdMembers: true, faults.StaticPodStatuses: true, faults.EtcdVersion: true}
+var onControlPlanes = map[string]bool{faults.EtcdMembers: true, faults.StaticPodStatuses: true, faults.EtcdStatus: true}
 
 // accounted returns the parts of the machines that the snapshot neither
 // holds nor names in a problem: what a pass dropped without a word.

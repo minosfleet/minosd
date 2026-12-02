@@ -117,11 +117,11 @@ func (f *fakeTalos) KubeletImage(_ context.Context, node string) (string, error)
 	}
 	return "ghcr.io/siderolabs/kubelet:v1.35.0", nil
 }
-func (f *fakeTalos) EtcdVersion(_ context.Context, node string) (string, error) {
+func (f *fakeTalos) EtcdStatus(_ context.Context, node string) (EtcdStatus, error) {
 	if f.down[node] {
-		return "", errDown
+		return EtcdStatus{}, errDown
 	}
-	return "3.6.5", nil
+	return EtcdStatus{Version: "3.6.5", MemberID: 0xabc, Errors: 2, HasLeader: true}, nil
 }
 func (f *fakeTalos) NodeIP(ctx context.Context, node string) ([]netip.Addr, error) {
 	if node != "" && (node == f.silent || node == f.slowNodeIP) {
