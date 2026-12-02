@@ -5,6 +5,13 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### Fixed
+
+- A cluster's overview said "0 of N members healthy" for etcd, in red, on
+  every cluster: the hub reports no health of an etcd member. The row now
+  counts the control planes whose etcd service Talos reports running and
+  healthy, and says "unknown" when Talos did not answer.
+
 ### Upgrade notes
 
 None.
