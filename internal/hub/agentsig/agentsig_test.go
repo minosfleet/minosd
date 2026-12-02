@@ -342,3 +342,43 @@ func writeTemp(t *testing.T, b []byte) string {
 	}
 	return p
 }
+
+// hang is a registry that takes the connection and never answers until
+// released: a dropped route, a slow registry.
+type hang struct{ release chan struct{} }
+
+func (h hang) RoundTrip(r *http.Request) (*http.Response, error) {
+	select {
+	case <-h.release:
+	case <-r.Context().Done():
+	}
+	return nil, r.Context().Err()
+}
+
+// Peek is what a store transaction asks: it never waits on a fetch that is
+// going, nor does a Bundle whose caller has gone away; and that caller's
+// end is not kept as the registry's failure.
+func TestNothingWaitsOnAFetchThatHangs(t *testing.T) {
+	image := "registry.example/minosd/minosd-agent-manage:v1@sha256:" + strings.Repeat("ab", 32)
+	h := hang{release: make(chan struct{})}
+	defer close(h.release)
+	src := NewRegistry(image, h)
+	if _, _, known := src.Peek(); known {
+		t.Fatal("the first Peek says something is known before any fetch")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := src.Bundle(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a Bundle whose caller went away: %v, want its context's end", err)
+	}
+	done := make(chan bool, 1)
+	go func() { _, _, known := src.Peek(); done <- known }()
+	select {
+	case known := <-done:
+		if known {
+			t.Error("a caller's end was kept as the registry's failure")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Peek waited behind a fetch that hangs")
+	}
+}

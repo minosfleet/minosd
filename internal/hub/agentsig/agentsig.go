@@ -147,12 +147,15 @@ type Registry struct {
 	transport http.RoundTripper
 	now       func() time.Time
 
+	// mu guards the fields below and is never held across a fetch: Peek,
+	// which a store transaction asks, never waits on the registry.
 	mu       sync.Mutex
 	bundle   []byte
 	failed   error
 	failedAt time.Time
-	// fetching says that a fetch started by Peek is going.
-	fetching bool
+	// inflight is closed when the fetch that is going ends; nil when none
+	// is going. At most one fetch goes at a time.
+	inflight chan struct{}
 }
 
 // NewRegistry returns the registry source of image; transport nil is
@@ -164,48 +167,76 @@ func NewRegistry(image string, transport http.RoundTripper) *Registry {
 	return &Registry{image: image, transport: transport, now: time.Now}
 }
 
-// Bundle returns the bundle, fetching it once; a failure is answered from
-// memory for a minute.
-func (r *Registry) Bundle(ctx context.Context) ([]byte, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.bundle != nil {
-		return bytes.Clone(r.bundle), nil
-	}
-	if r.failed != nil && r.now().Sub(r.failedAt) < retryAfter {
-		return nil, r.failed
-	}
-	b, err := r.fetch(ctx)
-	if err != nil {
-		r.failed, r.failedAt = err, r.now()
-		return nil, err
-	}
-	r.bundle, r.failed = b, nil
-	return bytes.Clone(b), nil
-}
-
-// Peek returns the kept bundle, or the kept failure of the last minute;
-// otherwise it starts one fetch in the background and says nothing is
-// known yet.
-func (r *Registry) Peek() ([]byte, error, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+// known answers from memory: the kept bundle, or the kept failure of the
+// last minute. Called with mu held.
+func (r *Registry) known() ([]byte, error, bool) {
 	switch {
 	case r.bundle != nil:
 		return bytes.Clone(r.bundle), nil, true
 	case r.failed != nil && r.now().Sub(r.failedAt) < retryAfter:
 		return nil, r.failed, true
-	case !r.fetching:
-		r.fetching = true
-		go func() {
-			defer func() {
-				r.mu.Lock()
-				r.fetching = false
-				r.mu.Unlock()
-			}()
-			_, _ = r.Bundle(context.Background())
-		}()
 	}
+	return nil, nil, false
+}
+
+// start begins a fetch unless one is going, and returns the channel closed
+// when the going fetch ends. Called with mu held. The fetch has its own
+// deadline (FetchTimeout) and no caller's context: a caller that goes
+// away does not end it, and its end is never kept as the registry's.
+func (r *Registry) start() chan struct{} {
+	if r.inflight != nil {
+		return r.inflight
+	}
+	done := make(chan struct{})
+	r.inflight = done
+	go func() {
+		b, err := r.fetch(context.Background())
+		r.mu.Lock()
+		if err != nil {
+			r.failed, r.failedAt = err, r.now()
+		} else {
+			r.bundle, r.failed = b, nil
+		}
+		r.inflight = nil
+		r.mu.Unlock()
+		close(done)
+	}()
+	return done
+}
+
+// Bundle returns the bundle, fetching it once; a failure is answered from
+// memory for a minute. It waits for the fetch only until ctx ends.
+func (r *Registry) Bundle(ctx context.Context) ([]byte, error) {
+	r.mu.Lock()
+	if b, err, ok := r.known(); ok {
+		r.mu.Unlock()
+		return b, err
+	}
+	done := r.start()
+	r.mu.Unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b, err, ok := r.known(); ok {
+		return b, err
+	}
+	return nil, ErrNoSignature
+}
+
+// Peek returns the kept bundle, or the kept failure of the last minute;
+// otherwise it starts one fetch in the background and says nothing is
+// known yet. It never waits on the registry.
+func (r *Registry) Peek() ([]byte, error, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b, err, ok := r.known(); ok {
+		return b, err, true
+	}
+	r.start()
 	return nil, nil, false
 }
 
