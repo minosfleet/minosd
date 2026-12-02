@@ -52,10 +52,13 @@ enum NotificationOutcome {
   /** Every machine was confirmed or already met the intent: the request is done. */
   succeeded,
 
-  /** A machine was not confirmed, or the run ended unexpectedly: see the request. */
+  /**
+   * A machine was not confirmed, the run ended unexpectedly, or the agent refused the request
+   * after it took it (also before any machine): see the request.
+   */
   failed,
 
-  /** Nothing was changed: the agent or the hub refused the request before its run began. */
+  /** Nothing was changed: the request ended before the agent took it. */
   refused,
 
   /** The hub stopped following the run: it lost the agent. */
@@ -66,8 +69,8 @@ enum NotificationOutcome {
 }
 
 /**
- * One notification of the bell. Kept by the hub, the newest 1,000 of the fleet; gone with its
- * cluster. It is shown to whoever may read its cluster, decided at each read.
+ * One notification of the bell. Kept by the hub, the newest 100 of each cluster and the newest
+ * 1,000 of the fleet; gone with its cluster. It is shown to whoever may read its cluster, decided at each read.
  */
 model Notification {
   /** The notification's sequence number, in decimal. */
@@ -155,7 +158,8 @@ interface Notifications {
 
   /**
    * Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-   * and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+   * and the one sent, held at the newest notification the hub has, so the same request sent twice
+   * changes nothing. A client sends the sequence
    * number of the newest notification it showed. If-Match carries the etag of the last read, or
    * "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
    */

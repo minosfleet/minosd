@@ -46,11 +46,12 @@ func goodbyeKey(clusterID string, epoch int64) string {
 
 // applyOutcome is the word of the bell for how an apply request ended:
 // succeeded, canceled, refused when the request ended for one of the
-// reasons that come before any machine and its run never began (started is
-// false), stopped when the hub lost the agent, and failed for every other
-// end: a run that began and ended for one of those reasons too (the agent
-// switched to observe in the middle of a rollout), and a reason this code
-// does not know.
+// reasons that come before any machine and the agent never took it (started
+// is false: the hub sets it at the agent's first report), stopped when the
+// hub lost the agent, and failed for every other end: a request the agent
+// took and that ended for one of those reasons too (the agent refused it, or
+// was switched to observe in the middle of a rollout), and a reason this
+// code does not know.
 func applyOutcome(state, reason string, started bool) server.NotificationOutcome {
 	switch server.ApplyRequestState(state) {
 	case server.ApplyDone:

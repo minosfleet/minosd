@@ -6519,7 +6519,8 @@ export const getReplaceNotificationReadMarkUrl = () => {
 
 /**
  * Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
- * and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+ * and the one sent, held at the newest notification the hub has, so the same request sent twice
+ * changes nothing. A client sends the sequence
  * number of the newest notification it showed. If-Match carries the etag of the last read, or
  * "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
  */
@@ -6588,7 +6589,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
- * and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+ * and the one sent, held at the newest notification the hub has, so the same request sent twice
+ * changes nothing. A client sends the sequence
  * number of the newest notification it showed. If-Match carries the etag of the last read, or
  * "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
  */

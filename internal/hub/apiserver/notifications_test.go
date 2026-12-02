@@ -145,3 +145,17 @@ func TestEveryEndOfAnApplyHasItsWord(t *testing.T) {
 		}
 	}
 }
+
+// The notification of an ended request reads whether the agent took it from
+// the request itself: the same reason is refused before and failed after.
+func TestTheNotificationOfAnEndReadsWhetherTheAgentTookIt(t *testing.T) {
+	r := store.ApplyRequest{ID: "ar-1", ClusterID: "cl-1", State: string(server.ApplyFailed),
+		Reason: sql.NullString{String: string(server.ApplyReasonAgentObserves), Valid: true}}
+	if got := applyEndedNotification(r, time.Now()).Outcome.String; got != string(server.NotificationRefused) {
+		t.Errorf("a request the agent never took: %s, want refused", got)
+	}
+	r.StartedAt = sql.NullInt64{Int64: 1, Valid: true}
+	if got := applyEndedNotification(r, time.Now()).Outcome.String; got != string(server.NotificationFailed) {
+		t.Errorf("a request the agent took: %s, want failed", got)
+	}
+}
