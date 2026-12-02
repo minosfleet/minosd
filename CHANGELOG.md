@@ -5,6 +5,16 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### Install
+
+- A hub on one machine with systemd: `docs/install.md` gains "One
+  machine" (download and verify a release, a system user, the settings,
+  the unit, TLS at a proxy in front, the agent link's port beside it, the
+  first admin, backup and upgrade), and `deploy/systemd` holds the unit,
+  sandboxed to its state directory with no capabilities, and the example
+  settings. `make vm-test` runs that installation under systemd in a
+  container. The page no longer says there is no release to download.
+
 ### Fixed
 
 - A cluster's overview said "0 of N members healthy" for etcd, in red, on
