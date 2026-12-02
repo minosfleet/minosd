@@ -154,6 +154,8 @@ func NeverClear(kind, path string, f Format) string {
 		}
 	case FormatVersion:
 		return "the form \"version\" is for what Talos reports about itself, not for the configuration"
+	case FormatHostname:
+		return "the form \"hostname\" is for the host name Talos reports of a member, not for the configuration"
 	case FormatKeyword, FormatIP, FormatCIDR:
 	default:
 		return "it has no form of strings"
