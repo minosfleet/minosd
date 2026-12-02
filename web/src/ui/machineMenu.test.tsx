@@ -20,7 +20,7 @@ function machine(id: string, hostname: string, addresses: string[]) {
 
 const machines = [
   // Shown by its address, with an IPv6 address first among the reported ones.
-  machine("mc-1", "10.0.0.7", ["fd00::7", "10.0.0.7"]),
+  machine("mc-1", "10.0.0.7", ["10.0.0.7", "fd00::7"]),
   // Shown by a name: its first IP address is the one to copy.
   machine("mc-2", "worker-2", ["10.0.0.8"]),
   // Nothing reported is an IP address: nothing to copy.
