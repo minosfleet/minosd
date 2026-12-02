@@ -1001,7 +1001,16 @@ KUBECTL_PINNED := .tools/kubectl-$(KUBECTL_VERSION)/kubectl
 $(KUBECTL_PINNED):
 	$(call fetch-binary,https://dl.k8s.io/release/v$(KUBECTL_VERSION)/bin/$(KUBECTL_OSARCH)/kubectl,$(KUBECTL_SHA256))
 
-.PHONY: allowlist-gen allowlist-check stand-test
+.PHONY: allowlist-gen allowlist-check stand-test agent-trusted-root
+
+# The Sigstore trusted root the manage agent checks an update's signature
+# against (internal/agent/signature): read from Sigstore's public TUF
+# repository through sigstore-go's TUF client, which checks the TUF chain
+# from the root built into sigstore-go, and written with its sha256. The
+# agent never fetches it; the package's test holds the file to the sha256.
+# Review the difference before committing it.
+agent-trusted-root:
+	go run -tags devtool ./tools/trustedroot internal/agent/signature
 
 allowlist-gen:
 	$(ALLOWLIST_GEN) -line 1.14
