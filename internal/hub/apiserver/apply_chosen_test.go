@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -58,7 +59,9 @@ func newChosenHub(t *testing.T, chooses bool, addrs ...string) *chosenHub {
 			}
 			id := MachineID("cl-1", a)
 			h.ids = append(h.ids, id)
-			doc, err := json.Marshal(server.Machine{Id: id, ClusterId: "cl-1", Hostname: a, Role: role, Addresses: []string{a}, LastSeenAt: h.clock,
+			// The view names a machine by its host name and reads it at the
+			// first of its addresses, from which its id is made.
+			doc, err := json.Marshal(server.Machine{Id: id, ClusterId: "cl-1", Hostname: "node-" + strconv.Itoa(i), Role: role, Addresses: []string{a, "10.99.0." + strconv.Itoa(i+1)}, LastSeenAt: h.clock,
 				Versions: server.MachineVersions{Talos: "v1.14.5", Extensions: []server.MachineExtension{}}, Stage: server.MachineStageRunning})
 			if err != nil {
 				return err
@@ -171,21 +174,34 @@ func TestChosenMachinesAreHeldToTheCluster(t *testing.T) {
 	// A machine whose id is not the one its address makes: the hub cannot
 	// tell the agent which machine it is, and does not take it.
 	stray := MachineID("cl-1", "uuid-of-another")
+	byName := MachineID("cl-1", "10.5.0.8")
 	h.write(func(q store.Queries) error {
 		doc, err := json.Marshal(server.Machine{Id: stray, ClusterId: "cl-1", Hostname: "10.5.0.9", Role: server.Worker, Addresses: []string{"10.5.0.9"},
 			LastSeenAt: h.clock, Versions: server.MachineVersions{Talos: "v1.14.5", Extensions: []server.MachineExtension{}}, Stage: server.MachineStageRunning})
 		if err != nil {
 			return err
 		}
-		return q.UpsertMachine(h.ctx, store.Machine{ID: stray, ClusterID: "cl-1", Doc: string(doc)})
+		if err := q.UpsertMachine(h.ctx, store.Machine{ID: stray, ClusterID: "cl-1", Doc: string(doc)}); err != nil {
+			return err
+		}
+		// A machine whose host name is the address its id is made from, and
+		// whose first address is another: the host name is never taken for
+		// the address.
+		doc, err = json.Marshal(server.Machine{Id: byName, ClusterId: "cl-1", Hostname: "10.5.0.8", Role: server.Worker, Addresses: []string{"10.5.0.7"},
+			LastSeenAt: h.clock, Versions: server.MachineVersions{Talos: "v1.14.5", Extensions: []server.MachineExtension{}}, Stage: server.MachineStageRunning})
+		if err != nil {
+			return err
+		}
+		return q.UpsertMachine(h.ctx, store.Machine{ID: byName, ClusterID: "cl-1", Doc: string(doc)})
 	})
 	for name, c := range map[string]struct {
 		ids  []string
 		rule server.ApplyMachinesRule
 	}{
-		"unknown":                  {[]string{h.ids[0], "mc-0000000000000000"}, server.ApplyMachinesUnknown},
-		"of another cluster":       {[]string{other}, server.ApplyMachinesUnknown},
-		"not named by its address": {[]string{stray}, server.ApplyMachinesUnknown},
+		"unknown":                          {[]string{h.ids[0], "mc-0000000000000000"}, server.ApplyMachinesUnknown},
+		"of another cluster":               {[]string{other}, server.ApplyMachinesUnknown},
+		"not named by its address":         {[]string{stray}, server.ApplyMachinesUnknown},
+		"an address only as its host name": {[]string{byName}, server.ApplyMachinesUnknown},
 		// An empty list is no choice, never a request of every machine,
 		// also without the contract's validator in front.
 		"none":                   {[]string{}, server.ApplyMachinesNone},

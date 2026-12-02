@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"slices"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -123,11 +122,9 @@ func machineAddresses(ctx context.Context, q store.Queries, clusterID string) (m
 	}
 	byID := map[string]string{}
 	for _, m := range machines {
-		a, err := netip.ParseAddr(m.Hostname)
-		if err != nil || a.Zone() != "" || a.String() != m.Hostname || MachineID(clusterID, m.Hostname) != m.Id {
-			continue
+		if a, ok := addressOf(clusterID, m); ok {
+			byID[m.Id] = a
 		}
-		byID[m.Id] = m.Hostname
 	}
 	return byID, nil
 }

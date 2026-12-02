@@ -139,6 +139,23 @@ func chosenOf(r store.ApplyRequest) ([]string, error) {
 	return out, nil
 }
 
+// addressOf returns the address the cluster's view names a machine by: the
+// first of its addresses, from which its id is derived (MachineID). A
+// machine whose id is not that address's is not taken. The host name is
+// never used: it is the machine's name, not an address, and an older view
+// that held the address there holds it first in the addresses too.
+func addressOf(clusterID string, m server.Machine) (string, bool) {
+	if len(m.Addresses) == 0 {
+		return "", false
+	}
+	first := m.Addresses[0]
+	a, err := netip.ParseAddr(first)
+	if err != nil || a.Zone() != "" || a.String() != first || MachineID(clusterID, first) != m.Id {
+		return "", false
+	}
+	return first, true
+}
+
 // chooseMachines resolves the machine ids a caller named to the addresses
 // the cluster's view names the machines by (the address a machine's id is
 // derived from, MachineID). rule is set when the ids are refused: one named
@@ -163,13 +180,9 @@ func chooseMachines(ctx context.Context, q store.Queries, clusterID string, ids 
 	}
 	byID := map[string]string{}
 	for _, m := range machines {
-		// The view names a machine by an address, and its id is derived
-		// from it: a machine whose id is not that address's is not taken.
-		a, err := netip.ParseAddr(m.Hostname)
-		if err != nil || a.Zone() != "" || a.String() != m.Hostname || MachineID(clusterID, m.Hostname) != m.Id {
-			continue
+		if a, ok := addressOf(clusterID, m); ok {
+			byID[m.Id] = a
 		}
-		byID[m.Id] = m.Hostname
 	}
 	for _, id := range ids {
 		a, ok := byID[id]

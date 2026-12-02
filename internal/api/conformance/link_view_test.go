@@ -284,11 +284,21 @@ func TestASnapshotOfTheLinkIsWhatTheAPIShows(t *testing.T) {
 	third := linkclient.Snapshot{ID: "snap-3", AsOf: 1, KeyGeneration: "k2", Chunks: []linkclient.SnapshotChunk{
 		{Objects: append(wireMachine(cp, true, true, "ghcr.io/siderolabs/kubelet:v1.34.1", 'x'), wireMachine(w2, false, true, "ghcr.io/siderolabs/kubelet:v1.34.1", 'y')...)},
 	}}
+	// The control plane's host name comes in clear, in the form of a DNS
+	// name: the machine is named by it, and still read at its address.
+	third.Chunks[0].Objects[0].Fields[2].Value = wireClear("cp-1.example.com")
 	if err := send(third); err != nil {
 		t.Fatalf("the snapshot of another key: %v", err)
 	}
 	if c := changes(); len(c) != 2 {
 		t.Errorf("%d changes after a snapshot of another key generation, want the 2 from before it: digests of two keys were compared", len(c))
+	}
+	if one, err := h.c.GetMachineWithResponse(ctx, id(cp)); err != nil || one.JSON200 == nil || one.JSON200.Hostname != "cp-1.example.com" ||
+		len(one.JSON200.Addresses) == 0 || one.JSON200.Addresses[0] != cp {
+		t.Errorf("a machine whose host name came in clear: %s, %v; want it named cp-1.example.com, read at %s", one.Body, err, cp)
+	}
+	if one, err := h.c.GetMachineWithResponse(ctx, id(w2)); err != nil || one.JSON200 == nil || one.JSON200.Hostname != w2 {
+		t.Errorf("a machine whose host name came as a digest: %s, %v; want it named by its address %s", one.Body, err, w2)
 	}
 
 	// The same object twice in one snapshot, across its chunks: refused
@@ -301,12 +311,12 @@ func TestASnapshotOfTheLinkIsWhatTheAPIShows(t *testing.T) {
 	}
 	// What the hub does not take is refused, and the view stays.
 	bad := wireMachine(cp, true, true, "ghcr.io/siderolabs/kubelet:v1.34.1", 'x')
-	bad[0].Fields[2].Value = wireClear("the-owners-host-name")
+	bad[0].Fields[2].Value = wireClear("The Owner's Host Name")
 	err = send(linkclient.Snapshot{ID: "snap-4", AsOf: 1, KeyGeneration: "k2", Chunks: []linkclient.SnapshotChunk{{Objects: bad}}})
 	if !errors.Is(err, linkclient.ErrReportRefused) {
-		t.Errorf("a snapshot with a host name in clear: %v, want %v", err, linkclient.ErrReportRefused)
+		t.Errorf("a snapshot with a host name in clear out of form: %v, want %v", err, linkclient.ErrReportRefused)
 	}
-	if storeHolds(t, h, "the-owners-host-name") {
+	if storeHolds(t, h, "The Owner's Host Name") {
 		t.Error("the store holds the value of the refused snapshot")
 	}
 	// A snapshot as wide as a view can be (256 machines, 9984 paths, none
