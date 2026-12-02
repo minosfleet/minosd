@@ -236,8 +236,9 @@ itself:
   - that version is higher than the agent's own: no downgrade and no
     sideways move (`notNewer`). An agent built without a version in the
     form of a release takes no update (`ownVersionUnknown`); a build of
-    your own versioned by `git describe` (`v0.2.0-alpha.4-7-g…`) takes only
-    a signed release newer than that.
+    your own versioned by `git describe` (`v0.2.0-alpha.4-7-g…`) is a
+    pre-release in the order of semantic versions, and takes only a signed
+    release that comes after it in that order.
 - **What changes.** Only the image of its container. In the manage mode the
   agent reads its own Deployment for its image and says it in every Hello;
   the console offers "Update agent" only when that image is of the hub's
@@ -268,14 +269,20 @@ itself:
   agent once with `minosctl manage on`; the new image carries a newer root.
 - The update is done when the agent of a new pod comes back saying the new
   image's digest; the pod that made the change says no image and takes no
-  apply request until it stops. The Deployment is Recreate: the old pod
+  apply request until it stops. When the agent cannot tell whether the
+  change was made (its answer lost and the Deployment still showing the old
+  image, which a late write could still change), it does the same and
+  reports nothing: if no new pod comes, the update fails after ten minutes
+  and that pod stays connected without taking apply requests until you
+  restart it (`kubectl rollout restart deployment/minosd-agent -n
+  minosd-system` with an explicit `--context`); its log says so. The Deployment is Recreate: the old pod
   stops before the new one starts. If the new image does not start, the
   cluster has no agent and is shown disconnected; Talos and Kubernetes are
   untouched, and the update fails after ten minutes. minosd cannot roll
   back without an agent: put the previous image back yourself, with the
-  command the console shows when an update failed and the agent does not
-  run the new image (whether or not it reported the change: a report can
-  be lost with the old pod),
+  command the console shows when an update failed because the agent did not
+  come back and the cluster is disconnected (whether or not the agent
+  reported the change: a report can be lost with the old pod),
 
   ```sh
   minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \

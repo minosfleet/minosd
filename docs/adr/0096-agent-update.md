@@ -92,8 +92,10 @@ manage agent from those.
   the read, the signature, a server dry run whose result must differ from
   the Deployment in the image alone (`notOnlyImage`), an Event naming both
   images and the signed version (without it nothing changes), the apply. A
-  lost answer is read back before it is reported; when it cannot be, the
-  agent reports nothing.
+  lost answer is read back before it is reported; when the change is still
+  not known (the read failed or still showed the old image, or the apply
+  was accepted with an unexpected answer), the agent reports nothing and
+  takes nothing more until its pod is replaced or restarted.
 - **A process that took an update asks for nothing more**: it says no image
   in any later Hello and asks for no apply request, until its pod is
   replaced.
@@ -132,8 +134,8 @@ manage agent from those.
   a stated list that a test holds. The manage binary grows.
 - If the new image does not start, the cluster has no agent and is shown
   disconnected; Talos and Kubernetes are untouched. minosd cannot roll back
-  without an agent: the console shows the update `failed`, and when the
-  agent does not run the new image, the owner's command that puts the
+  without an agent: the console shows the update `failed`, and while the
+  cluster is disconnected, the owner's command that puts the
   previous image back (`minosctl manage on` with the image the agent ran,
   with an explicit `--kube-context`). `kubectl rollout undo` with the
   cluster's context does the same.
