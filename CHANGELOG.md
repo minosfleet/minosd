@@ -3,6 +3,24 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+### Install
+
+- A hub on one machine with systemd: `docs/install.md` gains "One
+  machine" (download and verify a release, a system user, the settings,
+  the unit, TLS at a proxy in front, the agent link's port beside it, the
+  first admin, backup and upgrade), and `deploy/systemd` holds the unit,
+  sandboxed to its state directory with no capabilities, and the example
+  settings. `make vm-test` runs that installation under systemd in a
+  container.
+- Correction: the notes of 0.2.0-alpha.4 and 0.2.0-alpha.5 listed this
+  installation, but it was not in those releases; it comes with the next.
+
+### Upgrade notes
+
+- None.
+
 ## 0.2.0-alpha.5
 
 A pre-release in which the agent of a cluster in the manage mode can be
