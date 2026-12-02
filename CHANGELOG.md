@@ -14,7 +14,19 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-None.
+None. A cluster whose agent is of an earlier release keeps showing its
+machines by address until its agent is updated.
+
+### Observation
+
+- Machines are named by their host names. The agent sends the host name of
+  a member and of an etcd member in clear when it has the strict form of a
+  DNS name (lower-case labels of letters, digits and inner `-`, at most 253
+  characters) and as a digest otherwise; the hub refuses any other text
+  there. `Machine.hostname` holds that name, or the machine's address when
+  the agent sent a digest; the address stays first in `addresses`. The
+  console shows the name with the addresses beside it
+  ([ADR-0093](docs/adr/0093-member-host-names-in-clear.md)).
 
 ### Console
 

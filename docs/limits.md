@@ -116,8 +116,9 @@ In this version:
   as old as the agent's period, and a change that came and went between
   two reports is not seen ([the agent](agent.md#limits)).
 - **What the hub shows of a snapshot is coarse.** A machine is named by
-  its address, not its host name, which leaves the cluster only as a
-  digest. Machines are not compared with each other: the comparison of the
+  its host name only when that has the strict form of a DNS name, and by
+  its address otherwise, or when its agent is of an earlier release.
+  Machines are not compared with each other: the comparison of the
   machines of a role was removed
   ([ADR-0051](adr/0051-no-comparison-of-machines-of-a-role.md)). The
   configuration is compared only with an intent the owner declared through
@@ -239,10 +240,14 @@ In this version:
 - **A CA's public certificate is not shown**: Talos keeps it in one value
   with its key, which is withheld
   ([ADR-0025](adr/0025-agent-observation.md)).
-- **Host names are digests.** The hub tells machines apart by address, and
-  sees a digest where a registry's name or a kernel module's name of the
-  legacy document would be ([ADR-0025](adr/0025-agent-observation.md)).
-  The console shows a machine by its node IP, the node's `InternalIP`; a
+- **Host names are digests in the configuration.** The hub tells machines
+  apart by address, and sees a digest where a registry's name or a kernel
+  module's name of the legacy document would be
+  ([ADR-0025](adr/0025-agent-observation.md)). The host name Talos reports
+  of a member leaves in clear only in the strict form of a DNS name
+  ([ADR-0093](adr/0093-member-host-names-in-clear.md)); out of that form
+  the console names the machine by its address.
+  The agent reads a machine at its node IP, the node's `InternalIP`; a
   kubelet given its own `node-ip` argument is not followed, and a machine
   whose node IP has not been read since the agent started is shown by its
   lowest address. That happens with a failure: when the node running the
@@ -258,7 +263,8 @@ In this version:
 ## What leaves a cluster
 
 - **The owner's text leaves where it has an allowed form**: a document's
-  name, an image reference, an address. A secret written as an image tag
+  name, an image reference, an address, a machine's host name in the form
+  of a DNS name. A secret written as an image tag
   leaves with the image reference
   ([what the agent observes](design/agent-observe.md#what-this-does-not-hide)).
 - **A secret that Talos does not treat as one is a digest, not withheld**:

@@ -147,8 +147,8 @@ anything leaves, every value takes one of three forms. *Built*
 
 | Form | What leaves | Which values |
 |---|---|---|
-| **clear** | the value as it is | only a field on the reviewed allow-list, and only when the value has the form the list names: a document kind, a name, a version, an image reference, an address, a subnet, a number, a switch, or one word of a closed list that Talos defines |
-| **digest** | an HMAC-SHA256 of the value under the cluster's own key | every other value: free text, host names, URLs, arguments, files, manifests, the cluster's name and identifier, anything new or unknown |
+| **clear** | the value as it is | only a field on the reviewed allow-list, and only when the value has the form the list names: a document kind, a name, a version, an image reference, an address, a subnet, a number, a switch, or one word of a closed list that Talos defines; and a machine's host name as Talos reports it, when it has the strict form of a DNS name |
+| **digest** | an HMAC-SHA256 of the value under the cluster's own key | every other value: free text, host names in the configuration and host names out of that form, URLs, arguments, files, manifests, the cluster's name and identifier, anything new or unknown |
 | **withheld** | nothing, not even a digest | every field that Talos's own redaction treats as a secret: CA keys, tokens, the secrets bundle |
 
 - **The allow-list is generated** from the Talos machinery's own types, per
@@ -180,7 +180,9 @@ and keeps there ([ADR-0017](adr/0017-agent-link.md),
 [ADR-0038](adr/0038-enrolment-and-sessions.md)).
 
 What does leave, in clear, is the owner's text where it has an allowed
-form: the name of a document, an image reference, an address. A secret
+form: the name of a document, an image reference, an address, a machine's
+host name in the form of a DNS name
+([ADR-0093](adr/0093-member-host-names-in-clear.md)). A secret
 written into an image tag leaves with the image reference. The exact
 rules are on [what the agent observes](design/agent-observe.md).
 

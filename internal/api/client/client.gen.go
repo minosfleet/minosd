@@ -2994,7 +2994,9 @@ type EtcdMember struct {
 	MachineId *string `json:"machineId,omitempty"`
 
 	// MemberId The etcd member id, in hexadecimal.
-	MemberId string   `json:"memberId"`
+	MemberId string `json:"memberId"`
+
+	// Name The member's host name as Talos reports it when the agent sent it (in the form of a DNS name), its member id otherwise.
 	Name     string   `json:"name"`
 	PeerUrls []string `json:"peerUrls"`
 }
@@ -3855,12 +3857,15 @@ type LoginCodeExchange struct {
 
 // Machine A machine of an attached cluster, as last observed. A cache: it is rebuilt from the cluster.
 type Machine struct {
+	// Addresses The machine's addresses; the first is the one the agent reads it at, from which its id is made.
 	Addresses []string `json:"addresses"`
 
 	// BootedAt When the machine last booted; uptime is the time since.
 	BootedAt  *time.Time `json:"bootedAt,omitempty"`
 	ClusterId string     `json:"clusterId"`
-	Hostname  string     `json:"hostname"`
+
+	// Hostname The machine's host name as Talos reports it, sent by the agent only when it has the strict form of a DNS name (lower-case labels of letters, digits and inner hyphens, each of 1 to 63 characters, at most 253 in all, no trailing dot). Otherwise, and from an agent that sends no host name, the address the machine is read at, the first of its addresses.
+	Hostname string `json:"hostname"`
 
 	// Id Identifier assigned by the hub; stable while the cluster stays attached.
 	Id         string      `json:"id"`

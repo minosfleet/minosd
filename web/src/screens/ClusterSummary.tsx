@@ -283,7 +283,7 @@ function MachinesCard({ c, machines, loaded, partial, known, now }: { c: Cluster
       <table className="t" aria-label={`Machines of ${c.name}, not ready first`}>
         <thead>
           <tr>
-            <th>Address</th>
+            <th>Machine</th>
             <th>Role</th>
             <th>State</th>
             <th>Talos</th>

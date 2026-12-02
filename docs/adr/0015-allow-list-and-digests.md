@@ -58,3 +58,8 @@ Later: generating the allow-list from the machinery's Go types is decided in [AD
 Later (2026-11-25): besides the allow-listed values, the agent sends, for each
 field path of the owner's intent, the document, the path and a state, never a
 value; see [ADR-0057](0057-cluster-intent.md).
+
+Later (2026-12-02): the host name of a member and of an etcd member, as
+Talos reports it, leaves in clear when it has the strict form of a DNS
+name; in the configuration it stays a digest; see
+[ADR-0093](0093-member-host-names-in-clear.md).
