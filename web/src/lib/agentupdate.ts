@@ -116,15 +116,14 @@ export function reasonWords(r: AgentUpdateReason | undefined): string {
 /**
  * The owner's command that puts the previous image back after a failed
  * update: minosctl writes the agent's Deployment again for the manage mode
- * with that image, on the context named. Only for an update whose agent said
- * it changed the Deployment (patchedAt) and did not come back, and not when
- * the agent says it runs the new image after all.
+ * with that image, on the context named. Only for an update that failed
+ * because the agent did not come back, while no agent says its image: the
+ * report of the change can be lost with the old pod, so patchedAt is not
+ * required. An agent that says any image (the new one after all, the old one
+ * put back, a third) needs no command.
  */
 export function rollbackCommand(u: AgentUpdate, clusterId: string, w: Where, agentImage?: string): string | undefined {
-  if (u.state !== "failed" || !u.patchedAt) {
-    return undefined;
-  }
-  if (agentImage && digest(agentImage) === digest(u.toImage)) {
+  if (u.state !== "failed" || u.reason !== "notBack" || agentImage) {
     return undefined;
   }
   return manageCommand(true, clusterId, w, u.fromImage);

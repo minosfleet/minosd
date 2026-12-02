@@ -325,7 +325,9 @@ func (u *SelfUpdate) Update(ctx context.Context, image string, bundle []byte) (r
 	case err != nil:
 		return applyRefusal(err)
 	}
-	return UpdateUnexpected
+	// Accepted, with an answer this code did not expect: the change may
+	// have been made. Nothing is reported and nothing more is taken.
+	return UpdateUnknown
 }
 
 // answered says that the API server answered the apply with a status: it
@@ -357,7 +359,9 @@ func (u *SelfUpdate) readBack(ctx context.Context, current, image string) string
 	case image:
 		return ""
 	case current:
-		return UpdateUnexpected
+		// Still the old image: but a write whose answer was lost may land
+		// after this read. Nothing is reported and nothing more is taken.
+		return UpdateUnknown
 	}
 	// Somebody else changed it meanwhile.
 	return UpdateDeploymentChanged

@@ -519,7 +519,8 @@ func TestTheUpdateWithoutItsEvent(t *testing.T) {
 }
 
 // A lost answer to the apply is read back: taken when the Deployment names
-// the new image, not when it names the old, unknown when it cannot be read.
+// the new image; unknown when it still names the old (a write whose answer
+// was lost may land after the read) or cannot be read.
 func TestALostAnswerIsReadBack(t *testing.T) {
 	f := newUpdFixture(t, agentDeployment(updFrom))
 	f.d.lose = true
@@ -531,8 +532,8 @@ func TestALostAnswerIsReadBack(t *testing.T) {
 	}
 	f = newUpdFixture(t, agentDeployment(updFrom))
 	f.d.lose, f.d.lostBeforeWrite = true, true
-	if got := update(f, updTo); got != UpdateUnexpected {
-		t.Errorf("an apply not made and its answer lost: %q, want %q", got, UpdateUnexpected)
+	if got := update(f, updTo); got != UpdateUnknown {
+		t.Errorf("an apply not seen made and its answer lost: %q, want %q", got, UpdateUnknown)
 	}
 	f = newUpdFixture(t, agentDeployment(updFrom))
 	f.d.lose, f.d.getErrAfterApply = true, true

@@ -22,7 +22,8 @@ request; no existing operation changes.
 - The store gains two tables, `agent_images` (a cache, said again at every
   agent's session) and `agent_updates`.
 - The hub reads the signature of its `agent-manage-image` from the image's
-  registry when an update is asked for: an anonymous pull of the image's
+  registry at its start and, when that failed, when an update is asked
+  for: an anonymous pull of the image's
   OCI referrers, or of the tag `sha256-<hex>` where the registry has no
   referrers API. A hub that cannot reach the registry, or a registry that
   serves no referrers or needs credentials, takes the signature as a file:

@@ -234,8 +234,10 @@ itself:
     (`otherAgentImage`), and its signed `version` is the release tag
     (`versionNotSigned`);
   - that version is higher than the agent's own: no downgrade and no
-    sideways move (`notNewer`). An agent built without a release version
-    (your own build) takes no update (`ownVersionUnknown`).
+    sideways move (`notNewer`). An agent built without a version in the
+    form of a release takes no update (`ownVersionUnknown`); a build of
+    your own versioned by `git describe` (`v0.2.0-alpha.4-7-g…`) takes only
+    a signed release newer than that.
 - **What changes.** Only the image of its container. In the manage mode the
   agent reads its own Deployment for its image and says it in every Hello;
   the console offers "Update agent" only when that image is of the hub's
@@ -248,7 +250,8 @@ itself:
   (`ownedElsewhere`; run `minosctl manage on` again). It first asks the
   cluster for a dry run, which must change nothing but the image
   (`notOnlyImage`), and writes an Event naming both images and the signed
-  version; without the Event nothing changes. It refuses an image not
+  version; without the Event nothing changes. The Event records the step
+  begun: it stays when the API server then refuses the change. It refuses an image not
   pinned by digest, of another repository, or the one it runs. Because the
   image stays `minosctl`'s, the ways back below meet no conflict.
 - **The right** is one rule of the manage mode's Role (`get` and `patch`
@@ -270,7 +273,9 @@ itself:
   cluster has no agent and is shown disconnected; Talos and Kubernetes are
   untouched, and the update fails after ten minutes. minosd cannot roll
   back without an agent: put the previous image back yourself, with the
-  command the console shows when the agent had changed its Deployment,
+  command the console shows when an update failed and the agent does not
+  run the new image (whether or not it reported the change: a report can
+  be lost with the old pod),
 
   ```sh
   minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \

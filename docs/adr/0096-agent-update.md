@@ -133,7 +133,7 @@ manage agent from those.
 - If the new image does not start, the cluster has no agent and is shown
   disconnected; Talos and Kubernetes are untouched. minosd cannot roll back
   without an agent: the console shows the update `failed`, and when the
-  agent had changed its Deployment, the owner's command that puts the
+  agent does not run the new image, the owner's command that puts the
   previous image back (`minosctl manage on` with the image the agent ran,
   with an explicit `--kube-context`). `kubectl rollout undo` with the
   cluster's context does the same.
