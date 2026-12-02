@@ -58,7 +58,21 @@ enum AgentUpdateState {
     "AgentUpdateReasonNotTaken",
     "AgentUpdateReasonNotBack",
     "AgentUpdateReasonAgentObserves",
-    "AgentUpdateReasonHubImageChanged"
+    "AgentUpdateReasonHubImageChanged",
+    "AgentUpdateReasonOwnedElsewhere",
+    "AgentUpdateReasonNotOnlyImage",
+    "AgentUpdateReasonSignatureMissing",
+    "AgentUpdateReasonSignatureInvalid",
+    "AgentUpdateReasonSignerNotRelease",
+    "AgentUpdateReasonOtherDigest",
+    "AgentUpdateReasonNotSignature",
+    "AgentUpdateReasonOtherAgentImage",
+    "AgentUpdateReasonVersionNotSigned",
+    "AgentUpdateReasonNotNewer",
+    "AgentUpdateReasonOwnVersionUnknown",
+    "AgentUpdateReasonNoSignature",
+    "AgentUpdateReasonAgentChanged",
+    "AgentUpdateReasonApplyOff"
   ]
 )
 enum AgentUpdateReason {
@@ -84,8 +98,8 @@ enum AgentUpdateReason {
   deploymentChanged,
 
   /**
-   * The agent refused: the cluster does not let it change its own Deployment. The manage mode was
-   * switched on by an older minosctl: switch the mode on again with minosctl to allow updates.
+   * The agent refused: the cluster does not let it read or change its own Deployment. The manage mode
+   * was switched on by an older minosctl: run `minosctl manage on` again to allow updates.
    */
   noRight,
 
@@ -110,13 +124,66 @@ enum AgentUpdateReason {
 
   /** The hub's manage image changed after the update was asked for: nothing was given to the agent. Ask again. */
   hubImageChanged,
+
+  /**
+   * The agent refused: the image of its container was last written by another than minosctl
+   * (`kubectl apply` without `--server-side`, an edit by hand), and the agent does not take it over.
+   * Run `minosctl manage on` again.
+   */
+  ownedElsewhere,
+
+  /** The agent refused: the cluster's dry run of the change would change more of its Deployment than the image (a mutating webhook, for one). */
+  notOnlyImage,
+
+  /** The agent refused: the hub gave no signature of the image. */
+  signatureMissing,
+
+  /**
+   * The agent refused: the signature does not verify against the Sigstore trusted root built into
+   * the agent (or does not read). A root older than a signature fails so: update the agent once with
+   * `minosctl manage on`.
+   */
+  signatureInvalid,
+
+  /** The agent refused: the signature was not made by this project's release workflow at a release tag. */
+  signerNotRelease,
+
+  /** The agent refused: the signature is of another image than the one offered. */
+  otherDigest,
+
+  /** The agent refused: the signed statement is not an image signature (an SBOM attestation, for one). */
+  notSignature,
+
+  /** The agent refused: the signature is of another image of the release than the manage agent's (the observe agent's, for one). */
+  otherAgentImage,
+
+  /** The agent refused: the signed version is missing, or is not the release tag that signed it. */
+  versionNotSigned,
+
+  /** The agent refused: the signed version is not higher than the version the agent runs (no downgrade, no sideways move). */
+  notNewer,
+
+  /** The agent refused: the version it runs is not a release version (a build of its own), so no version is known to be higher. */
+  ownVersionUnknown,
+
+  /** The hub could not read the signature of its manage image from the registry (or the file its operator gave): nothing was given to the agent. */
+  noSignature,
+
+  /** The agent says it runs another image than when the update was asked for: nothing was given to it. Ask again. */
+  agentChanged,
+
+  /** The cluster's setting apply was switched to report: the hub takes no change for it. */
+  applyOff,
 }
 
 /**
  * The owner's request that the cluster's agent change the image of its own container to the hub's
  * manage image. Only for a cluster whose agent is in the manage mode (which the owner sets in the
  * cluster; the hub cannot) and says the image it runs. The agent changes only that image, of the same
- * repository and pinned by digest, in its own Deployment, and refuses anything else.
+ * repository and pinned by digest, in its own Deployment, and refuses anything else. It takes the image
+ * only when the image's signature, which the hub relays, shows it is this project's release of the
+ * manage agent, made by its release workflow at a release tag, of a version higher than the agent's
+ * own; it checks that itself, offline, against the Sigstore trusted root built into it.
  *
  * The agent's Deployment is Recreate: the old pod goes before the new one starts. If the new image
  * does not start, the cluster has no agent and is shown disconnected, and minosd cannot roll back;
@@ -184,14 +251,20 @@ model AgentUpdate {
     "AgentUpdateConflictSameImage",
     "AgentUpdateConflictOtherRepository",
     "AgentUpdateConflictUpdateOpen",
-    "AgentUpdateConflictApplyOpen"
+    "AgentUpdateConflictApplyOpen",
+    "AgentUpdateConflictNoSignature",
+    "AgentUpdateConflictApplyOff"
   ]
 )
 enum AgentUpdateConflict {
   /** The cluster's agent observes, or has not said its mode in a session: an observe agent is updated by running attach again. */
   agentObserves,
 
-  /** The cluster's agent has not said in its session which image it runs (an agent of an earlier version): update it with `minosctl manage on`. */
+  /**
+   * The cluster's agent has not said in its session which image it runs: an agent of an earlier
+   * version, or one whose Role lacks the rule to read its own Deployment (the manage mode switched on
+   * by an older minosctl). Run `minosctl manage on` again.
+   */
   imageUnknown,
 
   /** This hub has no manage image configured (`agent-manage-image`). */
@@ -208,6 +281,12 @@ enum AgentUpdateConflict {
 
   /** An apply request of the cluster is not finished: its run would end with the agent's pod. */
   applyOpen,
+
+  /** The hub cannot read the signature of its manage image from the registry, or from the file its operator gave (`agent-manage-image-bundle-file`); the detail says why. */
+  noSignature,
+
+  /** The cluster's setting apply is report: the hub takes no change for it. */
+  applyOff,
 }
 
 /** Problem details of a refused agent update (409): conflict says which rule refused it. */

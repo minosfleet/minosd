@@ -29,7 +29,7 @@ CREATE TABLE agent_updates (
     from_image        TEXT NOT NULL CHECK (length(from_image) BETWEEN 1 AND 512),
     to_image          TEXT NOT NULL CHECK (length(to_image) BETWEEN 1 AND 512),
     state             TEXT NOT NULL CHECK (state IN ('requested', 'sent', 'done', 'refused', 'failed')),
-    reason            TEXT CHECK (reason IN ('observeMode', 'imageNotPinned', 'otherRepository', 'sameImage', 'notAttach', 'unreadable', 'deploymentChanged', 'noRight', 'eventNotWritten', 'unexpected', 'notTaken', 'notBack', 'agentObserves', 'hubImageChanged')),
+    reason            TEXT CHECK (reason IN ('observeMode', 'imageNotPinned', 'otherRepository', 'sameImage', 'notAttach', 'unreadable', 'deploymentChanged', 'noRight', 'eventNotWritten', 'unexpected', 'notTaken', 'notBack', 'agentObserves', 'hubImageChanged', 'ownedElsewhere', 'notOnlyImage', 'signatureMissing', 'signatureInvalid', 'signerNotRelease', 'otherDigest', 'notSignature', 'otherAgentImage', 'versionNotSigned', 'notNewer', 'ownVersionUnknown', 'noSignature', 'agentChanged', 'applyOff')),
     requested_by_kind TEXT NOT NULL CHECK (requested_by_kind IN ('user', 'token', 'system', 'anonymous')),
     requested_by_id   TEXT,
     created_at        INTEGER NOT NULL,

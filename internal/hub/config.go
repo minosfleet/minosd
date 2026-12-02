@@ -93,8 +93,15 @@ type Config struct {
 
 	// AgentManageImage is the agent's image of the manage mode, pinned by
 	// digest, that the console names in the owner's command to switch an
-	// agent to that mode. Optional.
+	// agent to that mode, and that an agent update moves a manage agent to.
+	// Optional.
 	AgentManageImage string
+
+	// AgentManageImageBundleFile is the path of the Sigstore bundle of
+	// AgentManageImage's signature, for a registry that serves no referrers
+	// or a hub with no way to it; empty: the hub reads the bundle from the
+	// image's registry.
+	AgentManageImageBundleFile string
 
 	// PublicTLSPin is the SHA-256 of the public key of the certificate at
 	// PublicURL, in curl's form, for a hub whose TLS ends in front of it.
@@ -226,6 +233,7 @@ var settings = []setting{
 	{"public-url", "", "https address people reach the hub at, without a path", str(func(c *Config) *string { return &c.PublicURL })},
 	{"agent-image", "", "the agent's image, pinned by digest (registry/name[:tag]@sha256:<64 hex>), that attach links serve; empty: the hub makes no attach link", str(func(c *Config) *string { return &c.AgentImage })},
 	{"agent-manage-image", "", "the agent's image of the manage mode, pinned by digest (registry/name[:tag]@sha256:<64 hex>), that the console names in the owner's command to switch an agent to manage; empty: the console asks the owner for it", str(func(c *Config) *string { return &c.AgentManageImage })},
+	{"agent-manage-image-bundle-file", "", "path of the Sigstore bundle of agent-manage-image's cosign signature (the .sigstore.json of its referrer), relayed to an agent in an agent update instead of the bundle read from the image's registry; for registries without OCI referrers and hubs without a way to the registry", str(func(c *Config) *string { return &c.AgentManageImageBundleFile })},
 	{"public-tls-pin", "", "sha256//<base64> of the public key of the certificate at public-url, when TLS ends in front of the hub; a fetch of an attach link checks it; counts over the pin of tls-cert-file", str(func(c *Config) *string { return &c.PublicTLSPin })},
 	{"public-tls-trusted", "false", "true when the certificate at public-url is trusted by the default authorities of the systems that fetch attach links", boolean(func(c *Config) *bool { return &c.PublicTLSTrusted })},
 	{"oidc-issuer", "", "issuer URL of the identity provider", str(func(c *Config) *string { return &c.OIDCIssuer })},
@@ -381,6 +389,9 @@ func (c *Config) validate() error {
 		if c.AgentManageImage == c.AgentImage {
 			return errors.New("agent-manage-image is the same as agent-image: give the image of the manage mode")
 		}
+	}
+	if c.AgentManageImageBundleFile != "" && c.AgentManageImage == "" {
+		return errors.New("agent-manage-image-bundle-file needs agent-manage-image")
 	}
 	if c.PublicTLSPin != "" {
 		if !publicTLSPinRE.MatchString(c.PublicTLSPin) {

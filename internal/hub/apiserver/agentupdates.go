@@ -11,6 +11,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agentimage"
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/audit"
+	"github.com/minosfleet/minosd/internal/hub/agentsig"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
@@ -22,9 +23,12 @@ import (
 // request carries no image: the hub records its own configured manage image
 // (agent-manage-image) and the image the agent said it runs. The agent takes
 // it over its link (UpdateLink), in the reply of a poll for apply requests,
-// changes that one field of its own Deployment on a right only the owner's
-// manage switch grants, and says it did or why it refused. It is done when
-// a later Hello of the agent says the new image.
+// with the signature bundle of the image that the hub read from the
+// registry (or from its operator's file), checks the signature itself
+// against the Sigstore root built into it, changes that one field of its own
+// Deployment on a right only the owner's manage switch grants, and says it
+// did or why it refused. It is done when the Hello of a later session says
+// the new image's digest: the process that took it says no image.
 //
 // An update the agent stops speaking of is not left open: requested for
 // AgentUpdateLost without being taken, it fails notTaken; sent and not back
@@ -54,6 +58,47 @@ var agentRefusalWords = map[string]bool{
 	string(server.AgentUpdateReasonNoRight):           true,
 	string(server.AgentUpdateReasonEventNotWritten):   true,
 	string(server.AgentUpdateReasonUnexpected):        true,
+	string(server.AgentUpdateReasonOwnedElsewhere):    true,
+	string(server.AgentUpdateReasonNotOnlyImage):      true,
+	string(server.AgentUpdateReasonSignatureMissing):  true,
+	string(server.AgentUpdateReasonSignatureInvalid):  true,
+	string(server.AgentUpdateReasonSignerNotRelease):  true,
+	string(server.AgentUpdateReasonOtherDigest):       true,
+	string(server.AgentUpdateReasonNotSignature):      true,
+	string(server.AgentUpdateReasonOtherAgentImage):   true,
+	string(server.AgentUpdateReasonVersionNotSigned):  true,
+	string(server.AgentUpdateReasonNotNewer):          true,
+	string(server.AgentUpdateReasonOwnVersionUnknown): true,
+}
+
+// openAgentUpdate says that the cluster has an agent update open at now:
+// requested, or sent and within its bound.
+func openAgentUpdate(ctx context.Context, q store.Queries, clusterID string, now time.Time, lost time.Duration) (bool, error) {
+	rows, err := q.ListOpenAgentUpdatesOfCluster(ctx, clusterID)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range rows {
+		if _, _, _, changed := agentUpdateDue(r, now, lost); !changed {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// signatureProblem says why the hub has no signature bundle of its manage
+// image, in words that name no value of the registry's answer; "" when it
+// has one. The full error goes to the hub's log.
+func signatureProblem(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, agentsig.ErrNoSignature):
+		return "the registry of the hub's manage image lists no cosign signature of it: give the signature's bundle with agent-manage-image-bundle-file"
+	case errors.Is(err, agentsig.ErrTooLarge), errors.Is(err, agentsig.ErrNotBundle):
+		return "the signature of the hub's manage image is not a Sigstore bundle the hub relays"
+	}
+	return "the hub could not read the signature of its manage image from its registry (see the hub's log); a registry without OCI referrers, or a hub without a way to it, takes agent-manage-image-bundle-file"
 }
 
 func agentUpdateFinal(state string) bool {
@@ -211,6 +256,15 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 	scope := idemScope(ctx, "createAgentUpdate/"+req.ClusterId)
 	target := s.attach.AgentManageImage
 	ender := &updateEnder{audit: s.audit, batch: &events.Batch{}}
+	// The signature is read before the store's transaction: it may ask the
+	// registry. It is kept, so that the link offers what was found here.
+	sigErr := agentsig.ErrNoImage
+	if s.attach.AgentManageBundle != nil {
+		_, sigErr = s.attach.AgentManageBundle.Bundle(ctx)
+		if sigErr != nil {
+			s.log.WarnContext(ctx, "the signature of the hub's manage image could not be read; agent updates are refused", "image", target, "error", sigErr.Error())
+		}
+	}
 	now := s.now()
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		ender.batch, ender.announces = ev, nil
@@ -260,7 +314,7 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent observes: an agent in the observe mode is updated by running minosctl attach again", server.AgentUpdateConflictAgentObserves))
 			return nil
 		case from == "":
-			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent has not said in its session which image it runs (an agent of an earlier version): update it with minosctl manage on", server.AgentUpdateConflictImageUnknown))
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent has not said in its session which image it runs: an agent of an earlier version, or one whose Role lacks the rule to read its own Deployment (the manage mode switched on by an older minosctl); run minosctl manage on again", server.AgentUpdateConflictImageUnknown))
 			return nil
 		case agentimage.Valid(target) != nil:
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("this hub has no manage image of the agent (agent-manage-image)", server.AgentUpdateConflictNoManageImage))
@@ -270,6 +324,12 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 			return nil
 		case agentimage.Repository(from) != agentimage.Repository(target):
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the hub's manage image is of another repository than the image the agent runs, and the agent would refuse it: update it with minosctl manage on", server.AgentUpdateConflictOtherRepository))
+			return nil
+		case c.ApplySetting != store.ApplyOnRequest:
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's setting apply is report: the hub takes no change for it", server.AgentUpdateConflictApplyOff))
+			return nil
+		case sigErr != nil:
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem(signatureProblem(sigErr), server.AgentUpdateConflictNoSignature))
 			return nil
 		case len(open) > 0:
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("another agent update of the cluster is not finished", server.AgentUpdateConflictUpdateOpen))
@@ -398,6 +458,9 @@ type UpdateLink struct {
 	Events func() events.Publisher
 	// Image is the hub's manage image: an update to another is not given.
 	Image string
+	// Bundle gives the signature bundle of Image, relayed in the offer;
+	// without one no update is given.
+	Bundle agentsig.Source
 	// Lost overrides AgentUpdateLost.
 	Lost time.Duration
 }
@@ -427,9 +490,10 @@ func (u *UpdateLink) announce(e *updateEnder) func() {
 }
 
 // Hello records what the agent said of itself, and ends the cluster's open
-// update that this Hello decides: done when the agent says the new image,
-// failed agentObserves when it says the observe mode.
-func (u *UpdateLink) Hello(ctx context.Context, q store.Queries, clusterID string, manage bool, image string, updatesEpoch int64, now time.Time) (func(), error) {
+// update that this Hello decides: done when the agent of a later session
+// than the one the update was given in says the new image's digest, failed
+// agentObserves when it says the observe mode.
+func (u *UpdateLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, manage bool, image string, updatesEpoch int64, now time.Time) (func(), error) {
 	// Only an agent in the manage mode says its image and takes updates.
 	if !manage {
 		image, updatesEpoch = "", 0
@@ -462,7 +526,11 @@ func (u *UpdateLink) Hello(ctx context.Context, q store.Queries, clusterID strin
 			if err := e.end(ctx, q, r, string(server.AgentUpdateFailed), string(server.AgentUpdateReasonAgentObserves), now, now); err != nil {
 				return nil, err
 			}
-		case image != "" && image == r.ToImage:
+		case r.State == string(server.AgentUpdateSent) && r.SentEpoch.Valid && epoch > r.SentEpoch.Int64 &&
+			image != "" && agentimage.Digest(image) == agentimage.Digest(r.ToImage):
+			// A session after the one the update was given in, whose agent
+			// says the new image's digest: the process that took it says no
+			// image, so this is a new pod's word.
 			if err := e.end(ctx, q, r, string(server.AgentUpdateDone), "", now, now); err != nil {
 				return nil, err
 			}
@@ -502,8 +570,38 @@ func (u *UpdateLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 	if err != nil {
 		return nil, nil, err
 	}
-	if r.ToImage != u.Image || agentimage.Valid(r.ToImage) != nil {
-		if err := e.end(ctx, q, r, string(server.AgentUpdateFailed), string(server.AgentUpdateReasonHubImageChanged), now, now); err != nil {
+	why := ""
+	var bundle []byte
+	switch {
+	case c.ApplySetting != store.ApplyOnRequest:
+		why = string(server.AgentUpdateReasonApplyOff)
+	case r.ToImage != u.Image || agentimage.Valid(r.ToImage) != nil:
+		why = string(server.AgentUpdateReasonHubImageChanged)
+	case !said.Image.Valid || agentimage.Valid(said.Image.String) != nil:
+		// The agent said no image in this session: it cannot be offered
+		// one against what it runs. It is asked at its next session.
+		return nil, u.announce(e), nil
+	case agentimage.Digest(said.Image.String) != agentimage.Digest(r.FromImage) || agentimage.Repository(said.Image.String) != agentimage.Repository(r.FromImage):
+		// The agent runs another image than the one the update was asked
+		// against (and the console's way back would name): ask again.
+		why = string(server.AgentUpdateReasonAgentChanged)
+	case u.Bundle == nil:
+		why = string(server.AgentUpdateReasonNoSignature)
+	default:
+		var known bool
+		var err error
+		bundle, err, known = u.Bundle.Peek()
+		switch {
+		case !known:
+			// Not read yet: the source reads it now, and the agent asks
+			// again at its next poll.
+			return nil, u.announce(e), nil
+		case err != nil || len(bundle) == 0 || len(bundle) > agentimage.MaxBundle:
+			why = string(server.AgentUpdateReasonNoSignature)
+		}
+	}
+	if why != "" {
+		if err := e.end(ctx, q, r, string(server.AgentUpdateFailed), why, now, now); err != nil {
 			return nil, nil, err
 		}
 		return nil, u.announce(e), nil
@@ -515,7 +613,7 @@ func (u *UpdateLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 		return nil, nil, err
 	}
 	e.batch.Publish(server.ResourceKindAgentUpdate, r.ID, server.Updated, clusterID)
-	return &linkv1alpha1.AgentUpdateOffer{Request: r.ID, Image: r.ToImage}, u.announce(e), nil
+	return &linkv1alpha1.AgentUpdateOffer{Request: r.ID, Image: r.ToImage, Bundle: bundle}, u.announce(e), nil
 }
 
 // errUpdateReportRefused is wrapped, with content.ErrRefused, by a refusal

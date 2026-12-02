@@ -72,6 +72,14 @@ func testAgentUpdates(t *testing.T, h *harness) {
 	if err := h.srv.SetAgentMode(cl.Id, true, true); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("no update while the setting apply is report", func(t *testing.T) {
+		if err := h.srv.SayAgentImage(cl.Id, older); err != nil {
+			t.Fatal(err)
+		}
+		r := create(nil)
+		wantUpdateConflict(t, "report", r.StatusCode(), r.Body, client.AgentUpdateConflictApplyOff)
+	})
+	allowApply(t, h, cl)
 	t.Run("the rules that refuse an update", func(t *testing.T) {
 		if err := h.srv.SayAgentImage(cl.Id, ""); err != nil {
 			t.Fatal(err)
@@ -121,6 +129,19 @@ func testAgentUpdates(t *testing.T, h *harness) {
 		}
 		second := create(nil)
 		wantUpdateConflict(t, "a second open update", second.StatusCode(), second.Body, client.AgentUpdateConflictUpdateOpen)
+		// No apply request while it is open.
+		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
+			t.Fatalf("create intent: %v", err)
+		}
+		ar, err := h.c.CreateApplyRequestWithResponse(ctx, cl.Id, nil, client.ApplyRequestCreate{IntentVersion: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "an apply request during an update", ar.StatusCode(), http.StatusConflict, ar.Body)
+		var p client.ApplyProblem
+		if err := json.Unmarshal(ar.Body, &p); err != nil || p.Conflict != client.ApplyConflictAgentUpdateOpen {
+			t.Errorf("the apply request's conflict: %s", ar.Body)
+		}
 		if got := read(first.Id); got.Id != first.Id || got.State != client.AgentUpdateRequested {
 			t.Errorf("read back: %+v", got)
 		}
@@ -192,9 +213,7 @@ func testAgentUpdates(t *testing.T, h *harness) {
 func newAgentUpdate(t *testing.T, h *harness, name string) client.AgentUpdate {
 	t.Helper()
 	cl := attach(t, h, name)
-	if err := h.srv.SetAgentMode(cl.Id, true, true); err != nil {
-		t.Fatal(err)
-	}
+	allowApply(t, h, cl)
 	return agentUpdateOf(t, h, cl.Id)
 }
 

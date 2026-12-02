@@ -12,7 +12,8 @@ import (
 // image an agent in the manage mode says in its Hello, and
 // ReportAgentUpdate for what it reports of an update. An update nobody
 // reports stays as it is: this server does not fail one in time. The hub's
-// manage image is the example's.
+// manage image is the example's, and its signature is taken as read: this
+// server checks none, as the hub checks none (the agent does).
 
 func agentUpdateProblem(detail string, why server.AgentUpdateConflict) server.AgentUpdateProblem {
 	p := problem(409, detail)
@@ -28,7 +29,7 @@ func agentUpdateLocation(clusterID, id string) string {
 }
 
 // SayAgentImage records the image the cluster's agent says it runs, "" for
-// none; a Hello that says the image an open update goes to ends it done.
+// none; a Hello that says the digest a sent update goes to ends it done.
 func (s *Server) SayAgentImage(clusterID, image string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -46,7 +47,7 @@ func (s *Server) SayAgentImage(clusterID, image string) error {
 	}
 	s.events.publish(server.ResourceKindCluster, c.Id, server.Updated, c.Id)
 	for _, u := range s.agentUpdates {
-		if u.ClusterId == clusterID && !agentUpdateFinal(u.State) && image != "" && image == u.ToImage {
+		if u.ClusterId == clusterID && u.State == server.AgentUpdateSent && image != "" && agentimage.Digest(image) == agentimage.Digest(u.ToImage) {
 			s.endAgentUpdate(u, server.AgentUpdateDone, "")
 		}
 	}
@@ -113,11 +114,13 @@ func (s *Server) CreateAgentUpdate(_ context.Context, req server.CreateAgentUpda
 	case c.Attachment.Mode != server.Manage:
 		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent observes: an agent in the observe mode is updated by running minosctl attach again", server.AgentUpdateConflictAgentObserves)), nil
 	case from == "":
-		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent has not said in its session which image it runs (an agent of an earlier version): update it with minosctl manage on", server.AgentUpdateConflictImageUnknown)), nil
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent has not said in its session which image it runs: an agent of an earlier version, or one whose Role lacks the rule to read its own Deployment (the manage mode switched on by an older minosctl); run minosctl manage on again", server.AgentUpdateConflictImageUnknown)), nil
 	case agentimage.Digest(from) == agentimage.Digest(target):
 		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent runs the hub's manage image already", server.AgentUpdateConflictSameImage)), nil
 	case agentimage.Repository(from) != agentimage.Repository(target):
 		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the hub's manage image is of another repository than the image the agent runs, and the agent would refuse it: update it with minosctl manage on", server.AgentUpdateConflictOtherRepository)), nil
+	case applySettingOf(c) != server.OnRequest:
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's setting apply is report: the hub takes no change for it", server.AgentUpdateConflictApplyOff)), nil
 	}
 	for _, u := range s.agentUpdates {
 		if u.ClusterId == req.ClusterId && !agentUpdateFinal(u.State) {

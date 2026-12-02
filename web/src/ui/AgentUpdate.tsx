@@ -2,8 +2,10 @@
 // agent says an image that is not the hub's manage image (same repository,
 // another digest), an operator may ask the agent to change its own image to
 // the hub's: one button that names the image, then a state line while it
-// runs. A failed update shows the owner's command that puts the previous
-// image back; minosd cannot do it without an agent. An agent that observes
+// runs. The agent takes it only when the image's signature shows a newer
+// release of the manage agent. A failed update whose agent had changed its
+// Deployment shows the owner's command that puts the previous image back;
+// minosd cannot do it without an agent. An agent that observes
 // is updated by running attach again.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,7 +45,7 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
       setBusy(false);
     }
   };
-  const rollback = last ? rollbackCommand(last, c.id, loadWhere(c.id, c.name)) : undefined;
+  const rollback = last ? rollbackCommand(last, c.id, loadWhere(c.id, c.name), c.attachment.agentImage) : undefined;
   const can = updatable(c.attachment.agentImage, target);
   const offer = !open(last) && can && operates(me, c.id);
   return (

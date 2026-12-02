@@ -664,7 +664,8 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictAgentCannotLayer",
     "ApplyConflictAgentCannotRemove",
     "ApplyConflictMachineLayerUnresolved",
-    "ApplyConflictAgentCannotBatch"
+    "ApplyConflictAgentCannotBatch",
+    "ApplyConflictAgentUpdateOpen"
   ]
 )
 enum ApplyConflict {
@@ -718,6 +719,9 @@ enum ApplyConflict {
    * workersAtOnce out.
    */
   agentCannotBatch,
+
+  /** An agent update of the cluster is not finished: its agent's pod is about to be replaced. */
+  agentUpdateOpen,
 }
 
 /** Problem details of a refused apply request or cancel (409): conflict says which rule refused it. */

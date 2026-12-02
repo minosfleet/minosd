@@ -67,7 +67,31 @@ export function updateLine(u: AgentUpdate): string {
 export function reasonWords(r: AgentUpdateReason | undefined): string {
   switch (r) {
     case "noRight":
-      return "the cluster does not let it change its Deployment. Switch the mode on again with minosctl to allow updates.";
+      return "the cluster does not let it change its Deployment. Run minosctl manage on again to allow updates.";
+    case "ownedElsewhere":
+      return "its image was last set another way than by minosctl. Run minosctl manage on again.";
+    case "notOnlyImage":
+      return "the cluster would change more than the image; nothing changed.";
+    case "signatureMissing":
+    case "noSignature":
+      return "the hub has no signature of the image.";
+    case "signatureInvalid":
+      return "the image's signature does not verify against the agent's trusted root. If the release is newer than the agent's root, update with minosctl manage on.";
+    case "signerNotRelease":
+      return "the image was not signed by minosd's release workflow.";
+    case "otherDigest":
+    case "notSignature":
+    case "otherAgentImage":
+    case "versionNotSigned":
+      return "the signature is not of this image as the manage agent's release.";
+    case "notNewer":
+      return "the image is not newer than the agent; no downgrade.";
+    case "ownVersionUnknown":
+      return "the agent is not a release build.";
+    case "agentChanged":
+      return "the agent runs another image than when asked; ask again.";
+    case "applyOff":
+      return "the cluster's setting apply is report.";
     case "deploymentChanged":
       return "its Deployment changed meanwhile; nothing was overwritten.";
     case "notBack":
@@ -92,11 +116,15 @@ export function reasonWords(r: AgentUpdateReason | undefined): string {
 /**
  * The owner's command that puts the previous image back after a failed
  * update: minosctl writes the agent's Deployment again for the manage mode
- * with that image, on the context named. Only for an update that changed the
- * Deployment and did not come back.
+ * with that image, on the context named. Only for an update whose agent said
+ * it changed the Deployment (patchedAt) and did not come back, and not when
+ * the agent says it runs the new image after all.
  */
-export function rollbackCommand(u: AgentUpdate, clusterId: string, w: Where): string | undefined {
-  if (u.state !== "failed" || u.reason !== "notBack") {
+export function rollbackCommand(u: AgentUpdate, clusterId: string, w: Where, agentImage?: string): string | undefined {
+  if (u.state !== "failed" || !u.patchedAt) {
+    return undefined;
+  }
+  if (agentImage && digest(agentImage) === digest(u.toImage)) {
     return undefined;
   }
   return manageCommand(true, clusterId, w, u.fromImage);

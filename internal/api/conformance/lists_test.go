@@ -541,8 +541,8 @@ func newListFixture(t *testing.T, h *harness) *listFixture {
 		t.Fatalf("intent of d: %v", err)
 	}
 	allowApply(t, h, f.d)
-	// Agent updates of d, before its apply requests (none is made while one
-	// is open): two refused, then one requested.
+	// Agent updates of d, before its apply requests (neither is made while
+	// one of the other is open): two refused, then one done.
 	imgs, err := h.c.GetAgentImagesWithResponse(ctx)
 	if err != nil || imgs.JSON200 == nil || imgs.JSON200.AgentManageImage == nil {
 		t.Fatalf("the hub's images: %v", err)
@@ -559,6 +559,13 @@ func newListFixture(t *testing.T, h *harness) *listFixture {
 			if err := h.srv.ReportAgentUpdate(r.JSON201.Id, "noRight"); err != nil {
 				t.Fatal(err)
 			}
+			continue
+		}
+		if err := h.srv.ReportAgentUpdate(r.JSON201.Id, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.SayAgentImage(f.d.Id, *imgs.JSON200.AgentManageImage); err != nil {
+			t.Fatal(err)
 		}
 	}
 	for i := range 3 {
@@ -1654,8 +1661,8 @@ func agentUpdateListSpec(h *harness, f *listFixture) listSpec[client.AgentUpdate
 		},
 		filters: []filterSpec[client.AgentUpdate, P]{
 			{name: "state refused", set: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateRefused} }, match: state(client.AgentUpdateRefused),
-				none: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateDone} }},
-			{name: "state requested", set: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateRequested} }, match: state(client.AgentUpdateRequested)},
+				none: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateFailed} }},
+			{name: "state done", set: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateDone} }, match: state(client.AgentUpdateDone)},
 		},
 	}
 }

@@ -135,6 +135,7 @@ func TestConfigRefusals(t *testing.T) {
 		"an agent image without a digest":      append([]string{"--agent-image", "registry.example/minosd/minosd-agent:v0.1.0"}, api...),
 		"a manage image without a digest":      append([]string{"--agent-manage-image", "registry.example/minosd/minosd-agent-manage:v0.1.0"}, api...),
 		"one image for both modes":             append([]string{"--agent-image", "registry.example/minosd/minosd-agent:v0.1.0@sha256:" + strings.Repeat("ab", 32) + "", "--agent-manage-image", "registry.example/minosd/minosd-agent:v0.1.0@sha256:" + strings.Repeat("ab", 32) + ""}, api...),
+		"a bundle file without a manage image": append([]string{"--agent-manage-image-bundle-file", "/x/bundle.json"}, api...),
 		"a pin that is not a SHA-256":          append([]string{"--public-tls-pin", "sha256//abc="}, api...),
 		"a pin in hexadecimal":                 append([]string{"--public-tls-pin", "sha256//" + strings.Repeat("ab", 32)}, api...),
 		"trust that is not a boolean":          append([]string{"--public-tls-trusted", "yes"}, api...),

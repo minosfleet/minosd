@@ -221,6 +221,11 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 	case !s.layersServed(req.ClusterId) || (textOf(in) != "" && !intent.Serves(textOf(in))):
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused)), nil
 	}
+	for _, u := range s.agentUpdates {
+		if u.ClusterId == req.ClusterId && !agentUpdateFinal(u.State) {
+			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.ApplyConflictAgentUpdateOpen)), nil
+		}
+	}
 	for _, r := range s.applyRequests {
 		if r.ClusterId == req.ClusterId && !applyFinal(r.State) {
 			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen)), nil

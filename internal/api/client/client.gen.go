@@ -84,9 +84,11 @@ func (e AgentMode) Valid() bool {
 // Defines values for AgentUpdateConflict.
 const (
 	AgentUpdateConflictAgentObserves   AgentUpdateConflict = "agentObserves"
+	AgentUpdateConflictApplyOff        AgentUpdateConflict = "applyOff"
 	AgentUpdateConflictApplyOpen       AgentUpdateConflict = "applyOpen"
 	AgentUpdateConflictImageUnknown    AgentUpdateConflict = "imageUnknown"
 	AgentUpdateConflictNoManageImage   AgentUpdateConflict = "noManageImage"
+	AgentUpdateConflictNoSignature     AgentUpdateConflict = "noSignature"
 	AgentUpdateConflictOtherRepository AgentUpdateConflict = "otherRepository"
 	AgentUpdateConflictSameImage       AgentUpdateConflict = "sameImage"
 	AgentUpdateConflictUpdateOpen      AgentUpdateConflict = "updateOpen"
@@ -97,11 +99,15 @@ func (e AgentUpdateConflict) Valid() bool {
 	switch e {
 	case AgentUpdateConflictAgentObserves:
 		return true
+	case AgentUpdateConflictApplyOff:
+		return true
 	case AgentUpdateConflictApplyOpen:
 		return true
 	case AgentUpdateConflictImageUnknown:
 		return true
 	case AgentUpdateConflictNoManageImage:
+		return true
+	case AgentUpdateConflictNoSignature:
 		return true
 	case AgentUpdateConflictOtherRepository:
 		return true
@@ -116,26 +122,44 @@ func (e AgentUpdateConflict) Valid() bool {
 
 // Defines values for AgentUpdateReason.
 const (
+	AgentUpdateReasonAgentChanged      AgentUpdateReason = "agentChanged"
 	AgentUpdateReasonAgentObserves     AgentUpdateReason = "agentObserves"
+	AgentUpdateReasonApplyOff          AgentUpdateReason = "applyOff"
 	AgentUpdateReasonDeploymentChanged AgentUpdateReason = "deploymentChanged"
 	AgentUpdateReasonEventNotWritten   AgentUpdateReason = "eventNotWritten"
 	AgentUpdateReasonHubImageChanged   AgentUpdateReason = "hubImageChanged"
 	AgentUpdateReasonImageNotPinned    AgentUpdateReason = "imageNotPinned"
 	AgentUpdateReasonNoRight           AgentUpdateReason = "noRight"
+	AgentUpdateReasonNoSignature       AgentUpdateReason = "noSignature"
 	AgentUpdateReasonNotAttach         AgentUpdateReason = "notAttach"
 	AgentUpdateReasonNotBack           AgentUpdateReason = "notBack"
+	AgentUpdateReasonNotNewer          AgentUpdateReason = "notNewer"
+	AgentUpdateReasonNotOnlyImage      AgentUpdateReason = "notOnlyImage"
+	AgentUpdateReasonNotSignature      AgentUpdateReason = "notSignature"
 	AgentUpdateReasonNotTaken          AgentUpdateReason = "notTaken"
 	AgentUpdateReasonObserveMode       AgentUpdateReason = "observeMode"
+	AgentUpdateReasonOtherAgentImage   AgentUpdateReason = "otherAgentImage"
+	AgentUpdateReasonOtherDigest       AgentUpdateReason = "otherDigest"
 	AgentUpdateReasonOtherRepository   AgentUpdateReason = "otherRepository"
+	AgentUpdateReasonOwnVersionUnknown AgentUpdateReason = "ownVersionUnknown"
+	AgentUpdateReasonOwnedElsewhere    AgentUpdateReason = "ownedElsewhere"
 	AgentUpdateReasonSameImage         AgentUpdateReason = "sameImage"
+	AgentUpdateReasonSignatureInvalid  AgentUpdateReason = "signatureInvalid"
+	AgentUpdateReasonSignatureMissing  AgentUpdateReason = "signatureMissing"
+	AgentUpdateReasonSignerNotRelease  AgentUpdateReason = "signerNotRelease"
 	AgentUpdateReasonUnexpected        AgentUpdateReason = "unexpected"
 	AgentUpdateReasonUnreadable        AgentUpdateReason = "unreadable"
+	AgentUpdateReasonVersionNotSigned  AgentUpdateReason = "versionNotSigned"
 )
 
 // Valid indicates whether the value is a known member of the AgentUpdateReason enum.
 func (e AgentUpdateReason) Valid() bool {
 	switch e {
+	case AgentUpdateReasonAgentChanged:
+		return true
 	case AgentUpdateReasonAgentObserves:
+		return true
+	case AgentUpdateReasonApplyOff:
 		return true
 	case AgentUpdateReasonDeploymentChanged:
 		return true
@@ -147,21 +171,45 @@ func (e AgentUpdateReason) Valid() bool {
 		return true
 	case AgentUpdateReasonNoRight:
 		return true
+	case AgentUpdateReasonNoSignature:
+		return true
 	case AgentUpdateReasonNotAttach:
 		return true
 	case AgentUpdateReasonNotBack:
+		return true
+	case AgentUpdateReasonNotNewer:
+		return true
+	case AgentUpdateReasonNotOnlyImage:
+		return true
+	case AgentUpdateReasonNotSignature:
 		return true
 	case AgentUpdateReasonNotTaken:
 		return true
 	case AgentUpdateReasonObserveMode:
 		return true
+	case AgentUpdateReasonOtherAgentImage:
+		return true
+	case AgentUpdateReasonOtherDigest:
+		return true
 	case AgentUpdateReasonOtherRepository:
 		return true
+	case AgentUpdateReasonOwnVersionUnknown:
+		return true
+	case AgentUpdateReasonOwnedElsewhere:
+		return true
 	case AgentUpdateReasonSameImage:
+		return true
+	case AgentUpdateReasonSignatureInvalid:
+		return true
+	case AgentUpdateReasonSignatureMissing:
+		return true
+	case AgentUpdateReasonSignerNotRelease:
 		return true
 	case AgentUpdateReasonUnexpected:
 		return true
 	case AgentUpdateReasonUnreadable:
+		return true
+	case AgentUpdateReasonVersionNotSigned:
 		return true
 	default:
 		return false
@@ -220,6 +268,7 @@ const (
 	ApplyConflictAgentCannotLayer       ApplyConflict = "agentCannotLayer"
 	ApplyConflictAgentCannotRemove      ApplyConflict = "agentCannotRemove"
 	ApplyConflictAgentObserves          ApplyConflict = "agentObserves"
+	ApplyConflictAgentUpdateOpen        ApplyConflict = "agentUpdateOpen"
 	ApplyConflictApplyOff               ApplyConflict = "applyOff"
 	ApplyConflictEnded                  ApplyConflict = "ended"
 	ApplyConflictIntentNotCurrent       ApplyConflict = "intentNotCurrent"
@@ -240,6 +289,8 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictAgentCannotRemove:
 		return true
 	case ApplyConflictAgentObserves:
+		return true
+	case ApplyConflictAgentUpdateOpen:
 		return true
 	case ApplyConflictApplyOff:
 		return true
@@ -2333,7 +2384,10 @@ type AgentMode string
 // AgentUpdate The owner's request that the cluster's agent change the image of its own container to the hub's
 // manage image. Only for a cluster whose agent is in the manage mode (which the owner sets in the
 // cluster; the hub cannot) and says the image it runs. The agent changes only that image, of the same
-// repository and pinned by digest, in its own Deployment, and refuses anything else.
+// repository and pinned by digest, in its own Deployment, and refuses anything else. It takes the image
+// only when the image's signature, which the hub relays, shows it is this project's release of the
+// manage agent, made by its release workflow at a release tag, of a version higher than the agent's
+// own; it checks that itself, offline, against the Sigstore trusted root built into it.
 //
 // The agent's Deployment is Recreate: the old pod goes before the new one starts. If the new image
 // does not start, the cluster has no agent and is shown disconnected, and minosd cannot roll back;
