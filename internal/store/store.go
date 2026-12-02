@@ -574,6 +574,16 @@ const (
 	LinkGapOutOfOrder     = "OutOfOrder"
 )
 
+// LinkCA is the store's record of the hub's link CA: public, never the key.
+type LinkCA struct {
+	// Fingerprint is the SHA-256 of the certificate's DER, in lower-case
+	// hexadecimal.
+	Fingerprint string
+	// Certificate is the certificate in PEM, or empty when the record was
+	// made before the store kept it.
+	Certificate string
+}
+
 // LinkGapsKept is how many gap markers the store keeps of one cluster: the
 // write of a marker deletes the older ones in the same transaction. The
 // store's trigger refuses any other delete of a marker of a cluster that
@@ -873,12 +883,19 @@ type Queries interface {
 	// ListLinkGaps returns the gap markers of a cluster, the oldest first.
 	ListLinkGaps(ctx context.Context, clusterID string) ([]LinkGap, error)
 
-	// GetLinkCAFingerprint returns the SHA-256 fingerprint of the
-	// certificate of the link CA this store was first started with.
-	GetLinkCAFingerprint(ctx context.Context) (string, error)
-	// InsertLinkCAFingerprint records it; ErrConflict when one is recorded.
-	// There is no method that changes or removes it; raw SQL can.
-	InsertLinkCAFingerprint(ctx context.Context, fingerprint string, recordedAt int64) error
+	// GetLinkCA returns the record of the link CA this store was first
+	// started with: the SHA-256 fingerprint of its certificate, and the
+	// certificate in PEM when it was recorded (empty in a record of an
+	// earlier version). The reader checks that the certificate is the one
+	// the fingerprint names.
+	GetLinkCA(ctx context.Context) (LinkCA, error)
+	// InsertLinkCA records it; ErrConflict when one is recorded. There is
+	// no method that changes or removes it; raw SQL can.
+	InsertLinkCA(ctx context.Context, ca LinkCA, recordedAt int64) error
+	// FillLinkCACertificate records the certificate of a record that has
+	// the fingerprint and no certificate yet. It reports false, and changes
+	// nothing, when there is no such record.
+	FillLinkCACertificate(ctx context.Context, fingerprint, certificate string) (bool, error)
 
 	// AcquireLease takes or renews the lease name for holder until
 	// expiresAt. It reports false while another holder has it and it has

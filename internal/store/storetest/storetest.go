@@ -2032,29 +2032,62 @@ func Run(t *testing.T, d Dialect) {
 		}
 	})
 
-	t.Run("the link CA's fingerprint", func(t *testing.T) {
+	t.Run("the link CA's record", func(t *testing.T) {
 		s := d.Open(t)
 		one, two := strings.Repeat("0a", 32), strings.Repeat("0b", 32)
+		// The store does not parse the certificate: the hub checks it
+		// against the fingerprint when it reads it.
+		cert := "-----BEGIN CERTIFICATE-----\nTUlOT1NE\n-----END CERTIFICATE-----\n"
 		write(t, s, func(q store.Queries) error {
-			if _, err := q.GetLinkCAFingerprint(ctx); !errors.Is(err, store.ErrNotFound) {
+			if _, err := q.GetLinkCA(ctx); !errors.Is(err, store.ErrNotFound) {
 				t.Errorf("a store that never saw a CA: %v", err)
 			}
-			return q.InsertLinkCAFingerprint(ctx, one, 10)
+			if filled, err := q.FillLinkCACertificate(ctx, one, cert); err != nil || filled {
+				t.Errorf("filling the certificate of no record: %v, %v; want false", filled, err)
+			}
+			// A record as an earlier version made it: no certificate.
+			return q.InsertLinkCA(ctx, store.LinkCA{Fingerprint: one}, 10)
 		})
-		if err := s.Write(ctx, func(q store.Queries) error { return q.InsertLinkCAFingerprint(ctx, two, 11) }); !errors.Is(err, store.ErrConflict) {
-			t.Errorf("a second fingerprint: %v, want ErrConflict", err)
+		if err := s.Write(ctx, func(q store.Queries) error {
+			return q.InsertLinkCA(ctx, store.LinkCA{Fingerprint: two, Certificate: cert}, 11)
+		}); !errors.Is(err, store.ErrConflict) {
+			t.Errorf("a second record: %v, want ErrConflict", err)
 		}
 		for _, statement := range []string{
 			`UPDATE link_ca SET fingerprint = '` + two + `'`,
+			`UPDATE link_ca SET recorded_at = 12`,
+			// Filling the certificate is the one change, and only alone.
+			`UPDATE link_ca SET certificate = '` + cert + `', recorded_at = 12`,
+			`UPDATE link_ca SET certificate = '` + cert + `', fingerprint = '` + two + `'`,
 			`INSERT INTO link_ca (id, fingerprint, recorded_at) VALUES (2, '` + two + `', 1)`,
 		} {
 			if err := d.Exec(ctx, s, statement); err == nil {
 				t.Errorf("the database accepted: %s", statement)
 			}
 		}
+		write(t, s, func(q store.Queries) error {
+			if filled, err := q.FillLinkCACertificate(ctx, two, cert); err != nil || filled {
+				t.Errorf("filling the certificate under another fingerprint: %v, %v; want false", filled, err)
+			}
+			if filled, err := q.FillLinkCACertificate(ctx, one, cert); err != nil || !filled {
+				t.Errorf("filling the certificate: %v, %v; want true", filled, err)
+			}
+			if filled, err := q.FillLinkCACertificate(ctx, one, strings.Replace(cert, "TUlOT1NE", "T1RIRVI=", 1)); err != nil || filled {
+				t.Errorf("filling a certificate a second time: %v, %v; want false", filled, err)
+			}
+			return nil
+		})
+		for _, statement := range []string{
+			`UPDATE link_ca SET certificate = ''`,
+			`UPDATE link_ca SET certificate = '-----BEGIN CERTIFICATE-----\nT1RIRVI=\n-----END CERTIFICATE-----\n'`,
+		} {
+			if err := d.Exec(ctx, s, statement); err == nil {
+				t.Errorf("the database accepted, after the certificate was filled: %s", statement)
+			}
+		}
 		read(t, s, func(q store.Queries) error {
-			if got, err := q.GetLinkCAFingerprint(ctx); err != nil || got != one {
-				t.Errorf("the fingerprint: %q, %v", got, err)
+			if got, err := q.GetLinkCA(ctx); err != nil || got != (store.LinkCA{Fingerprint: one, Certificate: cert}) {
+				t.Errorf("the record: %+v, %v", got, err)
 			}
 			return nil
 		})
@@ -2062,9 +2095,29 @@ func Run(t *testing.T, d Dialect) {
 		fresh := d.Open(t)
 		for _, bad := range []string{"", "0a", strings.Repeat("0A", 32), strings.Repeat("0a", 33),
 			strings.Repeat("0a", 32) + "\x00 and more", strings.Repeat("0a", 16) + "\x00" + strings.Repeat("0a", 15) + "0"} {
-			if err := fresh.Write(ctx, func(q store.Queries) error { return q.InsertLinkCAFingerprint(ctx, bad, 1) }); err == nil {
+			if err := fresh.Write(ctx, func(q store.Queries) error { return q.InsertLinkCA(ctx, store.LinkCA{Fingerprint: bad}, 1) }); err == nil {
 				t.Errorf("the fingerprint %q was recorded", bad)
 			}
+		}
+		// What is not a certificate in PEM, or names a private key, is not
+		// recorded: the key never reaches the store.
+		for name, bad := range map[string]string{
+			"text before the block":       "x" + cert,
+			"a key":                       "-----BEGIN PRIVATE KEY-----\nTUlOT1NE\n-----END PRIVATE KEY-----\n",
+			"a key after the certificate": cert + "-----BEGIN EC PRIVATE KEY-----\nTUlOT1NE\n-----END EC PRIVATE KEY-----\n",
+			"too long":                    cert + strings.Repeat("A", 16384),
+		} {
+			if err := fresh.Write(ctx, func(q store.Queries) error {
+				return q.InsertLinkCA(ctx, store.LinkCA{Fingerprint: one, Certificate: bad}, 1)
+			}); err == nil {
+				t.Errorf("%s was recorded as the certificate", name)
+			}
+		}
+		// PostgreSQL refuses a NUL in any text; SQLite by the rule.
+		if err := fresh.Write(ctx, func(q store.Queries) error {
+			return q.InsertLinkCA(ctx, store.LinkCA{Fingerprint: one, Certificate: cert + "\x00"}, 1)
+		}); err == nil {
+			t.Error("a certificate with a NUL byte was recorded")
 		}
 	})
 }

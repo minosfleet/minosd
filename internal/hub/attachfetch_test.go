@@ -189,15 +189,11 @@ func TestTLSPinIsCurlsForm(t *testing.T) {
 	if links, err := attachLinksOf(cfg, []byte("ca")); err != nil || links.Pin != given {
 		t.Errorf("the pin given: %q, %v", links.Pin, err)
 	}
-	// In a process without the gateway the link CA is read from its file,
-	// and a file that is not a CA's certificate stops the start.
+	// A process without the gateway gets its link CA from apiLinkCA
+	// (linkcastore_test.go), not from here.
 	cfg.PublicTLSPin = ""
 	cfg.LinkCACertFile = keyFile
-	if _, err := attachLinksOf(cfg, nil); err == nil {
-		t.Error("a key in the place of the link CA's certificate was taken")
-	}
-	cfg.LinkCACertFile = filepath.Join(dir, "missing.crt")
 	if links, err := attachLinksOf(cfg, nil); err != nil || links.LinkCAPEM != nil {
-		t.Errorf("a link CA file that is not there: %v, %d bytes", err, len(links.LinkCAPEM))
+		t.Errorf("attach links without the gateway's certificate: %v, %d bytes", err, len(links.LinkCAPEM))
 	}
 }

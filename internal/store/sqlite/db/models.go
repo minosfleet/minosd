@@ -201,6 +201,7 @@ type LinkCa struct {
 	ID          int64
 	Fingerprint string
 	RecordedAt  int64
+	Certificate string
 }
 
 type LinkGap struct {

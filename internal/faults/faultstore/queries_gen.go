@@ -161,6 +161,14 @@ func (q queries) DeleteUser(a0 context.Context, a1 string) (bool, error) {
 	return q.q.DeleteUser(a0, a1)
 }
 
+func (q queries) FillLinkCACertificate(a0 context.Context, a1 string, a2 string) (bool, error) {
+	if err := q.s.step(Statement, "FillLinkCACertificate"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.FillLinkCACertificate(a0, a1, a2)
+}
+
 func (q queries) GetApplyRequest(a0 context.Context, a1 string) (store.ApplyRequest, error) {
 	if err := q.s.step(Statement, "GetApplyRequest"); err != nil {
 		var zero store.ApplyRequest
@@ -321,12 +329,12 @@ func (q queries) GetLinkBinding(a0 context.Context, a1 string) (store.LinkBindin
 	return q.q.GetLinkBinding(a0, a1)
 }
 
-func (q queries) GetLinkCAFingerprint(a0 context.Context) (string, error) {
-	if err := q.s.step(Statement, "GetLinkCAFingerprint"); err != nil {
-		var zero string
+func (q queries) GetLinkCA(a0 context.Context) (store.LinkCA, error) {
+	if err := q.s.step(Statement, "GetLinkCA"); err != nil {
+		var zero store.LinkCA
 		return zero, err
 	}
-	return q.q.GetLinkCAFingerprint(a0)
+	return q.q.GetLinkCA(a0)
 }
 
 func (q queries) GetLinkSession(a0 context.Context, a1 string) (store.LinkSession, error) {
@@ -466,11 +474,11 @@ func (q queries) InsertLinkBinding(a0 context.Context, a1 string, a2 string, a3 
 	return q.q.InsertLinkBinding(a0, a1, a2, a3)
 }
 
-func (q queries) InsertLinkCAFingerprint(a0 context.Context, a1 string, a2 int64) error {
-	if err := q.s.step(Statement, "InsertLinkCAFingerprint"); err != nil {
+func (q queries) InsertLinkCA(a0 context.Context, a1 store.LinkCA, a2 int64) error {
+	if err := q.s.step(Statement, "InsertLinkCA"); err != nil {
 		return err
 	}
-	return q.q.InsertLinkCAFingerprint(a0, a1, a2)
+	return q.q.InsertLinkCA(a0, a1, a2)
 }
 
 func (q queries) InsertLinkGap(a0 context.Context, a1 store.LinkGap) error {
