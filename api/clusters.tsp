@@ -655,6 +655,7 @@ model EtcdMember {
   /** The etcd member id, in hexadecimal. */
   memberId: string;
 
+  /** The member's host name as Talos reports it when the agent sent it (in the form of a DNS name), its member id otherwise. */
   name: string;
 
   /** The machine that runs this member, when known. */

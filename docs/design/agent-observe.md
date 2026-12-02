@@ -226,9 +226,17 @@ a digest otherwise. Health messages and the reasons of unmet conditions are
 sentences and always digests. An error of a read enters a snapshot as a code
 (`read-failed`, `permission-denied`), never as its text.
 
-**Host names are digests**, in the member list and the etcd member list as
-in the configuration: a host name is the owner's text. A machine is named
-by its node IP, the address Talos gives the kubelet and Kubernetes shows as
+**A host name leaves in clear only in the form of a DNS name.** The
+`hostname` of a member and of an etcd member, as Talos reports it, is sent
+in clear when it has the strict form of a DNS name: labels of lower-case
+letters, digits and inner `-`, each of 1 to 63 characters, joined by dots,
+at most 253 characters in all, no trailing dot. Any other text is a digest:
+a host name is the owner's text, and the form leaves no room for a
+sentence, a URL or a key. The hub holds a clear host name to the same form
+and refuses a report that holds other text there. The member's id (the
+node name) is a digest, and in the configuration a host name is a digest
+too ([ADR-0093](../adr/0093-member-host-names-in-clear.md)). A machine is
+named by its host name and read at its node IP, the address Talos gives the kubelet and Kubernetes shows as
 the node's `InternalIP` (the resource `NodeIPs.kubernetes.talos.dev`, read
 at the member's first address), when that is one of the addresses the
 member's object sends in clear; otherwise by the first of its addresses
@@ -251,7 +259,8 @@ Each test was seen failing once with the control removed.
 | The checks of that test can fail | `TestMarkerChecksSeeLeaks` runs them on both broken pipelines in every run | - |
 | The fields that select a document's type are in clear only with the values Talos knows | the selector check in `TestMarkers`, which plants the legacy `version` like any other field; `TestSelectorFields` | an `apiversion` form that took any word |
 | The reviewed list cannot hold a path of the fixed "never" rules, and does not change unread | `TestReviewedRefuses`; the pinned sha256 in `TestCommittedLists`; the generator | host name, cluster name, environment and file path rows added to the list; a row added without the new sum |
-| No host name and no zone of an address in clear; a member without a usable address is a problem | `TestCollectMembers` | host names by form again; zones allowed |
+| No host name out of the form of a DNS name and no zone of an address in clear; a member without a usable address is a problem | `TestCollectMembers`, `TestCollectSendsAHostNameInClearOnlyInForm`; in the hub, `TestWhatAChunkMayNotCarry` | host names by the looser form of names; host names always in clear; zones allowed |
+| A configuration's host name, as Talos reports it of the member, is the one marker that leaves, only in the form of a DNS name, and only at the `hostname` of a member and an etcd member | `TestTheHostNameIsTheOneExceptionOfTheMarkers` | host names always in clear |
 | A member is named by its node IP when that is one of its own addresses without a zone, by its first address otherwise; nothing of a node IP that is not the member's leaves | `TestCollectNamesAMachineByItsNodeIP`, `TestCollectNamesOnlyBySentAddresses` | the node IP not read; a node IP taken that is not the member's, has a zone, or is past the sent addresses |
 | A failed node IP read does not rename a machine; a kept node IP is used only while the member has it, forgotten when the member leaves the list, kept when the list cannot be read; the read has a quarter of the machine's deadline | `TestAMachineKeepsItsNameWhenItsNodeIPCannotBeRead`, `TestTheKeptNodeIPs`, `TestASlowNodeIPLeavesTheMachineItsDeadline` | the kept node IP not used; used without the member's addresses; never forgotten; forgotten on a failed list; the whole deadline |
 | Two members at one address: one machine, one member object, the problem `too-many` of the kind member there; the hub takes the snapshot whole | `TestTwoMembersAtOneNodeIP`, `TestTheHubTakesTwoMembersAtOneAddress` | the second member read at its first address; a second member object |
@@ -320,8 +329,9 @@ the test then plants none and still passes.
   `io.Copy` calls `Write`), nor code reached through `unsafe` or a linker
   directive. The package does neither, and `io` and `unsafe` are not on its
   list of imports.
-- **A snapshot of a cluster without host names** tells machines apart by
-  address and by the digest of the host name. Showing host names is a
-  decision about what leaves a cluster, not a change of form.
+- **A host name out of the form of a DNS name** (upper case, an
+  underscore) leaves as a digest: the machine is then shown by its
+  address. A host name in that form leaves whatever it says, a short
+  token of lower-case letters and digits included.
 - **`make test` and `make race` download `talosctl` of both lines** (about 100 MB each),
   once, into `.tools/`, checked against the releases' sha256 sums.

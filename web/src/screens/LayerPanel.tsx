@@ -392,7 +392,7 @@ function Said({ outcome }: { outcome: Outcome }) {
 }
 
 /** The target of a layer opened from the Intent tab: a role, node labels, or one machine. */
-function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; onForm(f: Form): void; machines: { id: string; hostname: string }[]; ids: string }) {
+function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; onForm(f: Form): void; machines: { id: string; hostname: string; addresses: string[] }[]; ids: string }) {
   const labelsBad = form.kind === "labels" && form.text.trim() !== "" && !parseLabels(form.text);
   return (
     <div className="f lt">
@@ -433,7 +433,7 @@ function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; on
           <option value="">choose a machine of {c.name}</option>
           {machines.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.hostname}
+              {m.addresses[0] && m.addresses[0] !== m.hostname ? `${m.hostname} · ${m.addresses[0]}` : m.hostname}
             </option>
           ))}
         </select>

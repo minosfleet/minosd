@@ -64,7 +64,7 @@ export function rowTone(tone: string): string | undefined {
   return tone === "crit" ? "bad" : tone === "warn" ? "att" : undefined;
 }
 
-/** A machine by its address, the link to it, with its other addresses under it. */
+/** A machine by its name, the link to it, with its addresses under it. */
 export function Host({ m }: { m: Pick<Machine, "id" | "hostname" | "addresses"> }) {
   const other = m.addresses.filter((a) => a !== m.hostname);
   return (
