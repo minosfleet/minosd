@@ -170,6 +170,9 @@ var reads = map[string]string{
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.EtcdStatusResponse).GetMessages":      "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.EtcdStatus).GetMemberStatus":          "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.EtcdMemberStatus).GetProtocolVersion": "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.EtcdMemberStatus).GetMemberId":        "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.EtcdMemberStatus).GetErrors":          "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.EtcdMemberStatus).GetLeader":          "getter",
 	// The credential file the cluster mounts into the pod.
 	"os.ReadFile": "reads a file; opens nothing for writing",
 	// Parsing a hardware address from text: no network.
