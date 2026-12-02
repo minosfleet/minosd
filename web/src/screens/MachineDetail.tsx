@@ -60,14 +60,14 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
             <Details
               two
               items={[
-                ["Address", <span className="mono">{m.hostname}</span>],
+                ["Name", <span className="mono">{m.hostname}</span>],
                 [
                   "Talos",
                   <Known known={known} className="mono">
                     {m.versions.talos}
                   </Known>,
                 ],
-                ["Other addresses", <span className="mono">{m.addresses.filter((a) => a !== m.hostname).join(", ") || "—"}</span>],
+                ["Addresses", <span className="mono">{m.addresses.filter((a) => a !== m.hostname).join(", ") || "—"}</span>],
                 [
                   "Kubelet",
                   m.versions.kubelet ? (

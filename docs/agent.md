@@ -101,7 +101,11 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
 - **It listens on nothing**, and writes no file: the pod has no volume it
   can write.
 - **What leaves the cluster** is the snapshot, in the form
-  [what the agent observes](design/agent-observe.md) describes, with the
+  [what the agent observes](design/agent-observe.md) describes (each
+  machine's host name in clear when it has the strict form of a DNS name,
+  lower-case labels of letters, digits and inner `-`, at most 253
+  characters, and as a digest otherwise:
+  [ADR-0093](adr/0093-member-host-names-in-clear.md)), with the
   settings above, the
   agent's own version, the certificate request of its own key, and the
   join token: always to the
