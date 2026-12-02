@@ -87,10 +87,11 @@ func testApply(t *testing.T, h *harness) {
 	addressed := obs.Machines[0]
 	addressed.UID, addressed.Machine.Hostname = "10.5.0.2", "cp-addr"
 	obs.Machines = append(obs.Machines, addressed)
-	// A machine named by its address, as the hub's view names every
-	// machine: one a request can be limited to.
+	// A machine read at the address that stands first in its addresses,
+	// as in the hub's view of every machine: one a request can be limited
+	// to. Its host name is a name, not an address.
 	named := obs.Machines[2]
-	named.UID, named.Machine.Hostname = "10.5.0.4", "10.5.0.4"
+	named.UID, named.Machine.Hostname, named.Machine.Addresses = "10.5.0.4", "w-named", []string{"10.5.0.4", "10.6.0.4"}
 	obs.Machines = append(obs.Machines, named)
 	if err := h.srv.Observe(cl.Id, obs); err != nil {
 		t.Fatal(err)
