@@ -1025,7 +1025,7 @@ that one process live:
 The link CA's certificate (public, never its key) is recorded in the store
 with its fingerprint by the process that runs the link, at its first start,
 or at its next start on a store an earlier version recorded only the
-fingerprint in. A process that does not run the link (`api`, `worker`)
+fingerprint in. A process that serves the API without the link (`api`)
 takes the certificate for attach links and for `GET /link-ca` from there,
 so it needs no file of the link CA. It reads the record again at each use,
 checks the certificate against the recorded fingerprint, and serves only
@@ -1045,14 +1045,17 @@ refused (422).
 
 A recorded certificate that is not the one its fingerprint names means the
 store was changed outside the hub. The process that runs the link then
-refuses to start; a process that serves the API refuses to serve it, in
-attach links and in `GET /link-ca` (a 500, with the reason in its log); a
-process that runs only the jobs never reads it. To start the link CA over
+refuses to start; a process that serves the API refuses to start as well,
+and one already running refuses to serve it, in attach links and in
+`GET /link-ca` (a 500, with the reason in its log), so a restarted API
+process stays down until the record is right; a process that runs only the
+jobs never reads it. To start the link CA over
 on purpose, follow the gateway's refusal (the two files and the record
 removed, a new CA made at the gateway's next start) and restart every
 process after it: one that serves the API without a file would serve the
 new certificate from the record anyway, but one given a file of the old CA
-refuses to serve it until it is restarted with the new file or none.
+refuses to serve it until the record names that file's CA again or the
+process is restarted with the new file or none.
 
 All replicas run the same version of the hub: a replica that starts with a
 newer version migrates the schema for every replica, and there is no

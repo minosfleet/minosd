@@ -67,8 +67,9 @@ store records.
   record at each use and serve only what it holds then, so a link CA
   started over on purpose is never served in its old form; a file given to
   one is served only while the record names it. A record changed outside
-  the hub to hold another certificate stops the gateway's start, and API
-  processes refuse to serve it; the worker never reads it.
+  the hub to hold another certificate stops the gateway's start and an API
+  process's start, and API processes already running refuse to serve it;
+  the worker never reads it.
 - The API pods are given the link's public address too: they name it in
   every attach link.
 - The database refuses a certificate column that is not PEM of a
