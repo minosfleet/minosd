@@ -56,7 +56,10 @@ function Summary({ c }: { c: Cluster }) {
   }
   const commands = [...new Set(issues.flatMap((i) => i.commands))];
   const members = health.data?.etcdMembers ?? [];
-  const healthy = members.filter((m) => m.healthy).length;
+  // etcd's row counts the control planes whose etcd service Talos reports
+  // running and healthy (the etcd component); a member's own health is not
+  // reported, and unknown is not unhealthy.
+  const etcd = components.data?.components.find((x) => x.kind === "service" && x.name === "etcd");
   const notMet = (health.data?.conditions ?? []).filter((x) => x.status !== "true").length;
   return (
     <div className="stack">
@@ -131,7 +134,18 @@ function Summary({ c }: { c: Cluster }) {
                 "—"
               ),
             ],
-            ["etcd", members.length ? <KnownStatus tone={healthy === members.length ? "ok" : "crit"} word={`${healthy} of ${plural(members.length, "member")} healthy`} known={known} /> : "—"],
+            [
+              "etcd",
+              etcd ? (
+                etcd.state === "unknown" ? (
+                  <Status tone="off" word="unknown" />
+                ) : (
+                  <KnownStatus tone={STATE_TONE[etcd.state] ?? "off"} word={`${count(etcd.ready)} of ${count(etcd.desired)} healthy`} known={known} />
+                )
+              ) : (
+                "—"
+              ),
+            ],
             ["Attached", c.attachment.attachedAt ? <span className="mono">{utc(c.attachment.attachedAt)}</span> : "not yet"],
             ["Labels", Object.keys(c.labels ?? {}).length ? <Labels c={c} /> : "—"],
             ...(c.description ? [["Description", c.description] as [string, string]] : []),
