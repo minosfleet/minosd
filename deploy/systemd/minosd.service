@@ -1,0 +1,71 @@
+# The hub as a systemd service on one machine (docs/install.md, "One
+# machine"). It runs as the system user minosd, reads its settings from
+# /etc/minosd/minosd.json and writes only /var/lib/minosd. `make vm-test`
+# runs this file as it is, under systemd in a container.
+[Unit]
+Description=minosd hub
+Documentation=https://github.com/minosfleet/minosd/blob/main/docs/install.md#one-machine
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# exec: a missing binary or user fails the start instead of passing it.
+Type=exec
+User=minosd
+Group=minosd
+ExecStart=/usr/local/bin/minosd --config /etc/minosd/minosd.json
+# SIGTERM is a clean stop and is not restarted; a crash or a refused start
+# is, every 5 s, until the start limit stops it.
+Restart=on-failure
+RestartSec=5s
+# The hub reports "not ready" for drain-delay (5s), then gives requests in
+# flight shutdown-grace (20s).
+TimeoutStopSec=60s
+
+# The store and the link CA. systemd creates /var/lib/minosd owned by
+# minosd, and it stays writable under ProtectSystem=strict.
+StateDirectory=minosd
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/minosd
+UMask=0077
+
+# No privileges: the ports are above 1024.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# The file system: everything read-only but the state directory; no homes,
+# a private /tmp, no devices.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+# The kernel and the rest of the machine.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+
+# TCP and UDP (DNS) over IPv4 and IPv6, and local sockets.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+# System calls of an ordinary service, without the privileged ones and
+# without changing resource limits or scheduling. A call outside the list
+# fails with EPERM instead of killing the hub.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

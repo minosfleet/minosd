@@ -1,0 +1,15 @@
+{
+  "listen": "127.0.0.1:8080",
+  "ops-listen": "127.0.0.1:9090",
+  "public-url": "https://minosd.example.com",
+  "public-tls-trusted": "true",
+  "oidc-issuer": "https://idp.example.com",
+  "oidc-client-id": "minosd",
+  "oidc-client-secret-file": "/etc/minosd/oidc-client-secret",
+  "store-path": "/var/lib/minosd/minosd.db",
+  "link-listen": ":8443",
+  "link-public-address": "minosd-link.example.com:8443",
+  "link-ca-cert-file": "/var/lib/minosd/link-ca.crt",
+  "link-ca-key-file": "/var/lib/minosd/link-ca.key",
+  "bootstrap-admin-subject": "248289761001"
+}
