@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const path = new URL(String(input instanceof Request ? input.url : input), "http://hub").pathname;
+      const path = new URL(String(input instanceof Request ? input.url : input), location.href).pathname;
       return path.endsWith("/machines") ? json({ items: machines }) : path.endsWith("/clusters") ? json({ items: [cluster] }) : json(cluster);
     }),
   );
