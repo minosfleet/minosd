@@ -62,4 +62,4 @@ value; see [ADR-0057](0057-cluster-intent.md).
 Later (2026-12-02): the host name of a member and of an etcd member, as
 Talos reports it, leaves in clear when it has the strict form of a DNS
 name; in the configuration it stays a digest; see
-[ADR-0093](0093-member-host-names-in-clear.md).
+[ADR-0094](0094-member-host-names-in-clear.md).

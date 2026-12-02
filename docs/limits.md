@@ -245,7 +245,7 @@ In this version:
   module's name of the legacy document would be
   ([ADR-0025](adr/0025-agent-observation.md)). The host name Talos reports
   of a member leaves in clear only in the strict form of a DNS name
-  ([ADR-0093](adr/0093-member-host-names-in-clear.md)); out of that form
+  ([ADR-0094](adr/0094-member-host-names-in-clear.md)); out of that form
   the console names the machine by its address.
   The agent reads a machine at its node IP, the node's `InternalIP`; a
   kubelet given its own `node-ip` argument is not followed, and a machine

@@ -28,7 +28,7 @@ older hub (a rollback) still takes its reports.
   there. `Machine.hostname` holds that name, or the machine's address when
   the agent sent a digest; the address stays first in `addresses`. The
   console shows the name with the addresses beside it
-  ([ADR-0093](docs/adr/0093-member-host-names-in-clear.md)).
+  ([ADR-0093](docs/adr/0094-member-host-names-in-clear.md)).
 
 ### Console
 
