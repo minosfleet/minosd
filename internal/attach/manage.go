@@ -13,8 +13,10 @@ import (
 // The switch of the agent's mode, done by minosctl in the owner's cluster
 // with the owner's kubeconfig. On: what manage.yaml holds (the Role and
 // RoleBinding minosd-agent-manage, which let the agent create Events in its
-// namespace, and the agent's Deployment with the manage image and
-// --mode=manage). Off: that Role and RoleBinding deleted by name, and the
+// namespace and get and patch its own Deployment by its name, so that it
+// can change the image of its own container to the hub's manage image when
+// the owner asks through the hub, and the agent's Deployment with the
+// manage image and --mode=manage). Off: that Role and RoleBinding deleted by name, and the
 // Deployment as agent.yaml writes it. The hub has no part in it.
 //
 // The Deployment is written again from this minosctl's templates with the

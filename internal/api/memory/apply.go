@@ -63,6 +63,14 @@ func (s *Server) SetAgentMode(clusterID string, manage, chooses bool) error {
 				s.endApply(r, server.ApplyFailed, server.ApplyReasonAgentObserves)
 			}
 		}
+		// An agent that observes says no image, and takes no update.
+		delete(s.agentImages, clusterID)
+		c.Attachment.AgentImage = nil
+		for _, u := range s.agentUpdates {
+			if u.ClusterId == clusterID && !agentUpdateFinal(u.State) {
+				s.endAgentUpdate(u, server.AgentUpdateFailed, server.AgentUpdateReasonAgentObserves)
+			}
+		}
 	}
 	return nil
 }

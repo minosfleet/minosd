@@ -102,6 +102,9 @@ enum ResourceKind {
 
   /** A notification of the bell; id is the notification's id, and clusterId its cluster. */
   notification,
+
+  /** A cluster's agent update; id is the update's id. */
+  agentUpdate,
 }
 
 enum ResourceAction {

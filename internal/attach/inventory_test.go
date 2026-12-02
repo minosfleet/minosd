@@ -487,8 +487,8 @@ func TestTheManageSwitch(t *testing.T) {
 			}
 			switch o.Kind {
 			case "Role":
-				if fmt.Sprint(d["rules"]) != "[map[apiGroups:[] resources:[events] verbs:[create]]]" {
-					t.Errorf("%s: the manage Role allows %v; only create of Events", line, d["rules"])
+				if fmt.Sprint(d["rules"]) != "[map[apiGroups:[] resources:[events] verbs:[create]] map[apiGroups:[apps] resourceNames:[minosd-agent] resources:[deployments] verbs:[get patch]]]" {
+					t.Errorf("%s: the manage Role allows %v; only create of Events, and get and patch of the agent's own Deployment", line, d["rules"])
 				}
 			case "RoleBinding":
 				if fmt.Sprint(d["roleRef"]) != "map[apiGroup:rbac.authorization.k8s.io kind:Role name:"+ManageRBAC+"]" ||
@@ -527,5 +527,50 @@ func TestTheManageSwitch(t *testing.T) {
 		if _, err := render(p, testNow); err == nil {
 			t.Errorf("%s: the agent's image is taken as its manage image", line)
 		}
+	}
+}
+
+// TestTheManageRoleGrantsItsOwn: the manage mode's Role lets the agent
+// create Events in its namespace, and get and patch its own Deployment by
+// its name (the agent update), and nothing else; the observe manifest
+// holds no patch at all (TestRoleGrantsTheAgentsOwnOnly).
+func TestTheManageRoleGrantsItsOwn(t *testing.T) {
+	const image = "registry.example/minosd/minosd-agent-manage:v1@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	rbac, dep, err := renderMode("cl-1", "https://hub.example:8443", image, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range documents(t, rbac) {
+		if d["kind"] != "Role" {
+			continue
+		}
+		name := at(t, d, "metadata", "name").(string)
+		if name != ManageRBAC || at(t, d, "metadata", "namespace") != Namespace {
+			t.Errorf("a Role %s in the manage mode's manifest", name)
+		}
+		for _, r := range at(t, d, "rules").([]any) {
+			rule := r.(map[string]any)
+			got = append(got, fmt.Sprintf("groups=%v resources=%v names=%v verbs=%v", rule["apiGroups"], rule["resources"], rule["resourceNames"], rule["verbs"]))
+		}
+	}
+	want := []string{
+		"groups=[] resources=[events] names=<nil> verbs=[create]",
+		"groups=[apps] resources=[deployments] names=[minosd-agent] verbs=[get patch]",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("the manage mode's Role grants\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// The Deployment's own words say what the hub may change in this mode,
+	// and the observe Deployment says that it may not.
+	if !strings.Contains(string(dep), "the hub can ask the agent\n          # to change this one field") {
+		t.Errorf("the manage mode's Deployment does not say what the hub may change:\n%s", dep)
+	}
+	_, obs, err := renderMode("cl-1", "https://hub.example:8443", image, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(obs), "The hub cannot change it: only you can.") || strings.Contains(string(obs), "the hub can ask") {
+		t.Errorf("the observe mode's Deployment:\n%s", obs)
 	}
 }

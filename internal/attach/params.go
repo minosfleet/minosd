@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/minosfleet/minosd/internal/agentimage"
 )
 
 // Params is what the owner gives to attach one cluster.
@@ -58,8 +60,9 @@ var (
 	hubIPv6RE   = regexp.MustCompile(`^[0-9A-Fa-f:.]{2,45}$`)
 	hubPortRE   = regexp.MustCompile(`^[1-9][0-9]{0,4}$`)
 	// registry[:port]/path[/path...][:tag]@sha256:<64 hex>. The tag is
-	// allowed for the reader; the digest is what is pulled.
-	imageRE = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[a-f0-9]{64}$`)
+	// allowed for the reader; the digest is what is pulled. The one form
+	// of the agent's image, which the agent holds an update to as well.
+	imageRE = agentimage.RE
 )
 
 // material is a validated Params: every value in it is safe to place in a

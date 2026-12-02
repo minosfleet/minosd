@@ -15,10 +15,13 @@
 //     value is in no error and no log line; this package writes no log.
 //   - A certificate the hub answers with is held against the key, the pin
 //     and the cluster before it is kept. What the hub says decides nothing
-//     else here: no call of the link carries a command.
+//     else here, besides the two offers of ApplyPoll that an agent in the
+//     manage mode runs (an apply request, an agent update), each checked
+//     for its form here and by the agent before anything is done.
 //
-// Of this module the package imports the generated protocol and
-// internal/pki, and nothing else (a test holds the list): not the hub's
+// Of this module the package imports the generated protocol, internal/pki
+// and internal/agentimage, and nothing else (a test holds the list): not
+// the hub's
 // listener, its store or its API. internal/pki is shared with the hub: it
 // is where an agent's key and certificate request are made, and it also
 // holds the hub's signing code, which an agent binary therefore carries and
@@ -612,6 +615,12 @@ type Hello struct {
 	// An agent in the manage mode of this version also says that it takes
 	// a request limited to chosen machines (ApplyOffer.Machines).
 	Manage bool
+	// Image is the image of the agent's own container, read from its
+	// Deployment, only in the manage mode; "" when it was not read.
+	Image string
+	// Updates says that the agent takes an agent update: only in the
+	// manage mode.
+	Updates bool
 }
 
 // Session is a granted session.
@@ -647,6 +656,9 @@ type Session struct {
 	// ApplyWait says that the hub takes ApplyWait: it tells a waiting
 	// agent when an apply request of its cluster was made or canceled.
 	ApplyWait bool
+	// AgentUpdates says that the hub takes AgentUpdateReport and may offer
+	// an agent update in the reply of ApplyPoll.
+	AgentUpdates bool
 }
 
 // Hello asks for a session. ErrBusy says that another stream holds one;
@@ -671,6 +683,9 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		// A manage agent of this version takes an apply request's workers
 		// in batches.
 		ApplyBatches: h.Manage,
+		// The image and the agent update are said only in the manage mode.
+		AgentImage:   imageIf(h.Manage, h.Image),
+		AgentUpdates: h.Manage && h.Updates,
 	}))
 	if err != nil {
 		return Session{}, try.failed("hello", true, err)
@@ -680,7 +695,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		return Session{}, ErrBusy
 	case *linkv1alpha1.HelloResponse_Session:
 		s := r.Session
-		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), ApplyRequests: s.GetApplyRequests(), ApplyWait: s.GetApplyWait()}
+		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), ApplyRequests: s.GetApplyRequests(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates()}
 		switch s.GetResume() {
 		case linkv1alpha1.Resume_RESUME_SNAPSHOT:
 			out.Snapshot = true

@@ -194,6 +194,11 @@ type Options struct {
 	// answers ApplyPoll and ApplyProgress "unimplemented" and its session
 	// does not say apply_requests, as a hub without them.
 	Apply ApplyHooks
+	// Update, when set together with Apply, keeps the image the agent says
+	// in its Hello and serves the agent updates of the API (UpdateHooks).
+	// Without it the hub answers AgentUpdateReport "unimplemented", its
+	// session does not say agent_updates, and no update is offered.
+	Update UpdateHooks
 	// ApplyHold is how long an ApplyWait is held without a word; zero for
 	// DefaultApplyHold. Tests shorten it.
 	ApplyHold time.Duration
@@ -226,6 +231,8 @@ type Server struct {
 	intentSet IntentSetFunc
 	// apply serves the apply requests; nil answers them "unimplemented".
 	apply ApplyHooks
+	// update serves the agent updates; nil answers them "unimplemented".
+	update UpdateHooks
 	// words holds the waits for apply words; applyHold how long one is
 	// held.
 	words      applyWords
@@ -277,7 +284,7 @@ func New(o Options) (*Server, error) {
 		return nil, errors.New("link: the intent calls need IntentServed, which judges a stored text before it is given")
 	}
 	s := &Server{ca: o.CA, store: o.Store, dnsNames: o.DNSNames, ips: o.IPs, log: o.Log, refused: o.OnRefused, now: o.Now,
-		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentServed: o.IntentServed, intentSet: o.IntentSet, apply: o.Apply, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
+		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentServed: o.IntentServed, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
 		assemblies: assemblies{of: map[string]*assembly{}, max: o.MaxAssemblyBytes, published: map[string]publishedIn{}},
 		sessions:   sessions{last: map[string]heard{}, locks: map[string]chan struct{}{}, versions: map[string]saidVersion{}}, enrolSlots: make(chan struct{}, enrolments)}
 	if s.refused == nil {

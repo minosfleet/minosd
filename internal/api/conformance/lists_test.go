@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/agentimage"
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/api/memory"
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -45,6 +46,7 @@ func TestListConventions(t *testing.T) {
 			"listIntentLayers":          intentLayerListSpec(t, h, f).run,
 			"listApplyRequests":         applyRequestListSpec(h, f).run,
 			"listFleetApplyRequests":    fleetApplyRequestListSpec(h, f).run,
+			"listAgentUpdates":          agentUpdateListSpec(h, f).run,
 			"listClusterAccess":         clusterAccessListSpec(t, h, f).run,
 			// After the versions, which the history lists with a's change.
 			"listClusterHistory": historyListSpec(h, f).run,
@@ -539,6 +541,26 @@ func newListFixture(t *testing.T, h *harness) *listFixture {
 		t.Fatalf("intent of d: %v", err)
 	}
 	allowApply(t, h, f.d)
+	// Agent updates of d, before its apply requests (none is made while one
+	// is open): two refused, then one requested.
+	imgs, err := h.c.GetAgentImagesWithResponse(ctx)
+	if err != nil || imgs.JSON200 == nil || imgs.JSON200.AgentManageImage == nil {
+		t.Fatalf("the hub's images: %v", err)
+	}
+	if err := h.srv.SayAgentImage(f.d.Id, agentimage.Repository(*imgs.JSON200.AgentManageImage)+":older@sha256:"+strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		r, err := h.c.CreateAgentUpdateWithResponse(ctx, f.d.Id, nil)
+		if err != nil || r.JSON201 == nil {
+			t.Fatalf("agent update of d: %v %s", err, r.Body)
+		}
+		if i < 2 {
+			if err := h.srv.ReportAgentUpdate(r.JSON201.Id, "noRight"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	for i := range 3 {
 		r := newApplyRequest(t, h, f.d.Id, 1)
 		if i < 2 {
@@ -1595,5 +1617,45 @@ func clusterAccessListSpec(t *testing.T, h *harness, f *listFixture) listSpec[cl
 		id:          func(e client.ClusterAccessEntry) string { return string(e.Subject.Kind) + ":" + e.Subject.Id },
 		defaultSort: "highestRole",
 		sorts:       map[string]func(client.ClusterAccessEntry) string{"highestRole": func(e client.ClusterAccessEntry) string { return rank[e.Role] }},
+	}
+}
+
+func agentUpdateListSpec(h *harness, f *listFixture) listSpec[client.AgentUpdate, client.ListAgentUpdatesParams] {
+	ctx := context.Background()
+	type P = client.ListAgentUpdatesParams
+	in := func(cluster string) func(p *P) (listPage[client.AgentUpdate], error) {
+		return func(p *P) (listPage[client.AgentUpdate], error) {
+			r, err := h.c.ListAgentUpdatesWithResponse(ctx, cluster, p)
+			if err != nil {
+				return listPage[client.AgentUpdate]{}, err
+			}
+			if r.JSON200 == nil {
+				return listPage[client.AgentUpdate]{status: r.StatusCode(), body: r.Body}, nil
+			}
+			return listPage[client.AgentUpdate]{r.StatusCode(), r.Body, r.JSON200.Items, r.JSON200.NextCursor}, nil
+		}
+	}
+	state := func(s client.AgentUpdateState) func(client.AgentUpdate) bool {
+		return func(r client.AgentUpdate) bool { return r.State == s }
+	}
+	return listSpec[client.AgentUpdate, P]{
+		list:      in(f.d.Id),
+		listOther: in(f.a.Id),
+		paging: func(p *P, sort string, cursor *string, size *int32) {
+			p.Sort, p.Cursor, p.PageSize = nil, cursor, size
+			if sort != "" {
+				p.Sort = ptr(client.AgentUpdateSort(sort))
+			}
+		},
+		id:          func(r client.AgentUpdate) string { return r.Id },
+		defaultSort: "-createdAt",
+		sorts: map[string]func(client.AgentUpdate) string{
+			"createdAt": func(r client.AgentUpdate) string { return tkey(r.CreatedAt) },
+		},
+		filters: []filterSpec[client.AgentUpdate, P]{
+			{name: "state refused", set: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateRefused} }, match: state(client.AgentUpdateRefused),
+				none: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateDone} }},
+			{name: "state requested", set: func(p *P) { p.State = &[]client.AgentUpdateState{client.AgentUpdateRequested} }, match: state(client.AgentUpdateRequested)},
+		},
 	}
 }

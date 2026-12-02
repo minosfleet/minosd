@@ -151,7 +151,9 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
 ```
 
 - `on` applies the Role and then the RoleBinding `minosd-agent-manage`,
-  which let the agent create Events in `minosd-system` and nothing else,
+  which let the agent create Events in `minosd-system`, and get and patch
+  its own Deployment `minosd-agent` by its name (the agent update, below),
+  and nothing else,
   reads them back (each must hold what `manage.yaml` says and nothing
   else) and asks the cluster that the agent's account still may not
   create Secrets or Leases; then the agent's Deployment with the manage
@@ -195,6 +197,44 @@ Both are listed in the attach inventory as "only in the manage mode", and
 detach removes them by their names and attach's label. A cluster attached
 through a hub's one-time link has no `manage.yaml`: `minosctl manage`
 needs none.
+
+**Updating the agent.** An agent in the observe mode is updated by
+running `minosctl attach` again with the new image. An agent in the manage
+mode can also be updated from the console or the API
+([ADR-0096](adr/0096-agent-update.md)):
+`POST /api/v1alpha1/clusters/{id}/agent-updates`, with no body, asks the
+agent to change the image of its own container to the hub's
+`agent-manage-image`.
+
+- In the manage mode the agent reads its own Deployment for its image and
+  says it in every Hello; the console offers "Update agent to ..." only when
+  that image is of the hub's repository with another digest.
+- The agent changes only the image of its container, by a JSON patch that
+  first tests attach's mark, the container's name and the image it read: a
+  Deployment you changed meanwhile is not overwritten. It writes an Event
+  naming both images first. It refuses an image not pinned by digest, of
+  another repository, or the one it runs.
+- The right is one rule of the manage mode's Role (`get` and `patch` of the
+  Deployment `minosd-agent`, by its name). A cluster switched on by an older
+  minosctl lacks it: the update is refused (`noRight`); run `minosctl manage
+  on` again to allow updates. `minosctl manage off` and detach remove it
+  with the Role.
+- The update is done when the agent comes back saying the new image. The
+  Deployment is Recreate: the old pod stops before the new one starts. If
+  the new image does not start, the cluster has no agent and is shown
+  disconnected; Talos and Kubernetes are untouched, and the update fails
+  after ten minutes. minosd cannot roll back without an agent: put the
+  previous image back yourself, with the command the console shows,
+
+  ```sh
+  minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \
+    --agent-manage-image <the image the update came from>
+  ```
+
+  or `kubectl --kubeconfig FILE --context NAME -n minosd-system rollout
+  undo deployment/minosd-agent`.
+- One update of a cluster is open at a time, and none while an apply
+  request is open.
 
 **Apply requests.** In the manage mode the agent says so in every Hello
 to the hub, and asks every 30 seconds for an apply request of its cluster

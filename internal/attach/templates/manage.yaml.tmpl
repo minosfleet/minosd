@@ -7,7 +7,10 @@
 #
 # It holds the agent's Deployment again, with the manage image and
 # --mode=manage, and a Role and RoleBinding that let the agent create
-# Events in this namespace, its record of each step. The agent of
+# Events in this namespace, its record of each step, and get and patch its
+# own Deployment, by its name: when the hub asks, the agent changes the
+# image of its own container to the hub's manage image, of the same
+# repository and pinned by digest, and nothing else. The agent of
 # agent.yaml observes, holds no code that changes a machine, and has no
 # right to create anything. The way back:
 #
@@ -28,6 +31,10 @@ rules:
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["minosd-agent"]
+    verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

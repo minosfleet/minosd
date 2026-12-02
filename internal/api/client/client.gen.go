@@ -81,6 +81,138 @@ func (e AgentMode) Valid() bool {
 	}
 }
 
+// Defines values for AgentUpdateConflict.
+const (
+	AgentUpdateConflictAgentObserves   AgentUpdateConflict = "agentObserves"
+	AgentUpdateConflictApplyOpen       AgentUpdateConflict = "applyOpen"
+	AgentUpdateConflictImageUnknown    AgentUpdateConflict = "imageUnknown"
+	AgentUpdateConflictNoManageImage   AgentUpdateConflict = "noManageImage"
+	AgentUpdateConflictOtherRepository AgentUpdateConflict = "otherRepository"
+	AgentUpdateConflictSameImage       AgentUpdateConflict = "sameImage"
+	AgentUpdateConflictUpdateOpen      AgentUpdateConflict = "updateOpen"
+)
+
+// Valid indicates whether the value is a known member of the AgentUpdateConflict enum.
+func (e AgentUpdateConflict) Valid() bool {
+	switch e {
+	case AgentUpdateConflictAgentObserves:
+		return true
+	case AgentUpdateConflictApplyOpen:
+		return true
+	case AgentUpdateConflictImageUnknown:
+		return true
+	case AgentUpdateConflictNoManageImage:
+		return true
+	case AgentUpdateConflictOtherRepository:
+		return true
+	case AgentUpdateConflictSameImage:
+		return true
+	case AgentUpdateConflictUpdateOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentUpdateReason.
+const (
+	AgentUpdateReasonAgentObserves     AgentUpdateReason = "agentObserves"
+	AgentUpdateReasonDeploymentChanged AgentUpdateReason = "deploymentChanged"
+	AgentUpdateReasonEventNotWritten   AgentUpdateReason = "eventNotWritten"
+	AgentUpdateReasonHubImageChanged   AgentUpdateReason = "hubImageChanged"
+	AgentUpdateReasonImageNotPinned    AgentUpdateReason = "imageNotPinned"
+	AgentUpdateReasonNoRight           AgentUpdateReason = "noRight"
+	AgentUpdateReasonNotAttach         AgentUpdateReason = "notAttach"
+	AgentUpdateReasonNotBack           AgentUpdateReason = "notBack"
+	AgentUpdateReasonNotTaken          AgentUpdateReason = "notTaken"
+	AgentUpdateReasonObserveMode       AgentUpdateReason = "observeMode"
+	AgentUpdateReasonOtherRepository   AgentUpdateReason = "otherRepository"
+	AgentUpdateReasonSameImage         AgentUpdateReason = "sameImage"
+	AgentUpdateReasonUnexpected        AgentUpdateReason = "unexpected"
+	AgentUpdateReasonUnreadable        AgentUpdateReason = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the AgentUpdateReason enum.
+func (e AgentUpdateReason) Valid() bool {
+	switch e {
+	case AgentUpdateReasonAgentObserves:
+		return true
+	case AgentUpdateReasonDeploymentChanged:
+		return true
+	case AgentUpdateReasonEventNotWritten:
+		return true
+	case AgentUpdateReasonHubImageChanged:
+		return true
+	case AgentUpdateReasonImageNotPinned:
+		return true
+	case AgentUpdateReasonNoRight:
+		return true
+	case AgentUpdateReasonNotAttach:
+		return true
+	case AgentUpdateReasonNotBack:
+		return true
+	case AgentUpdateReasonNotTaken:
+		return true
+	case AgentUpdateReasonObserveMode:
+		return true
+	case AgentUpdateReasonOtherRepository:
+		return true
+	case AgentUpdateReasonSameImage:
+		return true
+	case AgentUpdateReasonUnexpected:
+		return true
+	case AgentUpdateReasonUnreadable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentUpdateSort.
+const (
+	AgentUpdateSortCreatedAt      AgentUpdateSort = "createdAt"
+	AgentUpdateSortMinusCreatedAt AgentUpdateSort = "-createdAt"
+)
+
+// Valid indicates whether the value is a known member of the AgentUpdateSort enum.
+func (e AgentUpdateSort) Valid() bool {
+	switch e {
+	case AgentUpdateSortCreatedAt:
+		return true
+	case AgentUpdateSortMinusCreatedAt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentUpdateState.
+const (
+	AgentUpdateDone      AgentUpdateState = "done"
+	AgentUpdateFailed    AgentUpdateState = "failed"
+	AgentUpdateRefused   AgentUpdateState = "refused"
+	AgentUpdateRequested AgentUpdateState = "requested"
+	AgentUpdateSent      AgentUpdateState = "sent"
+)
+
+// Valid indicates whether the value is a known member of the AgentUpdateState enum.
+func (e AgentUpdateState) Valid() bool {
+	switch e {
+	case AgentUpdateDone:
+		return true
+	case AgentUpdateFailed:
+		return true
+	case AgentUpdateRefused:
+		return true
+	case AgentUpdateRequested:
+		return true
+	case AgentUpdateSent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ApplyConflict.
 const (
 	ApplyConflictAgentCannotBatch       ApplyConflict = "agentCannotBatch"
@@ -1856,6 +1988,7 @@ func (e ResourceAction) Valid() bool {
 
 // Defines values for ResourceKind.
 const (
+	ResourceKindAgentUpdate   ResourceKind = "agentUpdate"
 	ResourceKindApplyRequest  ResourceKind = "applyRequest"
 	ResourceKindAttachLink    ResourceKind = "attachLink"
 	ResourceKindAuditEvent    ResourceKind = "auditEvent"
@@ -1877,6 +2010,8 @@ const (
 // Valid indicates whether the value is a known member of the ResourceKind enum.
 func (e ResourceKind) Valid() bool {
 	switch e {
+	case ResourceKindAgentUpdate:
+		return true
 	case ResourceKindApplyRequest:
 		return true
 	case ResourceKindAttachLink:
@@ -2195,6 +2330,88 @@ type AgentImages struct {
 // agent's Deployment in the cluster; the hub cannot change it.
 type AgentMode string
 
+// AgentUpdate The owner's request that the cluster's agent change the image of its own container to the hub's
+// manage image. Only for a cluster whose agent is in the manage mode (which the owner sets in the
+// cluster; the hub cannot) and says the image it runs. The agent changes only that image, of the same
+// repository and pinned by digest, in its own Deployment, and refuses anything else.
+//
+// The agent's Deployment is Recreate: the old pod goes before the new one starts. If the new image
+// does not start, the cluster has no agent and is shown disconnected, and minosd cannot roll back;
+// the owner puts the previous image back with `minosctl manage on` (fromImage) or
+// `kubectl rollout undo`. Talos and Kubernetes are untouched.
+type AgentUpdate struct {
+	ClusterId string    `json:"clusterId"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// EndedAt When it reached a final state.
+	EndedAt *time.Time `json:"endedAt,omitempty"`
+
+	// FromImage The image the agent said it runs when the update was asked for.
+	FromImage string `json:"fromImage"`
+
+	// Id Identifier assigned by the server; never given to another object.
+	Id string `json:"id"`
+
+	// PatchedAt When the agent said it changed its Deployment.
+	PatchedAt *time.Time `json:"patchedAt,omitempty"`
+
+	// Reason Present when state is refused or failed.
+	Reason *AgentUpdateReason `json:"reason,omitempty"`
+
+	// RequestedBy Who asked for it.
+	RequestedBy Actor `json:"requestedBy"`
+
+	// SentAt When the hub gave the update to the agent.
+	SentAt *time.Time `json:"sentAt,omitempty"`
+
+	// State Where an agent update is.
+	State AgentUpdateState `json:"state"`
+
+	// ToImage The hub's manage image (`agent-manage-image`) when the update was asked for.
+	ToImage string `json:"toImage"`
+
+	// UpdatedAt When the state last changed.
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// AgentUpdateConflict Why an agent update was not asked for (409).
+type AgentUpdateConflict string
+
+// AgentUpdatePage One page of a list.
+type AgentUpdatePage struct {
+	Items []AgentUpdate `json:"items"`
+
+	// NextCursor Opaque cursor for the next page; absent on the last page.
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
+// AgentUpdateProblem Problem details of a refused agent update (409): conflict says which rule refused it.
+type AgentUpdateProblem struct {
+	// Conflict Why an agent update was not asked for (409).
+	Conflict AgentUpdateConflict `json:"conflict"`
+
+	// Detail An explanation specific to this occurrence.
+	Detail *string `json:"detail,omitempty"`
+
+	// Status The HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title A short summary of the problem type.
+	Title string `json:"title"`
+
+	// Type A URI reference that identifies the problem type.
+	Type *string `json:"type,omitempty"`
+}
+
+// AgentUpdateReason Why an agent update is refused or failed.
+type AgentUpdateReason string
+
+// AgentUpdateSort defines model for AgentUpdateSort.
+type AgentUpdateSort string
+
+// AgentUpdateState Where an agent update is.
+type AgentUpdateState string
+
 // ApplyConflict Why an apply request was not made, or not canceled (409).
 type ApplyConflict string
 
@@ -2437,6 +2654,11 @@ type AttachLinkState string
 
 // Attachment How the cluster is attached to the hub. Set by the server.
 type Attachment struct {
+	// AgentImage The image the agent said it runs in its last session, pinned by digest. Only an agent in the
+	// manage mode reads its own Deployment for it and says it; absent otherwise, and from an agent of an
+	// earlier version.
+	AgentImage *string `json:"agentImage,omitempty"`
+
 	// AgentVersion Version of the agent, from its last report.
 	AgentVersion *string `json:"agentVersion,omitempty"`
 
@@ -4742,6 +4964,31 @@ type ListClusterAccessParams struct {
 	Sort   *ClusterAccessSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
 
+// ListAgentUpdatesParams defines parameters for ListAgentUpdates.
+type ListAgentUpdatesParams struct {
+	// PageSize Maximum number of items on the page.
+	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	Cursor *PageParamsCursor   `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Sort   *AgentUpdateSort    `form:"sort,omitempty" json:"sort,omitempty"`
+	State  *[]AgentUpdateState `form:"state,omitempty" json:"state,omitempty"`
+}
+
+// CreateAgentUpdateParams defines parameters for CreateAgentUpdate.
+type CreateAgentUpdateParams struct {
+	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
+	// first response again and creates nothing new; the replay is the first response as it was, even
+	// if the object has changed or been deleted since. A create that issues a secret answers a replay
+	// with 409 instead, because the secret is shown only once. The same key with another body is
+	// refused with 422. Keys are kept per operation and, for a sub-resource, per parent object.
+	//
+	// A key belongs to the caller that sent it: the same key sent by another caller is another key,
+	// and whether a caller may make the request is decided before its key is looked up, so a key
+	// never returns one caller's response, or the id of what it created, to another.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
 // ListApplyRequestsParams defines parameters for ListApplyRequests.
 type ListApplyRequestsParams struct {
 	// PageSize Maximum number of items on the page.
@@ -5756,6 +6003,25 @@ type ClientInterface interface {
 	// cluster.
 	ListClusterAccess(ctx context.Context, clusterId string, params *ListClusterAccessParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListAgentUpdates performs a GET /api/v1alpha1/clusters/{clusterId}/agent-updates (the `ListAgentUpdates` operationId) request.
+	//
+	// List the cluster's agent updates, newest first by default.
+	ListAgentUpdates(ctx context.Context, clusterId string, params *ListAgentUpdatesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAgentUpdate performs a POST /api/v1alpha1/clusters/{clusterId}/agent-updates (the `CreateAgentUpdate` operationId) request.
+	//
+	// Ask the cluster's agent to change the image of its own container to the hub's manage image. The
+	// request has no body: the image is the hub's. Returns at once with the update, requested; poll it
+	// or follow the event stream until its state is final. One update of a cluster is open at a time;
+	// one the rules refuse gets 409 with the rule. Nothing changes in the cluster until the agent takes
+	// it. An update is never deleted; the newest 100 of a cluster are kept.
+	CreateAgentUpdate(ctx context.Context, clusterId string, params *CreateAgentUpdateParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentUpdate performs a GET /api/v1alpha1/clusters/{clusterId}/agent-updates/{id} (the `GetAgentUpdate` operationId) request.
+	//
+	// Read one agent update.
+	GetAgentUpdate(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListApplyRequests performs a GET /api/v1alpha1/clusters/{clusterId}/apply-requests (the `ListApplyRequests` operationId) request.
 	//
 	// List the cluster's apply requests, newest first by default.
@@ -6612,6 +6878,55 @@ func (c *Client) CreateCluster(ctx context.Context, params *CreateClusterParams,
 // cluster.
 func (c *Client) ListClusterAccess(ctx context.Context, clusterId string, params *ListClusterAccessParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListClusterAccessRequest(c.Server, clusterId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListAgentUpdates performs a GET /api/v1alpha1/clusters/{clusterId}/agent-updates (the `ListAgentUpdates` operationId) request.
+//
+// List the cluster's agent updates, newest first by default.
+func (c *Client) ListAgentUpdates(ctx context.Context, clusterId string, params *ListAgentUpdatesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentUpdatesRequest(c.Server, clusterId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAgentUpdate performs a POST /api/v1alpha1/clusters/{clusterId}/agent-updates (the `CreateAgentUpdate` operationId) request.
+//
+// Ask the cluster's agent to change the image of its own container to the hub's manage image. The
+// request has no body: the image is the hub's. Returns at once with the update, requested; poll it
+// or follow the event stream until its state is final. One update of a cluster is open at a time;
+// one the rules refuse gets 409 with the rule. Nothing changes in the cluster until the agent takes
+// it. An update is never deleted; the newest 100 of a cluster are kept.
+func (c *Client) CreateAgentUpdate(ctx context.Context, clusterId string, params *CreateAgentUpdateParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAgentUpdateRequest(c.Server, clusterId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAgentUpdate performs a GET /api/v1alpha1/clusters/{clusterId}/agent-updates/{id} (the `GetAgentUpdate` operationId) request.
+//
+// Read one agent update.
+func (c *Client) GetAgentUpdate(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentUpdateRequest(c.Server, clusterId, id)
 	if err != nil {
 		return nil, err
 	}
@@ -9007,6 +9322,193 @@ func NewListClusterAccessRequest(server string, clusterId string, params *ListCl
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListAgentUpdatesRequest constructs an http.Request for the ListAgentUpdates method
+func NewListAgentUpdatesRequest(server string, clusterId string, params *ListAgentUpdatesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/agent-updates", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.State != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "state", *params.State, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAgentUpdateRequest constructs an http.Request for the CreateAgentUpdate method
+func NewCreateAgentUpdateRequest(server string, clusterId string, params *CreateAgentUpdateParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/agent-updates", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetAgentUpdateRequest constructs an http.Request for the GetAgentUpdate method
+func NewGetAgentUpdateRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/agent-updates/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -13228,6 +13730,31 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ListClusterAccessWithResponse(ctx context.Context, clusterId string, params *ListClusterAccessParams, reqEditors ...RequestEditorFn) (*ListClusterAccessResponse, error)
 
+	// ListAgentUpdatesWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/agent-updates (the `ListAgentUpdates` operationId) request.
+	//
+	// List the cluster's agent updates, newest first by default.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListAgentUpdatesWithResponse(ctx context.Context, clusterId string, params *ListAgentUpdatesParams, reqEditors ...RequestEditorFn) (*ListAgentUpdatesResponse, error)
+
+	// CreateAgentUpdateWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/agent-updates (the `CreateAgentUpdate` operationId) request.
+	//
+	// Ask the cluster's agent to change the image of its own container to the hub's manage image. The
+	// request has no body: the image is the hub's. Returns at once with the update, requested; poll it
+	// or follow the event stream until its state is final. One update of a cluster is open at a time;
+	// one the rules refuse gets 409 with the rule. Nothing changes in the cluster until the agent takes
+	// it. An update is never deleted; the newest 100 of a cluster are kept.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateAgentUpdateWithResponse(ctx context.Context, clusterId string, params *CreateAgentUpdateParams, reqEditors ...RequestEditorFn) (*CreateAgentUpdateResponse, error)
+
+	// GetAgentUpdateWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/agent-updates/{id} (the `GetAgentUpdate` operationId) request.
+	//
+	// Read one agent update.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAgentUpdateWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetAgentUpdateResponse, error)
+
 	// ListApplyRequestsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/apply-requests (the `ListApplyRequests` operationId) request.
 	//
 	// List the cluster's apply requests, newest first by default.
@@ -14786,6 +15313,276 @@ func (r ListClusterAccessResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListClusterAccessResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListAgentUpdatesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AgentUpdatePage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListAgentUpdatesResponse) GetJSON200() *AgentUpdatePage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListAgentUpdatesResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListAgentUpdatesResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListAgentUpdatesResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ListAgentUpdatesResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListAgentUpdatesResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ListAgentUpdatesResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListAgentUpdatesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentUpdatesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentUpdatesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListAgentUpdatesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateAgentUpdateResponse201Headers the declared response headers of an HTTP 201 response for CreateAgentUpdate
+type CreateAgentUpdateResponse201Headers struct {
+	Location string
+}
+
+type CreateAgentUpdateResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *AgentUpdate
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *AgentUpdateProblem
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateAgentUpdateResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateAgentUpdateResponse) GetJSON201() *AgentUpdate {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateAgentUpdateResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateAgentUpdateResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateAgentUpdateResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CreateAgentUpdateResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateAgentUpdateResponse) GetApplicationproblemJSON409() *AgentUpdateProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r CreateAgentUpdateResponse) GetApplicationproblemJSON422() *Problem {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r CreateAgentUpdateResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CreateAgentUpdateResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateAgentUpdateResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAgentUpdateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAgentUpdateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateAgentUpdateResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAgentUpdateResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AgentUpdate
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAgentUpdateResponse) GetJSON200() *AgentUpdate {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetAgentUpdateResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetAgentUpdateResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetAgentUpdateResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetAgentUpdateResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetAgentUpdateResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetAgentUpdateResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAgentUpdateResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentUpdateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentUpdateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAgentUpdateResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -20788,6 +21585,49 @@ func (c *ClientWithResponses) ListClusterAccessWithResponse(ctx context.Context,
 	return ParseListClusterAccessResponse(rsp)
 }
 
+// ListAgentUpdatesWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/agent-updates (the `ListAgentUpdates` operationId) request.
+//
+// List the cluster's agent updates, newest first by default.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListAgentUpdatesWithResponse(ctx context.Context, clusterId string, params *ListAgentUpdatesParams, reqEditors ...RequestEditorFn) (*ListAgentUpdatesResponse, error) {
+	rsp, err := c.ListAgentUpdates(ctx, clusterId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentUpdatesResponse(rsp)
+}
+
+// CreateAgentUpdateWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/agent-updates (the `CreateAgentUpdate` operationId) request.
+//
+// Ask the cluster's agent to change the image of its own container to the hub's manage image. The
+// request has no body: the image is the hub's. Returns at once with the update, requested; poll it
+// or follow the event stream until its state is final. One update of a cluster is open at a time;
+// one the rules refuse gets 409 with the rule. Nothing changes in the cluster until the agent takes
+// it. An update is never deleted; the newest 100 of a cluster are kept.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateAgentUpdateWithResponse(ctx context.Context, clusterId string, params *CreateAgentUpdateParams, reqEditors ...RequestEditorFn) (*CreateAgentUpdateResponse, error) {
+	rsp, err := c.CreateAgentUpdate(ctx, clusterId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAgentUpdateResponse(rsp)
+}
+
+// GetAgentUpdateWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/agent-updates/{id} (the `GetAgentUpdate` operationId) request.
+//
+// Read one agent update.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAgentUpdateWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetAgentUpdateResponse, error) {
+	rsp, err := c.GetAgentUpdate(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentUpdateResponse(rsp)
+}
+
 // ListApplyRequestsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/apply-requests (the `ListApplyRequests` operationId) request.
 //
 // List the cluster's apply requests, newest first by default.
@@ -22698,6 +23538,237 @@ func ParseListClusterAccessResponse(rsp *http.Response) (*ListClusterAccessRespo
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest ClusterAccessEntryPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAgentUpdatesResponse parses an HTTP response from a ListAgentUpdatesWithResponse call
+func ParseListAgentUpdatesResponse(rsp *http.Response) (*ListAgentUpdatesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentUpdatesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentUpdatePage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAgentUpdateResponse parses an HTTP response from a CreateAgentUpdateWithResponse call
+func ParseCreateAgentUpdateResponse(rsp *http.Response) (*CreateAgentUpdateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAgentUpdateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest AgentUpdate
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest AgentUpdateProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateAgentUpdateResponse201Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentUpdateResponse parses an HTTP response from a GetAgentUpdateWithResponse call
+func ParseGetAgentUpdateResponse(rsp *http.Response) (*GetAgentUpdateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentUpdateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentUpdate
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

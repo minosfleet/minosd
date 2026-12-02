@@ -660,6 +660,9 @@ const PROBLEM_EXTENSIONS = [
   // A refused revert of an apply names the rule (one word of a closed list),
   // the path or layer it is about and the refused parts, never a value.
   'IntentRevertProblem',
+  // A refused agent update names the rule that refused it (one word of a
+  // closed list), never an image.
+  'AgentUpdateProblem',
 ];
 
 function extendsProblem(name, ctx) {

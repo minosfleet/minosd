@@ -182,6 +182,13 @@ var needs = map[string]need{
 	// clusters it may read.
 	"listFleetApplyRequests": {1, "any", false},
 
+	// Agent updates: viewers read them, operators ask for them, like an
+	// apply request. Cluster a's agent observes: let through, a create
+	// answers 409.
+	"createAgentUpdate": {2, "cluster", false},
+	"listAgentUpdates":  {1, "cluster", false},
+	"getAgentUpdate":    {1, "cluster", false},
+
 	"listMachines":   {1, "any", false},
 	"getMachine":     {1, "any", false},
 	"listChanges":    {1, "any", false},
@@ -383,7 +390,7 @@ func TestPermissions(t *testing.T) {
 			ids := map[string]string{
 				"clusters": a.Id, "join-tokens": jt.JSON201.Id, "attach-links": al.JSON201.Id, "machines": machines.JSON200.Items[0].Id, "changes": changes.JSON200.Items[0].Id,
 				"users": target.Id, "role-bindings": targetBinding.Id, "tokens": c.tokenID, "audit-events": audit[0].Id, "operations": op.Id,
-				"apply-requests": "ar-none", "versions": "1", "layers": "ly-none",
+				"apply-requests": "ar-none", "versions": "1", "layers": "ly-none", "agent-updates": "au-none",
 			}
 			if c.tokenID == "" {
 				ids["tokens"] = "tk-none"

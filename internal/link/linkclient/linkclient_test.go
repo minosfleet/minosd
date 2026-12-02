@@ -546,14 +546,17 @@ func TestFileStoreSyncsItsDirectoryAndChecksTheOwner(t *testing.T) {
 	}
 }
 
-// Of this module the client imports the generated protocol and the shared
-// certificate package, and nothing of the hub.
+// Of this module the client imports the generated protocol, the shared
+// certificate package and the form of the agent's image, and nothing of the
+// hub.
 func TestTheClientImportsNothingOfTheHub(t *testing.T) {
 	const module = "github.com/minosfleet/minosd/"
 	want := map[string]bool{
 		module + "internal/link/linkv1alpha1":                     true,
 		module + "internal/link/linkv1alpha1/linkv1alpha1connect": true,
 		module + "internal/pki":                                   true,
+		// The one form of the agent's image, for an agent update.
+		module + "internal/agentimage": true,
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {

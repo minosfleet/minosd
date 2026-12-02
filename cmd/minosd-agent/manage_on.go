@@ -49,3 +49,11 @@ func newEngine(log *slog.Logger) (run.Applier, error) {
 	}
 	return requests, nil
 }
+
+// newUpdater is the agent update as the command runs it, in the manage
+// mode only: it reads the agent's own image from its Deployment for every
+// Hello, and changes it to the image of an update the hub offers, on the
+// right the manage mode's Role gives.
+func newUpdater() (run.Updater, error) {
+	return apply.InClusterSelfUpdate(true)
+}

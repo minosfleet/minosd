@@ -78,7 +78,9 @@ const CAPS: Record<string, number> = {
   // the admin console's attachment page: Mode and Agent cards, what attach
   // created (its rows are data, its group headings are not) and Detach.
   // 131 with the page's own header (its line of facts, the management slider and Remove).
-  "/clusters/cl-a/attachment": 131,
+  // 138 with the agent's Update row: its label, and for an agent that
+  // observes the line that attach again updates it.
+  "/clusters/cl-a/attachment": 138,
   // Variant A's tab, 46 + 10% = 51; then applying: its observe state (the
   // owner's step to the manage mode, the setting with its line that Report
   // only cancels an open request, the Apply button) at 94 + 10%, below the

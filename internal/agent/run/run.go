@@ -58,6 +58,9 @@ type Link interface {
 	// ApplyWait waits for the hub's word that an apply request of the
 	// cluster was made or canceled; mark is the last answer's, 0 for none.
 	ApplyWait(ctx context.Context, epoch uint64, stream string, mark uint64) (word bool, next uint64, err error)
+	// ReportUpdate says what the agent did with an agent update offered in
+	// the session: refused is "" when it changed its image.
+	ReportUpdate(ctx context.Context, epoch uint64, stream, request, refused string) error
 	// Binding names the binding of the identity held; empty for none.
 	Binding() string
 	// Close ends the idle connections: the next call dials anew, with the
@@ -153,6 +156,10 @@ type Config struct {
 	// Hello. Only the manage build sets it. Without it the agent says
 	// observe and never asks for a request.
 	Apply Applier
+	// Update, when set with Apply, is the agent update of the manage
+	// build: it reads the agent's own image for every Hello and changes it
+	// when the hub offers an update. Only the manage build sets it.
+	Update Updater
 }
 
 // The states an agent says it is in.
@@ -235,8 +242,12 @@ type Agent struct {
 	// being run, until the hub took the report of its end.
 	applyRequests bool
 	noApply       bool
-	nextPoll      time.Time
-	run           *applyRun
+	// agentUpdates says that the hub of the session takes agent update
+	// reports; updateReport is a report not yet taken.
+	agentUpdates bool
+	updateReport *pendingUpdate
+	nextPoll     time.Time
+	run          *applyRun
 	// applyWaits says that the hub of the session takes ApplyWait. words
 	// receives the epoch of a word the waiter heard, at most one held;
 	// woken says that a word of this session came and the next apply step
@@ -348,7 +359,7 @@ func name() string {
 // sent, a snapshot owed (A1, A7).
 func (a *Agent) newStream() {
 	a.stream, a.highestSent = name(), 0
-	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.applyRequests, a.applyWaits = false, 0, false, false, false, false, false, false, false
+	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.applyRequests, a.applyWaits, a.agentUpdates = false, 0, false, false, false, false, false, false, false, false
 	a.pending, a.owed = nil, true
 }
 
@@ -733,12 +744,16 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 		a.say(slog.LevelError, StateConnecting, "the digest key cannot be read; without it nothing is sent", "error", err.Error())
 		return a.fail()
 	}
+	// In the manage mode the agent says the image it runs, read from its
+	// own Deployment; one it cannot read is said as none.
+	image := a.ownImage(ctx)
 	var sess linkclient.Session
 	err = a.call(func() (err error) {
 		// The buffer is empty: this agent buffers nothing. An empty
 		// buffer is one above the highest position sent.
 		sess, err = a.cfg.Link.Hello(ctx, linkclient.Hello{Stream: a.stream, KeyGeneration: gen,
-			BufferedLow: a.highestSent + 1, BufferedHigh: a.highestSent, AgentVersion: a.version, Manage: a.manage()})
+			BufferedLow: a.highestSent + 1, BufferedHigh: a.highestSent, AgentVersion: a.version, Manage: a.manage(),
+			Image: image, Updates: a.updates()})
 		return err
 	})
 	switch {
@@ -785,6 +800,8 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// one had not, and may take apply requests.
 	a.noIntent = false
 	a.applyRequests, a.noApply = sess.ApplyRequests, false
+	// A report of an update is sent in the session it was offered in only.
+	a.agentUpdates, a.updateReport = sess.AgentUpdates, nil
 	a.applyWaits, a.woken = sess.ApplyWait, false
 	// A snapshot read before this session is not sent in it: it is read
 	// anew. Another process of the agent may have published a newer one
@@ -792,7 +809,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// stream is not ordered against it.
 	a.pending, a.next = nil, 1
 	a.log.Info("agent: the hub granted a session", "epoch", sess.Epoch, "stream", a.stream, "numbered", sess.Numbered, "components", sess.Components, "settings", sess.Settings,
-		"manage", a.manage(), "applyRequests", sess.ApplyRequests, "applyWait", sess.ApplyWait)
+		"manage", a.manage(), "applyRequests", sess.ApplyRequests, "applyWait", sess.ApplyWait, "agentUpdates", sess.AgentUpdates)
 	return 0
 }
 

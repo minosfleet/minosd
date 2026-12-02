@@ -19,3 +19,7 @@ var errObserveOnly = errors.New("this image of the agent observes only and holds
 // so that an owner who asked for the manage mode is not left with an
 // agent that silently observes.
 func newEngine(*slog.Logger) (run.Applier, error) { return nil, errObserveOnly }
+
+// newUpdater refuses: this build has no agent update. It is asked only in
+// the manage mode, which this build refuses before.
+func newUpdater() (run.Updater, error) { return nil, errObserveOnly }

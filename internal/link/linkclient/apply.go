@@ -34,6 +34,9 @@ type ApplyOffer struct {
 	// once after the first worker: machines, or a percentage of the chosen
 	// workers; at most one of them, each from 1 to MaxBatch.
 	BatchCount, BatchPercent int
+	// Update, when not nil, is an agent update instead of an apply
+	// request: every other field is empty.
+	Update *UpdateOffer
 }
 
 // MaxBatch is the largest batch count and percentage an offer may carry.
@@ -170,6 +173,8 @@ func (c *Client) ApplyPoll(ctx context.Context, epoch uint64, stream string) (of
 		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
 			Machines: append([]string(nil), o.GetMachines()...), BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent())}, true, nil
+	case *linkv1alpha1.ApplyPollResponse_Update:
+		return updateOffer(r.Update)
 	}
 	return ApplyOffer{}, false, ErrBadAnswer
 }

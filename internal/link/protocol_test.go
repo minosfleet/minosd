@@ -50,8 +50,8 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// send, never a command.
 		// That it takes apply requests is likewise what a manage agent may
 		// ask, never a command, and so is that it takes waits for their
-		// words.
-		"AgentLink.Hello": "busy session.apply_requests session.apply_wait session.components session.epoch session.etcd_member_status session.host_names session.numbered_snapshots session.position session.resume session.settings",
+		// words, and that it takes the report of an agent update.
+		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_wait session.components session.epoch session.etcd_member_status session.host_names session.numbered_snapshots session.position session.resume session.settings",
 		// "Send a snapshot" is the one thing an answer asks for, and it is
 		// what the protocol has the agent do by itself after any break.
 		"AgentLink.SnapshotChunk": "chunk_ack.index fenced need_snapshot.position need_snapshot.why",
@@ -76,7 +76,12 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// what the agent may change, never widens it: it is a reply of its
 		// own, which an agent that does not know it runs nothing on, and
 		// "offer" with machines is refused by the agent.
-		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request",
+		// An agent update ("update") asks the agent to change the image of
+		// its own container to the one named, and nothing else: only to an
+		// agent in the manage mode that said it takes one, a reply of its
+		// own; the agent refuses an image not pinned by digest, of another
+		// repository than the one it runs, or the same one.
+		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.image update.request",
 		// The receipt of a report with "stop" (the owner canceled, or the
 		// hub no longer follows the request), "fenced", or "unknown"
 		// (stop and report no more).
@@ -86,6 +91,9 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// the agent only to make now the poll or the report it makes
 		// anyway, whose answers are the ones above, with their checks.
 		"AgentLink.ApplyWait": "fenced quiet.mark word.mark",
+		// The receipt of the report of an agent update, "unknown" (report it
+		// no more), or "fenced": nothing the agent is asked to do.
+		"AgentLink.AgentUpdateReport": "fenced taken unknown",
 	}
 	got := map[string]string{}
 	services := linkv1alpha1.File_minosd_link_v1alpha1_link_proto.Services()

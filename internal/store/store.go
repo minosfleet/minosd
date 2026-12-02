@@ -237,6 +237,43 @@ type ApplyRequest struct {
 // new one deletes the oldest ended ones beyond it.
 const ApplyRequestsKept = 100
 
+// AgentImage is what the agent of a cluster said of itself in its last
+// Hello: the image of its own container (only in the manage mode; NULL for
+// none) and the session epoch in whose Hello it said that it takes an
+// agent update (0 for none). A cache: said again at every Hello.
+type AgentImage struct {
+	ClusterID    string
+	Image        sql.NullString
+	UpdatesEpoch int64
+	SaidAt       int64
+}
+
+// AgentUpdate is an owner's request that a cluster's agent change the
+// image of its own container to the hub's manage image. States and reasons
+// are words of closed lists; the images are public.
+type AgentUpdate struct {
+	ID              string
+	ClusterID       string
+	FromImage       string
+	ToImage         string
+	State           string
+	Reason          sql.NullString
+	RequestedByKind string
+	RequestedByID   sql.NullString
+	CreatedAt       int64
+	UpdatedAt       int64
+	SentAt          sql.NullInt64
+	// SentEpoch is the session the update was offered in.
+	SentEpoch sql.NullInt64
+	// PatchedAt is when the agent said it changed its Deployment.
+	PatchedAt sql.NullInt64
+	EndedAt   sql.NullInt64
+}
+
+// AgentUpdatesKept is how many agent updates of a cluster the store keeps:
+// a new one deletes the oldest ended ones beyond it.
+const AgentUpdatesKept = 100
+
 type JoinToken struct {
 	ID         string
 	ClusterID  string
@@ -695,6 +732,28 @@ type Queries interface {
 	// DeleteApplyRequestsBeyond deletes the ended requests of a cluster
 	// that are not among its keep newest, and returns their ids.
 	DeleteApplyRequestsBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
+
+	// SetAgentImage writes what the agent of a cluster said of itself in
+	// its Hello.
+	SetAgentImage(ctx context.Context, a AgentImage) error
+	// GetAgentImage reads it; ErrNotFound when the agent said nothing yet.
+	GetAgentImage(ctx context.Context, clusterID string) (AgentImage, error)
+	// ListAgentImages reads it for every cluster.
+	ListAgentImages(ctx context.Context) ([]AgentImage, error)
+	InsertAgentUpdate(ctx context.Context, u AgentUpdate) error
+	GetAgentUpdate(ctx context.Context, id string) (AgentUpdate, error)
+	// ListAgentUpdates lists a cluster's agent updates, the oldest first.
+	ListAgentUpdates(ctx context.Context, clusterID string) ([]AgentUpdate, error)
+	// ListOpenAgentUpdates lists the agent updates of every cluster that
+	// are requested or sent, the oldest first.
+	ListOpenAgentUpdates(ctx context.Context) ([]AgentUpdate, error)
+	// ListOpenAgentUpdatesOfCluster lists a cluster's open agent updates.
+	ListOpenAgentUpdatesOfCluster(ctx context.Context, clusterID string) ([]AgentUpdate, error)
+	// UpdateAgentUpdate writes its state, reason and times.
+	UpdateAgentUpdate(ctx context.Context, u AgentUpdate) (bool, error)
+	// DeleteAgentUpdatesBeyond deletes the ended agent updates of a
+	// cluster that are not among its keep newest, and returns their ids.
+	DeleteAgentUpdatesBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
 
 	InsertJoinToken(ctx context.Context, t JoinToken) error
 	GetJoinToken(ctx context.Context, id string) (JoinToken, error)

@@ -1,0 +1,80 @@
+// The agent's update on the Attachment tab. In the manage mode, when the
+// agent says an image that is not the hub's manage image (same repository,
+// another digest), an operator may ask the agent to change its own image to
+// the hub's: one button that names the image, then a state line while it
+// runs. A failed update shows the owner's command that puts the previous
+// image back; minosd cannot do it without an agent. An agent that observes
+// is updated by running attach again.
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { ApiError } from "../api/fetcher";
+import { createAgentUpdate, getGetAgentImagesQueryOptions, getListAgentUpdatesQueryOptions } from "../api/gen/minosd";
+import type { Cluster } from "../api/gen/minosd.schemas";
+import { digest, open, rollbackCommand, shortImage, updatable, updateLine } from "../lib/agentupdate";
+import { loadWhere, operates } from "../lib/manage";
+import { meQuery } from "../shell/session";
+import { Cmds } from "./cluster";
+
+export function AgentUpdateLine({ c }: { c: Cluster }) {
+  const manage = c.attachment.mode === "manage";
+  const me = useQuery(meQuery()).data;
+  const images = useQuery({ ...getGetAgentImagesQueryOptions(), enabled: manage });
+  const updates = useQuery({ ...getListAgentUpdatesQueryOptions(c.id, { sort: "-createdAt", pageSize: 1 }), enabled: manage });
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!manage) {
+    return <span>Attach again with the new image.</span>;
+  }
+  const last = updates.data?.items[0];
+  const target = images.data?.agentManageImage;
+  const ask = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await createAgentUpdate(c.id);
+    } catch (e) {
+      setError(e instanceof ApiError ? (e.problem?.detail ?? `The hub answered ${e.status}.`) : "The hub did not answer.");
+    } finally {
+      const base = `/api/v1alpha1/clusters/${c.id}`;
+      await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(base) });
+      setBusy(false);
+    }
+  };
+  const rollback = last ? rollbackCommand(last, c.id, loadWhere(c.id, c.name)) : undefined;
+  const can = updatable(c.attachment.agentImage, target);
+  const offer = !open(last) && can && operates(me, c.id);
+  return (
+    <span className="acts-in" data-agent-update={last?.state ?? "none"}>
+      {last && <span role="status">{updateLine(last)}</span>}
+      {!last && !offer && <span>{idle(c.attachment.agentImage, target, can)}</span>}
+      {offer && target && (
+        <button type="button" className="btn sm" disabled={busy} title={target} onClick={() => void ask()}>
+          Update agent to {shortImage(target)}
+        </button>
+      )}
+      {rollback && <Cmds commands={[rollback]} label="Put the previous image back" />}
+      {error && (
+        <span className="fwarn" role="alert">
+          {error}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** What is said when no update was asked for and none is offered. */
+function idle(agent: string | undefined, hub: string | undefined, can: boolean): string {
+  if (!agent) {
+    return "The agent does not say its image.";
+  }
+  if (!hub) {
+    return "The hub has no manage image.";
+  }
+  if (digest(agent) === digest(hub)) {
+    return "Runs the hub's image.";
+  }
+  return can ? `The hub has ${shortImage(hub)}.` : "The hub's image is of another repository: use minosctl manage on.";
+}
