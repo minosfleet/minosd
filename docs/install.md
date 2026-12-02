@@ -1018,8 +1018,8 @@ the hub itself ([Exposing the hub](#exposing-the-hub)).
 
 An agent's first contact, with its join token and no certificate yet, is
 on the same port: one address and one port is all an agent needs to reach.
-In this version the hub enrols an agent and grants it a session; no agent
-binary exists yet, and nothing is reported.
+The hub enrols the agent there, and the agent reports over that link from
+then on ([the agent](agent.md)).
 
 ## Upgrading from v0.1.0: admin only on the whole fleet
 
