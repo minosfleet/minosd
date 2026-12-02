@@ -63,6 +63,11 @@ beforeEach(() => {
       return path.endsWith("/machines") ? json({ items: machines }) : path.endsWith("/clusters") ? json({ items: [cluster] }) : json(cluster);
     }),
   );
+  // jsdom has no popovers and draws a closed one as display: none, where
+  // nothing takes the focus; the browser tests open the real one.
+  const shown = document.createElement("style");
+  shown.textContent = "[popover] { display: block; }";
+  document.head.append(shown);
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText: vi.fn(async (t: string) => void copied.push(t)) },
@@ -70,6 +75,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  document.head.querySelectorAll("style").forEach((e) => e.remove());
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });

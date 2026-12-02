@@ -105,7 +105,7 @@ const CAPS: Record<string, number> = {
   "/access/users/us-1": 74, // C's user page, 65 + 10%; then the page header's crumbs: Access, Users
   "/access/tokens": 69, // 62 + 10%
   "/access/audit": 53, // 51 + 10% would be 57: held at the 53 of before
-  "/settings": 216, // 190, then the keys that tabs and the side bar show only in a tooltip; then p, "patch this machine"; then Alt Shift F, "format patches"
+  "/settings": 219, // 190, then the keys that tabs and the side bar show only in a tooltip; then p, "patch this machine"; then Alt Shift F, "format patches"; then Shift F10 / ContextMenu, "row menu"
 };
 
 /**
