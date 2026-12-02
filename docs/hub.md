@@ -53,6 +53,8 @@ No setting takes a secret. A secret is a file, and the setting is its path.
 | `--link-public-address` | `MINOSD_LINK_PUBLIC_ADDRESS` | none | host and port agents reach the link at; the hub's link certificate is issued for the host |
 | `--link-ca-cert-file`, `--link-ca-key-file` | `MINOSD_LINK_CA_CERT_FILE`, `MINOSD_LINK_CA_KEY_FILE` | `link-ca.crt`, `link-ca.key` | the hub's link CA; created at the first start when neither file exists; their directory must exist |
 | `--store-dsn-file` | `MINOSD_STORE_DSN_FILE` | none | path of a file with the connection string of a PostgreSQL database; when set, the hub uses that database instead of SQLite, and `--store-path` must not be set as well |
+| `--store-password-file` | `MINOSD_STORE_PASSWORD_FILE` | none | path of a file with only the password of the PostgreSQL user; with `--store-dsn-file` only, whose string then gives no password ([PostgreSQL](#postgresql)) |
+| `--store-user-file` | `MINOSD_STORE_USER_FILE` | none | path of a file with only the PostgreSQL user name; with `--store-dsn-file` only; it counts over a user in the string |
 | `--public-url` | `MINOSD_PUBLIC_URL` | none | the https address people reach the hub at, without a path |
 | `--agent-image` | `MINOSD_AGENT_IMAGE` | none | the agent's image, pinned by digest (`registry/name[:tag]@sha256:<64 hex>`), that [attach links](#attach-links) serve; without it the hub makes no attach link |
 | `--agent-manage-image` | `MINOSD_AGENT_MANAGE_IMAGE` | none | the agent's image of the manage mode, pinned by digest the same way and not the same as `--agent-image`; the console names it in the owner's `minosctl manage on` command, and `GET /api/v1alpha1/agent-images` returns both images to anyone signed in; without it the console asks the owner to write the image |
@@ -951,14 +953,28 @@ postgres://minosd:PASSWORD@db.example.com:5432/minosd?sslmode=verify-full&sslroo
 - The string may hold the password, so it is given only as a file, read once
   at start. No error and no log line repeats it. A new password takes a
   restart.
+- The password and the user can come from files of their own instead,
+  each holding that one value, as a Kubernetes Secret mounted as files
+  gives them: `--store-password-file` and `--store-user-file`, with
+  `--store-dsn-file` only. One line end at the end of such a file (`\n` or
+  `\r\n`) is taken off and nothing else: spaces are part of a password.
+  An empty file is refused. The values go to the connection as they are,
+  not into the text of the string, so no character of a password needs
+  quoting. With a password file, a string that gives a password too (as
+  `password=`, in its URL, or through a password file it or `PGPASSFILE`
+  names, or `~/.pgpass`) is refused: the password is in one place. Both
+  files are read once at start, like the string: a new password takes a
+  restart. The Helm chart passes them this way
+  ([install](install.md#postgresql)).
 - What the string leaves out is filled in from the standard `PG*`
   environment variables and a password file, as libpq does. An empty file
   is refused.
 - A password is never taken from the environment, where other processes,
   `kubectl describe` and crash dumps can read it: the hub does not start
   while `PGPASSWORD` or `PGSSLPASSWORD` is set, even empty, and says which
-  one without its value. Put the password in the connection string file,
-  or in a password file in the libpq format named by `passfile=` in the
+  one without its value. Put the password in a file named by
+  `--store-password-file`, in the connection string file, or in a password
+  file in the libpq format named by `passfile=` in the
   string or by `PGPASSFILE` (by default `~/.pgpass`); the password of a
   client key goes in the string as `sslpassword=`.
 - Across a network use `sslmode=verify-full`. Without `sslmode` the
@@ -1006,6 +1022,22 @@ that one process live:
 - the link CA's files, which every process that serves the link would need,
   the same ones (the store records one fingerprint).
 
+The link CA's certificate (public, never its key) is recorded in the store
+with its fingerprint by the process that runs the link, at its first start,
+or at its next start on a store an earlier version recorded only the
+fingerprint in. A process that does not run the link (`api`, `worker`)
+takes the certificate for attach links and for `GET /link-ca` from there,
+checked against the recorded fingerprint, so it needs no file of the link
+CA. Until the store holds the certificate, attach links are refused (422)
+and the read of the link CA answers 404, and both work as soon as the
+gateway has recorded it, without a restart. Given a file
+(`--link-ca-cert-file` there), such a process refuses to start unless the
+file is exactly one plain CA certificate in PEM and the one the store
+records; a store that records no CA yet cannot be compared with, so the
+gateway starts first. A recorded certificate that is not the one its
+fingerprint names stops every process: the store was changed outside the
+hub.
+
 All replicas run the same version of the hub: a replica that starts with a
 newer version migrates the schema for every replica, and there is no
 rolling upgrade across a change of the schema. Stop the old replicas, then
@@ -1025,7 +1057,7 @@ Every table is recorded with its class in the table `table_classes`:
 - **minosd-owned**: attachment records, join tokens and attach links (as
   hashes), users and their groups, role bindings, tokens and sessions (as hashes), the
   audit log, operations, answers kept for retried creates, leases, the
-  link's records (`link_ca`, the fingerprint of the link CA's certificate,
+  link's records (`link_ca`, the link CA's certificate and its fingerprint,
   not its key; `link_bindings`, `link_sessions` and `link_stream_marks`),
   each cluster's intent, its targeted layers and its kept versions
   (`cluster_intents`, `cluster_intent_layers`, at most 100 per cluster and

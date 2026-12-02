@@ -125,9 +125,11 @@ The main ones. The full list, with the reasons, is in
 - Losing the hub's store loses history, users, tokens, the intents and the
   audit log. The clusters' current view is read again
   ([limits](docs/limits.md#the-hubs-data)).
-- The chart runs one hub process on SQLite. On PostgreSQL the hub can run
-  several replicas for the API and the jobs; the agent link is served by
-  one of them ([the hub](docs/hub.md#several-replicas)).
+- On SQLite the chart runs one hub process. On your own PostgreSQL it can
+  run several replicas of the API and the jobs; the agent link is served by
+  one process ([the hub](docs/hub.md#several-replicas)). The chart's
+  PostgreSQL install is not yet run on a stand, and nothing moves a SQLite
+  store into PostgreSQL ([install](docs/install.md#postgresql)).
 - A group removed at the identity provider keeps its access until the hub
   reads the person's groups again: within an hour while the hub runs and
   the provider gives it a refresh token, else at the next sign-in, 12

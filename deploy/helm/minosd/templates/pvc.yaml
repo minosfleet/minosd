@@ -1,4 +1,6 @@
-{{- if and .Values.persistence.enabled (not .Values.persistence.existingClaim) }}
+{{- /* A claim only where a pod of this release mounts the data volume:
+       with PostgreSQL, a release without the agent link needs none. */ -}}
+{{- if and .Values.persistence.enabled (not .Values.persistence.existingClaim) (eq (include "minosd.anyData" .) "true") }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

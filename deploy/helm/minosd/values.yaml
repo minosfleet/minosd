@@ -105,7 +105,9 @@ hub:
 # One Deployment per enabled entry, each running the same binary with
 # --role=<name>. The default runs everything in one process. Running the
 # roles as separate Deployments, or more than one replica, needs a store
-# that several processes share; with SQLite the chart refuses it.
+# that several processes share (store.type postgres); with SQLite the chart
+# refuses it. all and gateway run one replica in any case: the agent link is
+# served by one process.
 roles:
   all:
     enabled: true
@@ -121,11 +123,55 @@ roles:
     replicas: 1
 
 store:
-  # The only store the chart sets up. The hub can use an external PostgreSQL
-  # (the owner's own database); the chart does not take one yet.
+  # sqlite: one file on the data volume (persistence below), and one pod.
+  # postgres: your own PostgreSQL database, which the chart never creates;
+  # separate roles and more replicas of api and worker are then possible.
+  # Moving the data of a SQLite store to PostgreSQL is not offered.
   type: sqlite
+  # With type postgres. The chart writes a connection string without a
+  # password into a ConfigMap and mounts the password from your Secret as a
+  # file: no password is ever a value here.
+  postgres:
+    # The server's host name or address. Required. For CloudNativePG the
+    # Service <cluster>-rw.<namespace>.svc.
+    host: ""
+    port: 5432
+    database: minosd
+    # The user, unless existingSecret.userKey names it in the Secret.
+    user: minosd
+    existingSecret:
+      # A Secret in the release namespace that holds the password. Required.
+      # For CloudNativePG, <cluster>-app.
+      name: ""
+      passwordKey: password
+      # Empty: the user is store.postgres.user. Set: the key of the Secret
+      # that holds the user name: "username" in the Secrets of CloudNativePG
+      # and the Zalando operator, "user" in those of Crunchy PGO.
+      userKey: ""
+    # libpq's sslmode: disable, allow, prefer, require, verify-ca or
+    # verify-full. verify-full checks the server's certificate against ca
+    # (or the image's authorities) and its name against host.
+    sslMode: verify-full
+    # The certificate authority of the server, from one key of a Secret or
+    # of a ConfigMap in the release namespace, at most one of the two. Only
+    # that key is mounted: CloudNativePG's <cluster>-ca Secret holds the CA's
+    # key too, under ca.key.
+    ca:
+      secret:
+        name: ""
+        key: ca.crt
+      configMap:
+        name: ""
+        key: ca.crt
+    # Other libpq parameters, as name: value, such as connect_timeout or
+    # target_session_attrs. Refused here: password, passfile, sslpassword,
+    # sslkey, sslcert, service, servicefile, and what the keys above set
+    # (host, port, dbname, user, sslmode, sslrootcert).
+    params: {}
 
-# The volume of the SQLite file.
+# The data volume: the SQLite file, and the link CA's two files on a pod
+# that serves the agent link. With store.type postgres, only such a pod
+# (roles all or gateway) gets it.
 persistence:
   # false: an emptyDir, lost with the pod. For tests only.
   enabled: true

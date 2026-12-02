@@ -42,3 +42,7 @@ against a hash it got another way.
   connection it does not trust compares it with the hub's log line.
 - A test serves certificate bytes mixed with a key in seven ways and fails
   if any part of the key is in the answer.
+
+Later: a process without the agent link serves the certificate from the
+store, checked against the recorded fingerprint
+([ADR-0092](0092-chart-postgresql-and-the-link-ca-in-the-store.md)).

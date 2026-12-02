@@ -1,0 +1,28 @@
+# The store in PostgreSQL, for render-test.sh: separate roles, the user
+# from the Secret, the server's CA from a Secret, and values that need
+# libpq's quoting (a quote, a backslash, a space).
+store:
+  type: postgres
+  postgres:
+    host: minosd-db-rw.databases.svc
+    database: "it's a \\db"
+    existingSecret:
+      name: minosd-db-app
+      userKey: username
+    ca:
+      secret:
+        name: minosd-db-ca
+    params:
+      application_name: "my hub's \\ name"
+      connect_timeout: 10
+roles:
+  all:
+    enabled: false
+  api:
+    enabled: true
+    replicas: 3
+  worker:
+    enabled: true
+    replicas: 2
+  gateway:
+    enabled: true

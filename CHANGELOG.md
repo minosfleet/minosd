@@ -7,7 +7,33 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-None.
+None. The store gains the link CA certificate beside its fingerprint; the
+first start of this version that serves the agent link records it.
+
+### Install
+
+- The chart takes your own PostgreSQL: `store.type: postgres` with
+  `store.postgres` (host, port, database, user, an existing Secret with the
+  password and, by `userKey`, the user, `sslMode` with `verify-full` by
+  default, the server's CA from a Secret or a ConfigMap key, other libpq
+  parameters). No password is a value: the chart mounts only the chosen
+  keys of the Secret as files and writes a connection string without a
+  password into a ConfigMap. With it, the roles run as separate
+  Deployments with more replicas of `api` and `worker`; `all` and `gateway`
+  stay at one, and only a pod that serves the agent link gets the data
+  volume. A changed password takes a `kubectl rollout restart`. Moving a
+  SQLite store into PostgreSQL is not offered.
+- The hub takes `--store-password-file` and `--store-user-file`
+  (`MINOSD_STORE_PASSWORD_FILE`, `MINOSD_STORE_USER_FILE`) beside
+  `--store-dsn-file`: the password and the user from files of their own,
+  never through the text of the connection string. A password file next to
+  a string that gives a password is refused.
+- A process without the agent link (`--role=api`) takes the link CA
+  certificate for attach links and `GET /link-ca` from the store, checked
+  against the recorded fingerprint, and needs no file of the gateway's
+  volume. A certificate file given to it must be the recorded CA's and one
+  plain certificate, or it does not start: a bundle or text in that file
+  used to pass the start and fail every read of the link CA with a 500.
 
 ## 0.2.0-alpha.2
 

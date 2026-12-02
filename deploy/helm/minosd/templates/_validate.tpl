@@ -26,10 +26,74 @@ development install.
 {{- else if ne .Chart.Version "0.0.0-dev" -}}
 {{- fail (printf "minosd: image.allowTagOnly is true and image.digest is empty, but this is the chart %s of a release: only the chart of the source tree (version 0.0.0-dev) runs an image by tag. Remove image.allowTagOnly and leave image.digest to the release's own, or set it; an upgrade with --reuse-values keeps values of an earlier install, so upgrade with --reset-then-reuse-values" .Chart.Version) -}}
 {{- end -}}
+{{- include "minosd.validateStore" . -}}
 {{- range $key := list "agentImage" "agentManageImage" -}}
 {{- $ref := index $.Values.hub $key | default "" -}}
 {{- if and $ref (not (regexMatch "^[^\\s@]+@sha256:[0-9a-f]{64}$" $ref)) -}}
 {{- fail (printf "minosd: hub.%s %q is not pinned by digest; write it as registry/name[:tag]@sha256:<64 hex>, or leave it empty (the hub refuses an agent image without a digest too)" $key $ref) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+
+{{/*
+The store. These repeat what values.schema.json says where a mistake
+would reach the hub unseen (--skip-schema-validation), and add what the
+schema cannot say well. Every value is read with dig: an upgrade with
+--reuse-values keeps a values tree without store.postgres.
+*/}}
+{{- define "minosd.validateStore" -}}
+{{- $type := include "minosd.storeType" . -}}
+{{- if not (has $type (list "sqlite" "postgres")) -}}
+{{- fail (printf "minosd: store.type %q is not sqlite or postgres" $type) -}}
+{{- end -}}
+{{- if eq $type "postgres" -}}
+{{- $pg := dig "postgres" (dict) .Values.store -}}
+{{- range $key := list "password" "passwordValue" "dsn" "uri" -}}
+{{- if hasKey $pg $key -}}
+{{- fail (printf "minosd: store.postgres.%s: the chart takes no password or connection string as a value; put the password in a Secret and name it in store.postgres.existingSecret.name" $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (dig "host" "" $pg) -}}
+{{- fail "minosd: store.postgres.host is empty; with store.type postgres, set it to the host name or address of your PostgreSQL server (for CloudNativePG, the Service <cluster>-rw.<namespace>.svc)" -}}
+{{- end -}}
+{{- if not (dig "existingSecret" "name" "" $pg) -}}
+{{- fail "minosd: store.postgres.existingSecret.name is empty; name the Secret in the release namespace that holds the database password (for CloudNativePG, <cluster>-app). The chart takes no password as a value" -}}
+{{- end -}}
+{{- if not (dig "existingSecret" "passwordKey" "password" $pg) -}}
+{{- fail "minosd: store.postgres.existingSecret.passwordKey is empty; name the key of the Secret that holds the password" -}}
+{{- end -}}
+{{- $mode := dig "sslMode" "verify-full" $pg -}}
+{{- if not (has $mode (list "disable" "allow" "prefer" "require" "verify-ca" "verify-full")) -}}
+{{- fail (printf "minosd: store.postgres.sslMode %q is not one of disable, allow, prefer, require, verify-ca, verify-full" (toString $mode)) -}}
+{{- end -}}
+{{- if and (dig "ca" "secret" "name" "" $pg) (dig "ca" "configMap" "name" "" $pg) -}}
+{{- fail "minosd: store.postgres.ca names both a Secret and a ConfigMap; give the server's CA certificate from one of them" -}}
+{{- end -}}
+{{- $port := dig "port" 5432 $pg -}}
+{{- if or (lt (int $port) 1) (gt (int $port) 65535) (ne (toString (int $port)) (toString $port)) -}}
+{{- fail (printf "minosd: store.postgres.port %v is not a port from 1 to 65535" $port) -}}
+{{- end -}}
+{{- range $key := list "host" "database" "user" -}}
+{{- if regexMatch "[\\x00-\\x1f\\x7f]" (toString (dig $key "" $pg)) -}}
+{{- fail (printf "minosd: store.postgres.%s holds a control character" $key) -}}
+{{- end -}}
+{{- end -}}
+{{- $params := dig "params" (dict) $pg -}}
+{{- $refused := list "password" "passfile" "sslpassword" "sslkey" "sslcert" "sslrootcert" "service" "servicefile" "host" "hostaddr" "port" "dbname" "user" "sslmode" -}}
+{{- range $key, $value := $params -}}
+{{- if not (regexMatch "^[a-z_]+$" $key) -}}
+{{- fail (printf "minosd: store.postgres.params.%s is not a libpq parameter name: lower-case letters and underscores" $key) -}}
+{{- end -}}
+{{- if has $key $refused -}}
+{{- fail (printf "minosd: store.postgres.params.%s is refused: a credential, a file of one, or a parameter the chart sets from store.postgres itself. The password comes from store.postgres.existingSecret" $key) -}}
+{{- end -}}
+{{- if or (kindIs "map" $value) (kindIs "slice" $value) (kindIs "invalid" $value) -}}
+{{- fail (printf "minosd: store.postgres.params.%s is not a string or a number" $key) -}}
+{{- end -}}
+{{- if regexMatch "[\\x00-\\x1f\\x7f]" (toString $value) -}}
+{{- fail (printf "minosd: store.postgres.params.%s holds a control character" $key) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

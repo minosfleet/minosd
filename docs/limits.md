@@ -488,10 +488,11 @@ In this version:
 
 ## Running the hub
 
-- **PostgreSQL without the chart.** The hub runs on PostgreSQL when
-  `--store-dsn-file` names a connection string file; the Helm chart runs
-  SQLite only. Tested against PostgreSQL 18 alone
-  ([the hub](hub.md#postgresql)).
+- **PostgreSQL through the chart is not run on a stand yet.** The hub runs
+  on PostgreSQL when `--store-dsn-file` names a connection string file, and
+  the chart takes one by host and Secret; tested against PostgreSQL 18
+  alone ([the hub](hub.md#postgresql), [install](install.md#postgresql)).
+  Nothing moves a SQLite store into PostgreSQL.
 - **On PostgreSQL, several replicas share the API and the jobs, not the
   agent link.** The link is served by one process, and the link port goes
   to that one only. All replicas run one version, with no rolling upgrade
@@ -504,7 +505,8 @@ In this version:
 - **Commits are not grouped.** Every write is committed and synced on its
   own ([the hub](hub.md#capacity)).
 - **No high availability of the agent link.** With SQLite the hub runs as
-  one process, and the chart refuses more than one pod. A node drain or an
+  one process, and the chart refuses more than one pod; with PostgreSQL it
+  refuses more than one replica of the link. A node drain or an
   upgrade stops the hub until the new pod is ready. With PostgreSQL the API
   can have several replicas, the link still one
   ([install](install.md#limits), [ADR-0016](adr/0016-roles-and-scaling-seams.md)).

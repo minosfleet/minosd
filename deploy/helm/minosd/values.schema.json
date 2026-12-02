@@ -42,6 +42,15 @@
         "ephemeral-storage": { "type": ["string", "number"] }
       }
     },
+    "keyOf": {
+      "description": "One key of a Secret or a ConfigMap; an empty name for none.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/definitions/optionalName" },
+        "key": { "type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$" }
+      }
+    },
     "stringMap": {
       "type": "object",
       "additionalProperties": { "type": "string" }
@@ -172,7 +181,47 @@
       "additionalProperties": false,
       "required": ["type"],
       "properties": {
-        "type": { "enum": ["sqlite"] }
+        "type": { "enum": ["sqlite", "postgres"] },
+        "postgres": {
+          "description": "Your own PostgreSQL, with type postgres. No password here: it comes from existingSecret, mounted as a file. Not required, so that an upgrade with --reuse-values from an earlier chart passes; the templates check what type postgres needs.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": { "type": "string", "maxLength": 253, "pattern": "^[-A-Za-z0-9._:]*$" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "database": { "type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[^\\x00-\\x1f\\x7f]+$" },
+            "user": { "type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[^\\x00-\\x1f\\x7f]+$" },
+            "existingSecret": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "$ref": "#/definitions/optionalName" },
+                "passwordKey": { "type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$" },
+                "userKey": { "type": "string", "pattern": "^([-._a-zA-Z0-9]+)?$" }
+              }
+            },
+            "sslMode": { "enum": ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] },
+            "ca": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "secret": { "$ref": "#/definitions/keyOf" },
+                "configMap": { "$ref": "#/definitions/keyOf" }
+              }
+            },
+            "params": {
+              "description": "Other libpq parameters; none that carries a credential or that the keys above set.",
+              "type": "object",
+              "propertyNames": {
+                "pattern": "^[a-z_]+$",
+                "not": {
+                  "enum": ["password", "passfile", "sslpassword", "sslkey", "sslcert", "sslrootcert", "service", "servicefile", "host", "hostaddr", "port", "dbname", "user", "sslmode"]
+                }
+              },
+              "additionalProperties": { "type": ["string", "integer", "number", "boolean"] }
+            }
+          }
+        }
       }
     },
     "persistence": {

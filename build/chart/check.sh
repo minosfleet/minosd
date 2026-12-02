@@ -87,16 +87,22 @@ for values in "${valuesFiles[@]}"; do
     fail "$name: the link CA is named somewhere besides its two paths on the data volume"
   [ "$(count 'fsGroupChangePolicy: OnRootMismatch' "$pods")" -eq "$n" ] && ! grep -q 'fsGroupChangePolicy: Always' <<<"$pods" ||
     fail "$name: fsGroupChangePolicy is not OnRootMismatch: the link CA key would get the group's bits at each start"
-  # Exactly one mount at or below the data directory: the volume "data",
-  # whole, and that volume is a claim or an emptyDir.
-  [ "$(grep -cE '^[[:space:]]*mountPath: /var/lib/minosd(/.*)?$' <<<"$pods" || true)" -eq "$n" ] &&
-    [ "$(count 'mountPath: /var/lib/minosd' "$pods")" -eq "$n" ] && ! grep -q 'subPath' <<<"$pods" ||
-    fail "$name: something besides the whole data volume is mounted at or below /var/lib/minosd, where the link CA is"
+  # The pods with the data volume: every pod with SQLite, whose file is
+  # there; with PostgreSQL (the connection string file is set) only the pods
+  # that serve the agent link, whose CA is there.
+  data=$n
+  [ "$(count '- name: MINOSD_STORE_DSN_FILE' "$pods")" -eq 0 ] || data=$links
+  # Exactly one mount at or below the data directory in each of them: the
+  # volume "data", whole, and that volume is a claim or an emptyDir.
+  [ "$(grep -cE '^[[:space:]]*mountPath: /var/lib/minosd(/.*)?$' <<<"$pods" || true)" -eq "$data" ] &&
+    [ "$(count 'mountPath: /var/lib/minosd' "$pods")" -eq "$data" ] && ! grep -q 'subPath' <<<"$pods" ||
+    fail "$name: something besides the whole data volume is mounted at or below /var/lib/minosd, where the link CA is, or the volume is on $(count 'mountPath: /var/lib/minosd' "$pods") pods, not $data"
   after=$(awk '/^[[:space:]]*- name: data$/ { getline; sub(/^[[:space:]]+/, ""); print }' <<<"$pods" | sort | uniq -c | sed 's/^ *//')
-  case "$after" in
-    "$n mountPath: /var/lib/minosd"$'\n'"$n persistentVolumeClaim:") ;;
-    "$n emptyDir: {}"$'\n'"$n mountPath: /var/lib/minosd") ;;
-    *) fail "$name: the volume \"data\" is not a claim or an emptyDir mounted at /var/lib/minosd: $after" ;;
+  case "$data:$after" in
+    0:) ;;
+    "$data:$data mountPath: /var/lib/minosd"$'\n'"$data persistentVolumeClaim:") ;;
+    "$data:$data emptyDir: {}"$'\n'"$data mountPath: /var/lib/minosd") ;;
+    *) fail "$name: the volume \"data\" is not a claim or an emptyDir mounted at /var/lib/minosd on the $data pods that need it: $after" ;;
   esac
   all=$("$HELM" template minosd "$chart" --namespace minosd -f "$image" -f "$values")
   # The NetworkPolicy, when there is one, read as YAML (build/chart/netpol):
@@ -113,8 +119,11 @@ for values in "${valuesFiles[@]}"; do
     fail "$name: the Service of the agent link is not there once for pods that serve the link, or is there without them"
   # The chart never carries a secret: it only mounts Secrets that exist.
   [ "$(count 'kind: Secret' "$all")" -eq 0 ] || fail "$name renders a Secret"
-  # One pod, so no disruption budget.
-  [ "$(count 'kind: PodDisruptionBudget' "$all")" -eq 0 ] || fail "$name renders a PodDisruptionBudget for one pod"
+  # A disruption budget for each Deployment of more than one pod, and no
+  # other: with one pod it would block every drain or allow everything.
+  many=$(grep -cE '^[[:space:]]*replicas: ([2-9]|[1-9][0-9]+)$' <<<"$pods" || true)
+  [ "$(count 'kind: PodDisruptionBudget' "$all")" -eq "$many" ] ||
+    fail "$name renders $(count 'kind: PodDisruptionBudget' "$all") PodDisruptionBudgets for $many Deployments of more than one pod"
   echo "chart-check: $name: lint, kubeconform ($KUBE_VERSIONS) and restricted pods pass; $policy"
 done
 
