@@ -41,7 +41,9 @@ func (s *Server) notifyApplyEnded(r *server.ApplyRequest) {
 		server.ApplyReasonTooManyMachines, server.ApplyReasonBusy, server.ApplyReasonIntentChanged, server.ApplyReasonIntentRefused,
 		server.ApplyReasonAgentObserves, server.ApplyReasonNotTaken, server.ApplyReasonChosenMachineGone, server.ApplyReasonAgentCannotChoose,
 		server.ApplyReasonAgentCannotLayer, server.ApplyReasonAgentCannotRemove, server.ApplyReasonMachineLayerUnresolved,
-		server.ApplyReasonAgentCannotBatch}, *r.Reason):
+		server.ApplyReasonAgentCannotBatch}, *r.Reason) && r.StartedAt == nil:
+		// Refused only when the run never began; a run that began and
+		// ended so is failed.
 		o = server.NotificationRefused
 	}
 	s.notify(r.ClusterId, server.NotificationApplyEnded, &o, ptr(r.Id))
@@ -102,7 +104,12 @@ func (s *Server) ReplaceNotificationReadMark(_ context.Context, req server.Repla
 	if !matchesIfMatch(req.Params.IfMatch, s.readMarkView().Etag) && s.readMark < want {
 		return server.ReplaceNotificationReadMark412ApplicationProblemPlusJSONResponse(problem(412, "the read mark changed since it was read; read it again")), nil
 	}
-	s.readMark = max(s.readMark, want)
+	// Never beyond the newest notification, as the hub does.
+	newest := int64(0)
+	for _, n := range s.notifications {
+		newest = max(newest, n.Sequence)
+	}
+	s.readMark = max(s.readMark, min(want, newest))
 	m := s.readMarkView()
 	return server.ReplaceNotificationReadMark200JSONResponse{Body: m, Headers: server.ReplaceNotificationReadMark200ResponseHeaders{ETag: quoteETag(m.Etag)}}, nil
 }

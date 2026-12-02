@@ -9,6 +9,12 @@ DELETE FROM notifications
 WHERE notifications.seq NOT IN (
     SELECT kept.seq FROM notifications AS kept ORDER BY kept.seq DESC LIMIT sqlc.arg(keep)::bigint);
 
+-- name: DeleteClusterNotificationsBeyond :exec
+DELETE FROM notifications
+WHERE notifications.cluster_id = sqlc.arg(cluster_id) AND notifications.seq NOT IN (
+    SELECT kept.seq FROM notifications AS kept WHERE kept.cluster_id = sqlc.arg(cluster_id)
+    ORDER BY kept.seq DESC LIMIT sqlc.arg(keep)::bigint);
+
 -- name: ListNotifications :many
 SELECT seq, natural_key, at, cluster_id, kind, outcome, apply_request_id
 FROM notifications ORDER BY seq DESC;

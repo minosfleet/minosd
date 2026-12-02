@@ -113,6 +113,13 @@ func testNotifications(t *testing.T, h *harness) {
 	if back.ReadThrough != n.Sequence {
 		t.Errorf("the mark went back to %d", back.ReadThrough)
 	}
+	// A mark beyond every notification is held at the newest: it never
+	// hides the ones still to come.
+	code, far, body := setMark(t, h.c, "*", 1<<62)
+	wantStatus(t, "a mark beyond every notification", code, http.StatusOK, body)
+	if far.ReadThrough != n.Sequence {
+		t.Errorf("a mark beyond every notification was kept at %d, want the newest, %d", far.ReadThrough, n.Sequence)
+	}
 	endedRequest(t, h, cl)
 	if m := readMarkOf(t, h.c); m.ReadThrough != n.Sequence || m.Unread != 1 {
 		t.Errorf("after one more notification: %+v", m)

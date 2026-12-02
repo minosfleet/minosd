@@ -22,6 +22,9 @@ func (a queries) InsertNotification(ctx context.Context, n store.Notification) (
 	if err != nil {
 		return 0, wrap(err)
 	}
+	if err := a.q.DeleteClusterNotificationsBeyond(ctx, db.DeleteClusterNotificationsBeyondParams{ClusterID: n.ClusterID, Keep: store.NotificationsKeptPerCluster}); err != nil {
+		return 0, wrap(err)
+	}
 	if err := a.q.DeleteNotificationsBeyond(ctx, store.NotificationsKept); err != nil {
 		return 0, wrap(err)
 	}

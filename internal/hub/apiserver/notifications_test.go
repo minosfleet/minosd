@@ -129,13 +129,19 @@ func TestEveryEndOfAnApplyHasItsWord(t *testing.T) {
 		{server.ApplyFailed, string(server.ApplyReasonAgentLost), server.NotificationStopped},
 		{server.ApplyFailed, "aReasonOfALaterHub", server.NotificationFailed},
 	} {
-		if got := applyOutcome(string(c.state), c.reason); got != c.want {
+		if got := applyOutcome(string(c.state), c.reason, true); got != c.want {
 			t.Errorf("%s %s: %s, want %s", c.state, c.reason, got, c.want)
 		}
 	}
+	// Refused only when the run never began: a run that began (an agent
+	// switched to observe in the middle of a rollout) changed machines, and
+	// is failed.
 	for r := range refused {
-		if got := applyOutcome(string(server.ApplyFailed), string(r)); got != server.NotificationRefused {
-			t.Errorf("failed %s: %s, want refused", r, got)
+		if got := applyOutcome(string(server.ApplyFailed), string(r), false); got != server.NotificationRefused {
+			t.Errorf("failed %s before the run: %s, want refused", r, got)
+		}
+		if got := applyOutcome(string(server.ApplyFailed), string(r), true); got != server.NotificationFailed {
+			t.Errorf("failed %s during the run: %s, want failed", r, got)
 		}
 	}
 }

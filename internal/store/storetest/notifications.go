@@ -118,11 +118,16 @@ func notifications(t *testing.T, d Dialect) {
 
 	t.Run("notifications are kept to the newest of the hub", func(t *testing.T) {
 		s := d.Open(t)
-		clusters(t, s, "c-1", "c-2")
+		// Twenty clusters, so that none reaches its own bound first.
+		var ids []string
+		for i := range 20 {
+			ids = append(ids, fmt.Sprintf("c-%d", i+1))
+		}
+		clusters(t, s, ids...)
 		write(t, s, func(q store.Queries) error {
 			// The bound holds inside one transaction too.
 			for i := range store.NotificationsKept + 1 {
-				if _, err := q.InsertNotification(ctx, note(fmt.Sprintf("k/%d", i), []string{"c-1", "c-2"}[i%2])); err != nil {
+				if _, err := q.InsertNotification(ctx, note(fmt.Sprintf("k/%d", i), ids[i%len(ids)])); err != nil {
 					return err
 				}
 			}
@@ -145,6 +150,35 @@ func notifications(t *testing.T, d Dialect) {
 			if got[i].Seq >= got[i-1].Seq {
 				t.Fatalf("not the newest first: %d after %d", got[i].Seq, got[i-1].Seq)
 			}
+		}
+	})
+
+	t.Run("one cluster keeps its newest and no more, and leaves the others theirs", func(t *testing.T) {
+		s := d.Open(t)
+		clusters(t, s, "c-1", "c-2")
+		write(t, s, func(q store.Queries) error {
+			_, err := q.InsertNotification(ctx, note("other", "c-2"))
+			return err
+		})
+		const busy = store.NotificationsKeptPerCluster + 5
+		write(t, s, func(q store.Queries) error {
+			for i := range busy {
+				if _, err := q.InsertNotification(ctx, note(fmt.Sprintf("busy/%d", i), "c-1")); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		of := map[string]int{}
+		got := list(t, s)
+		for _, n := range got {
+			of[n.ClusterID]++
+		}
+		if of["c-1"] != store.NotificationsKeptPerCluster || of["c-2"] != 1 {
+			t.Fatalf("after %d notifications of one cluster and 1 of another: %v; want %d and 1", busy, of, store.NotificationsKeptPerCluster)
+		}
+		if got[0].Key != fmt.Sprintf("busy/%d", busy-1) {
+			t.Fatalf("the newest kept is %s", got[0].Key)
 		}
 	})
 

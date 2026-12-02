@@ -1,4 +1,4 @@
-# 0094. Notifications: a closed list of events, stored by the hub, filtered by access at read, one read mark per caller
+# 0095. Notifications: a closed list of events, stored by the hub, filtered by access at read, one read mark per caller
 
 Date: 2026-12-02
 
@@ -37,7 +37,8 @@ device, and not in the API).
   does nothing on a conflict. Every process may notice an event, and one
   row results. A transition is recorded only when a process sees it
   happen, never on a first sighting after a start.
-- The store keeps the newest 1,000 of the hub, trimmed in the transaction
+- The store keeps the newest 100 of each cluster and the newest 1,000 of
+  the hub, trimmed in the transaction
   that writes one. A notification goes with its cluster. Sequence numbers
   are never given twice (SQLite `AUTOINCREMENT`, a PostgreSQL identity
   taken under the store's write lock, so they commit in order).
@@ -61,7 +62,7 @@ device, and not in the API).
   hold a mark.
 - A hub that was down when an event happened, or that starts while a
   cluster is disconnected, does not notify it later.
-- A mark is a number: a client that sets one beyond the newest
-  notification hides what comes until then from its own bell only.
+- A mark is held at the newest notification the hub has: a client that
+  sends a larger number cannot hide the notifications still to come.
 - A notification can outlive its apply request (requests are trimmed to
   the newest 100 of a cluster): its link then finds nothing.

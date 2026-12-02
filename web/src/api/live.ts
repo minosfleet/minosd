@@ -13,7 +13,7 @@ export type LiveState = "connecting" | "live" | "offline";
 // The collections whose lists and reads an event of each kind can change.
 const affects: Record<string, string[]> = {
   // A cluster deleted or relabelled can change which apply requests the reader sees.
-  cluster: ["clusters", "apply-requests"],
+  cluster: ["clusters", "apply-requests", "notifications"],
   machine: ["machines", "clusters"],
   clusterHealth: ["clusters"],
   // A cluster's history lists its changes too; a report that brings them also sends machine events.

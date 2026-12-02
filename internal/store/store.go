@@ -609,6 +609,11 @@ type LinkGap struct {
 // hub: the write of one deletes the older ones in the same transaction.
 const NotificationsKept = 1000
 
+// NotificationsKeptPerCluster is how many notifications the store keeps of
+// one cluster, so that one busy or flapping cluster cannot push every other
+// cluster's notifications out of the hub's newest NotificationsKept.
+const NotificationsKeptPerCluster = 100
+
 // The kinds of a notification: a closed list, as the API names them.
 const (
 	NotificationApplyEnded   = "applyEnded"
