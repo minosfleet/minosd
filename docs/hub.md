@@ -1085,7 +1085,7 @@ Every table is recorded with its class in the table `table_classes`:
   saved, kept after the intent is deleted: a record of what the owner asked
   the hub for, not the cluster's configuration),
   the notifications of the bell and each person's or token's read mark
-  (`notifications`, the newest 1,000 of the hub, deleted with their
+  (`notifications`, the newest 100 of each cluster and 1,000 of the hub, deleted with their
   cluster; `notification_read_marks`, deleted with their person or token),
   and the history of observed changes and of where a cluster's view jumped
   (`link_gaps`, the newest 1,000 of each cluster: writing one deletes the
@@ -1187,10 +1187,11 @@ feed, newest first, of a closed list of events the hub saw
 ([ADR-0095](adr/0095-notifications.md)):
 
 - **`applyEnded`:** an apply request of the cluster ended, with an
-  `outcome`: `succeeded`, `failed` (a machine was not confirmed, or the run
+  `outcome`: `succeeded`, `failed` (a machine was not confirmed, the run
   ended unexpectedly, also when the agent was switched to observe in the
-  middle of it), `refused` (the request ended before its run began: nothing
-  was changed), `stopped` (the hub lost the agent while it ran) or
+  middle of it, or the agent refused the request after it took it),
+  `refused` (the request ended before the agent took it: nothing was
+  changed), `stopped` (the hub lost the agent while it ran) or
   `canceled`, and the request's id. A revert is an
   apply request and is included.
 - **`disconnected`:** the cluster's agent stopped reporting for the

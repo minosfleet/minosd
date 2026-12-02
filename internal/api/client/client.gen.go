@@ -4054,8 +4054,8 @@ type MachineVersions struct {
 	Talos      string             `json:"talos"`
 }
 
-// Notification One notification of the bell. Kept by the hub, the newest 1,000 of the fleet; gone with its
-// cluster. It is shown to whoever may read its cluster, decided at each read.
+// Notification One notification of the bell. Kept by the hub, the newest 100 of each cluster and the newest
+// 1,000 of the fleet; gone with its cluster. It is shown to whoever may read its cluster, decided at each read.
 type Notification struct {
 	// ApplyRequestId For applyEnded only: the request, which may no longer be kept.
 	ApplyRequestId *string `json:"applyRequestId,omitempty"`
@@ -6308,7 +6308,8 @@ type ClientInterface interface {
 	// with any type of body and a specified content type.
 	//
 	// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-	// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+	// and the one sent, held at the newest notification the hub has, so the same request sent twice
+	// changes nothing. A client sends the sequence
 	// number of the newest notification it showed. If-Match carries the etag of the last read, or
 	// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
 	ReplaceNotificationReadMarkWithBody(ctx context.Context, params *ReplaceNotificationReadMarkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -6317,7 +6318,8 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	//
 	// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-	// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+	// and the one sent, held at the newest notification the hub has, so the same request sent twice
+	// changes nothing. A client sends the sequence
 	// number of the newest notification it showed. If-Match carries the etag of the last read, or
 	// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
 	ReplaceNotificationReadMark(ctx context.Context, params *ReplaceNotificationReadMarkParams, body ReplaceNotificationReadMarkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -7802,7 +7804,8 @@ func (c *Client) GetNotificationReadMark(ctx context.Context, reqEditors ...Requ
 // with any type of body and a specified content type.
 //
 // Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+// and the one sent, held at the newest notification the hub has, so the same request sent twice
+// changes nothing. A client sends the sequence
 // number of the newest notification it showed. If-Match carries the etag of the last read, or
 // "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
 func (c *Client) ReplaceNotificationReadMarkWithBody(ctx context.Context, params *ReplaceNotificationReadMarkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -7821,7 +7824,8 @@ func (c *Client) ReplaceNotificationReadMarkWithBody(ctx context.Context, params
 // Takes a body of the `application/json` content type.
 //
 // Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+// and the one sent, held at the newest notification the hub has, so the same request sent twice
+// changes nothing. A client sends the sequence
 // number of the newest notification it showed. If-Match carries the etag of the last read, or
 // "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
 func (c *Client) ReplaceNotificationReadMark(ctx context.Context, params *ReplaceNotificationReadMarkParams, body ReplaceNotificationReadMarkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -13874,7 +13878,8 @@ type ClientWithResponsesInterface interface {
 	// with any type of body and a specified content type.
 	//
 	// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-	// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+	// and the one sent, held at the newest notification the hub has, so the same request sent twice
+	// changes nothing. A client sends the sequence
 	// number of the newest notification it showed. If-Match carries the etag of the last read, or
 	// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
 	//
@@ -13885,7 +13890,8 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-	// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+	// and the one sent, held at the newest notification the hub has, so the same request sent twice
+	// changes nothing. A client sends the sequence
 	// number of the newest notification it showed. If-Match carries the etag of the last read, or
 	// "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
 	ReplaceNotificationReadMarkWithResponse(ctx context.Context, params *ReplaceNotificationReadMarkParams, body ReplaceNotificationReadMarkJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceNotificationReadMarkResponse, error)
@@ -21810,7 +21816,8 @@ func (c *ClientWithResponses) GetNotificationReadMarkWithResponse(ctx context.Co
 // with any type of body and a specified content type.
 //
 // Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+// and the one sent, held at the newest notification the hub has, so the same request sent twice
+// changes nothing. A client sends the sequence
 // number of the newest notification it showed. If-Match carries the etag of the last read, or
 // "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
 //
@@ -21827,7 +21834,8 @@ func (c *ClientWithResponses) ReplaceNotificationReadMarkWithBodyWithResponse(ct
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Set the caller's read mark. It only moves forward: the mark becomes the larger of the old one
-// and the one sent, so the same request sent twice changes nothing. A client sends the sequence
+// and the one sent, held at the newest notification the hub has, so the same request sent twice
+// changes nothing. A client sends the sequence
 // number of the newest notification it showed. If-Match carries the etag of the last read, or
 // "*"; a stale tag gets 412 unless the mark already is at or beyond the one sent.
 func (c *ClientWithResponses) ReplaceNotificationReadMarkWithResponse(ctx context.Context, params *ReplaceNotificationReadMarkParams, body ReplaceNotificationReadMarkJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceNotificationReadMarkResponse, error) {
