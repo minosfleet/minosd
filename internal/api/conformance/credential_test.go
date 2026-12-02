@@ -87,8 +87,12 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		// An apply request, so that its reads and its cancel have one.
 		allowApply(t, h, cl)
 		// An agent update of the cluster, so that its read has one: before
-		// the apply request, as none is made while one is open.
+		// the apply request and ended, as neither is made while one of the
+		// other is open.
 		au := agentUpdateOf(t, h, cl.Id)
+		if err := h.srv.ReportAgentUpdate(au.Id, "noRight"); err != nil {
+			t.Fatal(err)
+		}
 		ar := newApplyRequest(t, h, cl.Id, 1)
 		// A layer of the intent, made after the apply request at version 1, so that its reads, replace and delete have one.
 		layer := newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("guarded")})

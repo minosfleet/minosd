@@ -13,7 +13,10 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/audit"
+	"github.com/minosfleet/minosd/internal/hub/agentsig"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
@@ -26,15 +29,45 @@ const (
 )
 
 // updFixture is a hub's API and its side of the link on one SQLite store,
-// with one cluster whose agent is in the manage mode and said updOld.
+// with one cluster whose agent is in the manage mode and said updOld in
+// session 1, whose setting apply is onRequest, with an intent of version 1.
 type updFixture struct {
 	t     *testing.T
 	ctx   context.Context
 	db    store.Store
 	s     *Server
 	link  *UpdateLink
+	sig   *fakeBundle
 	clock time.Time
 }
+
+// fakeBundle is the hub's source of the manage image's signature.
+type fakeBundle struct {
+	b     []byte
+	err   error
+	known bool
+	asked int
+}
+
+func (f *fakeBundle) Bundle(context.Context) ([]byte, error) {
+	f.asked++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.b, nil
+}
+
+func (f *fakeBundle) Peek() ([]byte, error, bool) {
+	if !f.known {
+		return nil, nil, false
+	}
+	if f.err != nil {
+		return nil, f.err, true
+	}
+	return f.b, nil, true
+}
+
+const updText = "machine:\n  nodeLabels:\n    example.com/apply: \"1\"\n"
 
 func newUpdFixture(t *testing.T) *updFixture {
 	t.Helper()
@@ -49,16 +82,22 @@ func newUpdFixture(t *testing.T) *updFixture {
 		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", Etag: "e", CreatedAt: store.Micros(f.clock), AttachmentState: "connected"}); err != nil {
 			return err
 		}
-		_, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0)
-		return err
+		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
+			return err
+		}
+		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0); err != nil {
+			return err
+		}
+		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: updText, Version: 1, Digest: intent.Digest(updText), SavedByKind: "anonymous", Etag: "e"})
 	})
+	f.sig = &fakeBundle{b: []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`), known: true}
 	f.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour,
-		AttachLinks: AttachLinks{AgentManageImage: updTarget}})
+		AttachLinks: AttachLinks{AgentManageImage: updTarget, AgentManageBundle: f.sig}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.s.now = func() time.Time { return f.clock }
-	f.link = &UpdateLink{Image: updTarget}
+	f.link = &UpdateLink{Image: updTarget, Bundle: f.sig}
 	f.hello(true, updOld, 1)
 	return f
 }
@@ -70,10 +109,22 @@ func (f *updFixture) write(fn func(q store.Queries) error) {
 	}
 }
 
+// hello is the agent's Hello in session epoch, saying it takes updates.
 func (f *updFixture) hello(manage bool, image string, epoch int64) {
 	f.t.Helper()
+	f.helloIn(epoch, manage, image, true)
+}
+
+// helloIn is a Hello in session epoch; takes says that the agent takes
+// updates in it.
+func (f *updFixture) helloIn(epoch int64, manage bool, image string, takes bool) {
+	f.t.Helper()
+	updates := int64(0)
+	if takes {
+		updates = epoch
+	}
 	f.write(func(q store.Queries) error {
-		_, err := f.link.Hello(f.ctx, q, "cl-1", manage, image, epoch, f.clock)
+		_, err := f.link.Hello(f.ctx, q, "cl-1", epoch, manage, image, updates, f.clock)
 		return err
 	})
 }
@@ -113,6 +164,9 @@ func (f *updFixture) offer(epoch int64) string {
 			if o.GetImage() != updTarget {
 				f.t.Errorf("the offer names %s", o.GetImage())
 			}
+			if string(o.GetBundle()) != string(f.sig.b) {
+				f.t.Errorf("the offer carries the bundle %q", o.GetBundle())
+			}
 			got = o.GetRequest()
 		}
 		return err
@@ -146,7 +200,7 @@ func TestAnUpdateIsOfferedOnlyToAManageAgentThatTakesIt(t *testing.T) {
 		t.Errorf("offered to a session that did not say it takes updates: %s", got)
 	}
 	// An agent of this session that said nothing of updates.
-	f.hello(true, updOld, 0)
+	f.helloIn(1, true, updOld, false)
 	if got := f.offer(1); got != "" {
 		t.Errorf("offered to an agent that does not take updates: %s", got)
 	}
@@ -257,7 +311,15 @@ func TestDoneByTheAgentsHelloAndRefusedByItsWord(t *testing.T) {
 	if got := f.read(u.Id); got.State != server.AgentUpdateSent {
 		t.Errorf("ended by the old image: %+v", got)
 	}
-	f.hello(true, updTarget, 3)
+	// Nor one of the session the update was given in, though it names the
+	// new image: the old pod reads its Deployment, which names it now.
+	f.hello(true, updTarget, 1)
+	if got := f.read(u.Id); got.State != server.AgentUpdateSent {
+		t.Errorf("ended by the session it was given in: %+v", got)
+	}
+	// A later session whose agent names the new digest under another tag
+	// ends it: the digest is what runs.
+	f.hello(true, strings.Replace(updTarget, ":v2@", ":latest@", 1), 3)
 	if got := f.read(u.Id); got.State != server.AgentUpdateDone || got.EndedAt == nil {
 		t.Errorf("after the new image: %+v", got)
 	}
@@ -363,7 +425,7 @@ func TestTheStoresUpdateWordsAreTheContracts(t *testing.T) {
 		return out
 	}
 	for _, d := range []string{"sqlite", "postgres"} {
-		sql, err := os.ReadFile("../../store/" + d + "/migrations/00025_agent_updates.sql")
+		sql, err := os.ReadFile("../../store/" + d + "/migrations/00026_agent_updates.sql")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -389,5 +451,218 @@ func TestTheStoresUpdateWordsAreTheContracts(t *testing.T) {
 		if !words("AgentUpdateReason")[w] {
 			t.Errorf("the agent's word %s is not a reason of the contract", w)
 		}
+	}
+}
+
+// A hub that cannot read the signature of its manage image makes no
+// update, and gives none: the agent would refuse it.
+func TestNoSignatureNoUpdate(t *testing.T) {
+	f := newUpdFixture(t)
+	f.sig.err = agentsig.ErrNoSignature
+	if c := f.conflict(); c != server.AgentUpdateConflictNoSignature {
+		t.Errorf("without a signature: %s", c)
+	}
+	// The signature went after the request was made.
+	f.sig.err = nil
+	u := f.create()
+	f.sig.err = agentsig.ErrNotBundle
+	if got := f.offer(1); got != "" {
+		t.Errorf("an update was given without a signature: %s", got)
+	}
+	if got := f.read(u.Id); got.State != server.AgentUpdateFailed || got.Reason == nil || *got.Reason != server.AgentUpdateReasonNoSignature {
+		t.Errorf("without a signature at the offer: %+v", got)
+	}
+	// Not read yet in the link's process: nothing is given and the update
+	// waits for the next poll.
+	g := newUpdFixture(t)
+	v := g.create()
+	g.sig.known = false
+	if got := g.offer(1); got != "" {
+		t.Errorf("an update was given before its signature was read: %s", got)
+	}
+	if got := g.read(v.Id); got.State != server.AgentUpdateRequested {
+		t.Errorf("waiting for the signature: %+v", got)
+	}
+	g.sig.known = true
+	if got := g.offer(1); got != v.Id {
+		t.Errorf("not given once the signature was read: %q", got)
+	}
+	// A hub without a source of signatures gives nothing.
+	h := newUpdFixture(t)
+	w := h.create()
+	h.link.Bundle = nil
+	if got := h.offer(1); got != "" {
+		t.Errorf("given without a source: %s", got)
+	}
+	if got := h.read(w.Id); got.State != server.AgentUpdateFailed || *got.Reason != server.AgentUpdateReasonNoSignature {
+		t.Errorf("without a source: %+v", got)
+	}
+}
+
+// The detail of a missing signature names what to do and nothing of the
+// registry's answer.
+func TestTheSignatureProblemIsWords(t *testing.T) {
+	secretish := errors.New("GET https://registry.example/token?scope=x: 401 Unauthorized body")
+	for _, err := range []error{agentsig.ErrNoSignature, agentsig.ErrNotBundle, agentsig.ErrTooLarge, secretish} {
+		p := signatureProblem(err)
+		if p == "" || strings.Contains(p, "registry.example") || strings.Contains(p, "401") {
+			t.Errorf("%v: %q", err, p)
+		}
+	}
+	if signatureProblem(nil) != "" {
+		t.Error("no error is a problem")
+	}
+}
+
+// Under the setting report the hub takes no update, and gives none.
+func TestNoUpdateUnderReport(t *testing.T) {
+	f := newUpdFixture(t)
+	f.write(func(q store.Queries) error { _, err := q.SetClusterApply(f.ctx, "cl-1", store.ApplyReport); return err })
+	if c := f.conflict(); c != server.AgentUpdateConflictApplyOff {
+		t.Errorf("under report: %s", c)
+	}
+	g := newUpdFixture(t)
+	u := g.create()
+	g.write(func(q store.Queries) error { _, err := q.SetClusterApply(g.ctx, "cl-1", store.ApplyReport); return err })
+	if got := g.offer(1); got != "" {
+		t.Errorf("given under report: %s", got)
+	}
+	if got := g.read(u.Id); got.State != server.AgentUpdateFailed || *got.Reason != server.AgentUpdateReasonApplyOff {
+		t.Errorf("under report at the offer: %+v", got)
+	}
+}
+
+// The update is given only against the image it was asked against, as the
+// agent says it in the session it is given in: one that says another fails
+// the update (its way back would name the wrong image); one that says none
+// is given nothing.
+func TestTheOfferHoldsTheImageAskedAgainst(t *testing.T) {
+	f := newUpdFixture(t)
+	u := f.create()
+	f.helloIn(2, true, "", true)
+	if got := f.offer(2); got != "" {
+		t.Errorf("given to an agent that said no image: %s", got)
+	}
+	if got := f.read(u.Id); got.State != server.AgentUpdateRequested {
+		t.Errorf("after a session with no image: %+v", got)
+	}
+	other := strings.Replace(updOld, "1111", "4444", 1)
+	f.hello(true, other, 3)
+	if got := f.offer(3); got != "" {
+		t.Errorf("given to an agent that runs another image: %s", got)
+	}
+	if got := f.read(u.Id); got.State != server.AgentUpdateFailed || *got.Reason != server.AgentUpdateReasonAgentChanged {
+		t.Errorf("after the agent changed: %+v", got)
+	}
+	// The same digest under another tag is the same image.
+	g := newUpdFixture(t)
+	v := g.create()
+	g.hello(true, strings.Replace(updOld, ":v1@", ":v1.0@", 1), 2)
+	if got := g.offer(2); got != v.Id {
+		t.Errorf("not given for the same digest under another tag: %q", got)
+	}
+}
+
+// No apply request while an agent update is open: the API refuses one,
+// and the link gives none that was made before, until the update ends.
+func TestNoApplyWhileAnUpdateIsOpen(t *testing.T) {
+	f := newUpdFixture(t)
+	u := f.create()
+	resp, err := f.s.CreateApplyRequest(f.ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: &server.ApplyRequestCreate{IntentVersion: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || r.Conflict != server.ApplyConflictAgentUpdateOpen {
+		t.Errorf("an apply request while an update is open: %#v", resp)
+	}
+	// An apply request already open when the update is sent (two API
+	// processes, or a row written around the rule) is not given.
+	f.offer(1)
+	f.write(func(q store.Queries) error {
+		return q.InsertApplyRequest(f.ctx, store.ApplyRequest{ID: "ar-000000000000000000000001", ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
+			State: string(server.ApplyPending), RequestedByKind: "anonymous", CreatedAt: store.Micros(f.clock), UpdatedAt: store.Micros(f.clock), Machines: "[]"})
+	})
+	apply := &ApplyLink{}
+	given := func() bool {
+		var got bool
+		f.write(func(q store.Queries) error {
+			o, _, err := apply.Offer(f.ctx, q, "cl-1", 1, f.clock)
+			got = o != nil
+			return err
+		})
+		return got
+	}
+	if given() {
+		t.Error("an apply request was given while an agent update is sent")
+	}
+	f.hello(true, updTarget, 2)
+	if got := f.read(u.Id); got.State != server.AgentUpdateDone {
+		t.Fatalf("the update: %+v", got)
+	}
+	if !given() {
+		t.Error("the apply request was not given after the update ended")
+	}
+}
+
+// A report is held to the cluster and the session it was given in; a
+// report of an ended update changes nothing; the end is in the audit log.
+func TestTheReportsGuards(t *testing.T) {
+	f := newUpdFixture(t)
+	f.link.Audit = audit.NewRecorder(f.db, nil, slog.New(slog.DiscardHandler))
+	u := f.create()
+	f.offer(1)
+	f.write(func(q store.Queries) error {
+		if known, _, err := f.link.Report(f.ctx, q, "cl-2", 1, u.Id, "noRight", f.clock); known || err != nil {
+			t.Errorf("a report from another cluster: %v, %v", known, err)
+		}
+		if known, _, err := f.link.Report(f.ctx, q, "cl-1", 1, "au-000000000000000000000000", "", f.clock); known || err != nil {
+			t.Errorf("a report of no update: %v, %v", known, err)
+		}
+		return nil
+	})
+	if got := f.read(u.Id); got.State != server.AgentUpdateSent || got.PatchedAt != nil {
+		t.Fatalf("changed by another cluster's report: %+v", got)
+	}
+	f.write(func(q store.Queries) error {
+		_, _, err := f.link.Report(f.ctx, q, "cl-1", 1, u.Id, "notNewer", f.clock)
+		return err
+	})
+	f.clock = f.clock.Add(time.Second)
+	f.write(func(q store.Queries) error {
+		known, _, err := f.link.Report(f.ctx, q, "cl-1", 1, u.Id, "", f.clock)
+		if !known {
+			t.Error("a report of an ended update is not taken")
+		}
+		return err
+	})
+	got := f.read(u.Id)
+	if got.State != server.AgentUpdateRefused || *got.Reason != server.AgentUpdateReasonNotNewer || got.PatchedAt != nil {
+		t.Errorf("an ended update was changed by a later report: %+v", got)
+	}
+	var entries []store.AuditEvent
+	f.write(func(q store.Queries) (err error) {
+		entries, err = q.ListAuditEvents(f.ctx, store.AuditFromStart(false, 10))
+		return err
+	})
+	if len(entries) != 1 || entries[0].Action != auditAgentUpdateEnd || entries[0].ResourceID.String != u.Id ||
+		entries[0].Outcome != string(audit.OutcomeFailed) || entries[0].Reason.String != "refused notNewer" || entries[0].ActorKind != string(audit.ActorSystem) {
+		t.Errorf("the audit log: %+v", entries)
+	}
+}
+
+// An agent that observes is shown no image, whatever it said.
+func TestAnObserveAgentShowsNoImage(t *testing.T) {
+	f := newUpdFixture(t)
+	f.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentMode(f.ctx, "cl-1", store.AgentObserve, false, 0, 0, 0)
+		return err
+	})
+	f.hello(false, updOld, 2)
+	resp, err := f.s.GetCluster(f.ctx, server.GetClusterRequestObject{Id: "cl-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := resp.(server.GetCluster200JSONResponse).Body; c.Attachment.AgentImage != nil {
+		t.Errorf("an agent that observes is shown the image %s", *c.Attachment.AgentImage)
 	}
 }

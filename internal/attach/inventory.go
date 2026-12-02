@@ -59,11 +59,11 @@ var TheNamespace = Object{
 // the order in which it deletes them.
 var Objects = []Object{
 	{"apps/v1", "Deployment", Namespace, AgentName, "attach",
-		"the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub"},
+		"the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself"},
 	{"rbac.authorization.k8s.io/v1", "RoleBinding", Namespace, ManageRBAC, "attach",
 		"only in the manage mode, from `manage.yaml`, which the owner applies: gives the Role below to the agent's service account"},
 	{"rbac.authorization.k8s.io/v1", "Role", Namespace, ManageRBAC, "attach",
-		"only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name, to change the image of its container to the hub's manage image; nothing else"},
+		"only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name: the rule covers the whole Deployment, and the agent's code changes only the image of its container, to the hub's manage image, a signed release newer than its own; nothing else"},
 	{"networking.k8s.io/v1", "NetworkPolicy", Namespace, AgentName, "attach",
 		"allows no connection into the agent's pod: its list of rules is written out empty, and attach reads it back. It does not limit connections out"},
 	{"talos.dev/v1alpha1", "ServiceAccount", Namespace, TalosServiceAccount, "attach",

@@ -11,6 +11,7 @@ import (
 	"github.com/minosfleet/minosd/internal/attach"
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/hub/agentsig"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/jointoken"
 	"github.com/minosfleet/minosd/internal/store"
@@ -41,6 +42,10 @@ type AttachLinks struct {
 	// AgentManageImage is the agent's image of the manage mode, pinned by
 	// digest; only read back by getAgentImages, never served in a manifest.
 	AgentManageImage string
+	// AgentManageBundle gives the signature bundle of AgentManageImage,
+	// which an agent update relays to the agent; nil when there is no
+	// manage image.
+	AgentManageBundle agentsig.Source
 	// LinkURL is the address the agent dials, https://host:port.
 	LinkURL string
 	// LinkCAPEM is the hub's link CA certificate.

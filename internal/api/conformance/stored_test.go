@@ -67,6 +67,10 @@ type storedHub struct {
 	// logs is everything the hub logged.
 	logs *lockedBuffer
 
+	// updateEpoch is the session of the agent's last Hello, as
+	// SayAgentImage says it.
+	updateEpoch int64
+
 	// linkCA is the link CA whose certificate the hub's attach links
 	// serve.
 	linkCA *pki.CA
@@ -241,7 +245,7 @@ func newStoredHub(t *testing.T, change func(*hub.APIOptions)) *storedHub {
 		},
 		KeepAlive: streamInterval,
 		AttachLinks: apiserver.AttachLinks{PublicURL: testPublicURL, AgentImage: testAgentImage, AgentManageImage: testAgentManageImage, LinkURL: "https://link.example.test:8443",
-			LinkCAPEM: linkCA.CertificatePEM(), Pin: testPin},
+			LinkCAPEM: linkCA.CertificatePEM(), Pin: testPin, AgentManageBundle: testBundle{}},
 		// The tests fetch many links from one address; the limit has a
 		// test of its own.
 		AttachFetchBurst: 10000,
@@ -442,10 +446,20 @@ func (s *storedHub) SetAgentMode(clusterID string, manage, chooses bool) error {
 	return err
 }
 
+// testBundle stands in for the signature of the manage image: the hub
+// relays it and checks nothing of it beyond its form.
+type testBundle struct{}
+
+func (testBundle) Bundle(context.Context) ([]byte, error) { return testBundleJSON, nil }
+
+func (testBundle) Peek() ([]byte, error, bool) { return testBundleJSON, nil, true }
+
+var testBundleJSON = []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`)
+
 // updateLink is the hub's side of agent updates on the agent link, on the
 // store of this hub.
 func (s *storedHub) updateLink() *apiserver.UpdateLink {
-	return &apiserver.UpdateLink{Audit: s.api.Audit, Events: func() events.Publisher { return s.api.Events }, Image: testAgentManageImage}
+	return &apiserver.UpdateLink{Audit: s.api.Audit, Events: func() events.Publisher { return s.api.Events }, Image: testAgentManageImage, Bundle: testBundle{}}
 }
 
 // storedWrite runs fn in a transaction of the store and announces after it.
@@ -468,7 +482,9 @@ func (s *storedHub) SayAgentImage(clusterID, image string) error {
 		if err != nil {
 			return nil, err
 		}
-		return s.updateLink().Hello(ctx, q, clusterID, c.AgentMode == store.AgentManage, image, 1, time.Now().UTC())
+		// Each Hello is a new session of the agent.
+		s.updateEpoch++
+		return s.updateLink().Hello(ctx, q, clusterID, s.updateEpoch, c.AgentMode == store.AgentManage, image, s.updateEpoch, time.Now().UTC())
 	})
 }
 
@@ -485,7 +501,7 @@ func (s *storedHub) ReportAgentUpdate(id, refused string) error {
 	if u.State == string(server.AgentUpdateRequested) {
 		offered := false
 		if err := s.storedWrite(func(q store.Queries) (func(), error) {
-			offer, announce, err := link.Offer(ctx, q, u.ClusterID, 1, time.Now().UTC())
+			offer, announce, err := link.Offer(ctx, q, u.ClusterID, s.updateEpoch, time.Now().UTC())
 			offered = offer.GetRequest() == id
 			return announce, err
 		}); err != nil {
@@ -497,7 +513,7 @@ func (s *storedHub) ReportAgentUpdate(id, refused string) error {
 	}
 	known := false
 	if err := s.storedWrite(func(q store.Queries) (func(), error) {
-		k, announce, err := link.Report(ctx, q, u.ClusterID, 1, id, refused, time.Now().UTC())
+		k, announce, err := link.Report(ctx, q, u.ClusterID, s.updateEpoch, id, refused, time.Now().UTC())
 		known = k
 		return announce, err
 	}); err != nil {

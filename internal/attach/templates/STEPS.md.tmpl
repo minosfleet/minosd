@@ -94,7 +94,11 @@ The agent of `agent.yaml` observes: it holds no code that changes a
 machine and may create nothing. To let it apply the cluster's intent when
 it is asked to, apply `manage.yaml`: the agent's Deployment with the manage
 image and `--mode=manage`, and the Role and RoleBinding
-`minosd-agent-manage`, which let it create Events in `minosd-system`.
+`minosd-agent-manage`, which let it create Events in `minosd-system`, and
+get and patch its own Deployment `minosd-agent`: the rule covers the whole
+Deployment, and the agent's code changes only its image, when an update is
+asked for through the hub, and only to a signed release of the manage agent
+newer than its own.
 
 ```sh
 kubectl --kubeconfig <kubeconfig> --context <context> \

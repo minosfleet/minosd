@@ -635,6 +635,10 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
+		updating, err := openAgentUpdate(ctx, q, req.ClusterId, now, s.agentUpdateLost())
+		if err != nil {
+			return err
+		}
 		switch {
 		case c.ApplySetting != store.ApplyOnRequest:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's setting apply is report: the hub takes no apply request for it", server.ApplyConflictApplyOff))
@@ -675,6 +679,10 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			} else {
 				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent changed while the request was made; read it again", server.ApplyConflictIntentNotCurrent))
 			}
+			return nil
+		case updating:
+			// The agent's pod is about to be replaced: a run would end with it.
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.ApplyConflictAgentUpdateOpen))
 			return nil
 		case openOf(rows) != nil:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen))
@@ -1054,6 +1062,15 @@ func (a *ApplyLink) lost() time.Duration {
 	return ApplyLost
 }
 
+// updateLost is how long an agent update stays open, as UpdateLink
+// counts it: Lost when set (tests), AgentUpdateLost otherwise.
+func (a *ApplyLink) updateLost() time.Duration {
+	if a.Lost > 0 {
+		return a.Lost
+	}
+	return AgentUpdateLost
+}
+
 func (a *ApplyLink) ender() *applyEnder { return &applyEnder{audit: a.Audit, batch: &events.Batch{}} }
 
 func (a *ApplyLink) announce(e *applyEnder) func() {
@@ -1146,6 +1163,12 @@ func (a *ApplyLink) Offer(ctx context.Context, q store.Queries, clusterID string
 		// The setting is written with the cancel of the open requests; a
 		// request that is open under report is not given.
 		return nil, a.announce(e), nil
+	}
+	// Nor while an agent update of the cluster is open: the agent's pod is
+	// about to be replaced, and the run would end with it. The request
+	// waits; it is offered once the update has ended.
+	if updating, err := openAgentUpdate(ctx, q, clusterID, now, a.updateLost()); err != nil || updating {
+		return nil, a.announce(e), err
 	}
 	cur, found, err := readIntentSet(ctx, q, clusterID)
 	if err != nil {

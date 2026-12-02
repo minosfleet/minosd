@@ -119,13 +119,30 @@ export const AgentUpdateReason = {
   AgentUpdateReasonNotBack: 'notBack',
   AgentUpdateReasonAgentObserves: 'agentObserves',
   AgentUpdateReasonHubImageChanged: 'hubImageChanged',
+  AgentUpdateReasonOwnedElsewhere: 'ownedElsewhere',
+  AgentUpdateReasonNotOnlyImage: 'notOnlyImage',
+  AgentUpdateReasonSignatureMissing: 'signatureMissing',
+  AgentUpdateReasonSignatureInvalid: 'signatureInvalid',
+  AgentUpdateReasonSignerNotRelease: 'signerNotRelease',
+  AgentUpdateReasonOtherDigest: 'otherDigest',
+  AgentUpdateReasonNotSignature: 'notSignature',
+  AgentUpdateReasonOtherAgentImage: 'otherAgentImage',
+  AgentUpdateReasonVersionNotSigned: 'versionNotSigned',
+  AgentUpdateReasonNotNewer: 'notNewer',
+  AgentUpdateReasonOwnVersionUnknown: 'ownVersionUnknown',
+  AgentUpdateReasonNoSignature: 'noSignature',
+  AgentUpdateReasonAgentChanged: 'agentChanged',
+  AgentUpdateReasonApplyOff: 'applyOff',
 } as const;
 
 /**
  * The owner's request that the cluster's agent change the image of its own container to the hub's
  * manage image. Only for a cluster whose agent is in the manage mode (which the owner sets in the
  * cluster; the hub cannot) and says the image it runs. The agent changes only that image, of the same
- * repository and pinned by digest, in its own Deployment, and refuses anything else.
+ * repository and pinned by digest, in its own Deployment, and refuses anything else. It takes the image
+ * only when the image's signature, which the hub relays, shows it is this project's release of the
+ * manage agent, made by its release workflow at a release tag, of a version higher than the agent's
+ * own; it checks that itself, offline, against the Sigstore trusted root built into it.
  *
  * The agent's Deployment is Recreate: the old pod goes before the new one starts. If the new image
  * does not start, the cluster has no agent and is shown disconnected, and minosd cannot roll back;
@@ -180,6 +197,8 @@ export const AgentUpdateConflict = {
   AgentUpdateConflictOtherRepository: 'otherRepository',
   AgentUpdateConflictUpdateOpen: 'updateOpen',
   AgentUpdateConflictApplyOpen: 'applyOpen',
+  AgentUpdateConflictNoSignature: 'noSignature',
+  AgentUpdateConflictApplyOff: 'applyOff',
 } as const;
 
 /**
@@ -238,6 +257,7 @@ export const ApplyConflict = {
   ApplyConflictAgentCannotRemove: 'agentCannotRemove',
   ApplyConflictMachineLayerUnresolved: 'machineLayerUnresolved',
   ApplyConflictAgentCannotBatch: 'agentCannotBatch',
+  ApplyConflictAgentUpdateOpen: 'agentUpdateOpen',
 } as const;
 
 /**

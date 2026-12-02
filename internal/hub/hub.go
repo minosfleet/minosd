@@ -27,6 +27,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/hub/agentsig"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/intent/intentview"
@@ -254,6 +255,25 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 	defer st.Close()
 	st.Observe(metrics)
 
+	// The signature bundle of the manage image, which agent updates relay:
+	// an operator's file is read now, and refused now when it is not one.
+	signatures, err := agentsig.New(cfg.AgentManageImage, cfg.AgentManageImageBundleFile, nil)
+	if err != nil {
+		return err
+	}
+
+	if signatures != nil {
+		// Read at once, in the background, so that the first agent update
+		// finds it; what went wrong is said now, not at the first request.
+		go func() {
+			if _, err := signatures.Bundle(ctx); err != nil && ctx.Err() == nil {
+				log.WarnContext(ctx, "the signature of the manage image could not be read: agent updates are refused until it can be (it is read again a minute after a failure)", "image", cfg.AgentManageImage, "error", err.Error())
+				return
+			}
+			log.InfoContext(ctx, "the signature of the manage image was read; agent updates relay it", "image", cfg.AgentManageImage)
+		}()
+	}
+
 	replica := replicaID()
 	log.InfoContext(ctx, "minosd starts", "version", version, "role", string(cfg.Role), "replica", replica)
 
@@ -337,6 +357,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 				Audit:  audit.NewRecorder(st, lazyEvents(func() events.Publisher { return linkEvents }), log),
 				Events: func() events.Publisher { return linkEvents },
 				Image:  cfg.AgentManageImage,
+				Bundle: signatures,
 			},
 			// The API of this process tells the link of requests made and
 			// canceled; a link alone in its process says nothing of it.
@@ -407,6 +428,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		if err != nil {
 			return err
 		}
+		links.AgentManageBundle = signatures
 		if linkCAPEM == nil {
 			// No agent link in this process: the link CA certificate is
 			// read from the store at each use, or from a file checked
