@@ -14,10 +14,12 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-None. A cluster whose agent is of an earlier release keeps showing its
-machines by address until its agent is updated. An agent of this release
-sends host names in clear only to a hub that says it takes them, so an
-older hub (a rollback) still takes its reports.
+A cluster whose agent is of an earlier release keeps showing its machines
+by address until its agent is updated. An agent of this release sends host
+names in clear only to a hub that says it takes them, decided when its
+session begins: after rolling the hub back to an earlier release, restart
+the agents' pods (`kubectl rollout restart deployment/minosd-agent -n
+minosd-system`) so that they report to it again.
 
 ### Observation
 
@@ -28,7 +30,7 @@ older hub (a rollback) still takes its reports.
   there. `Machine.hostname` holds that name, or the machine's address when
   the agent sent a digest; the address stays first in `addresses`. The
   console shows the name with the addresses beside it
-  ([ADR-0093](docs/adr/0094-member-host-names-in-clear.md)).
+  ([ADR-0094](docs/adr/0094-member-host-names-in-clear.md)).
 
 ### Console
 
