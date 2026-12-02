@@ -77,12 +77,18 @@ for values in "${valuesFiles[@]}"; do
   links=$(count 'minosd.io/serves-link: "true"' "$pods")
   [ $((links + $(count 'minosd.io/serves-link: "false"' "$pods"))) -eq "$n" ] ||
     fail "$name: not every pod says whether it serves the agent link"
-  for line in '- name: MINOSD_LINK_LISTEN' '- name: MINOSD_LINK_PUBLIC_ADDRESS' '- name: MINOSD_LINK_CA_CERT_FILE' \
+  for line in '- name: MINOSD_LINK_LISTEN' '- name: MINOSD_LINK_CA_CERT_FILE' \
       '- name: MINOSD_LINK_CA_KEY_FILE' 'value: /var/lib/minosd/link-ca.crt' 'value: /var/lib/minosd/link-ca.key' \
       'containerPort: 8443'; do
     [ "$(count "$line" "$pods")" -eq "$links" ] ||
       fail "$name: \"$line\" appears $(count "$line" "$pods") times for $links pods that serve the agent link"
   done
+  # The address agents reach the link at is on every pod that serves the
+  # link or the API: the API names it in every attach link it makes, and
+  # without it refuses to make one.
+  apis=$(count '- --role=api' "$pods")
+  [ "$(count '- name: MINOSD_LINK_PUBLIC_ADDRESS' "$pods")" -eq $((links + apis)) ] ||
+    fail "$name: MINOSD_LINK_PUBLIC_ADDRESS appears $(count '- name: MINOSD_LINK_PUBLIC_ADDRESS' "$pods") times for $links pods that serve the agent link and $apis that serve only the API"
   [ "$(grep -c 'link-ca' <<<"$pods" || true)" -eq $((2 * links)) ] ||
     fail "$name: the link CA is named somewhere besides its two paths on the data volume"
   [ "$(count 'fsGroupChangePolicy: OnRootMismatch' "$pods")" -eq "$n" ] && ! grep -q 'fsGroupChangePolicy: Always' <<<"$pods" ||

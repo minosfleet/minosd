@@ -152,13 +152,15 @@ end
 begin "notes: the role api alone names no link Service"
 notes --set roles.all.enabled=false --set roles.api.enabled=true
 has 1 'kubectl -n minosd port-forward svc/minosd 8080:8080'
-lacks 'minosd-link'
+lacks 'Service minosd-link'
 matches 'No role of this release serves the agent link'
+has 1 'Attach links made here name minosd-link.example.com:8443 as the address agents dial: it must lead to that gateway.'
 has 1 'kubectl -n minosd rollout status deployment/minosd-api --timeout=3m'
 end
 begin "notes: the role gateway alone names no API Service and no port-forward to it"
 notes --set roles.all.enabled=false --set roles.gateway.enabled=true
 lacks 'port-forward'
+lacks 'Attach links made here'
 lacks 'Service minosd,'
 matches 'No role of this release serves the API'
 matches 'publish the Service minosd-link'
@@ -297,6 +299,16 @@ sum=$(grep -E '^ *checksum/store: [0-9a-f]{64}$' <<<"$out" | sort -u)
   bad "not one checksum on the three Deployments: $sum"
 render templates/deployment.yaml "${pg[@]}" --set store.postgres.port=5433
 ! grep -qF -- "$sum" <<<"$out" || bad "the checksum did not change with the port"
+end
+begin "postgres: the API pods carry the address agents reach the link at, for attach links; the worker does not"
+render templates/deployment.yaml "${pg[@]}"
+has 2 '- name: MINOSD_LINK_PUBLIC_ADDRESS'
+has 2 'value: "minosd-link.example.com:8443"'
+api=$(awk '/^kind: Deployment/ { d = "" } { d = d $0 "\n" } /- --role=api$/ { a = 1 } /^---/ && a { print d; a = 0 } END { if (a) print d }' <<<"$out")
+grep -qF -- '- name: MINOSD_LINK_PUBLIC_ADDRESS' <<<"$api" || bad "the Deployment of the role api has no MINOSD_LINK_PUBLIC_ADDRESS"
+render templates/deployment.yaml "${pg[@]}" --set roles.gateway.enabled=false
+has 1 '- name: MINOSD_LINK_PUBLIC_ADDRESS'
+has 0 '- name: MINOSD_LINK_LISTEN'
 end
 begin "postgres: the network policy lets the hub out to the store's port"
 render templates/networkpolicy.yaml "${pg[@]}" --set store.postgres.port=6432
