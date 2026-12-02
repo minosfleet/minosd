@@ -2391,6 +2391,14 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) { r, err := h.c.ListOperationsWithResponse(ctx, nil); return code(r, err) },
 		func() (int, []byte, error) { r, err := h.c.GetOperationWithResponse(ctx, op.Id); return code(r, err) },
+		func() (int, []byte, error) {
+			r, err := h.c.ListNotificationsWithResponse(ctx, nil)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetNotificationReadMarkWithResponse(ctx)
+			return code(r, err)
+		},
 		func() (int, []byte, error) { r, err := h.c.ListUsersWithResponse(ctx, nil); return code(r, err) },
 		func() (int, []byte, error) { r, err := h.c.GetUserWithResponse(ctx, user.Id); return code(r, err) },
 		func() (int, []byte, error) { r, err := h.c.ListGroupsWithResponse(ctx, nil); return code(r, err) },

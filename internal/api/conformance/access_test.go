@@ -306,15 +306,17 @@ func TestPermissions(t *testing.T) {
 	// as little as possible: a replace with a stale If-Match answers 412, a
 	// delete of something that is not there answers 404.
 	bodies := map[string]string{
-		"createCluster":      `{"name":"perm-made-by-%CALLER%"}`,
-		"replaceCluster":     `{"name":"perm-renamed-by-%CALLER%"}`,
-		"createJoinToken":    `{"expiresAt":"%LATER%"}`,
-		"createAttachLink":   `{"expiresInSeconds":900}`,
-		"createUser":         `{"issuer":"https://issuer.example","subject":"made-by-%CALLER%","disabled":false}`,
-		"replaceUser":        `{"disabled":true}`,
-		"createRoleBinding":  `{"subject":{"kind":"group","id":"perm-unused-group-2"},"role":"viewer","scope":"fleet","clusterIds":[]}`,
-		"replaceRoleBinding": `{"role":"operator","scope":"fleet","clusterIds":[]}`,
-		"createToken":        `{"description":"by %CALLER%","role":"viewer","scope":"clusters","clusterIds":["%A%"],"expiresAt":"%LATER%"}`,
+		"createCluster":  `{"name":"perm-made-by-%CALLER%"}`,
+		"replaceCluster": `{"name":"perm-renamed-by-%CALLER%"}`,
+		// A mark of 0 moves no mark: the call changes nothing.
+		"replaceNotificationReadMark": `{"readThrough":0}`,
+		"createJoinToken":             `{"expiresAt":"%LATER%"}`,
+		"createAttachLink":            `{"expiresInSeconds":900}`,
+		"createUser":                  `{"issuer":"https://issuer.example","subject":"made-by-%CALLER%","disabled":false}`,
+		"replaceUser":                 `{"disabled":true}`,
+		"createRoleBinding":           `{"subject":{"kind":"group","id":"perm-unused-group-2"},"role":"viewer","scope":"fleet","clusterIds":[]}`,
+		"replaceRoleBinding":          `{"role":"operator","scope":"fleet","clusterIds":[]}`,
+		"createToken":                 `{"description":"by %CALLER%","role":"viewer","scope":"clusters","clusterIds":["%A%"],"expiresAt":"%LATER%"}`,
 		// The first caller let through declares cluster a's intent; the
 		// next get 409, a replace with a stale If-Match 412.
 		"createClusterIntent":  `{"patches":"machine:\n  sysctls:\n    perm.by: \"%CALLER%\"\n"}`,
