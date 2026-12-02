@@ -39,7 +39,9 @@ type fakeTalos struct {
 	// slowNodeIP names a machine whose node IP read never answers; the
 	// rest of it answers.
 	slowNodeIP string
-	closed     int
+	// etcd, when set, is the etcd member list every control plane answers.
+	etcd   []EtcdMember
+	closed int
 }
 
 var errDown = errors.New("LEAK-machine-down")
@@ -87,6 +89,9 @@ func (f *fakeTalos) Services(_ context.Context, node string) ([]Service, error) 
 func (f *fakeTalos) EtcdMembers(_ context.Context, node string) ([]EtcdMember, error) {
 	if f.down[node] {
 		return nil, errDown
+	}
+	if f.etcd != nil {
+		return f.etcd, nil
 	}
 	return []EtcdMember{{ID: 0xabc, Hostname: "cp-1"}}, nil
 }
@@ -336,18 +341,20 @@ func TestCollectFailsClosed(t *testing.T) {
 }
 
 // What Talos reports about the machines is held to the same rules as the
-// configuration: no host name in clear, no address with a zone, and a
-// machine that cannot be named by an address is a problem, not a silence.
+// configuration: no host name in clear out of the form of a DNS name, no
+// address with a zone, and a machine that cannot be named by an address is
+// a problem, not a silence.
 func TestCollectMembers(t *testing.T) {
 	a, b := "10.0.0.2", "10.0.0.4"
 	zoned := netip.MustParseAddr("fe80::1%MinosdMarkerZone")
 	f := &fakeTalos{
 		members: []Member{
-			{ID: "n1", Hostname: "hunter2-db-prod", MachineType: "controlplane", ControlPlane: true, Addresses: []netip.Addr{netip.MustParseAddr(a)}},
-			{ID: "n2", Hostname: "hunter2-web-prod", MachineType: "worker", Addresses: []netip.Addr{zoned, netip.MustParseAddr(b)}},
-			{ID: "n3", Hostname: "hunter2-only-zoned", MachineType: "worker", Addresses: []netip.Addr{zoned}},
-			{ID: "n4", Hostname: "hunter2-no-address", MachineType: "worker"},
+			{ID: "n1", Hostname: "hunter2-DB-Prod", MachineType: "controlplane", ControlPlane: true, Addresses: []netip.Addr{netip.MustParseAddr(a)}},
+			{ID: "n2", Hostname: "hunter2_web_prod", MachineType: "worker", Addresses: []netip.Addr{zoned, netip.MustParseAddr(b)}},
+			{ID: "n3", Hostname: "hunter2 only zoned", MachineType: "worker", Addresses: []netip.Addr{zoned}},
+			{ID: "n4", Hostname: "hunter2-no-address.", MachineType: "worker"},
 		},
+		etcd:     []EtcdMember{{ID: 0xabc, Hostname: "hunter2.example.com."}},
 		versions: map[string]Version{a: {Tag: "v1.14.5"}, b: {Tag: "v1.14.5"}},
 		configs:  map[string][]byte{a: generatedConfig(t, machine.TypeControlPlane), b: generatedConfig(t, machine.TypeWorker)},
 	}
@@ -357,7 +364,7 @@ func TestCollectMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ := json.Marshal(snap)
-	for _, text := range []string{"hunter2", "MinosdMarkerZone", "fe80::1%", "cp-1"} {
+	for _, text := range []string{"hunter2", "MinosdMarkerZone", "fe80::1%"} {
 		if strings.Contains(string(out), text) {
 			t.Errorf("LEAK: the text %q of a member is in the snapshot", text)
 		}
@@ -410,6 +417,82 @@ func TestCollectMembers(t *testing.T) {
 	c.Nodes = []string{"fe80::1%MinosdMarkerZone"}
 	if _, err := c.Collect(context.Background()); err == nil || strings.Contains(err.Error(), "MinosdMarkerZone") {
 		t.Errorf("a node with a zone was taken, or its text is in the error: %v", err)
+	}
+}
+
+// A member's host name, and an etcd member's, leaves in clear only in the
+// strict form of a DNS name: lower-case labels of letters, digits and inner
+// "-", each of 1 to 63 characters, at most 253 in all, no trailing dot.
+// Anything else leaves as the keyed digest it always was. The member's id
+// (its node name) stays a digest whatever its form.
+func TestCollectSendsAHostNameInClearOnlyInForm(t *testing.T) {
+	label := strings.Repeat("h", 63)
+	longest := label + "." + label + "." + label + "." + strings.Repeat("h", 61) // 253
+	for _, c := range []struct {
+		name  string
+		clear bool
+	}{
+		{"cp-1", true},
+		{"node-17.example.com", true},
+		{"10", true},
+		{label, true},
+		{longest, true},
+		{"CP-1", false},
+		{"Cp-1", false},
+		{"cp_1", false},
+		{"cp 1", false},
+		{"cp-1.", false},
+		{".cp-1", false},
+		{"-cp", false},
+		{"cp-", false},
+		{"a..b", false},
+		{label + "h", false},
+		{longest + "h", false},
+		{"cp-1\n", false},
+		{"user:pass@cp-1", false},
+		{"key=value", false},
+		{"", false},
+	} {
+		addr := "10.0.0.2"
+		f := &fakeTalos{
+			members:  []Member{{ID: c.name, Hostname: c.name, MachineType: "controlplane", ControlPlane: true, Addresses: []netip.Addr{netip.MustParseAddr(addr)}}},
+			versions: map[string]Version{addr: {Tag: "v1.14.5"}},
+			configs:  map[string][]byte{addr: generatedConfig(t, machine.TypeControlPlane)},
+			etcd:     []EtcdMember{{ID: 0xabc, Hostname: c.name}},
+		}
+		key := testKey(t)
+		snap, err := collector(f, key).Collect(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := 0
+		for _, o := range snap.Objects {
+			if o.Kind != KindMember && o.Kind != KindEtcdMember {
+				continue
+			}
+			for _, fl := range o.Fields {
+				switch {
+				case fl.Path == "id":
+					if fl.Value != key.Digest(o.Kind, "id", []byte("s:"+c.name)) {
+						t.Errorf("%q: the member's id is not its digest", c.name)
+					}
+				case fl.Path != "hostname":
+				case c.clear:
+					seen++
+					if fl.Value.Kind != KindClear || fl.Value.Clear != c.name {
+						t.Errorf("%q: the host name of a %s in the form of a DNS name is not in clear", c.name, o.Kind)
+					}
+				default:
+					seen++
+					if fl.Value != key.Digest(o.Kind, "hostname", []byte("s:"+c.name)) {
+						t.Errorf("LEAK: %q: the host name of a %s out of form is not its digest", c.name, o.Kind)
+					}
+				}
+			}
+		}
+		if seen != 2 {
+			t.Errorf("%q: %d host name fields, want 2 (a member and an etcd member)", c.name, seen)
+		}
 	}
 }
 

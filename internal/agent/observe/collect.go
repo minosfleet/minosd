@@ -500,9 +500,11 @@ func (b *builder) add(o Object) {
 func (b *builder) member(addr string, m Member) {
 	o := Object{Machine: addr, Kind: KindMember}
 	o.Fields = append(o.Fields,
-		// A host name is the owner's text, and a digest in the configuration
-		// too. Machines are told apart by their addresses.
-		b.digest(KindMember, "hostname", m.Hostname),
+		// A host name is the owner's text. It leaves in clear only in the
+		// strict form of a DNS name, which has no room for a sentence, a
+		// URL or a key; any other text is a digest. In the configuration it
+		// stays a digest. Machines are still told apart by their addresses.
+		b.formed(KindMember, "hostname", allowlist.FormatHostname, m.Hostname),
 		b.word(KindMember, "machineType", m.MachineType),
 		flag("controlPlane", m.ControlPlane),
 		// The member's identifier in the cluster is the owner's choice of
@@ -572,7 +574,7 @@ func (b *builder) etcdMember(addr string, m EtcdMember) {
 	b.add(Object{Machine: addr, Kind: KindEtcdMember,
 		Name: Value{Kind: KindClear, Clear: strconv.FormatUint(m.ID, 16)},
 		Fields: []Field{
-			b.digest(KindEtcdMember, "hostname", m.Hostname),
+			b.formed(KindEtcdMember, "hostname", allowlist.FormatHostname, m.Hostname),
 			flag("learner", m.Learner),
 		}})
 }

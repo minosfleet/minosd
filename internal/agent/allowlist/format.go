@@ -57,6 +57,14 @@ const (
 	// commit count and hash of a build between releases. It has no part
 	// that takes free text. It is not a form of the reviewed list.
 	FormatVersion Format = "version"
+	// FormatHostname is a host name as a DNS name in its strict form:
+	// labels of lower-case letters, digits and inner "-", each of 1 to 63
+	// characters, joined by dots, at most 253 characters in all, with no
+	// trailing dot. It leaves no room for a sentence, a key=value pair, a
+	// URL or a PEM block. It is the form of the host name Talos reports of a
+	// member, and not a form of the reviewed list: in a configuration a host
+	// name stays a digest.
+	FormatHostname Format = "hostname"
 	// FormatImage is a container image reference with a registry host.
 	FormatImage Format = "image"
 	// FormatIP is an IP address written as a string.
@@ -73,11 +81,15 @@ const APIVersion = "v1alpha1"
 // MaxClear is the longest text sent in clear, in bytes.
 const MaxClear = 512
 
+// maxHostname is the longest host name of FormatHostname (RFC 1123).
+const maxHostname = 253
+
 var (
 	reEnum      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._:+/-]{0,63}$`)
 	rePortRange = regexp.MustCompile(`^[0-9]{1,5}(-[0-9]{1,5})?$`)
 	reSize      = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)? ?([A-Za-z]{1,3}|%)?$`)
 	reName      = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$`)
+	reHostname  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 	reVersion   = regexp.MustCompile(`^v?[0-9]{1,5}\.[0-9]{1,5}(\.[0-9]{1,5})?(-(alpha|beta|rc)\.[0-9]{1,3})?(-[0-9]{1,5}-g[0-9a-f]{7,40})?(-dirty)?$`)
 	// host[:port]/path[:tag][@sha256:digest]. The host needs a dot, a port
 	// or to be "localhost", so that one bare word is never an image.
@@ -120,6 +132,7 @@ var StringFormats = map[Format]func(string) (string, bool){
 	FormatName:       matching(reName),
 	FormatKeyword:    func(s string) (string, bool) { return s, keywords[s] },
 	FormatVersion:    matching(reVersion),
+	FormatHostname:   func(s string) (string, bool) { return s, len(s) <= maxHostname && reHostname.MatchString(s) },
 	FormatImage:      matching(reImage),
 	FormatIP:         func(s string) (string, bool) { return parsed(FormatAddr, s) },
 	FormatCIDR:       func(s string) (string, bool) { return parsed(FormatPrefix, s) },

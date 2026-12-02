@@ -54,6 +54,8 @@ func TestWhatAChunkMayCarry(t *testing.T) {
 		"a status":                     object(KindMachineStatus, "ready", clear("false"), "stage", clear("running"), "unmetConditions[0].name", clear("nodeReady"), "unmetConditions[0].reason", digest(32)),
 		"a service":                    service,
 		"an etcd member":               etcd,
+		"a member's host name in clear, in the form of a DNS name": object(KindMember, "hostname", clear("cp-1.example.com")),
+		"an etcd member's host name in clear":                      object(KindEtcdMember, "hostname", clear("cp-1")),
 		"clear values of a configuration": object(legacy, "cluster.network.podSubnets[0]", clear("10.244.0.0/16"),
 			"machine.kubelet.image", clear("ghcr.io/siderolabs/kubelet:v1.34.1"), "machine.type", clear("worker")),
 		"digests and withheld values of a configuration": object(legacy, "cluster.clusterName", digest(32), "machine.kubelet.image", digest(32),
@@ -91,7 +93,14 @@ func TestWhatAChunkMayNotCarry(t *testing.T) {
 		o    *linkv1alpha1.ObservedObject
 		want string
 	}{
-		"a host name in clear":                                        {object(KindMember, "hostname", clear(marker)), notAllowed},
+		"a host name in clear out of form":                            {object(KindMember, "hostname", clear(marker)), notAllowed},
+		"a host name with an underscore":                              {object(KindMember, "hostname", clear("cp_1")), notAllowed},
+		"a host name with a space":                                    {object(KindMember, "hostname", clear("cp 1")), notAllowed},
+		"a host name with a trailing dot":                             {object(KindMember, "hostname", clear("cp-1.")), notAllowed},
+		"a host name of 254 characters":                               {object(KindMember, "hostname", clear(strings.Repeat(strings.Repeat("h", 63)+".", 3)+strings.Repeat("h", 62))), notAllowed},
+		"a host name with a label of 64 characters":                   {object(KindMember, "hostname", clear(strings.Repeat("h", 64))), notAllowed},
+		"an etcd member's host name in clear out of form":             {object(KindEtcdMember, "hostname", clear(marker)), notAllowed},
+		"a member's id in clear, even in the form of a host name":     {object(KindMember, "id", clear("cp-1")), notAllowed},
 		"a sentence where a word stands":                              {object(KindService, "state", clear("Running "+marker)), notAllowed},
 		"an address with a zone":                                      {object(KindMember, "addresses[0]", clear("fe80::1%eth0")), notAllowed},
 		"a path Talos does not report":                                {object(KindMember, "hostname2", digest(32)), unknownPath},

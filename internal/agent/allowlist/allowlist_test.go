@@ -154,6 +154,9 @@ func TestStringForms(t *testing.T) {
 			[]string{"", "busybox", "user:pass@host/img", "ghcr.io/A/b", "https://ghcr.io/a/b", "ghcr.io/a b", "word"}},
 		{FormatIP, []string{"10.0.0.1", "fd00::1"}, []string{"", "10.0.0", "host", "10.0.0.1/24", "fe80::1%eth0"}},
 		{FormatCIDR, []string{"10.244.0.0/16", "fd00::/64"}, []string{"", "10.0.0.1", "!10.0.0.0/8", "a/b"}},
+		{FormatHostname, []string{"cp-1", "a", "10", "node-17.example.com", strings.Repeat("a", 63), longHost(253)},
+			[]string{"", "CP-1", "Cp-1", "cp_1", "cp 1", "cp-1.", ".cp-1", "-a", "a-", "a..b", "a.-b", strings.Repeat("a", 64), longHost(254),
+				"a/b", "user:pass", "a=b", "x\n", "\u00e9t\u00e9", "-----BEGIN"}},
 		{FormatKind, []string{"KubeletConfig", "HostnameConfig"}, []string{"", "a b", "a.b", "1a", "v1alpha1", "kubeletconfig", "OwnerSecretToken1234567890abcdefXYZ"}},
 		{FormatAPIVersion, []string{"v1alpha1"}, []string{"", "v1alpha2", "V1alpha1", "v1alpha1 ", "OwnerSecretToken1234567890abcdefXYZ"}},
 	}
@@ -169,6 +172,19 @@ func TestStringForms(t *testing.T) {
 			}
 		}
 	}
+}
+
+// longHost returns a host name of n characters (n >= 63) in labels of at
+// most 63.
+func longHost(n int) string {
+	var b strings.Builder
+	for b.Len() < n {
+		if b.Len() > 0 {
+			b.WriteByte('.')
+		}
+		b.WriteString(strings.Repeat("h", min(63, n-b.Len())))
+	}
+	return b.String()
 }
 
 // A form is tied to the shape it was listed for: a string is never rendered
@@ -327,6 +343,10 @@ func TestReviewedRefuses(t *testing.T) {
 		"SideroLinkConfig\tapiUrl\tname\ta URL with a token",
 		"WireguardConfig\tprivateKey\tname\ta key",
 		"RegistryAuthConfig\tusername\tname\ta credential",
+		// The host-name form is for what Talos reports of a member, never
+		// for the configuration, even at a path without a "never" word.
+		"KubeletConfig\tnodeIP.validSubnets[]\thostname\tnot a host name of a member",
+		"HostnameConfig\thostname\thostname\ta host name in the configuration",
 	} {
 		data := append(append([]byte{}, ReviewedData()...), []byte(row+"\n")...)
 		if _, err := ParseReviewed(data); err == nil || !strings.Contains(err.Error(), "cannot be in clear") {
