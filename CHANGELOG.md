@@ -3,73 +3,85 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.4
 
-### Added
-
-- The etcd members table says whether each member is healthy and which
-  machine runs it. Each control plane's etcd reports its own member id,
-  the number of its errors and whether it knows a leader; a member whose
-  etcd reports no error, knows a leader and whose Talos service is running
-  and healthy is shown healthy. Members of a cluster whose agent is older
-  stay "unknown".
-
-### Fixed
-
-- A cluster's overview said "0 of N members healthy" for etcd, in red, on
-  every cluster: the hub reports no health of an etcd member. The row now
-  counts the control planes whose etcd service Talos reports running and
-  healthy, and says "unknown" when Talos did not answer.
+A pre-release that names machines by their host names, says which etcd
+members are healthy, and adds a bell and the running applies to the
+console's top bar. It also documents installing the hub on one machine
+under systemd. The API is still `v1alpha1`; it gains operations and no
+existing one changes.
 
 ### Upgrade notes
 
-None. The store gains two tables, `notifications` and
-`notification_read_marks`; the bell starts empty.
-
-### API
-
-- `GET /notifications` lists the newest notifications of the clusters the
-  caller may read: an apply request ended (with its outcome), a cluster
-  went disconnected or came back, an agent said goodbye. Each holds ids, a
-  kind and an outcome, nothing from the cluster. `GET` and
-  `PUT /notifications/read-mark` read and move the caller's read mark,
-  which only moves forward, with the count of what is newer. The event
-  stream gains the kind `notification`.
-
-### Console
-
-- A bell in the top bar: the count of unread notifications and their list,
-  each linking to its cluster or apply request, and Mark all read.
-A cluster whose agent is of an earlier release keeps showing its machines
-by address until its agent is updated. An agent of this release sends host
-names in clear only to a hub that says it takes them, decided when its
-session begins: after rolling the hub back to an earlier release, restart
-the agents' pods (`kubectl rollout restart deployment/minosd-agent -n
-minosd-system`) so that they report to it again.
+- `helm upgrade` from 0.2.0-alpha.3 keeps the store and the link CA. The
+  store gains two tables, `notifications` and `notification_read_marks`;
+  the bell starts empty.
+- A cluster whose agent is of an earlier release keeps showing its machines
+  by address and its etcd members as "unknown" until its agent is updated
+  (`minosctl attach` again, or `minosctl manage on` in the manage mode).
+- An agent of this release sends host names in clear and etcd's member
+  status only to a hub that says it takes them, decided when its session
+  begins. After rolling the hub back to an earlier release, restart the
+  agents' pods (`kubectl rollout restart deployment/minosd-agent -n
+  minosd-system`) so that they report to it again.
 
 ### Observation
 
 - Machines are named by their host names. The agent sends the host name of
   a member and of an etcd member in clear when it has the strict form of a
   DNS name (lower-case labels of letters, digits and inner `-`, at most 253
-  characters) and as a digest otherwise; the hub refuses any other text
-  there. `Machine.hostname` holds that name, or the machine's address when
-  the agent sent a digest; the address stays first in `addresses`. The
-  console shows the name with the addresses beside it
+  characters, a last label that is not all digits) and as a digest
+  otherwise; the hub refuses any other text there. `Machine.hostname` holds
+  that name, or the machine's address when the agent sent a digest; the
+  address stays first in `addresses`. The console shows the name with the
+  addresses beside it
   ([ADR-0094](docs/adr/0094-member-host-names-in-clear.md)).
+- The etcd members table says whether each member is healthy and which
+  machine runs it. Each control plane's etcd reports its own member id, the
+  number of its errors (never their text) and whether it knows a leader; a
+  member whose etcd reports no error, knows a leader, and whose Talos
+  service is running and healthy is shown healthy; otherwise not healthy,
+  or unknown when it could not be told.
+
+### API
+
+- `GET /apply-requests` lists the apply requests of every cluster the
+  caller may read, by the rule of the list of clusters, filtered by state
+  ([ADR-0093](docs/adr/0093-fleet-apply-requests.md)).
+- `GET /notifications` lists the newest notifications of the clusters the
+  caller may read: an apply request ended (with its outcome), a cluster went
+  disconnected or came back, an agent said goodbye. Each holds ids, a kind
+  and an outcome, nothing from the cluster; the hub keeps the newest 100 of
+  each cluster and 1,000 in all. `GET` and `PUT /notifications/read-mark`
+  read and move the caller's read mark, which only moves forward and is
+  held at the newest notification, with the count of what is newer. The
+  event stream gains the kind `notification`
+  ([ADR-0095](docs/adr/0095-notifications.md)).
 
 ### Console
 
+- The top bar shows the applies that run in the fleet ("1 running · v8 on
+  prod-us-gw"; several open as a list) and a bell with the count of unread
+  notifications, their list, and Mark all read.
 - Each row of a machine list has a menu (the ⋮ button, or Shift F10 and the
   context-menu key on the chosen row): open the machine, patch it, the
   cluster's Activity, copy its address, and copy a `talosctl -n <address>
   version` command that uses your own talosconfig.
 
-### Apply requests
+### Install
 
-- `GET /api/v1alpha1/apply-requests` lists the apply requests of every
-  cluster you may read, filtered by state, and the console's top bar shows
-  the running ones ("1 running · v8 on prod-us-gw"; several open as a list).
+- `docs/install.md` gains "One machine": download and verify a release, a
+  system user, the settings file, a sandboxed systemd unit
+  (`deploy/systemd/minosd.service`), TLS in front with the agent link passed
+  through untouched, the first admin, backup and upgrade. `make vm-test`
+  runs the documented install under systemd in a container.
+
+### Fixed
+
+- A cluster's overview said "0 of N members healthy" for etcd, in red, on
+  every cluster. The row now counts the control planes whose etcd service
+  Talos reports running and healthy, and says "unknown" when Talos did not
+  answer.
 
 ## 0.2.0-alpha.3
 
