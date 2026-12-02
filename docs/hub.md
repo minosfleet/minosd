@@ -1453,6 +1453,17 @@ with itself; one that ended otherwise gets 409 `ended`. Setting `apply` to
 a Hello fails them (`agentObserves`). A request is never deleted; a
 Terraform provider models destroy as a cancel.
 
+**The fleet's requests.** `GET /api/v1alpha1/apply-requests` lists the
+requests of every cluster the caller may read, with the paging, the sort
+and the repeated `state` filter of a cluster's own list
+([ADR-0093](adr/0093-fleet-apply-requests.md)). Which clusters those are
+is the rule of the list of clusters: a role on the fleet, on the cluster,
+or on clusters by their labels, decided at each request. A caller granted
+nothing gets 403, as for the clusters. The state filtered on is the state
+shown: a request the agent never took is shown, and found, as `failed`
+once its bound has run out. The console's top bar reads it for the
+requests that are `sent` or `running`.
+
 **Nothing final changes.** A final request keeps its state and machines;
 the one exception is a request the hub ended without the agent
 (`agentLost`): the machines the agent reports afterwards are kept, until

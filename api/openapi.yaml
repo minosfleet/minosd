@@ -77,6 +77,71 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Attach links
+  /api/v1alpha1/apply-requests:
+    get:
+      operationId: listFleetApplyRequests
+      description: |-
+        List the apply requests of every cluster the caller may read, newest first by default: the
+        same requests as each cluster's own list, read with the same rule as the list of clusters (a
+        role on the fleet, on the cluster, or on clusters by their labels). A caller who may read no
+        cluster of a request does not see it. Read-only: a request is made, read and canceled under its
+        cluster.
+      parameters:
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ApplyRequestSort'
+            default: -createdAt
+          explode: false
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/ApplyRequestState'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplyRequestPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Apply requests
   /api/v1alpha1/audit-events:
     get:
       operationId: listAuditEvents

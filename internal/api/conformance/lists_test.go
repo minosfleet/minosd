@@ -44,6 +44,7 @@ func TestListConventions(t *testing.T) {
 			"listClusterIntentVersions": intentVersionListSpec(t, h, f).run,
 			"listIntentLayers":          intentLayerListSpec(t, h, f).run,
 			"listApplyRequests":         applyRequestListSpec(h, f).run,
+			"listFleetApplyRequests":    fleetApplyRequestListSpec(h, f).run,
 			"listClusterAccess":         clusterAccessListSpec(t, h, f).run,
 			// After the versions, which the history lists with a's change.
 			"listClusterHistory": historyListSpec(h, f).run,
@@ -1459,6 +1460,49 @@ func applyRequestListSpec(h *harness, f *listFixture) listSpec[client.ApplyReque
 			{name: "state canceled", set: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyCanceled} }, match: state(client.ApplyCanceled),
 				none: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyDone} }},
 			{name: "state pending", set: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyPending} }, match: state(client.ApplyPending)},
+		},
+	}
+}
+
+// fleetApplyRequestListSpec lists the requests of the whole fleet: the
+// fixture's are d's. Canceled reads every request of every cluster, pending
+// the open ones only: the hub reads the two from different queries.
+func fleetApplyRequestListSpec(h *harness, f *listFixture) listSpec[client.ApplyRequest, client.ListFleetApplyRequestsParams] {
+	ctx := context.Background()
+	type P = client.ListFleetApplyRequestsParams
+	state := func(s client.ApplyRequestState) func(client.ApplyRequest) bool {
+		return func(r client.ApplyRequest) bool { return r.State == s }
+	}
+	return listSpec[client.ApplyRequest, P]{
+		list: func(p *P) (listPage[client.ApplyRequest], error) {
+			r, err := h.c.ListFleetApplyRequestsWithResponse(ctx, p)
+			if err != nil {
+				return listPage[client.ApplyRequest]{}, err
+			}
+			if r.JSON200 == nil {
+				return listPage[client.ApplyRequest]{status: r.StatusCode(), body: r.Body}, nil
+			}
+			return listPage[client.ApplyRequest]{r.StatusCode(), r.Body, r.JSON200.Items, r.JSON200.NextCursor}, nil
+		},
+		paging: func(p *P, sort string, cursor *string, size *int32) {
+			p.Sort, p.Cursor, p.PageSize = nil, cursor, size
+			if sort != "" {
+				p.Sort = ptr(client.ApplyRequestSort(sort))
+			}
+		},
+		id:          func(r client.ApplyRequest) string { return r.Id },
+		defaultSort: "-createdAt",
+		sorts: map[string]func(client.ApplyRequest) string{
+			"createdAt": func(r client.ApplyRequest) string { return tkey(r.CreatedAt) },
+		},
+		filters: []filterSpec[client.ApplyRequest, P]{
+			{name: "state canceled", set: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyCanceled} }, match: state(client.ApplyCanceled),
+				none: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyDone} }},
+			{name: "state pending", set: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyPending} }, match: state(client.ApplyPending),
+				none: func(p *P) { p.State = &[]client.ApplyRequestState{client.ApplyRunning} }},
+			{name: "state pending or canceled", set: func(p *P) {
+				p.State = &[]client.ApplyRequestState{client.ApplyPending, client.ApplyCanceled}
+			}, match: func(r client.ApplyRequest) bool { return r.State == client.ApplyPending || r.State == client.ApplyCanceled }},
 		},
 	}
 }

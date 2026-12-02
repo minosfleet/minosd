@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
@@ -265,4 +266,88 @@ func TestTheAgentIsToldOfARequestAndOfItsStop(t *testing.T) {
 	if id := create(); id != "" || len(told) != 3 {
 		t.Errorf("a refused create (%q) or a repeated cancel was told: %v", id, told)
 	}
+}
+
+// The fleet's list filters on the state shown, not the state stored: a
+// request never taken is stored pending and shown failed once its bound has
+// run out, so it leaves a list of pending requests (read from the open rows)
+// and joins one of failed requests (read from every row). A request of a
+// cluster the caller has no role on is in neither, and a caller with no
+// principal sees nothing.
+func TestTheFleetsListFiltersOnTheStateShown(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	clock := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	text := "machine:\n  nodeLabels:\n    example.com/apply: \"1\"\n"
+	for _, id := range []string{"cl-1", "cl-2"} {
+		if err := db.Write(ctx, func(q store.Queries) error {
+			if err := q.InsertCluster(ctx, store.Cluster{ID: id, Name: id, Etag: "e", CreatedAt: store.Micros(clock), AttachmentState: "connected"}); err != nil {
+				return err
+			}
+			if _, err := q.SetClusterApply(ctx, id, store.ApplyOnRequest); err != nil {
+				return err
+			}
+			if _, err := q.SetClusterAgentMode(ctx, id, store.AgentManage, true, 0, 0, 0); err != nil {
+				return err
+			}
+			return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: id, ID: "in-" + id, Patches: text, Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return clock }
+	ids := map[string]string{}
+	for _, id := range []string{"cl-1", "cl-2"} {
+		created, err := s.CreateApplyRequest(ctx, server.CreateApplyRequestRequestObject{ClusterId: id, Body: &server.ApplyRequestCreate{IntentVersion: 1}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, ok := created.(server.CreateApplyRequest201JSONResponse)
+		if !ok {
+			t.Fatalf("create on %s: %T", id, created)
+		}
+		ids[r.Body.Id] = id
+	}
+	viewer := auth.WithPrincipal(ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Viewer, Clusters: []string{"cl-1"}}}})
+	list := func(ctx context.Context, states ...server.ApplyRequestState) []string {
+		t.Helper()
+		p := server.ListFleetApplyRequestsParams{}
+		if states != nil {
+			p.State = &states
+		}
+		resp, err := s.ListFleetApplyRequests(ctx, server.ListFleetApplyRequestsRequestObject{Params: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, ok := resp.(server.ListFleetApplyRequests200JSONResponse)
+		if !ok {
+			t.Fatalf("list: %T", resp)
+		}
+		var out []string
+		for _, r := range page.Items {
+			out = append(out, ids[r.Id]+" "+string(r.State))
+		}
+		return out
+	}
+	check := func(what string, got []string, want ...string) {
+		t.Helper()
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+	}
+	check("pending, at once", list(viewer, server.ApplyPending), "cl-1 pending")
+	check("every state, at once", list(viewer), "cl-1 pending")
+	check("no principal", list(ctx))
+	clock = clock.Add(ApplyLost)
+	check("pending, after the bound", list(viewer, server.ApplyPending))
+	check("failed, after the bound", list(viewer, server.ApplyFailed), "cl-1 failed")
+	check("pending or failed, after the bound", list(viewer, server.ApplyPending, server.ApplyFailed), "cl-1 failed")
 }

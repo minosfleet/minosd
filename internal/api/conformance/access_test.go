@@ -178,6 +178,9 @@ var needs = map[string]need{
 	"listApplyRequests":  {1, "cluster", false},
 	"getApplyRequest":    {1, "cluster", false},
 	"cancelApplyRequest": {2, "cluster", false},
+	// The fleet's requests: a viewer of any cluster, who sees those of the
+	// clusters it may read.
+	"listFleetApplyRequests": {1, "any", false},
 
 	"listMachines":   {1, "any", false},
 	"getMachine":     {1, "any", false},

@@ -23,6 +23,12 @@ None.
   cluster's Activity, copy its address, and copy a `talosctl -n <address>
   version` command that uses your own talosconfig.
 
+### Apply requests
+
+- `GET /api/v1alpha1/apply-requests` lists the apply requests of every
+  cluster you may read, filtered by state, and the console's top bar shows
+  the running ones ("1 running · v8 on prod-us-gw"; several open as a list).
+
 ## 0.2.0-alpha.3
 
 A pre-release that makes the Helm chart the main way to install the hub:

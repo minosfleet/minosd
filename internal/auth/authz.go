@@ -128,6 +128,9 @@ var rules = map[string]rule{
 	"listApplyRequests":  {role: Viewer, where: onCluster, param: "clusterId"},
 	"getApplyRequest":    {role: Viewer, where: onCluster, param: "clusterId"},
 	"cancelApplyRequest": {role: Operator, where: onCluster, param: "clusterId"},
+	// The requests of the whole fleet: the handler shows only those of the
+	// clusters the caller may read, as the list of clusters does.
+	"listFleetApplyRequests": {role: Viewer, where: anywhere},
 
 	"listMachines":   {role: Viewer, where: anywhere},
 	"getMachine":     {role: Viewer, where: anywhere},
