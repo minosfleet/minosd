@@ -81,6 +81,9 @@ type scripted struct {
 	// components; sentKinds counts the kinds of the objects sent.
 	components bool
 	hostNames  bool
+	etcdStatus bool
+	// etcdFields counts the fields of etcd statuses sent, by path.
+	etcdFields map[string]int
 	// clearNames counts host names sent in clear.
 	clearNames int
 	sentKinds  map[string]int
@@ -248,7 +251,7 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 		}
 	}
 	s.epoch++
-	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits}, nil
+	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits}, nil
 }
 
 func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient.Snapshot, from int) (int, error) {
@@ -264,6 +267,12 @@ func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient
 			for _, f := range o.GetFields() {
 				if f.GetPath() == "hostname" && f.GetValue().GetClear() != "" {
 					s.clearNames++
+				}
+				if o.GetKind() == observe.KindEtcdStatus {
+					if s.etcdFields == nil {
+						s.etcdFields = map[string]int{}
+					}
+					s.etcdFields[f.GetPath()]++
 				}
 			}
 		}

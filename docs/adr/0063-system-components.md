@@ -94,9 +94,11 @@ Deployment returns its pod template with every environment value.
 Later (2026-12-03): etcd's status on each control plane now also carries
 its own member id (in clear: etcd draws it, as the member's name already
 shows), the number of errors it reports (never their text) and whether it
-knows a leader. The hub matches each etcd member to the one control plane
-whose etcd names it, and shows the member healthy only when that etcd
-reports no error, knows a leader, and Talos's etcd service there is running
-and healthy; a member no control plane names, or two do, stays unknown, as
-does every member reported by an older agent. The same test the apply
-engine uses for its etcd gate, without the alarm list.
+knows a leader; an agent sends them only to a hub whose session says it
+takes them. The hub matches each etcd member to the one control plane
+whose etcd names it. It shows the member not healthy when that etcd
+reports an error or knows no leader, or Talos's etcd service there is not
+running and healthy; healthy when none of that; unknown when the service
+was not read or its health check has not answered yet, and for a member
+no control plane names, or two do, or that an older agent reported. A
+learner is shown with its tag and judged the same way.

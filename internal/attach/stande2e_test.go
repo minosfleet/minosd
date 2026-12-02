@@ -899,6 +899,13 @@ func checkE2EView(tr *e2eTruth, c *client.Cluster, machines []client.Machine, h 
 	if len(h.EtcdMembers) != tr.etcd {
 		bad("the API lists %d etcd members; talosctl lists %d", len(h.EtcdMembers), tr.etcd)
 	}
+	// talosctl health passed just before: every member is named by its own
+	// control plane and healthy.
+	for _, m := range h.EtcdMembers {
+		if m.MachineId == nil || m.Healthy == nil || !*m.Healthy {
+			bad("etcd member %s: machine %v, healthy %v by the API; talosctl health passed just before", m.MemberId, m.MachineId, m.Healthy)
+		}
+	}
 	return wrong
 }
 
