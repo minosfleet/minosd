@@ -85,6 +85,142 @@ export const AgentMode = {
 } as const;
 
 /**
+ * Where an agent update is.
+ */
+export type AgentUpdateState = typeof AgentUpdateState[keyof typeof AgentUpdateState];
+
+
+export const AgentUpdateState = {
+  AgentUpdateRequested: 'requested',
+  AgentUpdateSent: 'sent',
+  AgentUpdateDone: 'done',
+  AgentUpdateRefused: 'refused',
+  AgentUpdateFailed: 'failed',
+} as const;
+
+/**
+ * Why an agent update is refused or failed.
+ */
+export type AgentUpdateReason = typeof AgentUpdateReason[keyof typeof AgentUpdateReason];
+
+
+export const AgentUpdateReason = {
+  AgentUpdateReasonObserveMode: 'observeMode',
+  AgentUpdateReasonImageNotPinned: 'imageNotPinned',
+  AgentUpdateReasonOtherRepository: 'otherRepository',
+  AgentUpdateReasonSameImage: 'sameImage',
+  AgentUpdateReasonNotAttach: 'notAttach',
+  AgentUpdateReasonUnreadable: 'unreadable',
+  AgentUpdateReasonDeploymentChanged: 'deploymentChanged',
+  AgentUpdateReasonNoRight: 'noRight',
+  AgentUpdateReasonEventNotWritten: 'eventNotWritten',
+  AgentUpdateReasonUnexpected: 'unexpected',
+  AgentUpdateReasonNotTaken: 'notTaken',
+  AgentUpdateReasonNotBack: 'notBack',
+  AgentUpdateReasonAgentObserves: 'agentObserves',
+  AgentUpdateReasonHubImageChanged: 'hubImageChanged',
+} as const;
+
+/**
+ * The owner's request that the cluster's agent change the image of its own container to the hub's
+ * manage image. Only for a cluster whose agent is in the manage mode (which the owner sets in the
+ * cluster; the hub cannot) and says the image it runs. The agent changes only that image, of the same
+ * repository and pinned by digest, in its own Deployment, and refuses anything else.
+ *
+ * The agent's Deployment is Recreate: the old pod goes before the new one starts. If the new image
+ * does not start, the cluster has no agent and is shown disconnected, and minosd cannot roll back;
+ * the owner puts the previous image back with `minosctl manage on` (fromImage) or
+ * `kubectl rollout undo`. Talos and Kubernetes are untouched.
+ */
+export interface AgentUpdate {
+  /**
+     * Identifier assigned by the server; never given to another object.
+     * @minLength 1
+     */
+  readonly id: string;
+  readonly clusterId: string;
+  /**
+     * The image the agent said it runs when the update was asked for.
+     * @maxLength 512
+     */
+  readonly fromImage: string;
+  /**
+     * The hub's manage image (`agent-manage-image`) when the update was asked for.
+     * @maxLength 512
+     */
+  readonly toImage: string;
+  readonly state: AgentUpdateState;
+  /** Present when state is refused or failed. */
+  readonly reason?: AgentUpdateReason;
+  /** Who asked for it. */
+  readonly requestedBy: Actor;
+  readonly createdAt: string;
+  /** When the state last changed. */
+  readonly updatedAt: string;
+  /** When the hub gave the update to the agent. */
+  readonly sentAt?: string;
+  /** When the agent said it changed its Deployment. */
+  readonly patchedAt?: string;
+  /** When it reached a final state. */
+  readonly endedAt?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Why an agent update was not asked for (409).
+ */
+export type AgentUpdateConflict = typeof AgentUpdateConflict[keyof typeof AgentUpdateConflict];
+
+
+export const AgentUpdateConflict = {
+  AgentUpdateConflictAgentObserves: 'agentObserves',
+  AgentUpdateConflictImageUnknown: 'imageUnknown',
+  AgentUpdateConflictNoManageImage: 'noManageImage',
+  AgentUpdateConflictSameImage: 'sameImage',
+  AgentUpdateConflictOtherRepository: 'otherRepository',
+  AgentUpdateConflictUpdateOpen: 'updateOpen',
+  AgentUpdateConflictApplyOpen: 'applyOpen',
+} as const;
+
+/**
+ * One page of a list.
+ */
+export interface AgentUpdatePage {
+  items: AgentUpdate[];
+  /** Opaque cursor for the next page; absent on the last page. */
+  nextCursor?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Problem details of a refused agent update (409): conflict says which rule refused it.
+ */
+export interface AgentUpdateProblem {
+  /** A URI reference that identifies the problem type. */
+  type?: string;
+  /** A short summary of the problem type. */
+  title: string;
+  /**
+     * The HTTP status code.
+     * @minimum 100
+     * @maximum 599
+     */
+  status: number;
+  /** An explanation specific to this occurrence. */
+  detail?: string;
+  conflict: AgentUpdateConflict;
+  [key: string]: unknown;
+}
+
+export type AgentUpdateSort = typeof AgentUpdateSort[keyof typeof AgentUpdateSort];
+
+
+export const AgentUpdateSort = {
+  createdAt: 'createdAt',
+  '-createdAt': '-createdAt',
+} as const;
+
+/**
  * Why an apply request was not made, or not canceled (409).
  */
 export type ApplyConflict = typeof ApplyConflict[keyof typeof ApplyConflict];
@@ -674,6 +810,13 @@ export interface Attachment {
   mode: AgentMode;
   /** Version of the agent, from its last report. */
   agentVersion?: string;
+  /**
+     * The image the agent said it runs in its last session, pinned by digest. Only an agent in the
+     * manage mode reads its own Deployment for it and says it; absent otherwise, and from an agent of an
+     * earlier version.
+     * @maxLength 512
+     */
+  agentImage?: string;
   /** When the agent first joined. */
   attachedAt?: string;
   /** When the agent last reported. */
@@ -3391,6 +3534,7 @@ export const ResourceKind = {
   attachLink: 'attachLink',
   applyRequest: 'applyRequest',
   notification: 'notification',
+  agentUpdate: 'agentUpdate',
 } as const;
 
 /**
@@ -3974,6 +4118,23 @@ export type ListClusterAccessParams = {
    */
   cursor?: PageParamsCursorParameter;
   sort?: ClusterAccessSort;
+};
+
+export type ListAgentUpdatesParams = {
+  /**
+   * Maximum number of items on the page.
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: PageParamsPageSizeParameter;
+  /**
+   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: PageParamsCursorParameter;
+  sort?: AgentUpdateSort;
+  state?: AgentUpdateState[];
 };
 
 export type ListApplyRequestsParams = {

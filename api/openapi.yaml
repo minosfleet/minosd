@@ -26,6 +26,7 @@ tags:
   - name: Access
   - name: Intent
   - name: Apply requests
+  - name: Agent updates
   - name: History
   - name: Notifications
   - name: Operations
@@ -726,6 +727,214 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Access
+  /api/v1alpha1/clusters/{clusterId}/agent-updates:
+    post:
+      operationId: createAgentUpdate
+      description: |-
+        Ask the cluster's agent to change the image of its own container to the hub's manage image. The
+        request has no body: the image is the hub's. Returns at once with the update, requested; poll it
+        or follow the event stream until its state is final. One update of a cluster is open at a time;
+        one the rules refuse gets 409 with the rule. Nothing changes in the cluster until the agent takes
+        it. An update is never deleted; the newest 100 of a cluster are kept.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentUpdate'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: A refused agent update.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/AgentUpdateProblem'
+        '422':
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Agent updates
+    get:
+      operationId: listAgentUpdates
+      description: List the cluster's agent updates, newest first by default.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AgentUpdateSort'
+            default: -createdAt
+          explode: false
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/AgentUpdateState'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentUpdatePage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Agent updates
+  /api/v1alpha1/clusters/{clusterId}/agent-updates/{id}:
+    get:
+      operationId: getAgentUpdate
+      description: Read one agent update.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentUpdate'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Agent updates
   /api/v1alpha1/clusters/{clusterId}/apply-requests:
     post:
       operationId: createApplyRequest
@@ -5524,6 +5733,198 @@ components:
       description: |-
         What the agent may do in the cluster, as it said in its last session. The owner sets it on the
         agent's Deployment in the cluster; the hub cannot change it.
+    AgentUpdate:
+      type: object
+      required:
+        - id
+        - clusterId
+        - fromImage
+        - toImage
+        - state
+        - requestedBy
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier assigned by the server; never given to another object.
+          readOnly: true
+        clusterId:
+          type: string
+          readOnly: true
+        fromImage:
+          type: string
+          maxLength: 512
+          description: The image the agent said it runs when the update was asked for.
+          readOnly: true
+        toImage:
+          type: string
+          maxLength: 512
+          description: The hub's manage image (`agent-manage-image`) when the update was asked for.
+          readOnly: true
+        state:
+          $ref: '#/components/schemas/AgentUpdateState'
+          readOnly: true
+        reason:
+          $ref: '#/components/schemas/AgentUpdateReason'
+          description: Present when state is refused or failed.
+          readOnly: true
+        requestedBy:
+          $ref: '#/components/schemas/Actor'
+          description: Who asked for it.
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the state last changed.
+          readOnly: true
+        sentAt:
+          type: string
+          format: date-time
+          description: When the hub gave the update to the agent.
+          readOnly: true
+        patchedAt:
+          type: string
+          format: date-time
+          description: When the agent said it changed its Deployment.
+          readOnly: true
+        endedAt:
+          type: string
+          format: date-time
+          description: When it reached a final state.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The owner's request that the cluster's agent change the image of its own container to the hub's
+        manage image. Only for a cluster whose agent is in the manage mode (which the owner sets in the
+        cluster; the hub cannot) and says the image it runs. The agent changes only that image, of the same
+        repository and pinned by digest, in its own Deployment, and refuses anything else.
+
+        The agent's Deployment is Recreate: the old pod goes before the new one starts. If the new image
+        does not start, the cluster has no agent and is shown disconnected, and minosd cannot roll back;
+        the owner puts the previous image back with `minosctl manage on` (fromImage) or
+        `kubectl rollout undo`. Talos and Kubernetes are untouched.
+    AgentUpdateConflict:
+      type: string
+      enum:
+        - agentObserves
+        - imageUnknown
+        - noManageImage
+        - sameImage
+        - otherRepository
+        - updateOpen
+        - applyOpen
+      description: Why an agent update was not asked for (409).
+      x-enum-varnames:
+        - AgentUpdateConflictAgentObserves
+        - AgentUpdateConflictImageUnknown
+        - AgentUpdateConflictNoManageImage
+        - AgentUpdateConflictSameImage
+        - AgentUpdateConflictOtherRepository
+        - AgentUpdateConflictUpdateOpen
+        - AgentUpdateConflictApplyOpen
+    AgentUpdatePage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentUpdate'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    AgentUpdateProblem:
+      type: object
+      required:
+        - title
+        - status
+        - conflict
+      properties:
+        type:
+          type: string
+          description: A URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: A short summary of the problem type.
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: An explanation specific to this occurrence.
+        conflict:
+          $ref: '#/components/schemas/AgentUpdateConflict'
+      unevaluatedProperties:
+        not: {}
+      description: 'Problem details of a refused agent update (409): conflict says which rule refused it.'
+    AgentUpdateReason:
+      type: string
+      enum:
+        - observeMode
+        - imageNotPinned
+        - otherRepository
+        - sameImage
+        - notAttach
+        - unreadable
+        - deploymentChanged
+        - noRight
+        - eventNotWritten
+        - unexpected
+        - notTaken
+        - notBack
+        - agentObserves
+        - hubImageChanged
+      description: Why an agent update is refused or failed.
+      x-enum-varnames:
+        - AgentUpdateReasonObserveMode
+        - AgentUpdateReasonImageNotPinned
+        - AgentUpdateReasonOtherRepository
+        - AgentUpdateReasonSameImage
+        - AgentUpdateReasonNotAttach
+        - AgentUpdateReasonUnreadable
+        - AgentUpdateReasonDeploymentChanged
+        - AgentUpdateReasonNoRight
+        - AgentUpdateReasonEventNotWritten
+        - AgentUpdateReasonUnexpected
+        - AgentUpdateReasonNotTaken
+        - AgentUpdateReasonNotBack
+        - AgentUpdateReasonAgentObserves
+        - AgentUpdateReasonHubImageChanged
+    AgentUpdateSort:
+      type: string
+      enum:
+        - createdAt
+        - -createdAt
+    AgentUpdateState:
+      type: string
+      enum:
+        - requested
+        - sent
+        - done
+        - refused
+        - failed
+      description: Where an agent update is.
+      x-enum-varnames:
+        - AgentUpdateRequested
+        - AgentUpdateSent
+        - AgentUpdateDone
+        - AgentUpdateRefused
+        - AgentUpdateFailed
     ApplyConflict:
       type: string
       enum:
@@ -6111,6 +6512,13 @@ components:
         agentVersion:
           type: string
           description: Version of the agent, from its last report.
+        agentImage:
+          type: string
+          maxLength: 512
+          description: |-
+            The image the agent said it runs in its last session, pinned by digest. Only an agent in the
+            manage mode reads its own Deployment for it and says it; absent otherwise, and from an agent of an
+            earlier version.
         attachedAt:
           type: string
           format: date-time
@@ -9499,6 +9907,7 @@ components:
         - attachLink
         - applyRequest
         - notification
+        - agentUpdate
       description: The kinds of object an event can be about.
     Role:
       type: string
