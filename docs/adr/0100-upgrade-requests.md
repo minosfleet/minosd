@@ -36,7 +36,9 @@ is.
   it ran. No text of Talos.
 - **One request of a cluster at a time, with apply requests and agent
   updates.** A create is refused (409) when the cluster's setting `apply`
-  is `report`, its agent observes, or another upgrade request, an apply
+  is `report`, its agent observes, its agent has not said in its session
+  that it runs upgrade requests (`agentCannotUpgrade`, a field of the
+  cluster that the agent's Hello will set), or another upgrade request, an apply
   request or an agent update of the cluster is open; an apply request and
   an agent update are refused while an upgrade request is open
   (`upgradeOpen`), and a cluster is not deleted while one is.
@@ -56,12 +58,19 @@ is.
 
 ## Consequences
 
-- No agent takes an upgrade request yet, and nothing offers one over the
-  agent link: a request stays `pending`, with no machines, until it is
-  canceled, and holds the cluster's one place meanwhile. Nothing ends a
-  pending request by time, since there is no agent to wait for; when the
-  agent's side is built, a request it does not take will fail as an apply
-  request does.
+- No agent of this release says that it runs upgrade requests, and
+  nothing offers one over the agent link, so the hub refuses every create
+  with `agentCannotUpgrade`. A request that nothing would run never holds
+  the cluster's one place for apply requests, agent updates and the
+  cluster's removal.
+- Required of the agent's side, when it is built:
+  - a pending request older than a bound ends before the first offer to
+    an agent, with a reason word of its own (such as `notTaken`, which
+    needs a migration of the reason's CHECK);
+  - a request the agent took and stops speaking of ends `agentLost`, as an
+    apply request does;
+  - whether `drain: false` or `allowTwoControlPlanes: true` needs more
+    than the operator role is decided then.
 - The hub checks the form of the version only. Whether Talos supports the
   step from each machine's version, and the installer's signature, are the
   agent's checks when it runs the request (`pathRefused`,

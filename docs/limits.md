@@ -19,9 +19,8 @@ built.
 - **No upgrades of Talos or Kubernetes, and no reboots, through minosd.**
   The manage mode changes only what Talos changes on a running machine
   without a reboot ([the manage mode](agent.md#the-manage-mode)). The API
-  takes upgrade requests, but no agent runs them yet: a request stays
-  pending until it is canceled, and holds the cluster's one place for
-  apply requests and agent updates meanwhile
+  has upgrade requests, but no agent of this release runs them, so the
+  hub refuses them (`agentCannotUpgrade`)
   ([upgrade requests](hub.md#upgrade-requests)).
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),
