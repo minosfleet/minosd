@@ -229,3 +229,7 @@ Later: 2026-11-27. The text becomes optional and the intent gains targeted
 layers for a role, node labels or one machine, each a resource of its own;
 every write of a layer gives the intent its next version
 ([ADR-0076](0076-targeted-intent-layers.md)).
+
+Later: 2026-12-03. A CRI fragment (`CRICustomizationConfig` content) is no
+longer refused whatever it holds: it is admitted when it sets only reviewed
+keys, typed: [ADR-0099](0099-cri-fragment-keys.md).

@@ -26,7 +26,10 @@ namespace Minosd;
  * typed places of files, manifests, pods and request headers, whatever they hold, except these,
  * which are policies or quantities and are accepted with the text rules still applied inside: the
  * admission control configuration, the audit policy, the configuration of KubeAuthenticationConfig,
- * a seccomp profile's value, and resource requests and limits; a field that Talos redacts when it
+ * a seccomp profile's value, and resource requests and limits; the content of a
+ * CRICustomizationConfig, a containerd fragment, is accepted only when it parses as TOML and sets
+ * nothing but reviewed keys with values of their types (today one boolean,
+ * plugins."io.containerd.cri.v1.images".discard_unpacked_layers), with no comment; a field that Talos redacts when it
  * shows a configuration, also when the text leaves it empty; a name, a key or a URL that carries a credential (a URL with user
  * information, a query parameter, or a NAME=value word or comma-separated item whose name is that
  * of a secret, a field named like a secret), also in a comment. A name is that of a secret when,
@@ -214,8 +217,8 @@ enum IntentRefusalReason {
    * The part sets a field that is refused whatever it holds: one whose type holds anything, an
    * environment, or a place of files, manifests, pods or request headers. The admission control
    * configuration, the audit policy, the configuration of KubeAuthenticationConfig, a seccomp
-   * profile's value and resource requests and limits are accepted instead. Set refused fields with
-   * talosctl.
+   * profile's value and resource requests and limits are accepted instead, and a CRI fragment that
+   * sets only reviewed keys. Set refused fields with talosctl.
    */
   secretField,
 }

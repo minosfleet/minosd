@@ -96,7 +96,9 @@ files, manifests, pods and request headers, whatever they hold, except the
 admission control configuration, the audit policy,
 `KubeAuthenticationConfig`'s configuration, a seccomp profile's value and
 resource requests and limits, which are policies or quantities and are
-accepted with the text rules still applied inside; fields Talos redacts; and
+accepted with the text rules still applied inside, and a CRI fragment
+(`CRICustomizationConfig` content) that sets only reviewed keys with values
+of their types, with no comment; fields Talos redacts; and
 names, keys and URLs that carry a credential (a `NAME=value` word or
 comma-separated item included); also
 a JSON 6902 patch, a strategic-merge directive and a text that is not a

@@ -89,7 +89,10 @@ func RemovalLeaf(r Removal) (Leaf, error) {
 			return Leaf{}, ErrRemoval
 		}
 		segs = append(segs, seg{name: n})
-		if secretField(kind, segs) {
+		if secretField(kind, segs) || (kind == criFragmentKind && len(segs) == 1 && n == "content") {
+			// A CRI fragment is never removed by minosd: a removal would
+			// delete whatever fragment the machine holds, a hand-set one
+			// included (ADR 0099).
 			return Leaf{}, ErrRemoval
 		}
 	}
