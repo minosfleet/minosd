@@ -39,6 +39,7 @@ var notSecretFields = map[string]string{
 	"KubeAuditPolicyConfig configuration":                       "the audit policy's rules",
 	"KubeAuthenticationConfig configuration":                    "issuers, audiences and claim mappings of structured authentication",
 	"v1alpha1 machine.seccompProfiles.value":                    "a seccomp profile: system calls and actions",
+	"CRICustomizationConfig content":                            "judged by its TOML keys against criKeys (crifragment.go, D148), never as free text",
 	// A component's resource requests and limits: CPU and memory quantities.
 	"KubeAPIServerConfig resources.requests":                quantities,
 	"KubeAPIServerConfig resources.limits":                  quantities,
