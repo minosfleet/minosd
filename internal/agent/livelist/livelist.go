@@ -46,8 +46,9 @@ import (
 // are not on Talos 1.13's list either), and the one other document the
 // engine changes is KubeNodeConfig's labels, annotations and taints, the
 // 1.14 form of machine.nodeLabels, nodeAnnotations and nodeTaints; a label
-// set through it was seen to reach the node at once. Every other document of
-// either line is refused until it has been tried on a stand.
+// set through it was seen to reach the node at once. The one other is a CRI
+// fragment's content (CRICustomizationConfig), tried on a stand. Every other
+// document of either line is refused until it has been tried on a stand.
 //
 // Kept in step: TestTheListsWereReadForThePinnedMachinery fails when the
 // Talos machinery of go.mod is another version than ReviewedMachinery, and
@@ -181,6 +182,11 @@ var nodeMeta114 = []Field{
 	f("KubeNodeConfig", "labels"),
 	f("KubeNodeConfig", "annotations"),
 	f("KubeNodeConfig", "taints"),
+	// A CRI fragment: Talos merges it into containerd's configuration and
+	// restarts containerd without a reboot; the running containers stay
+	// (tried on a 1.14 stand, 2026-12-03). The hub admits only fragments of
+	// reviewed keys (ADR 0099).
+	f("CRICustomizationConfig", "content"),
 }
 
 var lines = map[string]live{

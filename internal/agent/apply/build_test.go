@@ -223,6 +223,7 @@ func TestBuildRefuses(t *testing.T) {
 			widenRegistries: true, want: ReasonSecret},
 		{name: "a taint on 1.13", line: "1.13", intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n", want: ""},
 		{name: "a taint on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n", want: ""},
+		{name: "a CRI fragment on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", want: ""},
 		{name: "the legacy annotations on 1.14", line: "1.14", intent: "machine:\n  nodeAnnotations:\n    a: b\n", want: ReasonInvalid},
 	}
 	for _, c := range cases {
