@@ -400,6 +400,9 @@ const KINDS: { kind: Form["kind"]; role?: MachineRole; title: string }[] = [
   { kind: "machine", title: "One machine" },
 ];
 
+/** The machines named under the cards; the rest are counted. */
+const CHIPS = 8;
+
 type TargetMachine = { id: string; hostname: string; addresses: string[]; role: MachineRole };
 
 function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; onForm(f: Form): void; machines: TargetMachine[]; ids: string }) {
@@ -455,15 +458,15 @@ function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; on
           ))}
         </div>
       )}
-      {reached.length > 0 && (
-        <p className="chips" aria-label="Machines it reaches">
-          {reached.map((m) => (
-            <span key={m.id} className="chip2 mono">
-              {m.hostname}
-            </span>
-          ))}
-        </p>
-      )}
+      {/* One line, its place held from the first draw: nothing moves when the machines arrive. */}
+      <p className="chips" aria-label="Machines it reaches" title={reached.map((m) => m.hostname).join(", ")}>
+        {reached.slice(0, CHIPS).map((m) => (
+          <span key={m.id} className="chip2 mono">
+            {m.hostname}
+          </span>
+        ))}
+        {reached.length > CHIPS && <span className="dim">+{reached.length - CHIPS}</span>}
+      </p>
     </div>
   );
 }
