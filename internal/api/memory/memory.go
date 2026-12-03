@@ -48,6 +48,7 @@ type Server struct {
 	components   map[string]*server.ClusterComponents
 	settings     map[string]*server.ClusterSettings
 	rewrite      map[string]*intent.RewriteFacts
+	imports      map[string]*intent.ImportFacts
 	changes      map[string]*server.Change
 	users        map[string]*server.User
 	roleBindings map[string]*server.RoleBinding
@@ -146,6 +147,7 @@ func New(refreshStep time.Duration) *Server {
 		components:      map[string]*server.ClusterComponents{},
 		settings:        map[string]*server.ClusterSettings{},
 		rewrite:         map[string]*intent.RewriteFacts{},
+		imports:         map[string]*intent.ImportFacts{},
 		changes:         map[string]*server.Change{},
 		users:           map[string]*server.User{},
 		roleBindings:    map[string]*server.RoleBinding{},

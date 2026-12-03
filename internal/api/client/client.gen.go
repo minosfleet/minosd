@@ -1263,6 +1263,27 @@ func (e IntentFormatRefusalReason) Valid() bool {
 	}
 }
 
+// Defines values for IntentImportLeftOutReason.
+const (
+	IntentImportLeftOutReasonDigest      IntentImportLeftOutReason = "digest"
+	IntentImportLeftOutReasonImage       IntentImportLeftOutReason = "image"
+	IntentImportLeftOutReasonMachineType IntentImportLeftOutReason = "machineType"
+)
+
+// Valid indicates whether the value is a known member of the IntentImportLeftOutReason enum.
+func (e IntentImportLeftOutReason) Valid() bool {
+	switch e {
+	case IntentImportLeftOutReasonDigest:
+		return true
+	case IntentImportLeftOutReasonImage:
+		return true
+	case IntentImportLeftOutReasonMachineType:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IntentLayerLabelsTargetKind.
 const (
 	IntentLayerTargetLabels IntentLayerLabelsTargetKind = "labels"
@@ -3898,6 +3919,86 @@ type IntentFormatRequest struct {
 
 	// Target The target the text is saved with as a layer; absent for the intent's own text. Used by rewrite
 	// only: the result is validated for the machines the target reaches, as validateIntentText does.
+	Target *IntentLayerTarget `json:"target,omitempty"`
+}
+
+// IntentImportLeftOut A field set on the cluster that the proposal does not hold.
+type IntentImportLeftOut struct {
+	// Document The document: v1alpha1 for the machine configuration, or the kind of another document.
+	Document string `json:"document"`
+
+	// Machines The machines on which the field is set and not imported.
+	Machines int32 `json:"machines"`
+
+	// Path The field path, as the cluster's settings name it: field names joined by dots, a map key as
+	// {=name}, or {#digest} when the hub holds it only as a digest.
+	Path string `json:"path"`
+
+	// Reason Why the field is left out.
+	Reason IntentImportLeftOutReason `json:"reason"`
+}
+
+// IntentImportLeftOutReason Why a field set on the cluster is not in the proposal.
+type IntentImportLeftOutReason string
+
+// IntentImportPart One part of an import proposal: the intent's text, or one targeted layer, as ready text.
+type IntentImportPart struct {
+	// Machines The machines the part reaches.
+	Machines int32 `json:"machines"`
+
+	// Patches The part as YAML text in the strategic-merge form of Talos; a save would keep it.
+	Patches string `json:"patches"`
+
+	// Paths The field paths the text names.
+	Paths int32 `json:"paths"`
+
+	// Target The machines the part reaches: absent for the intent's text, which reaches every machine.
+	Target *IntentLayerTarget `json:"target,omitempty"`
+}
+
+// IntentImportProposal A proposal for the intent's first version, made from what the hub already holds of the cluster:
+// the agent's last report of its settings (the fields the manage mode may change). A value the
+// agent sent in clear and equal on every machine goes to the intent's text; equal on every machine
+// of a role but not on all, to a layer of that role; any other value in clear, to a layer of its
+// machine. A field the hub holds only as a digest, an image and the machine's type are listed as
+// left out. Each part is checked as a save would check it, and one a save would refuse is left out
+// with its refused parts. Together the parts give every machine its own values in clear, and no
+// value of another machine. Nothing is stored and nothing changes: the owner saves the parts with
+// createClusterIntent and createIntentLayer.
+type IntentImportProposal struct {
+	// ClusterId The cluster the proposal is for.
+	ClusterId string `json:"clusterId"`
+
+	// ControlPlanes Of them, control planes.
+	ControlPlanes int32 `json:"controlPlanes"`
+
+	// LeftOut Fields set on the cluster and not in the proposal, by document and path. At most 4096.
+	LeftOut []IntentImportLeftOut `json:"leftOut"`
+
+	// Machines The machines whose settings the report carried: every machine of the cluster.
+	Machines int32 `json:"machines"`
+
+	// ObservedAt When the hub received the report the proposal is made from.
+	ObservedAt time.Time `json:"observedAt"`
+
+	// Parts The parts, in the order they take effect: the intent's text first when there is one, then the
+	// layers of roles (control planes, then workers), then the layers of one machine by machine id.
+	// At most one text, two role layers and one layer per machine.
+	Parts []IntentImportPart `json:"parts"`
+
+	// RefusedParts Parts a save would refuse, left out.
+	RefusedParts []IntentImportRefusedPart `json:"refusedParts"`
+
+	// Workers Of them, workers.
+	Workers int32 `json:"workers"`
+}
+
+// IntentImportRefusedPart A part the hub would refuse to save, left out of the proposal with the refused parts.
+type IntentImportRefusedPart struct {
+	// Refused The refused parts of the part's text, as a save would list them; never a value.
+	Refused []IntentRefusedPart `json:"refused"`
+
+	// Target The machines the part would have reached: absent for the intent's text.
 	Target *IntentLayerTarget `json:"target,omitempty"`
 }
 
@@ -6774,6 +6875,16 @@ type ClientInterface interface {
 	// hub allows gets 503.
 	FormatIntentText(ctx context.Context, clusterId string, body FormatIntentTextJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetIntentImportProposal performs a GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal (the `GetIntentImportProposal` operationId) request.
+	//
+	// Propose the intent's first version from the agent's last report of the cluster's settings.
+	// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
+	// cluster's configuration in clear, as the intent's text does: only operators and admins of the
+	// cluster read it. A cluster that already has an intent gets 409: the import is for the first
+	// version. A cluster whose settings were not reported, or not for every machine of the cluster,
+	// gets 409 with the reason; the agent reports again within minutes.
+	GetIntentImportProposal(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListIntentLayers performs a GET /api/v1alpha1/clusters/{clusterId}/intent/layers (the `ListIntentLayers` operationId) request.
 	//
 	// List the cluster's targeted layers in the order they take effect: by rank (role, labels,
@@ -7960,6 +8071,26 @@ func (c *Client) FormatIntentTextWithBody(ctx context.Context, clusterId string,
 // hub allows gets 503.
 func (c *Client) FormatIntentText(ctx context.Context, clusterId string, body FormatIntentTextJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewFormatIntentTextRequest(c.Server, clusterId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetIntentImportProposal performs a GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal (the `GetIntentImportProposal` operationId) request.
+//
+// Propose the intent's first version from the agent's last report of the cluster's settings.
+// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
+// cluster's configuration in clear, as the intent's text does: only operators and admins of the
+// cluster read it. A cluster that already has an intent gets 409: the import is for the first
+// version. A cluster whose settings were not reported, or not for every machine of the cluster,
+// gets 409 with the reason; the agent reports again within minutes.
+func (c *Client) GetIntentImportProposal(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetIntentImportProposalRequest(c.Server, clusterId)
 	if err != nil {
 		return nil, err
 	}
@@ -11150,6 +11281,40 @@ func NewFormatIntentTextRequestWithBody(server string, clusterId string, content
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetIntentImportProposalRequest constructs an http.Request for the GetIntentImportProposal method
+func NewGetIntentImportProposalRequest(server string, clusterId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/intent/import-proposal", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -14985,6 +15150,18 @@ type ClientWithResponsesInterface interface {
 	// hub allows gets 503.
 	FormatIntentTextWithResponse(ctx context.Context, clusterId string, body FormatIntentTextJSONRequestBody, reqEditors ...RequestEditorFn) (*FormatIntentTextResponse, error)
 
+	// GetIntentImportProposalWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal (the `GetIntentImportProposal` operationId) request.
+	//
+	// Propose the intent's first version from the agent's last report of the cluster's settings.
+	// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
+	// cluster's configuration in clear, as the intent's text does: only operators and admins of the
+	// cluster read it. A cluster that already has an intent gets 409: the import is for the first
+	// version. A cluster whose settings were not reported, or not for every machine of the cluster,
+	// gets 409 with the reason; the agent reports again within minutes.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetIntentImportProposalWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetIntentImportProposalResponse, error)
+
 	// ListIntentLayersWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/layers (the `ListIntentLayers` operationId) request.
 	//
 	// List the cluster's targeted layers in the order they take effect: by rank (role, labels,
@@ -18142,6 +18319,96 @@ func (r FormatIntentTextResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r FormatIntentTextResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetIntentImportProposalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IntentImportProposal
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetIntentImportProposalResponse) GetJSON200() *IntentImportProposal {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetIntentImportProposalResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetIntentImportProposalResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetIntentImportProposalResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetIntentImportProposalResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r GetIntentImportProposalResponse) GetApplicationproblemJSON409() *Problem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetIntentImportProposalResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetIntentImportProposalResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetIntentImportProposalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetIntentImportProposalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetIntentImportProposalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetIntentImportProposalResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -23507,6 +23774,24 @@ func (c *ClientWithResponses) FormatIntentTextWithResponse(ctx context.Context, 
 	return ParseFormatIntentTextResponse(rsp)
 }
 
+// GetIntentImportProposalWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal (the `GetIntentImportProposal` operationId) request.
+//
+// Propose the intent's first version from the agent's last report of the cluster's settings.
+// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
+// cluster's configuration in clear, as the intent's text does: only operators and admins of the
+// cluster read it. A cluster that already has an intent gets 409: the import is for the first
+// version. A cluster whose settings were not reported, or not for every machine of the cluster,
+// gets 409 with the reason; the agent reports again within minutes.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetIntentImportProposalWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetIntentImportProposalResponse, error) {
+	rsp, err := c.GetIntentImportProposal(ctx, clusterId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetIntentImportProposalResponse(rsp)
+}
+
 // ListIntentLayersWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent/layers (the `ListIntentLayers` operationId) request.
 //
 // List the cluster's targeted layers in the order they take effect: by rank (role, labels,
@@ -26706,6 +26991,81 @@ func ParseFormatIntentTextResponse(rsp *http.Response) (*FormatIntentTextRespons
 			return nil, err
 		}
 		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetIntentImportProposalResponse parses an HTTP response from a GetIntentImportProposalWithResponse call
+func ParseGetIntentImportProposalResponse(rsp *http.Response) (*GetIntentImportProposalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetIntentImportProposalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IntentImportProposal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

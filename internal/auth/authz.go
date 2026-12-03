@@ -106,6 +106,10 @@ var rules = map[string]rule{
 	"validateIntentText": {role: Viewer, where: onCluster, param: "clusterId"},
 	// A format of a text stores nothing and changes nothing either.
 	"formatIntentText": {role: Viewer, where: onCluster, param: "clusterId"},
+	// An import proposal stores nothing, and holds values of the
+	// cluster's configuration in clear, as the intent's text does: read by
+	// those who read the text.
+	"getIntentImportProposal": {role: Operator, where: onCluster, param: "clusterId"},
 	// The revert of an apply makes a version of the intent: like a save.
 	"revertClusterIntent": {role: Operator, where: onCluster, param: "clusterId"},
 	// The intent's targeted layers are read and written like the intent.
