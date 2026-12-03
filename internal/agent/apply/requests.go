@@ -3,6 +3,7 @@ package apply
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -145,6 +146,23 @@ func (r *relay) Record(ctx context.Context, s Step) error {
 	return err
 }
 
+// Planned lists the rollout's machines, Pending, before any is changed,
+// and tells the run. A machine is listed once: one already told keeps its
+// place and state. Its start is the time of its first step, as before.
+func (r *relay) Planned(machines []Step) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.progress == nil {
+		return
+	}
+	for _, s := range machines {
+		if !slices.ContainsFunc(r.machines, func(m linkclient.MachineStep) bool { return m.Machine == s.Machine }) {
+			r.machines = append(r.machines, linkclient.MachineStep{Machine: s.Machine, ControlPlane: s.ControlPlane, State: string(Pending)})
+		}
+	}
+	r.send()
+}
+
 // tell gives the run in progress the step.
 func (r *relay) tell(s Step) {
 	r.mu.Lock()
@@ -164,6 +182,9 @@ func (r *relay) tell(s Step) {
 		i = len(r.machines) - 1
 	}
 	m := &r.machines[i]
+	if m.Started.IsZero() {
+		m.Started = now // a machine listed by the plan starts at its first step
+	}
 	m.State, m.Reason = string(s.State), string(s.Reason)
 	if s.State != Pending && s.State != Applying {
 		m.Ended = now

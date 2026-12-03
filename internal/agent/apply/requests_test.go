@@ -2,9 +2,11 @@ package apply
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -46,5 +48,85 @@ func TestTheRunIsToldAStepWhoseEventFailed(t *testing.T) {
 	}
 	if len(told) != 1 || told[0].State != string(Confirmed) {
 		t.Errorf("the end of a machine whose Event failed was not told: %+v", told)
+	}
+}
+
+// planning is events that is also a Planner: it keeps each list it is
+// told, and how many steps had been recorded when it was told.
+type planning struct {
+	events
+	planned [][]Step
+	after   []int
+}
+
+func (p *planning) Planned(ms []Step) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.planned = append(p.planned, ms)
+	p.after = append(p.after, len(p.steps))
+}
+
+// The rollout's machines are told once, before any is changed: the
+// control planes first, then the workers, in the order the engine takes
+// them, each pending.
+func TestTheRolloutIsToldWholeBeforeItBegins(t *testing.T) {
+	c := newCluster(t, "1.13", "worker", "cp", "worker", "cp", "worker")
+	ev := &planning{}
+	e := c.engineWith(t, ev, long)
+	r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Count: 2}, nil)
+	if got := hosts(c, r, Confirmed, ""); len(got) != 5 {
+		t.Fatalf("confirmed: %v; the rollout: %v", got, outcome(c, r))
+	}
+	if len(ev.planned) != 1 {
+		t.Fatalf("told the plan %d times", len(ev.planned))
+	}
+	for _, s := range ev.steps[:ev.after[0]] {
+		if s.State != Pending {
+			t.Errorf("a machine was %s before the plan was told: %+v", s.State, s)
+		}
+	}
+	var order []string
+	for _, s := range ev.planned[0] {
+		if s.State != Pending {
+			t.Errorf("a planned machine is %s", s.State)
+		}
+		order = append(order, c.nodes[s.Machine].hostname)
+	}
+	var taken []string
+	for _, s := range ev.steps {
+		if s.State == Applying {
+			taken = append(taken, c.nodes[s.Machine].hostname)
+		}
+	}
+	if !slices.Equal(order, taken) {
+		t.Errorf("planned %v, taken %v", order, taken)
+	}
+	for i, s := range ev.planned[0] {
+		if s.ControlPlane != (i < 2) {
+			t.Errorf("the plan %v does not put the two control planes first", order)
+		}
+	}
+}
+
+// The relay lists a planned machine once, pending, with no start; its
+// first step keeps its place and gives it a start.
+func TestThePlanIsListedAndThenFilledIn(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	r := &relay{inner: &events{}, now: func() time.Time { return now }}
+	var told []linkclient.MachineStep
+	r.begin(func(ms []linkclient.MachineStep) { told = ms })
+	r.Planned([]Step{{Machine: "10.0.0.1", ControlPlane: true, State: Pending}, {Machine: "10.0.0.2", State: Pending}, {Machine: "10.0.0.3", State: Pending}})
+	if len(told) != 3 || told[0].Machine != "10.0.0.1" || told[2].State != string(Pending) || !told[1].Started.IsZero() {
+		t.Fatalf("the plan: %+v", told)
+	}
+	if err := r.Record(context.Background(), Step{Machine: "10.0.0.2", State: Applying}); err != nil {
+		t.Fatal(err)
+	}
+	if len(told) != 3 || told[1].State != string(Applying) || !told[1].Started.Equal(now) || !told[2].Started.IsZero() {
+		t.Errorf("after the second machine's first step: %+v", told)
+	}
+	r.Planned([]Step{{Machine: "10.0.0.2", State: Pending}})
+	if len(told) != 3 || told[1].State != string(Applying) {
+		t.Errorf("a machine told again by a plan lost its state or was listed twice: %+v", told)
 	}
 }
