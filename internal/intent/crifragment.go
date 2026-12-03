@@ -16,7 +16,8 @@ const criFragmentKind = "CRICustomizationConfig"
 // containerd itself (stream processors, runtimes, imports), so it is not
 // judged as text that might hold a key: every key it sets must be on this
 // reviewed list, and nothing else may stand in it. A key joins the list on
-// review, as a path of the agent's allow-list does.
+// review, as a path of the agent's allow-list does, and after a trial on a
+// stand: the manage mode applies what this list admits.
 var criKeys = map[string]string{
 	// The setting Spegel documents for Talos: keep unpacked layers.
 	`plugins."io.containerd.cri.v1.images".discard_unpacked_layers`: "bool",

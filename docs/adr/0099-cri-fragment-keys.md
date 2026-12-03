@@ -32,19 +32,21 @@ cannot make that safe, and Talos's redaction does not touch it.
 ## Consequences
 
 - An admitted fragment is saved and compared like any other field.
-- The manage mode does not apply it yet: the agent changes only the fields
-  of its live list, and a document joins that list after a stand trial
-  (the CRI restarts without a reboot on Talos 1.14, the containers stay,
-  the gates pass).
+- The manage mode did not apply it at first; see the Later line.
 - Talos 1.13 has no such document; its legacy `machine.files` entry stays
   refused.
-- Once a fragment is in the intent, a machine whose fragment differs is
-  refused whole by the manage mode's build, its live fields included: set
-  the fragment with talosctl on every machine first. An agent built before
-  this change refuses the whole intent (it fails closed) until it is
-  updated.
+- An agent built before this change refuses the whole intent (it fails
+  closed) until it is updated.
 - An admitted text can still differ in whitespace, quoting and key escapes
   within its 4 KiB; no secret fits in a boolean and a list of keys.
 - The TOML library has mostly one maintainer, short of the rule of two: it
   is taken because containerd itself parses its configuration with it, the
   input is bounded and its advisory is fixed in the pinned version.
+
+Later: 2026-12-03. The manage mode applies a fragment on Talos 1.14, and
+adds the document to a machine that has none: a fragment applied with
+talosctl on a 1.14 stand restarted containerd in a fifth of a second
+without a reboot and kept the running containers (the engine's own try and
+gates were not run on a stand). A key that joins the reviewed list needs
+its own such trial. minosd never removes a fragment (a revert leaves the
+document); `talosctl` does.

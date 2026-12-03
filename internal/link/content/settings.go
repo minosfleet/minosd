@@ -23,7 +23,8 @@ const (
 )
 
 // settingsDocs are the documents that have settings: those the manage
-// mode's lists name.
+// mode's lists name, less a CRI fragment, which the agent leaves out (free
+// text).
 var settingsDocs = map[string]bool{"v1alpha1": true, "KubeNodeConfig": true}
 
 var (

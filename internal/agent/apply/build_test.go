@@ -223,6 +223,14 @@ func TestBuildRefuses(t *testing.T) {
 			widenRegistries: true, want: ReasonSecret},
 		{name: "a taint on 1.13", line: "1.13", intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n", want: ""},
 		{name: "a taint on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n", want: ""},
+		// A new document whose only field Talos's encoder leaves out shows
+		// nothing but its identity: refused unless its kind may be added.
+		{name: "a new route of an empty metric on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: BlackholeRouteConfig\nname: 10.96.0.0/12\nmetric: 0\n", want: ReasonNotLive},
+		{name: "a new route of an empty metric on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: BlackholeRouteConfig\nname: 10.96.0.0/12\nmetric: 0\n", want: ReasonNotLive},
+		{name: "a new kernel module of no parameters on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: nbd\nparameters: []\n", want: ReasonNotLive},
+		{name: "a time sync of a zero timeout on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: TimeSyncConfig\nbootTimeout: 0s\n", want: ReasonNotLive},
+		{name: "a CRI fragment on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", want: ReasonInvalid},
+		{name: "a CRI fragment on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", want: ""},
 		{name: "the legacy annotations on 1.14", line: "1.14", intent: "machine:\n  nodeAnnotations:\n    a: b\n", want: ReasonInvalid},
 	}
 	for _, c := range cases {
