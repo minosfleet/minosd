@@ -227,8 +227,14 @@ func (c *checker) document(root *yaml.Node) {
 		return
 	}
 
-	if len(doc) > maxDocumentBytes || c.docs[doc] {
+	if len(doc) > maxDocumentBytes {
 		c.refuse(root.Line, "", ReasonNotConfigDocument)
+		return
+	}
+	if c.docs[doc] {
+		// Talos holds one document of each kind and name: a second one is
+		// merged into the first by the owner, not by the hub.
+		c.refuse(root.Line, "", ReasonDuplicateDocument)
 		return
 	}
 	c.docs[doc] = true
