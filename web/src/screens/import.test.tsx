@@ -34,6 +34,7 @@ const proposal = {
     { target: own, patches: "machine:\n  nodeLabels:\n    disk: nvme\n", paths: 1, machines: 1 },
   ],
   refusedParts: [],
+  layersNotProposed: 0,
   leftOut: [{ document: "v1alpha1", path: "machine.kubelet.image", reason: "image", machines: 2 }],
 };
 const admin = { kind: "user", userId: "us-1", grants: [{ role: "admin", scope: "fleet", clusterIds: [] }], expiresAt: now };
@@ -48,6 +49,12 @@ interface Sent {
 let sent: Sent[] = [];
 let me: object = admin;
 let importAnswer = () => json(200, proposal);
+/** The newest kept version of the cluster's intent: 0 for none. */
+let newest = 0;
+/** Answers a save: the base and each layer created, unless a test says otherwise. */
+let saveAnswer = (path: string): Response => (path.endsWith("/layers") ? json(201, { id: `ly-${sent.length}` }) : json(201, { id: "in-1" }));
+/** Whether the cluster has an intent: the proposal then answers 409, as the hub does. */
+let declared = false;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
@@ -61,12 +68,19 @@ function hub() {
       const method = init?.method ?? "GET";
       if (method !== "GET") {
         sent.push({ method, path, body: JSON.parse(String(init?.body)), key: new Headers(init?.headers).get("Idempotency-Key") });
-        return path.endsWith("/layers") ? json(201, { id: `ly-${sent.length}` }) : json(201, { id: "in-1" });
+        const res = saveAnswer(path);
+        if (res.status === 201) {
+          declared = true;
+        }
+        return res;
       }
       if (path === `${api}/clusters/cl-a`) return json(200, cluster);
       if (path === `${api}/me`) return json(200, me);
       if (path === `${api}/machines`) return json(200, { items: machines });
-      if (path === `${api}/clusters/cl-a/intent/import-proposal`) return importAnswer();
+      if (path === `${api}/clusters/cl-a/intent/import-proposal`) {
+        return declared ? json(409, { title: "Conflict", status: 409, detail: "the cluster has an intent; the import makes the first version only", conflict: "hasIntent" }) : importAnswer();
+      }
+      if (path === `${api}/clusters/cl-a/intent/versions`) return json(200, { items: newest ? [{ version: newest }] : [] });
       if (path === `${api}/clusters/cl-a/intent`) return json(404, { title: "Not Found", status: 404, detail: "the cluster has no intent" });
       return json(200, { items: [] });
     }),
@@ -81,6 +95,7 @@ function show(path: string) {
         <Routes>
           <Route path="/clusters/:id/intent" element={<ClusterIntent />} />
           <Route path="/clusters/:id/intent/import" element={<ClusterIntentImport />} />
+          <Route path="/clusters/:id/intent/requests" element={<p>requests</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -92,6 +107,9 @@ afterEach(() => {
   sent = [];
   me = admin;
   importAnswer = () => json(200, proposal);
+  newest = 0;
+  saveAnswer = (path) => (path.endsWith("/layers") ? json(201, { id: `ly-${sent.length}` }) : json(201, { id: "in-1" }));
+  declared = false;
 });
 
 describe("import from the cluster", () => {
@@ -119,6 +137,37 @@ describe("import from the cluster", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save as version 1" }));
     await waitFor(() => expect(sent.length).toBe(1));
     expect(sent[0]).toMatchObject({ path: `${api}/clusters/cl-a/intent/layers`, body: { target: own } });
+  });
+
+  it("keeps the proposal and what was saved after a save that fails part way, and a retry sends the same requests", async () => {
+    let refuse = true;
+    saveAnswer = (path) => {
+      if (path.endsWith("/layers") && refuse) {
+        return json(422, { title: "Unprocessable Entity", status: 422, detail: "the layer was refused" });
+      }
+      return path.endsWith("/layers") ? json(201, { id: "ly-1" }) : json(201, { id: "in-1" });
+    };
+    hub();
+    show("/clusters/cl-a/intent/import");
+    fireEvent.click(await screen.findByRole("button", { name: "Save as versions 1–2" }, { timeout: 3000 }));
+    expect((await screen.findByRole("alert", {}, { timeout: 3000 })).textContent).toContain("1 of 2 saved");
+    // The intent's reads were read again (the proposal now answers 409): the page stays as it was.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.getByRole("alert").textContent).toContain("1 of 2 saved");
+    expect(screen.getByRole("checkbox", { name: /Role: control planes/ })).toBeTruthy();
+    const first = sent.map((s) => s.key);
+    refuse = false;
+    fireEvent.click(screen.getByRole("button", { name: "Save as versions 1–2" }));
+    await waitFor(() => expect(sent.length).toBe(4));
+    expect(sent.slice(2).map((s) => s.key)).toEqual(first);
+    expect(await screen.findByText("No intent declared", {}, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it("names the versions the save takes after those the cluster had", async () => {
+    newest = 7;
+    hub();
+    show("/clusters/cl-a/intent/import");
+    expect(await screen.findByRole("button", { name: "Save as versions 8–9" }, { timeout: 3000 })).toBeTruthy();
   });
 
   it("says why there is no proposal for a cluster with an intent", async () => {

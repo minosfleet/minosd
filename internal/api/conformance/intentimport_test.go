@@ -131,6 +131,9 @@ func testIntentImport(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "with an intent", again.StatusCode(), http.StatusConflict, again.Body)
+		if again.ApplicationproblemJSON409 == nil || again.ApplicationproblemJSON409.Conflict != client.IntentImportConflictHasIntent {
+			t.Errorf("the conflict with an intent: %s", again.Body)
+		}
 	})
 
 	t.Run("no facts, no proposal", func(t *testing.T) {
@@ -140,6 +143,9 @@ func testIntentImport(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "without facts", resp.StatusCode(), http.StatusConflict, resp.Body)
+		if resp.ApplicationproblemJSON409 == nil || resp.ApplicationproblemJSON409.Conflict != client.IntentImportConflictNotReported {
+			t.Errorf("the conflict without facts: %s", resp.Body)
+		}
 		missing, err := h.c.GetIntentImportProposalWithResponse(ctx, "cl-nosuchcluster")
 		if err != nil {
 			t.Fatal(err)

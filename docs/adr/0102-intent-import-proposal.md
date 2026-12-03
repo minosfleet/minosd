@@ -30,17 +30,23 @@ which the agent does not send today.
   layer of that role; any other value in clear, to a layer of its machine.
   Together the parts give each machine its own values and no value of
   another machine; a test holds this with the agent's own merge of parts.
-- **Left out, and said:** a field the hub holds only as a digest or
-  withheld (also a map key held as a digest), images (upgrades own them; an
-  intent that names them would differ after each upgrade), the installer
-  (`machine.install`) and the machine's type. Each part is checked as a save
-  checks a text; a part a save would refuse is left out with its refused
-  parts.
+- **Left out, and said:** a setting the hub holds only as a digest or
+  withheld (also a map key held as a digest), and the kubelet's image
+  (`machine.kubelet.image`: upgrades own it, and an intent that names it
+  would differ after each upgrade). Only the settings reach the hub, the
+  fields the manage mode may change: the rest of a machine's configuration
+  (its type, its installation, the cluster's network) is neither proposed
+  nor listed. Each part is checked as a save checks a text; a part a save
+  would refuse is left out with its refused parts, and one whose values
+  cannot be written as one text is left out as not written.
+- **At most 100 layers**, the bound of an intent: past it the layers of the
+  machines last by id are not proposed, and counted.
 - **Every machine or none.** A cluster whose last report did not read every
   machine's settings, did not read the member list whole, held more
   settings than the hub keeps, or names other machines than the cluster's
   gets 409 with the reason, and so does a cluster that has an intent: the
-  import makes the first version.
+  import makes the first version. The reason is a closed word in the
+  problem (`conflict`, open to new values), beside the detail.
 - **Who reads it.** The answer holds the cluster's values in clear as an
   intent's text does: operators and admins of the cluster read it.
 
@@ -55,4 +61,18 @@ which the agent does not send today.
 - A value that differs on one machine of a role puts that value in a layer
   of every machine of the role, not a role layer with one exception.
 - A hub that has not received a report since this release answers 409
-  until the agent reports again (within minutes).
+  (`notReported`) until the agent reports again.
+- The stored settings document grows with the machine of each value: it is
+  bounded by 4096 settings, 32,768 machine positions and 1 MiB of values
+  in clear, past which the import says `tooMany`; the worst report inside
+  the bounds is measured by a test.
+- The console keeps the proposal it read first: after a save that fails
+  part way the page stays, says how many parts were saved, and saving again
+  sends the same requests with the same idempotency keys, so the parts
+  saved before are answered as they were. The save button names the
+  versions it will take, after the newest the cluster ever had.
+- Not done: the parts are not run through Talos's validation per line
+  (`validateIntentText`), only the checks of a save; the texts of all
+  layers together (1 MiB per cluster) are not bounded by the proposal, so
+  a save may be refused there; a role whose machines all share a value but
+  one gets a layer per machine, not a role layer with one exception.

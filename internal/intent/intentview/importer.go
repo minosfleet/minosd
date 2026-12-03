@@ -66,20 +66,14 @@ var importDocuments = map[string]string{
 // importDocumentOrder is the order of the documents in a text.
 var importDocumentOrder = []string{"v1alpha1", "KubeNodeConfig"}
 
+// importImages are the image fields among the settings the agent reports:
+// upgrades own them. Only the field itself, never a map key of that name.
+var importImages = map[string]bool{"v1alpha1 machine.kubelet.image": true}
+
 // importLeftOutReason says why a setting is never proposed whatever its
-// value, or "" when it may be: images belong to upgrades, the machine's
-// type to its configuration.
-func importLeftOutReason(document string, names []string) server.IntentImportLeftOutReason {
-	switch {
-	case len(names) == 0:
-		return ""
-	case document == "v1alpha1" && slices.Equal(names, []string{"machine", "type"}):
-		return server.IntentImportLeftOutReasonMachineType
-	case names[len(names)-1] == "image":
-		return server.IntentImportLeftOutReasonImage
-	case document == "v1alpha1" && len(names) >= 2 && names[0] == "machine" && names[1] == "install":
-		// The installer's image and what an installation reads; an
-		// upgrade names the installer.
+// value, or "" when it may be.
+func importLeftOutReason(document, path string) server.IntentImportLeftOutReason {
+	if importImages[document+" "+path] {
 		return server.IntentImportLeftOutReasonImage
 	}
 	return ""
@@ -100,37 +94,51 @@ type importPart struct {
 	leaves   []importLeaf
 }
 
-// ImportProblem is why no proposal is made: the detail of a 409.
-type ImportProblem string
+// ImportProblem is why no proposal is made: the conflict and the detail
+// of a 409.
+type ImportProblem struct {
+	Conflict server.IntentImportConflict
+	Detail   string
+}
+
+// MaxImportLayers is the most layers an intent holds, and so a proposal.
+const MaxImportLayers = 100
+
+func importProblem(c server.IntentImportConflict, detail string) *ImportProblem {
+	return &ImportProblem{Conflict: c, Detail: detail}
+}
 
 // Proposal makes the proposal for a cluster from its facts and its
-// machines. A non-empty problem says why none is made. observedAt is when
+// machines. A problem says why none is made. observedAt is when
 // the report was received.
-func Proposal(clusterID string, facts *ImportFacts, machines []server.Machine, observedAt time.Time) (server.IntentImportProposal, ImportProblem) {
-	if facts == nil || len(facts.Machines) == 0 {
-		return server.IntentImportProposal{}, "the agent has not reported the cluster's settings yet; the import is made from that report"
-	}
+func Proposal(clusterID string, facts *ImportFacts, machines []server.Machine, observedAt time.Time) (server.IntentImportProposal, *ImportProblem) {
 	switch {
+	case facts == nil:
+		return server.IntentImportProposal{}, importProblem(server.IntentImportConflictNotReported, "the agent has not reported the cluster's settings to this hub since it began keeping what an import needs; the import is made from that report")
+	case len(facts.Machines) == 0 && len(facts.NotRead) > 0:
+		return server.IntentImportProposal{}, importProblem(server.IntentImportConflictNoMachineRead, "the agent's last report could read the settings of none of the "+strconv.Itoa(len(facts.NotRead))+" machines: a Talos line without a list of settings, or a configuration that could not be read")
+	case len(facts.Machines) == 0:
+		return server.IntentImportProposal{}, importProblem(server.IntentImportConflictNoMachineRead, "the agent's last report holds no machine's settings: an agent older than the hub sends none")
 	case len(facts.NotRead) > 0:
-		return server.IntentImportProposal{}, ImportProblem("the agent's last report did not read the settings of " + strconv.Itoa(len(facts.NotRead)) + " machine(s); the import needs every machine")
+		return server.IntentImportProposal{}, importProblem(server.IntentImportConflictMachinesNotRead, "the agent's last report did not read the settings of "+strconv.Itoa(len(facts.NotRead))+" machine(s); the import needs every machine")
 	case !facts.MembersRead:
-		return server.IntentImportProposal{}, "the agent's last report did not read the cluster's member list whole; the import needs every machine"
+		return server.IntentImportProposal{}, importProblem(server.IntentImportConflictMembersNotRead, "the agent's last report did not read the cluster's member list whole; the import needs every machine")
 	case facts.TooMany:
-		return server.IntentImportProposal{}, "the cluster has more settings than the hub keeps; the import needs all of them"
+		return server.IntentImportProposal{}, importProblem(server.IntentImportConflictTooMany, "the cluster has more settings than the hub keeps; the import needs all of them")
 	}
 	role := map[string]server.MachineRole{}
 	for _, m := range machines {
 		role[m.Id] = m.Role
 	}
 	if len(machines) != len(facts.Machines) {
-		return server.IntentImportProposal{}, "the machines of the cluster are not those of the agent's last report of its settings; the import waits for the next one"
+		return server.IntentImportProposal{}, importProblem(server.IntentImportConflictMachinesChanged, "the machines of the cluster are not those of the agent's last report of its settings; the import waits for the next one")
 	}
 	roleOf := make([]server.MachineRole, len(facts.Machines))
 	byRole := map[server.MachineRole]int{}
 	for i, id := range facts.Machines {
 		r, ok := role[id]
 		if !ok {
-			return server.IntentImportProposal{}, "the machines of the cluster are not those of the agent's last report of its settings; the import waits for the next one"
+			return server.IntentImportProposal{}, importProblem(server.IntentImportConflictMachinesChanged, "the machines of the cluster are not those of the agent's last report of its settings; the import waits for the next one")
 		}
 		roleOf[i] = r
 		byRole[r]++
@@ -187,7 +195,7 @@ func Proposal(clusterID string, facts *ImportFacts, machines []server.Machine, o
 			continue
 		}
 		_, known := importDocuments[s.Document]
-		reason := importLeftOutReason(s.Document, s.Names)
+		reason := importLeftOutReason(s.Document, s.Path)
 		switch {
 		case !known || s.Names == nil:
 			out.LeftOut = append(out.LeftOut, server.IntentImportLeftOut{Document: s.Document, Path: s.Path, Reason: server.IntentImportLeftOutReasonDigest, Machines: int32(set)})
@@ -241,17 +249,28 @@ func Proposal(clusterID string, facts *ImportFacts, machines []server.Machine, o
 	}
 	// Machines are in the order of their ids.
 	parts = append(parts, single...)
+	// An intent holds at most MaxImportLayers layers: a layer past the
+	// bound, proposed or refused, is not made, and is counted.
+	layers := 0
 	for _, p := range parts {
 		if p == nil || len(p.leaves) == 0 {
 			continue
 		}
+		if p.target != nil {
+			if layers == MaxImportLayers {
+				out.LayersNotProposed++
+				continue
+			}
+			layers++
+		}
 		text, ok := importText(p.leaves)
 		if !ok {
+			out.RefusedParts = append(out.RefusedParts, server.IntentImportRefusedPart{Target: p.target, Reason: server.IntentImportPartNotWritten, Refused: []server.IntentRefusedPart{}})
 			continue
 		}
 		paths, refused := Check(text)
 		if refused != nil {
-			out.RefusedParts = append(out.RefusedParts, server.IntentImportRefusedPart{Target: p.target, Refused: refused})
+			out.RefusedParts = append(out.RefusedParts, server.IntentImportRefusedPart{Target: p.target, Reason: server.IntentImportPartRefused, Refused: refused})
 			continue
 		}
 		out.Parts = append(out.Parts, server.IntentImportPart{Target: p.target, Patches: text, Paths: int32(len(paths)), Machines: int32(p.machines)})
@@ -262,7 +281,7 @@ func Proposal(clusterID string, facts *ImportFacts, machines []server.Machine, o
 	if len(out.LeftOut) > maxImportLeftOut {
 		out.LeftOut = out.LeftOut[:maxImportLeftOut]
 	}
-	return out, ""
+	return out, nil
 }
 
 // maxImportLeftOut is the contract's bound on the fields left out.

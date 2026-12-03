@@ -60,11 +60,17 @@ func (s *Server) GetIntentImportProposal(ctx context.Context, req server.GetInte
 	case !found:
 		return server.GetIntentImportProposal404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	case hasIntent:
-		return server.GetIntentImportProposal409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an intent; the import makes the first version only")), nil
+		return importConflict(intent.ImportProblem{Conflict: server.IntentImportConflictHasIntent, Detail: "the cluster has an intent; the import makes the first version only"}), nil
 	}
 	out, why := intent.Proposal(req.ClusterId, facts, machines, observedAt)
-	if why != "" {
-		return server.GetIntentImportProposal409ApplicationProblemPlusJSONResponse(problem(409, string(why))), nil
+	if why != nil {
+		return importConflict(*why), nil
 	}
 	return server.GetIntentImportProposal200JSONResponse(out), nil
+}
+
+// importConflict is the 409 of an import proposal, with its reason.
+func importConflict(p intent.ImportProblem) server.GetIntentImportProposal409ApplicationProblemPlusJSONResponse {
+	base := problem(409, p.Detail)
+	return server.GetIntentImportProposal409ApplicationProblemPlusJSONResponse{Type: base.Type, Title: base.Title, Status: base.Status, Detail: base.Detail, Conflict: p.Conflict}
 }

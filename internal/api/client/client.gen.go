@@ -1263,11 +1263,43 @@ func (e IntentFormatRefusalReason) Valid() bool {
 	}
 }
 
+// Defines values for IntentImportConflict.
+const (
+	IntentImportConflictHasIntent       IntentImportConflict = "hasIntent"
+	IntentImportConflictMachinesChanged IntentImportConflict = "machinesChanged"
+	IntentImportConflictMachinesNotRead IntentImportConflict = "machinesNotRead"
+	IntentImportConflictMembersNotRead  IntentImportConflict = "membersNotRead"
+	IntentImportConflictNoMachineRead   IntentImportConflict = "noMachineRead"
+	IntentImportConflictNotReported     IntentImportConflict = "notReported"
+	IntentImportConflictTooMany         IntentImportConflict = "tooMany"
+)
+
+// Valid indicates whether the value is a known member of the IntentImportConflict enum.
+func (e IntentImportConflict) Valid() bool {
+	switch e {
+	case IntentImportConflictHasIntent:
+		return true
+	case IntentImportConflictMachinesChanged:
+		return true
+	case IntentImportConflictMachinesNotRead:
+		return true
+	case IntentImportConflictMembersNotRead:
+		return true
+	case IntentImportConflictNoMachineRead:
+		return true
+	case IntentImportConflictNotReported:
+		return true
+	case IntentImportConflictTooMany:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IntentImportLeftOutReason.
 const (
-	IntentImportLeftOutReasonDigest      IntentImportLeftOutReason = "digest"
-	IntentImportLeftOutReasonImage       IntentImportLeftOutReason = "image"
-	IntentImportLeftOutReasonMachineType IntentImportLeftOutReason = "machineType"
+	IntentImportLeftOutReasonDigest IntentImportLeftOutReason = "digest"
+	IntentImportLeftOutReasonImage  IntentImportLeftOutReason = "image"
 )
 
 // Valid indicates whether the value is a known member of the IntentImportLeftOutReason enum.
@@ -1277,7 +1309,23 @@ func (e IntentImportLeftOutReason) Valid() bool {
 		return true
 	case IntentImportLeftOutReasonImage:
 		return true
-	case IntentImportLeftOutReasonMachineType:
+	default:
+		return false
+	}
+}
+
+// Defines values for IntentImportPartRefusal.
+const (
+	IntentImportPartNotWritten IntentImportPartRefusal = "notWritten"
+	IntentImportPartRefused    IntentImportPartRefusal = "refused"
+)
+
+// Valid indicates whether the value is a known member of the IntentImportPartRefusal enum.
+func (e IntentImportPartRefusal) Valid() bool {
+	switch e {
+	case IntentImportPartNotWritten:
+		return true
+	case IntentImportPartRefused:
 		return true
 	default:
 		return false
@@ -3922,7 +3970,13 @@ type IntentFormatRequest struct {
 	Target *IntentLayerTarget `json:"target,omitempty"`
 }
 
-// IntentImportLeftOut A field set on the cluster that the proposal does not hold.
+// IntentImportConflict Why the hub makes no import proposal (409). New values may be added; a client shows the detail for
+// a value it does not know.
+type IntentImportConflict string
+
+// IntentImportLeftOut A field set on the cluster that the proposal does not hold. Only the fields the manage mode may change
+// are reported by the agent as the cluster's settings, so only they can be listed: the rest of a
+// machine's configuration is not imported and not listed.
 type IntentImportLeftOut struct {
 	// Document The document: v1alpha1 for the machine configuration, or the kind of another document.
 	Document string `json:"document"`
@@ -3956,21 +4010,49 @@ type IntentImportPart struct {
 	Target *IntentLayerTarget `json:"target,omitempty"`
 }
 
+// IntentImportPartRefusal Why a part is not in the proposal.
+type IntentImportPartRefusal string
+
+// IntentImportProblem Problem details of a refused import proposal (409): conflict says why.
+type IntentImportProblem struct {
+	// Conflict Why the hub makes no import proposal (409). New values may be added; a client shows the detail for
+	// a value it does not know.
+	Conflict IntentImportConflict `json:"conflict"`
+
+	// Detail An explanation specific to this occurrence.
+	Detail *string `json:"detail,omitempty"`
+
+	// Status The HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title A short summary of the problem type.
+	Title string `json:"title"`
+
+	// Type A URI reference that identifies the problem type.
+	Type *string `json:"type,omitempty"`
+}
+
 // IntentImportProposal A proposal for the intent's first version, made from what the hub already holds of the cluster:
-// the agent's last report of its settings (the fields the manage mode may change). A value the
-// agent sent in clear and equal on every machine goes to the intent's text; equal on every machine
-// of a role but not on all, to a layer of that role; any other value in clear, to a layer of its
-// machine. A field the hub holds only as a digest, an image and the machine's type are listed as
-// left out. Each part is checked as a save would check it, and one a save would refuse is left out
-// with its refused parts. Together the parts give every machine its own values in clear, and no
-// value of another machine. Nothing is stored and nothing changes: the owner saves the parts with
-// createClusterIntent and createIntentLayer.
+// the agent's last report of its settings, the fields the manage mode may change, and nothing else
+// of a machine's configuration. A value the agent sent in clear and equal on every machine goes to
+// the intent's text; equal on every machine of a role but not on all, to a layer of that role; any
+// other value in clear, to a layer of its machine. A field the hub holds only as a digest and the
+// kubelet's image are listed as left out. Each part is checked as a save would check it, and one a
+// save would refuse is left out with its refused parts. Together the parts give every machine its
+// own values in clear, and no value of another machine. An intent holds at most 100 layers: the
+// layers of one machine past that bound are not proposed, and layersNotProposed counts them.
+// Nothing is stored and nothing changes: the owner saves the parts with createClusterIntent and
+// createIntentLayer.
 type IntentImportProposal struct {
 	// ClusterId The cluster the proposal is for.
 	ClusterId string `json:"clusterId"`
 
 	// ControlPlanes Of them, control planes.
 	ControlPlanes int32 `json:"controlPlanes"`
+
+	// LayersNotProposed The layers of one machine not proposed because an intent holds at most 100 layers: those of the
+	// machines last by id. Their values are not in the proposal; 0 when every layer is in it.
+	LayersNotProposed int32 `json:"layersNotProposed"`
 
 	// LeftOut Fields set on the cluster and not in the proposal, by document and path. At most 4096.
 	LeftOut []IntentImportLeftOut `json:"leftOut"`
@@ -3983,19 +4065,22 @@ type IntentImportProposal struct {
 
 	// Parts The parts, in the order they take effect: the intent's text first when there is one, then the
 	// layers of roles (control planes, then workers), then the layers of one machine by machine id.
-	// At most one text, two role layers and one layer per machine.
+	// At most one text and 100 layers, the bound of an intent.
 	Parts []IntentImportPart `json:"parts"`
 
-	// RefusedParts Parts a save would refuse, left out.
+	// RefusedParts Parts left out, with why.
 	RefusedParts []IntentImportRefusedPart `json:"refusedParts"`
 
 	// Workers Of them, workers.
 	Workers int32 `json:"workers"`
 }
 
-// IntentImportRefusedPart A part the hub would refuse to save, left out of the proposal with the refused parts.
+// IntentImportRefusedPart A part left out of the proposal, with why.
 type IntentImportRefusedPart struct {
-	// Refused The refused parts of the part's text, as a save would list them; never a value.
+	// Reason Why the part is left out.
+	Reason IntentImportPartRefusal `json:"reason"`
+
+	// Refused For refused: the refused parts of the part's text, as a save would list them; never a value. Empty otherwise.
 	Refused []IntentRefusedPart `json:"refused"`
 
 	// Target The machines the part would have reached: absent for the intent's text.
@@ -6880,9 +6965,8 @@ type ClientInterface interface {
 	// Propose the intent's first version from the agent's last report of the cluster's settings.
 	// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
 	// cluster's configuration in clear, as the intent's text does: only operators and admins of the
-	// cluster read it. A cluster that already has an intent gets 409: the import is for the first
-	// version. A cluster whose settings were not reported, or not for every machine of the cluster,
-	// gets 409 with the reason; the agent reports again within minutes.
+	// cluster read it. A cluster that already has an intent, or for which no proposal can be made
+	// from the last report, gets 409 with the reason (conflict).
 	GetIntentImportProposal(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListIntentLayers performs a GET /api/v1alpha1/clusters/{clusterId}/intent/layers (the `ListIntentLayers` operationId) request.
@@ -8086,9 +8170,8 @@ func (c *Client) FormatIntentText(ctx context.Context, clusterId string, body Fo
 // Propose the intent's first version from the agent's last report of the cluster's settings.
 // Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
 // cluster's configuration in clear, as the intent's text does: only operators and admins of the
-// cluster read it. A cluster that already has an intent gets 409: the import is for the first
-// version. A cluster whose settings were not reported, or not for every machine of the cluster,
-// gets 409 with the reason; the agent reports again within minutes.
+// cluster read it. A cluster that already has an intent, or for which no proposal can be made
+// from the last report, gets 409 with the reason (conflict).
 func (c *Client) GetIntentImportProposal(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetIntentImportProposalRequest(c.Server, clusterId)
 	if err != nil {
@@ -15155,9 +15238,8 @@ type ClientWithResponsesInterface interface {
 	// Propose the intent's first version from the agent's last report of the cluster's settings.
 	// Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
 	// cluster's configuration in clear, as the intent's text does: only operators and admins of the
-	// cluster read it. A cluster that already has an intent gets 409: the import is for the first
-	// version. A cluster whose settings were not reported, or not for every machine of the cluster,
-	// gets 409 with the reason; the agent reports again within minutes.
+	// cluster read it. A cluster that already has an intent, or for which no proposal can be made
+	// from the last report, gets 409 with the reason (conflict).
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetIntentImportProposalWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetIntentImportProposalResponse, error)
@@ -18339,7 +18421,7 @@ type GetIntentImportProposalResponse struct {
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *Problem
 	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
-	ApplicationproblemJSON409 *Problem
+	ApplicationproblemJSON409 *IntentImportProblem
 	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
 	ApplicationproblemJSON500 *Problem
 	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
@@ -18372,7 +18454,7 @@ func (r GetIntentImportProposalResponse) GetApplicationproblemJSON404() *Problem
 }
 
 // GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
-func (r GetIntentImportProposalResponse) GetApplicationproblemJSON409() *Problem {
+func (r GetIntentImportProposalResponse) GetApplicationproblemJSON409() *IntentImportProblem {
 	return r.ApplicationproblemJSON409
 }
 
@@ -23779,9 +23861,8 @@ func (c *ClientWithResponses) FormatIntentTextWithResponse(ctx context.Context, 
 // Propose the intent's first version from the agent's last report of the cluster's settings.
 // Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
 // cluster's configuration in clear, as the intent's text does: only operators and admins of the
-// cluster read it. A cluster that already has an intent gets 409: the import is for the first
-// version. A cluster whose settings were not reported, or not for every machine of the cluster,
-// gets 409 with the reason; the agent reports again within minutes.
+// cluster read it. A cluster that already has an intent, or for which no proposal can be made
+// from the last report, gets 409 with the reason (conflict).
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetIntentImportProposalWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetIntentImportProposalResponse, error) {
@@ -27061,7 +27142,7 @@ func ParseGetIntentImportProposalResponse(rsp *http.Response) (*GetIntentImportP
 		response.ApplicationproblemJSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Problem
+		var dest IntentImportProblem
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

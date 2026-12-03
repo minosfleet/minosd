@@ -672,6 +672,9 @@ const PROBLEM_EXTENSIONS = [
   // A create of an upgrade request refused for its body names the rule (one
   // word of a closed list), never the version or a machine.
   'UpgradeCreateProblem',
+  // A refused import proposal names why (one word of a closed list), never
+  // a value of the cluster.
+  'IntentImportProblem',
 ];
 
 function extendsProblem(name, ctx) {

@@ -37,10 +37,12 @@ Each release upgrades in place from the previous one. Every version has
   `agentCannotUpgrade`.
 - Import from the cluster: `GET /clusters/{clusterId}/intent/import-proposal`
   proposes the intent's first version from the agent's last report of the
-  settings (values equal on every machine as the text, on a role as a role
-  layer, the rest as one machine's layer; digests, images and the machine's
-  type left out), for operators; it stores nothing. The console's page of
-  that name saves the ticked parts with the existing create operations.
+  settings, the fields the manage mode may change (values equal on every
+  machine as the text, on a role as a role layer, the rest as one
+  machine's layer, at most 100 layers; settings held only as digests and
+  the kubelet's image left out and listed), for operators; it stores
+  nothing, and a 409 says why in `conflict`. The console's page of that
+  name saves the ticked parts with the existing create operations.
 ### Manage mode
 
 - On Talos 1.14 the manage mode applies a CRI fragment
