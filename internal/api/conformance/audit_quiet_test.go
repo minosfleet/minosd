@@ -14,8 +14,14 @@ import (
 // before it runs, for a caller granted only another cluster, is recorded, as
 // every refusal of a caller who is granted something is.
 func TestACallThatChangesNothingLeavesNoAuditEntry(t *testing.T) {
+	for _, kind := range []string{inMemory, stored} {
+		t.Run(kind, func(t *testing.T) { quietCalls(t, kind) })
+	}
+}
+
+func quietCalls(t *testing.T, kind string) {
 	ctx := context.Background()
-	h := newHarnessOf(t, stored)
+	h := newHarnessOf(t, kind)
 	cl := createCluster(t, h, "checked-quietly")
 	count := func(action string) int {
 		t.Helper()
@@ -46,6 +52,9 @@ func TestACallThatChangesNothingLeavesNoAuditEntry(t *testing.T) {
 	}
 	if n := count("validateIntentText") + count("formatIntentText"); n != 0 {
 		t.Errorf("checks and format proposals left %d audit entries", n)
+	}
+	if kind != stored {
+		return // the in-memory server has no sign-in: the refusal below is the hub's
 	}
 
 	// A caller granted only another cluster is refused before the check runs: recorded.
