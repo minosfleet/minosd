@@ -294,7 +294,8 @@ fleet; an admin of the fleet also manages access.
 programs are issued by the hub, expire, and never grant
 more than their creator holds at the moment of use. Every call that is not
 a read and was made with an accepted credential is in an append-only audit
-log, except a refused or failed call of a person or a token that is
-granted nothing. Those calls, and calls without an accepted credential
+log, except a call that changes nothing (a check of a text, a dry run)
+and a refused or failed call of a person or a token that is granted
+nothing. Those calls, and calls without an accepted credential
 (401), are only in the hub's log and its counters. *Built*
 ([the hub](hub.md#sign-in), [ADR-0022, permissions](adr/0022-permissions.md)).

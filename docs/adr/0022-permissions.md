@@ -95,4 +95,8 @@ Later (2026-11-25): nobody disables or deletes their own user, nobody
 disables the bootstrap admin's user, and a start enables a disabled
 bootstrap admin ([ADR-0054](0054-no-self-lockout.md)).
 
+Later: 2026-12-03. Calls that change nothing (a text's check, format, a
+revert's dry run) leave no audit entry, and an entry's actor is named:
+[ADR-0097](0097-audit-names-and-checks.md).
+
 Later: 2026-11-27. A role binding grants admin only on the whole fleet, and the user read carries what the user holds and from where: [ADR-0073](0073-a-users-access-and-where-it-comes-from.md).

@@ -212,6 +212,22 @@ type requestState struct {
 	// credentialUnchecked: for at least one security scheme the
 	// authenticator could not decide (ErrUnavailable).
 	credentialUnchecked bool
+	// changesNothing: the operation's handler said that this call stores
+	// and changes nothing (ChangesNothing), so it leaves no audit entry.
+	changesNothing bool
+}
+
+// ChangesNothing tells the audit layer that the call being served stores
+// nothing and changes nothing, whatever it answers: a check of a text, a
+// layout of it, a dry run. Such a call leaves no audit entry. A handler
+// says it only where that holds for every path through it, and only once
+// it runs: a call the authorization layer refused never reaches it, so a
+// refused check is still recorded. Without a request state (a handler
+// called directly, in a test) it does nothing.
+func ChangesNothing(ctx context.Context) {
+	if st, _ := ctx.Value(stateKey{}).(*requestState); st != nil {
+		st.changesNothing = true
+	}
 }
 
 // credentialUnchecked reports whether the authenticator could not decide on
@@ -370,7 +386,8 @@ const (
 	maxAuditResourceID = 128
 )
 
-// audit reports calls that are not a GET to the auditor. The entry is made
+// audit reports calls that are not a GET, and that their handler did not
+// say change nothing (ChangesNothing), to the auditor. The entry is made
 // when the status line is written, before the client can see the response,
 // so a client that reads the log next finds its own call there. A call whose
 // entry could not be made is answered 500.
@@ -397,7 +414,7 @@ func audit(router routers.Router, a Auditor, next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w}
 		rec.onHeader = func(status int) error {
 			st := stateOf(r)
-			if st == nil || !st.credentialAccepted || status == http.StatusUnauthorized {
+			if st == nil || !st.credentialAccepted || st.changesNothing || status == http.StatusUnauthorized {
 				return nil
 			}
 			route, params, err := router.FindRoute(r)
