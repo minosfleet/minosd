@@ -495,3 +495,26 @@ func dropDocument(kind string) func([]byte) []byte {
 		return []byte(strings.Join(out, "\n---\n"))
 	}
 }
+
+// A document of a kind the engine may add passes by its identity only when
+// it is new: one that goes (a hand-made delete of a machine's fragment)
+// falls to the live list and is refused. The hub never sends such a leaf.
+func TestADocumentThatGoesIsNotPassedByItsIdentity(t *testing.T) {
+	own := "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n"
+	raw := node(t, "1.14", machine.TypeWorker, own)
+	saved := judge
+	judge = func(raw []byte, tag string, l []intent.Leaf) ([]linkclient.PathResult, error) {
+		out := make([]linkclient.PathResult, len(l))
+		for i := range out {
+			out[i].State = linkclient.Matches
+		}
+		return out, nil
+	}
+	defer func() { judge = saved }()
+	l := intent.Leaf{Kind: "CRICustomizationConfig", Name: "spegel", Names: []string{"$patch"}, Value: "delete",
+		Identity: map[string]string{"apiVersion": "v1alpha1", "kind": "CRICustomizationConfig", "name": "spegel"}}
+	l.Path = intent.Path{Document: "CRICustomizationConfig/spegel", Path: "$patch"}
+	if _, why := Build(raw, tags["1.14"], []intent.Leaf{l}); why == "" {
+		t.Error("a machine's fragment was taken away by a hand-made delete")
+	}
+}

@@ -61,7 +61,7 @@ func TestWhatEachLineMayCreate(t *testing.T) {
 		if !ok {
 			t.Fatalf("no line %s", tc.line)
 		}
-		for _, k := range []string{"CRICustomizationConfig", "KubeNodeConfig", "BlackholeRouteConfig", "TimeSyncConfig", "v1alpha1", "KubeletConfig"} {
+		for _, k := range append(intent.Kinds(), "v1alpha1") {
 			if got, want := l.Creatable(k), slices.Contains(tc.want, k); got != want {
 				t.Errorf("%s: Creatable(%s) = %v, want %v", tc.line, k, got, want)
 			}
