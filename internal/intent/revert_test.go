@@ -139,8 +139,11 @@ func TestPlanRevertOfLayers(t *testing.T) {
 }
 
 // A removal is only a field of a document: never a document whole, never
-// a directive's or an identity's name, never where a secret lives; and the
-// text of a part still refuses a hand-written delete.
+// a directive's or an identity's name, never a field Talos redacts, above
+// one or under one, never in a document that exists to carry a secret, never
+// a CRI fragment's content; and the text of a part still refuses a
+// hand-written delete. A field that only the owner's text holds (an
+// environment variable, a file list) may be removed.
 func TestARemovalIsOnlyAField(t *testing.T) {
 	for _, r := range []Removal{
 		{},
@@ -150,8 +153,16 @@ func TestARemovalIsOnlyAField(t *testing.T) {
 		{APIVersion: "v1alpha1", Names: []string{"machine"}},
 		{Names: []string{"version"}},
 		{Names: []string{"machine", "$patch"}},
-		{Names: []string{"machine", "files"}},
-		{Names: []string{"machine", "env", "A"}},
+		{Names: []string{"machine", "token"}},
+		{Names: []string{"machine", "ca"}},
+		{Names: []string{"machine", "ca", "key", "x"}},
+		{Names: []string{"cluster"}},
+		{Names: []string{"machine", "registries", "config", "r.example", "auth", "password"}},
+		{Names: []string{"machine", "network", "interfaces"}},
+		{APIVersion: "v1alpha1", Kind: "WireguardConfig", Name: "wg0", Names: []string{"privateKey"}},
+		{APIVersion: "v1alpha1", Kind: "KubeEtcdEncryptionConfig", Names: []string{"config", "resources"}},
+		{APIVersion: "v1alpha1", Kind: "RegistryAuthConfig", Name: "r.example", Names: []string{"username"}},
+		{APIVersion: "v1alpha1", Kind: criFragmentKind, Name: "spegel", Names: []string{"content"}},
 		{Names: []string{"machine", ""}},
 	} {
 		if _, err := RemovalLeaf(r); !errors.Is(err, ErrRemoval) {
@@ -161,6 +172,17 @@ func TestARemovalIsOnlyAField(t *testing.T) {
 	l, err := RemovalLeaf(Removal{Names: []string{"machine", "nodeLabels", "a"}})
 	if err != nil || !l.Remove || l.Path.Path != "machine.nodeLabels.a" {
 		t.Errorf("a field removal: %+v %v", l, err)
+	}
+	for _, r := range []Removal{
+		{Names: []string{"machine", "env", "DB_PASSWORD"}},
+		{Names: []string{"machine", "files"}},
+		{Names: []string{"machine", "registries", "config", "r.example", "auth", "username"}},
+		{APIVersion: "v1alpha1", Kind: "ExtensionServiceConfig", Name: "tailscale", Names: []string{"environment"}},
+		{APIVersion: "v1alpha1", Kind: "EnvironmentConfig", Names: []string{"variables", "DB_PASS"}},
+	} {
+		if _, err := RemovalLeaf(r); err != nil {
+			t.Errorf("%+v: the owner's field refused: %v", r, err)
+		}
 	}
 	if _, err := PartLeaves(earlierText, []Removal{{Names: []string{"machine", "nodeLabels", "a"}}}); !errors.Is(err, ErrRemoval) {
 		t.Error("a removal of a path its text sets is taken")

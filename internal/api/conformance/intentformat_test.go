@@ -202,7 +202,7 @@ func testIntentFormat(t *testing.T, h *harness) {
 	t.Run("a text a save refuses is refused the same way", func(t *testing.T) {
 		resp := format(t, clean.Id, client.IntentFormatRequest{Action: client.IntentFormatLayout, Patches: "cluster:\n  secret: c2VjcmV0LXZhbHVl\n"})
 		wantStatus(t, "refused", resp.StatusCode(), http.StatusUnprocessableEntity, resp.Body)
-		if r := resp.ApplicationproblemJSON422.Refused; r == nil || len(*r) != 1 || (*r)[0].Reason != client.KeyMaterial {
+		if r := resp.ApplicationproblemJSON422.Refused; r == nil || len(*r) != 1 || (*r)[0].Reason != client.RedactedPath {
 			t.Errorf("refused: %s", resp.Body)
 		}
 		if strings.Contains(string(resp.Body), "c2VjcmV0") {

@@ -3268,35 +3268,22 @@ type ClusterHealth struct {
 // keeps it as the owner declared it; the agent in the cluster compares every machine's
 // configuration against it and changes nothing.
 //
-// A save is refused (422, with the refused parts listed) for these classes and no others: key
-// material anywhere in the text, comments included (a PEM block, its base64, a bootstrap token);
-// a field whose type holds anything (an untyped configuration object) or an environment, and the
-// typed places of files, manifests, pods and request headers, whatever they hold, except these,
-// which are policies or quantities and are accepted with the text rules still applied inside: the
-// admission control configuration, the audit policy, the configuration of KubeAuthenticationConfig,
-// a seccomp profile's value, and resource requests and limits; the content of a
-// CRICustomizationConfig, a containerd fragment, is accepted only when it parses as TOML and sets
-// nothing but reviewed keys with values of their types (today one boolean,
-// plugins."io.containerd.cri.v1.images".discard_unpacked_layers), with no comment; a field that Talos redacts when it
-// shows a configuration, also when the text leaves it empty; a name, a key or a URL that carries a credential (a URL with user
-// information, a query parameter, or a NAME=value word or comma-separated item whose name is that
-// of a secret, a field named like a secret), also in a comment. A name is that of a secret when,
-// in lower case and without format characters, it holds key, token, secret, password, passphrase,
-// credential or auth anywhere; in a name of letters, digits, ".", "_", "-" and "/" only,
-// authorization, authorize, authorized or authentication followed, directly or after one "-",
-// "_" or ".", by mode, config, webhook, policy, kubeconfig, always or node, with the start or a
-// separator before it and the end or a separator after it, is not searched. Under such a name
-// these values pass, as they are not the form of a credential: a YAML boolean at a field, and
-// the text exactly true or false there, in a comment or in a NAME=value; a duration of at most four terms with
-// descending units, each of at most five digits with a fraction of at most five; an absolute path
-// in lower case under /etc, /var, /usr, /run, /system, /opt, /lib, /proc or /sys; a number of a
-// kernel parameter (machine.sysctls, machine.sysfs and the params of SysctlConfig and
-// SysfsConfig); and the Talos fields named so that hold a structure or a number (disk encryption
-// keys and their size, a bond's port key, keyless and public-key image rules). Free text in a
-// typed string field, such as an argument or a label, is not proven free of secrets: the owner
-// keeps secrets out of the intent and sets them with talosctl. Only viewers of the cluster read
-// the intent. A save is also refused when the text is a JSON 6902 patch, is not YAML, or holds a
-// document that is not a Talos configuration document.
+// A save is refused (422, with the refused parts listed) for the cluster's own secrets and no other
+// content: a field that Talos redacts when it shows a configuration (CA keys, machine and cluster
+// tokens, the bootstrap token, service-account and encryption keys, a registry's password, auth and
+// identity token, a registry client's key, a WireGuard key, a disk passphrase, and whatever else the
+// Talos version the hub is built with redacts), also when the text leaves it empty; a document that
+// exists to carry a secret (RegistryAuthConfig, RegistryTLSConfig), whatever it holds; and a private
+// key anywhere in the text, comments included: a PEM block of any type but a certificate, a
+// certificate request, a revocation list, a public key or a signature, a PEM header the hub cannot
+// read to its end, the base64 of either, or a binary scalar. Everything else the owner writes,
+// free-form fields included (files, environments, manifests and their headers, pods, extension
+// service configuration, untyped configuration objects, a CRI fragment), is the owner's text: the
+// hub stores it as written and gives it back only to operators and admins of the cluster. A viewer
+// reads the intent without its text and its digest; the paths and the comparison's states are read
+// by every viewer of the cluster. A save is also refused when the text is a JSON 6902 patch, is not
+// YAML, holds a strategic-merge directive, or holds a document that is not a Talos configuration
+// document.
 // Only LF and CRLF line ends are accepted; a text with another line break, a byte-order mark, a
 // control character or bytes that are not UTF-8 is refused as not YAML.
 type ClusterIntent struct {
@@ -3307,8 +3294,9 @@ type ClusterIntent struct {
 	CreatedAt time.Time `json:"createdAt"`
 
 	// Digest The SHA-256 of the text as saved (its UTF-8 bytes), in the form "sha256:" and 64 hex digits.
-	// Absent with the text when there is none, and when this hub refuses the stored text (refused):
-	// an unkeyed hash of a text would let a reader who knows the rest of it confirm a guessed value.
+	// Absent with the text when there is none, when this hub refuses the stored text (refused), and
+	// for a viewer: an unkeyed hash of a text would let a reader who knows the rest of it confirm a
+	// guessed value.
 	Digest *string `json:"digest,omitempty"`
 
 	// Etag Version tag of the intent. To replace, send it back in If-Match in double quotes, exactly as the
@@ -3322,8 +3310,9 @@ type ClusterIntent struct {
 
 	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos.
 	// Returned exactly as it was saved, comments and order included. Absent when the intent has no
-	// such text (it holds only targeted layers), and when this hub refuses the stored text (refused):
-	// nothing of such a text is served to any reader.
+	// such text (it holds only targeted layers), when this hub refuses the stored text (refused):
+	// nothing of such a text is served to any reader, and for a viewer: only operators and admins of
+	// the cluster read the text.
 	Patches *string `json:"patches,omitempty"`
 
 	// Refused Present when this hub refuses the stored text, as it would refuse a new save of it: the text
@@ -3375,7 +3364,7 @@ type ClusterIntentVersion struct {
 	ClusterId string `json:"clusterId"`
 
 	// Digest The SHA-256 of the text as saved, in the form "sha256:" and 64 hex digits. Absent when this hub
-	// refuses the text (refused), as on the intent's read.
+	// refuses the text (refused), and for a viewer, as on the intent's read.
 	Digest *string `json:"digest,omitempty"`
 
 	// Id Identifier assigned by the server: the cluster's id and the version, joined by an at sign. Never
@@ -3389,7 +3378,7 @@ type ClusterIntentVersion struct {
 	Layers *[]ClusterIntentVersionLayer `json:"layers,omitempty"`
 
 	// Patches The text as it was saved. Only in the read of one version, never in the list; absent when this
-	// hub refuses the text (refused), as on the intent's read.
+	// hub refuses the text (refused), and for a viewer, as on the intent's read.
 	Patches *string `json:"patches,omitempty"`
 
 	// Refused Present when this hub refuses the kept text, as it would refuse a new save of it: the parts by
@@ -3414,7 +3403,7 @@ type ClusterIntentVersionLayer struct {
 	// Id The layer's id.
 	Id string `json:"id"`
 
-	// Patches The layer's text as it was saved; absent when this hub refuses it (refused).
+	// Patches The layer's text as it was saved; absent when this hub refuses it (refused), and for a viewer.
 	Patches  *string `json:"patches,omitempty"`
 	Position int32   `json:"position"`
 
@@ -3760,9 +3749,10 @@ type HistoryPath struct {
 	Path string `json:"path"`
 
 	// Value The value the saved version sets at the path, as JSON, when the path was added or changed and
-	// the value is at most 200 bytes of JSON. Only in an entry of a saved version: the hub has that
-	// value in the intent's text, which the same readers may read. No value from before, and no value
-	// of an observed change, is ever given.
+	// the value is at most 200 bytes of JSON. Only in an entry of a saved version, and only for an
+	// operator or an admin of the cluster: the hub has that value in the intent's text, which only
+	// they read; absent for a viewer. No value from before, and no value of an observed change, is
+	// ever given.
 	Value *string `json:"value,omitempty"`
 }
 
@@ -3926,8 +3916,8 @@ type IntentLayer struct {
 
 	// Patches The patches, as YAML text in the strategic-merge form of Talos, under the rules of the intent's
 	// text. Returned exactly as it was saved. Absent when this hub refuses the stored text (refused),
-	// and for a layer of removals only, which the revert of an apply leaves of a layer the reverted
-	// version added.
+	// for a layer of removals only, which the revert of an apply leaves of a layer the reverted
+	// version added, and for a viewer: only operators and admins of the cluster read the text.
 	Patches *string `json:"patches,omitempty"`
 
 	// Position The order among layers of one rank: lower first, so a higher one wins on the same field.
@@ -4118,8 +4108,8 @@ type IntentRefusedPart struct {
 
 	// Path The field path of the refused part in its document, when it is known: field names joined by
 	// dots, a name that holds a dot, a quote, a bracket or a space in double quotes, an element of a list as
-	// [n] counted from 0. A key that itself has the form of key material is never named: the path
-	// then stops at its parent.
+	// [n] counted from 0. A key that itself holds a private key is never named: the path then stops
+	// at its parent.
 	Path *string `json:"path,omitempty"`
 
 	// Reason Why a part of an intent's text was refused.
@@ -6659,7 +6649,8 @@ type ClientInterface interface {
 	// GetClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent (the `GetClusterIntent` operationId) request.
 	//
 	// Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
-	// read without its patches, with the refused parts: replace it.
+	// read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+	// intent without its patches and digest; operators and admins read them.
 	GetClusterIntent(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateClusterIntentWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/intent (the `CreateClusterIntent` operationId) request,
@@ -7764,7 +7755,8 @@ func (c *Client) DeleteClusterIntent(ctx context.Context, clusterId string, reqE
 // GetClusterIntent performs a GET /api/v1alpha1/clusters/{clusterId}/intent (the `GetClusterIntent` operationId) request.
 //
 // Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
-// read without its patches, with the refused parts: replace it.
+// read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+// intent without its patches and digest; operators and admins read them.
 func (c *Client) GetClusterIntent(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetClusterIntentRequest(c.Server, clusterId)
 	if err != nil {
@@ -14858,7 +14850,8 @@ type ClientWithResponsesInterface interface {
 	// GetClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent (the `GetClusterIntent` operationId) request.
 	//
 	// Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
-	// read without its patches, with the refused parts: replace it.
+	// read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+	// intent without its patches and digest; operators and admins read them.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetClusterIntentWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterIntentResponse, error)
@@ -23325,7 +23318,8 @@ func (c *ClientWithResponses) DeleteClusterIntentWithResponse(ctx context.Contex
 // GetClusterIntentWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/intent (the `GetClusterIntent` operationId) request.
 //
 // Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
-// read without its patches, with the refused parts: replace it.
+// read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+// intent without its patches and digest; operators and admins read them.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetClusterIntentWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterIntentResponse, error) {

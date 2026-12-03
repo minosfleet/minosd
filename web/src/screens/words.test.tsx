@@ -806,9 +806,9 @@ describe("the word budget of a cluster's intent", () => {
             detail: "the intent's text was refused; refused lists the parts by line, path and reason",
             refused: [
               { line: 18, path: "cluster.secretboxEncryptionSecret", reason: "redactedPath" },
-              { line: 24, path: "machine.files[0].content", reason: "secretField" },
+              { line: 24, reason: "secretField" },
               { line: 33, reason: "json6902" },
-              { line: 40, path: "machine.kubelet.extraArgs.api-token", reason: "keyMaterial" },
+              { line: 40, path: "machine.kubelet.image", reason: "keyMaterial" },
               { line: 44, reason: "notYaml" },
               { line: 46, reason: "notConfigDocument" },
               { line: 48, reason: "empty" },

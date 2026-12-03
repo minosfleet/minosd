@@ -248,6 +248,9 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 		// a reader confirm a guessed value. The etag is random.
 		view.Patches, view.Digest, view.Refused = nil, nil, &refused
 	}
+	if !readsText(ctx, req.ClusterId) {
+		withoutText(view)
+	}
 	return server.GetClusterIntent200JSONResponse{Body: *view, Headers: server.GetClusterIntent200ResponseHeaders{ETag: quoteETag(view.Etag)}}, nil
 }
 

@@ -2,24 +2,24 @@
 // patches in the strategic-merge form, as YAML text. It decides whether the
 // hub may keep the text and, when it may, which field paths the text names.
 //
-// A text is refused for the forms of a secret the hub recognises: key
-// material anywhere in it, comments included; a credential in a value or a
-// commented-out one; a field where a secret usually lives, whatever it
-// holds; and every field that Talos redacts when it shows a configuration.
+// A text is refused for the cluster's own secrets only: every field that
+// Talos redacts when it shows a configuration, the documents that exist to
+// carry a secret, and a private key anywhere in it, comments included.
 // Which fields Talos redacts is not a list of this package: every document
 // of the text is loaded with the Talos machinery the hub is built with,
 // redacted by Talos's own RedactSecrets, and every field whose value
-// redaction changed is refused. The hub cannot prove that free text holds no
-// secret: the owner keeps secrets out of the intent (forms.go).
+// redaction changed is refused. Everything else, free-form fields among it
+// (files, environments, manifests, untyped configuration), is the owner's
+// text and is kept as written; the hub gives it back only to operators and
+// admins of the cluster.
 //
 // A refusal names a line, a field path and a reason, never a value, and
-// never a map key that has the form of key material. Nothing of the text
-// reaches an error, a log line or a refusal: the machinery's own error
-// messages may quote a value, so they are dropped and replaced by a reason.
+// never a map key that holds a private key. Nothing of the text reaches an
+// error, a log line or a refusal: the machinery's own error messages may
+// quote a value, so they are dropped and replaced by a reason.
 package intent
 
 import (
-	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -194,7 +194,7 @@ func (c *checker) document(root *yaml.Node) {
 	kind := scalarAt(root, "kind")
 	name := scalarAt(root, "name")
 	if (kind != "" && !echoable(kind)) || (name != "" && !echoable(name)) {
-		// A kind or a name that carries a credential: the document is
+		// A kind or a name that holds a private key: the document is
 		// refused, and nothing of it is named.
 		c.refuse(root.Line, "", ReasonKeyMaterial)
 		return
@@ -218,7 +218,7 @@ func (c *checker) document(root *yaml.Node) {
 		c.refuse(root.Line, "", ReasonSecretField)
 		return
 	}
-	w := walker{c: c, kind: cmp.Or(kind, "v1alpha1")}
+	w := walker{c: c}
 	w.walk(root, nil)
 	if w.stop || len(c.refused) > before {
 		// A directive or an alias: Talos would read the text otherwise
@@ -285,12 +285,11 @@ type leaf struct {
 	node *yaml.Node
 }
 
-// walker goes through a document once: it refuses key material and
+// walker goes through a document once: it refuses private keys and
 // directives, and collects the leaves the intent names. A list is one leaf:
 // it is judged by whether its elements are present, not element by element.
 type walker struct {
 	c      *checker
-	kind   string
 	leaves []leaf
 	stop   bool
 }
@@ -342,7 +341,8 @@ func (w *walker) walk(n *yaml.Node, segs []seg) {
 				continue
 			}
 			if !echoable(k.Value) {
-				// The key itself is never named: the path stops at its parent.
+				// A key that holds a private key is never named: the path
+				// stops at its parent.
 				w.c.refuse(k.Line, render(segs), ReasonKeyMaterial)
 				continue
 			}
@@ -362,21 +362,6 @@ func (w *walker) walk(n *yaml.Node, segs []seg) {
 			}
 			keys[k.Value] = true
 			child := append(slices.Clone(segs), seg{name: k.Value})
-			if w.kind == criFragmentKind && len(segs) == 0 && k.Value == "content" {
-				// A containerd fragment: only reviewed keys of their types
-				// (ADR 0099), never judged as free text.
-				if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!str" || !standardTag(v) || !criFragmentAllowed(v.Value) {
-					w.c.refuse(k.Line, render(child), ReasonSecretField)
-					continue
-				}
-				w.leaves = append(w.leaves, leaf{segs: child, line: v.Line, node: v})
-				continue
-			}
-			if secretField(w.kind, child) {
-				// Refused whatever it holds: where a secret usually lives.
-				w.c.refuse(k.Line, render(child), ReasonSecretField)
-				continue
-			}
 			w.walk(v, child)
 		}
 	}
@@ -407,35 +392,12 @@ var directives = map[string]bool{
 	"$patch": true, "$setElementOrder": true, "$retainKeys": true, "$deleteFromPrimitiveList": true,
 }
 
-// scalar refuses a value that has the form of key material or of a
-// credential: a PEM block or its base64, a !!binary scalar, a URL with user
-// information, a NAME=value whose NAME is that of a secret, and a text or a
-// number at a field named like a secret, or under one. There only nothing,
-// a boolean, a harmless text (harmlessValue) or a number of a kernel
-// parameter passes; and a name of the machinery's own that holds a
-// structure or a number (machineryNames) is not counted.
+// scalar refuses a value that holds a private key (a PEM block of a private
+// key or its base64, also through YAML's escapes) and a !!binary scalar,
+// the form a key takes in YAML. Any other value is the owner's.
 func (w *walker) scalar(n *yaml.Node, segs []seg) {
-	if n.Tag == "!!binary" || credentialIn(n.Value) {
+	if n.Tag == "!!binary" || hasPrivateKey(n.Value) {
 		w.c.refuse(n.Line, render(segs), ReasonKeyMaterial)
-		return
-	}
-	if n.Value == "" || n.Tag == "!!null" || n.Tag == "!!bool" || harmlessValue(n.Value) {
-		return
-	}
-	if kernelParam(w.kind, segs) && kernelNumber.MatchString(n.Value) {
-		return
-	}
-	// A field, or any field above it, named like a secret.
-	var names []string
-	for _, s := range segs {
-		if s.list {
-			continue
-		}
-		names = append(names, strings.TrimSpace(s.name))
-		if secretName(s.name) && !machineryName(w.kind, names) {
-			w.c.refuse(n.Line, render(segs), ReasonKeyMaterial)
-			return
-		}
 	}
 }
 
@@ -687,7 +649,7 @@ func render(segs []seg) string {
 	var b strings.Builder
 	for i, s := range segs {
 		if !s.list && !echoable(s.name) {
-			break // a key that has the form of key material is never named
+			break // a key that holds a private key is never named
 		}
 		if s.list {
 			b.WriteString("[" + strconv.Itoa(s.index) + "]")

@@ -362,3 +362,19 @@ func diff(cur Text, prev *Text, n Namer) ([]server.HistoryPath, int32, error) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// WithoutValues is an entry without the values of its paths: the entry of
+// a saved version for a reader who may not read the intent's text. Other
+// entries carry no value and are given back as they are.
+func WithoutValues(item server.HistoryEntry) (server.HistoryEntry, error) {
+	v, err := item.AsHistoryVersionEntry()
+	if err != nil || v.Kind != server.HistoryEntryVersion {
+		return item, nil
+	}
+	for i := range v.Paths {
+		v.Paths[i].Value = nil
+	}
+	var out server.HistoryEntry
+	err = out.FromHistoryVersionEntry(v)
+	return out, err
+}
