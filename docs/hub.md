@@ -1574,7 +1574,7 @@ takes them, and refuses an apply of them otherwise (`agentCannotRemove`).
 An upgrade request asks a cluster's agent to upgrade Talos on the
 cluster's machines to a version: control planes one at a time, then a
 first worker alone, then workers one at a time or in batches
-([ADR-0099](adr/0100-upgrade-requests.md)). **No agent runs upgrade
+([ADR-0100](adr/0100-upgrade-requests.md)). **No agent runs upgrade
 requests yet:** this version has the hub's side only. A request is
 recorded, read, canceled and resumed, and stays `pending`, with no
 machines, until it is canceled.
