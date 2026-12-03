@@ -415,8 +415,8 @@ function ApplyEntry({ c, a, hostnames, byAddress, onRevert }: { c: Cluster; a: H
         <button type="button" className="btn sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           Text
         </button>
-        {/* An ended apply of a version that has one before it; the hub says the rest. */}
-        {!isOpen(r) && r.intentVersion > 1 && (
+        {/* An ended apply; the hub says whether it can be reverted (version 1 reverts to the empty intent). */}
+        {!isOpen(r) && (
           <button type="button" className="btn sm" onClick={() => onRevert(r.id)}>
             Revert…
           </button>

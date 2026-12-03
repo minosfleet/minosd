@@ -71,3 +71,24 @@ export function lineDiff(before: string, after: string): DiffLine[] | null {
   }
   return out;
 }
+
+/**
+ * Whether a diff takes out a value the text set: a removed line of the form "key: value" whose key
+ * comes back on no added line at the same indent (a changed value is no removal). Comments and
+ * section lines ("key:") do not count. Applying such a text does not remove the value from the
+ * machines (D147): the console says so.
+ */
+export function dropsAValue(diff: DiffLine[] | null): boolean {
+  if (!diff) {
+    return false;
+  }
+  const keyOf = (t: string) => /^(\s*(?:- )?)([^#:\s][^:]*):\s+(?!#)\S/.exec(t);
+  const added = new Set(diff.filter((d) => d.op === "+").map((d) => keyOf(d.text)).filter((m) => m !== null).map((m) => m[1] + m[2]));
+  return diff.some((d) => {
+    if (d.op !== "-") {
+      return false;
+    }
+    const m = keyOf(d.text);
+    return m !== null && !added.has(m[1] + m[2]);
+  });
+}

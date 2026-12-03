@@ -150,13 +150,11 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			return nil
 		}
 		reverted, err := q.GetIntentVersion(ctx, req.ClusterId, ar.IntentVersion)
+		// The version before version 1 is the empty intent: no text, no
+		// layers, version 0 (D147).
 		var earlier store.IntentVersion
-		if err == nil {
-			if ar.IntentVersion <= 1 {
-				err = store.ErrNotFound
-			} else {
-				earlier, err = q.GetIntentVersion(ctx, req.ClusterId, ar.IntentVersion-1)
-			}
+		if err == nil && ar.IntentVersion > 1 {
+			earlier, err = q.GetIntentVersion(ctx, req.ClusterId, ar.IntentVersion-1)
 		}
 		if errors.Is(err, store.ErrNotFound) {
 			conflict("the version the request applied, or the one before it, is not kept", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)})

@@ -8784,8 +8784,10 @@ components:
         earlierVersion:
           type: integer
           format: int64
-          minimum: 1
-          description: The version before it, which the new version is made from.
+          minimum: 0
+          description: |-
+            The version before it, which the new version is made from. 0 when the reverted version is
+            version 1: the empty intent before it, with no text and no layers.
         currentVersion:
           type: integer
           format: int64

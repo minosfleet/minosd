@@ -1203,8 +1203,11 @@ model IntentRevert {
   @minValue(1)
   revertedVersion: int64;
 
-  /** The version before it, which the new version is made from. */
-  @minValue(1)
+  /**
+   * The version before it, which the new version is made from. 0 when the reverted version is
+   * version 1: the empty intent before it, with no text and no layers.
+   */
+  @minValue(0)
   earlierVersion: int64;
 
   /** The intent's version the revert replaced, or would replace. */
@@ -1243,7 +1246,7 @@ enum IntentRevertRefusal {
   /** The apply request has not ended. */
   applyOpen,
 
-  /** The version before the reverted one is not kept (beyond the newest 100, or there is none). */
+  /** The reverted version or the one before it is not kept (beyond the newest 100). */
   noEarlierVersion,
 
   /** The new text, with the values written, is refused as a save would be: refused lists its parts. */

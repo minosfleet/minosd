@@ -92,3 +92,42 @@ func testRevert(t *testing.T, h *harness) {
 		t.Errorf("the intent after the revert is version %d", now.Version)
 	}
 }
+
+// The apply of version 1 reverts to the empty intent before it (D147): the
+// dry run answers 200 with earlierVersion 0 and names the path version 1
+// set; before, it was refused noEarlierVersion.
+func testRevertOfTheFirstVersion(t *testing.T, h *harness) {
+	ctx := context.Background()
+	cl := attach(t, h, "reverted-first")
+	if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := h.c.GetClusterWithResponse(ctx, cl.Id)
+	set, err := h.c.ReplaceClusterWithResponse(ctx, cl.Id, &client.ReplaceClusterParams{IfMatch: quoted(cur.JSON200.Etag)}, client.ClusterReplace{Name: cl.Name, Apply: ptr(client.OnRequest)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "onRequest", set.StatusCode(), http.StatusOK, set.Body)
+	if err := h.srv.SetAgentMode(cl.Id, true, true); err != nil {
+		t.Fatal(err)
+	}
+	one, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr("machine:\n  sysctls:\n    first.one: \"1\"\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "version 1", one.StatusCode(), http.StatusCreated, one.Body)
+	ar := newApplyRequest(t, h, cl.Id, one.JSON201.Version)
+	if err := h.srv.ReportApply(ar.Id, server.ApplyDone, nil, []server.MachineApplyProgress{step("10.5.0.2", true, server.MachineApplyConfirmed, "")}); err != nil {
+		t.Fatal(err)
+	}
+	dry := true
+	r, err := h.c.RevertClusterIntentWithResponse(ctx, cl.Id, &client.RevertClusterIntentParams{IfMatch: quoted(one.JSON201.Etag)},
+		client.IntentRevertRequest{ApplyRequestId: ar.Id, DryRun: &dry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "the dry run of version 1", r.StatusCode(), http.StatusOK, r.Body)
+	if r.JSON200.RevertedVersion != 1 || r.JSON200.EarlierVersion != 0 || len(r.JSON200.Paths) != 1 || r.JSON200.Paths[0].Path != "machine.sysctls.\"first.one\"" {
+		t.Errorf("the dry run of version 1: %s", r.Body)
+	}
+}
