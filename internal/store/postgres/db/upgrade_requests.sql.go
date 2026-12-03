@@ -46,7 +46,7 @@ func (q *Queries) DeleteUpgradeRequestsBeyond(ctx context.Context, arg DeleteUpg
 }
 
 const getUpgradeRequest = `-- name: GetUpgradeRequest :one
-SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines FROM upgrade_requests WHERE id = $1
+SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked FROM upgrade_requests WHERE id = $1
 `
 
 func (q *Queries) GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error) {
@@ -79,14 +79,15 @@ func (q *Queries) GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequ
 		&i.HeardAt,
 		&i.EndedAt,
 		&i.Machines,
+		&i.ResumeAsked,
 	)
 	return i, err
 }
 
 const insertUpgradeRequest = `-- name: InsertUpgradeRequest :exec
 INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,
-    cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+    cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 `
 
 type InsertUpgradeRequestParams struct {
@@ -116,6 +117,7 @@ type InsertUpgradeRequestParams struct {
 	HeardAt               sql.NullInt64
 	EndedAt               sql.NullInt64
 	Machines              string
+	ResumeAsked           bool
 }
 
 func (q *Queries) InsertUpgradeRequest(ctx context.Context, arg InsertUpgradeRequestParams) error {
@@ -146,12 +148,68 @@ func (q *Queries) InsertUpgradeRequest(ctx context.Context, arg InsertUpgradeReq
 		arg.HeardAt,
 		arg.EndedAt,
 		arg.Machines,
+		arg.ResumeAsked,
 	)
 	return err
 }
 
+const listOpenUpgradeRequests = `-- name: ListOpenUpgradeRequests :many
+SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked FROM upgrade_requests WHERE state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id
+`
+
+func (q *Queries) ListOpenUpgradeRequests(ctx context.Context) ([]UpgradeRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenUpgradeRequests)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UpgradeRequest{}
+	for rows.Next() {
+		var i UpgradeRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClusterID,
+			&i.Kind,
+			&i.ToVersion,
+			&i.AllowPreRelease,
+			&i.ChosenMachines,
+			&i.WorkersAtOnce,
+			&i.Drain,
+			&i.DrainTimeoutSeconds,
+			&i.PauseAfterFirstWorker,
+			&i.AllowTwoControlPlanes,
+			&i.State,
+			&i.Reason,
+			&i.CancelRequested,
+			&i.RequestedByKind,
+			&i.RequestedByID,
+			&i.CanceledByKind,
+			&i.CanceledByID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SentAt,
+			&i.SentEpoch,
+			&i.StartedAt,
+			&i.HeardAt,
+			&i.EndedAt,
+			&i.Machines,
+			&i.ResumeAsked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenUpgradeRequestsOfCluster = `-- name: ListOpenUpgradeRequestsOfCluster :many
-SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines FROM upgrade_requests WHERE cluster_id = $1 AND state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id
+SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked FROM upgrade_requests WHERE cluster_id = $1 AND state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id
 `
 
 func (q *Queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterID string) ([]UpgradeRequest, error) {
@@ -190,6 +248,7 @@ func (q *Queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterI
 			&i.HeardAt,
 			&i.EndedAt,
 			&i.Machines,
+			&i.ResumeAsked,
 		); err != nil {
 			return nil, err
 		}
@@ -205,7 +264,7 @@ func (q *Queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterI
 }
 
 const listUpgradeRequests = `-- name: ListUpgradeRequests :many
-SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines FROM upgrade_requests WHERE cluster_id = $1 ORDER BY created_at, id
+SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked FROM upgrade_requests WHERE cluster_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]UpgradeRequest, error) {
@@ -244,6 +303,7 @@ func (q *Queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]
 			&i.HeardAt,
 			&i.EndedAt,
 			&i.Machines,
+			&i.ResumeAsked,
 		); err != nil {
 			return nil, err
 		}
@@ -276,8 +336,8 @@ func (q *Queries) SetClusterAgentUpgrades(ctx context.Context, arg SetClusterAge
 }
 
 const updateUpgradeRequest = `-- name: UpdateUpgradeRequest :execrows
-UPDATE upgrade_requests SET state = $1, reason = $2, cancel_requested = $3, canceled_by_kind = $4, canceled_by_id = $5, updated_at = $6, sent_at = $7, sent_epoch = $8, started_at = $9, heard_at = $10, ended_at = $11, machines = $12
-WHERE id = $13
+UPDATE upgrade_requests SET state = $1, reason = $2, cancel_requested = $3, canceled_by_kind = $4, canceled_by_id = $5, updated_at = $6, sent_at = $7, sent_epoch = $8, started_at = $9, heard_at = $10, ended_at = $11, machines = $12, resume_asked = $13
+WHERE id = $14
 `
 
 type UpdateUpgradeRequestParams struct {
@@ -293,6 +353,7 @@ type UpdateUpgradeRequestParams struct {
 	HeardAt         sql.NullInt64
 	EndedAt         sql.NullInt64
 	Machines        string
+	ResumeAsked     bool
 	ID              string
 }
 
@@ -310,6 +371,7 @@ func (q *Queries) UpdateUpgradeRequest(ctx context.Context, arg UpdateUpgradeReq
 		arg.HeardAt,
 		arg.EndedAt,
 		arg.Machines,
+		arg.ResumeAsked,
 		arg.ID,
 	)
 	if err != nil {

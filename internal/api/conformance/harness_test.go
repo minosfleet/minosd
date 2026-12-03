@@ -388,11 +388,15 @@ type backend interface {
 	// ReportAgentUpdate stands in for the agent: the update is given to it,
 	// and it refuses with refused, or changed its image ("").
 	ReportAgentUpdate(id, refused string) error
-	// SetUpgradeState stands in for an agent that moved an upgrade request
-	// to state: no agent runs upgrade requests yet.
-	SetUpgradeState(id string, state server.UpgradeRequestState) error
-	// SetAgentUpgrades stands in for the agent's Hello saying whether it
-	// runs upgrade requests: no agent says so yet.
+	// ReportUpgrade stands in for the agent's report of an upgrade
+	// request: a pending one is given to the agent first, as the poll
+	// would, and the report of phase (running, paused, ended; reason only
+	// at the end) is held to the hub's rules. An error says the request
+	// was not given, or the report was refused or not known.
+	ReportUpgrade(id string, phase memory.UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) error
+	// SetAgentUpgrades stands in for the Hello of a new session of the
+	// agent saying, in the mode it said last, whether it runs upgrade
+	// requests: no agent says so yet.
 	SetAgentUpgrades(clusterID string, upgrades bool) error
 }
 

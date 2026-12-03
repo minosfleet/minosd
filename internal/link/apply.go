@@ -134,24 +134,41 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 		fenced   bool
 		offer    *linkv1alpha1.ApplyOffer
 		update   *linkv1alpha1.AgentUpdateOffer
+		upgrade  *linkv1alpha1.UpgradeOffer
+		resume   *linkv1alpha1.UpgradeResume
 		announce func()
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
-		offer, update, announce = nil, nil, nil
+		offer, update, upgrade, resume, announce = nil, nil, nil, nil, nil
 		if refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
-		if offer, announce, err = s.apply.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil || offer != nil || s.update == nil {
+		if offer, announce, err = s.apply.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil || offer != nil {
 			return err
 		}
-		// An agent update only when no apply request is given: the agent
-		// asks again after its run, and its pod is replaced by the update.
-		var updated func()
-		if update, updated, err = s.update.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil {
-			return err
+		if s.update != nil {
+			// An agent update only when no apply request is given: the
+			// agent asks again after its run, and its pod is replaced by
+			// the update.
+			var updated func()
+			if update, updated, err = s.update.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil {
+				return err
+			}
+			announce = joinAnnounce(announce, updated)
+			if update != nil {
+				return nil
+			}
 		}
-		announce = joinAnnounce(announce, updated)
+		if s.upgrade != nil {
+			// An upgrade request, or its resume, only when neither of the
+			// others is given; the hook holds that none of them is open.
+			var upgraded func()
+			if upgrade, resume, upgraded, err = s.upgrade.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil {
+				return err
+			}
+			announce = joinAnnounce(announce, upgraded)
+		}
 		return nil
 	})
 	switch {
@@ -170,6 +187,15 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 	if update != nil {
 		s.log.InfoContext(ctx, "link: an agent update was given to the cluster's agent", "cluster", id.ClusterID, "request", update.GetRequest(), "image", update.GetImage(), "remote", remote)
 		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Update{Update: update}}, nil
+	}
+	if upgrade != nil {
+		s.log.InfoContext(ctx, "link: an upgrade request was given to the cluster's agent", "cluster", id.ClusterID, "request", upgrade.GetRequest(),
+			"toVersion", upgrade.GetToVersion(), "chosenMachines", len(upgrade.GetMachines()), "remote", remote)
+		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Upgrade{Upgrade: upgrade}}, nil
+	}
+	if resume != nil {
+		s.log.InfoContext(ctx, "link: the resume of an upgrade request was given to the cluster's agent", "cluster", id.ClusterID, "request", resume.GetRequest(), "remote", remote)
+		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: resume}}, nil
 	}
 	if offer == nil {
 		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_None{None: &linkv1alpha1.NoApply{}}}, nil

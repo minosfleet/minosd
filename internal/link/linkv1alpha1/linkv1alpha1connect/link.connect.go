@@ -6,10 +6,11 @@
 // receipt of a goodbye, the owner's intent for the agent's own cluster (data
 // the agent compares against), the receipt of a comparison, or a refusal;
 // and, for an agent that said in its Hello that the owner switched it to the
-// manage mode, an apply request the owner made through the API and "stop"
-// for the request it runs. Only those two ask the agent to do something, and
-// the agent does it only in the manage mode, which the owner sets in the
-// cluster and the hub cannot. One call is answered late, on purpose:
+// manage mode, an apply request, an agent update or an upgrade request the
+// owner made through the API, "stop" for the request it runs, and the
+// resume of an upgrade request it paused. Only those ask the agent to do
+// something, and the agent does it only in the manage mode, which the owner
+// sets in the cluster and the hub cannot. One call is answered late, on purpose:
 // ApplyWait, whose answer is only a mark that something of the cluster's
 // apply requests changed, so that the agent asks for them now rather than
 // at its next poll.
@@ -79,6 +80,9 @@ const (
 	// AgentLinkAgentUpdateReportProcedure is the fully-qualified name of the AgentLink's
 	// AgentUpdateReport RPC.
 	AgentLinkAgentUpdateReportProcedure = "/minosd.link.v1alpha1.AgentLink/AgentUpdateReport"
+	// AgentLinkUpgradeProgressProcedure is the fully-qualified name of the AgentLink's UpgradeProgress
+	// RPC.
+	AgentLinkUpgradeProgressProcedure = "/minosd.link.v1alpha1.AgentLink/UpgradeProgress"
 )
 
 // AgentEnrolmentClient is a client for the minosd.link.v1alpha1.AgentEnrolment service.
@@ -201,6 +205,13 @@ type AgentLinkClient interface {
 	// whose Session said agent_updates is asked. Whether the update is done
 	// is told by the next Hello's agent_image, not by this call.
 	AgentUpdateReport(context.Context, *connect.Request[linkv1alpha1.AgentUpdateReportRequest]) (*connect.Response[linkv1alpha1.AgentUpdateReportResponse], error)
+	// UpgradeProgress reports the machines of the upgrade request the agent
+	// runs (ApplyPollResponse.upgrade), its pause and its end: states and
+	// reasons from closed lists, versions and the digest of the installer,
+	// never a text of Talos. Only an agent in the manage mode whose Hello
+	// said upgrade_requests asks, and only a hub whose Session said
+	// upgrade_requests is asked.
+	UpgradeProgress(context.Context, *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error)
 }
 
 // NewAgentLinkClient constructs a client for the minosd.link.v1alpha1.AgentLink service. By
@@ -274,6 +285,12 @@ func NewAgentLinkClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(agentLinkMethods.ByName("AgentUpdateReport")),
 			connect.WithClientOptions(opts...),
 		),
+		upgradeProgress: connect.NewClient[linkv1alpha1.UpgradeProgressRequest, linkv1alpha1.UpgradeProgressResponse](
+			httpClient,
+			baseURL+AgentLinkUpgradeProgressProcedure,
+			connect.WithSchema(agentLinkMethods.ByName("UpgradeProgress")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -289,6 +306,7 @@ type agentLinkClient struct {
 	applyProgress     *connect.Client[linkv1alpha1.ApplyProgressRequest, linkv1alpha1.ApplyProgressResponse]
 	applyWait         *connect.Client[linkv1alpha1.ApplyWaitRequest, linkv1alpha1.ApplyWaitResponse]
 	agentUpdateReport *connect.Client[linkv1alpha1.AgentUpdateReportRequest, linkv1alpha1.AgentUpdateReportResponse]
+	upgradeProgress   *connect.Client[linkv1alpha1.UpgradeProgressRequest, linkv1alpha1.UpgradeProgressResponse]
 }
 
 // Renew calls minosd.link.v1alpha1.AgentLink.Renew.
@@ -341,6 +359,11 @@ func (c *agentLinkClient) AgentUpdateReport(ctx context.Context, req *connect.Re
 	return c.agentUpdateReport.CallUnary(ctx, req)
 }
 
+// UpgradeProgress calls minosd.link.v1alpha1.AgentLink.UpgradeProgress.
+func (c *agentLinkClient) UpgradeProgress(ctx context.Context, req *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error) {
+	return c.upgradeProgress.CallUnary(ctx, req)
+}
+
 // AgentLinkHandler is an implementation of the minosd.link.v1alpha1.AgentLink service.
 type AgentLinkHandler interface {
 	// Renew returns a new certificate for the cluster and the binding of the
@@ -387,6 +410,13 @@ type AgentLinkHandler interface {
 	// whose Session said agent_updates is asked. Whether the update is done
 	// is told by the next Hello's agent_image, not by this call.
 	AgentUpdateReport(context.Context, *connect.Request[linkv1alpha1.AgentUpdateReportRequest]) (*connect.Response[linkv1alpha1.AgentUpdateReportResponse], error)
+	// UpgradeProgress reports the machines of the upgrade request the agent
+	// runs (ApplyPollResponse.upgrade), its pause and its end: states and
+	// reasons from closed lists, versions and the digest of the installer,
+	// never a text of Talos. Only an agent in the manage mode whose Hello
+	// said upgrade_requests asks, and only a hub whose Session said
+	// upgrade_requests is asked.
+	UpgradeProgress(context.Context, *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error)
 }
 
 // NewAgentLinkHandler builds an HTTP handler from the service implementation. It returns the path
@@ -456,6 +486,12 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 		connect.WithSchema(agentLinkMethods.ByName("AgentUpdateReport")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentLinkUpgradeProgressHandler := connect.NewUnaryHandler(
+		AgentLinkUpgradeProgressProcedure,
+		svc.UpgradeProgress,
+		connect.WithSchema(agentLinkMethods.ByName("UpgradeProgress")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/minosd.link.v1alpha1.AgentLink/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentLinkRenewProcedure:
@@ -478,6 +514,8 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 			agentLinkApplyWaitHandler.ServeHTTP(w, r)
 		case AgentLinkAgentUpdateReportProcedure:
 			agentLinkAgentUpdateReportHandler.ServeHTTP(w, r)
+		case AgentLinkUpgradeProgressProcedure:
+			agentLinkUpgradeProgressHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -525,4 +563,8 @@ func (UnimplementedAgentLinkHandler) ApplyWait(context.Context, *connect.Request
 
 func (UnimplementedAgentLinkHandler) AgentUpdateReport(context.Context, *connect.Request[linkv1alpha1.AgentUpdateReportRequest]) (*connect.Response[linkv1alpha1.AgentUpdateReportResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.AgentUpdateReport is not implemented"))
+}
+
+func (UnimplementedAgentLinkHandler) UpgradeProgress(context.Context, *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.UpgradeProgress is not implemented"))
 }

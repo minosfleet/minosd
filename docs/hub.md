@@ -1576,10 +1576,10 @@ cluster's machines to a version: control planes one at a time, then a
 first worker alone, then workers one at a time or in batches
 ([ADR-0100](adr/0100-upgrade-requests.md)). **No agent of this
 release runs upgrade requests, so the hub refuses them** with the
-conflict `agentCannotUpgrade`: this version has the hub's side only, for
-the agent that will say in its Hello that it runs them. Upgrade Talos with
-`talosctl` meanwhile. What follows is how the resource behaves for such
-an agent.
+conflict `agentCannotUpgrade`: this version has the hub's side only, of
+the API and of the agent link, for the agent that will say in its Hello
+that it runs them. Upgrade Talos with `talosctl` meanwhile. What follows
+is how the resource behaves for such an agent.
 
 **Making one.** `POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests`
 with `{"kind": "talos", "toVersion": "v1.14.7"}` and an `Idempotency-Key`
@@ -1613,6 +1613,23 @@ request back to `running`; any other, or a paused one a caller asked to
 cancel, gets 409 `notPaused`. The setting `apply` going to `report`
 cancels the cluster's open requests, and an agent that says it observes
 fails them (`agentObserves`).
+
+**The agent's side.** At every Hello the hub records whether the agent
+says, in the manage mode, that it runs upgrade requests; when it does not
+(an agent rolled back to an image without them), the cluster's open
+request fails: `notTaken` when the agent was not given it, `agentLost`
+when it was. The hub gives a request to the agent in the reply of its
+poll, only when no apply request or agent update of the cluster is open,
+and only to the session it gave it to first; the agent reports each
+machine (its state, a reason word, the version it ran, its start and end,
+the digest of the installer it installed), its pause after the first
+worker and its end. A `resume` reaches a paused agent in the reply of its
+next poll. A request still `pending` after thirty minutes fails `notTaken`
+before it is ever given, so that one made long ago is never run by
+surprise; one given to the agent that it says nothing of for ten minutes
+fails `agentLost`. Reads show both at once; the hub records them with
+their audit entries when it next touches the cluster, and its sweep does
+when nobody does.
 
 **Who.** Operators of the cluster make, cancel and resume; its viewers
 read and list them (`GET .../upgrade-requests`, newest first, filtered by

@@ -10315,6 +10315,12 @@ components:
           type: string
           format: date-time
           description: When the machine ended, by the agent's clock.
+        installedDigest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+          description: |-
+            The digest of the installer image the agent installed on the machine, after it checked its
+            signature (`sha256:` and 64 hex digits).
       unevaluatedProperties:
         not: {}
       description: One machine of an upgrade, as the agent last reported it.
@@ -11500,6 +11506,7 @@ components:
         - pathRefused
         - signatureRefused
         - refused
+        - notTaken
       description: Why an upgrade request is failed or canceled.
       x-enum-varnames:
         - UpgradeReasonAgentLost
@@ -11512,6 +11519,7 @@ components:
         - UpgradeReasonPathRefused
         - UpgradeReasonSignatureRefused
         - UpgradeReasonRefused
+        - UpgradeReasonNotTaken
     UpgradeRequestSort:
       type: string
       enum:

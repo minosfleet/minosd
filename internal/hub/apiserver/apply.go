@@ -639,7 +639,7 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
-		upgrading, err := openUpgrade(ctx, q, req.ClusterId)
+		upgrading, err := openUpgrade(ctx, q, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter())
 		if err != nil {
 			return err
 		}

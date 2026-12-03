@@ -3576,6 +3576,12 @@ export interface MachineUpgradeProgress {
   startedAt?: string;
   /** When the machine ended, by the agent's clock. */
   endedAt?: string;
+  /**
+     * The digest of the installer image the agent installed on the machine, after it checked its
+     * signature (`sha256:` and 64 hex digits).
+     * @pattern ^sha256:[0-9a-f]{64}$
+     */
+  installedDigest?: string;
   [key: string]: unknown;
 }
 
@@ -4188,6 +4194,7 @@ export const UpgradeRequestReason = {
   UpgradeReasonPathRefused: 'pathRefused',
   UpgradeReasonSignatureRefused: 'signatureRefused',
   UpgradeReasonRefused: 'refused',
+  UpgradeReasonNotTaken: 'notTaken',
 } as const;
 
 /**

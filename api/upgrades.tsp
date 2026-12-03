@@ -73,11 +73,15 @@ enum UpgradeRequestState {
     "UpgradeReasonGateFailed",
     "UpgradeReasonPathRefused",
     "UpgradeReasonSignatureRefused",
-    "UpgradeReasonRefused"
+    "UpgradeReasonRefused",
+    "UpgradeReasonNotTaken"
   ]
 )
 enum UpgradeRequestReason {
-  /** The hub has not heard of the request from the agent for ten minutes while it was sent or running. */
+  /**
+   * The hub has not heard of the request from the agent for ten minutes while it was sent, running
+   * or paused, or the agent said in a new session that it no longer runs upgrade requests.
+   */
   agentLost,
 
   /** The cluster's agent says it observes: the owner switched the manage mode off, and it runs nothing. */
@@ -106,6 +110,12 @@ enum UpgradeRequestReason {
 
   /** The agent refused the rollout for another reason it does not send. */
   refused,
+
+  /**
+   * The cluster's agent did not take the request: it stayed pending for thirty minutes, or the
+   * agent said in a new session that it no longer runs upgrade requests. Nothing was done.
+   */
+  notTaken,
 }
 
 /** Where a machine is in an upgrade, as the agent says. */
@@ -195,6 +205,13 @@ model MachineUpgradeProgress {
 
   /** When the machine ended, by the agent's clock. */
   endedAt?: utcDateTime;
+
+  /**
+   * The digest of the installer image the agent installed on the machine, after it checked its
+   * signature (`sha256:` and 64 hex digits).
+   */
+  @pattern("^sha256:[0-9a-f]{64}$")
+  installedDigest?: string;
 }
 
 /**

@@ -359,6 +359,12 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 				Image:  cfg.AgentManageImage,
 				Bundle: signatures,
 			},
+			// Whether the agent says in its Hello that it runs upgrade
+			// requests, and the upgrade requests the API recorded.
+			Upgrade: &apiserver.UpgradeLink{
+				Audit:  audit.NewRecorder(st, lazyEvents(func() events.Publisher { return linkEvents }), log),
+				Events: func() events.Publisher { return linkEvents },
+			},
 			// The API of this process tells the link of requests made and
 			// canceled; a link alone in its process says nothing of it.
 			ApplyWords: linkHearsWords(cfg),
