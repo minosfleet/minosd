@@ -179,6 +179,30 @@ describe("the Activity page", () => {
     expect(table.querySelectorAll("tr.xrow")).toHaveLength(0);
   });
 
+  it("opens an entry's details on a click anywhere on its row, and closes them on a second", async () => {
+    hub();
+    show();
+    const table = await screen.findByRole("table", { name: "Activity of alpha" });
+    const open = await within(table).findByRole("button", { name: /^Details of Version 2 saved/ });
+    const row = open.closest("tr");
+    const cell = row?.querySelector("td.when");
+    if (!row || !cell) {
+      throw new Error("no row");
+    }
+    fireEvent.click(cell);
+    expect(open.getAttribute("aria-expanded")).toBe("true");
+    expect(row.nextElementSibling?.classList.contains("xrow")).toBe(true);
+    // The button inside the row is the row's own: one click on it toggles once, not twice.
+    fireEvent.click(open);
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(cell);
+    fireEvent.click(cell);
+    expect(table.querySelectorAll("tr.xrow")).toHaveLength(0);
+    // A click with a modifier key is left to the browser.
+    fireEvent.click(cell, { ctrlKey: true });
+    expect(table.querySelectorAll("tr.xrow")).toHaveLength(0);
+  });
+
   it("diffs two kept versions in the browser, from two reads", async () => {
     hub();
     show();
