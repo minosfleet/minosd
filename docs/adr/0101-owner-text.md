@@ -40,8 +40,10 @@ which Talos already knows by redacting them, and private keys.
   1.14) is the owner's text too. The CRI fragment's content is free text:
   the TOML key list is gone.
 - **Who reads the text:** the text of an intent, of its layers and of its
-  kept versions, their digests and the values of the history are given only
-  to operators and admins of the cluster. A viewer reads the same objects
+  kept versions, their digests (also the one a machine's report names: an
+  unkeyed hash lets a reader who knows the rest of a text confirm a guessed
+  value) and the values of the history are given only to operators and
+  admins of the cluster. A viewer reads the same objects
   without them; paths, states and refused parts stay. A call with no
   principal reads no text. The contract's text fields say "absent for a
   viewer"; they were optional already.

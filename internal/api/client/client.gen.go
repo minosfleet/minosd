@@ -4139,7 +4139,7 @@ type IntentReport struct {
 	// IntentDigest The digest of the intent the report was made against; absent when comparison is none or
 	// outdated (the text of an outdated report is not held to be judged). Of the text when the
 	// intent has no targeted layers; otherwise of the text and its layers together, so that it is not
-	// the intent's digest.
+	// the intent's digest. Absent for a viewer, as the intent's digest is.
 	IntentDigest *string `json:"intentDigest,omitempty"`
 
 	// IntentVersion The version of the intent the report was made against; absent when comparison is none.

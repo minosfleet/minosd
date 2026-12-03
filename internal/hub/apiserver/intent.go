@@ -487,6 +487,11 @@ func (s *Server) ListIntentReports(ctx context.Context, req server.ListIntentRep
 	if err != nil {
 		return server.ListIntentReports400ApplicationProblemPlusJSONResponse(problem(400, err.Error())), nil
 	}
+	if !readsText(ctx, req.ClusterId) {
+		for i := range page {
+			page[i].IntentDigest = nil
+		}
+	}
 	return server.ListIntentReports200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
 
@@ -517,5 +522,9 @@ func (s *Server) GetMachineIntentReport(ctx context.Context, req server.GetMachi
 		return resp, err
 	}
 	judge(cur)
-	return server.GetMachineIntentReport200JSONResponse(intent.ReportOf(m, cur, kept[m.Id])), nil
+	r := intent.ReportOf(m, cur, kept[m.Id])
+	if !readsText(ctx, m.ClusterId) {
+		r.IntentDigest = nil
+	}
+	return server.GetMachineIntentReport200JSONResponse(r), nil
 }

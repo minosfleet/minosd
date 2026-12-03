@@ -5,14 +5,18 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/api/client"
+	"github.com/minosfleet/minosd/internal/api/memory"
+	"github.com/minosfleet/minosd/internal/api/server"
 )
 
 // textReads reads every object that can carry an intent's text, a layer's
 // text, a version's texts or a history value, as one caller, and returns
 // what each read gave: whether a text, a digest or a value is in it, and
-// the paths, which every reader gets.
+// the paths, which every reader gets. The digests include those the
+// machines' reports name.
 type textReads struct {
 	texts, digests, values int
 	paths                  []string
@@ -98,6 +102,20 @@ func readTexts(t *testing.T, c *client.ClientWithResponses, clusterID, layerID s
 	}
 	r.bodies = append(r.bodies, string(history.Body))
 
+	reports, err := c.ListIntentReportsWithResponse(ctx, clusterID, nil)
+	if err != nil || reports.JSON200 == nil || len(reports.JSON200.Items) == 0 {
+		t.Fatalf("the reports: %v %s", err, reports.Body)
+	}
+	for _, rp := range reports.JSON200.Items {
+		digest(rp.IntentDigest)
+		one, err := c.GetMachineIntentReportWithResponse(ctx, rp.MachineId)
+		if err != nil || one.JSON200 == nil {
+			t.Fatalf("the report of %s: %v %s", rp.MachineId, err, one.Body)
+		}
+		digest(one.JSON200.IntentDigest)
+	}
+	r.bodies = append(r.bodies, string(reports.Body))
+
 	paths, err := c.ListIntentPathsWithResponse(ctx, clusterID, nil)
 	if err != nil || paths.JSON200 == nil {
 		t.Fatalf("the paths: %v %s", err, paths.Body)
@@ -118,6 +136,9 @@ func TestOnlyOperatorsReadTheText(t *testing.T) {
 	setUp := func(t *testing.T, h *harness) (string, string) {
 		ctx := context.Background()
 		cl := attach(t, h, "text-readers")
+		if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
+			t.Fatal(err)
+		}
 		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr("machine:\n  env:\n    DB_PASSWORD: " + planted + "\n")})
 		if err != nil {
 			t.Fatal(err)
@@ -129,6 +150,20 @@ func TestOnlyOperatorsReadTheText(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "layer", layer.StatusCode(), http.StatusCreated, layer.Body)
+		// A worker's comparison, against the version with the layer: its
+		// report names the intent's digest.
+		paths, err := h.c.ListIntentPathsWithResponse(ctx, cl.Id, nil)
+		if err != nil || paths.JSON200 == nil {
+			t.Fatal(err)
+		}
+		var entries []server.IntentPathResult
+		for _, p := range paths.JSON200.Items {
+			entries = append(entries, server.IntentPathResult{Document: p.Document, Path: p.Path, LayerId: p.LayerId, State: server.IntentMatches})
+		}
+		if err := h.srv.ReportIntent(memory.MachineID(cl.Id, "uuid-w-1"), server.IntentReport{Comparison: server.Current, IntentVersion: ptr(int64(2)),
+			TalosVersion: ptr("v1.14.5"), ReportedAt: ptr(time.Now()), Paths: entries}); err != nil {
+			t.Fatalf("a report: %v", err)
+		}
 		return cl.Id, layer.JSON201.Id
 	}
 	wantPaths := []string{"v1alpha1 machine.env.DB_PASSWORD", "v1alpha1 machine.files"}
@@ -163,7 +198,7 @@ func TestOnlyOperatorsReadTheText(t *testing.T) {
 				// The intent, the list and the read of the layer, the
 				// versions' digests (two in the list and two reads), the
 				// texts of the reads of two versions and their layer.
-				if got.texts < 5 || got.digests < 3 || got.values == 0 || !strings.Contains(joined, planted) {
+				if got.texts < 5 || got.digests < 5 || got.values == 0 || !strings.Contains(joined, planted) {
 					t.Errorf("%s read %d texts, %d digests, %d values", role, got.texts, got.digests, got.values)
 				}
 			}

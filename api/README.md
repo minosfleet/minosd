@@ -103,7 +103,8 @@ else the owner writes, free-form fields included (files, environments,
 manifests, untyped configuration, a CRI fragment), is stored as written,
 and the text is given back only to operators and admins of the cluster: a
 viewer reads the intent, its layers and its kept versions without their
-text and digest, and the history without values; the paths and the
+text and digest, the machines' reports without the intent's digest, and
+the history without values; the paths and the
 comparison's states stay (see
 [ADR-0057](../docs/adr/0057-cluster-intent.md) and
 [ADR-0101](../docs/adr/0101-owner-text.md)).
