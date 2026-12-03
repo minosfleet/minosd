@@ -495,4 +495,3 @@ func dropDocument(kind string) func([]byte) []byte {
 		return []byte(strings.Join(out, "\n---\n"))
 	}
 }
-
