@@ -96,6 +96,7 @@ var imports = map[string]string{
 	"encoding/json":      "the JSON form of a snapshot, in memory",
 	"errors":             "errors",
 	"fmt":                "formats text in memory; nothing is printed",
+	"io":                 "a bounded read of the kernel release's stream, in memory",
 	"net/netip":          "parses addresses; no network",
 	"reflect":            "walks the configuration types; calling a method by name is forbidden above",
 	"regexp":             "the forms of clear values",
@@ -114,9 +115,10 @@ var imports = map[string]string{
 	"github.com/siderolabs/talos/pkg/machinery/resources/k8s":       "the types of the StaticPodStatus and KubeletStatus resources",
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime":   "the type of the MachineStatus resource",
 	"google.golang.org/grpc/codes":                                  "the names of status codes",
-	"k8s.io/api/core/v1":                                            "the type of a Secret",
-	"k8s.io/apimachinery/pkg/api/errors":                            "the class of an API error",
-	"k8s.io/apimachinery/pkg/apis/meta/v1":                          "the types of request options",
+	"google.golang.org/protobuf/types/known/emptypb":                "the empty request of SystemStat",
+	"k8s.io/api/core/v1":                   "the type of a Secret",
+	"k8s.io/apimachinery/pkg/api/errors":   "the class of an API error",
+	"k8s.io/apimachinery/pkg/apis/meta/v1": "the types of request options",
 
 	"github.com/cosi-project/runtime/pkg/safe":                "watched",
 	"github.com/siderolabs/talos/pkg/machinery/api/machine":   "watched",
@@ -133,16 +135,20 @@ var imports = map[string]string{
 // Every one of them was read: none changes anything outside this process.
 var reads = map[string]string{
 	// The Talos client: build it from a credential in memory, close it.
-	"github.com/siderolabs/talos/pkg/machinery/client/config.FromBytes":         "parses a talosconfig from bytes; opens and writes no file",
-	"github.com/siderolabs/talos/pkg/machinery/client.WithConfig":               "an option: use this parsed credential",
-	"github.com/siderolabs/talos/pkg/machinery/client.WithContextName":          "an option: which context of the credential",
-	"github.com/siderolabs/talos/pkg/machinery/client.New":                      "makes the client; connects lazily",
-	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Close":          "closes the connection",
-	"github.com/siderolabs/talos/pkg/machinery/client.WithNode":                 "puts the target machine into the call's metadata",
-	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Version":        "MachineService/Version: reads the version",
-	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).ServiceList":    "MachineService/ServiceList: reads the services",
-	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).EtcdMemberList": "MachineService/EtcdMemberList: reads the etcd members",
-	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).EtcdStatus":     "MachineService/EtcdStatus: reads the status of etcd",
+	"github.com/siderolabs/talos/pkg/machinery/client/config.FromBytes":                       "parses a talosconfig from bytes; opens and writes no file",
+	"github.com/siderolabs/talos/pkg/machinery/client.WithConfig":                             "an option: use this parsed credential",
+	"github.com/siderolabs/talos/pkg/machinery/client.WithContextName":                        "an option: which context of the credential",
+	"github.com/siderolabs/talos/pkg/machinery/client.New":                                    "makes the client; connects lazily",
+	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Close":                        "closes the connection",
+	"github.com/siderolabs/talos/pkg/machinery/client.WithNode":                               "puts the target machine into the call's metadata",
+	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Version":                      "MachineService/Version: reads the version",
+	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).ServiceList":                  "MachineService/ServiceList: reads the services",
+	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).EtcdMemberList":               "MachineService/EtcdMemberList: reads the etcd members",
+	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).EtcdStatus":                   "MachineService/EtcdStatus: reads the status of etcd",
+	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Read":                         "MachineService/Read: reads a file; the agent passes only the kernel release's path (TestTheAgentReadsTheReviewedTalosTypes)",
+	"(github.com/siderolabs/talos/pkg/machinery/api/machine.MachineServiceClient).SystemStat": "MachineService/SystemStat: reads the system's counters and boot time",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.SystemStatResponse).GetMessages": "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.SystemStat).GetBootTime":         "getter",
 	// Resources, through the read half of the state API only.
 	"github.com/cosi-project/runtime/pkg/safe.StateGetByID":   "state Get: reads one resource",
 	"github.com/cosi-project/runtime/pkg/safe.StateListAll":   "state List: reads the resources of a type",
@@ -202,13 +208,13 @@ var reads = map[string]string{
 // in the code the agent reaches, each with its exact methods. TalosReader has
 // read methods only; SecretClient has the one write, counted below.
 var ownInterfaces = map[string]string{
-	modulePath + "/internal/agent/observe.TalosReader {Close EtcdMembers EtcdStatus KubeletImage MachineConfig MachineStatus Members NodeIP Services StaticPodStatuses Version}": "everything the agent asks of the Talos API: reads",
-	modulePath + "/internal/agent/observe.SystemWorkloads {DaemonSets Deployments}":                                                                                              "lists of kube-system as Tables: reads",
-	modulePath + "/internal/agent/observe.SecretClient {Get Update}":                                                                                                             "the digest key Secret: read it, and fill it once",
-	modulePath + "/internal/agent/observe.LabelReader {NodeLabels}":                                                                                                              "reads the labels of a machine's node, as Talos holds them",
-	modulePath + "/internal/agent/observe.NodeMetaReader {NodeMeta}":                                                                                                             "reads the labels and annotations of a machine's node, as Talos holds them",
-	modulePath + "/internal/agent/observe.KeyStore {Key}":                                                                                                                        "gives the digest key",
-	modulePath + "/internal/agent/observe.Sink {Report}":                                                                                                                         "takes a snapshot; implemented by the link, not called here",
+	modulePath + "/internal/agent/observe.TalosReader {BootTime Close EtcdMembers EtcdStatus KernelRelease KubeletImage MachineConfig MachineStatus Members NodeIP Services StaticPodStatuses Version}": "everything the agent asks of the Talos API: reads",
+	modulePath + "/internal/agent/observe.SystemWorkloads {DaemonSets Deployments}":                                                                                                                     "lists of kube-system as Tables: reads",
+	modulePath + "/internal/agent/observe.SecretClient {Get Update}":                                                                                                                                    "the digest key Secret: read it, and fill it once",
+	modulePath + "/internal/agent/observe.LabelReader {NodeLabels}":                                                                                                                                     "reads the labels of a machine's node, as Talos holds them",
+	modulePath + "/internal/agent/observe.NodeMetaReader {NodeMeta}":                                                                                                                                    "reads the labels and annotations of a machine's node, as Talos holds them",
+	modulePath + "/internal/agent/observe.KeyStore {Key}":                                                                                                                                               "gives the digest key",
+	modulePath + "/internal/agent/observe.Sink {Report}":                                                                                                                                                "takes a snapshot; implemented by the link, not called here",
 }
 
 // ownCalls are the calls of methods of this module's interfaces.
@@ -221,6 +227,8 @@ var ownCalls = map[string]string{
 	"(" + modulePath + "/internal/agent/observe.TalosReader).EtcdMembers":       "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).MachineConfig":     "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).NodeIP":            "read",
+	"(" + modulePath + "/internal/agent/observe.TalosReader).KernelRelease":     "read",
+	"(" + modulePath + "/internal/agent/observe.TalosReader).BootTime":          "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).StaticPodStatuses": "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).KubeletImage":      "read",
 	"(" + modulePath + "/internal/agent/observe.TalosReader).EtcdStatus":        "read",
@@ -239,6 +247,7 @@ var inertInterfaces = map[string]string{
 	"context.Context":              "whether a pass was called off",
 	"hash.Hash":                    "the keyed digest: Sum",
 	"io.Writer":                    "the input of the keyed digest; a connection or a file to write to could only come from a watched call",
+	"io.Closer":                    "closes the stream of the kernel release's read",
 	"fmt.Stringer":                 "the text of a configuration value that writes itself",
 	"encoding.TextMarshaler":       "the text of a configuration value that writes itself",
 	"go.yaml.in/yaml/v4.Marshaler": "the YAML form of a configuration value that writes itself",
@@ -551,7 +560,7 @@ func TestObserveMakesNoWriteCall(t *testing.T) {
 // TalosReader, the only way the collector reaches Talos, has read methods
 // only, and they are the reviewed ones.
 func TestTalosReaderIsReadOnly(t *testing.T) {
-	want := []string{"Close", "EtcdMembers", "EtcdStatus", "KubeletImage", "MachineConfig", "MachineStatus", "Members", "NodeIP", "Services", "StaticPodStatuses", "Version"}
+	want := []string{"BootTime", "Close", "EtcdMembers", "EtcdStatus", "KernelRelease", "KubeletImage", "MachineConfig", "MachineStatus", "Members", "NodeIP", "Services", "StaticPodStatuses", "Version"}
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedTypes | packages.NeedName, Dir: "."}, ".")
 	if err != nil || len(pkgs) != 1 {
 		t.Fatalf("load: %v", err)
