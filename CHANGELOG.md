@@ -35,6 +35,12 @@ Each release upgrades in place from the previous one. Every version has
   new conflict `upgradeOpen` of the other two). No agent of this
   release runs upgrade requests, so the hub refuses them with the conflict
   `agentCannotUpgrade`.
+- Import from the cluster: `GET /clusters/{clusterId}/intent/import-proposal`
+  proposes the intent's first version from the agent's last report of the
+  settings (values equal on every machine as the text, on a role as a role
+  layer, the rest as one machine's layer; digests, images and the machine's
+  type left out), for operators; it stores nothing. The console's page of
+  that name saves the ticked parts with the existing create operations.
 ### Manage mode
 
 - On Talos 1.14 the manage mode applies a CRI fragment
