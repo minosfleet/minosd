@@ -10,7 +10,7 @@ import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
-import { createApplyRequest, getGetApplyRequestQueryKey, getListMachinesQueryOptions } from "../api/gen/minosd";
+import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVersionQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
 import type { ApplyConflict, ApplyCreateProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
 import { conflictOf, useApplyList, useRefresh } from "./applyList";
@@ -106,6 +106,10 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     : m
       ? `${plural(m.controlPlane, "control plane")}, then ${plural(m.worker, "worker")}`
       : "control planes, then workers";
+  // The version before, read once machines are chosen: a changed base reaches every machine (D145, mock-up 6A).
+  const before = useQuery({ ...getGetClusterIntentVersionQueryOptions(c.id, version - 1), enabled: pick && version > 1 });
+  const baseChanged = pick && before.isSuccess && (before.data.patches ?? "") !== (intent.patches ?? "");
+  const others = total - picked.length;
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
   const start = async () => {
     if (busy || (pick && picked.length === 0)) {
@@ -228,6 +232,19 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
           <li>Checks: the node answers, its kubelet Ready; on a control plane also etcd and the API server.</li>
           <li>A machine not kept stops every later batch; so do Cancel, a new intent version and 2 min without the hub.</li>
         </ul>
+        {baseChanged && picked.length > 0 && others > 0 && (
+          <Alert tone="warn">
+            <p>
+              Version {version} changes the <b>base</b>, which every machine of {c.name} takes. Applied to {plural(picked.length, "chosen machine")} only, the other {plural(others, "machine")} will
+              show as differing until version {version} is applied to them too. For a change meant only for some machines, save it as a patch for them instead.
+            </p>
+            <p>
+              <button type="button" className="btn sm" onClick={() => setPick(false)}>
+                Apply to all {total} instead
+              </button>
+            </p>
+          </Alert>
+        )}
         {lastBad && last && (
           <Alert tone="err">
             <p>
