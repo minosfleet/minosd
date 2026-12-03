@@ -150,9 +150,11 @@ describe("the Attachment tab", () => {
     expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
     unmount();
     me = operator;
-    const cases: [string, string][] = [
+    const cases: [string | undefined, string][] = [
       [NEW, "Runs the hub's image."],
       [OTHER, "The hub's image is of another repository: use minosctl manage on."],
+      // An agent before updates from the hub says no image: what to do, not only what is missing.
+      [undefined, "This agent predates updates from the hub. Run minosctl manage on once with this release; later updates come from here."],
     ];
     for (const [image, line] of cases) {
       cluster = { ...base, attachment: { ...base.attachment, agentImage: image } };

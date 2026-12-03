@@ -70,7 +70,9 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
 /** What is said when no update was asked for and none is offered. */
 function idle(agent: string | undefined, hub: string | undefined, can: boolean): string {
   if (!agent) {
-    return "The agent does not say its image.";
+    // Agents before 0.2.0-alpha.5 say no image and hold no signature check: they take no update
+    // from the hub until the owner runs the switch once with this release's manage image.
+    return "This agent predates updates from the hub. Run minosctl manage on once with this release; later updates come from here.";
   }
   if (!hub) {
     return "The hub has no manage image.";
