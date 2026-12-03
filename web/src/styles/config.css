@@ -90,3 +90,8 @@ pre.cbody { white-space: pre-wrap; }
 .tgt .chips { display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; height: 22px; overflow: hidden; margin: 8px 0 0; }
 .tgt .chip2 { border: 1px solid var(--line-2); border-radius: 999px; padding: 0 9px; font-size: 12px; color: var(--fg-2); }
 @media (max-width: 720px) { .tgc { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Import from the cluster: the line of facts with its buttons, each part's tick in its heading, what is left out. */
+.imp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.imp-part .ph label { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.imp-left { margin: 0; padding: 0 16px 12px 32px; color: var(--fg-2); font-size: 12.5px; display: grid; gap: 4px; }

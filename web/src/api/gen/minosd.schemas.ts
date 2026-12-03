@@ -2620,6 +2620,135 @@ export interface IntentFormatRequest {
 }
 
 /**
+ * Why a field set on the cluster is not in the proposal.
+ */
+export type IntentImportLeftOutReason = typeof IntentImportLeftOutReason[keyof typeof IntentImportLeftOutReason];
+
+
+export const IntentImportLeftOutReason = {
+  digest: 'digest',
+  image: 'image',
+  machineType: 'machineType',
+} as const;
+
+/**
+ * A field set on the cluster that the proposal does not hold.
+ */
+export interface IntentImportLeftOut {
+  /**
+     * The document: v1alpha1 for the machine configuration, or the kind of another document.
+     * @minLength 1
+     * @maxLength 128
+     */
+  document: string;
+  /**
+     * The field path, as the cluster's settings name it: field names joined by dots, a map key as
+     * {=name}, or {#digest} when the hub holds it only as a digest.
+     * @minLength 1
+     * @maxLength 1024
+     */
+  path: string;
+  /** Why the field is left out. */
+  reason: IntentImportLeftOutReason;
+  /**
+     * The machines on which the field is set and not imported.
+     * @minimum 1
+     */
+  machines: number;
+  [key: string]: unknown;
+}
+
+/**
+ * One part of an import proposal: the intent's text, or one targeted layer, as ready text.
+ */
+export interface IntentImportPart {
+  /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
+  target?: IntentLayerTarget;
+  /**
+     * The part as YAML text in the strategic-merge form of Talos; a save would keep it.
+     * @minLength 1
+     * @maxLength 262144
+     */
+  patches: string;
+  /**
+     * The field paths the text names.
+     * @minimum 1
+     */
+  paths: number;
+  /**
+     * The machines the part reaches.
+     * @minimum 1
+     */
+  machines: number;
+  [key: string]: unknown;
+}
+
+/**
+ * A part the hub would refuse to save, left out of the proposal with the refused parts.
+ */
+export interface IntentImportRefusedPart {
+  /** The machines the part would have reached: absent for the intent's text. */
+  target?: IntentLayerTarget;
+  /**
+     * The refused parts of the part's text, as a save would list them; never a value.
+     * @maxItems 100
+     */
+  refused: IntentRefusedPart[];
+  [key: string]: unknown;
+}
+
+/**
+ * A proposal for the intent's first version, made from what the hub already holds of the cluster:
+ * the agent's last report of its settings (the fields the manage mode may change). A value the
+ * agent sent in clear and equal on every machine goes to the intent's text; equal on every machine
+ * of a role but not on all, to a layer of that role; any other value in clear, to a layer of its
+ * machine. A field the hub holds only as a digest, an image and the machine's type are listed as
+ * left out. Each part is checked as a save would check it, and one a save would refuse is left out
+ * with its refused parts. Together the parts give every machine its own values in clear, and no
+ * value of another machine. Nothing is stored and nothing changes: the owner saves the parts with
+ * createClusterIntent and createIntentLayer.
+ */
+export interface IntentImportProposal {
+  /** The cluster the proposal is for. */
+  clusterId: string;
+  /** When the hub received the report the proposal is made from. */
+  observedAt: string;
+  /**
+     * The machines whose settings the report carried: every machine of the cluster.
+     * @minimum 1
+     */
+  machines: number;
+  /**
+     * Of them, control planes.
+     * @minimum 0
+     */
+  controlPlanes: number;
+  /**
+     * Of them, workers.
+     * @minimum 0
+     */
+  workers: number;
+  /**
+     * The parts, in the order they take effect: the intent's text first when there is one, then the
+     * layers of roles (control planes, then workers), then the layers of one machine by machine id.
+     * At most one text, two role layers and one layer per machine.
+     * @maxItems 259
+     */
+  parts: IntentImportPart[];
+  /**
+     * Parts a save would refuse, left out.
+     * @maxItems 259
+     */
+  refusedParts: IntentImportRefusedPart[];
+  /**
+     * Fields set on the cluster and not in the proposal, by document and path. At most 4096.
+     * @maxItems 4096
+     */
+  leftOut: IntentImportLeftOut[];
+  [key: string]: unknown;
+}
+
+/**
  * A targeted layer of a cluster's intent: Talos patches, as the intent's text, that reach only the
  * machines of its target. The intent's own text reaches every machine; layers then take effect by
  * rank, a narrower target over a broader one on the same field: roles, then labels, then a machine;
