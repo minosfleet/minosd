@@ -10,10 +10,10 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 )
 
-// Upgrade requests. There is no agent here, as in the hub: a request is
-// refused until SetAgentUpgrades says the agent runs them, and then stays
-// pending until it ends. SetUpgradeState stands in for an agent that would
-// move one.
+// Upgrade requests. There is no agent here: SetAgentUpgrades stands in for
+// what the agent says in its Hello, and ReportUpgrade for its reports of a
+// request it was given, held to the hub's rules. A request that nobody
+// reports stays as it is: this server does not end a request by time.
 
 func upgradeProblem(detail string, why server.UpgradeConflict) server.UpgradeProblem {
 	p := problem(409, detail)
@@ -54,6 +54,7 @@ func (s *Server) openUpgradeOf(clusterID string) bool {
 
 func (s *Server) endUpgrade(r *server.UpgradeRequest, state server.UpgradeRequestState, reason server.UpgradeRequestReason) {
 	now := s.now()
+	delete(s.upgradeResumes, r.Id)
 	r.State, r.UpdatedAt, r.EndedAt = state, now, &now
 	r.Reason = nil
 	if reason != "" {
@@ -76,30 +77,212 @@ func (s *Server) cancelUpgrade(r *server.UpgradeRequest) {
 	s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
 }
 
-// SetAgentUpgrades stands in for an agent that says in its Hello whether
-// it runs upgrade requests; none does yet, so it is false until a test
-// sets it.
+// SetAgentUpgrades stands in for the Hello of a new session of the
+// cluster's agent, in the mode it said last, saying whether it runs upgrade
+// requests; no agent does yet, so it is false until a test sets it. When it
+// is false the cluster's open request ends: notTaken when it was not given
+// to the agent, agentLost when it was.
 func (s *Server) SetAgentUpgrades(clusterID string, upgrades bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.clusters[clusterID]; !ok {
+	c, ok := s.clusters[clusterID]
+	if !ok {
 		return errors.New("no cluster " + clusterID)
 	}
+	upgrades = upgrades && c.Attachment.Mode == server.Manage
 	s.agentUpgrades[clusterID] = upgrades
+	if !upgrades {
+		for _, r := range s.upgradeRequests {
+			switch {
+			case r.ClusterId != clusterID || upgradeFinal(r.State):
+			case r.State == server.UpgradePending:
+				s.endUpgrade(r, server.UpgradeFailed, server.UpgradeReasonNotTaken)
+			default:
+				s.endUpgrade(r, server.UpgradeFailed, server.UpgradeReasonAgentLost)
+			}
+		}
+	}
 	return nil
 }
 
-// SetUpgradeState stands in for an agent that moved a request to state.
-func (s *Server) SetUpgradeState(id string, state server.UpgradeRequestState) error {
+// UpgradePhase is where the run of an upgrade request is, as the agent
+// reports it.
+type UpgradePhase string
+
+// The phases of a run.
+const (
+	UpgradePhaseRunning UpgradePhase = "running"
+	UpgradePhasePaused  UpgradePhase = "paused"
+	UpgradePhaseEnded   UpgradePhase = "ended"
+)
+
+// The reasons an agent ends a run with; "" is a run that upgraded every
+// machine it was to.
+var agentUpgradeEnds = map[server.UpgradeRequestReason]bool{
+	"": true, server.UpgradeReasonMachineFailed: true, server.UpgradeReasonRolledBackByTalos: true,
+	server.UpgradeReasonDrainBlocked: true, server.UpgradeReasonGateFailed: true, server.UpgradeReasonPathRefused: true,
+	server.UpgradeReasonSignatureRefused: true, server.UpgradeReasonRefused: true, server.UpgradeReasonCanceled: true,
+}
+
+// installerDigest is the form of the digest of an installer image.
+var installerDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// upgradeOfferable says whether the hub would give the pending request r
+// to the cluster's agent now.
+func (s *Server) upgradeOfferable(r *server.UpgradeRequest) bool {
+	c := s.clusters[r.ClusterId]
+	if c == nil || c.Attachment.Mode != server.Manage || !s.agentUpgrades[r.ClusterId] || applySettingOf(c) != server.OnRequest {
+		return false
+	}
+	for _, a := range s.applyRequests {
+		if a.ClusterId == r.ClusterId && !applyFinal(a.State) {
+			return false
+		}
+	}
+	for _, u := range s.agentUpdates {
+		if u.ClusterId == r.ClusterId && !agentUpdateFinal(u.State) {
+			return false
+		}
+	}
+	return true
+}
+
+// ReportUpgrade stands in for the agent's report of an upgrade request: a
+// pending request is given to the agent first, as the hub's poll would,
+// and the report is held to the hub's rules. An error says that the hub
+// would not give the request, or would refuse the report.
+func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.upgradeRequests[id]
 	if !ok {
 		return errors.New("no upgrade request " + id)
 	}
-	r.State, r.UpdatedAt = state, s.now()
+	now := s.now()
+	if r.State == server.UpgradePending {
+		if !s.upgradeOfferable(r) {
+			return errors.New("the upgrade request was not offered")
+		}
+		r.State, r.UpdatedAt = server.UpgradeSent, now
+		s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
+	}
+	if upgradeFinal(r.State) {
+		return nil
+	}
+	seen := map[string]bool{}
+	var before = map[string]bool{}
+	for _, m := range r.Machines {
+		before[m.Machine] = true
+	}
+	for _, m := range machines {
+		id := MachineID(r.ClusterId, m.Machine)
+		notChosen := m.State == server.MachineUpgradeNotChosen
+		chosen := r.MachineIds != nil && slices.Contains(*r.MachineIds, id)
+		switch {
+		case seen[m.Machine]:
+			return errors.New("a machine named twice")
+		case !m.State.Valid():
+			return errors.New("a state that is not one of the list")
+		case s.machines[id] == nil && !before[m.Machine]:
+			return errors.New("a machine that is not one of the cluster's")
+		case m.FromVersion != nil && talosVersion.FindStringSubmatch(*m.FromVersion) == nil:
+			return errors.New("a version that is not one")
+		case m.InstalledDigest != nil && !installerDigest.MatchString(*m.InstalledDigest):
+			return errors.New("a digest that is not one")
+		case r.MachineIds == nil && notChosen, r.MachineIds != nil && chosen == notChosen:
+			return errors.New("a machine not chosen, or chosen, reported as the other")
+		}
+		seen[m.Machine] = true
+	}
+	if !agentUpgradeEnds[reason] || (reason != "" && phase != UpgradePhaseEnded) {
+		return errors.New("a reason that is not one of the list")
+	}
+	next := r.State
+	switch phase {
+	case UpgradePhaseEnded:
+		var err error
+		if next, err = upgradeEndOf(r, reason, machines); err != nil {
+			return err
+		}
+	case UpgradePhasePaused:
+		switch {
+		case !r.PauseAfterFirstWorker:
+			return errors.New("a pause of a request that asked for none")
+		case r.State == server.UpgradeRunning && s.upgradeResumes[r.Id]:
+		default:
+			next = server.UpgradePaused
+		}
+	case UpgradePhaseRunning:
+		if r.State == server.UpgradePaused {
+			return errors.New("a run that went on from its pause without a resume")
+		}
+		next = server.UpgradeRunning
+		delete(s.upgradeResumes, r.Id)
+	default:
+		return errors.New("not a phase")
+	}
+	r.Machines = clone(machines)
+	if r.Machines == nil {
+		r.Machines = []server.MachineUpgradeProgress{}
+	}
+	// A machine of the cluster's view is named by its id too, as the hub
+	// names it.
+	for i := range r.Machines {
+		r.Machines[i].MachineId = nil
+		if id := MachineID(r.ClusterId, r.Machines[i].Machine); s.machines[id] != nil {
+			r.Machines[i].MachineId = &id
+		}
+	}
+	if r.StartedAt == nil {
+		r.StartedAt = &now
+	}
+	r.UpdatedAt = now
+	if upgradeFinal(next) {
+		s.endUpgrade(r, next, reason)
+		return nil
+	}
+	r.State = next
 	s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
 	return nil
+}
+
+// upgradeEndOf is the state a run the agent reported ended comes to, by
+// the hub's rules.
+func upgradeEndOf(r *server.UpgradeRequest, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) (server.UpgradeRequestState, error) {
+	in := func(m server.MachineUpgradeProgress, states ...server.MachineUpgradeState) bool {
+		return slices.Contains(states, m.State)
+	}
+	switch reason {
+	case "":
+		if len(machines) == 0 {
+			return "", errors.New("the end of a run that names no machine")
+		}
+		for _, m := range machines {
+			if !in(m, server.MachineUpgradeDone, server.MachineUpgradeSkipped, server.MachineUpgradeNotChosen) {
+				return "", errors.New("a machine that is not done")
+			}
+		}
+		if r.MachineIds != nil {
+			for _, id := range *r.MachineIds {
+				if !slices.ContainsFunc(machines, func(m server.MachineUpgradeProgress) bool { return MachineID(r.ClusterId, m.Machine) == id }) {
+					return "", errors.New("the end of a run that does not name every chosen machine")
+				}
+			}
+		}
+		return server.UpgradeDone, nil
+	case server.UpgradeReasonCanceled:
+		if !r.CancelRequested {
+			return "", errors.New("a run that ended canceled, which nobody canceled")
+		}
+		return server.UpgradeCanceled, nil
+	case server.UpgradeReasonPathRefused, server.UpgradeReasonSignatureRefused, server.UpgradeReasonRefused:
+		for _, m := range machines {
+			if !in(m, server.MachineUpgradePending, server.MachineUpgradeSkipped, server.MachineUpgradeNotChosen) {
+				return "", errors.New("a run refused before any machine, with a machine that was changed")
+			}
+		}
+	}
+	return server.UpgradeFailed, nil
 }
 
 // CreateUpgradeRequest records an upgrade request, pending.
@@ -295,6 +478,7 @@ func (s *Server) ResumeUpgradeRequest(_ context.Context, req server.ResumeUpgrad
 		return server.ResumeUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the request is not paused: only a paused request is resumed", server.UpgradeConflictNotPaused)), nil
 	}
 	r.State, r.UpdatedAt = server.UpgradeRunning, s.now()
+	s.upgradeResumes[r.Id] = true
 	s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
 	return server.ResumeUpgradeRequest200JSONResponse(clone(*r)), nil
 }

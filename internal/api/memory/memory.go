@@ -81,6 +81,9 @@ type Server struct {
 	// agentUpgrades are the clusters whose agent said it runs upgrade
 	// requests (SetAgentUpgrades).
 	agentUpgrades map[string]bool
+	// upgradeResumes are the upgrade requests a caller resumed whose agent
+	// has not said yet that it went on.
+	upgradeResumes map[string]bool
 	// agentChooses are the clusters whose agent said it takes a request
 	// limited to chosen machines.
 	agentChooses map[string]bool
@@ -163,6 +166,7 @@ func New(refreshStep time.Duration) *Server {
 		agentImages:     map[string]string{},
 		upgradeRequests: map[string]*server.UpgradeRequest{},
 		agentUpgrades:   map[string]bool{},
+		upgradeResumes:  map[string]bool{},
 		agentChooses:    map[string]bool{},
 		agentLayers:     map[string]bool{},
 		events:          newEventLog(1000),

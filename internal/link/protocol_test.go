@@ -29,8 +29,9 @@ func fieldsOf(prefix string, m protoreflect.MessageDescriptor, out *[]string) {
 // receipt of a chunk, "send a snapshot" with the reason and the hub's mark
 // of the stream the agent named, the receipt of a goodbye, the owner's
 // intent (data the comparison reads), the receipt of a comparison, or
-// "fenced"; and two answers that ask the agent to do something: an apply
-// request, and "stop" for the one it runs. Only an agent in the manage mode
+// "fenced"; and answers that ask the agent to do something: an apply
+// request, an agent update, an upgrade request and the resume of one it
+// paused, and "stop" for the one it runs. Only an agent in the manage mode
 // asks for those, the observe build has no code that runs one
 // (TestAnAgentThatObservesNeverAsksForARequest in internal/agent/run, the
 // command's TestTheEngineIsOnlyInTheManageBuild), and the hub offers one
@@ -50,8 +51,9 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// send, never a command.
 		// That it takes apply requests is likewise what a manage agent may
 		// ask, never a command, and so is that it takes waits for their
-		// words, and that it takes the report of an agent update.
-		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_wait session.components session.epoch session.etcd_member_status session.host_names session.kernel_and_boot session.numbered_snapshots session.position session.resume session.settings",
+		// words, and that it takes the report of an agent update, and the
+		// reports of upgrade requests.
+		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_wait session.components session.epoch session.etcd_member_status session.host_names session.kernel_and_boot session.numbered_snapshots session.position session.resume session.settings session.upgrade_requests",
 		// "Send a snapshot" is the one thing an answer asks for, and it is
 		// what the protocol has the agent do by itself after any break.
 		"AgentLink.SnapshotChunk": "chunk_ack.index fenced need_snapshot.position need_snapshot.why",
@@ -83,7 +85,18 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// repository than the one it runs, or the same one, and one whose
 		// signature (update.bundle, which the hub relays and cannot make)
 		// it does not verify as a newer release of the manage agent.
-		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request",
+		// An upgrade request ("upgrade") asks the agent to upgrade Talos
+		// on the cluster's machines (the chosen ones when it names some)
+		// to the version named, in the order and with the options the
+		// owner gave through the API: only to an agent in the manage mode
+		// that said it runs them, a reply of its own, and only while no
+		// apply request or agent update of the cluster is open; the agent
+		// checks the step from each machine's version and the signature
+		// of the installer before it changes any machine. Its resume
+		// ("upgrade_resume") lets a run the agent paused after its first
+		// worker go on, only after a caller resumed it, and only to the
+		// session the request was given to.
+		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request upgrade.allow_two_control_planes upgrade.batch_count upgrade.batch_percent upgrade.drain upgrade.drain_timeout_seconds upgrade.kind upgrade.machines upgrade.pause_after_first_worker upgrade.request upgrade.to_version upgrade_resume.request",
 		// The receipt of a report with "stop" (the owner canceled, or the
 		// hub no longer follows the request), "fenced", or "unknown"
 		// (stop and report no more).
@@ -96,6 +109,11 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// The receipt of the report of an agent update, "unknown" (report it
 		// no more), or "fenced": nothing the agent is asked to do.
 		"AgentLink.AgentUpdateReport": "fenced taken unknown",
+		// The receipt of an upgrade report with "stop" (the owner
+		// canceled, or the hub no longer follows the request), "fenced",
+		// or "unknown" (stop and report no more): stop only ever narrows
+		// what the agent does.
+		"AgentLink.UpgradeProgress": "fenced taken.stop unknown",
 	}
 	got := map[string]string{}
 	services := linkv1alpha1.File_minosd_link_v1alpha1_link_proto.Services()

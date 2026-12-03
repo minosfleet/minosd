@@ -174,15 +174,16 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 		image = req.GetAgentImage()
 	}
 	var (
-		refusal   Refusal
-		busy      bool
-		epoch     int64
-		returned  bool
-		modeSaid  func()
-		imageSaid func()
+		refusal      Refusal
+		busy         bool
+		epoch        int64
+		returned     bool
+		modeSaid     func()
+		imageSaid    func()
+		upgradesSaid func()
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
-		refusal, busy, epoch, returned, modeSaid, imageSaid = "", false, 0, false, nil, nil
+		refusal, busy, epoch, returned, modeSaid, imageSaid, upgradesSaid = "", false, 0, false, nil, nil, nil
 		// H1.1 (H0): the binding is held against the record again here, in
 		// the transaction that grants. The check of the request's
 		// certificate ran before it, on another view of the store.
@@ -239,7 +240,14 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 				if manage && req.GetAgentUpdates() {
 					updatesEpoch = epoch
 				}
-				imageSaid, err = s.update.Hello(ctx, q, id.ClusterID, epoch, manage, image, updatesEpoch, now)
+				if imageSaid, err = s.update.Hello(ctx, q, id.ClusterID, epoch, manage, image, updatesEpoch, now); err != nil {
+					return err
+				}
+			}
+			if s.upgrade != nil {
+				// Upgrade requests are a word of the manage mode only, said
+				// again at every Hello.
+				upgradesSaid, err = s.upgrade.Hello(ctx, q, id.ClusterID, epoch, manage && req.GetUpgradeRequests(), now)
 			}
 		}
 		return err
@@ -274,6 +282,9 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	if imageSaid != nil {
 		imageSaid()
 	}
+	if upgradesSaid != nil {
+		upgradesSaid()
+	}
 	s.log.InfoContext(ctx, "link: a session was granted", "cluster", id.ClusterID, "epoch", epoch, "stream", stream, "remote", remote)
 	// H1.6: deltas are not built yet, so there is nothing to go on with:
 	// every session starts with a snapshot, and no Hello is told a
@@ -286,7 +297,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	return &linkv1alpha1.HelloResponse{Reply: &linkv1alpha1.HelloResponse_Session{Session: &linkv1alpha1.Session{
 		Epoch: uint64(epoch), Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, NumberedSnapshots: true, Components: true, Settings: true, HostNames: true, EtcdMemberStatus: true, KernelAndBoot: true,
 		ApplyRequests: s.apply != nil, ApplyWait: s.apply != nil && s.applyWords,
-		AgentUpdates: s.apply != nil && s.update != nil,
+		AgentUpdates: s.apply != nil && s.update != nil, UpgradeRequests: s.apply != nil && s.upgrade != nil,
 	}}}, nil
 }
 

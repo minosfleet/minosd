@@ -1,0 +1,245 @@
+package linkclient
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/minosfleet/minosd/internal/api/ids"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1/linkv1alpha1connect"
+)
+
+// An upgrade request names itself by the id the API gave it.
+func TestTheAPIsUpgradeIDsAreInTheAgentsForm(t *testing.T) {
+	for range 20 {
+		if id := ids.New("up"); !upgradeForm.MatchString(id) {
+			t.Fatalf("the API's id %q is not in the form the agent takes", id)
+		}
+	}
+}
+
+// upgradeHub answers a poll with resp and keeps the last upgrade report,
+// answered with report.
+type upgradeHub struct {
+	linkv1alpha1connect.UnimplementedAgentLinkHandler
+	resp   *linkv1alpha1.ApplyPollResponse
+	report *linkv1alpha1.UpgradeProgressResponse
+	err    error
+	got    chan *linkv1alpha1.UpgradeProgressRequest
+}
+
+func (h upgradeHub) ApplyPoll(context.Context, *connect.Request[linkv1alpha1.ApplyPollRequest]) (*connect.Response[linkv1alpha1.ApplyPollResponse], error) {
+	return connect.NewResponse(h.resp), nil
+}
+
+func (h upgradeHub) UpgradeProgress(_ context.Context, req *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error) {
+	h.got <- req.Msg
+	if h.err != nil {
+		return nil, h.err
+	}
+	return connect.NewResponse(h.report), nil
+}
+
+// clientOf starts a hub that serves h and returns a client of it with an
+// identity loaded.
+func clientOf(t *testing.T, h upgradeHub) *Client {
+	t.Helper()
+	ca := newCA(t)
+	chain, key, err := ca.IssueServer(nil, []net.IP{net.ParseIP("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, handler := linkv1alpha1connect.NewAgentLinkHandler(h)
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	hub := httptest.NewUnstartedServer(mux)
+	hub.EnableHTTP2 = true
+	hub.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: chain, PrivateKey: key}}, MinVersion: tls.VersionTLS13}
+	hub.StartTLS()
+	t.Cleanup(hub.Close)
+	mem := &MemoryStore{}
+	cl, err := New(Config{HubURL: hub.URL, HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cl.Close() })
+	agentKey, der, _ := signed(t, ca, "cl-1", nil)
+	if err := mem.Save(context.Background(), &Identity{Key: agentKey, Certificate: der}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := cl.Load(context.Background()); !ok || err != nil {
+		t.Fatalf("load: %v %v", ok, err)
+	}
+	return cl
+}
+
+const upgA = "up-000000000000000000000001"
+
+// An upgrade request and its resume are read only by an agent that runs
+// upgrade requests, and only in their form; to any other they are not an
+// answer (as for an agent of a version without them), so that ApplyPoll
+// never gives one as an apply request.
+func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
+	good := func() *linkv1alpha1.UpgradeOffer {
+		return &linkv1alpha1.UpgradeOffer{Request: upgA, Kind: linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS, ToVersion: "v1.14.7",
+			Machines: []string{"10.5.0.2"}, BatchPercent: 10, Drain: true, DrainTimeoutSeconds: 600, PauseAfterFirstWorker: true}
+	}
+	offer := func(edit func(o *linkv1alpha1.UpgradeOffer)) *linkv1alpha1.ApplyPollResponse {
+		o := good()
+		edit(o)
+		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Upgrade{Upgrade: o}}
+	}
+	for name, c := range map[string]struct {
+		resp *linkv1alpha1.ApplyPollResponse
+		bad  bool
+	}{
+		"an upgrade":               {resp: offer(func(*linkv1alpha1.UpgradeOffer) {})},
+		"an apply request's id":    {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Request = "ar-000000000000000000000001" }), bad: true},
+		"no kind":                  {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 0 }), bad: true},
+		"a kind not known":         {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 7 }), bad: true},
+		"not a version":            {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.ToVersion = "1.14.7" }), bad: true},
+		"a machine twice":          {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Machines = []string{"10.5.0.2", "10.5.0.2"} }), bad: true},
+		"a machine not an address": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Machines = []string{"cp-1"} }), bad: true},
+		"two batches":              {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.BatchCount = 2 }), bad: true},
+		"a drain too short":        {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.DrainTimeoutSeconds = 59 }), bad: true},
+		"a drain too long":         {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.DrainTimeoutSeconds = 3601 }), bad: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cl := clientOf(t, upgradeHub{resp: c.resp})
+			got, ok, err := cl.Poll(context.Background(), 1, "s1", true)
+			switch {
+			case c.bad && (!errors.Is(err, ErrBadAnswer) || ok):
+				t.Errorf("taken: %+v %v %v", got, ok, err)
+			case !c.bad && (err != nil || !ok || got.Request != "" || got.Upgrade == nil || got.Upgrade.Request != upgA || got.Upgrade.ToVersion != "v1.14.7" ||
+				len(got.Upgrade.Machines) != 1 || got.Upgrade.BatchPercent != 10 || !got.Upgrade.Drain || got.Upgrade.DrainTimeout != 10*time.Minute ||
+				!got.Upgrade.PauseAfterFirstWorker || got.Upgrade.AllowTwoControlPlanes):
+				t.Errorf("the upgrade: %+v %v %v", got.Upgrade, ok, err)
+			}
+			if c.bad {
+				return
+			}
+			if got, ok, err := cl.ApplyPoll(context.Background(), 1, "s1"); !errors.Is(err, ErrBadAnswer) || ok {
+				t.Errorf("an agent that does not run upgrades read one: %+v %v %v", got, ok, err)
+			}
+		})
+	}
+	resume := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: upgA}}}
+	cl := clientOf(t, upgradeHub{resp: resume})
+	if got, ok, err := cl.Poll(context.Background(), 1, "s1", true); err != nil || !ok || got.Resume == nil || got.Resume.Request != upgA || got.Upgrade != nil {
+		t.Errorf("the resume: %+v %v %v", got, ok, err)
+	}
+	if got, ok, err := cl.ApplyPoll(context.Background(), 1, "s1"); !errors.Is(err, ErrBadAnswer) || ok {
+		t.Errorf("an agent that does not run upgrades read a resume: %+v %v %v", got, ok, err)
+	}
+	bad := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: "up-1"}}}
+	if got, ok, err := clientOf(t, upgradeHub{resp: bad}).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
+		t.Errorf("a resume out of form: %+v %v %v", got, ok, err)
+	}
+}
+
+// A report goes in the link's form; the answer's stop, unknown and a
+// refusal that asks to stop come back to the agent.
+func TestAnUpgradeReport(t *testing.T) {
+	got := make(chan *linkv1alpha1.UpgradeProgressRequest, 4)
+	taken := &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Taken{Taken: &linkv1alpha1.UpgradeProgressTaken{Stop: true}}}
+	cl := clientOf(t, upgradeHub{report: taken, got: got})
+	started := time.UnixMicro(1_800_000_000_000_000)
+	p := UpgradeProgress{Request: upgA, Phase: UpgradePaused, Machines: []UpgradeMachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "done",
+		FromVersion: "v1.13.12", Started: started, InstalledDigest: "sha256:" + strings.Repeat("a", 64)}}}
+	stop, err := cl.ReportUpgrade(context.Background(), 3, "s1", p)
+	if err != nil || !stop {
+		t.Fatalf("taken with stop: %v %v", stop, err)
+	}
+	req := <-got
+	if req.GetEpoch() != 3 || req.GetStream() != "s1" || req.GetRequest() != upgA || req.GetPhase() != linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED ||
+		len(req.GetMachines()) != 1 || req.GetMachines()[0].GetFromVersion() != "v1.13.12" || req.GetMachines()[0].GetStartedMicros() != started.UnixMicro() ||
+		!req.GetMachines()[0].GetControlPlane() || req.GetMachines()[0].GetInstalledDigest() != "sha256:"+strings.Repeat("a", 64) {
+		t.Errorf("sent: %v", req)
+	}
+	// What this client does not send.
+	for name, bad := range map[string]UpgradeProgress{
+		"no phase":               {Request: upgA},
+		"another id":             {Request: "ar-000000000000000000000001", Phase: UpgradeRunning},
+		"a reason while it runs": {Request: upgA, Phase: UpgradeRunning, Reason: "gateFailed"},
+		"a reason of free text":  {Request: upgA, Phase: UpgradeEnded, Reason: "gate failed"},
+	} {
+		if _, err := cl.ReportUpgrade(context.Background(), 3, "s1", bad); !errors.Is(err, ErrBadAnswer) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	unknown := &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Unknown{Unknown: &linkv1alpha1.UpgradeUnknown{}}}
+	if stop, err := clientOf(t, upgradeHub{report: unknown, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning}); !errors.Is(err, ErrUpgradeUnknown) || !stop {
+		t.Errorf("unknown: %v %v", stop, err)
+	}
+	refusal := connect.NewError(connect.CodeInvalidArgument, errors.New("report"))
+	refusal.Meta().Set(UpgradeStopHeader, "1")
+	if stop, err := clientOf(t, upgradeHub{err: refusal, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning}); err == nil || !stop {
+		t.Errorf("a refusal that asks to stop: %v %v", stop, err)
+	}
+}
+
+// The Hello says upgrade_requests only in the manage mode.
+func TestUpgradesAreSaidOnlyInTheManageMode(t *testing.T) {
+	said := make(chan *linkv1alpha1.HelloRequest, 2)
+	h := helloHub{said: said}
+	ca := newCA(t)
+	chain, key, err := ca.IssueServer(nil, []net.IP{net.ParseIP("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, handler := linkv1alpha1connect.NewAgentLinkHandler(h)
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	hub := httptest.NewUnstartedServer(mux)
+	hub.EnableHTTP2 = true
+	hub.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: chain, PrivateKey: key}}, MinVersion: tls.VersionTLS13}
+	hub.StartTLS()
+	defer hub.Close()
+	mem := &MemoryStore{}
+	cl, err := New(Config{HubURL: hub.URL, HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	agentKey, der, _ := signed(t, ca, "cl-1", nil)
+	if err := mem.Save(context.Background(), &Identity{Key: agentKey, Certificate: der}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := cl.Load(context.Background()); !ok || err != nil {
+		t.Fatalf("load: %v %v", ok, err)
+	}
+	base := Hello{Stream: "s1", KeyGeneration: "k1", BufferedLow: 1, Upgrades: true}
+	for _, manage := range []bool{false, true} {
+		h := base
+		h.Manage = manage
+		sess, err := cl.Hello(context.Background(), h)
+		if err != nil || !sess.UpgradeRequests {
+			t.Fatalf("hello: %+v %v", sess, err)
+		}
+		if got := <-said; got.GetUpgradeRequests() != manage {
+			t.Errorf("manage %v: said upgrade_requests %v", manage, got.GetUpgradeRequests())
+		}
+	}
+}
+
+// helloHub grants every Hello a session that says it takes upgrade
+// requests, and keeps what the Hello said.
+type helloHub struct {
+	linkv1alpha1connect.UnimplementedAgentLinkHandler
+	said chan *linkv1alpha1.HelloRequest
+}
+
+func (h helloHub) Hello(_ context.Context, req *connect.Request[linkv1alpha1.HelloRequest]) (*connect.Response[linkv1alpha1.HelloResponse], error) {
+	h.said <- req.Msg
+	return connect.NewResponse(&linkv1alpha1.HelloResponse{Reply: &linkv1alpha1.HelloResponse_Session{Session: &linkv1alpha1.Session{
+		Epoch: 1, Resume: linkv1alpha1.Resume_RESUME_SNAPSHOT, UpgradeRequests: true}}}), nil
+}

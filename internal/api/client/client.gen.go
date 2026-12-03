@@ -2471,6 +2471,7 @@ const (
 	UpgradeReasonDrainBlocked      UpgradeRequestReason = "drainBlocked"
 	UpgradeReasonGateFailed        UpgradeRequestReason = "gateFailed"
 	UpgradeReasonMachineFailed     UpgradeRequestReason = "machineFailed"
+	UpgradeReasonNotTaken          UpgradeRequestReason = "notTaken"
 	UpgradeReasonPathRefused       UpgradeRequestReason = "pathRefused"
 	UpgradeReasonRefused           UpgradeRequestReason = "refused"
 	UpgradeReasonRolledBackByTalos UpgradeRequestReason = "rolledBackByTalos"
@@ -2491,6 +2492,8 @@ func (e UpgradeRequestReason) Valid() bool {
 	case UpgradeReasonGateFailed:
 		return true
 	case UpgradeReasonMachineFailed:
+		return true
+	case UpgradeReasonNotTaken:
 		return true
 	case UpgradeReasonPathRefused:
 		return true
@@ -4575,6 +4578,10 @@ type MachineUpgradeProgress struct {
 
 	// FromVersion The Talos version the machine ran before it was upgraded.
 	FromVersion *string `json:"fromVersion,omitempty"`
+
+	// InstalledDigest The digest of the installer image the agent installed on the machine, after it checked its
+	// signature (`sha256:` and 64 hex digits).
+	InstalledDigest *string `json:"installedDigest,omitempty"`
 
 	// Machine The machine's address as the agent names it, the address it is read at.
 	Machine string `json:"machine"`

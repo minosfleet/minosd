@@ -70,6 +70,9 @@ type storedHub struct {
 	// updateEpoch is the session of the agent's last Hello, as
 	// SayAgentImage says it.
 	updateEpoch int64
+	// upgradeEpoch is the session of the agent's last Hello, as
+	// SetAgentUpgrades says it.
+	upgradeEpoch int64
 
 	// linkCA is the link CA whose certificate the hub's attach links
 	// serve.
@@ -525,32 +528,93 @@ func (s *storedHub) ReportAgentUpdate(id, refused string) error {
 	return nil
 }
 
-// SetUpgradeState writes the request's state in the store, as the hub's
-// side of an agent that runs upgrade requests would: there is none yet.
-func (s *storedHub) SetUpgradeState(id string, state server.UpgradeRequestState) error {
-	ctx := context.Background()
-	return s.storedWrite(func(q store.Queries) (func(), error) {
-		r, err := q.GetUpgradeRequest(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		r.State, r.UpdatedAt = string(state), store.Micros(time.Now().UTC())
-		_, err = q.UpdateUpgradeRequest(ctx, r)
-		return nil, err
-	})
+// upgradeLink is the hub's side of upgrade requests on the agent link, on
+// the store of this hub.
+func (s *storedHub) upgradeLink() *apiserver.UpgradeLink {
+	return &apiserver.UpgradeLink{Audit: s.api.Audit, Events: func() events.Publisher { return s.api.Events }}
 }
 
-// SetAgentUpgrades writes what the agent's Hello would say of upgrade
-// requests: no agent says it yet.
+// SetAgentUpgrades drives the hub's side of a Hello of a new session that
+// says, in the mode the agent said last, whether it runs upgrade requests.
 func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
 	ctx := context.Background()
 	return s.storedWrite(func(q store.Queries) (func(), error) {
-		ok, err := q.SetClusterAgentUpgrades(ctx, clusterID, upgrades)
-		if err == nil && !ok {
-			err = errors.New("no cluster " + clusterID)
+		c, err := q.GetCluster(ctx, clusterID)
+		if err != nil {
+			return nil, err
 		}
-		return nil, err
+		s.upgradeEpoch++
+		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, time.Now().UTC())
 	})
+}
+
+// ReportUpgrade drives the hub's side of the link as the agent would: a
+// pending request is offered in the poll of the agent's session, and the
+// machines are reported in phase, with reason at the end.
+func (s *storedHub) ReportUpgrade(id string, phase memory.UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) error {
+	ctx := context.Background()
+	var r store.UpgradeRequest
+	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		r, err = q.GetUpgradeRequest(ctx, id)
+		return err
+	}); err != nil {
+		return err
+	}
+	link := s.upgradeLink()
+	if r.State == string(server.UpgradePending) {
+		offered := false
+		if err := s.storedWrite(func(q store.Queries) (func(), error) {
+			offer, _, announce, err := link.Offer(ctx, q, r.ClusterID, s.upgradeEpoch, time.Now().UTC())
+			offered = offer.GetRequest() == id
+			return announce, err
+		}); err != nil {
+			return err
+		}
+		if !offered {
+			return errors.New("the upgrade request was not offered")
+		}
+	}
+	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(s.upgradeEpoch), Stream: "s", Request: id, Reason: string(reason)}
+	switch phase {
+	case memory.UpgradePhaseRunning:
+		req.Phase = linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING
+	case memory.UpgradePhasePaused:
+		req.Phase = linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED
+	case memory.UpgradePhaseEnded:
+		req.Phase = linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED
+	}
+	for _, m := range machines {
+		st := &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane, State: string(m.State)}
+		if m.Reason != nil {
+			st.Reason = *m.Reason
+		}
+		if m.FromVersion != nil {
+			st.FromVersion = *m.FromVersion
+		}
+		if m.InstalledDigest != nil {
+			st.InstalledDigest = *m.InstalledDigest
+		}
+		// The agent's clock, as its report carries it.
+		if m.StartedAt != nil {
+			st.StartedMicros = m.StartedAt.UnixMicro()
+		}
+		if m.EndedAt != nil {
+			st.EndedMicros = m.EndedAt.UnixMicro()
+		}
+		req.Machines = append(req.Machines, st)
+	}
+	known := false
+	if err := s.storedWrite(func(q store.Queries) (func(), error) {
+		k, _, announce, err := link.Progress(ctx, q, r.ClusterID, req, time.Now().UTC())
+		known = k
+		return announce, err
+	}); err != nil {
+		return err
+	}
+	if !known {
+		return errors.New("the upgrade request is not known")
+	}
+	return nil
 }
 
 // ReportApply drives the hub's side of the link as the agent would: the

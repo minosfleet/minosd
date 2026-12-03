@@ -6,10 +6,11 @@
 // receipt of a goodbye, the owner's intent for the agent's own cluster (data
 // the agent compares against), the receipt of a comparison, or a refusal;
 // and, for an agent that said in its Hello that the owner switched it to the
-// manage mode, an apply request the owner made through the API and "stop"
-// for the request it runs. Only those two ask the agent to do something, and
-// the agent does it only in the manage mode, which the owner sets in the
-// cluster and the hub cannot. One call is answered late, on purpose:
+// manage mode, an apply request, an agent update or an upgrade request the
+// owner made through the API, "stop" for the request it runs, and the
+// resume of an upgrade request it paused. Only those ask the agent to do
+// something, and the agent does it only in the manage mode, which the owner
+// sets in the cluster and the hub cannot. One call is answered late, on purpose:
 // ApplyWait, whose answer is only a mark that something of the cluster's
 // apply requests changed, so that the agent asks for them now rather than
 // at its next poll.
@@ -87,6 +88,14 @@ service AgentLink {
   // whose Session said agent_updates is asked. Whether the update is done
   // is told by the next Hello's agent_image, not by this call.
   rpc AgentUpdateReport(AgentUpdateReportRequest) returns (AgentUpdateReportResponse);
+
+  // UpgradeProgress reports the machines of the upgrade request the agent
+  // runs (ApplyPollResponse.upgrade), its pause and its end: states and
+  // reasons from closed lists, versions and the digest of the installer,
+  // never a text of Talos. Only an agent in the manage mode whose Hello
+  // said upgrade_requests asks, and only a hub whose Session said
+  // upgrade_requests is asked.
+  rpc UpgradeProgress(UpgradeProgressRequest) returns (UpgradeProgressResponse);
 }
 
 // The agent's mode, as the owner set it on the agent's Deployment.
@@ -209,6 +218,16 @@ message HelloRequest {
   // not know the field never says it. A hub that does not know the field
   // ignores it.
   bool agent_updates = 12;
+
+  // Only in the manage mode: the agent runs upgrade requests
+  // (ApplyPollResponse.upgrade) and reports them with UpgradeProgress. The
+  // hub records it at every Hello, false when the Hello does not say it,
+  // and offers an upgrade request only to the session whose Hello said so.
+  // When a Hello does not say it, the cluster's pending upgrade request ends
+  // notTaken and one the agent was given ends agentLost. An agent that does
+  // not know the field never says it. A hub that does not know the field
+  // ignores it.
+  bool upgrade_requests = 13;
 }
 
 message HelloResponse {
@@ -290,6 +309,11 @@ message Session {
   // "talos/machine-status". A hub that does not say so refuses a chunk that
   // holds one, and an agent sends them only when told this in its session.
   bool kernel_and_boot = 12;
+
+  // The hub takes UpgradeProgress and may offer an upgrade request, or the
+  // resume of one, in the reply of ApplyPoll. An agent runs an upgrade
+  // request only when told this in its session.
+  bool upgrade_requests = 13;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
@@ -643,7 +667,70 @@ message ApplyPollResponse {
     // reads it (such an agent takes the reply for an answer it cannot
     // read and runs nothing).
     AgentUpdateOffer update = 5;
+    // An upgrade request: upgrade Talos on the cluster's machines. Given
+    // only to a session whose Hello said the manage mode and
+    // upgrade_requests, while no apply request or agent update of the
+    // cluster is open.
+    UpgradeOffer upgrade = 6;
+    // The upgrade request the agent paused after its first worker was
+    // resumed by a caller: go on with the next workers. Given only to the
+    // session the request was offered in, until the agent reports that it
+    // goes on (UPGRADE_PHASE_RUNNING) or that the run ended.
+    UpgradeResume upgrade_resume = 7;
   }
+}
+
+// What an upgrade request upgrades.
+enum UpgradeKind {
+  // Not sent: an agent refuses an offer of a kind it does not know.
+  UPGRADE_KIND_UNSPECIFIED = 0;
+  // Talos Linux on the machines, by its installer.
+  UPGRADE_KIND_TALOS = 1;
+}
+
+// An upgrade request of the agent's own cluster, made by the owner through
+// the API. The agent checks, for the whole request before it changes any
+// machine, that Talos supports the step from each machine's version to
+// to_version, and the signature of the installer; it upgrades control
+// planes one at a time, then a first worker alone, then workers one at a
+// time or in batches. It reports with UpgradeProgress at least every
+// minute while it runs or is paused: a request the hub hears nothing of
+// for ten minutes ends agentLost.
+message UpgradeOffer {
+  // The request's id: "up-" and 24 hex digits.
+  string request = 1;
+  UpgradeKind kind = 2;
+  // The version: "v" and three numbers, with an optional pre-release
+  // (the API took one only when the owner allowed it).
+  string to_version = 3;
+  // The machines the request is limited to, by the address a snapshot
+  // names each machine by (its node IP), each once, at most 256; empty for
+  // every machine of the cluster. The agent changes no other machine, and
+  // refuses the rollout when one of them is not a member of the cluster by
+  // that name.
+  repeated string machines = 4;
+  // How many workers go at once after the first worker: a number of
+  // machines (batch_count) or a percentage of the chosen workers, rounded
+  // up (batch_percent), each from 1 to 50, at most one of them; both 0 is
+  // one at a time.
+  uint32 batch_count = 5;
+  uint32 batch_percent = 6;
+  // Cordon and drain each machine's node before its reboot, giving up
+  // after drain_timeout_seconds (60 to 3600).
+  bool drain = 7;
+  uint32 drain_timeout_seconds = 8;
+  // Stop after the first worker (UPGRADE_PHASE_PAUSED) until the hub gives
+  // the resume.
+  bool pause_after_first_worker = 9;
+  // Run on a cluster of two control planes, whose etcd loses its quorum
+  // while one of them reboots; refused otherwise.
+  bool allow_two_control_planes = 10;
+}
+
+// A caller resumed the upgrade request the agent paused.
+message UpgradeResume {
+  // The request, as its offer named it.
+  string request = 1;
 }
 
 // An agent update the owner asked for through the API: the agent changes
@@ -875,3 +962,81 @@ message StoredObjects {
   repeated ObservedObject objects = 1;
   repeated Problem problems = 2;
 }
+
+// Where an upgrade run is.
+enum UpgradePhase {
+  UPGRADE_PHASE_UNSPECIFIED = 0;
+  // The agent runs the request: the machines so far.
+  UPGRADE_PHASE_RUNNING = 1;
+  // The agent stopped after the first worker, as the request asked, and
+  // waits for the resume (ApplyPollResponse.upgrade_resume) or a stop.
+  UPGRADE_PHASE_PAUSED = 2;
+  // The run ended: every machine as it ended, and why it ended.
+  UPGRADE_PHASE_ENDED = 3;
+}
+
+// One machine of an upgrade run.
+message UpgradeMachineStep {
+  // The address the machine is read at, as in a snapshot.
+  string machine = 1;
+  bool control_plane = 2;
+  // One word of the closed list of states: pending, installing,
+  // installed, cordoned, draining, rebooting, checking, done, failed,
+  // rolledBackByTalos, installedNotRebooted, skipped, notChosen (a machine
+  // a request limited to chosen machines does not name; only in such a
+  // request).
+  string state = 3;
+  // One word of the agent's closed list of reasons, or empty.
+  string reason = 4;
+  // The Talos version the machine ran before it was upgraded: "v" and
+  // three numbers, with an optional pre-release; empty when not read.
+  string from_version = 5;
+  // When the machine's step began and ended, in microseconds since the
+  // Unix epoch by the agent's clock; 0 for not yet.
+  int64 started_micros = 6;
+  int64 ended_micros = 7;
+  // The digest of the installer image the agent installed on the machine
+  // after it checked its signature: "sha256:" and 64 hex digits; empty
+  // before it installed.
+  string installed_digest = 8;
+}
+
+message UpgradeProgressRequest {
+  // The session the report is sent in: the session the request was offered
+  // in.
+  uint64 epoch = 1;
+  string stream = 2;
+  // The request, as its offer named it.
+  string request = 3;
+  UpgradePhase phase = 4;
+  // Control planes first, then workers, in the order of the rollout; at
+  // most 256.
+  repeated UpgradeMachineStep machines = 5;
+  // Only with UPGRADE_PHASE_ENDED: empty when every machine runs the
+  // version (or ran it already, or is not chosen); otherwise one word of
+  // the closed list: machineFailed, rolledBackByTalos, drainBlocked,
+  // gateFailed, pathRefused, signatureRefused, refused, and canceled for a
+  // run the hub asked to stop. pathRefused, signatureRefused and refused
+  // say that no machine was changed.
+  string reason = 6;
+}
+
+message UpgradeProgressResponse {
+  oneof reply {
+    UpgradeProgressTaken taken = 1;
+    Fenced fenced = 2;
+    // The hub has no such request of this cluster offered in this session:
+    // the agent stops the run after the machine it is on, and reports it
+    // no more.
+    UpgradeUnknown unknown = 3;
+  }
+}
+
+// The report was kept.
+message UpgradeProgressTaken {
+  // The request was canceled, or the hub no longer follows it: the agent
+  // begins no further machine, ends the one it is on, and reports its end.
+  bool stop = 1;
+}
+
+message UpgradeUnknown {}

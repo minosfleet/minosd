@@ -373,6 +373,7 @@ type UpgradeRequest struct {
 	HeardAt               sql.NullInt64
 	EndedAt               sql.NullInt64
 	Machines              string
+	ResumeAsked           bool
 }
 
 type User struct {

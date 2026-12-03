@@ -309,7 +309,7 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 		if err != nil {
 			return err
 		}
-		upgrading, err := openUpgrade(ctx, q, req.ClusterId)
+		upgrading, err := openUpgrade(ctx, q, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter())
 		if err != nil {
 			return err
 		}

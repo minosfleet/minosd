@@ -191,10 +191,12 @@ func (s *Server) guarded(next http.Handler) http.Handler {
 			limit, large = maxIntentReportBytes, true
 		case ApplyProgressPath:
 			limit, large = maxApplyProgressBytes, true
+		case UpgradeProgressPath:
+			limit, large = int64(maxUpgradeProgressBytes), true
 		}
 		if large && clusterID != "" {
-			// One chunk, one comparison and one apply report of a cluster
-			// at a time, from
+			// One chunk, one comparison, one apply report and one upgrade
+			// report of a cluster at a time, from
 			// before its body is read: a decoded chunk takes several times
 			// its size, and the agent sends them one after the other. A
 			// second one at the same moment does not wait: it is refused
@@ -272,7 +274,7 @@ func (s *Server) enrolHandler() http.Handler {
 // limit is that of the largest call; the cap on the body in guarded is each
 // call's own.
 func (s *Server) linkHandler() (string, http.Handler) {
-	path, calls := linkv1alpha1connect.NewAgentLinkHandler(linkService{s}, s.handlerOptions(max(maxChunkCallBytes, maxIntentReportBytes, maxApplyProgressBytes))...)
+	path, calls := linkv1alpha1connect.NewAgentLinkHandler(linkService{s}, s.handlerOptions(max(maxChunkCallBytes, maxIntentReportBytes, maxApplyProgressBytes, maxUpgradeProgressBytes))...)
 	return path, s.guarded(calls)
 }
 

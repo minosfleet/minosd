@@ -814,10 +814,15 @@ func (a queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterID
 	return many(r, err, func(r db.UpgradeRequest) store.UpgradeRequest { return store.UpgradeRequest(r) })
 }
 
+func (a queries) ListOpenUpgradeRequests(ctx context.Context) ([]store.UpgradeRequest, error) {
+	r, err := a.q.ListOpenUpgradeRequests(ctx)
+	return many(r, err, func(r db.UpgradeRequest) store.UpgradeRequest { return store.UpgradeRequest(r) })
+}
+
 func (a queries) UpdateUpgradeRequest(ctx context.Context, r store.UpgradeRequest) (bool, error) {
 	return found(a.q.UpdateUpgradeRequest(ctx, db.UpdateUpgradeRequestParams{State: r.State, Reason: r.Reason, CancelRequested: r.CancelRequested,
 		CanceledByKind: r.CanceledByKind, CanceledByID: r.CanceledByID, UpdatedAt: r.UpdatedAt, SentAt: r.SentAt, SentEpoch: r.SentEpoch,
-		StartedAt: r.StartedAt, HeardAt: r.HeardAt, EndedAt: r.EndedAt, Machines: r.Machines, ID: r.ID}))
+		StartedAt: r.StartedAt, HeardAt: r.HeardAt, EndedAt: r.EndedAt, Machines: r.Machines, ResumeAsked: r.ResumeAsked, ID: r.ID}))
 }
 
 func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID string, keep int) ([]string, error) {

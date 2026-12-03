@@ -95,8 +95,10 @@ an error in the specification or in the run.
   snapshot. One stated exception, in the code and not in the model: an
   agent in the manage mode, which the owner sets in the cluster, asks for
   apply requests, and a reply may give it one or ask it to stop the one it
-  runs ("Apply requests", below), or give it an agent update: change the
-  image of its own container ("Agent updates", below). One call of that agent, `ApplyWait`, is
+  runs ("Apply requests", below), give it an agent update: change the
+  image of its own container ("Agent updates", below), or give it an
+  upgrade request, the resume of one it paused, or ask it to stop the one
+  it runs ("Upgrade requests", below). One call of that agent, `ApplyWait`, is
   answered late on purpose: the hub holds it a few seconds and answers it
   with a word that the cluster's requests changed, so that the agent asks
   now; the word carries nothing and asks for nothing the agent would not
@@ -583,6 +585,52 @@ The tests are in `internal/link/update_test.go`, the hub's in
 `internal/agent/run/update_test.go`,
 `internal/agent/apply/selfupdate_test.go` and
 `internal/agent/signature/signature_test.go`.
+
+**Upgrade requests (in the code, not transitions of the model).** The
+owner asks through the API that the agent of a cluster in the manage mode
+upgrade Talos on the cluster's machines to a version. No agent of this
+release says that it runs them; this is the hub's side.
+
+1. `Hello` carries `upgrade_requests` from an agent that runs them. The
+   hub records it at every Hello, true only in the manage mode, false when
+   the Hello does not say it; when it is false, the cluster's open request
+   fails `notTaken` (pending) or `agentLost` (given to an agent). A
+   `Session` says `upgrade_requests` when the hub takes them.
+2. `ApplyPoll` answers `Upgrade(request, kind, to_version, machines,
+   batch, drain, drain timeout, pause after the first worker, two control
+   planes)` only to a session whose `Hello` said the manage mode and
+   `upgrade_requests`, under the setting `onRequest`, only when it gives
+   no apply request or agent update and none of the cluster's is open. The
+   request is then sent, and given again only to the same session (its
+   answer may have been lost); asked for from another session, a sent
+   request fails `agentLost`. A request pending for thirty minutes fails
+   `notTaken` before it is given. It is a reply of its own: an agent that
+   does not know it does nothing.
+3. A caller's resume of a paused request is given as `UpgradeResume(request)`
+   in the reply of the polls of the session the request was given to, until
+   the agent reports that it went on (`running`) or ended. Without it a
+   report that goes on from the pause is refused.
+4. `UpgradeProgress` reports the run: phase `running`, `paused` (only for
+   a request that asked for the pause) or `ended`; per machine its address,
+   role, a state of the contract's closed list, a reason word, the version
+   it ran, its start and end, and the installer's digest; at the end a
+   reason word (none when every machine runs the version; `canceled` only
+   for a request a caller canceled; `pathRefused`, `signatureRefused` and
+   `refused` only when no machine was changed). The machines are the
+   cluster's (its view, or named by an earlier report of the request); a
+   request of every machine has no `notChosen` machine, and one limited to
+   chosen machines names the others only as `notChosen`. A report of
+   another session than the one the request was given to, or of a request
+   the cluster does not have, is answered `Unknown`; one outside the rules
+   is refused (`request` or `report`) with `Minosd-Upgrade-Stop: 1`. A
+   taken report says `stop` when a caller canceled the request or it ended.
+5. A request given to the agent that it says nothing of for ten minutes
+   fails `agentLost`; what the agent says of its machines afterwards is
+   kept, and it is told to stop.
+
+The tests are in `internal/link/upgrade_test.go`, the client's in
+`internal/link/linkclient/upgrade_test.go`, and the API's in
+`internal/api/conformance/upgrades_test.go`.
 
 **H5 The owner**
 
