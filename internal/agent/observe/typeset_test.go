@@ -48,10 +48,10 @@ var talosCalls = map[string]string{
 	"ServiceList":    "MachineService/ServiceList",
 	"EtcdMemberList": "MachineService/EtcdMemberList",
 	"EtcdStatus":     "MachineService/EtcdStatus: the version etcd reports",
-	"Read":           "MachineService/Read of the one file " + kernelReleaseFile + " (readPaths holds the path to it)",
 	// A method of a gRPC client of the machinery's API, called through the
 	// client's embedded field, is named with its interface.
 	"MachineServiceClient.SystemStat": "MachineService/SystemStat: boot_time only, the counters are dropped",
+	"MachineServiceClient.Read":       "MachineService/Read of the one file " + kernelReleaseFile + " (readPaths holds the path to it)",
 }
 
 // readPaths are the paths the agent may pass to the client's Read: a call
@@ -141,10 +141,30 @@ func talosUsesAndReads(t *testing.T, dir string) (resources, calls, reads map[st
 					return true
 				}
 				fn, ok := p.TypesInfo.Uses[sel.Sel].(*types.Func)
-				if !ok || fn.Pkg() == nil || fn.Pkg().Path() != clientPkg || fn.Name() != "Read" || fn.Signature().Recv() == nil || len(call.Args) != 2 {
+				if !ok || fn.Pkg() == nil || fn.Name() != "Read" || fn.Signature().Recv() == nil || len(call.Args) < 2 {
 					return true
 				}
-				if tv := p.TypesInfo.Types[call.Args[1]]; tv.Value != nil && tv.Value.Kind() == constant.String {
+				var path ast.Expr
+				switch fn.Pkg().Path() {
+				case clientPkg:
+					path = call.Args[1]
+				case machinery + "api/machine":
+					// The request must be written in place, with its path.
+					if u, ok := call.Args[1].(*ast.UnaryExpr); ok {
+						if lit, ok := u.X.(*ast.CompositeLit); ok {
+							for _, e := range lit.Elts {
+								if kv, ok := e.(*ast.KeyValueExpr); ok {
+									if k, ok := kv.Key.(*ast.Ident); ok && k.Name == "Path" {
+										path = kv.Value
+									}
+								}
+							}
+						}
+					}
+				default:
+					return true
+				}
+				if tv, ok := p.TypesInfo.Types[path]; path != nil && ok && tv.Value != nil && tv.Value.Kind() == constant.String {
 					reads[constant.StringVal(tv.Value)] = true
 				} else {
 					reads["a path that is not a constant"] = true

@@ -159,7 +159,7 @@ func TestTheEnginesTalosIsTheReadsAndApply(t *testing.T) {
 		got = append(got, iface.Method(i).Name())
 	}
 	sort.Strings(got)
-	want := []string{"ActiveVersion", "Apply", "Close", "EtcdMemberHealthy", "EtcdMembers", "EtcdStatus", "KubeletImage", "MachineConfig", "MachineStatus", "Members", "NodeIP", "Services", "StaticPodStatuses", "StaticPods", "StoredConfig", "Version"}
+	want := []string{"ActiveVersion", "Apply", "BootTime", "Close", "EtcdMemberHealthy", "EtcdMembers", "EtcdStatus", "KernelRelease", "KubeletImage", "MachineConfig", "MachineStatus", "Members", "NodeIP", "Services", "StaticPodStatuses", "StaticPods", "StoredConfig", "Version"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Talos has %v, want %v", got, want)
 	}
