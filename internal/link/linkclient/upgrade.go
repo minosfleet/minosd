@@ -1,0 +1,169 @@
+package linkclient
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+)
+
+// UpgradeStopHeader is the header by which the hub's refusal of an upgrade
+// report asks the agent to stop the run.
+const UpgradeStopHeader = "Minosd-Upgrade-Stop"
+
+// ErrUpgradeUnknown says that the hub has no such upgrade request of this
+// agent's cluster offered in the session: the agent stops the run after the
+// machine it is on and reports it no more.
+var ErrUpgradeUnknown = errors.New("linkclient: the hub has no such upgrade request offered in this session")
+
+// UpgradeOffer is an upgrade request the owner made through the API:
+// upgrade Talos on the cluster's machines to ToVersion. The agent checks it
+// again before it changes anything.
+type UpgradeOffer struct {
+	Request   string
+	ToVersion string
+	// Machines, when not empty, limits the request to the machines named
+	// by these addresses: every other machine is left as it is.
+	Machines []string
+	// BatchCount or BatchPercent, when not zero, is how many workers go at
+	// once after the first worker, as for an apply request.
+	BatchCount, BatchPercent int
+	// Drain cordons and drains each machine's node before its reboot,
+	// giving up after DrainTimeout.
+	Drain        bool
+	DrainTimeout time.Duration
+	// PauseAfterFirstWorker stops the run after the first worker until the
+	// hub gives the resume.
+	PauseAfterFirstWorker bool
+	// AllowTwoControlPlanes lets the run go on a cluster of two control
+	// planes.
+	AllowTwoControlPlanes bool
+}
+
+// UpgradeResume is the resume of the upgrade request the agent paused.
+type UpgradeResume struct {
+	Request string
+}
+
+var (
+	upgradeForm = regexp.MustCompile(`^up-[0-9a-f]{24}$`)
+	// versionForm is a Talos version as an upgrade request names it.
+	versionForm = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+	// upgradeWordForm is the form of a state or a reason; that it is of
+	// its closed list is the hub's to hold.
+	upgradeWordForm = regexp.MustCompile(`^[A-Za-z]{1,32}$`)
+)
+
+// The bounds of an offer's drain timeout, in seconds: the API's.
+const (
+	minDrainSeconds = 60
+	maxDrainSeconds = 3600
+	maxVersion      = 64
+)
+
+// upgradeOffer reads the upgrade reply of ApplyPoll: an offer of another
+// form, or of a kind this agent does not know, is not an answer of the
+// protocol and is not run.
+func upgradeOffer(o *linkv1alpha1.UpgradeOffer) (ApplyOffer, bool, error) {
+	c, p := o.GetBatchCount(), o.GetBatchPercent()
+	switch {
+	case !upgradeForm.MatchString(o.GetRequest()), o.GetKind() != linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS,
+		len(o.GetToVersion()) > maxVersion || !versionForm.MatchString(o.GetToVersion()),
+		len(o.GetMachines()) > 0 && !chosenForm(o.GetMachines()),
+		(c != 0 && p != 0) || c > MaxBatch || p > MaxBatch,
+		o.GetDrainTimeoutSeconds() < minDrainSeconds || o.GetDrainTimeoutSeconds() > maxDrainSeconds:
+		return ApplyOffer{}, false, ErrBadAnswer
+	}
+	return ApplyOffer{Upgrade: &UpgradeOffer{Request: o.GetRequest(), ToVersion: o.GetToVersion(), Machines: append([]string(nil), o.GetMachines()...),
+		BatchCount: int(c), BatchPercent: int(p), Drain: o.GetDrain(), DrainTimeout: time.Duration(o.GetDrainTimeoutSeconds()) * time.Second,
+		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes()}}, true, nil
+}
+
+func upgradeResume(r *linkv1alpha1.UpgradeResume) (ApplyOffer, bool, error) {
+	if !upgradeForm.MatchString(r.GetRequest()) {
+		return ApplyOffer{}, false, ErrBadAnswer
+	}
+	return ApplyOffer{Resume: &UpgradeResume{Request: r.GetRequest()}}, true, nil
+}
+
+// UpgradePhase is where an upgrade run is.
+type UpgradePhase int
+
+const (
+	// UpgradeRunning: the machines so far.
+	UpgradeRunning UpgradePhase = iota + 1
+	// UpgradePaused: stopped after the first worker, waiting for the
+	// resume.
+	UpgradePaused
+	// UpgradeEnded: every machine as it ended, and Reason why.
+	UpgradeEnded
+)
+
+// UpgradeMachineStep is one machine of an upgrade run: its state and
+// reason are words of closed lists.
+type UpgradeMachineStep struct {
+	Machine         string
+	ControlPlane    bool
+	State, Reason   string
+	FromVersion     string
+	Started, Ended  time.Time
+	InstalledDigest string
+}
+
+// UpgradeProgress is a report of the upgrade request the agent runs.
+// Reason, only when Phase is UpgradeEnded, is "" when every machine runs the
+// version, or a word of the closed list.
+type UpgradeProgress struct {
+	Request  string
+	Phase    UpgradePhase
+	Machines []UpgradeMachineStep
+	Reason   string
+}
+
+var upgradePhases = map[UpgradePhase]linkv1alpha1.UpgradePhase{
+	UpgradeRunning: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING,
+	UpgradePaused:  linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED,
+	UpgradeEnded:   linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED,
+}
+
+// ReportUpgrade sends a report of the upgrade request the agent runs. stop
+// says that the agent begins no further machine and ends the run: it was
+// canceled, or the hub no longer follows it; a refusal of the report says
+// it too. ErrUpgradeUnknown: the hub has no such request offered in this
+// session. ErrFenced and ErrUnimplemented as for ApplyPoll; ErrBadAnswer
+// for a report this client does not send.
+func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string, p UpgradeProgress) (stop bool, err error) {
+	if _, err := c.ready(); err != nil {
+		return false, err
+	}
+	phase, ok := upgradePhases[p.Phase]
+	if !ok || !upgradeForm.MatchString(p.Request) || (p.Reason != "" && (p.Phase != UpgradeEnded || !upgradeWordForm.MatchString(p.Reason))) {
+		return false, ErrBadAnswer
+	}
+	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: epoch, Stream: stream, Request: p.Request, Phase: phase, Reason: p.Reason}
+	for _, m := range p.Machines {
+		req.Machines = append(req.Machines, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
+			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
+			InstalledDigest: m.InstalledDigest})
+	}
+	ctx, try := newAttempt(ctx)
+	resp, err := c.link.UpgradeProgress(ctx, connect.NewRequest(req))
+	if err != nil {
+		var cerr *connect.Error
+		stop := errors.As(err, &cerr) && cerr.Meta().Get(UpgradeStopHeader) == "1"
+		return stop, unimplemented(try, "upgrade report", err)
+	}
+	switch r := resp.Msg.GetReply().(type) {
+	case *linkv1alpha1.UpgradeProgressResponse_Taken:
+		return r.Taken.GetStop(), nil
+	case *linkv1alpha1.UpgradeProgressResponse_Unknown:
+		return true, ErrUpgradeUnknown
+	case *linkv1alpha1.UpgradeProgressResponse_Fenced:
+		return false, ErrFenced
+	}
+	return false, ErrBadAnswer
+}

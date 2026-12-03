@@ -81,3 +81,20 @@ is.
   `signatureRefused`).
 - A Terraform provider models a request as a resource whose destroy is a
   cancel, as for apply requests.
+
+Later: 2026-12-04, the hub's side of the agent link. The Hello's
+`upgrade_requests` sets `agent_upgrades` at every Hello, false when not
+said, and a false one ends the open request `notTaken` (pending) or
+`agentLost` (given). The hub offers a request in the reply of the agent's
+poll, only to a manage agent that said it, only while no apply request or
+agent update is open, and to one session only; the agent reports each
+machine with `UpgradeProgress` (states and reasons of the closed lists,
+the version it ran, times, the installer's digest, shown as
+`installedDigest`), and a resume reaches a paused agent in the poll's
+reply. A request pending for thirty minutes ends `notTaken` (a new reason,
+with a migration of the CHECK) before any offer; one the agent says
+nothing of for ten minutes ends `agentLost`. No agent of this release says
+`upgrade_requests` yet, so creates are still refused with
+`agentCannotUpgrade`. Whether `drain: false` or `allowTwoControlPlanes:
+true` needs more than the operator role is still open: decided with the
+agent's engine.

@@ -43,6 +43,17 @@ Each release upgrades in place from the previous one. Every version has
   the kubelet's image left out and listed), for operators; it stores
   nothing, and a 409 says why in `conflict`. The console's page of that
   name saves the ticked parts with the existing create operations.
+- Upgrade requests over the agent link, the hub's side: the agent says in
+  its Hello whether it runs them (recorded at every Hello), the hub gives
+  one in the reply of the agent's poll, and the agent reports each machine
+  (state, reason word, the version it ran, times, the installer's digest),
+  its pause and its end. A machine of a request shows `installedDigest`.
+  The reason `notTaken` joins the closed list: a request still pending
+  after thirty minutes, or whose agent says in a new session that it no
+  longer runs them, ends with it; one the agent says nothing of for ten
+  minutes ends `agentLost`. No agent of this release says that it runs
+  upgrade requests, so for a real cluster the hub still refuses them with
+  `agentCannotUpgrade`.
 ### Manage mode
 
 - On Talos 1.14 the manage mode applies a CRI fragment

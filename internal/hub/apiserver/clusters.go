@@ -383,7 +383,7 @@ func (s *Server) DeleteCluster(ctx context.Context, req server.DeleteClusterRequ
 			return nil
 		}
 		// An upgrade request too.
-		if upgrading, err := openUpgrade(ctx, q, req.Id); err != nil {
+		if upgrading, err := openUpgrade(ctx, q, req.Id, now, s.upgradeNotTaken(), s.applyLostAfter()); err != nil {
 			return err
 		} else if upgrading {
 			resp = server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an upgrade request that is not finished; cancel it and wait for its end"))

@@ -20,12 +20,22 @@ import (
 // mode to upgrade Talos on its machines to a version. This is the hub's side
 // only: the request is recorded, read, canceled and resumed through the API,
 // and holds the cluster's one place beside apply requests and agent updates.
-// No agent says in its Hello that it runs upgrade requests yet
-// (store.Cluster.AgentUpgrades stays false), so the hub refuses every create
-// with agentCannotUpgrade; the rest is built and tested for when one does.
-// Nothing ends a pending request by time yet: that comes with the agent.
+// The agent link (UpgradeLink) records whether the agent says in its Hello
+// that it runs upgrade requests (store.Cluster.AgentUpgrades), offers a
+// request to it and keeps its reports. No agent of this release says so, so
+// the hub refuses every create with agentCannotUpgrade.
+//
+// A request nobody takes, or that the agent stops speaking of, is not left
+// open: pending for UpgradeNotTaken, it fails notTaken, before any offer;
+// sent, running or paused for ApplyLost without a word of the agent, it
+// fails agentLost. Reads show that at once; the writes of the API and of
+// the link, and the hub's sweep, record it with an audit entry.
 
 const upgradePrefix = "up"
+
+// UpgradeNotTaken is how long a request may stay pending before it ends
+// notTaken: a request made long ago is never run by surprise.
+const UpgradeNotTaken = 30 * time.Minute
 
 // The action of the audit entries the hub writes itself.
 const auditUpgradeEnd = "endUpgradeRequest"
@@ -58,15 +68,68 @@ func upgradeFinal(state string) bool {
 	return false
 }
 
+// upgradeDue returns the state a request is in at now: an open one that
+// waited too long is failed, at the moment its bound ran out (at): pending
+// for notTaken, notTaken; sent, running or paused for lost since the agent
+// last spoke of it (or since it was sent), agentLost. changed says that it
+// differs from the row.
+func upgradeDue(r store.UpgradeRequest, now time.Time, notTaken, lost time.Duration) (state, reason string, at time.Time, changed bool) {
+	switch server.UpgradeRequestState(r.State) {
+	case server.UpgradePending:
+		if end := store.Time(r.CreatedAt).Add(notTaken); !now.Before(end) {
+			return string(server.UpgradeFailed), string(server.UpgradeReasonNotTaken), end, true
+		}
+	case server.UpgradeSent, server.UpgradeRunning, server.UpgradePaused:
+		heard := store.Time(r.CreatedAt)
+		if r.HeardAt.Valid {
+			heard = store.Time(r.HeardAt.Int64)
+		}
+		if r.SentAt.Valid && store.Time(r.SentAt.Int64).After(heard) {
+			heard = store.Time(r.SentAt.Int64)
+		}
+		if end := heard.Add(lost); !now.Before(end) {
+			return string(server.UpgradeFailed), string(server.UpgradeReasonAgentLost), end, true
+		}
+	}
+	return r.State, r.Reason.String, time.Time{}, false
+}
+
 // openUpgrade says that the cluster has an upgrade request that has not
-// ended.
-func openUpgrade(ctx context.Context, q store.Queries, clusterID string) (bool, error) {
+// ended at now, as a read shows it.
+func openUpgrade(ctx context.Context, q store.Queries, clusterID string, now time.Time, notTaken, lost time.Duration) (bool, error) {
 	rows, err := q.ListOpenUpgradeRequestsOfCluster(ctx, clusterID)
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(rows, func(r store.UpgradeRequest) bool { return !upgradeFinal(r.State) }), nil
+	return slices.ContainsFunc(rows, func(r store.UpgradeRequest) bool {
+		state, _, _, _ := upgradeDue(r, now, notTaken, lost)
+		return !upgradeFinal(state)
+	}), nil
 }
+
+// expireOpenUpgrades records the end of the cluster's open upgrade requests
+// that waited too long, and returns those still open.
+func expireOpenUpgrades(ctx context.Context, q store.Queries, e *upgradeEnder, clusterID string, now time.Time, notTaken, lost time.Duration) ([]store.UpgradeRequest, error) {
+	rows, err := q.ListOpenUpgradeRequestsOfCluster(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	var open []store.UpgradeRequest
+	for i := range rows {
+		if state, reason, at, changed := upgradeDue(rows[i], now, notTaken, lost); changed {
+			if err := e.endAt(ctx, q, &rows[i], state, reason, now, at); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if !upgradeFinal(rows[i].State) {
+			open = append(open, rows[i])
+		}
+	}
+	return open, nil
+}
+
+func (s *Server) upgradeNotTaken() time.Duration { return UpgradeNotTaken }
 
 // upgradeEnder writes the end of upgrade requests with their audit entries
 // and events, inside a transaction of the caller.
@@ -77,9 +140,15 @@ type upgradeEnder struct {
 }
 
 func (e *upgradeEnder) end(ctx context.Context, q store.Queries, r *store.UpgradeRequest, state, reason string, now time.Time) error {
+	return e.endAt(ctx, q, r, state, reason, now, now)
+}
+
+// endAt is end with the time the request ended, which may be before now.
+func (e *upgradeEnder) endAt(ctx context.Context, q store.Queries, r *store.UpgradeRequest, state, reason string, now, ended time.Time) error {
 	r.State, r.UpdatedAt = state, store.Micros(now)
 	r.Reason = sql.NullString{String: reason, Valid: reason != ""}
-	r.EndedAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	r.EndedAt = sql.NullInt64{Int64: store.Micros(ended), Valid: true}
+	r.ResumeAsked = false
 	if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 		return err
 	}
@@ -177,6 +246,9 @@ type upgradeMachine struct {
 	FromVersion  string `json:"fromVersion,omitempty"`
 	StartedAt    int64  `json:"startedAt,omitempty"`
 	EndedAt      int64  `json:"endedAt,omitempty"`
+	// InstalledDigest is the digest of the installer the agent installed:
+	// public, as the image is.
+	InstalledDigest string `json:"installedDigest,omitempty"`
 }
 
 // upgradeChosenOf is the addresses a request is limited to, in the order
@@ -192,9 +264,14 @@ func upgradeChosenOf(r store.UpgradeRequest) ([]string, error) {
 	return out, nil
 }
 
-// upgradeView renders a request as the API shows it. machines are the ids
-// of the cluster's machines in its view.
-func upgradeView(r store.UpgradeRequest, machines map[string]bool) (server.UpgradeRequest, error) {
+// upgradeView renders a request as the API shows it at now: one that
+// waited too long shows the end the hub records for it (upgradeDue).
+// machines are the ids of the cluster's machines in its view.
+func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Duration, machines map[string]bool) (server.UpgradeRequest, error) {
+	if state, reason, at, changed := upgradeDue(r, now, notTaken, lost); changed {
+		r.State, r.Reason = state, sql.NullString{String: reason, Valid: true}
+		r.EndedAt, r.UpdatedAt = sql.NullInt64{Int64: store.Micros(at), Valid: true}, store.Micros(at)
+	}
 	out := server.UpgradeRequest{
 		Id:                    r.ID,
 		ClusterId:             r.ClusterID,
@@ -254,6 +331,9 @@ func upgradeView(r store.UpgradeRequest, machines map[string]bool) (server.Upgra
 		}
 		if m.EndedAt > 0 {
 			v.EndedAt = ptr(store.Time(m.EndedAt))
+		}
+		if m.InstalledDigest != "" {
+			v.InstalledDigest = ptr(m.InstalledDigest)
 		}
 		out.Machines = append(out.Machines, v)
 	}
@@ -317,9 +397,12 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 	now := s.now()
 	applies := &applyEnder{audit: s.audit, batch: &events.Batch{}}
 	updates := &updateEnder{audit: s.audit, batch: &events.Batch{}}
+	upgrades := &upgradeEnder{audit: s.audit, batch: &events.Batch{}}
+	created := false
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		applies.batch, applies.announces, applies.woken = ev, nil, nil
 		updates.batch, updates.announces = ev, nil
+		upgrades.batch, upgrades.announces, created = ev, nil, false
 		c, err := q.GetCluster(ctx, req.ClusterId)
 		if errors.Is(err, store.ErrNotFound) {
 			resp = server.CreateUpgradeRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
@@ -387,10 +470,11 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 				return nil
 			}
 		}
-		open, err := openUpgrade(ctx, q, req.ClusterId)
+		openRows, err := expireOpenUpgrades(ctx, q, upgrades, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter())
 		if err != nil {
 			return err
 		}
+		open := len(openRows) > 0
 		applying, err := expireOpen(ctx, q, applies, req.ClusterId, now, s.applyLostAfter())
 		if err != nil {
 			return err
@@ -449,7 +533,7 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		for _, g := range gone {
 			ev.Publish(server.ResourceKindUpgradeRequest, g, server.Deleted, req.ClusterId)
 		}
-		view, err := upgradeView(row, nil)
+		view, err := upgradeView(row, now, s.upgradeNotTaken(), s.applyLostAfter(), nil)
 		if err != nil {
 			return err
 		}
@@ -459,12 +543,18 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			return err
 		}
 		ev.Publish(server.ResourceKindUpgradeRequest, row.ID, server.Created, row.ClusterID)
+		created = true
 		resp = server.CreateUpgradeRequest201JSONResponse{Body: view, Headers: server.CreateUpgradeRequest201ResponseHeaders{Location: upgradeLocation(row.ClusterID, row.ID)}}
 		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
 	})
 	if err == nil {
 		applies.flush(nil)
 		updates.flush(nil)
+		upgrades.flush(nil)
+		// The agent is told at once, so that it polls now.
+		if created && s.applyWord != nil {
+			s.applyWord(req.ClusterId)
+		}
 	}
 	return resp, err
 }
@@ -520,11 +610,12 @@ func (s *Server) ListUpgradeRequests(ctx context.Context, req server.ListUpgrade
 		return server.ListUpgradeRequests404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
 	var items []server.UpgradeRequest
+	now := s.now()
 	for _, r := range rows {
-		if p.State != nil && !contains(*p.State, server.UpgradeRequestState(r.State)) {
+		if state, _, _, _ := upgradeDue(r, now, s.upgradeNotTaken(), s.applyLostAfter()); p.State != nil && !contains(*p.State, server.UpgradeRequestState(state)) {
 			continue
 		}
-		v, err := upgradeView(r, machines)
+		v, err := upgradeView(r, now, s.upgradeNotTaken(), s.applyLostAfter(), machines)
 		if err != nil {
 			return nil, err
 		}
@@ -548,7 +639,7 @@ func (s *Server) GetUpgradeRequest(ctx context.Context, req server.GetUpgradeReq
 	if found {
 		for _, r := range rows {
 			if r.ID == req.Id {
-				v, err := upgradeView(r, machines)
+				v, err := upgradeView(r, s.now(), s.upgradeNotTaken(), s.applyLostAfter(), machines)
 				if err != nil {
 					return nil, err
 				}
@@ -577,12 +668,13 @@ func upgradeOf(ctx context.Context, q store.Queries, clusterID, id string) (*sto
 }
 
 // upgradeAnswer renders r for the caller, with the names of its actors.
-func upgradeAnswer(ctx context.Context, q store.Queries, r store.UpgradeRequest) (server.UpgradeRequest, error) {
+// r is as the caller's write left it: its due end was recorded first.
+func (s *Server) upgradeAnswer(ctx context.Context, q store.Queries, r store.UpgradeRequest, now time.Time) (server.UpgradeRequest, error) {
 	machines, err := machineIDs(ctx, q, r.ClusterID)
 	if err != nil {
 		return server.UpgradeRequest{}, err
 	}
-	v, err := upgradeView(r, machines)
+	v, err := upgradeView(r, now, s.upgradeNotTaken(), s.applyLostAfter(), machines)
 	if err != nil {
 		return v, err
 	}
@@ -597,6 +689,9 @@ func (s *Server) CancelUpgradeRequest(ctx context.Context, req server.CancelUpgr
 	now := s.now()
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		ender.batch, ender.announces, woken = ev, nil, false
+		if _, err := expireOpenUpgrades(ctx, q, ender, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter()); err != nil {
+			return err
+		}
 		r, err := upgradeOf(ctx, q, req.ClusterId, req.Id)
 		if err != nil {
 			return err
@@ -612,7 +707,7 @@ func (s *Server) CancelUpgradeRequest(ctx context.Context, req server.CancelUpgr
 			resp = server.CancelUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the request has ended: it can no longer be canceled", server.UpgradeConflictEnded))
 			return nil
 		}
-		v, err := upgradeAnswer(ctx, q, *r)
+		v, err := s.upgradeAnswer(ctx, q, *r, now)
 		if err != nil {
 			return err
 		}
@@ -632,8 +727,13 @@ func (s *Server) CancelUpgradeRequest(ctx context.Context, req server.CancelUpgr
 func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgradeRequestRequestObject) (resp server.ResumeUpgradeRequestResponseObject, err error) {
 	resumed := false
 	now := s.now()
+	ender := &upgradeEnder{audit: s.audit, batch: &events.Batch{}}
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		resumed = false
+		ender.batch, ender.announces = ev, nil
+		if _, err := expireOpenUpgrades(ctx, q, ender, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter()); err != nil {
+			return err
+		}
 		r, err := upgradeOf(ctx, q, req.ClusterId, req.Id)
 		if err != nil {
 			return err
@@ -650,19 +750,24 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 			resp = server.ResumeUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, server.UpgradeConflictNotPaused))
 			return nil
 		}
-		r.State, r.UpdatedAt = string(server.UpgradeRunning), store.Micros(now)
+		// The agent is given the resume in the reply of its next poll,
+		// until it says that it went on.
+		r.State, r.UpdatedAt, r.ResumeAsked = string(server.UpgradeRunning), store.Micros(now), true
 		if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 			return err
 		}
 		ev.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, r.ClusterID)
 		resumed = true
-		v, err := upgradeAnswer(ctx, q, *r)
+		v, err := s.upgradeAnswer(ctx, q, *r, now)
 		if err != nil {
 			return err
 		}
 		resp = server.ResumeUpgradeRequest200JSONResponse(v)
 		return nil
 	})
+	if err == nil {
+		ender.flush(nil)
+	}
 	if err == nil && resumed && s.applyWord != nil {
 		s.applyWord(req.ClusterId)
 	}

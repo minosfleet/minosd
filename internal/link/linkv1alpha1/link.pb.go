@@ -6,10 +6,11 @@
 // receipt of a goodbye, the owner's intent for the agent's own cluster (data
 // the agent compares against), the receipt of a comparison, or a refusal;
 // and, for an agent that said in its Hello that the owner switched it to the
-// manage mode, an apply request the owner made through the API and "stop"
-// for the request it runs. Only those two ask the agent to do something, and
-// the agent does it only in the manage mode, which the owner sets in the
-// cluster and the hub cannot. One call is answered late, on purpose:
+// manage mode, an apply request, an agent update or an upgrade request the
+// owner made through the API, "stop" for the request it runs, and the
+// resume of an upgrade request it paused. Only those ask the agent to do
+// something, and the agent does it only in the manage mode, which the owner
+// sets in the cluster and the hub cannot. One call is answered late, on purpose:
 // ApplyWait, whose answer is only a mark that something of the cluster's
 // apply requests changed, so that the agent asks for them now rather than
 // at its next poll.
@@ -374,6 +375,55 @@ func (IntentPathState) EnumDescriptor() ([]byte, []int) {
 	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{5}
 }
 
+// What an upgrade request upgrades.
+type UpgradeKind int32
+
+const (
+	// Not sent: an agent refuses an offer of a kind it does not know.
+	UpgradeKind_UPGRADE_KIND_UNSPECIFIED UpgradeKind = 0
+	// Talos Linux on the machines, by its installer.
+	UpgradeKind_UPGRADE_KIND_TALOS UpgradeKind = 1
+)
+
+// Enum value maps for UpgradeKind.
+var (
+	UpgradeKind_name = map[int32]string{
+		0: "UPGRADE_KIND_UNSPECIFIED",
+		1: "UPGRADE_KIND_TALOS",
+	}
+	UpgradeKind_value = map[string]int32{
+		"UPGRADE_KIND_UNSPECIFIED": 0,
+		"UPGRADE_KIND_TALOS":       1,
+	}
+)
+
+func (x UpgradeKind) Enum() *UpgradeKind {
+	p := new(UpgradeKind)
+	*p = x
+	return p
+}
+
+func (x UpgradeKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UpgradeKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_minosd_link_v1alpha1_link_proto_enumTypes[6].Descriptor()
+}
+
+func (UpgradeKind) Type() protoreflect.EnumType {
+	return &file_minosd_link_v1alpha1_link_proto_enumTypes[6]
+}
+
+func (x UpgradeKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UpgradeKind.Descriptor instead.
+func (UpgradeKind) EnumDescriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{6}
+}
+
 // Where a rollout is.
 type ApplyPhase int32
 
@@ -410,11 +460,11 @@ func (x ApplyPhase) String() string {
 }
 
 func (ApplyPhase) Descriptor() protoreflect.EnumDescriptor {
-	return file_minosd_link_v1alpha1_link_proto_enumTypes[6].Descriptor()
+	return file_minosd_link_v1alpha1_link_proto_enumTypes[7].Descriptor()
 }
 
 func (ApplyPhase) Type() protoreflect.EnumType {
-	return &file_minosd_link_v1alpha1_link_proto_enumTypes[6]
+	return &file_minosd_link_v1alpha1_link_proto_enumTypes[7]
 }
 
 func (x ApplyPhase) Number() protoreflect.EnumNumber {
@@ -423,7 +473,64 @@ func (x ApplyPhase) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ApplyPhase.Descriptor instead.
 func (ApplyPhase) EnumDescriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{6}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{7}
+}
+
+// Where an upgrade run is.
+type UpgradePhase int32
+
+const (
+	UpgradePhase_UPGRADE_PHASE_UNSPECIFIED UpgradePhase = 0
+	// The agent runs the request: the machines so far.
+	UpgradePhase_UPGRADE_PHASE_RUNNING UpgradePhase = 1
+	// The agent stopped after the first worker, as the request asked, and
+	// waits for the resume (ApplyPollResponse.upgrade_resume) or a stop.
+	UpgradePhase_UPGRADE_PHASE_PAUSED UpgradePhase = 2
+	// The run ended: every machine as it ended, and why it ended.
+	UpgradePhase_UPGRADE_PHASE_ENDED UpgradePhase = 3
+)
+
+// Enum value maps for UpgradePhase.
+var (
+	UpgradePhase_name = map[int32]string{
+		0: "UPGRADE_PHASE_UNSPECIFIED",
+		1: "UPGRADE_PHASE_RUNNING",
+		2: "UPGRADE_PHASE_PAUSED",
+		3: "UPGRADE_PHASE_ENDED",
+	}
+	UpgradePhase_value = map[string]int32{
+		"UPGRADE_PHASE_UNSPECIFIED": 0,
+		"UPGRADE_PHASE_RUNNING":     1,
+		"UPGRADE_PHASE_PAUSED":      2,
+		"UPGRADE_PHASE_ENDED":       3,
+	}
+)
+
+func (x UpgradePhase) Enum() *UpgradePhase {
+	p := new(UpgradePhase)
+	*p = x
+	return p
+}
+
+func (x UpgradePhase) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UpgradePhase) Descriptor() protoreflect.EnumDescriptor {
+	return file_minosd_link_v1alpha1_link_proto_enumTypes[8].Descriptor()
+}
+
+func (UpgradePhase) Type() protoreflect.EnumType {
+	return &file_minosd_link_v1alpha1_link_proto_enumTypes[8]
+}
+
+func (x UpgradePhase) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UpgradePhase.Descriptor instead.
+func (UpgradePhase) EnumDescriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{8}
 }
 
 type EnrolRequest struct {
@@ -691,9 +798,18 @@ type HelloRequest struct {
 	// offers one only to the session whose Hello said so; an agent that does
 	// not know the field never says it. A hub that does not know the field
 	// ignores it.
-	AgentUpdates  bool `protobuf:"varint,12,opt,name=agent_updates,json=agentUpdates,proto3" json:"agent_updates,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AgentUpdates bool `protobuf:"varint,12,opt,name=agent_updates,json=agentUpdates,proto3" json:"agent_updates,omitempty"`
+	// Only in the manage mode: the agent runs upgrade requests
+	// (ApplyPollResponse.upgrade) and reports them with UpgradeProgress. The
+	// hub records it at every Hello, false when the Hello does not say it,
+	// and offers an upgrade request only to the session whose Hello said so.
+	// When a Hello does not say it, the cluster's pending upgrade request ends
+	// notTaken and one the agent was given ends agentLost. An agent that does
+	// not know the field never says it. A hub that does not know the field
+	// ignores it.
+	UpgradeRequests bool `protobuf:"varint,13,opt,name=upgrade_requests,json=upgradeRequests,proto3" json:"upgrade_requests,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *HelloRequest) Reset() {
@@ -806,6 +922,13 @@ func (x *HelloRequest) GetAgentImage() string {
 func (x *HelloRequest) GetAgentUpdates() bool {
 	if x != nil {
 		return x.AgentUpdates
+	}
+	return false
+}
+
+func (x *HelloRequest) GetUpgradeRequests() bool {
+	if x != nil {
+		return x.UpgradeRequests
 	}
 	return false
 }
@@ -945,8 +1068,12 @@ type Session struct {
 	// "talos/machine-status". A hub that does not say so refuses a chunk that
 	// holds one, and an agent sends them only when told this in its session.
 	KernelAndBoot bool `protobuf:"varint,12,opt,name=kernel_and_boot,json=kernelAndBoot,proto3" json:"kernel_and_boot,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The hub takes UpgradeProgress and may offer an upgrade request, or the
+	// resume of one, in the reply of ApplyPoll. An agent runs an upgrade
+	// request only when told this in its session.
+	UpgradeRequests bool `protobuf:"varint,13,opt,name=upgrade_requests,json=upgradeRequests,proto3" json:"upgrade_requests,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -1059,6 +1186,13 @@ func (x *Session) GetAgentUpdates() bool {
 func (x *Session) GetKernelAndBoot() bool {
 	if x != nil {
 		return x.KernelAndBoot
+	}
+	return false
+}
+
+func (x *Session) GetUpgradeRequests() bool {
+	if x != nil {
+		return x.UpgradeRequests
 	}
 	return false
 }
@@ -3034,6 +3168,8 @@ type ApplyPollResponse struct {
 	//	*ApplyPollResponse_Fenced
 	//	*ApplyPollResponse_Chosen
 	//	*ApplyPollResponse_Update
+	//	*ApplyPollResponse_Upgrade
+	//	*ApplyPollResponse_UpgradeResume
 	Reply         isApplyPollResponse_Reply `protobuf_oneof:"reply"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3121,6 +3257,24 @@ func (x *ApplyPollResponse) GetUpdate() *AgentUpdateOffer {
 	return nil
 }
 
+func (x *ApplyPollResponse) GetUpgrade() *UpgradeOffer {
+	if x != nil {
+		if x, ok := x.Reply.(*ApplyPollResponse_Upgrade); ok {
+			return x.Upgrade
+		}
+	}
+	return nil
+}
+
+func (x *ApplyPollResponse) GetUpgradeResume() *UpgradeResume {
+	if x != nil {
+		if x, ok := x.Reply.(*ApplyPollResponse_UpgradeResume); ok {
+			return x.UpgradeResume
+		}
+	}
+	return nil
+}
+
 type isApplyPollResponse_Reply interface {
 	isApplyPollResponse_Reply()
 }
@@ -3155,6 +3309,22 @@ type ApplyPollResponse_Update struct {
 	Update *AgentUpdateOffer `protobuf:"bytes,5,opt,name=update,proto3,oneof"`
 }
 
+type ApplyPollResponse_Upgrade struct {
+	// An upgrade request: upgrade Talos on the cluster's machines. Given
+	// only to a session whose Hello said the manage mode and
+	// upgrade_requests, while no apply request or agent update of the
+	// cluster is open.
+	Upgrade *UpgradeOffer `protobuf:"bytes,6,opt,name=upgrade,proto3,oneof"`
+}
+
+type ApplyPollResponse_UpgradeResume struct {
+	// The upgrade request the agent paused after its first worker was
+	// resumed by a caller: go on with the next workers. Given only to the
+	// session the request was offered in, until the agent reports that it
+	// goes on (UPGRADE_PHASE_RUNNING) or that the run ended.
+	UpgradeResume *UpgradeResume `protobuf:"bytes,7,opt,name=upgrade_resume,json=upgradeResume,proto3,oneof"`
+}
+
 func (*ApplyPollResponse_Offer) isApplyPollResponse_Reply() {}
 
 func (*ApplyPollResponse_None) isApplyPollResponse_Reply() {}
@@ -3164,6 +3334,198 @@ func (*ApplyPollResponse_Fenced) isApplyPollResponse_Reply() {}
 func (*ApplyPollResponse_Chosen) isApplyPollResponse_Reply() {}
 
 func (*ApplyPollResponse_Update) isApplyPollResponse_Reply() {}
+
+func (*ApplyPollResponse_Upgrade) isApplyPollResponse_Reply() {}
+
+func (*ApplyPollResponse_UpgradeResume) isApplyPollResponse_Reply() {}
+
+// An upgrade request of the agent's own cluster, made by the owner through
+// the API. The agent checks, for the whole request before it changes any
+// machine, that Talos supports the step from each machine's version to
+// to_version, and the signature of the installer; it upgrades control
+// planes one at a time, then a first worker alone, then workers one at a
+// time or in batches. It reports with UpgradeProgress at least every
+// minute while it runs or is paused: a request the hub hears nothing of
+// for ten minutes ends agentLost.
+type UpgradeOffer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The request's id: "up-" and 24 hex digits.
+	Request string      `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
+	Kind    UpgradeKind `protobuf:"varint,2,opt,name=kind,proto3,enum=minosd.link.v1alpha1.UpgradeKind" json:"kind,omitempty"`
+	// The version: "v" and three numbers, with an optional pre-release
+	// (the API took one only when the owner allowed it).
+	ToVersion string `protobuf:"bytes,3,opt,name=to_version,json=toVersion,proto3" json:"to_version,omitempty"`
+	// The machines the request is limited to, by the address a snapshot
+	// names each machine by (its node IP), each once, at most 256; empty for
+	// every machine of the cluster. The agent changes no other machine, and
+	// refuses the rollout when one of them is not a member of the cluster by
+	// that name.
+	Machines []string `protobuf:"bytes,4,rep,name=machines,proto3" json:"machines,omitempty"`
+	// How many workers go at once after the first worker: a number of
+	// machines (batch_count) or a percentage of the chosen workers, rounded
+	// up (batch_percent), each from 1 to 50, at most one of them; both 0 is
+	// one at a time.
+	BatchCount   uint32 `protobuf:"varint,5,opt,name=batch_count,json=batchCount,proto3" json:"batch_count,omitempty"`
+	BatchPercent uint32 `protobuf:"varint,6,opt,name=batch_percent,json=batchPercent,proto3" json:"batch_percent,omitempty"`
+	// Cordon and drain each machine's node before its reboot, giving up
+	// after drain_timeout_seconds (60 to 3600).
+	Drain               bool   `protobuf:"varint,7,opt,name=drain,proto3" json:"drain,omitempty"`
+	DrainTimeoutSeconds uint32 `protobuf:"varint,8,opt,name=drain_timeout_seconds,json=drainTimeoutSeconds,proto3" json:"drain_timeout_seconds,omitempty"`
+	// Stop after the first worker (UPGRADE_PHASE_PAUSED) until the hub gives
+	// the resume.
+	PauseAfterFirstWorker bool `protobuf:"varint,9,opt,name=pause_after_first_worker,json=pauseAfterFirstWorker,proto3" json:"pause_after_first_worker,omitempty"`
+	// Run on a cluster of two control planes, whose etcd loses its quorum
+	// while one of them reboots; refused otherwise.
+	AllowTwoControlPlanes bool `protobuf:"varint,10,opt,name=allow_two_control_planes,json=allowTwoControlPlanes,proto3" json:"allow_two_control_planes,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *UpgradeOffer) Reset() {
+	*x = UpgradeOffer{}
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpgradeOffer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpgradeOffer) ProtoMessage() {}
+
+func (x *UpgradeOffer) ProtoReflect() protoreflect.Message {
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpgradeOffer.ProtoReflect.Descriptor instead.
+func (*UpgradeOffer) Descriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *UpgradeOffer) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *UpgradeOffer) GetKind() UpgradeKind {
+	if x != nil {
+		return x.Kind
+	}
+	return UpgradeKind_UPGRADE_KIND_UNSPECIFIED
+}
+
+func (x *UpgradeOffer) GetToVersion() string {
+	if x != nil {
+		return x.ToVersion
+	}
+	return ""
+}
+
+func (x *UpgradeOffer) GetMachines() []string {
+	if x != nil {
+		return x.Machines
+	}
+	return nil
+}
+
+func (x *UpgradeOffer) GetBatchCount() uint32 {
+	if x != nil {
+		return x.BatchCount
+	}
+	return 0
+}
+
+func (x *UpgradeOffer) GetBatchPercent() uint32 {
+	if x != nil {
+		return x.BatchPercent
+	}
+	return 0
+}
+
+func (x *UpgradeOffer) GetDrain() bool {
+	if x != nil {
+		return x.Drain
+	}
+	return false
+}
+
+func (x *UpgradeOffer) GetDrainTimeoutSeconds() uint32 {
+	if x != nil {
+		return x.DrainTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *UpgradeOffer) GetPauseAfterFirstWorker() bool {
+	if x != nil {
+		return x.PauseAfterFirstWorker
+	}
+	return false
+}
+
+func (x *UpgradeOffer) GetAllowTwoControlPlanes() bool {
+	if x != nil {
+		return x.AllowTwoControlPlanes
+	}
+	return false
+}
+
+// A caller resumed the upgrade request the agent paused.
+type UpgradeResume struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The request, as its offer named it.
+	Request       string `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpgradeResume) Reset() {
+	*x = UpgradeResume{}
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpgradeResume) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpgradeResume) ProtoMessage() {}
+
+func (x *UpgradeResume) ProtoReflect() protoreflect.Message {
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpgradeResume.ProtoReflect.Descriptor instead.
+func (*UpgradeResume) Descriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *UpgradeResume) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
 
 // An agent update the owner asked for through the API: the agent changes
 // the image of its own container, in its own Deployment, to image, and
@@ -3193,7 +3555,7 @@ type AgentUpdateOffer struct {
 
 func (x *AgentUpdateOffer) Reset() {
 	*x = AgentUpdateOffer{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[36]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3205,7 +3567,7 @@ func (x *AgentUpdateOffer) String() string {
 func (*AgentUpdateOffer) ProtoMessage() {}
 
 func (x *AgentUpdateOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[36]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3218,7 +3580,7 @@ func (x *AgentUpdateOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpdateOffer.ProtoReflect.Descriptor instead.
 func (*AgentUpdateOffer) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{36}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *AgentUpdateOffer) GetRequest() string {
@@ -3269,7 +3631,7 @@ type ApplyOffer struct {
 
 func (x *ApplyOffer) Reset() {
 	*x = ApplyOffer{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[37]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3281,7 +3643,7 @@ func (x *ApplyOffer) String() string {
 func (*ApplyOffer) ProtoMessage() {}
 
 func (x *ApplyOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[37]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3294,7 +3656,7 @@ func (x *ApplyOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyOffer.ProtoReflect.Descriptor instead.
 func (*ApplyOffer) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{37}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ApplyOffer) GetRequest() string {
@@ -3348,7 +3710,7 @@ type NoApply struct {
 
 func (x *NoApply) Reset() {
 	*x = NoApply{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[38]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3360,7 +3722,7 @@ func (x *NoApply) String() string {
 func (*NoApply) ProtoMessage() {}
 
 func (x *NoApply) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[38]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3373,7 +3735,7 @@ func (x *NoApply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoApply.ProtoReflect.Descriptor instead.
 func (*NoApply) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{38}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{40}
 }
 
 // One machine of a rollout.
@@ -3404,7 +3766,7 @@ type MachineStep struct {
 
 func (x *MachineStep) Reset() {
 	*x = MachineStep{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[39]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3416,7 +3778,7 @@ func (x *MachineStep) String() string {
 func (*MachineStep) ProtoMessage() {}
 
 func (x *MachineStep) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[39]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3429,7 +3791,7 @@ func (x *MachineStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineStep.ProtoReflect.Descriptor instead.
 func (*MachineStep) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{39}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *MachineStep) GetMachine() string {
@@ -3526,7 +3888,7 @@ type ApplyLogStep struct {
 
 func (x *ApplyLogStep) Reset() {
 	*x = ApplyLogStep{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[40]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3538,7 +3900,7 @@ func (x *ApplyLogStep) String() string {
 func (*ApplyLogStep) ProtoMessage() {}
 
 func (x *ApplyLogStep) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[40]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3551,7 +3913,7 @@ func (x *ApplyLogStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyLogStep.ProtoReflect.Descriptor instead.
 func (*ApplyLogStep) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{40}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ApplyLogStep) GetStep() string {
@@ -3628,7 +3990,7 @@ type ApplyLogPath struct {
 
 func (x *ApplyLogPath) Reset() {
 	*x = ApplyLogPath{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[41]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3640,7 +4002,7 @@ func (x *ApplyLogPath) String() string {
 func (*ApplyLogPath) ProtoMessage() {}
 
 func (x *ApplyLogPath) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[41]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3653,7 +4015,7 @@ func (x *ApplyLogPath) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyLogPath.ProtoReflect.Descriptor instead.
 func (*ApplyLogPath) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{41}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ApplyLogPath) GetDocument() string {
@@ -3693,7 +4055,7 @@ type ApplyProgressRequest struct {
 
 func (x *ApplyProgressRequest) Reset() {
 	*x = ApplyProgressRequest{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[42]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3705,7 +4067,7 @@ func (x *ApplyProgressRequest) String() string {
 func (*ApplyProgressRequest) ProtoMessage() {}
 
 func (x *ApplyProgressRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[42]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3718,7 +4080,7 @@ func (x *ApplyProgressRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyProgressRequest.ProtoReflect.Descriptor instead.
 func (*ApplyProgressRequest) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{42}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ApplyProgressRequest) GetEpoch() uint64 {
@@ -3777,7 +4139,7 @@ type ApplyProgressResponse struct {
 
 func (x *ApplyProgressResponse) Reset() {
 	*x = ApplyProgressResponse{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[43]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3789,7 +4151,7 @@ func (x *ApplyProgressResponse) String() string {
 func (*ApplyProgressResponse) ProtoMessage() {}
 
 func (x *ApplyProgressResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[43]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3802,7 +4164,7 @@ func (x *ApplyProgressResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyProgressResponse.ProtoReflect.Descriptor instead.
 func (*ApplyProgressResponse) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{43}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ApplyProgressResponse) GetReply() isApplyProgressResponse_Reply {
@@ -3876,7 +4238,7 @@ type ApplyProgressTaken struct {
 
 func (x *ApplyProgressTaken) Reset() {
 	*x = ApplyProgressTaken{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[44]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3888,7 +4250,7 @@ func (x *ApplyProgressTaken) String() string {
 func (*ApplyProgressTaken) ProtoMessage() {}
 
 func (x *ApplyProgressTaken) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[44]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3901,7 +4263,7 @@ func (x *ApplyProgressTaken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyProgressTaken.ProtoReflect.Descriptor instead.
 func (*ApplyProgressTaken) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{44}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ApplyProgressTaken) GetStop() bool {
@@ -3919,7 +4281,7 @@ type ApplyUnknown struct {
 
 func (x *ApplyUnknown) Reset() {
 	*x = ApplyUnknown{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[45]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3931,7 +4293,7 @@ func (x *ApplyUnknown) String() string {
 func (*ApplyUnknown) ProtoMessage() {}
 
 func (x *ApplyUnknown) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[45]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3944,7 +4306,7 @@ func (x *ApplyUnknown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyUnknown.ProtoReflect.Descriptor instead.
 func (*ApplyUnknown) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{45}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{47}
 }
 
 type ApplyWaitRequest struct {
@@ -3963,7 +4325,7 @@ type ApplyWaitRequest struct {
 
 func (x *ApplyWaitRequest) Reset() {
 	*x = ApplyWaitRequest{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[46]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3975,7 +4337,7 @@ func (x *ApplyWaitRequest) String() string {
 func (*ApplyWaitRequest) ProtoMessage() {}
 
 func (x *ApplyWaitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[46]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3988,7 +4350,7 @@ func (x *ApplyWaitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyWaitRequest.ProtoReflect.Descriptor instead.
 func (*ApplyWaitRequest) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{46}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ApplyWaitRequest) GetEpoch() uint64 {
@@ -4026,7 +4388,7 @@ type ApplyWaitResponse struct {
 
 func (x *ApplyWaitResponse) Reset() {
 	*x = ApplyWaitResponse{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[47]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4038,7 +4400,7 @@ func (x *ApplyWaitResponse) String() string {
 func (*ApplyWaitResponse) ProtoMessage() {}
 
 func (x *ApplyWaitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[47]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4051,7 +4413,7 @@ func (x *ApplyWaitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyWaitResponse.ProtoReflect.Descriptor instead.
 func (*ApplyWaitResponse) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{47}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ApplyWaitResponse) GetReply() isApplyWaitResponse_Reply {
@@ -4124,7 +4486,7 @@ type ApplyWord struct {
 
 func (x *ApplyWord) Reset() {
 	*x = ApplyWord{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[48]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4136,7 +4498,7 @@ func (x *ApplyWord) String() string {
 func (*ApplyWord) ProtoMessage() {}
 
 func (x *ApplyWord) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[48]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4149,7 +4511,7 @@ func (x *ApplyWord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyWord.ProtoReflect.Descriptor instead.
 func (*ApplyWord) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{48}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ApplyWord) GetMark() uint64 {
@@ -4169,7 +4531,7 @@ type ApplyQuiet struct {
 
 func (x *ApplyQuiet) Reset() {
 	*x = ApplyQuiet{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[49]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4181,7 +4543,7 @@ func (x *ApplyQuiet) String() string {
 func (*ApplyQuiet) ProtoMessage() {}
 
 func (x *ApplyQuiet) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[49]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4194,7 +4556,7 @@ func (x *ApplyQuiet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyQuiet.ProtoReflect.Descriptor instead.
 func (*ApplyQuiet) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{49}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ApplyQuiet) GetMark() uint64 {
@@ -4228,7 +4590,7 @@ type AgentUpdateReportRequest struct {
 
 func (x *AgentUpdateReportRequest) Reset() {
 	*x = AgentUpdateReportRequest{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[50]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4240,7 +4602,7 @@ func (x *AgentUpdateReportRequest) String() string {
 func (*AgentUpdateReportRequest) ProtoMessage() {}
 
 func (x *AgentUpdateReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[50]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4253,7 +4615,7 @@ func (x *AgentUpdateReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpdateReportRequest.ProtoReflect.Descriptor instead.
 func (*AgentUpdateReportRequest) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{50}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *AgentUpdateReportRequest) GetEpoch() uint64 {
@@ -4298,7 +4660,7 @@ type AgentUpdateReportResponse struct {
 
 func (x *AgentUpdateReportResponse) Reset() {
 	*x = AgentUpdateReportResponse{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[51]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4310,7 +4672,7 @@ func (x *AgentUpdateReportResponse) String() string {
 func (*AgentUpdateReportResponse) ProtoMessage() {}
 
 func (x *AgentUpdateReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[51]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4323,7 +4685,7 @@ func (x *AgentUpdateReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpdateReportResponse.ProtoReflect.Descriptor instead.
 func (*AgentUpdateReportResponse) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{51}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *AgentUpdateReportResponse) GetReply() isAgentUpdateReportResponse_Reply {
@@ -4392,7 +4754,7 @@ type AgentUpdateTaken struct {
 
 func (x *AgentUpdateTaken) Reset() {
 	*x = AgentUpdateTaken{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[52]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4404,7 +4766,7 @@ func (x *AgentUpdateTaken) String() string {
 func (*AgentUpdateTaken) ProtoMessage() {}
 
 func (x *AgentUpdateTaken) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[52]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4417,7 +4779,7 @@ func (x *AgentUpdateTaken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpdateTaken.ProtoReflect.Descriptor instead.
 func (*AgentUpdateTaken) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{52}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{54}
 }
 
 type AgentUpdateUnknown struct {
@@ -4428,7 +4790,7 @@ type AgentUpdateUnknown struct {
 
 func (x *AgentUpdateUnknown) Reset() {
 	*x = AgentUpdateUnknown{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[53]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4440,7 +4802,7 @@ func (x *AgentUpdateUnknown) String() string {
 func (*AgentUpdateUnknown) ProtoMessage() {}
 
 func (x *AgentUpdateUnknown) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[53]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4453,7 +4815,7 @@ func (x *AgentUpdateUnknown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpdateUnknown.ProtoReflect.Descriptor instead.
 func (*AgentUpdateUnknown) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{53}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{55}
 }
 
 // Not sent by anybody: the form in which the hub keeps what it took of one
@@ -4468,7 +4830,7 @@ type StoredObjects struct {
 
 func (x *StoredObjects) Reset() {
 	*x = StoredObjects{}
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[54]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4480,7 +4842,7 @@ func (x *StoredObjects) String() string {
 func (*StoredObjects) ProtoMessage() {}
 
 func (x *StoredObjects) ProtoReflect() protoreflect.Message {
-	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[54]
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4493,7 +4855,7 @@ func (x *StoredObjects) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoredObjects.ProtoReflect.Descriptor instead.
 func (*StoredObjects) Descriptor() ([]byte, []int) {
-	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{54}
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *StoredObjects) GetObjects() []*ObservedObject {
@@ -4510,6 +4872,400 @@ func (x *StoredObjects) GetProblems() []*Problem {
 	return nil
 }
 
+// One machine of an upgrade run.
+type UpgradeMachineStep struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The address the machine is read at, as in a snapshot.
+	Machine      string `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
+	ControlPlane bool   `protobuf:"varint,2,opt,name=control_plane,json=controlPlane,proto3" json:"control_plane,omitempty"`
+	// One word of the closed list of states: pending, installing,
+	// installed, cordoned, draining, rebooting, checking, done, failed,
+	// rolledBackByTalos, installedNotRebooted, skipped, notChosen (a machine
+	// a request limited to chosen machines does not name; only in such a
+	// request).
+	State string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	// One word of the agent's closed list of reasons, or empty.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The Talos version the machine ran before it was upgraded: "v" and
+	// three numbers, with an optional pre-release; empty when not read.
+	FromVersion string `protobuf:"bytes,5,opt,name=from_version,json=fromVersion,proto3" json:"from_version,omitempty"`
+	// When the machine's step began and ended, in microseconds since the
+	// Unix epoch by the agent's clock; 0 for not yet.
+	StartedMicros int64 `protobuf:"varint,6,opt,name=started_micros,json=startedMicros,proto3" json:"started_micros,omitempty"`
+	EndedMicros   int64 `protobuf:"varint,7,opt,name=ended_micros,json=endedMicros,proto3" json:"ended_micros,omitempty"`
+	// The digest of the installer image the agent installed on the machine
+	// after it checked its signature: "sha256:" and 64 hex digits; empty
+	// before it installed.
+	InstalledDigest string `protobuf:"bytes,8,opt,name=installed_digest,json=installedDigest,proto3" json:"installed_digest,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *UpgradeMachineStep) Reset() {
+	*x = UpgradeMachineStep{}
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpgradeMachineStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpgradeMachineStep) ProtoMessage() {}
+
+func (x *UpgradeMachineStep) ProtoReflect() protoreflect.Message {
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpgradeMachineStep.ProtoReflect.Descriptor instead.
+func (*UpgradeMachineStep) Descriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *UpgradeMachineStep) GetMachine() string {
+	if x != nil {
+		return x.Machine
+	}
+	return ""
+}
+
+func (x *UpgradeMachineStep) GetControlPlane() bool {
+	if x != nil {
+		return x.ControlPlane
+	}
+	return false
+}
+
+func (x *UpgradeMachineStep) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *UpgradeMachineStep) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *UpgradeMachineStep) GetFromVersion() string {
+	if x != nil {
+		return x.FromVersion
+	}
+	return ""
+}
+
+func (x *UpgradeMachineStep) GetStartedMicros() int64 {
+	if x != nil {
+		return x.StartedMicros
+	}
+	return 0
+}
+
+func (x *UpgradeMachineStep) GetEndedMicros() int64 {
+	if x != nil {
+		return x.EndedMicros
+	}
+	return 0
+}
+
+func (x *UpgradeMachineStep) GetInstalledDigest() string {
+	if x != nil {
+		return x.InstalledDigest
+	}
+	return ""
+}
+
+type UpgradeProgressRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The session the report is sent in: the session the request was offered
+	// in.
+	Epoch  uint64 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Stream string `protobuf:"bytes,2,opt,name=stream,proto3" json:"stream,omitempty"`
+	// The request, as its offer named it.
+	Request string       `protobuf:"bytes,3,opt,name=request,proto3" json:"request,omitempty"`
+	Phase   UpgradePhase `protobuf:"varint,4,opt,name=phase,proto3,enum=minosd.link.v1alpha1.UpgradePhase" json:"phase,omitempty"`
+	// Control planes first, then workers, in the order of the rollout; at
+	// most 256.
+	Machines []*UpgradeMachineStep `protobuf:"bytes,5,rep,name=machines,proto3" json:"machines,omitempty"`
+	// Only with UPGRADE_PHASE_ENDED: empty when every machine runs the
+	// version (or ran it already, or is not chosen); otherwise one word of
+	// the closed list: machineFailed, rolledBackByTalos, drainBlocked,
+	// gateFailed, pathRefused, signatureRefused, refused, and canceled for a
+	// run the hub asked to stop. pathRefused, signatureRefused and refused
+	// say that no machine was changed.
+	Reason        string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpgradeProgressRequest) Reset() {
+	*x = UpgradeProgressRequest{}
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpgradeProgressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpgradeProgressRequest) ProtoMessage() {}
+
+func (x *UpgradeProgressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpgradeProgressRequest.ProtoReflect.Descriptor instead.
+func (*UpgradeProgressRequest) Descriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *UpgradeProgressRequest) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *UpgradeProgressRequest) GetStream() string {
+	if x != nil {
+		return x.Stream
+	}
+	return ""
+}
+
+func (x *UpgradeProgressRequest) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *UpgradeProgressRequest) GetPhase() UpgradePhase {
+	if x != nil {
+		return x.Phase
+	}
+	return UpgradePhase_UPGRADE_PHASE_UNSPECIFIED
+}
+
+func (x *UpgradeProgressRequest) GetMachines() []*UpgradeMachineStep {
+	if x != nil {
+		return x.Machines
+	}
+	return nil
+}
+
+func (x *UpgradeProgressRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type UpgradeProgressResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Reply:
+	//
+	//	*UpgradeProgressResponse_Taken
+	//	*UpgradeProgressResponse_Fenced
+	//	*UpgradeProgressResponse_Unknown
+	Reply         isUpgradeProgressResponse_Reply `protobuf_oneof:"reply"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpgradeProgressResponse) Reset() {
+	*x = UpgradeProgressResponse{}
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpgradeProgressResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpgradeProgressResponse) ProtoMessage() {}
+
+func (x *UpgradeProgressResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpgradeProgressResponse.ProtoReflect.Descriptor instead.
+func (*UpgradeProgressResponse) Descriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *UpgradeProgressResponse) GetReply() isUpgradeProgressResponse_Reply {
+	if x != nil {
+		return x.Reply
+	}
+	return nil
+}
+
+func (x *UpgradeProgressResponse) GetTaken() *UpgradeProgressTaken {
+	if x != nil {
+		if x, ok := x.Reply.(*UpgradeProgressResponse_Taken); ok {
+			return x.Taken
+		}
+	}
+	return nil
+}
+
+func (x *UpgradeProgressResponse) GetFenced() *Fenced {
+	if x != nil {
+		if x, ok := x.Reply.(*UpgradeProgressResponse_Fenced); ok {
+			return x.Fenced
+		}
+	}
+	return nil
+}
+
+func (x *UpgradeProgressResponse) GetUnknown() *UpgradeUnknown {
+	if x != nil {
+		if x, ok := x.Reply.(*UpgradeProgressResponse_Unknown); ok {
+			return x.Unknown
+		}
+	}
+	return nil
+}
+
+type isUpgradeProgressResponse_Reply interface {
+	isUpgradeProgressResponse_Reply()
+}
+
+type UpgradeProgressResponse_Taken struct {
+	Taken *UpgradeProgressTaken `protobuf:"bytes,1,opt,name=taken,proto3,oneof"`
+}
+
+type UpgradeProgressResponse_Fenced struct {
+	Fenced *Fenced `protobuf:"bytes,2,opt,name=fenced,proto3,oneof"`
+}
+
+type UpgradeProgressResponse_Unknown struct {
+	// The hub has no such request of this cluster offered in this session:
+	// the agent stops the run after the machine it is on, and reports it
+	// no more.
+	Unknown *UpgradeUnknown `protobuf:"bytes,3,opt,name=unknown,proto3,oneof"`
+}
+
+func (*UpgradeProgressResponse_Taken) isUpgradeProgressResponse_Reply() {}
+
+func (*UpgradeProgressResponse_Fenced) isUpgradeProgressResponse_Reply() {}
+
+func (*UpgradeProgressResponse_Unknown) isUpgradeProgressResponse_Reply() {}
+
+// The report was kept.
+type UpgradeProgressTaken struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The request was canceled, or the hub no longer follows it: the agent
+	// begins no further machine, ends the one it is on, and reports its end.
+	Stop          bool `protobuf:"varint,1,opt,name=stop,proto3" json:"stop,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpgradeProgressTaken) Reset() {
+	*x = UpgradeProgressTaken{}
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpgradeProgressTaken) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpgradeProgressTaken) ProtoMessage() {}
+
+func (x *UpgradeProgressTaken) ProtoReflect() protoreflect.Message {
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpgradeProgressTaken.ProtoReflect.Descriptor instead.
+func (*UpgradeProgressTaken) Descriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *UpgradeProgressTaken) GetStop() bool {
+	if x != nil {
+		return x.Stop
+	}
+	return false
+}
+
+type UpgradeUnknown struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpgradeUnknown) Reset() {
+	*x = UpgradeUnknown{}
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpgradeUnknown) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpgradeUnknown) ProtoMessage() {}
+
+func (x *UpgradeUnknown) ProtoReflect() protoreflect.Message {
+	mi := &file_minosd_link_v1alpha1_link_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpgradeUnknown.ProtoReflect.Descriptor instead.
+func (*UpgradeUnknown) Descriptor() ([]byte, []int) {
+	return file_minosd_link_v1alpha1_link_proto_rawDescGZIP(), []int{61}
+}
+
 var File_minosd_link_v1alpha1_link_proto protoreflect.FileDescriptor
 
 const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
@@ -4524,7 +5280,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\fRenewRequest\x12/\n" +
 	"\x13certificate_request\x18\x01 \x01(\fR\x12certificateRequest\"1\n" +
 	"\rRenewResponse\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xd1\x03\n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xfc\x03\n" +
 	"\fHelloRequest\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\tR\x06stream\x12%\n" +
 	"\x0ekey_generation\x18\x02 \x01(\tR\rkeyGeneration\x12!\n" +
@@ -4539,11 +5295,12 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	" \x01(\bR\fapplyBatches\x12\x1f\n" +
 	"\vagent_image\x18\v \x01(\tR\n" +
 	"agentImage\x12#\n" +
-	"\ragent_updates\x18\f \x01(\bR\fagentUpdates\"\x85\x01\n" +
+	"\ragent_updates\x18\f \x01(\bR\fagentUpdates\x12)\n" +
+	"\x10upgrade_requests\x18\r \x01(\bR\x0fupgradeRequests\"\x85\x01\n" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
-	"\x05reply\"\xce\x03\n" +
+	"\x05reply\"\xf9\x03\n" +
 	"\aSession\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x124\n" +
 	"\x06resume\x18\x02 \x01(\x0e2\x1c.minosd.link.v1alpha1.ResumeR\x06resume\x12\x1f\n" +
@@ -4561,7 +5318,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12etcd_member_status\x18\n" +
 	" \x01(\bR\x10etcdMemberStatus\x12#\n" +
 	"\ragent_updates\x18\v \x01(\bR\fagentUpdates\x12&\n" +
-	"\x0fkernel_and_boot\x18\f \x01(\bR\rkernelAndBootB\v\n" +
+	"\x0fkernel_and_boot\x18\f \x01(\bR\rkernelAndBoot\x12)\n" +
+	"\x10upgrade_requests\x18\r \x01(\bR\x0fupgradeRequestsB\v\n" +
 	"\t_position\"\x06\n" +
 	"\x04Busy\"\x81\x03\n" +
 	"\x14SnapshotChunkRequest\x12\x14\n" +
@@ -4680,14 +5438,32 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rIntentChanged\"@\n" +
 	"\x10ApplyPollRequest\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
-	"\x06stream\x18\x02 \x01(\tR\x06stream\"\xc1\x02\n" +
+	"\x06stream\x18\x02 \x01(\tR\x06stream\"\xcf\x03\n" +
 	"\x11ApplyPollResponse\x128\n" +
 	"\x05offer\x18\x01 \x01(\v2 .minosd.link.v1alpha1.ApplyOfferH\x00R\x05offer\x123\n" +
 	"\x04none\x18\x02 \x01(\v2\x1d.minosd.link.v1alpha1.NoApplyH\x00R\x04none\x126\n" +
 	"\x06fenced\x18\x03 \x01(\v2\x1c.minosd.link.v1alpha1.FencedH\x00R\x06fenced\x12:\n" +
 	"\x06chosen\x18\x04 \x01(\v2 .minosd.link.v1alpha1.ApplyOfferH\x00R\x06chosen\x12@\n" +
-	"\x06update\x18\x05 \x01(\v2&.minosd.link.v1alpha1.AgentUpdateOfferH\x00R\x06updateB\a\n" +
-	"\x05reply\"Z\n" +
+	"\x06update\x18\x05 \x01(\v2&.minosd.link.v1alpha1.AgentUpdateOfferH\x00R\x06update\x12>\n" +
+	"\aupgrade\x18\x06 \x01(\v2\".minosd.link.v1alpha1.UpgradeOfferH\x00R\aupgrade\x12L\n" +
+	"\x0eupgrade_resume\x18\a \x01(\v2#.minosd.link.v1alpha1.UpgradeResumeH\x00R\rupgradeResumeB\a\n" +
+	"\x05reply\"\x9c\x03\n" +
+	"\fUpgradeOffer\x12\x18\n" +
+	"\arequest\x18\x01 \x01(\tR\arequest\x125\n" +
+	"\x04kind\x18\x02 \x01(\x0e2!.minosd.link.v1alpha1.UpgradeKindR\x04kind\x12\x1d\n" +
+	"\n" +
+	"to_version\x18\x03 \x01(\tR\ttoVersion\x12\x1a\n" +
+	"\bmachines\x18\x04 \x03(\tR\bmachines\x12\x1f\n" +
+	"\vbatch_count\x18\x05 \x01(\rR\n" +
+	"batchCount\x12#\n" +
+	"\rbatch_percent\x18\x06 \x01(\rR\fbatchPercent\x12\x14\n" +
+	"\x05drain\x18\a \x01(\bR\x05drain\x122\n" +
+	"\x15drain_timeout_seconds\x18\b \x01(\rR\x13drainTimeoutSeconds\x127\n" +
+	"\x18pause_after_first_worker\x18\t \x01(\bR\x15pauseAfterFirstWorker\x127\n" +
+	"\x18allow_two_control_planes\x18\n" +
+	" \x01(\bR\x15allowTwoControlPlanes\")\n" +
+	"\rUpgradeResume\x12\x18\n" +
+	"\arequest\x18\x01 \x01(\tR\arequest\"Z\n" +
 	"\x10AgentUpdateOffer\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x16\n" +
@@ -4767,7 +5543,31 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12AgentUpdateUnknown\"\x8a\x01\n" +
 	"\rStoredObjects\x12>\n" +
 	"\aobjects\x18\x01 \x03(\v2$.minosd.link.v1alpha1.ObservedObjectR\aobjects\x129\n" +
-	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems*V\n" +
+	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\x99\x02\n" +
+	"\x12UpgradeMachineStep\x12\x18\n" +
+	"\amachine\x18\x01 \x01(\tR\amachine\x12#\n" +
+	"\rcontrol_plane\x18\x02 \x01(\bR\fcontrolPlane\x12\x14\n" +
+	"\x05state\x18\x03 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12!\n" +
+	"\ffrom_version\x18\x05 \x01(\tR\vfromVersion\x12%\n" +
+	"\x0estarted_micros\x18\x06 \x01(\x03R\rstartedMicros\x12!\n" +
+	"\fended_micros\x18\a \x01(\x03R\vendedMicros\x12)\n" +
+	"\x10installed_digest\x18\b \x01(\tR\x0finstalledDigest\"\xf8\x01\n" +
+	"\x16UpgradeProgressRequest\x12\x14\n" +
+	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
+	"\x06stream\x18\x02 \x01(\tR\x06stream\x12\x18\n" +
+	"\arequest\x18\x03 \x01(\tR\arequest\x128\n" +
+	"\x05phase\x18\x04 \x01(\x0e2\".minosd.link.v1alpha1.UpgradePhaseR\x05phase\x12D\n" +
+	"\bmachines\x18\x05 \x03(\v2(.minosd.link.v1alpha1.UpgradeMachineStepR\bmachines\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\"\xe0\x01\n" +
+	"\x17UpgradeProgressResponse\x12B\n" +
+	"\x05taken\x18\x01 \x01(\v2*.minosd.link.v1alpha1.UpgradeProgressTakenH\x00R\x05taken\x126\n" +
+	"\x06fenced\x18\x02 \x01(\v2\x1c.minosd.link.v1alpha1.FencedH\x00R\x06fenced\x12@\n" +
+	"\aunknown\x18\x03 \x01(\v2$.minosd.link.v1alpha1.UpgradeUnknownH\x00R\aunknownB\a\n" +
+	"\x05reply\"*\n" +
+	"\x14UpgradeProgressTaken\x12\x12\n" +
+	"\x04stop\x18\x01 \x01(\bR\x04stop\"\x10\n" +
+	"\x0eUpgradeUnknown*V\n" +
 	"\tAgentMode\x12\x1a\n" +
 	"\x16AGENT_MODE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12AGENT_MODE_OBSERVE\x10\x01\x12\x15\n" +
@@ -4794,14 +5594,22 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x19INTENT_PATH_STATE_MATCHES\x10\x01\x12\x1d\n" +
 	"\x19INTENT_PATH_STATE_DIFFERS\x10\x02\x12\x1c\n" +
 	"\x18INTENT_PATH_STATE_ABSENT\x10\x03\x12\x1d\n" +
-	"\x19INTENT_PATH_STATE_INVALID\x10\x04*Y\n" +
+	"\x19INTENT_PATH_STATE_INVALID\x10\x04*C\n" +
+	"\vUpgradeKind\x12\x1c\n" +
+	"\x18UPGRADE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12UPGRADE_KIND_TALOS\x10\x01*Y\n" +
 	"\n" +
 	"ApplyPhase\x12\x1b\n" +
 	"\x17APPLY_PHASE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13APPLY_PHASE_RUNNING\x10\x01\x12\x15\n" +
-	"\x11APPLY_PHASE_ENDED\x10\x022b\n" +
+	"\x11APPLY_PHASE_ENDED\x10\x02*{\n" +
+	"\fUpgradePhase\x12\x1d\n" +
+	"\x19UPGRADE_PHASE_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15UPGRADE_PHASE_RUNNING\x10\x01\x12\x18\n" +
+	"\x14UPGRADE_PHASE_PAUSED\x10\x02\x12\x17\n" +
+	"\x13UPGRADE_PHASE_ENDED\x10\x032b\n" +
 	"\x0eAgentEnrolment\x12P\n" +
-	"\x05Enrol\x12\".minosd.link.v1alpha1.EnrolRequest\x1a#.minosd.link.v1alpha1.EnrolResponse2\xc3\a\n" +
+	"\x05Enrol\x12\".minosd.link.v1alpha1.EnrolRequest\x1a#.minosd.link.v1alpha1.EnrolResponse2\xb3\b\n" +
 	"\tAgentLink\x12P\n" +
 	"\x05Renew\x12\".minosd.link.v1alpha1.RenewRequest\x1a#.minosd.link.v1alpha1.RenewResponse\x12P\n" +
 	"\x05Hello\x12\".minosd.link.v1alpha1.HelloRequest\x1a#.minosd.link.v1alpha1.HelloResponse\x12h\n" +
@@ -4812,7 +5620,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\tApplyPoll\x12&.minosd.link.v1alpha1.ApplyPollRequest\x1a'.minosd.link.v1alpha1.ApplyPollResponse\x12h\n" +
 	"\rApplyProgress\x12*.minosd.link.v1alpha1.ApplyProgressRequest\x1a+.minosd.link.v1alpha1.ApplyProgressResponse\x12\\\n" +
 	"\tApplyWait\x12&.minosd.link.v1alpha1.ApplyWaitRequest\x1a'.minosd.link.v1alpha1.ApplyWaitResponse\x12t\n" +
-	"\x11AgentUpdateReport\x12..minosd.link.v1alpha1.AgentUpdateReportRequest\x1a/.minosd.link.v1alpha1.AgentUpdateReportResponseBFZDgithub.com/minosfleet/minosd/internal/link/linkv1alpha1;linkv1alpha1b\x06proto3"
+	"\x11AgentUpdateReport\x12..minosd.link.v1alpha1.AgentUpdateReportRequest\x1a/.minosd.link.v1alpha1.AgentUpdateReportResponse\x12n\n" +
+	"\x0fUpgradeProgress\x12,.minosd.link.v1alpha1.UpgradeProgressRequest\x1a-.minosd.link.v1alpha1.UpgradeProgressResponseBFZDgithub.com/minosfleet/minosd/internal/link/linkv1alpha1;linkv1alpha1b\x06proto3"
 
 var (
 	file_minosd_link_v1alpha1_link_proto_rawDescOnce sync.Once
@@ -4826,8 +5635,8 @@ func file_minosd_link_v1alpha1_link_proto_rawDescGZIP() []byte {
 	return file_minosd_link_v1alpha1_link_proto_rawDescData
 }
 
-var file_minosd_link_v1alpha1_link_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_minosd_link_v1alpha1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
+var file_minosd_link_v1alpha1_link_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
+var file_minosd_link_v1alpha1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 63)
 var file_minosd_link_v1alpha1_link_proto_goTypes = []any{
 	(AgentMode)(0),                    // 0: minosd.link.v1alpha1.AgentMode
 	(Resume)(0),                       // 1: minosd.link.v1alpha1.Resume
@@ -4835,144 +5644,163 @@ var file_minosd_link_v1alpha1_link_proto_goTypes = []any{
 	(Withheld)(0),                     // 3: minosd.link.v1alpha1.Withheld
 	(NeedSnapshotReason)(0),           // 4: minosd.link.v1alpha1.NeedSnapshotReason
 	(IntentPathState)(0),              // 5: minosd.link.v1alpha1.IntentPathState
-	(ApplyPhase)(0),                   // 6: minosd.link.v1alpha1.ApplyPhase
-	(*EnrolRequest)(nil),              // 7: minosd.link.v1alpha1.EnrolRequest
-	(*EnrolResponse)(nil),             // 8: minosd.link.v1alpha1.EnrolResponse
-	(*RenewRequest)(nil),              // 9: minosd.link.v1alpha1.RenewRequest
-	(*RenewResponse)(nil),             // 10: minosd.link.v1alpha1.RenewResponse
-	(*HelloRequest)(nil),              // 11: minosd.link.v1alpha1.HelloRequest
-	(*HelloResponse)(nil),             // 12: minosd.link.v1alpha1.HelloResponse
-	(*Session)(nil),                   // 13: minosd.link.v1alpha1.Session
-	(*Busy)(nil),                      // 14: minosd.link.v1alpha1.Busy
-	(*SnapshotChunkRequest)(nil),      // 15: minosd.link.v1alpha1.SnapshotChunkRequest
-	(*ObservedObject)(nil),            // 16: minosd.link.v1alpha1.ObservedObject
-	(*ObservedField)(nil),             // 17: minosd.link.v1alpha1.ObservedField
-	(*ObservedValue)(nil),             // 18: minosd.link.v1alpha1.ObservedValue
-	(*Problem)(nil),                   // 19: minosd.link.v1alpha1.Problem
-	(*SnapshotChunkResponse)(nil),     // 20: minosd.link.v1alpha1.SnapshotChunkResponse
-	(*ChunkAck)(nil),                  // 21: minosd.link.v1alpha1.ChunkAck
-	(*NeedSnapshot)(nil),              // 22: minosd.link.v1alpha1.NeedSnapshot
-	(*Fenced)(nil),                    // 23: minosd.link.v1alpha1.Fenced
-	(*LeaveRequest)(nil),              // 24: minosd.link.v1alpha1.LeaveRequest
-	(*LeaveResponse)(nil),             // 25: minosd.link.v1alpha1.LeaveResponse
-	(*Left)(nil),                      // 26: minosd.link.v1alpha1.Left
-	(*IntentRequest)(nil),             // 27: minosd.link.v1alpha1.IntentRequest
-	(*IntentResponse)(nil),            // 28: minosd.link.v1alpha1.IntentResponse
-	(*ClusterIntent)(nil),             // 29: minosd.link.v1alpha1.ClusterIntent
-	(*IntentRemoval)(nil),             // 30: minosd.link.v1alpha1.IntentRemoval
-	(*IntentLayer)(nil),               // 31: minosd.link.v1alpha1.IntentLayer
-	(*IntentLayerRole)(nil),           // 32: minosd.link.v1alpha1.IntentLayerRole
-	(*IntentLayerLabels)(nil),         // 33: minosd.link.v1alpha1.IntentLayerLabels
-	(*IntentLayerMachine)(nil),        // 34: minosd.link.v1alpha1.IntentLayerMachine
-	(*NoIntent)(nil),                  // 35: minosd.link.v1alpha1.NoIntent
-	(*IntentPathResult)(nil),          // 36: minosd.link.v1alpha1.IntentPathResult
-	(*IntentReportRequest)(nil),       // 37: minosd.link.v1alpha1.IntentReportRequest
-	(*IntentReportResponse)(nil),      // 38: minosd.link.v1alpha1.IntentReportResponse
-	(*IntentReportTaken)(nil),         // 39: minosd.link.v1alpha1.IntentReportTaken
-	(*IntentChanged)(nil),             // 40: minosd.link.v1alpha1.IntentChanged
-	(*ApplyPollRequest)(nil),          // 41: minosd.link.v1alpha1.ApplyPollRequest
-	(*ApplyPollResponse)(nil),         // 42: minosd.link.v1alpha1.ApplyPollResponse
-	(*AgentUpdateOffer)(nil),          // 43: minosd.link.v1alpha1.AgentUpdateOffer
-	(*ApplyOffer)(nil),                // 44: minosd.link.v1alpha1.ApplyOffer
-	(*NoApply)(nil),                   // 45: minosd.link.v1alpha1.NoApply
-	(*MachineStep)(nil),               // 46: minosd.link.v1alpha1.MachineStep
-	(*ApplyLogStep)(nil),              // 47: minosd.link.v1alpha1.ApplyLogStep
-	(*ApplyLogPath)(nil),              // 48: minosd.link.v1alpha1.ApplyLogPath
-	(*ApplyProgressRequest)(nil),      // 49: minosd.link.v1alpha1.ApplyProgressRequest
-	(*ApplyProgressResponse)(nil),     // 50: minosd.link.v1alpha1.ApplyProgressResponse
-	(*ApplyProgressTaken)(nil),        // 51: minosd.link.v1alpha1.ApplyProgressTaken
-	(*ApplyUnknown)(nil),              // 52: minosd.link.v1alpha1.ApplyUnknown
-	(*ApplyWaitRequest)(nil),          // 53: minosd.link.v1alpha1.ApplyWaitRequest
-	(*ApplyWaitResponse)(nil),         // 54: minosd.link.v1alpha1.ApplyWaitResponse
-	(*ApplyWord)(nil),                 // 55: minosd.link.v1alpha1.ApplyWord
-	(*ApplyQuiet)(nil),                // 56: minosd.link.v1alpha1.ApplyQuiet
-	(*AgentUpdateReportRequest)(nil),  // 57: minosd.link.v1alpha1.AgentUpdateReportRequest
-	(*AgentUpdateReportResponse)(nil), // 58: minosd.link.v1alpha1.AgentUpdateReportResponse
-	(*AgentUpdateTaken)(nil),          // 59: minosd.link.v1alpha1.AgentUpdateTaken
-	(*AgentUpdateUnknown)(nil),        // 60: minosd.link.v1alpha1.AgentUpdateUnknown
-	(*StoredObjects)(nil),             // 61: minosd.link.v1alpha1.StoredObjects
-	nil,                               // 62: minosd.link.v1alpha1.IntentLayerLabels.LabelsEntry
+	(UpgradeKind)(0),                  // 6: minosd.link.v1alpha1.UpgradeKind
+	(ApplyPhase)(0),                   // 7: minosd.link.v1alpha1.ApplyPhase
+	(UpgradePhase)(0),                 // 8: minosd.link.v1alpha1.UpgradePhase
+	(*EnrolRequest)(nil),              // 9: minosd.link.v1alpha1.EnrolRequest
+	(*EnrolResponse)(nil),             // 10: minosd.link.v1alpha1.EnrolResponse
+	(*RenewRequest)(nil),              // 11: minosd.link.v1alpha1.RenewRequest
+	(*RenewResponse)(nil),             // 12: minosd.link.v1alpha1.RenewResponse
+	(*HelloRequest)(nil),              // 13: minosd.link.v1alpha1.HelloRequest
+	(*HelloResponse)(nil),             // 14: minosd.link.v1alpha1.HelloResponse
+	(*Session)(nil),                   // 15: minosd.link.v1alpha1.Session
+	(*Busy)(nil),                      // 16: minosd.link.v1alpha1.Busy
+	(*SnapshotChunkRequest)(nil),      // 17: minosd.link.v1alpha1.SnapshotChunkRequest
+	(*ObservedObject)(nil),            // 18: minosd.link.v1alpha1.ObservedObject
+	(*ObservedField)(nil),             // 19: minosd.link.v1alpha1.ObservedField
+	(*ObservedValue)(nil),             // 20: minosd.link.v1alpha1.ObservedValue
+	(*Problem)(nil),                   // 21: minosd.link.v1alpha1.Problem
+	(*SnapshotChunkResponse)(nil),     // 22: minosd.link.v1alpha1.SnapshotChunkResponse
+	(*ChunkAck)(nil),                  // 23: minosd.link.v1alpha1.ChunkAck
+	(*NeedSnapshot)(nil),              // 24: minosd.link.v1alpha1.NeedSnapshot
+	(*Fenced)(nil),                    // 25: minosd.link.v1alpha1.Fenced
+	(*LeaveRequest)(nil),              // 26: minosd.link.v1alpha1.LeaveRequest
+	(*LeaveResponse)(nil),             // 27: minosd.link.v1alpha1.LeaveResponse
+	(*Left)(nil),                      // 28: minosd.link.v1alpha1.Left
+	(*IntentRequest)(nil),             // 29: minosd.link.v1alpha1.IntentRequest
+	(*IntentResponse)(nil),            // 30: minosd.link.v1alpha1.IntentResponse
+	(*ClusterIntent)(nil),             // 31: minosd.link.v1alpha1.ClusterIntent
+	(*IntentRemoval)(nil),             // 32: minosd.link.v1alpha1.IntentRemoval
+	(*IntentLayer)(nil),               // 33: minosd.link.v1alpha1.IntentLayer
+	(*IntentLayerRole)(nil),           // 34: minosd.link.v1alpha1.IntentLayerRole
+	(*IntentLayerLabels)(nil),         // 35: minosd.link.v1alpha1.IntentLayerLabels
+	(*IntentLayerMachine)(nil),        // 36: minosd.link.v1alpha1.IntentLayerMachine
+	(*NoIntent)(nil),                  // 37: minosd.link.v1alpha1.NoIntent
+	(*IntentPathResult)(nil),          // 38: minosd.link.v1alpha1.IntentPathResult
+	(*IntentReportRequest)(nil),       // 39: minosd.link.v1alpha1.IntentReportRequest
+	(*IntentReportResponse)(nil),      // 40: minosd.link.v1alpha1.IntentReportResponse
+	(*IntentReportTaken)(nil),         // 41: minosd.link.v1alpha1.IntentReportTaken
+	(*IntentChanged)(nil),             // 42: minosd.link.v1alpha1.IntentChanged
+	(*ApplyPollRequest)(nil),          // 43: minosd.link.v1alpha1.ApplyPollRequest
+	(*ApplyPollResponse)(nil),         // 44: minosd.link.v1alpha1.ApplyPollResponse
+	(*UpgradeOffer)(nil),              // 45: minosd.link.v1alpha1.UpgradeOffer
+	(*UpgradeResume)(nil),             // 46: minosd.link.v1alpha1.UpgradeResume
+	(*AgentUpdateOffer)(nil),          // 47: minosd.link.v1alpha1.AgentUpdateOffer
+	(*ApplyOffer)(nil),                // 48: minosd.link.v1alpha1.ApplyOffer
+	(*NoApply)(nil),                   // 49: minosd.link.v1alpha1.NoApply
+	(*MachineStep)(nil),               // 50: minosd.link.v1alpha1.MachineStep
+	(*ApplyLogStep)(nil),              // 51: minosd.link.v1alpha1.ApplyLogStep
+	(*ApplyLogPath)(nil),              // 52: minosd.link.v1alpha1.ApplyLogPath
+	(*ApplyProgressRequest)(nil),      // 53: minosd.link.v1alpha1.ApplyProgressRequest
+	(*ApplyProgressResponse)(nil),     // 54: minosd.link.v1alpha1.ApplyProgressResponse
+	(*ApplyProgressTaken)(nil),        // 55: minosd.link.v1alpha1.ApplyProgressTaken
+	(*ApplyUnknown)(nil),              // 56: minosd.link.v1alpha1.ApplyUnknown
+	(*ApplyWaitRequest)(nil),          // 57: minosd.link.v1alpha1.ApplyWaitRequest
+	(*ApplyWaitResponse)(nil),         // 58: minosd.link.v1alpha1.ApplyWaitResponse
+	(*ApplyWord)(nil),                 // 59: minosd.link.v1alpha1.ApplyWord
+	(*ApplyQuiet)(nil),                // 60: minosd.link.v1alpha1.ApplyQuiet
+	(*AgentUpdateReportRequest)(nil),  // 61: minosd.link.v1alpha1.AgentUpdateReportRequest
+	(*AgentUpdateReportResponse)(nil), // 62: minosd.link.v1alpha1.AgentUpdateReportResponse
+	(*AgentUpdateTaken)(nil),          // 63: minosd.link.v1alpha1.AgentUpdateTaken
+	(*AgentUpdateUnknown)(nil),        // 64: minosd.link.v1alpha1.AgentUpdateUnknown
+	(*StoredObjects)(nil),             // 65: minosd.link.v1alpha1.StoredObjects
+	(*UpgradeMachineStep)(nil),        // 66: minosd.link.v1alpha1.UpgradeMachineStep
+	(*UpgradeProgressRequest)(nil),    // 67: minosd.link.v1alpha1.UpgradeProgressRequest
+	(*UpgradeProgressResponse)(nil),   // 68: minosd.link.v1alpha1.UpgradeProgressResponse
+	(*UpgradeProgressTaken)(nil),      // 69: minosd.link.v1alpha1.UpgradeProgressTaken
+	(*UpgradeUnknown)(nil),            // 70: minosd.link.v1alpha1.UpgradeUnknown
+	nil,                               // 71: minosd.link.v1alpha1.IntentLayerLabels.LabelsEntry
 }
 var file_minosd_link_v1alpha1_link_proto_depIdxs = []int32{
 	0,  // 0: minosd.link.v1alpha1.HelloRequest.mode:type_name -> minosd.link.v1alpha1.AgentMode
-	13, // 1: minosd.link.v1alpha1.HelloResponse.session:type_name -> minosd.link.v1alpha1.Session
-	14, // 2: minosd.link.v1alpha1.HelloResponse.busy:type_name -> minosd.link.v1alpha1.Busy
+	15, // 1: minosd.link.v1alpha1.HelloResponse.session:type_name -> minosd.link.v1alpha1.Session
+	16, // 2: minosd.link.v1alpha1.HelloResponse.busy:type_name -> minosd.link.v1alpha1.Busy
 	1,  // 3: minosd.link.v1alpha1.Session.resume:type_name -> minosd.link.v1alpha1.Resume
 	2,  // 4: minosd.link.v1alpha1.SnapshotChunkRequest.reason:type_name -> minosd.link.v1alpha1.DeclaredReason
-	16, // 5: minosd.link.v1alpha1.SnapshotChunkRequest.objects:type_name -> minosd.link.v1alpha1.ObservedObject
-	19, // 6: minosd.link.v1alpha1.SnapshotChunkRequest.problems:type_name -> minosd.link.v1alpha1.Problem
-	18, // 7: minosd.link.v1alpha1.ObservedObject.name:type_name -> minosd.link.v1alpha1.ObservedValue
-	17, // 8: minosd.link.v1alpha1.ObservedObject.fields:type_name -> minosd.link.v1alpha1.ObservedField
-	18, // 9: minosd.link.v1alpha1.ObservedField.value:type_name -> minosd.link.v1alpha1.ObservedValue
+	18, // 5: minosd.link.v1alpha1.SnapshotChunkRequest.objects:type_name -> minosd.link.v1alpha1.ObservedObject
+	21, // 6: minosd.link.v1alpha1.SnapshotChunkRequest.problems:type_name -> minosd.link.v1alpha1.Problem
+	20, // 7: minosd.link.v1alpha1.ObservedObject.name:type_name -> minosd.link.v1alpha1.ObservedValue
+	19, // 8: minosd.link.v1alpha1.ObservedObject.fields:type_name -> minosd.link.v1alpha1.ObservedField
+	20, // 9: minosd.link.v1alpha1.ObservedField.value:type_name -> minosd.link.v1alpha1.ObservedValue
 	3,  // 10: minosd.link.v1alpha1.ObservedValue.withheld:type_name -> minosd.link.v1alpha1.Withheld
-	21, // 11: minosd.link.v1alpha1.SnapshotChunkResponse.chunk_ack:type_name -> minosd.link.v1alpha1.ChunkAck
-	22, // 12: minosd.link.v1alpha1.SnapshotChunkResponse.need_snapshot:type_name -> minosd.link.v1alpha1.NeedSnapshot
-	23, // 13: minosd.link.v1alpha1.SnapshotChunkResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	23, // 11: minosd.link.v1alpha1.SnapshotChunkResponse.chunk_ack:type_name -> minosd.link.v1alpha1.ChunkAck
+	24, // 12: minosd.link.v1alpha1.SnapshotChunkResponse.need_snapshot:type_name -> minosd.link.v1alpha1.NeedSnapshot
+	25, // 13: minosd.link.v1alpha1.SnapshotChunkResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
 	4,  // 14: minosd.link.v1alpha1.NeedSnapshot.why:type_name -> minosd.link.v1alpha1.NeedSnapshotReason
-	26, // 15: minosd.link.v1alpha1.LeaveResponse.left:type_name -> minosd.link.v1alpha1.Left
-	23, // 16: minosd.link.v1alpha1.LeaveResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	29, // 17: minosd.link.v1alpha1.IntentResponse.intent:type_name -> minosd.link.v1alpha1.ClusterIntent
-	35, // 18: minosd.link.v1alpha1.IntentResponse.none:type_name -> minosd.link.v1alpha1.NoIntent
-	23, // 19: minosd.link.v1alpha1.IntentResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	31, // 20: minosd.link.v1alpha1.ClusterIntent.layers:type_name -> minosd.link.v1alpha1.IntentLayer
-	30, // 21: minosd.link.v1alpha1.ClusterIntent.removals:type_name -> minosd.link.v1alpha1.IntentRemoval
-	32, // 22: minosd.link.v1alpha1.IntentLayer.role:type_name -> minosd.link.v1alpha1.IntentLayerRole
-	33, // 23: minosd.link.v1alpha1.IntentLayer.labels:type_name -> minosd.link.v1alpha1.IntentLayerLabels
-	34, // 24: minosd.link.v1alpha1.IntentLayer.machine:type_name -> minosd.link.v1alpha1.IntentLayerMachine
-	30, // 25: minosd.link.v1alpha1.IntentLayer.removals:type_name -> minosd.link.v1alpha1.IntentRemoval
-	62, // 26: minosd.link.v1alpha1.IntentLayerLabels.labels:type_name -> minosd.link.v1alpha1.IntentLayerLabels.LabelsEntry
+	28, // 15: minosd.link.v1alpha1.LeaveResponse.left:type_name -> minosd.link.v1alpha1.Left
+	25, // 16: minosd.link.v1alpha1.LeaveResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	31, // 17: minosd.link.v1alpha1.IntentResponse.intent:type_name -> minosd.link.v1alpha1.ClusterIntent
+	37, // 18: minosd.link.v1alpha1.IntentResponse.none:type_name -> minosd.link.v1alpha1.NoIntent
+	25, // 19: minosd.link.v1alpha1.IntentResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	33, // 20: minosd.link.v1alpha1.ClusterIntent.layers:type_name -> minosd.link.v1alpha1.IntentLayer
+	32, // 21: minosd.link.v1alpha1.ClusterIntent.removals:type_name -> minosd.link.v1alpha1.IntentRemoval
+	34, // 22: minosd.link.v1alpha1.IntentLayer.role:type_name -> minosd.link.v1alpha1.IntentLayerRole
+	35, // 23: minosd.link.v1alpha1.IntentLayer.labels:type_name -> minosd.link.v1alpha1.IntentLayerLabels
+	36, // 24: minosd.link.v1alpha1.IntentLayer.machine:type_name -> minosd.link.v1alpha1.IntentLayerMachine
+	32, // 25: minosd.link.v1alpha1.IntentLayer.removals:type_name -> minosd.link.v1alpha1.IntentRemoval
+	71, // 26: minosd.link.v1alpha1.IntentLayerLabels.labels:type_name -> minosd.link.v1alpha1.IntentLayerLabels.LabelsEntry
 	5,  // 27: minosd.link.v1alpha1.IntentPathResult.state:type_name -> minosd.link.v1alpha1.IntentPathState
-	36, // 28: minosd.link.v1alpha1.IntentReportRequest.paths:type_name -> minosd.link.v1alpha1.IntentPathResult
-	39, // 29: minosd.link.v1alpha1.IntentReportResponse.taken:type_name -> minosd.link.v1alpha1.IntentReportTaken
-	40, // 30: minosd.link.v1alpha1.IntentReportResponse.changed:type_name -> minosd.link.v1alpha1.IntentChanged
-	23, // 31: minosd.link.v1alpha1.IntentReportResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	44, // 32: minosd.link.v1alpha1.ApplyPollResponse.offer:type_name -> minosd.link.v1alpha1.ApplyOffer
-	45, // 33: minosd.link.v1alpha1.ApplyPollResponse.none:type_name -> minosd.link.v1alpha1.NoApply
-	23, // 34: minosd.link.v1alpha1.ApplyPollResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	44, // 35: minosd.link.v1alpha1.ApplyPollResponse.chosen:type_name -> minosd.link.v1alpha1.ApplyOffer
-	43, // 36: minosd.link.v1alpha1.ApplyPollResponse.update:type_name -> minosd.link.v1alpha1.AgentUpdateOffer
-	47, // 37: minosd.link.v1alpha1.MachineStep.steps:type_name -> minosd.link.v1alpha1.ApplyLogStep
-	48, // 38: minosd.link.v1alpha1.ApplyLogStep.paths:type_name -> minosd.link.v1alpha1.ApplyLogPath
-	6,  // 39: minosd.link.v1alpha1.ApplyProgressRequest.phase:type_name -> minosd.link.v1alpha1.ApplyPhase
-	46, // 40: minosd.link.v1alpha1.ApplyProgressRequest.machines:type_name -> minosd.link.v1alpha1.MachineStep
-	51, // 41: minosd.link.v1alpha1.ApplyProgressResponse.taken:type_name -> minosd.link.v1alpha1.ApplyProgressTaken
-	23, // 42: minosd.link.v1alpha1.ApplyProgressResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	52, // 43: minosd.link.v1alpha1.ApplyProgressResponse.unknown:type_name -> minosd.link.v1alpha1.ApplyUnknown
-	55, // 44: minosd.link.v1alpha1.ApplyWaitResponse.word:type_name -> minosd.link.v1alpha1.ApplyWord
-	56, // 45: minosd.link.v1alpha1.ApplyWaitResponse.quiet:type_name -> minosd.link.v1alpha1.ApplyQuiet
-	23, // 46: minosd.link.v1alpha1.ApplyWaitResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	59, // 47: minosd.link.v1alpha1.AgentUpdateReportResponse.taken:type_name -> minosd.link.v1alpha1.AgentUpdateTaken
-	23, // 48: minosd.link.v1alpha1.AgentUpdateReportResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
-	60, // 49: minosd.link.v1alpha1.AgentUpdateReportResponse.unknown:type_name -> minosd.link.v1alpha1.AgentUpdateUnknown
-	16, // 50: minosd.link.v1alpha1.StoredObjects.objects:type_name -> minosd.link.v1alpha1.ObservedObject
-	19, // 51: minosd.link.v1alpha1.StoredObjects.problems:type_name -> minosd.link.v1alpha1.Problem
-	7,  // 52: minosd.link.v1alpha1.AgentEnrolment.Enrol:input_type -> minosd.link.v1alpha1.EnrolRequest
-	9,  // 53: minosd.link.v1alpha1.AgentLink.Renew:input_type -> minosd.link.v1alpha1.RenewRequest
-	11, // 54: minosd.link.v1alpha1.AgentLink.Hello:input_type -> minosd.link.v1alpha1.HelloRequest
-	15, // 55: minosd.link.v1alpha1.AgentLink.SnapshotChunk:input_type -> minosd.link.v1alpha1.SnapshotChunkRequest
-	24, // 56: minosd.link.v1alpha1.AgentLink.Leave:input_type -> minosd.link.v1alpha1.LeaveRequest
-	27, // 57: minosd.link.v1alpha1.AgentLink.Intent:input_type -> minosd.link.v1alpha1.IntentRequest
-	37, // 58: minosd.link.v1alpha1.AgentLink.IntentReport:input_type -> minosd.link.v1alpha1.IntentReportRequest
-	41, // 59: minosd.link.v1alpha1.AgentLink.ApplyPoll:input_type -> minosd.link.v1alpha1.ApplyPollRequest
-	49, // 60: minosd.link.v1alpha1.AgentLink.ApplyProgress:input_type -> minosd.link.v1alpha1.ApplyProgressRequest
-	53, // 61: minosd.link.v1alpha1.AgentLink.ApplyWait:input_type -> minosd.link.v1alpha1.ApplyWaitRequest
-	57, // 62: minosd.link.v1alpha1.AgentLink.AgentUpdateReport:input_type -> minosd.link.v1alpha1.AgentUpdateReportRequest
-	8,  // 63: minosd.link.v1alpha1.AgentEnrolment.Enrol:output_type -> minosd.link.v1alpha1.EnrolResponse
-	10, // 64: minosd.link.v1alpha1.AgentLink.Renew:output_type -> minosd.link.v1alpha1.RenewResponse
-	12, // 65: minosd.link.v1alpha1.AgentLink.Hello:output_type -> minosd.link.v1alpha1.HelloResponse
-	20, // 66: minosd.link.v1alpha1.AgentLink.SnapshotChunk:output_type -> minosd.link.v1alpha1.SnapshotChunkResponse
-	25, // 67: minosd.link.v1alpha1.AgentLink.Leave:output_type -> minosd.link.v1alpha1.LeaveResponse
-	28, // 68: minosd.link.v1alpha1.AgentLink.Intent:output_type -> minosd.link.v1alpha1.IntentResponse
-	38, // 69: minosd.link.v1alpha1.AgentLink.IntentReport:output_type -> minosd.link.v1alpha1.IntentReportResponse
-	42, // 70: minosd.link.v1alpha1.AgentLink.ApplyPoll:output_type -> minosd.link.v1alpha1.ApplyPollResponse
-	50, // 71: minosd.link.v1alpha1.AgentLink.ApplyProgress:output_type -> minosd.link.v1alpha1.ApplyProgressResponse
-	54, // 72: minosd.link.v1alpha1.AgentLink.ApplyWait:output_type -> minosd.link.v1alpha1.ApplyWaitResponse
-	58, // 73: minosd.link.v1alpha1.AgentLink.AgentUpdateReport:output_type -> minosd.link.v1alpha1.AgentUpdateReportResponse
-	63, // [63:74] is the sub-list for method output_type
-	52, // [52:63] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	38, // 28: minosd.link.v1alpha1.IntentReportRequest.paths:type_name -> minosd.link.v1alpha1.IntentPathResult
+	41, // 29: minosd.link.v1alpha1.IntentReportResponse.taken:type_name -> minosd.link.v1alpha1.IntentReportTaken
+	42, // 30: minosd.link.v1alpha1.IntentReportResponse.changed:type_name -> minosd.link.v1alpha1.IntentChanged
+	25, // 31: minosd.link.v1alpha1.IntentReportResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	48, // 32: minosd.link.v1alpha1.ApplyPollResponse.offer:type_name -> minosd.link.v1alpha1.ApplyOffer
+	49, // 33: minosd.link.v1alpha1.ApplyPollResponse.none:type_name -> minosd.link.v1alpha1.NoApply
+	25, // 34: minosd.link.v1alpha1.ApplyPollResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	48, // 35: minosd.link.v1alpha1.ApplyPollResponse.chosen:type_name -> minosd.link.v1alpha1.ApplyOffer
+	47, // 36: minosd.link.v1alpha1.ApplyPollResponse.update:type_name -> minosd.link.v1alpha1.AgentUpdateOffer
+	45, // 37: minosd.link.v1alpha1.ApplyPollResponse.upgrade:type_name -> minosd.link.v1alpha1.UpgradeOffer
+	46, // 38: minosd.link.v1alpha1.ApplyPollResponse.upgrade_resume:type_name -> minosd.link.v1alpha1.UpgradeResume
+	6,  // 39: minosd.link.v1alpha1.UpgradeOffer.kind:type_name -> minosd.link.v1alpha1.UpgradeKind
+	51, // 40: minosd.link.v1alpha1.MachineStep.steps:type_name -> minosd.link.v1alpha1.ApplyLogStep
+	52, // 41: minosd.link.v1alpha1.ApplyLogStep.paths:type_name -> minosd.link.v1alpha1.ApplyLogPath
+	7,  // 42: minosd.link.v1alpha1.ApplyProgressRequest.phase:type_name -> minosd.link.v1alpha1.ApplyPhase
+	50, // 43: minosd.link.v1alpha1.ApplyProgressRequest.machines:type_name -> minosd.link.v1alpha1.MachineStep
+	55, // 44: minosd.link.v1alpha1.ApplyProgressResponse.taken:type_name -> minosd.link.v1alpha1.ApplyProgressTaken
+	25, // 45: minosd.link.v1alpha1.ApplyProgressResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	56, // 46: minosd.link.v1alpha1.ApplyProgressResponse.unknown:type_name -> minosd.link.v1alpha1.ApplyUnknown
+	59, // 47: minosd.link.v1alpha1.ApplyWaitResponse.word:type_name -> minosd.link.v1alpha1.ApplyWord
+	60, // 48: minosd.link.v1alpha1.ApplyWaitResponse.quiet:type_name -> minosd.link.v1alpha1.ApplyQuiet
+	25, // 49: minosd.link.v1alpha1.ApplyWaitResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	63, // 50: minosd.link.v1alpha1.AgentUpdateReportResponse.taken:type_name -> minosd.link.v1alpha1.AgentUpdateTaken
+	25, // 51: minosd.link.v1alpha1.AgentUpdateReportResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	64, // 52: minosd.link.v1alpha1.AgentUpdateReportResponse.unknown:type_name -> minosd.link.v1alpha1.AgentUpdateUnknown
+	18, // 53: minosd.link.v1alpha1.StoredObjects.objects:type_name -> minosd.link.v1alpha1.ObservedObject
+	21, // 54: minosd.link.v1alpha1.StoredObjects.problems:type_name -> minosd.link.v1alpha1.Problem
+	8,  // 55: minosd.link.v1alpha1.UpgradeProgressRequest.phase:type_name -> minosd.link.v1alpha1.UpgradePhase
+	66, // 56: minosd.link.v1alpha1.UpgradeProgressRequest.machines:type_name -> minosd.link.v1alpha1.UpgradeMachineStep
+	69, // 57: minosd.link.v1alpha1.UpgradeProgressResponse.taken:type_name -> minosd.link.v1alpha1.UpgradeProgressTaken
+	25, // 58: minosd.link.v1alpha1.UpgradeProgressResponse.fenced:type_name -> minosd.link.v1alpha1.Fenced
+	70, // 59: minosd.link.v1alpha1.UpgradeProgressResponse.unknown:type_name -> minosd.link.v1alpha1.UpgradeUnknown
+	9,  // 60: minosd.link.v1alpha1.AgentEnrolment.Enrol:input_type -> minosd.link.v1alpha1.EnrolRequest
+	11, // 61: minosd.link.v1alpha1.AgentLink.Renew:input_type -> minosd.link.v1alpha1.RenewRequest
+	13, // 62: minosd.link.v1alpha1.AgentLink.Hello:input_type -> minosd.link.v1alpha1.HelloRequest
+	17, // 63: minosd.link.v1alpha1.AgentLink.SnapshotChunk:input_type -> minosd.link.v1alpha1.SnapshotChunkRequest
+	26, // 64: minosd.link.v1alpha1.AgentLink.Leave:input_type -> minosd.link.v1alpha1.LeaveRequest
+	29, // 65: minosd.link.v1alpha1.AgentLink.Intent:input_type -> minosd.link.v1alpha1.IntentRequest
+	39, // 66: minosd.link.v1alpha1.AgentLink.IntentReport:input_type -> minosd.link.v1alpha1.IntentReportRequest
+	43, // 67: minosd.link.v1alpha1.AgentLink.ApplyPoll:input_type -> minosd.link.v1alpha1.ApplyPollRequest
+	53, // 68: minosd.link.v1alpha1.AgentLink.ApplyProgress:input_type -> minosd.link.v1alpha1.ApplyProgressRequest
+	57, // 69: minosd.link.v1alpha1.AgentLink.ApplyWait:input_type -> minosd.link.v1alpha1.ApplyWaitRequest
+	61, // 70: minosd.link.v1alpha1.AgentLink.AgentUpdateReport:input_type -> minosd.link.v1alpha1.AgentUpdateReportRequest
+	67, // 71: minosd.link.v1alpha1.AgentLink.UpgradeProgress:input_type -> minosd.link.v1alpha1.UpgradeProgressRequest
+	10, // 72: minosd.link.v1alpha1.AgentEnrolment.Enrol:output_type -> minosd.link.v1alpha1.EnrolResponse
+	12, // 73: minosd.link.v1alpha1.AgentLink.Renew:output_type -> minosd.link.v1alpha1.RenewResponse
+	14, // 74: minosd.link.v1alpha1.AgentLink.Hello:output_type -> minosd.link.v1alpha1.HelloResponse
+	22, // 75: minosd.link.v1alpha1.AgentLink.SnapshotChunk:output_type -> minosd.link.v1alpha1.SnapshotChunkResponse
+	27, // 76: minosd.link.v1alpha1.AgentLink.Leave:output_type -> minosd.link.v1alpha1.LeaveResponse
+	30, // 77: minosd.link.v1alpha1.AgentLink.Intent:output_type -> minosd.link.v1alpha1.IntentResponse
+	40, // 78: minosd.link.v1alpha1.AgentLink.IntentReport:output_type -> minosd.link.v1alpha1.IntentReportResponse
+	44, // 79: minosd.link.v1alpha1.AgentLink.ApplyPoll:output_type -> minosd.link.v1alpha1.ApplyPollResponse
+	54, // 80: minosd.link.v1alpha1.AgentLink.ApplyProgress:output_type -> minosd.link.v1alpha1.ApplyProgressResponse
+	58, // 81: minosd.link.v1alpha1.AgentLink.ApplyWait:output_type -> minosd.link.v1alpha1.ApplyWaitResponse
+	62, // 82: minosd.link.v1alpha1.AgentLink.AgentUpdateReport:output_type -> minosd.link.v1alpha1.AgentUpdateReportResponse
+	68, // 83: minosd.link.v1alpha1.AgentLink.UpgradeProgress:output_type -> minosd.link.v1alpha1.UpgradeProgressResponse
+	72, // [72:84] is the sub-list for method output_type
+	60, // [60:72] is the sub-list for method input_type
+	60, // [60:60] is the sub-list for extension type_name
+	60, // [60:60] is the sub-list for extension extendee
+	0,  // [0:60] is the sub-list for field type_name
 }
 
 func init() { file_minosd_link_v1alpha1_link_proto_init() }
@@ -5021,29 +5849,36 @@ func file_minosd_link_v1alpha1_link_proto_init() {
 		(*ApplyPollResponse_Fenced)(nil),
 		(*ApplyPollResponse_Chosen)(nil),
 		(*ApplyPollResponse_Update)(nil),
+		(*ApplyPollResponse_Upgrade)(nil),
+		(*ApplyPollResponse_UpgradeResume)(nil),
 	}
-	file_minosd_link_v1alpha1_link_proto_msgTypes[43].OneofWrappers = []any{
+	file_minosd_link_v1alpha1_link_proto_msgTypes[45].OneofWrappers = []any{
 		(*ApplyProgressResponse_Taken)(nil),
 		(*ApplyProgressResponse_Fenced)(nil),
 		(*ApplyProgressResponse_Unknown)(nil),
 	}
-	file_minosd_link_v1alpha1_link_proto_msgTypes[47].OneofWrappers = []any{
+	file_minosd_link_v1alpha1_link_proto_msgTypes[49].OneofWrappers = []any{
 		(*ApplyWaitResponse_Word)(nil),
 		(*ApplyWaitResponse_Quiet)(nil),
 		(*ApplyWaitResponse_Fenced)(nil),
 	}
-	file_minosd_link_v1alpha1_link_proto_msgTypes[51].OneofWrappers = []any{
+	file_minosd_link_v1alpha1_link_proto_msgTypes[53].OneofWrappers = []any{
 		(*AgentUpdateReportResponse_Taken)(nil),
 		(*AgentUpdateReportResponse_Fenced)(nil),
 		(*AgentUpdateReportResponse_Unknown)(nil),
+	}
+	file_minosd_link_v1alpha1_link_proto_msgTypes[59].OneofWrappers = []any{
+		(*UpgradeProgressResponse_Taken)(nil),
+		(*UpgradeProgressResponse_Fenced)(nil),
+		(*UpgradeProgressResponse_Unknown)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_minosd_link_v1alpha1_link_proto_rawDesc), len(file_minosd_link_v1alpha1_link_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   56,
+			NumEnums:      9,
+			NumMessages:   63,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

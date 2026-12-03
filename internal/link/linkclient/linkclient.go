@@ -621,6 +621,9 @@ type Hello struct {
 	// Updates says that the agent takes an agent update: only in the
 	// manage mode.
 	Updates bool
+	// Upgrades says that the agent runs upgrade requests: only in the
+	// manage mode. No agent of this version says it.
+	Upgrades bool
 }
 
 // Session is a granted session.
@@ -662,6 +665,9 @@ type Session struct {
 	// AgentUpdates says that the hub takes AgentUpdateReport and may offer
 	// an agent update in the reply of ApplyPoll.
 	AgentUpdates bool
+	// UpgradeRequests says that the hub takes UpgradeProgress and may
+	// offer an upgrade request, or its resume, in the reply of ApplyPoll.
+	UpgradeRequests bool
 }
 
 // Hello asks for a session. ErrBusy says that another stream holds one;
@@ -689,6 +695,8 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		// The image and the agent update are said only in the manage mode.
 		AgentImage:   imageIf(h.Manage, h.Image),
 		AgentUpdates: h.Manage && h.Updates,
+		// Upgrade requests too.
+		UpgradeRequests: h.Manage && h.Upgrades,
 	}))
 	if err != nil {
 		return Session{}, try.failed("hello", true, err)
@@ -698,7 +706,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		return Session{}, ErrBusy
 	case *linkv1alpha1.HelloResponse_Session:
 		s := r.Session
-		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), ApplyRequests: s.GetApplyRequests(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates()}
+		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), ApplyRequests: s.GetApplyRequests(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests()}
 		switch s.GetResume() {
 		case linkv1alpha1.Resume_RESUME_SNAPSHOT:
 			out.Snapshot = true

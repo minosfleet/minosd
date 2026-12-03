@@ -37,6 +37,12 @@ type ApplyOffer struct {
 	// Update, when not nil, is an agent update instead of an apply
 	// request: every other field is empty.
 	Update *UpdateOffer
+	// Upgrade, when not nil, is an upgrade request instead of an apply
+	// request, and Resume the resume of the upgrade request the agent
+	// paused: every other field is empty. Only Poll with upgrades gives
+	// them.
+	Upgrade *UpgradeOffer
+	Resume  *UpgradeResume
 }
 
 // MaxBatch is the largest batch count and percentage an offer may carry.
@@ -144,6 +150,14 @@ var requestForm = regexp.MustCompile(`^ar-[0-9a-f]{24}$`)
 // ErrFenced: the session is not the active one. ErrUnimplemented: the hub
 // has no such call.
 func (c *Client) ApplyPoll(ctx context.Context, epoch uint64, stream string) (offer ApplyOffer, ok bool, err error) {
+	return c.Poll(ctx, epoch, stream, false)
+}
+
+// Poll is ApplyPoll for an agent that says whether it runs upgrade
+// requests: with upgrades false an upgrade request or its resume is not an
+// answer the agent reads (ErrBadAnswer), as it is for an agent of a
+// version without them.
+func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades bool) (offer ApplyOffer, ok bool, err error) {
 	if _, err := c.ready(); err != nil {
 		return ApplyOffer{}, false, err
 	}
@@ -175,6 +189,14 @@ func (c *Client) ApplyPoll(ctx context.Context, epoch uint64, stream string) (of
 			Machines: append([]string(nil), o.GetMachines()...), BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent())}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Update:
 		return updateOffer(r.Update)
+	case *linkv1alpha1.ApplyPollResponse_Upgrade:
+		if upgrades {
+			return upgradeOffer(r.Upgrade)
+		}
+	case *linkv1alpha1.ApplyPollResponse_UpgradeResume:
+		if upgrades {
+			return upgradeResume(r.UpgradeResume)
+		}
 	}
 	return ApplyOffer{}, false, ErrBadAnswer
 }

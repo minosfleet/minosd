@@ -66,6 +66,7 @@ func testUpgrades(t *testing.T, h *harness) {
 		return resp
 	}
 	plain := client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7"}
+	pausing := client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7", PauseAfterFirstWorker: ptr(true)}
 	read := func(id string) client.UpgradeRequest {
 		t.Helper()
 		got, err := h.c.GetUpgradeRequestWithResponse(ctx, cl.Id, id)
@@ -302,7 +303,7 @@ func testUpgrades(t *testing.T, h *harness) {
 	})
 
 	t.Run("only a paused request is resumed; one the agent has is canceled by its word", func(t *testing.T) {
-		r := create(nil, plain)
+		r := create(nil, pausing)
 		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
 		id := r.JSON201.Id
 		re := resume(id)
@@ -310,7 +311,7 @@ func testUpgrades(t *testing.T, h *harness) {
 		if got := read(id); got.State != client.UpgradePending {
 			t.Errorf("a refused resume changed the request: %+v", got)
 		}
-		if err := h.srv.SetUpgradeState(id, server.UpgradePaused); err != nil {
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", nil); err != nil {
 			t.Fatal(err)
 		}
 		re = resume(id)
@@ -326,9 +327,12 @@ func testUpgrades(t *testing.T, h *harness) {
 		if got := *c.JSON200; got.State != client.UpgradeRunning || !got.CancelRequested || got.CanceledBy == nil || got.EndedAt != nil {
 			t.Errorf("a running request canceled: %s", c.Body)
 		}
-		// Paused again by the agent, a request a caller canceled is not
-		// resumed.
-		if err := h.srv.SetUpgradeState(id, server.UpgradePaused); err != nil {
+		// Paused again by the agent after it went on, a request a caller
+		// canceled is not resumed.
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", nil); err != nil {
 			t.Fatal(err)
 		}
 		re = resume(id)
@@ -381,10 +385,10 @@ func testUpgrades(t *testing.T, h *harness) {
 
 	t.Run("a request is not canceled or resumed under another cluster's path", func(t *testing.T) {
 		other := attach(t, h, "upgraded-elsewhere")
-		r := create(nil, plain)
+		r := create(nil, pausing)
 		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
 		id := r.JSON201.Id
-		if err := h.srv.SetUpgradeState(id, server.UpgradePaused); err != nil {
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", nil); err != nil {
 			t.Fatal(err)
 		}
 		c, err := h.c.CancelUpgradeRequestWithResponse(ctx, other.Id, id)
@@ -402,6 +406,140 @@ func testUpgrades(t *testing.T, h *harness) {
 		}
 		if c := cancel(id); c.StatusCode() != http.StatusOK {
 			t.Fatalf("cancel: %s", c.Body)
+		}
+		// The agent stops, and says so.
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, server.UpgradeReasonCanceled, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(id); got.State != client.UpgradeCanceled || got.Reason == nil || *got.Reason != client.UpgradeReasonCanceled || got.EndedAt == nil {
+			t.Errorf("a canceled run the agent ended: %+v", got)
+		}
+	})
+
+	// The one machine of the cluster's view that is read at an address,
+	// as the agent names machines in its reports.
+	const addr = "10.5.0.4"
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	step := func(state server.MachineUpgradeState) server.MachineUpgradeProgress {
+		return server.MachineUpgradeProgress{Machine: addr, State: state, FromVersion: ptr("v1.13.12"), StartedAt: ptr(time.Now().UTC().Truncate(time.Second))}
+	}
+
+	t.Run("the agent's reports move the request: running, paused, resumed, done", func(t *testing.T) {
+		r := create(nil, pausing)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		id := r.JSON201.Id
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeInstalling)}); err != nil {
+			t.Fatal(err)
+		}
+		got := read(id)
+		if got.State != client.UpgradeRunning || got.StartedAt == nil || got.EndedAt != nil || len(got.Machines) != 1 {
+			t.Fatalf("running: %+v", got)
+		}
+		if m := got.Machines[0]; m.Machine != addr || m.MachineId == nil || *m.MachineId != mc || m.State != client.MachineUpgradeInstalling ||
+			m.FromVersion == nil || *m.FromVersion != "v1.13.12" || m.StartedAt == nil || m.InstalledDigest != nil {
+			t.Errorf("a machine as the agent reported it: %+v", m)
+		}
+		installed := step(server.MachineUpgradeDone)
+		installed.InstalledDigest = &digest
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", []server.MachineUpgradeProgress{installed}); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(id); got.State != client.UpgradePaused || got.Machines[0].InstalledDigest == nil || *got.Machines[0].InstalledDigest != digest {
+			t.Errorf("paused: %+v", got)
+		}
+		// Only the resume, which a caller asks for, lets it go on.
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{installed}); err == nil {
+			t.Error("a run that went on from its pause without a resume was taken")
+		}
+		if got := read(id); got.State != client.UpgradePaused {
+			t.Errorf("a refused report changed the request: %+v", got)
+		}
+		if re := resume(id); re.StatusCode() != http.StatusOK {
+			t.Fatalf("resume: %s", re.Body)
+		}
+		// A pause the agent says before it took the resume leaves it
+		// running.
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", []server.MachineUpgradeProgress{installed}); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(id); got.State != client.UpgradeRunning {
+			t.Errorf("a pause before the resume was taken: %+v", got)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{installed}); err != nil {
+			t.Fatal(err)
+		}
+		// Nobody canceled it: it does not end canceled.
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, server.UpgradeReasonCanceled, []server.MachineUpgradeProgress{installed}); err == nil {
+			t.Error("a run that ended canceled, which nobody canceled, was taken")
+		}
+		// Done only when every machine is.
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeFailed)}); err == nil {
+			t.Error("a run that ended done with a failed machine was taken")
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, "", []server.MachineUpgradeProgress{installed}); err != nil {
+			t.Fatal(err)
+		}
+		got = read(id)
+		if got.State != client.UpgradeDone || got.Reason != nil || got.EndedAt == nil || got.Machines[0].State != client.MachineUpgradeDone {
+			t.Errorf("done: %+v", got)
+		}
+		// Final: the agent is told to stop, and nothing changes.
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeChecking)}); err != nil {
+			t.Fatal(err)
+		}
+		if after := read(id); after.State != client.UpgradeDone || after.Machines[0].State != client.MachineUpgradeDone {
+			t.Errorf("a final request changed: %+v", after)
+		}
+	})
+
+	t.Run("a run refused before any machine fails with its reason; a machine not the cluster's is refused", func(t *testing.T) {
+		r := create(nil, plain)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		id := r.JSON201.Id
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{{Machine: "10.9.9.9", State: server.MachineUpgradePending}}); err == nil {
+			t.Error("a machine that is not the cluster's was taken")
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", nil); err == nil {
+			t.Error("a pause of a request that asked for none was taken")
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, server.UpgradeReasonPathRefused, []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err == nil {
+			t.Error("a run refused before any machine, with a machine done, was taken")
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, server.UpgradeReasonPathRefused, []server.MachineUpgradeProgress{step(server.MachineUpgradePending)}); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(id); got.State != client.UpgradeFailed || got.Reason == nil || *got.Reason != client.UpgradeReasonPathRefused || got.EndedAt == nil {
+			t.Errorf("refused before any machine: %+v", got)
+		}
+	})
+
+	t.Run("an agent that says it no longer runs upgrade requests ends them: notTaken, agentLost", func(t *testing.T) {
+		r := create(nil, plain)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		if err := h.srv.SetAgentUpgrades(cl.Id, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(r.JSON201.Id); got.State != client.UpgradeFailed || got.Reason == nil || *got.Reason != client.UpgradeReasonNotTaken || got.EndedAt == nil {
+			t.Errorf("a pending request: %+v", got)
+		}
+		again := create(nil, plain)
+		wantUpgradeConflict(t, "an agent that runs none now", again.StatusCode(), again.Body, client.UpgradeConflictAgentCannotUpgrade)
+		if err := h.srv.SetAgentUpgrades(cl.Id, true); err != nil {
+			t.Fatal(err)
+		}
+		r = create(nil, plain)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		if err := h.srv.ReportUpgrade(r.JSON201.Id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeInstalling)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.SetAgentUpgrades(cl.Id, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(r.JSON201.Id); got.State != client.UpgradeFailed || got.Reason == nil || *got.Reason != client.UpgradeReasonAgentLost || len(got.Machines) != 1 {
+			t.Errorf("a running request: %+v", got)
+		}
+		if err := h.srv.SetAgentUpgrades(cl.Id, true); err != nil {
+			t.Fatal(err)
 		}
 	})
 }
