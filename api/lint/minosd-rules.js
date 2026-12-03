@@ -663,6 +663,12 @@ const PROBLEM_EXTENSIONS = [
   // A refused agent update names the rule that refused it (one word of a
   // closed list), never an image.
   'AgentUpdateProblem',
+  // A refused upgrade request, cancel or resume names the rule that refused
+  // it (one word of a closed list), never a version.
+  'UpgradeProblem',
+  // A create of an upgrade request refused for its body names the rule (one
+  // word of a closed list), never the version or a machine.
+  'UpgradeCreateProblem',
 ];
 
 function extendsProblem(name, ctx) {
