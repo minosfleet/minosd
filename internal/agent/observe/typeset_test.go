@@ -130,6 +130,14 @@ func talosUsesAndReads(t *testing.T, dir string) (resources, calls, reads map[st
 				}
 			}
 		}
+		// Every use of a Read of the client or of its gRPC field is judged
+		// where it is called in place; any other use (a method value, a
+		// call that passes a function's results) fails closed.
+		isRead := func(fn *types.Func) bool {
+			return fn.Pkg() != nil && fn.Name() == "Read" && fn.Signature().Recv() != nil &&
+				(fn.Pkg().Path() == clientPkg || fn.Pkg().Path() == machinery+"api/machine")
+		}
+		judged := map[*ast.Ident]bool{}
 		for _, f := range p.Syntax {
 			ast.Inspect(f, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
@@ -141,14 +149,19 @@ func talosUsesAndReads(t *testing.T, dir string) (resources, calls, reads map[st
 					return true
 				}
 				fn, ok := p.TypesInfo.Uses[sel.Sel].(*types.Func)
-				if !ok || fn.Pkg() == nil || fn.Name() != "Read" || fn.Signature().Recv() == nil || len(call.Args) < 2 {
+				if !ok || !isRead(fn) {
+					return true
+				}
+				judged[sel.Sel] = true
+				if len(call.Args) != 2 {
+					reads["a Read whose arguments are not written in place"] = true
 					return true
 				}
 				var path ast.Expr
 				switch fn.Pkg().Path() {
 				case clientPkg:
 					path = call.Args[1]
-				case machinery + "api/machine":
+				default:
 					// The request must be written in place, with its path.
 					if u, ok := call.Args[1].(*ast.UnaryExpr); ok {
 						if lit, ok := u.X.(*ast.CompositeLit); ok {
@@ -161,8 +174,6 @@ func talosUsesAndReads(t *testing.T, dir string) (resources, calls, reads map[st
 							}
 						}
 					}
-				default:
-					return true
 				}
 				if tv, ok := p.TypesInfo.Types[path]; path != nil && ok && tv.Value != nil && tv.Value.Kind() == constant.String {
 					reads[constant.StringVal(tv.Value)] = true
@@ -171,6 +182,11 @@ func talosUsesAndReads(t *testing.T, dir string) (resources, calls, reads map[st
 				}
 				return true
 			})
+		}
+		for id, obj := range p.TypesInfo.Uses {
+			if fn, ok := obj.(*types.Func); ok && isRead(fn) && !judged[id] {
+				reads["a Read used other than called in place"] = true
+			}
 		}
 		for _, imp := range p.Imports {
 			walk(imp)
@@ -265,6 +281,9 @@ func TestTheTalosTypeCheckSeesForbiddenReads(t *testing.T) {
 		"Kubeconfig is a call the agent never makes",
 		"MachineServiceClient.Kubeconfig is a call the agent never makes",
 		"Read of /etc/shadow",
+		"Read of /etc/kubernetes/kubelet.conf",
 		"Read of a path that is not a constant",
+		"Read of a Read used other than called in place",
+		"Read of a Read whose arguments are not written in place",
 	)
 }

@@ -35,5 +35,11 @@ to read Nodes.
 - An agent with no right to `Read` (none today: it holds `os:admin`) shows
   no kernel; nothing else changes.
 - A machine whose clock was wrong at boot shows no boot time.
+- A custom kernel's local version (up to 41 characters of letters,
+  digits, ".", "_", "+", "-") is the owner's text and leaves in clear, no
+  wider than a host name in its form.
+- A read that fails or hangs leaves its field out with no problem and no
+  log line; a machine that always hangs on it costs up to a quarter of its
+  deadline each pass.
 - The check of the agent's Talos calls now also covers methods of the gRPC
   clients reached through the Talos client's fields.

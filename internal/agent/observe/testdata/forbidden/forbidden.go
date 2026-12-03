@@ -23,9 +23,17 @@ func reads(ctx context.Context, c *client.Client) {
 	// A file other than the kernel's release, and a path made at run time.
 	_, _ = c.Read(ctx, "/etc/shadow")
 	_, _ = c.Read(ctx, path(ctx))
-	// The gRPC call with a request made elsewhere: its path is not seen.
-	req := &machine.ReadRequest{Path: kernel}
-	_, _ = c.MachineClient.Read(ctx, req)
+	// The gRPC call with another file in place.
+	_, _ = c.MachineClient.Read(ctx, &machine.ReadRequest{Path: "/etc/kubernetes/kubelet.conf"})
+	// A method value: no call of a selector to judge.
+	read := c.MachineClient.Read
+	_, _ = read(ctx, &machine.ReadRequest{Path: kernel})
+	// A call that passes a function's results.
+	_, _ = c.MachineClient.Read(request(ctx))
+}
+
+func request(ctx context.Context) (context.Context, *machine.ReadRequest) {
+	return ctx, &machine.ReadRequest{Path: "/proc/self/environ"}
 }
 
 const kernel = "/proc/sys/kernel/osrelease"

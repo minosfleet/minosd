@@ -444,3 +444,57 @@ func (*cluster) KernelRelease(_ context.Context, node string) (string, error) {
 func (*cluster) BootTime(context.Context, string) (time.Time, error) {
 	return time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC), nil
 }
+
+// A read a machine is shown without (its kernel release, its boot time)
+// failing in every way, hanging included: its field is left out, nothing
+// else of the machine is missing, and no problem is named. A hang costs an
+// eighth of the machine's deadline, so the configuration is still read.
+func TestAnOptionalReadFailingLeavesOnlyItsField(t *testing.T) {
+	c := newCluster(t)
+	field := map[string][2]string{faults.KernelRelease: {observe.KindVersion, "kernel"}, faults.BootTime: {observe.KindMachineStatus, "bootTime"}}
+	for _, method := range faults.TalosOptional {
+		for _, tc := range []struct {
+			name  string
+			fault faults.TalosFault
+		}{
+			{"unreachable", faults.TalosFault{Err: faults.Unreachable}},
+			{"denied", faults.TalosFault{Err: faults.Denied}},
+			{"no answer", faults.TalosFault{Hang: true}},
+		} {
+			t.Run(method+" "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				r := &faults.Talos{Inner: c}
+				r.Fail(method, w1, tc.fault)
+				s, err := collect(t, r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(s.Problems) != 0 {
+					t.Fatalf("a failed optional read left problems: %+v", s.Problems)
+				}
+				if m := accounted(s, cp, w1, w2); len(m) != 0 {
+					t.Fatalf("parts missing: %v", m)
+				}
+				kind, path := field[method][0], field[method][1]
+				for _, o := range s.Objects {
+					if o.Kind != kind {
+						continue
+					}
+					has := false
+					for _, f := range o.Fields {
+						has = has || f.Path == path
+					}
+					if o.Machine == w1 && has {
+						t.Errorf("the failed %s is sent", path)
+					}
+					if o.Machine != w1 && !has {
+						t.Errorf("%s of %s went missing with another machine's read", path, o.Machine)
+					}
+				}
+				if strings.Contains(jsonOf(t, s), faults.Canary) {
+					t.Fatal("the snapshot quotes the error of the Talos API")
+				}
+			})
+		}
+	}
+}
