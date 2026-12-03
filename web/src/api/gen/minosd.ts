@@ -71,6 +71,7 @@ import type {
   IntentFieldEdits,
   IntentFormat,
   IntentFormatRequest,
+  IntentImportProblem,
   IntentImportProposal,
   IntentLayer,
   IntentLayerPage,
@@ -3317,9 +3318,8 @@ export const getGetIntentImportProposalUrl = (clusterId: string,) => {
  * Propose the intent's first version from the agent's last report of the cluster's settings.
  * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
  * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent gets 409: the import is for the first
- * version. A cluster whose settings were not reported, or not for every machine of the cluster,
- * gets 409 with the reason; the agent reports again within minutes.
+ * cluster read it. A cluster that already has an intent, or for which no proposal can be made
+ * from the last report, gets 409 with the reason (conflict).
  */
 export const getIntentImportProposal = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<IntentImportProposal> => {
 
@@ -3343,7 +3343,7 @@ export const getGetIntentImportProposalQueryKey = (clusterId: string,) => {
     }
 
 
-export const getGetIntentImportProposalQueryOptions = <TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem>(clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+export const getGetIntentImportProposalQueryOptions = <TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3362,18 +3362,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetIntentImportProposalQueryResult = NonNullable<Awaited<ReturnType<typeof getIntentImportProposal>>>
-export type GetIntentImportProposalQueryError = Problem
+export type GetIntentImportProposalQueryError = Problem | IntentImportProblem
 
 
 /**
  * Propose the intent's first version from the agent's last report of the cluster's settings.
  * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
  * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent gets 409: the import is for the first
- * version. A cluster whose settings were not reported, or not for every machine of the cluster,
- * gets 409 with the reason; the agent reports again within minutes.
+ * cluster read it. A cluster that already has an intent, or for which no proposal can be made
+ * from the last report, gets 409 with the reason (conflict).
  */
-export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem>(
+export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
  clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getIntentImportProposal>>,
@@ -3387,11 +3386,10 @@ export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof get
  * Propose the intent's first version from the agent's last report of the cluster's settings.
  * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
  * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent gets 409: the import is for the first
- * version. A cluster whose settings were not reported, or not for every machine of the cluster,
- * gets 409 with the reason; the agent reports again within minutes.
+ * cluster read it. A cluster that already has an intent, or for which no proposal can be made
+ * from the last report, gets 409 with the reason (conflict).
  */
-export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem>(
+export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getIntentImportProposal>>,
@@ -3405,11 +3403,10 @@ export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof get
  * Propose the intent's first version from the agent's last report of the cluster's settings.
  * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
  * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent gets 409: the import is for the first
- * version. A cluster whose settings were not reported, or not for every machine of the cluster,
- * gets 409 with the reason; the agent reports again within minutes.
+ * cluster read it. A cluster that already has an intent, or for which no proposal can be made
+ * from the last report, gets 409 with the reason (conflict).
  */
-export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem>(
+export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -3417,11 +3414,10 @@ export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof get
  * Propose the intent's first version from the agent's last report of the cluster's settings.
  * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
  * cluster's configuration in clear, as the intent's text does: only operators and admins of the
- * cluster read it. A cluster that already has an intent gets 409: the import is for the first
- * version. A cluster whose settings were not reported, or not for every machine of the cluster,
- * gets 409 with the reason; the agent reports again within minutes.
+ * cluster read it. A cluster that already has an intent, or for which no proposal can be made
+ * from the last report, gets 409 with the reason (conflict).
  */
-export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem>(
+export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {

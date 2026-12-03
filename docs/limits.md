@@ -500,6 +500,12 @@ In this version:
 - **No backup or restore command.** The store is one SQLite file; how to
   copy it is on [install](install.md#the-store-and-its-backup). A restore
   has not been tested by the project.
+- **An import of a cluster's configuration takes only its settings**: the
+  fields the manage mode may change, and of them only values safe by type.
+  Free text, lists and every other field of a machine's configuration stay
+  with the owner. An intent holds at most 100 layers, so a proposal holds
+  at most 100: past it the layers of one machine are not proposed
+  ([the hub](hub.md#import-from-the-cluster)).
 - **The key of the hub's link CA is a file outside the store**, so a
   backup of the store holds nothing of it. When that key is lost, every
   cluster is attached again; the clusters lose nothing

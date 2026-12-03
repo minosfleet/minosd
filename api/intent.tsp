@@ -1692,12 +1692,29 @@ model IntentImportPart {
   machines: int32;
 }
 
-/** A part the hub would refuse to save, left out of the proposal with the refused parts. */
+/** Why a part is not in the proposal. */
+// The Go names say whose values they are: "refused" alone is also a field of the intent.
+@extension("x-enum-varnames", #["IntentImportPartRefused", "IntentImportPartNotWritten"])
+enum IntentImportPartRefusal {
+  /** A save would refuse the part's text: refused lists the refused parts. */
+  refused,
+
+  /**
+   * The part's values cannot be written as one text: the report has a value at a path and another
+   * value under it (a path that is both a value and a map). No text is made; nothing of it is saved.
+   */
+  notWritten,
+}
+
+/** A part left out of the proposal, with why. */
 model IntentImportRefusedPart {
   /** The machines the part would have reached: absent for the intent's text. */
   target?: IntentLayerTarget;
 
-  /** The refused parts of the part's text, as a save would list them; never a value. */
+  /** Why the part is left out. */
+  reason: IntentImportPartRefusal;
+
+  /** For refused: the refused parts of the part's text, as a save would list them; never a value. Empty otherwise. */
   @maxItems(100)
   refused: IntentRefusedPart[];
 }
@@ -1707,14 +1724,15 @@ enum IntentImportLeftOutReason {
   /** The hub holds the value, or the name of a map key on its path, only as the agent's keyed digest, or not at all (a secret). */
   digest,
 
-  /** An image: the Kubernetes and Talos upgrades own it, and an intent that names it would differ after each. */
+  /** An image (the kubelet's): the Kubernetes and Talos upgrades own it, and an intent that names it would differ after each. */
   image,
-
-  /** The machine's type: Talos sets it when a machine is configured, and it differs by role. */
-  machineType,
 }
 
-/** A field set on the cluster that the proposal does not hold. */
+/**
+ * A field set on the cluster that the proposal does not hold. Only the fields the manage mode may change
+ * are reported by the agent as the cluster's settings, so only they can be listed: the rest of a
+ * machine's configuration is not imported and not listed.
+ */
 model IntentImportLeftOut {
   /** The document: v1alpha1 for the machine configuration, or the kind of another document. */
   @minLength(1)
@@ -1739,14 +1757,16 @@ model IntentImportLeftOut {
 
 /**
  * A proposal for the intent's first version, made from what the hub already holds of the cluster:
- * the agent's last report of its settings (the fields the manage mode may change). A value the
- * agent sent in clear and equal on every machine goes to the intent's text; equal on every machine
- * of a role but not on all, to a layer of that role; any other value in clear, to a layer of its
- * machine. A field the hub holds only as a digest, an image and the machine's type are listed as
- * left out. Each part is checked as a save would check it, and one a save would refuse is left out
- * with its refused parts. Together the parts give every machine its own values in clear, and no
- * value of another machine. Nothing is stored and nothing changes: the owner saves the parts with
- * createClusterIntent and createIntentLayer.
+ * the agent's last report of its settings, the fields the manage mode may change, and nothing else
+ * of a machine's configuration. A value the agent sent in clear and equal on every machine goes to
+ * the intent's text; equal on every machine of a role but not on all, to a layer of that role; any
+ * other value in clear, to a layer of its machine. A field the hub holds only as a digest and the
+ * kubelet's image are listed as left out. Each part is checked as a save would check it, and one a
+ * save would refuse is left out with its refused parts. Together the parts give every machine its
+ * own values in clear, and no value of another machine. An intent holds at most 100 layers: the
+ * layers of one machine past that bound are not proposed, and layersNotProposed counts them.
+ * Nothing is stored and nothing changes: the owner saves the parts with createClusterIntent and
+ * createIntentLayer.
  */
 model IntentImportProposal {
   /** The cluster the proposal is for. */
@@ -1770,18 +1790,66 @@ model IntentImportProposal {
   /**
    * The parts, in the order they take effect: the intent's text first when there is one, then the
    * layers of roles (control planes, then workers), then the layers of one machine by machine id.
-   * At most one text, two role layers and one layer per machine.
+   * At most one text and 100 layers, the bound of an intent.
    */
-  @maxItems(259)
+  @maxItems(101)
   parts: IntentImportPart[];
 
-  /** Parts a save would refuse, left out. */
-  @maxItems(259)
+  /** Parts left out, with why. */
+  @maxItems(101)
   refusedParts: IntentImportRefusedPart[];
+
+  /**
+   * The layers of one machine not proposed because an intent holds at most 100 layers: those of the
+   * machines last by id. Their values are not in the proposal; 0 when every layer is in it.
+   */
+  @minValue(0)
+  layersNotProposed: int32;
 
   /** Fields set on the cluster and not in the proposal, by document and path. At most 4096. */
   @maxItems(4096)
   leftOut: IntentImportLeftOut[];
+}
+
+/**
+ * Why the hub makes no import proposal (409). New values may be added; a client shows the detail for
+ * a value it does not know.
+ */
+enum IntentImportConflict {
+  /** The cluster has an intent: the import makes the first version only. */
+  hasIntent,
+
+  /** The agent has not reported the cluster's settings to this hub since it began keeping what an import needs. */
+  notReported,
+
+  /** The agent's last report read no machine's settings: each machine's Talos line has no list of settings, or its configuration could not be read. */
+  noMachineRead,
+
+  /** The agent's last report did not read the settings of every machine (the detail counts them). */
+  machinesNotRead,
+
+  /** The agent's last report did not read the cluster's member list whole: a machine may be missing. */
+  membersNotRead,
+
+  /** The cluster has more settings than the hub keeps of a report. */
+  tooMany,
+
+  /** The cluster's machines are not those of the agent's last report of its settings: the next report settles it. */
+  machinesChanged,
+}
+
+/** Problem details of a refused import proposal (409): conflict says why. */
+model IntentImportProblem {
+  ...Problem;
+  conflict: IntentImportConflict;
+}
+
+/** No import proposal. */
+@error
+model IntentImportConflictResponse {
+  @statusCode statusCode: 409;
+  @header contentType: "application/problem+json";
+  @body body: IntentImportProblem;
 }
 
 @route("/clusters/{clusterId}/intent/import-proposal")
@@ -1791,11 +1859,10 @@ interface IntentImports {
    * Propose the intent's first version from the agent's last report of the cluster's settings.
    * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
    * cluster's configuration in clear, as the intent's text does: only operators and admins of the
-   * cluster read it. A cluster that already has an intent gets 409: the import is for the first
-   * version. A cluster whose settings were not reported, or not for every machine of the cluster,
-   * gets 409 with the reason; the agent reports again within minutes.
+   * cluster read it. A cluster that already has an intent, or for which no proposal can be made
+   * from the last report, gets 409 with the reason (conflict).
    */
   @operationId("getIntentImportProposal")
   @get
-  get(...ClusterPath): IntentImportProposal | CommonErrors | ProblemResponse<404> | ProblemResponse<409>;
+  get(...ClusterPath): IntentImportProposal | CommonErrors | ProblemResponse<404> | IntentImportConflictResponse;
 }

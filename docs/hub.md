@@ -1665,26 +1665,39 @@ fails is refused whole.
 `GET /clusters/{clusterId}/intent/import-proposal`, for an operator of
 the cluster: a proposal for the intent's first version, made from the
 agent's last report of the cluster's settings, as ready text by part
-([ADR-0102](adr/0102-intent-import-proposal.md)). It stores nothing.
+([ADR-0102](adr/0102-intent-import-proposal.md)). It stores nothing. The
+settings are the fields the manage mode may change; nothing else of a
+machine's configuration reaches the hub, so nothing else is proposed or
+listed.
 
 - A value in clear equal on every machine goes to the intent's text;
   equal on every machine of a role but not on all, to a layer of that
   role; any other value in clear, to a layer of its machine. Together the
   parts give each machine its own values.
-- Left out and listed with the machines they are set on: fields the hub
+- An intent holds at most 100 layers: past that bound the layers of the
+  machines last by id are not proposed, and `layersNotProposed` counts
+  them.
+- Left out and listed with the machines they are set on: settings the hub
   holds only as a digest (free text, lists, a map key known by its digest)
-  or withheld, images, `machine.install` and `machine.type`.
-- Each part is checked as a save checks a text; a part a save would
-  refuse is listed in `refusedParts` with its refused parts.
-- 409 when the cluster has an intent, when the agent has not reported its
-  settings since this hub started keeping what an import needs, and when
-  the last report did not read every machine's settings or the member list
-  whole.
+  or withheld, and the kubelet's image (`machine.kubelet.image`), which
+  upgrades own. A map key named `image` is a key like any other.
+- Each part is checked as a save checks a text; a part a save would refuse
+  is listed in `refusedParts` with its refused parts (`refused`), and one
+  whose values cannot be written as one text with `notWritten`.
+- 409, with the reason in `conflict`: the cluster has an intent
+  (`hasIntent`); the agent has not reported its settings since this hub
+  began keeping what an import needs (`notReported`); the last report read
+  no machine's settings (`noMachineRead`), not every machine's
+  (`machinesNotRead`) or not the member list whole (`membersNotRead`); the
+  report holds more than the hub keeps (`tooMany`); the cluster's machines
+  are not the report's (`machinesChanged`).
 
 The console's page "Import from the cluster", on the Base and layers page of a
 cluster with no intent, shows the parts with a tick each (the base and the
 role layers ticked, one machine's patch not) and saves the ticked ones with
-`createClusterIntent`, then `createIntentLayer`, one version each.
+`createClusterIntent`, then `createIntentLayer`, one version each. A save
+that fails part way keeps the page and says how many parts were saved;
+saving again sends the same requests with the same idempotency keys.
 
 ## What the hub takes from an agent
 

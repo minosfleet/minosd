@@ -2620,6 +2620,23 @@ export interface IntentFormatRequest {
 }
 
 /**
+ * Why the hub makes no import proposal (409). New values may be added; a client shows the detail for
+ * a value it does not know.
+ */
+export type IntentImportConflict = typeof IntentImportConflict[keyof typeof IntentImportConflict];
+
+
+export const IntentImportConflict = {
+  hasIntent: 'hasIntent',
+  notReported: 'notReported',
+  noMachineRead: 'noMachineRead',
+  machinesNotRead: 'machinesNotRead',
+  membersNotRead: 'membersNotRead',
+  tooMany: 'tooMany',
+  machinesChanged: 'machinesChanged',
+} as const;
+
+/**
  * Why a field set on the cluster is not in the proposal.
  */
 export type IntentImportLeftOutReason = typeof IntentImportLeftOutReason[keyof typeof IntentImportLeftOutReason];
@@ -2628,11 +2645,12 @@ export type IntentImportLeftOutReason = typeof IntentImportLeftOutReason[keyof t
 export const IntentImportLeftOutReason = {
   digest: 'digest',
   image: 'image',
-  machineType: 'machineType',
 } as const;
 
 /**
- * A field set on the cluster that the proposal does not hold.
+ * A field set on the cluster that the proposal does not hold. Only the fields the manage mode may change
+ * are reported by the agent as the cluster's settings, so only they can be listed: the rest of a
+ * machine's configuration is not imported and not listed.
  */
 export interface IntentImportLeftOut {
   /**
@@ -2684,13 +2702,46 @@ export interface IntentImportPart {
 }
 
 /**
- * A part the hub would refuse to save, left out of the proposal with the refused parts.
+ * Why a part is not in the proposal.
+ */
+export type IntentImportPartRefusal = typeof IntentImportPartRefusal[keyof typeof IntentImportPartRefusal];
+
+
+export const IntentImportPartRefusal = {
+  IntentImportPartRefused: 'refused',
+  IntentImportPartNotWritten: 'notWritten',
+} as const;
+
+/**
+ * Problem details of a refused import proposal (409): conflict says why.
+ */
+export interface IntentImportProblem {
+  /** A URI reference that identifies the problem type. */
+  type?: string;
+  /** A short summary of the problem type. */
+  title: string;
+  /**
+     * The HTTP status code.
+     * @minimum 100
+     * @maximum 599
+     */
+  status: number;
+  /** An explanation specific to this occurrence. */
+  detail?: string;
+  conflict: IntentImportConflict;
+  [key: string]: unknown;
+}
+
+/**
+ * A part left out of the proposal, with why.
  */
 export interface IntentImportRefusedPart {
   /** The machines the part would have reached: absent for the intent's text. */
   target?: IntentLayerTarget;
+  /** Why the part is left out. */
+  reason: IntentImportPartRefusal;
   /**
-     * The refused parts of the part's text, as a save would list them; never a value.
+     * For refused: the refused parts of the part's text, as a save would list them; never a value. Empty otherwise.
      * @maxItems 100
      */
   refused: IntentRefusedPart[];
@@ -2699,14 +2750,16 @@ export interface IntentImportRefusedPart {
 
 /**
  * A proposal for the intent's first version, made from what the hub already holds of the cluster:
- * the agent's last report of its settings (the fields the manage mode may change). A value the
- * agent sent in clear and equal on every machine goes to the intent's text; equal on every machine
- * of a role but not on all, to a layer of that role; any other value in clear, to a layer of its
- * machine. A field the hub holds only as a digest, an image and the machine's type are listed as
- * left out. Each part is checked as a save would check it, and one a save would refuse is left out
- * with its refused parts. Together the parts give every machine its own values in clear, and no
- * value of another machine. Nothing is stored and nothing changes: the owner saves the parts with
- * createClusterIntent and createIntentLayer.
+ * the agent's last report of its settings, the fields the manage mode may change, and nothing else
+ * of a machine's configuration. A value the agent sent in clear and equal on every machine goes to
+ * the intent's text; equal on every machine of a role but not on all, to a layer of that role; any
+ * other value in clear, to a layer of its machine. A field the hub holds only as a digest and the
+ * kubelet's image are listed as left out. Each part is checked as a save would check it, and one a
+ * save would refuse is left out with its refused parts. Together the parts give every machine its
+ * own values in clear, and no value of another machine. An intent holds at most 100 layers: the
+ * layers of one machine past that bound are not proposed, and layersNotProposed counts them.
+ * Nothing is stored and nothing changes: the owner saves the parts with createClusterIntent and
+ * createIntentLayer.
  */
 export interface IntentImportProposal {
   /** The cluster the proposal is for. */
@@ -2731,15 +2784,21 @@ export interface IntentImportProposal {
   /**
      * The parts, in the order they take effect: the intent's text first when there is one, then the
      * layers of roles (control planes, then workers), then the layers of one machine by machine id.
-     * At most one text, two role layers and one layer per machine.
-     * @maxItems 259
+     * At most one text and 100 layers, the bound of an intent.
+     * @maxItems 101
      */
   parts: IntentImportPart[];
   /**
-     * Parts a save would refuse, left out.
-     * @maxItems 259
+     * Parts left out, with why.
+     * @maxItems 101
      */
   refusedParts: IntentImportRefusedPart[];
+  /**
+     * The layers of one machine not proposed because an intent holds at most 100 layers: those of the
+     * machines last by id. Their values are not in the proposal; 0 when every layer is in it.
+     * @minimum 0
+     */
+  layersNotProposed: number;
   /**
      * Fields set on the cluster and not in the proposal, by document and path. At most 4096.
      * @maxItems 4096

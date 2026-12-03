@@ -249,8 +249,15 @@ func (s *Server) GetClusterSettings(ctx context.Context, req server.GetClusterSe
 }
 
 // maxImportValues is the most machine positions the facts of an import
-// hold over all settings: 1,024 settings a machine at 256 machines.
-const maxImportValues = 1024 * MaxViewMachines
+// hold over all settings: 128 settings a machine at 256 machines (a
+// machine of the stands sets about 50 of the fields the manage mode may
+// change).
+const maxImportValues = 128 * MaxViewMachines
+
+// maxImportClearBytes is the most bytes of values in clear the facts of an
+// import hold: the stored settings document stays a few MiB (measured in
+// TestTheWorstSettingsDocumentFitsTheHub).
+const maxImportClearBytes = 1 << 20
 
 // ImportFactsOf draws from a cluster's view what an import of its
 // configuration is made from: by setting, which machine has which value,
@@ -295,7 +302,7 @@ func ImportFactsOf(clusterID string, v View) intent.ImportFacts {
 	type vkey struct{ kind, key string }
 	settings := map[[2]string]*intent.ImportSetting{}
 	values := map[[2]string]map[vkey]int{}
-	held := 0
+	held, clearBytes := 0, 0
 	for _, o := range v.Objects {
 		document, ok := strings.CutPrefix(o.GetKind(), content.SettingsKindPrefix)
 		if !ok {
@@ -331,6 +338,12 @@ func ImportFactsOf(clusterID string, v View) intent.ImportFacts {
 			key, value := variantKey(fl.GetValue())
 			vk := vkey{fl.GetSetting(), key}
 			i, ok := values[k][vk]
+			if !ok && value != nil {
+				if clearBytes += len(*value); clearBytes > maxImportClearBytes {
+					f.TooMany = true
+					continue
+				}
+			}
 			if !ok {
 				i = len(s.Values)
 				values[k][vk] = i

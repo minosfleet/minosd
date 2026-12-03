@@ -1,6 +1,7 @@
 package intentview
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -45,8 +46,9 @@ func targetKind(t *testing.T, p server.IntentImportPart) string {
 
 // TestTheProposalSplitsByWhoHasTheValue: a value every machine has goes to
 // the text, one every machine of a role has to that role's layer, any other
-// value in clear to its machine's layer; digests, images and the machine's
-// type are left out, and a part a save would refuse is left out with why.
+// value in clear to its machine's layer; digests and the kubelet's image
+// are left out (a map key named image is not an image), and a part a save
+// would refuse is left out with why.
 func TestTheProposalSplitsByWhoHasTheValue(t *testing.T) {
 	machines, ids := importMachines(server.Controlplane, server.Controlplane, server.Worker, server.Worker)
 	facts := &ImportFacts{Machines: ids, NotRead: []string{}, MembersRead: true, Settings: []ImportSetting{
@@ -62,19 +64,20 @@ func TestTheProposalSplitsByWhoHasTheValue(t *testing.T) {
 			Values: []ImportValue{{Kind: "text", Machines: []int{0, 1, 2, 3}}}},
 		{Document: "v1alpha1", Path: "machine.nodeLabels{#0123456789abcdef0123456789abcdef}",
 			Values: []ImportValue{clearValue("label", "x", 3)}},
+		// A label named image is a label, not an image.
+		{Document: "v1alpha1", Path: "machine.nodeLabels{=image}", Names: []string{"machine", "nodeLabels", "image"},
+			Values: []ImportValue{clearValue("label", "gpu", 0, 1, 2, 3)}},
+		{Document: "KubeNodeConfig", Path: "taints{=image}", Names: []string{"taints", "image"},
+			Values: []ImportValue{clearValue("taint", "x:NoSchedule", 0, 1, 2, 3)}},
 		{Document: "v1alpha1", Path: "machine.kubelet.image", Names: []string{"machine", "kubelet", "image"},
 			Values: []ImportValue{clearValue("enum", "ghcr.io/siderolabs/kubelet:v1.35.1", 0, 1, 2, 3)}},
-		{Document: "v1alpha1", Path: "machine.install.image", Names: []string{"machine", "install", "image"},
-			Values: []ImportValue{clearValue("enum", "ghcr.io/siderolabs/installer:v1.14.5", 0, 1, 2, 3)}},
-		{Document: "v1alpha1", Path: "machine.type", Names: []string{"machine", "type"},
-			Values: []ImportValue{clearValue("enum", "controlplane", 0, 1), clearValue("enum", "worker", 2, 3)}},
 		// A value a save refuses: the base64 of a PEM header.
 		{Document: "v1alpha1", Path: "machine.features.nodeAddressSortAlgorithm", Names: []string{"machine", "features", "nodeAddressSortAlgorithm"},
 			Values: []ImportValue{clearValue("enum", "LS0tLS1CRUdJTiBQUklWQVRF", 3)}},
 	}}
 	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	got, why := Proposal("cl-1", facts, machines, at)
-	if why != "" {
+	if why != nil {
 		t.Fatalf("no proposal: %s", why)
 	}
 	if got.Machines != 4 || got.ControlPlanes != 2 || got.Workers != 2 || !got.ObservedAt.Equal(at) {
@@ -91,7 +94,7 @@ func TestTheProposalSplitsByWhoHasTheValue(t *testing.T) {
 	if strings.Join(order, "|") != strings.Join(want, "|") {
 		t.Fatalf("parts %q, want %q", order, want)
 	}
-	if p := parts["text"]; p.Patches != "machine:\n  features:\n    hostDNS:\n      enabled: true\n" || p.Paths != 1 || p.Machines != 4 {
+	if p := parts["text"]; p.Patches != "machine:\n  features:\n    hostDNS:\n      enabled: true\n  nodeLabels:\n    image: gpu\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  image: x:NoSchedule\n" || p.Paths != 3 || p.Machines != 4 {
 		t.Errorf("the text:\n%s(%d paths, %d machines)", p.Patches, p.Paths, p.Machines)
 	}
 	if p := parts["role controlplane"]; p.Patches != "machine:\n  features:\n    kubePrism:\n      port: 7445\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  node-role.kubernetes.io/control-plane: \"\"\n" || p.Paths != 2 || p.Machines != 2 {
@@ -117,7 +120,7 @@ func TestTheProposalSplitsByWhoHasTheValue(t *testing.T) {
 	}
 	wantLeft := map[string]string{
 		"machine.kubelet.extraArgs{=max-pods}": "digest/4", "machine.nodeLabels{#0123456789abcdef0123456789abcdef}": "digest/1",
-		"machine.kubelet.image": "image/4", "machine.install.image": "image/4", "machine.type": "machineType/4",
+		"machine.kubelet.image": "image/4",
 	}
 	if len(left) != len(wantLeft) {
 		t.Errorf("left out %v, want %v", left, wantLeft)
@@ -128,8 +131,8 @@ func TestTheProposalSplitsByWhoHasTheValue(t *testing.T) {
 		}
 	}
 	for _, p := range got.Parts {
-		if strings.Contains(p.Patches, "ghcr.io") || strings.Contains(p.Patches, "type:") {
-			t.Errorf("an image or the machine's type is proposed:\n%s", p.Patches)
+		if strings.Contains(p.Patches, "ghcr.io") {
+			t.Errorf("an image is proposed:\n%s", p.Patches)
 		}
 	}
 }
@@ -145,10 +148,22 @@ func TestNoProposalWithoutEveryMachine(t *testing.T) {
 				Values: []ImportValue{clearValue("bool", "true", 0, 1)}},
 		}}
 	}
-	if _, why := Proposal("c", ok(), machines, time.Time{}); why != "" {
+	if _, why := Proposal("c", ok(), machines, time.Time{}); why != nil {
 		t.Fatalf("the good facts give no proposal: %s", why)
 	}
+	conflicts := map[string]server.IntentImportConflict{
+		"no report": server.IntentImportConflictNotReported, "no machine read": server.IntentImportConflictNoMachineRead,
+		"none could be read": server.IntentImportConflictNoMachineRead, "a machine not read": server.IntentImportConflictMachinesNotRead,
+		"members not read": server.IntentImportConflictMembersNotRead, "too many": server.IntentImportConflictTooMany,
+		"a machine more": server.IntentImportConflictMachinesChanged, "another machine": server.IntentImportConflictMachinesChanged,
+	}
 	for name, f := range map[string]func() (*ImportFacts, []server.Machine){
+		"none could be read": func() (*ImportFacts, []server.Machine) {
+			f := ok()
+			f.Machines = nil
+			f.NotRead = ids
+			return f, machines
+		},
 		"no report":          func() (*ImportFacts, []server.Machine) { return nil, machines },
 		"no machine read":    func() (*ImportFacts, []server.Machine) { f := ok(); f.Machines = nil; return f, machines },
 		"a machine not read": func() (*ImportFacts, []server.Machine) { f := ok(); f.NotRead = []string{"mc-z"}; return f, machines },
@@ -160,8 +175,61 @@ func TestNoProposalWithoutEveryMachine(t *testing.T) {
 		},
 	} {
 		facts, ms := f()
-		if _, why := Proposal("c", facts, ms, time.Time{}); why == "" {
+		_, why := Proposal("c", facts, ms, time.Time{})
+		if why == nil {
 			t.Errorf("%s: a proposal", name)
+			continue
 		}
+		if why.Conflict != conflicts[name] {
+			t.Errorf("%s: conflict %s, want %s (%s)", name, why.Conflict, conflicts[name], why.Detail)
+		}
+	}
+}
+
+// TestAPartThatCannotBeWrittenIsSaid: values at a path and under it give no
+// text; the part is listed as not written, never dropped in silence.
+func TestAPartThatCannotBeWrittenIsSaid(t *testing.T) {
+	machines, ids := importMachines(server.Controlplane, server.Worker)
+	facts := &ImportFacts{Machines: ids, NotRead: []string{}, MembersRead: true, Settings: []ImportSetting{
+		{Document: "v1alpha1", Path: "machine.features", Names: []string{"machine", "features"}, Values: []ImportValue{clearValue("enum", "x", 0, 1)}},
+		{Document: "v1alpha1", Path: "machine.features.hostDNS.enabled", Names: []string{"machine", "features", "hostDNS", "enabled"}, Values: []ImportValue{clearValue("bool", "true", 0, 1)}},
+	}}
+	got, why := Proposal("c", facts, machines, time.Time{})
+	if why != nil {
+		t.Fatalf("no proposal: %s", why.Detail)
+	}
+	if len(got.Parts) != 0 || len(got.RefusedParts) != 1 || got.RefusedParts[0].Target != nil || got.RefusedParts[0].Reason != server.IntentImportPartNotWritten {
+		t.Fatalf("parts %+v, refused %+v", got.Parts, got.RefusedParts)
+	}
+}
+
+// TestNoMoreLayersThanAnIntentHolds: past 100 layers the layers of one
+// machine are not proposed, and counted.
+func TestNoMoreLayersThanAnIntentHolds(t *testing.T) {
+	var roles []server.MachineRole
+	for range 105 {
+		roles = append(roles, server.Worker)
+	}
+	machines, ids := importMachines(roles...)
+	for i := range machines {
+		machines[i].Id = fmt.Sprintf("mc-%03d", i)
+		ids[i] = machines[i].Id
+	}
+	var values []ImportValue
+	for i := range ids {
+		values = append(values, clearValue("label", fmt.Sprintf("z%d", i), i))
+	}
+	facts := &ImportFacts{Machines: ids, NotRead: []string{}, MembersRead: true, Settings: []ImportSetting{
+		{Document: "v1alpha1", Path: "machine.nodeLabels{=zone}", Names: []string{"machine", "nodeLabels", "zone"}, Values: values},
+	}}
+	got, why := Proposal("c", facts, machines, time.Time{})
+	if why != nil {
+		t.Fatalf("no proposal: %s", why.Detail)
+	}
+	if len(got.Parts) != MaxImportLayers || got.LayersNotProposed != 5 {
+		t.Fatalf("%d parts, %d not proposed", len(got.Parts), got.LayersNotProposed)
+	}
+	if last, _ := got.Parts[len(got.Parts)-1].Target.AsIntentLayerMachineTarget(); last.MachineId != "mc-099" {
+		t.Errorf("the last layer proposed is of %s, want mc-099", last.MachineId)
 	}
 }

@@ -95,8 +95,8 @@ const CAPS: Record<string, number> = {
   "/clusters/cl-a/intent/edit": 60,
   // Import from the cluster (variant A of the import mock-up): its line of
   // facts with Cancel and Save, each part's name and reach, what is left out:
-  // 55 measured.
-  "/clusters/cl-a/intent/import": 55,
+  // 55 measured; 64 with the line that only fields the manage mode may change are listed.
+  "/clusters/cl-a/intent/import": 64,
   "/clusters/cl-a/history": 67, // variant A of the history mock-up on the stand-in feed, 58 + 10%; then the page's line of facts
   "/clusters/cl-a/access": 30, // the Access tab (by labels): who reaches it, from where
   // Variant A of the settings mock-up on the stand-in settings, 34 + 10% = 37;
@@ -407,6 +407,7 @@ const importProposal = {
     { target: { kind: "machine", machineId: "mc-1" }, patches: "machine:\n  nodeLabels:\n    disk: nvme\n", paths: 1, machines: 1 },
   ],
   refusedParts: [],
+  layersNotProposed: 0,
   leftOut: [
     { document: "v1alpha1", path: "machine.kubelet.extraArgs{=max-pods}", reason: "digest", machines: 3 },
     { document: "v1alpha1", path: "machine.kubelet.image", reason: "image", machines: 3 },

@@ -2158,9 +2158,8 @@ paths:
         Propose the intent's first version from the agent's last report of the cluster's settings.
         Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
         cluster's configuration in clear, as the intent's text does: only operators and admins of the
-        cluster read it. A cluster that already has an intent gets 409: the import is for the first
-        version. A cluster whose settings were not reported, or not for every machine of the cluster,
-        gets 409 with the reason; the agent reports again within minutes.
+        cluster read it. A cluster that already has an intent, or for which no proposal can be made
+        from the last report, gets 409 with the reason (conflict).
       parameters:
         - name: clusterId
           in: path
@@ -2199,11 +2198,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: The request conflicts with the current state of the server.
+          description: No import proposal.
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Problem'
+                $ref: '#/components/schemas/IntentImportProblem'
         '500':
           description: Server error
           content:
@@ -8679,6 +8678,19 @@ components:
       unevaluatedProperties:
         not: {}
       description: The text to format, and how.
+    IntentImportConflict:
+      type: string
+      enum:
+        - hasIntent
+        - notReported
+        - noMachineRead
+        - machinesNotRead
+        - membersNotRead
+        - tooMany
+        - machinesChanged
+      description: |-
+        Why the hub makes no import proposal (409). New values may be added; a client shows the detail for
+        a value it does not know.
     IntentImportLeftOut:
       type: object
       required:
@@ -8709,13 +8721,15 @@ components:
           description: The machines on which the field is set and not imported.
       unevaluatedProperties:
         not: {}
-      description: A field set on the cluster that the proposal does not hold.
+      description: |-
+        A field set on the cluster that the proposal does not hold. Only the fields the manage mode may change
+        are reported by the agent as the cluster's settings, so only they can be listed: the rest of a
+        machine's configuration is not imported and not listed.
     IntentImportLeftOutReason:
       type: string
       enum:
         - digest
         - image
-        - machineType
       description: Why a field set on the cluster is not in the proposal.
     IntentImportPart:
       type: object
@@ -8745,6 +8759,43 @@ components:
       unevaluatedProperties:
         not: {}
       description: "One part of an import proposal: the intent's text, or one targeted layer, as ready text."
+    IntentImportPartRefusal:
+      type: string
+      enum:
+        - refused
+        - notWritten
+      description: Why a part is not in the proposal.
+      x-enum-varnames:
+        - IntentImportPartRefused
+        - IntentImportPartNotWritten
+    IntentImportProblem:
+      type: object
+      required:
+        - title
+        - status
+        - conflict
+      properties:
+        type:
+          type: string
+          description: A URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: A short summary of the problem type.
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: An explanation specific to this occurrence.
+        conflict:
+          $ref: '#/components/schemas/IntentImportConflict'
+      unevaluatedProperties:
+        not: {}
+      description: 'Problem details of a refused import proposal (409): conflict says why.'
     IntentImportProposal:
       type: object
       required:
@@ -8755,6 +8806,7 @@ components:
         - workers
         - parts
         - refusedParts
+        - layersNotProposed
         - leftOut
       properties:
         clusterId:
@@ -8783,17 +8835,24 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/IntentImportPart'
-          maxItems: 259
+          maxItems: 101
           description: |-
             The parts, in the order they take effect: the intent's text first when there is one, then the
             layers of roles (control planes, then workers), then the layers of one machine by machine id.
-            At most one text, two role layers and one layer per machine.
+            At most one text and 100 layers, the bound of an intent.
         refusedParts:
           type: array
           items:
             $ref: '#/components/schemas/IntentImportRefusedPart'
-          maxItems: 259
-          description: Parts a save would refuse, left out.
+          maxItems: 101
+          description: Parts left out, with why.
+        layersNotProposed:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            The layers of one machine not proposed because an intent holds at most 100 layers: those of the
+            machines last by id. Their values are not in the proposal; 0 when every layer is in it.
         leftOut:
           type: array
           items:
@@ -8804,31 +8863,37 @@ components:
         not: {}
       description: |-
         A proposal for the intent's first version, made from what the hub already holds of the cluster:
-        the agent's last report of its settings (the fields the manage mode may change). A value the
-        agent sent in clear and equal on every machine goes to the intent's text; equal on every machine
-        of a role but not on all, to a layer of that role; any other value in clear, to a layer of its
-        machine. A field the hub holds only as a digest, an image and the machine's type are listed as
-        left out. Each part is checked as a save would check it, and one a save would refuse is left out
-        with its refused parts. Together the parts give every machine its own values in clear, and no
-        value of another machine. Nothing is stored and nothing changes: the owner saves the parts with
-        createClusterIntent and createIntentLayer.
+        the agent's last report of its settings, the fields the manage mode may change, and nothing else
+        of a machine's configuration. A value the agent sent in clear and equal on every machine goes to
+        the intent's text; equal on every machine of a role but not on all, to a layer of that role; any
+        other value in clear, to a layer of its machine. A field the hub holds only as a digest and the
+        kubelet's image are listed as left out. Each part is checked as a save would check it, and one a
+        save would refuse is left out with its refused parts. Together the parts give every machine its
+        own values in clear, and no value of another machine. An intent holds at most 100 layers: the
+        layers of one machine past that bound are not proposed, and layersNotProposed counts them.
+        Nothing is stored and nothing changes: the owner saves the parts with createClusterIntent and
+        createIntentLayer.
     IntentImportRefusedPart:
       type: object
       required:
+        - reason
         - refused
       properties:
         target:
           $ref: '#/components/schemas/IntentLayerTarget'
           description: "The machines the part would have reached: absent for the intent's text."
+        reason:
+          $ref: '#/components/schemas/IntentImportPartRefusal'
+          description: Why the part is left out.
         refused:
           type: array
           items:
             $ref: '#/components/schemas/IntentRefusedPart'
           maxItems: 100
-          description: The refused parts of the part's text, as a save would list them; never a value.
+          description: "For refused: the refused parts of the part's text, as a save would list them; never a value. Empty otherwise."
       unevaluatedProperties:
         not: {}
-      description: A part the hub would refuse to save, left out of the proposal with the refused parts.
+      description: A part left out of the proposal, with why.
     IntentLayer:
       type: object
       required:
