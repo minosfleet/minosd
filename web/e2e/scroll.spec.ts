@@ -57,7 +57,7 @@ test("no element of any screen scrolls on its own", async ({ page, request }) =>
     walked++;
   }
   expect(found).toEqual([]);
-  expect(walked).toBe(24);
+  expect(walked).toBe(25);
 });
 
 test("no element of the long lists' screens scrolls on its own, other than the lists", async ({ page }) => {

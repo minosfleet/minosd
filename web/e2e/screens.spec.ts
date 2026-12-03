@@ -88,7 +88,7 @@ for (const scheme of ["light", "dark"] as const) {
       found.push(...result.violations.map((v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`));
     }
     expect(found).toEqual([]);
-    expect(checked).toBe(24);
+    expect(checked).toBe(25);
   });
 }
 

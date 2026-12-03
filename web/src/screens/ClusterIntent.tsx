@@ -79,6 +79,7 @@ function IntentBody({ c, read, onLayer }: { c: Cluster; read: ReturnType<typeof 
 }
 
 function Empty({ c, onLayer }: { c: Cluster; onLayer(id: string): void }) {
+  const operator = canOperate(useQuery(meQuery()).data, c.id);
   return (
     <div className="cfg">
       <Alert tone="info" title="No intent declared">
@@ -95,6 +96,11 @@ function Empty({ c, onLayer }: { c: Cluster; onLayer(id: string): void }) {
               <Icon name="plus" />
               Add a patch…
             </button>
+            {operator && (
+              <Link className="btn" to={`/clusters/${c.id}/intent/import`}>
+                Import from the cluster
+              </Link>
+            )}
           </div>
         </div>
         <details className="fold">

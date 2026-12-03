@@ -34,6 +34,7 @@ import ClusterHistory from "./ClusterHistory";
 import ClusterAccess from "./ClusterAccess";
 import ClusterSettings from "./ClusterSettings";
 import ClusterIntentEdit from "./ClusterIntentEdit";
+import ClusterIntentImport from "./ClusterIntentImport";
 import ClusterMachines from "./ClusterMachines";
 import ClusterSummary from "./ClusterSummary";
 import Clusters from "./Clusters";
@@ -92,6 +93,10 @@ const CAPS: Record<string, number> = {
   // head with its buttons, the Text card's switch to the changes and its file
   // line, the Problems card and the Draft card, 60 measured.
   "/clusters/cl-a/intent/edit": 60,
+  // Import from the cluster (variant A of the import mock-up): its line of
+  // facts with Cancel and Save, each part's name and reach, what is left out:
+  // 55 measured.
+  "/clusters/cl-a/intent/import": 55,
   "/clusters/cl-a/history": 67, // variant A of the history mock-up on the stand-in feed, 58 + 10%; then the page's line of facts
   "/clusters/cl-a/access": 30, // the Access tab (by labels): who reaches it, from where
   // Variant A of the settings mock-up on the stand-in settings, 34 + 10% = 37;
@@ -393,6 +398,21 @@ const shownSettings = {
   ],
 };
 
+/** The hub's proposal for importing the cluster's configuration: a base, a role layer, one machine's patch, what is left out. */
+const importProposal = {
+  clusterId: "cl-a", observedAt: now, machines: 3, controlPlanes: 3, workers: 0,
+  parts: [
+    { patches: "machine:\n  features:\n    hostDNS:\n      enabled: true\n  nodeLabels:\n    team: payments\n", paths: 2, machines: 3 },
+    { target: { kind: "role", role: "controlplane" }, patches: "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  node-role.kubernetes.io/control-plane: \"\"\n", paths: 1, machines: 3 },
+    { target: { kind: "machine", machineId: "mc-1" }, patches: "machine:\n  nodeLabels:\n    disk: nvme\n", paths: 1, machines: 1 },
+  ],
+  refusedParts: [],
+  leftOut: [
+    { document: "v1alpha1", path: "machine.kubelet.extraArgs{=max-pods}", reason: "digest", machines: 3 },
+    { document: "v1alpha1", path: "machine.kubelet.image", reason: "image", machines: 3 },
+  ],
+};
+
 /** Who the stand-in hub says is signed in: an admin of the fleet, or a test's viewer. */
 let shownMe: Caller = fleetAdmin;
 
@@ -419,6 +439,7 @@ function hub(write?: (method: string, path: string) => Response | undefined) {
       if (path === `${api}/clusters/cl-a/apply-requests`) return json(200, { items: shownRequests });
       if (path === `${api}/clusters/cl-a/history`) return json(200, { items: history });
       if (path === `${api}/clusters/cl-a/settings`) return json(200, shownSettings);
+      if (path === `${api}/clusters/cl-a/intent/import-proposal`) return json(200, importProposal);
       if (path.endsWith("attach-inventory.gen.json")) return json(200, inventoryData);
       if (path.startsWith(`${api}/clusters/cl-a/apply-requests/`)) {
         const r = shownRequests.find((x) => x.id === path.slice(path.lastIndexOf("/") + 1));
@@ -450,6 +471,7 @@ function show(path: string) {
           <Route path="/clusters/:id/attachment" element={<ClusterAttachment />} />
           <Route path="/clusters/:id/intent" element={<ClusterIntent />} />
           <Route path="/clusters/:id/intent/edit" element={<ClusterIntentEdit />} />
+          <Route path="/clusters/:id/intent/import" element={<ClusterIntentImport />} />
           <Route path="/clusters/:id/intent/requests" element={<ClusterApply />} />
           <Route path="/clusters/:id/intent/requests/:rid" element={<ClusterApply />} />
           <Route path="/clusters/:id/history" element={<ClusterHistory />} />
@@ -785,7 +807,7 @@ describe("the word budget of a cluster's intent", () => {
     const c = countWords(root, { skip: "[data-frame]" });
     report("/clusters/cl-a/intent, nothing declared", c);
     expect(longSentences(c)).toEqual([]);
-    expect(c.view).toBeLessThanOrEqual(39); // 33 + 10%, then "Add a patch…" for a targeted layer (3 words)
+    expect(c.view).toBeLessThanOrEqual(42); // 33 + 10%, then "Add a patch…" for a targeted layer (3 words), then "Import from the cluster" (4): 42 measured
   });
 
   it.each(["/clusters/cl-a", "/machines/mc-1"])("%s, nothing declared", async (path) => {

@@ -17,6 +17,7 @@ const ClusterAttachment = lazy(() => import("./screens/ClusterAttachment"));
 const ClusterIntent = lazy(() => import("./screens/ClusterIntent"));
 const ClusterIntentEdit = lazy(() => import("./screens/ClusterIntentEdit"));
 const ClusterIntentLayer = lazy(() => import("./screens/ClusterIntentLayer"));
+const ClusterIntentImport = lazy(() => import("./screens/ClusterIntentImport"));
 const ClusterApply = lazy(() => import("./screens/ClusterApply"));
 const ClusterHistory = lazy(() => import("./screens/ClusterHistory"));
 const ClusterAccess = lazy(() => import("./screens/ClusterAccess"));
@@ -44,6 +45,7 @@ export function App() {
           <Route path="/clusters/:id/intent" element={<ClusterIntent />} />
           <Route path="/clusters/:id/intent/edit" element={<ClusterIntentEdit />} />
           <Route path="/clusters/:id/intent/layers/:layerId" element={<ClusterIntentLayer />} />
+          <Route path="/clusters/:id/intent/import" element={<ClusterIntentImport />} />
           <Route path="/clusters/:id/intent/requests" element={<ClusterApply />} />
           <Route path="/clusters/:id/intent/requests/:rid" element={<ClusterApply />} />
           <Route path="/clusters/:id/history" element={<ClusterHistory />} />
