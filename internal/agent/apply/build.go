@@ -130,7 +130,7 @@ func Build(raw []byte, tag string, leaves []intent.Leaf) (out []byte, why Reason
 		if _, ok := fa[k]; ok {
 			e = fa[k]
 		}
-		if identityLeaf(e) && l.creatable != nil && l.creatable(e.kind) {
+		if _, was := fb[k]; !was && identityLeaf(e) && l.creatable != nil && l.creatable(e.kind) {
 			// The identity of a document of a kind the line may add: it
 			// changes only when the document comes, and its other leaves
 			// are judged. Any other kind refuses here, as before.
