@@ -175,7 +175,11 @@ func talosUsesAndReads(t *testing.T, dir string) (resources, calls, reads map[st
 						}
 					}
 				}
-				if tv, ok := p.TypesInfo.Types[path]; path != nil && ok && tv.Value != nil && tv.Value.Kind() == constant.String {
+				if path == nil {
+					reads["a request not written in place"] = true
+					return true
+				}
+				if tv, ok := p.TypesInfo.Types[path]; ok && tv.Value != nil && tv.Value.Kind() == constant.String {
 					reads[constant.StringVal(tv.Value)] = true
 				} else {
 					reads["a path that is not a constant"] = true
@@ -285,5 +289,6 @@ func TestTheTalosTypeCheckSeesForbiddenReads(t *testing.T) {
 		"Read of a path that is not a constant",
 		"Read of a Read used other than called in place",
 		"Read of a Read whose arguments are not written in place",
+		"Read of a request not written in place",
 	)
 }
