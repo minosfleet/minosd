@@ -461,3 +461,31 @@ func TestAMachineIsNamedByItsHostName(t *testing.T) {
 		}
 	}
 }
+
+// A machine's kernel release and boot time fill its versions and bootedAt;
+// a value out of form is shown as nothing.
+func TestTheKernelAndTheBootTimeAreShown(t *testing.T) {
+	v := View{Objects: []*linkv1alpha1.ObservedObject{
+		{Machine: "10.0.0.1", Kind: content.KindVersion, Fields: []*linkv1alpha1.ObservedField{{Path: "tag", Value: wireClear("v1.14.5")}, {Path: "kernel", Value: wireClear("6.18.5-talos")}}},
+		{Machine: "10.0.0.1", Kind: content.KindMachineStatus, Fields: []*linkv1alpha1.ObservedField{{Path: "ready", Value: wireClear("true")}, {Path: "bootTime", Value: wireClear("1796112000")}}},
+		{Machine: "10.0.0.2", Kind: content.KindVersion, Fields: []*linkv1alpha1.ObservedField{{Path: "tag", Value: wireClear("v1.14.5")}, {Path: "kernel", Value: wireDigest("x")}}},
+		{Machine: "10.0.0.2", Kind: content.KindMachineStatus, Fields: []*linkv1alpha1.ObservedField{{Path: "ready", Value: wireClear("true")}, {Path: "bootTime", Value: wireClear("not a time")}}},
+	}}
+	o, _, err := ObservationOf(context.Background(), "cl-1", v, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range o.Machines {
+		k, b := m.Machine.Versions.Kernel, m.Machine.BootedAt
+		switch m.Machine.Addresses[0] {
+		case "10.0.0.1":
+			if k == nil || *k != "6.18.5-talos" || b == nil || !b.Equal(time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)) {
+				t.Errorf("shown: kernel %v, booted %v", k, b)
+			}
+		default:
+			if k != nil || b != nil {
+				t.Errorf("out of form, shown: kernel %v, booted %v", k, b)
+			}
+		}
+	}
+}

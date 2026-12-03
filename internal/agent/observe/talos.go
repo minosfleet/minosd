@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/cosi-project/runtime/pkg/safe"
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
@@ -16,6 +19,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/resources/config"
 	"github.com/siderolabs/talos/pkg/machinery/resources/k8s"
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // MountedTalosConfig is where a pod finds the credential that its cluster
@@ -56,8 +60,24 @@ type TalosReader interface {
 	// in Kubernetes as its InternalIP, unless the owner passes the kubelet a
 	// node-ip argument of their own.
 	NodeIP(ctx context.Context, node string) ([]netip.Addr, error)
+	// KernelRelease reads the release of the running kernel, as uname -r
+	// says it, from the one file /proc/sys/kernel/osrelease through
+	// MachineService/Read: no Talos resource holds it. Read takes any path;
+	// the agent passes this constant and nothing else.
+	KernelRelease(ctx context.Context, node string) (string, error)
+	// BootTime reads when the machine booted: MachineService/SystemStat's
+	// boot_time (the kernel's btime, wall clock), and nothing else of it.
+	BootTime(ctx context.Context, node string) (time.Time, error)
 	Close() error
 }
+
+// kernelReleaseFile is the one file the agent reads through
+// MachineService/Read (TestReadIsOnlyOfTheKernelRelease).
+const kernelReleaseFile = "/proc/sys/kernel/osrelease"
+
+// maxKernelRelease bounds what is read of it: a release is a few dozen
+// bytes.
+const maxKernelRelease = 64
 
 // StaticPodStatus is what is read of one static pod: its id, as Talos
 // names the resource ("<namespace>/<pod name>"), whether its Ready
@@ -387,4 +407,33 @@ func (t *talosClient) EtcdStatus(ctx context.Context, node string) (EtcdStatus, 
 		Errors:    len(ms.GetErrors()),
 		HasLeader: ms.GetLeader() != 0,
 	}, nil
+}
+
+func (t *talosClient) KernelRelease(ctx context.Context, node string) (string, error) {
+	rc, err := t.c.Read(client.WithNode(ctx, node), kernelReleaseFile)
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(io.LimitReader(rc, maxKernelRelease+1))
+	if err != nil {
+		return "", err
+	}
+	if len(b) > maxKernelRelease {
+		return "", fmt.Errorf("observe: the kernel release is longer than %d bytes", maxKernelRelease)
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+func (t *talosClient) BootTime(ctx context.Context, node string) (time.Time, error) {
+	resp, err := t.c.MachineClient.SystemStat(client.WithNode(ctx, node), &emptypb.Empty{})
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, m := range resp.GetMessages() {
+		if s := m.GetBootTime(); s > 0 && s < 1<<40 {
+			return time.Unix(int64(s), 0).UTC(), nil
+		}
+	}
+	return time.Time{}, errors.New("observe: a system stat answer without a boot time")
 }

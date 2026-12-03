@@ -40,8 +40,12 @@ type fakeTalos struct {
 	// rest of it answers.
 	slowNodeIP string
 	// etcd, when set, is the etcd member list every control plane answers.
-	etcd   []EtcdMember
-	closed int
+	etcd []EtcdMember
+	// kernels and boots are what each machine says of its kernel and boot
+	// time; a machine without one answers an error.
+	kernels map[string]string
+	boots   map[string]time.Time
+	closed  int
 }
 
 var errDown = errors.New("LEAK-machine-down")
@@ -122,6 +126,28 @@ func (f *fakeTalos) EtcdStatus(_ context.Context, node string) (EtcdStatus, erro
 		return EtcdStatus{}, errDown
 	}
 	return EtcdStatus{Version: "3.6.5", MemberID: 0xabc, Errors: 2, HasLeader: true}, nil
+}
+func (f *fakeTalos) KernelRelease(ctx context.Context, node string) (string, error) {
+	if node != "" && node == f.silent {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	k, ok := f.kernels[node]
+	if !ok || f.down[node] {
+		return "", errors.New("LEAK-kernel-error")
+	}
+	return k, nil
+}
+func (f *fakeTalos) BootTime(ctx context.Context, node string) (time.Time, error) {
+	if node != "" && node == f.silent {
+		<-ctx.Done()
+		return time.Time{}, ctx.Err()
+	}
+	b, ok := f.boots[node]
+	if !ok || f.down[node] {
+		return time.Time{}, errors.New("LEAK-boot-error")
+	}
+	return b, nil
 }
 func (f *fakeTalos) NodeIP(ctx context.Context, node string) ([]netip.Addr, error) {
 	if node != "" && (node == f.silent || node == f.slowNodeIP) {
@@ -958,5 +984,94 @@ func TestDigest(t *testing.T) {
 	}
 	if (Value{}).Kind == KindClear {
 		t.Error("the zero value is in clear")
+	}
+}
+
+// A machine's kernel release and boot time go with its version and its
+// status: in clear in their forms, a kernel release of another form as a
+// digest, and a read that fails or hangs leaves the field out with nothing
+// else of the machine missing and no problem. A hub that does not take
+// them is sent neither (WithoutKernelAndBoot).
+func TestTheKernelAndTheBootTime(t *testing.T) {
+	cp := "10.0.0.2"
+	booted := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	fake := func() *fakeTalos {
+		return &fakeTalos{
+			members:  []Member{{ID: "cp-1", Hostname: "cp-1", MachineType: "controlplane", Addresses: []netip.Addr{netip.MustParseAddr(cp)}}},
+			versions: map[string]Version{cp: {Tag: "v1.14.5"}},
+			configs:  map[string][]byte{cp: generatedConfig(t, machine.TypeWorker)},
+			kernels:  map[string]string{cp: "6.18.5-talos"},
+			boots:    map[string]time.Time{cp: booted},
+		}
+	}
+	of := func(t *testing.T, s Snapshot, kind, path string) (Value, bool) {
+		t.Helper()
+		for _, o := range s.Objects {
+			if o.Machine == cp && o.Kind == kind {
+				for _, f := range o.Fields {
+					if f.Path == path {
+						return f.Value, true
+					}
+				}
+				return Value{}, false
+			}
+		}
+		t.Fatalf("no %s object", kind)
+		return Value{}, false
+	}
+	collect := func(t *testing.T, f *fakeTalos) Snapshot {
+		t.Helper()
+		snap, err := collector(f, testKey(t)).Collect(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+
+	snap := collect(t, fake())
+	if v, _ := of(t, snap, KindVersion, "kernel"); v.Kind != KindClear || v.Clear != "6.18.5-talos" {
+		t.Errorf("the kernel: %+v", v)
+	}
+	if v, _ := of(t, snap, KindMachineStatus, "bootTime"); v.Kind != KindClear || v.Clear != "1796112000" {
+		t.Errorf("the boot time: %+v", v)
+	}
+	without := WithoutKernelAndBoot(snap)
+	if _, ok := of(t, without, KindVersion, "kernel"); ok {
+		t.Error("the kernel is sent to a hub that does not take it")
+	}
+	if _, ok := of(t, without, KindMachineStatus, "bootTime"); ok {
+		t.Error("the boot time is sent to a hub that does not take it")
+	}
+	if v, ok := of(t, without, KindVersion, "tag"); !ok || v.Clear != "v1.14.5" {
+		t.Error("the version went with the kernel")
+	}
+
+	f := fake()
+	f.kernels[cp] = "LEAK a sentence, not a release"
+	f.boots[cp] = time.Unix(12, 0) // a clock that was wrong at boot
+	snap = collect(t, f)
+	if v, _ := of(t, snap, KindVersion, "kernel"); v.Kind != KindDigest {
+		t.Errorf("a kernel release of another form: %+v", v)
+	}
+	if _, ok := of(t, snap, KindMachineStatus, "bootTime"); ok {
+		t.Error("a boot time before 2001 is sent")
+	}
+
+	f = fake()
+	f.kernels, f.boots = nil, nil
+	snap = collect(t, f)
+	if _, ok := of(t, snap, KindVersion, "kernel"); ok {
+		t.Error("a kernel that could not be read is sent")
+	}
+	if _, ok := of(t, snap, KindMachineStatus, "bootTime"); ok {
+		t.Error("a boot time that could not be read is sent")
+	}
+	for _, p := range snap.Problems {
+		if p.What == KindVersion || p.What == KindMachineStatus {
+			t.Errorf("a failed optional read left a problem: %+v", p)
+		}
+	}
+	if out, _ := json.Marshal(snap); strings.Contains(string(out), "LEAK") {
+		t.Error("an error's text is in the snapshot")
 	}
 }

@@ -274,3 +274,11 @@ func TestClockJumps(t *testing.T) {
 		t.Fatalf("behind by %v", d)
 	}
 }
+
+func (oneNode) KernelRelease(context.Context, string) (string, error) {
+	return "", errors.New("not read in this test")
+}
+
+func (oneNode) BootTime(context.Context, string) (time.Time, error) {
+	return time.Time{}, errors.New("not read in this test")
+}

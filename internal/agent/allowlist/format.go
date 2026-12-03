@@ -57,6 +57,12 @@ const (
 	// commit count and hash of a build between releases. It has no part
 	// that takes free text. It is not a form of the reviewed list.
 	FormatVersion Format = "version"
+	// FormatKernel is a Linux kernel release as uname -r prints it: two or
+	// three numbers and an optional suffix of letters, digits and ".", "_",
+	// "+", "-" ("6.18.5-talos"). It leaves no room for a sentence. It is
+	// what the agent reads of a machine's running kernel, not a form of the
+	// reviewed list.
+	FormatKernel Format = "kernel"
 	// FormatHostname is a host name as a DNS name in its strict form:
 	// labels of lower-case letters, digits and inner "-", each of 1 to 63
 	// characters, joined by dots, at most 253 characters in all, with no
@@ -101,6 +107,7 @@ var (
 	reSize      = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)? ?([A-Za-z]{1,3}|%)?$`)
 	reName      = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$`)
 	reHostname  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	reKernel    = regexp.MustCompile(`^[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,4})?(-[A-Za-z0-9][A-Za-z0-9._+-]{0,40})?$`)
 	reVersion   = regexp.MustCompile(`^v?[0-9]{1,5}\.[0-9]{1,5}(\.[0-9]{1,5})?(-(alpha|beta|rc)\.[0-9]{1,3})?(-[0-9]{1,5}-g[0-9a-f]{7,40})?(-dirty)?$`)
 	// host[:port]/path[:tag][@sha256:digest]. The host needs a dot, a port
 	// or to be "localhost", so that one bare word is never an image.
@@ -143,6 +150,7 @@ var StringFormats = map[Format]func(string) (string, bool){
 	FormatName:       matching(reName),
 	FormatKeyword:    func(s string) (string, bool) { return s, keywords[s] },
 	FormatVersion:    matching(reVersion),
+	FormatKernel:     matching(reKernel),
 	FormatHostname:   func(s string) (string, bool) { return s, isHostname(s) },
 	FormatImage:      matching(reImage),
 	FormatIP:         func(s string) (string, bool) { return parsed(FormatAddr, s) },

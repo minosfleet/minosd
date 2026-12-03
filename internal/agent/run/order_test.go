@@ -410,3 +410,36 @@ func TestTheAgentSendsEtcdMemberStatusOnlyToAHubThatTakesIt(t *testing.T) {
 		}
 	}
 }
+
+// A machine's kernel release and boot time go only to a hub whose session
+// says it takes them; another hub is sent the version and status without.
+func TestTheAgentSendsKernelAndBootOnlyToAHubThatTakesThem(t *testing.T) {
+	clear := func(s string) observe.Value { return observe.Value{Kind: observe.KindClear, Clear: s} }
+	read := observe.Snapshot{KeyGen: "k1",
+		Objects: []observe.Object{
+			{Machine: "10.0.0.1", Kind: observe.KindVersion, Fields: []observe.Field{{Path: "tag", Value: clear("v1.14.5")}, {Path: "kernel", Value: clear("6.18.5-talos")}}},
+			{Machine: "10.0.0.1", Kind: observe.KindMachineStatus, Fields: []observe.Field{{Path: "ready", Value: clear("true")}, {Path: "bootTime", Value: clear("1796112000")}}},
+		},
+	}
+	for _, takes := range []bool{false, true} {
+		link := &scripted{has: true, kernelAndBoot: takes}
+		f := newFixture(t, link)
+		f.reads = read
+		f.start()
+		f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
+		f.end()
+		link.mu.Lock()
+		got := link.sentPaths
+		link.mu.Unlock()
+		if got[observe.KindVersion+" tag"] == 0 || got[observe.KindMachineStatus+" ready"] == 0 {
+			t.Fatalf("takes=%v: the version or the status was not sent: %v", takes, got)
+		}
+		sent := got[observe.KindVersion+" kernel"] + got[observe.KindMachineStatus+" bootTime"]
+		if takes && sent != 2*got[observe.KindVersion+" tag"] {
+			t.Errorf("a hub that takes the kernel and boot time was sent %d of them: %v", sent, got)
+		}
+		if !takes && sent != 0 {
+			t.Errorf("a hub that does not take the kernel and boot time was sent them: %v", got)
+		}
+	}
+}

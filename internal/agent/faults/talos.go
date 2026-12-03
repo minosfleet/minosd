@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"sync"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -24,7 +25,13 @@ const (
 	KubeletImage      = "KubeletImage"
 	EtcdStatus        = "EtcdStatus"
 	NodeIP            = "NodeIP"
+	KernelRelease     = "KernelRelease"
+	BootTime          = "BootTime"
 )
+
+// TalosOptional lists the reads of one machine that it is shown without:
+// when one fails, its field is left out and nothing else is missing.
+var TalosOptional = []string{KernelRelease, BootTime}
 
 // TalosMethods lists the methods that read one machine. Each leaves a
 // problem when it fails, except NodeIP: when it fails the machine keeps the
@@ -181,6 +188,20 @@ func (t *Talos) NodeIP(ctx context.Context, node string) ([]netip.Addr, error) {
 		return nil, err
 	}
 	return t.Inner.NodeIP(ctx, node)
+}
+
+func (t *Talos) KernelRelease(ctx context.Context, node string) (string, error) {
+	if _, err, ok := t.enter(ctx, KernelRelease, node); ok && err != nil {
+		return "", err
+	}
+	return t.Inner.KernelRelease(ctx, node)
+}
+
+func (t *Talos) BootTime(ctx context.Context, node string) (time.Time, error) {
+	if _, err, ok := t.enter(ctx, BootTime, node); ok && err != nil {
+		return time.Time{}, err
+	}
+	return t.Inner.BootTime(ctx, node)
 }
 
 // NodeLabels passes to the reader inside, which must read labels; a

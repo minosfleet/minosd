@@ -132,15 +132,17 @@ var problemCodes = map[string]bool{
 type form int
 
 const (
-	digestOnly form = iota // never in clear
-	flag                   // "true" or "false"
-	word                   // one short word (allowlist.Word)
-	version                // allowlist.FormatVersion
-	address                // an address without a zone
-	image                  // allowlist.FormatImage
-	count                  // a whole number of at most six digits
-	hostname               // allowlist.FormatHostname: a member's host name
-	memberID               // an etcd member id: lowercase hexadecimal, at most 16 digits
+	digestOnly  form = iota // never in clear
+	flag                    // "true" or "false"
+	word                    // one short word (allowlist.Word)
+	version                 // allowlist.FormatVersion
+	address                 // an address without a zone
+	image                   // allowlist.FormatImage
+	count                   // a whole number of at most six digits
+	hostname                // allowlist.FormatHostname: a member's host name
+	memberID                // an etcd member id: lowercase hexadecimal, at most 16 digits
+	kernel                  // allowlist.FormatKernel: a kernel release
+	unixSeconds             // a time as whole seconds since 1970, 10 or 11 digits
 )
 
 // reported is, for each kind of what Talos reports about itself, every path
@@ -161,10 +163,12 @@ var reported = map[string][]struct {
 	KindVersion: {
 		{regexp.MustCompile(`^tag$`), version},
 		{regexp.MustCompile(`^(os|arch)$`), word},
+		{regexp.MustCompile(`^kernel$`), kernel},
 	},
 	KindMachineStatus: {
 		{regexp.MustCompile(`^stage$`), word},
 		{regexp.MustCompile(`^ready$`), flag},
+		{regexp.MustCompile(`^bootTime$`), unixSeconds},
 		{regexp.MustCompile(`^unmetConditions\[[0-9]{1,3}\]\.name$`), word},
 		{regexp.MustCompile(`^unmetConditions\[[0-9]{1,3}\]\.reason$`), digestOnly},
 	},
@@ -207,6 +211,9 @@ var workloadPaths = []struct {
 
 var reCount = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})$`)
 
+// reUnixSeconds is a time between 2001 and 5138 in whole seconds.
+var reUnixSeconds = regexp.MustCompile(`^[1-9][0-9]{9,10}$`)
+
 // reMemberID is an etcd member id as strconv.FormatUint(id, 16) writes it.
 var reMemberID = regexp.MustCompile(`^[1-9a-f][0-9a-f]{0,15}$`)
 
@@ -228,6 +235,10 @@ func (f form) has(s string) bool {
 		return allowlist.HasForm(allowlist.FormatHostname, s)
 	case memberID:
 		return reMemberID.MatchString(s)
+	case kernel:
+		return allowlist.HasForm(allowlist.FormatKernel, s)
+	case unixSeconds:
+		return reUnixSeconds.MatchString(s)
 	}
 	return false
 }

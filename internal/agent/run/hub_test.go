@@ -719,3 +719,11 @@ func TestAPeriodAboveTheSessionTimeoutKeepsItsSession(t *testing.T) {
 		t.Error("the agent was fenced without another stream")
 	}
 }
+
+func (*memTalos) KernelRelease(context.Context, string) (string, error) {
+	return "", errors.New("not read in this test")
+}
+
+func (*memTalos) BootTime(context.Context, string) (time.Time, error) {
+	return time.Time{}, errors.New("not read in this test")
+}

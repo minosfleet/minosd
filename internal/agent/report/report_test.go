@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
@@ -233,4 +234,12 @@ type linkChunk struct{ c Chunk }
 
 func (l *linkChunk) size() int {
 	return proto.Size(&linkv1alpha1.SnapshotChunkRequest{Objects: l.c.Objects, Problems: l.c.Problems})
+}
+
+func (cluster) KernelRelease(context.Context, string) (string, error) {
+	return "", errors.New("not read in this test")
+}
+
+func (cluster) BootTime(context.Context, string) (time.Time, error) {
+	return time.Time{}, errors.New("not read in this test")
 }
