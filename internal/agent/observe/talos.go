@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/netip"
 	"os"
 	"strings"
@@ -410,15 +409,22 @@ func (t *talosClient) EtcdStatus(ctx context.Context, node string) (EtcdStatus, 
 }
 
 func (t *talosClient) KernelRelease(ctx context.Context, node string) (string, error) {
-	rc, err := t.c.Read(client.WithNode(ctx, node), kernelReleaseFile)
+	// The file is a few bytes: its first message holds all of it, and the
+	// stream ends with the call's context.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, err := t.c.MachineClient.Read(client.WithNode(ctx, node), &machineapi.ReadRequest{Path: kernelReleaseFile})
 	if err != nil {
 		return "", err
 	}
-	defer rc.Close()
-	b, err := io.ReadAll(io.LimitReader(rc, maxKernelRelease+1))
+	msg, err := stream.Recv()
 	if err != nil {
 		return "", err
 	}
+	if msg.GetMetadata().GetError() != "" {
+		return "", errors.New("observe: the kernel release could not be read")
+	}
+	b := msg.GetBytes()
 	if len(b) > maxKernelRelease {
 		return "", fmt.Errorf("observe: the kernel release is longer than %d bytes", maxKernelRelease)
 	}
