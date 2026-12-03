@@ -22,7 +22,7 @@ func TestTheCRIFragmentTakesOnlyReviewedKeys(t *testing.T) {
 		{"an import", "imports = [\"/var/tmp/x.toml\"]", false},
 		{"the version", "version = 2", false},
 		{"the v2 name of the plugin", "[plugins.\"io.containerd.grpc.v1.cri\"]\n  discard_unpacked_layers = false", false},
-		{"a comment", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false # password=hunter2", false},
+		{"a comment", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false # kept for spegel", false},
 		{"not TOML", "[plugins\n  x = ", false},
 		{"empty", "", false},
 		{"an empty table", "[plugins]", false},
