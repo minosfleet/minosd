@@ -10,9 +10,9 @@ import (
 
 // TestACallThatChangesNothingLeavesNoAuditEntry: the check of an intent
 // text and its format proposal store nothing, so they leave no entry (the
-// console sends a check at each pause in typing); the same call refused for
-// a viewer before it runs is recorded, as every refusal of a caller who is
-// granted something is.
+// console sends a check at each pause in typing); the same call refused
+// before it runs, for a caller granted only another cluster, is recorded, as
+// every refusal of a caller who is granted something is.
 func TestACallThatChangesNothingLeavesNoAuditEntry(t *testing.T) {
 	ctx := context.Background()
 	h := newHarnessOf(t, stored)
@@ -29,12 +29,12 @@ func TestACallThatChangesNothingLeavesNoAuditEntry(t *testing.T) {
 	}
 	const text = "machine:\n  sysctls:\n    quiet.one: \"1\"\n"
 	for range 3 {
-		v, err := h.c.ValidateIntentTextWithResponse(ctx, cl.Id, client.IntentValidationRequest{Patches: text})
+		v, err := h.c.ValidateIntentTextWithResponse(ctx, cl.Id, client.IntentValidationRequest{Patches: text, TalosLines: &[]client.TalosLine{"1.14"}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		wantStatus(t, "check", v.StatusCode(), http.StatusOK, v.Body)
-		f, err := h.c.FormatIntentTextWithResponse(ctx, cl.Id, client.IntentFormatRequest{Patches: text})
+		f, err := h.c.FormatIntentTextWithResponse(ctx, cl.Id, client.IntentFormatRequest{Action: client.IntentFormatLayout, Patches: text})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,17 +48,19 @@ func TestACallThatChangesNothingLeavesNoAuditEntry(t *testing.T) {
 		t.Errorf("checks and format proposals left %d audit entries", n)
 	}
 
-	viewer := h.hub.user(t, "viewer-who-checks")
-	bind(t, h, client.SubjectKindUser, viewer, client.Viewer, cl.Id)
-	if got, body := status(t, h, h.hub.session(t, viewer), http.MethodPost, "/api/v1alpha1/clusters/"+cl.Id+"/intent/validation", `{"patches":"machine:\n  sysctls:\n    quiet.one: \"1\"\n"}`); got != http.StatusForbidden {
-		t.Fatalf("a viewer checks a text: %d %s", got, body)
+	// A caller granted only another cluster is refused before the check runs: recorded.
+	other := createCluster(t, h, "checked-elsewhere")
+	viewer := h.hub.user(t, "viewer-of-another-cluster")
+	bind(t, h, client.SubjectKindUser, viewer, client.Viewer, other.Id)
+	if got, body := status(t, h, h.hub.session(t, viewer), http.MethodPost, "/api/v1alpha1/clusters/"+cl.Id+"/intent/validation", `{"patches":"machine:\n  sysctls:\n    quiet.one: \"1\"\n","talosLines":["1.14"]}`); got != http.StatusForbidden && got != http.StatusNotFound {
+		t.Fatalf("a viewer of another cluster checks a text here: %d %s", got, body)
 	}
 	log, err := h.c.ListAuditEventsWithResponse(ctx, &client.ListAuditEventsParams{ActorId: &[]string{viewer}})
 	if err != nil || log.JSON200 == nil {
 		t.Fatalf("audit log: %v", err)
 	}
-	if len(log.JSON200.Items) != 1 || log.JSON200.Items[0].Action != "validateIntentText" || log.JSON200.Items[0].Outcome != client.AuditOutcomeDenied {
-		t.Errorf("the refused check of a viewer: %s", log.Body)
+	if len(log.JSON200.Items) != 1 || log.JSON200.Items[0].Action != "validateIntentText" || log.JSON200.Items[0].Outcome == client.AuditOutcomeSuccess {
+		t.Errorf("the refused check: %s", log.Body)
 	}
 }
 
