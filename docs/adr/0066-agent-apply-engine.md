@@ -191,3 +191,7 @@ Later: 2026-12-03, [ADR-0096](0096-agent-update.md): the Role
 Deployment and the agent's code changes only its image, to a signed release
 of the manage agent newer than its own. The Decision's "allow creating
 Events in `minosd-system` and nothing else" no longer describes this Role.
+
+Later: 2026-12-03. On Talos 1.14 the engine also changes, and may add, a
+CRI fragment's content (`CRICustomizationConfig`), whose keys the hub and
+the agent hold to a reviewed list: [ADR-0099](0099-cri-fragment-keys.md).

@@ -5,6 +5,14 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### Manage mode
+
+- On Talos 1.14 the manage mode applies a CRI fragment
+  (`CRICustomizationConfig`) of reviewed keys (today Spegel's
+  `discard_unpacked_layers`), and adds the document where a machine has
+  none; containerd restarts, the machine does not reboot. minosd never
+  removes a fragment: use `talosctl`.
+
 ### Install
 
 - A hub on one machine with systemd: `docs/install.md` gains "One

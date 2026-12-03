@@ -30,6 +30,8 @@ type live struct {
 	allow  []field
 	refuse []field
 	denied []field
+	// creatable says whether a document of a kind may be added.
+	creatable func(kind string) bool
 }
 
 func f(kind string, path ...string) field { return field{kind: kind, path: path} }
@@ -61,7 +63,7 @@ var lines = func() map[string]live {
 	out := map[string]live{}
 	for _, name := range livelist.LineNames {
 		l, _ := livelist.Named(name)
-		out[name] = live{allow: fields(l.Allow()), refuse: fields(l.Refuse()), denied: fields(l.Denied())}
+		out[name] = live{allow: fields(l.Allow()), refuse: fields(l.Refuse()), denied: fields(l.Denied()), creatable: l.Creatable}
 	}
 	return out
 }()
