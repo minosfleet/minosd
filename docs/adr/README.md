@@ -104,3 +104,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0096](0096-agent-update.md) | The agent of a manage cluster changes the image of its own container to the hub's manage image, on one rule of the manage mode's Role; a request resource with states; the owner rolls back with minosctl; builds on 0067 | 2026-12-03 | accepted |
 | [0097](0097-audit-names-and-checks.md) | The audit log names its users and leaves out calls that change nothing (a text's check, format, a revert's dry run); amends 0022 | 2026-12-03 | accepted |
 | [0098](0098-kernel-and-boot-time.md) | The agent reads a machine's kernel release from /proc/sys/kernel/osrelease and its boot time from SystemStat, sent to a hub that takes them; builds on 0025 and 0063 | 2026-12-03 | accepted |
+| [0099](0099-cri-fragment-keys.md) | A CRI configuration fragment is admitted by its keys (a reviewed list, typed), never as free text; applying it waits for a stand trial | 2026-12-03 | accepted |

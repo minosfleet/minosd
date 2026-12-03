@@ -431,8 +431,8 @@ var secretFields = map[string][][]string{
 		{"configFiles"},
 	},
 	// The documents of Talos 1.14 that take the place of the fields above.
-	"EtcFileConfig":                {{"contents"}},
-	"CRICustomizationConfig":       {{"content"}},
+	"EtcFileConfig": {{"contents"}},
+	// CRICustomizationConfig's content is judged by its keys (crifragment.go, ADR 0099).
 	"ContainerConfig":              {{"environment"}},
 	"KubeAPIServerConfig":          {{"env"}},
 	"KubeControllerManagerConfig":  {{"env"}},

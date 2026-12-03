@@ -362,6 +362,16 @@ func (w *walker) walk(n *yaml.Node, segs []seg) {
 			}
 			keys[k.Value] = true
 			child := append(slices.Clone(segs), seg{name: k.Value})
+			if w.kind == criFragmentKind && len(segs) == 0 && k.Value == "content" {
+				// A containerd fragment: only reviewed keys of their types
+				// (ADR 0099), never judged as free text.
+				if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!str" || !standardTag(v) || !criFragmentAllowed(v.Value) {
+					w.c.refuse(k.Line, render(child), ReasonSecretField)
+					continue
+				}
+				w.leaves = append(w.leaves, leaf{segs: child, line: v.Line, node: v})
+				continue
+			}
 			if secretField(w.kind, child) {
 				// Refused whatever it holds: where a secret usually lives.
 				w.c.refuse(k.Line, render(child), ReasonSecretField)
