@@ -145,7 +145,7 @@ var reads = map[string]string{
 	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).EtcdMemberList":               "MachineService/EtcdMemberList: reads the etcd members",
 	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).EtcdStatus":                   "MachineService/EtcdStatus: reads the status of etcd",
 	"(github.com/siderolabs/talos/pkg/machinery/api/machine.MachineServiceClient).Read":       "MachineService/Read: reads a file; the agent passes only the kernel release's path (TestTheAgentReadsTheReviewedTalosTypes)",
-	"(google.golang.org/grpc.ServerStreamingClient[Res]).Recv":                                "the next message of a read's stream",
+	"(google.golang.org/grpc.ServerStreamingClient[Res any]).Recv":                            "the next message of a read's stream",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/common.Data).GetMetadata":                "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/common.Data).GetBytes":                   "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/common.Metadata).GetError":               "getter",
