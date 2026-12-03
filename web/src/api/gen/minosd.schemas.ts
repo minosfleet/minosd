@@ -881,7 +881,7 @@ export const AuditOutcome = {
  * credential could not be checked (503), and a request that matches no operation, are not recorded,
  * so that nobody can write to the log without a credential. A call that changes nothing whatever it
  * answers (validateIntentText, formatIntentText, a dry run of revertClusterIntent) is not recorded
- * either, unless it was refused before it ran (403). Every string of an entry is bounded.
+ * either, unless it was refused before it ran (a 400 of the contract's checks, a 403). Every string of an entry is bounded.
  */
 export interface AuditEvent {
   /** @minLength 1 */
