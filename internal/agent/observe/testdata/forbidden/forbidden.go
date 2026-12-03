@@ -25,6 +25,11 @@ func reads(ctx context.Context, c *client.Client) {
 	_, _ = c.Read(ctx, path(ctx))
 	// The gRPC call with another file in place.
 	_, _ = c.MachineClient.Read(ctx, &machine.ReadRequest{Path: "/etc/kubernetes/kubelet.conf"})
+	// A request made elsewhere: its path is not seen.
+	req := &machine.ReadRequest{Path: kernel}
+	_, _ = c.MachineClient.Read(ctx, req)
+	// A request in place whose path is not a constant.
+	_, _ = c.MachineClient.Read(ctx, &machine.ReadRequest{Path: path(ctx)})
 	// A method value: no call of a selector to judge.
 	read := c.MachineClient.Read
 	_, _ = read(ctx, &machine.ReadRequest{Path: kernel})

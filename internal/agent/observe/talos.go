@@ -71,7 +71,7 @@ type TalosReader interface {
 }
 
 // kernelReleaseFile is the one file the agent reads through
-// MachineService/Read (TestReadIsOnlyOfTheKernelRelease).
+// MachineService/Read (TestTheAgentReadsTheReviewedTalosTypes).
 const kernelReleaseFile = "/proc/sys/kernel/osrelease"
 
 // maxKernelRelease bounds what is read of it: a release is a few dozen
