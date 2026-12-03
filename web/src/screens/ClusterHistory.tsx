@@ -30,6 +30,7 @@ import { useNow } from "../lib/useNow";
 import { Icon, type IconName } from "../shell/icons";
 import { lineDiff } from "../lib/linediff";
 import { useListKeys } from "../shell/keys";
+import { opensRow } from "../table/rowClick";
 import { Status } from "../ui/bits";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead } from "../ui/head";
@@ -173,7 +174,7 @@ function History({ c }: { c: Cluster }) {
               const shown = open.has(id);
               return (
                 <Fragment key={id}>
-                  <tr className={`ev${shown ? " on" : ""}${e.kind === "change" && !e.throughMinosd ? " hl" : ""}`} tabIndex={i === at ? 0 : -1} onFocus={() => setAt(i)}>
+                  <tr className={`ev${shown ? " on" : ""}${e.kind === "change" && !e.throughMinosd ? " hl" : ""}`} tabIndex={i === at ? 0 : -1} onFocus={() => setAt(i)} onClick={(ev) => opensRow(ev) && toggle(id)}>
                     <Row e={e} hostnames={hostnames} now={now} shown={shown} onToggle={() => toggle(id)} />
                   </tr>
                   {shown && (

@@ -10,6 +10,7 @@
 .act-t th { position: static; }
 .act-t td { height: 52px; }
 .act-t tr.ev:focus-visible { outline: none; }
+.act-t tr.ev { cursor: pointer; }
 .act-t tr:is(.ev:focus-visible, .on) td:first-child, .act-t tr.xrow > td { box-shadow: inset 3px 0 var(--accent-solid); }
 .act-t small { display: block; color: var(--fg-3); font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; }
 .act-t time { display: block; line-height: 18px; }
