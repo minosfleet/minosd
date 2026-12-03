@@ -161,6 +161,14 @@ func (q queries) DeleteToken(a0 context.Context, a1 string) (bool, error) {
 	return q.q.DeleteToken(a0, a1)
 }
 
+func (q queries) DeleteUpgradeRequestsBeyond(a0 context.Context, a1 string, a2 int) ([]string, error) {
+	if err := q.s.step(Statement, "DeleteUpgradeRequestsBeyond"); err != nil {
+		var zero []string
+		return zero, err
+	}
+	return q.q.DeleteUpgradeRequestsBeyond(a0, a1, a2)
+}
+
 func (q queries) DeleteUser(a0 context.Context, a1 string) (bool, error) {
 	if err := q.s.step(Statement, "DeleteUser"); err != nil {
 		var zero bool
@@ -441,6 +449,14 @@ func (q queries) GetTokenByHash(a0 context.Context, a1 string) (store.Token, err
 	return q.q.GetTokenByHash(a0, a1)
 }
 
+func (q queries) GetUpgradeRequest(a0 context.Context, a1 string) (store.UpgradeRequest, error) {
+	if err := q.s.step(Statement, "GetUpgradeRequest"); err != nil {
+		var zero store.UpgradeRequest
+		return zero, err
+	}
+	return q.q.GetUpgradeRequest(a0, a1)
+}
+
 func (q queries) GetUser(a0 context.Context, a1 string) (store.User, error) {
 	if err := q.s.step(Statement, "GetUser"); err != nil {
 		var zero store.User
@@ -561,6 +577,13 @@ func (q queries) InsertToken(a0 context.Context, a1 store.Token) error {
 		return err
 	}
 	return q.q.InsertToken(a0, a1)
+}
+
+func (q queries) InsertUpgradeRequest(a0 context.Context, a1 store.UpgradeRequest) error {
+	if err := q.s.step(Statement, "InsertUpgradeRequest"); err != nil {
+		return err
+	}
+	return q.q.InsertUpgradeRequest(a0, a1)
 }
 
 func (q queries) InsertUser(a0 context.Context, a1 store.User) error {
@@ -746,6 +769,14 @@ func (q queries) ListOpenApplyRequestsOfCluster(a0 context.Context, a1 string) (
 	return q.q.ListOpenApplyRequestsOfCluster(a0, a1)
 }
 
+func (q queries) ListOpenUpgradeRequestsOfCluster(a0 context.Context, a1 string) ([]store.UpgradeRequest, error) {
+	if err := q.s.step(Statement, "ListOpenUpgradeRequestsOfCluster"); err != nil {
+		var zero []store.UpgradeRequest
+		return zero, err
+	}
+	return q.q.ListOpenUpgradeRequestsOfCluster(a0, a1)
+}
+
 func (q queries) ListOperations(a0 context.Context) ([]store.Operation, error) {
 	if err := q.s.step(Statement, "ListOperations"); err != nil {
 		var zero []store.Operation
@@ -800,6 +831,14 @@ func (q queries) ListTokensOfUser(a0 context.Context, a1 string) ([]store.Token,
 		return zero, err
 	}
 	return q.q.ListTokensOfUser(a0, a1)
+}
+
+func (q queries) ListUpgradeRequests(a0 context.Context, a1 string) ([]store.UpgradeRequest, error) {
+	if err := q.s.step(Statement, "ListUpgradeRequests"); err != nil {
+		var zero []store.UpgradeRequest
+		return zero, err
+	}
+	return q.q.ListUpgradeRequests(a0, a1)
 }
 
 func (q queries) ListUserGroups(a0 context.Context, a1 string) ([]string, error) {
@@ -1007,6 +1046,14 @@ func (q queries) UpdateRoleBinding(a0 context.Context, a1 store.RoleBinding) (bo
 		return zero, err
 	}
 	return q.q.UpdateRoleBinding(a0, a1)
+}
+
+func (q queries) UpdateUpgradeRequest(a0 context.Context, a1 store.UpgradeRequest) (bool, error) {
+	if err := q.s.step(Statement, "UpdateUpgradeRequest"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.UpdateUpgradeRequest(a0, a1)
 }
 
 func (q queries) UpdateUser(a0 context.Context, a1 store.User) (bool, error) {

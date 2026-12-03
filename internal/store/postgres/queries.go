@@ -795,3 +795,36 @@ func (a queries) DeleteAgentUpdatesBeyond(ctx context.Context, clusterID string,
 	}
 	return ids, wrap(err)
 }
+
+func (a queries) InsertUpgradeRequest(ctx context.Context, r store.UpgradeRequest) error {
+	return wrap(a.q.InsertUpgradeRequest(ctx, db.InsertUpgradeRequestParams(r)))
+}
+
+func (a queries) GetUpgradeRequest(ctx context.Context, id string) (store.UpgradeRequest, error) {
+	r, err := a.q.GetUpgradeRequest(ctx, id)
+	return store.UpgradeRequest(r), wrap(err)
+}
+
+func (a queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]store.UpgradeRequest, error) {
+	r, err := a.q.ListUpgradeRequests(ctx, clusterID)
+	return many(r, err, func(r db.UpgradeRequest) store.UpgradeRequest { return store.UpgradeRequest(r) })
+}
+
+func (a queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterID string) ([]store.UpgradeRequest, error) {
+	r, err := a.q.ListOpenUpgradeRequestsOfCluster(ctx, clusterID)
+	return many(r, err, func(r db.UpgradeRequest) store.UpgradeRequest { return store.UpgradeRequest(r) })
+}
+
+func (a queries) UpdateUpgradeRequest(ctx context.Context, r store.UpgradeRequest) (bool, error) {
+	return found(a.q.UpdateUpgradeRequest(ctx, db.UpdateUpgradeRequestParams{State: r.State, Reason: r.Reason, CancelRequested: r.CancelRequested,
+		CanceledByKind: r.CanceledByKind, CanceledByID: r.CanceledByID, UpdatedAt: r.UpdatedAt, SentAt: r.SentAt, SentEpoch: r.SentEpoch,
+		StartedAt: r.StartedAt, HeardAt: r.HeardAt, EndedAt: r.EndedAt, Machines: r.Machines, ID: r.ID}))
+}
+
+func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID string, keep int) ([]string, error) {
+	ids, err := a.q.DeleteUpgradeRequestsBeyond(ctx, db.DeleteUpgradeRequestsBeyondParams{ClusterID: clusterID, Keep: int32(keep)})
+	if ids == nil {
+		ids = []string{}
+	}
+	return ids, wrap(err)
+}

@@ -345,6 +345,35 @@ type Token struct {
 	Kind        string
 }
 
+type UpgradeRequest struct {
+	ID                    string
+	ClusterID             string
+	Kind                  string
+	ToVersion             string
+	AllowPreRelease       bool
+	ChosenMachines        sql.NullString
+	WorkersAtOnce         sql.NullString
+	Drain                 bool
+	DrainTimeoutSeconds   int64
+	PauseAfterFirstWorker bool
+	AllowTwoControlPlanes bool
+	State                 string
+	Reason                sql.NullString
+	CancelRequested       bool
+	RequestedByKind       string
+	RequestedByID         sql.NullString
+	CanceledByKind        sql.NullString
+	CanceledByID          sql.NullString
+	CreatedAt             int64
+	UpdatedAt             int64
+	SentAt                sql.NullInt64
+	SentEpoch             sql.NullInt64
+	StartedAt             sql.NullInt64
+	HeardAt               sql.NullInt64
+	EndedAt               sql.NullInt64
+	Machines              string
+}
+
 type User struct {
 	ID            string
 	Issuer        string

@@ -274,6 +274,47 @@ type AgentUpdate struct {
 // a new one deletes the oldest ended ones beyond it.
 const AgentUpdatesKept = 100
 
+// UpgradeRequest is an owner's request that a cluster's agent upgrade Talos
+// on its machines to a version (minosd-owned job history). States and
+// reasons are words of closed lists; versions are public. Machines is the
+// progress the agent reported, as JSON; "[]" until it reports.
+type UpgradeRequest struct {
+	ID        string
+	ClusterID string
+	Kind      string
+	ToVersion string
+	// AllowPreRelease says the request allowed a pre-release ToVersion.
+	AllowPreRelease bool
+	// ChosenMachines is JSON of the addresses the request is limited to, in
+	// the order the caller named them; NULL for every machine.
+	ChosenMachines sql.NullString
+	// WorkersAtOnce is as an apply request's; NULL for one at a time.
+	WorkersAtOnce         sql.NullString
+	Drain                 bool
+	DrainTimeoutSeconds   int64
+	PauseAfterFirstWorker bool
+	AllowTwoControlPlanes bool
+	State                 string
+	Reason                sql.NullString
+	CancelRequested       bool
+	RequestedByKind       string
+	RequestedByID         sql.NullString
+	CanceledByKind        sql.NullString
+	CanceledByID          sql.NullString
+	CreatedAt             int64
+	UpdatedAt             int64
+	SentAt                sql.NullInt64
+	SentEpoch             sql.NullInt64
+	StartedAt             sql.NullInt64
+	HeardAt               sql.NullInt64
+	EndedAt               sql.NullInt64
+	Machines              string
+}
+
+// UpgradeRequestsKept is how many upgrade requests of a cluster the store
+// keeps: a new one deletes the oldest ended ones beyond it.
+const UpgradeRequestsKept = 100
+
 type JoinToken struct {
 	ID         string
 	ClusterID  string
@@ -754,6 +795,21 @@ type Queries interface {
 	// DeleteAgentUpdatesBeyond deletes the ended agent updates of a
 	// cluster that are not among its keep newest, and returns their ids.
 	DeleteAgentUpdatesBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
+
+	InsertUpgradeRequest(ctx context.Context, r UpgradeRequest) error
+	GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error)
+	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest
+	// first.
+	ListUpgradeRequests(ctx context.Context, clusterID string) ([]UpgradeRequest, error)
+	// ListOpenUpgradeRequestsOfCluster lists a cluster's upgrade requests
+	// that have not ended, the oldest first.
+	ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterID string) ([]UpgradeRequest, error)
+	// UpdateUpgradeRequest writes its state, reason, cancel, times and
+	// machines.
+	UpdateUpgradeRequest(ctx context.Context, r UpgradeRequest) (bool, error)
+	// DeleteUpgradeRequestsBeyond deletes the ended upgrade requests of a
+	// cluster that are not among its keep newest, and returns their ids.
+	DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
 
 	InsertJoinToken(ctx context.Context, t JoinToken) error
 	GetJoinToken(ctx context.Context, id string) (JoinToken, error)
