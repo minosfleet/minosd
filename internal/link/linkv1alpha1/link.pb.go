@@ -939,7 +939,12 @@ type Session struct {
 	// The hub takes AgentUpdateReport and may offer an agent update in the
 	// reply of ApplyPoll. An agent reports one only when told this in its
 	// session.
-	AgentUpdates  bool `protobuf:"varint,11,opt,name=agent_updates,json=agentUpdates,proto3" json:"agent_updates,omitempty"`
+	AgentUpdates bool `protobuf:"varint,11,opt,name=agent_updates,json=agentUpdates,proto3" json:"agent_updates,omitempty"`
+	// The hub takes the field "kernel" of an object of the kind
+	// "talos/version" and the field "bootTime" of an object of the kind
+	// "talos/machine-status". A hub that does not say so refuses a chunk that
+	// holds one, and an agent sends them only when told this in its session.
+	KernelAndBoot bool `protobuf:"varint,12,opt,name=kernel_and_boot,json=kernelAndBoot,proto3" json:"kernel_and_boot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1047,6 +1052,13 @@ func (x *Session) GetEtcdMemberStatus() bool {
 func (x *Session) GetAgentUpdates() bool {
 	if x != nil {
 		return x.AgentUpdates
+	}
+	return false
+}
+
+func (x *Session) GetKernelAndBoot() bool {
+	if x != nil {
+		return x.KernelAndBoot
 	}
 	return false
 }
@@ -4531,7 +4543,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
-	"\x05reply\"\xa6\x03\n" +
+	"\x05reply\"\xce\x03\n" +
 	"\aSession\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x124\n" +
 	"\x06resume\x18\x02 \x01(\x0e2\x1c.minosd.link.v1alpha1.ResumeR\x06resume\x12\x1f\n" +
@@ -4548,7 +4560,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"host_names\x18\t \x01(\bR\thostNames\x12,\n" +
 	"\x12etcd_member_status\x18\n" +
 	" \x01(\bR\x10etcdMemberStatus\x12#\n" +
-	"\ragent_updates\x18\v \x01(\bR\fagentUpdatesB\v\n" +
+	"\ragent_updates\x18\v \x01(\bR\fagentUpdates\x12&\n" +
+	"\x0fkernel_and_boot\x18\f \x01(\bR\rkernelAndBootB\v\n" +
 	"\t_position\"\x06\n" +
 	"\x04Busy\"\x81\x03\n" +
 	"\x14SnapshotChunkRequest\x12\x14\n" +

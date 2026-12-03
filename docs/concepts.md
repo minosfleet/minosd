@@ -153,7 +153,7 @@ anything leaves, every value takes one of three forms. *Built*
 
 | Form | What leaves | Which values |
 |---|---|---|
-| **clear** | the value as it is | only a field on the reviewed allow-list, and only when the value has the form the list names: a document kind, a name, a version, an image reference, an address, a subnet, a number, a switch, or one word of a closed list that Talos defines; and a machine's host name as Talos reports it, when it has the strict form of a DNS name |
+| **clear** | the value as it is | only a field on the reviewed allow-list, and only when the value has the form the list names: a document kind, a name, a version, an image reference, an address, a subnet, a number, a switch, or one word of a closed list that Talos defines; a machine's host name as Talos reports it, when it has the strict form of a DNS name; and a machine's kernel release (in the form `uname -r` prints) and the time it booted |
 | **digest** | an HMAC-SHA256 of the value under the cluster's own key | every other value: free text, host names in the configuration and host names out of that form, URLs, arguments, files, manifests, the cluster's name and identifier, anything new or unknown |
 | **withheld** | nothing, not even a digest | every field that Talos's own redaction treats as a secret: CA keys, tokens, the secrets bundle |
 

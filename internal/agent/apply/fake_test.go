@@ -544,3 +544,11 @@ func (c *cluster) apiAnswers(context.Context) error {
 	}
 	return nil
 }
+
+func (f *fake) KernelRelease(context.Context, string) (string, error) {
+	return "", errors.New("not read in this test")
+}
+
+func (f *fake) BootTime(context.Context, string) (time.Time, error) {
+	return time.Time{}, errors.New("not read in this test")
+}

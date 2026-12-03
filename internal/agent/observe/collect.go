@@ -269,7 +269,10 @@ func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout 
 		b.problem(t.addr, KindVersion, err)
 		v = Version{}
 	} else {
-		b.version(t.addr, v)
+		// The kernel's release goes with the version; one that cannot be
+		// read is left out, and the version stands.
+		kernel := optional(ctx, timeout, func(ctx context.Context) (string, error) { return r.KernelRelease(ctx, t.addr) })
+		b.version(t.addr, v, kernel)
 		if line, ok := talosLine(v.Tag); ok {
 			list, _ = allowlist.Load(line)
 		}
@@ -277,7 +280,10 @@ func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout 
 	if st, err := r.MachineStatus(ctx, t.addr); err != nil {
 		b.problem(t.addr, KindMachineStatus, err)
 	} else {
-		b.machineStatus(t.addr, st)
+		// When the machine booted goes with its status; left out when it
+		// cannot be read.
+		booted := optional(ctx, timeout, func(ctx context.Context) (time.Time, error) { return r.BootTime(ctx, t.addr) })
+		b.machineStatus(t.addr, st, booted)
 	}
 	if svcs, err := r.Services(ctx, t.addr); err != nil {
 		b.problem(t.addr, KindService, err)
@@ -560,19 +566,30 @@ func (b *builder) member(addr string, m Member) {
 	b.add(o)
 }
 
-func (b *builder) version(addr string, v Version) {
-	b.add(Object{Machine: addr, Kind: KindVersion, Fields: []Field{
+func (b *builder) version(addr string, v Version, kernel string) {
+	o := Object{Machine: addr, Kind: KindVersion, Fields: []Field{
 		b.formed(KindVersion, "tag", allowlist.FormatVersion, v.Tag),
 		b.word(KindVersion, "os", v.OS),
 		b.word(KindVersion, "arch", v.Arch),
-	}})
+	}}
+	if kernel != "" {
+		o.Fields = append(o.Fields, b.formed(KindVersion, "kernel", allowlist.FormatKernel, kernel))
+	}
+	b.add(o)
 }
 
-func (b *builder) machineStatus(addr string, s MachineStatus) {
+// bootTimeBounds: a boot time is sent in clear only between these, as
+// whole seconds; anything else is a clock that was wrong at boot.
+var bootTimeBounds = [2]time.Time{time.Date(2001, 9, 9, 1, 46, 40, 0, time.UTC), time.Date(5138, 11, 16, 9, 46, 39, 0, time.UTC)}
+
+func (b *builder) machineStatus(addr string, s MachineStatus, booted time.Time) {
 	o := Object{Machine: addr, Kind: KindMachineStatus, Fields: []Field{
 		b.word(KindMachineStatus, "stage", s.Stage),
 		flag("ready", s.Ready),
 	}}
+	if !booted.Before(bootTimeBounds[0]) && !booted.After(bootTimeBounds[1]) {
+		o.Fields = append(o.Fields, Field{Path: "bootTime", Value: Value{Kind: KindClear, Clear: strconv.FormatInt(booted.Unix(), 10)}})
+	}
 	unmet := s.Unmet
 	if len(unmet) > maxUnmet {
 		unmet = unmet[:maxUnmet]
@@ -610,4 +627,39 @@ func (b *builder) etcdMember(addr string, m EtcdMember) {
 			b.hostname(KindEtcdMember, m.Hostname),
 			flag("learner", m.Learner),
 		}})
+}
+
+// optional reads a value a machine is shown without: within an eighth of
+// the machine's deadline, so that a machine that hangs on it is still read
+// for the rest, and the zero value when it fails.
+func optional[T any](ctx context.Context, timeout time.Duration, read func(context.Context) (T, error)) T {
+	rctx, cancel := context.WithTimeout(ctx, timeout/8)
+	defer cancel()
+	v, err := read(rctx)
+	if err != nil {
+		var zero T
+		return zero
+	}
+	return v
+}
+
+// kernelAndBootPaths are the fields, by kind, that an older hub does not
+// take.
+var kernelAndBootPaths = map[[2]string]bool{{KindVersion, "kernel"}: true, {KindMachineStatus, "bootTime"}: true}
+
+// WithoutKernelAndBoot is the snapshot without a machine's kernel release
+// and boot time: for a hub that does not take them.
+func WithoutKernelAndBoot(s Snapshot) Snapshot {
+	out := Snapshot{KeyGen: s.KeyGen, Problems: s.Problems}
+	for _, o := range s.Objects {
+		var fields []Field
+		for _, f := range o.Fields {
+			if !kernelAndBootPaths[[2]string{o.Kind, f.Path}] {
+				fields = append(fields, f)
+			}
+		}
+		o.Fields = fields
+		out.Objects = append(out.Objects, o)
+	}
+	return out
 }

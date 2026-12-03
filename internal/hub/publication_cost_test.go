@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -236,4 +237,12 @@ func TestPublicationCost(t *testing.T) {
 	t.Logf("%d snapshots that replace a view: median %s, slowest %s; the last chunk alone: median %s, slowest %s",
 		rounds-1, whole[1:][(rounds-1)/2].Round(time.Millisecond), whole[rounds-1].Round(time.Millisecond),
 		last[1:][(rounds-1)/2].Round(time.Millisecond), last[rounds-1].Round(time.Millisecond))
+}
+
+func (fleetCluster) KernelRelease(context.Context, string) (string, error) {
+	return "", errors.New("not read in this test")
+}
+
+func (fleetCluster) BootTime(context.Context, string) (time.Time, error) {
+	return time.Time{}, errors.New("not read in this test")
 }
