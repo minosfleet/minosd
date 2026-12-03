@@ -1557,6 +1557,7 @@ export const IntentRefusalReason = {
   json6902: 'json6902',
   notYaml: 'notYaml',
   notConfigDocument: 'notConfigDocument',
+  duplicateDocument: 'duplicateDocument',
   empty: 'empty',
   patchDirective: 'patchDirective',
   limit: 'limit',

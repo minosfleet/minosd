@@ -8633,6 +8633,7 @@ components:
         - json6902
         - notYaml
         - notConfigDocument
+        - duplicateDocument
         - empty
         - patchDirective
         - limit

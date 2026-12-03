@@ -7,6 +7,7 @@ type Reason string
 
 // The reasons, as the contract names them.
 const (
+	ReasonDuplicateDocument Reason = "duplicateDocument"
 	ReasonEmpty             Reason = "empty"
 	ReasonJson6902          Reason = "json6902"
 	ReasonKeyMaterial       Reason = "keyMaterial"

@@ -44,6 +44,8 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
       return "Not YAML the hub takes: no anchors, aliases or repeated keys.";
     case "notConfigDocument":
       return "Not a Talos configuration document.";
+    case "duplicateDocument":
+      return "A second document of this kind. Merge it into the first.";
     case "empty":
       return "No document, only comments or blank lines.";
     case "patchDirective":

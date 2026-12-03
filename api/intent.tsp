@@ -188,6 +188,12 @@ enum IntentRefusalReason {
   /** A YAML document that is not a Talos configuration document (no apiVersion and kind, or v1alpha1 that is not a machine configuration). */
   notConfigDocument,
 
+  /**
+   * A second document of the same kind and name (or a second v1alpha1 document): Talos holds one of
+   * each. Merge it into the earlier one; the part's line is the second's.
+   */
+  duplicateDocument,
+
   /** The text holds no document at all (only comments or blank lines). */
   empty,
 
