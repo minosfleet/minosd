@@ -195,3 +195,12 @@ Events in `minosd-system` and nothing else" no longer describes this Role.
 Later: 2026-12-03. On Talos 1.14 the engine also changes, and may add, a
 CRI fragment's content (`CRICustomizationConfig`), whose keys the hub and
 the agent hold to a reviewed list: [ADR-0099](0099-cri-fragment-keys.md).
+
+Later: 2026-12-03. The live list refuses on both lines the fields of the
+owner's free text the intent refused before (files, environments, pods, a
+registry's configuration, log destinations, the kubelet's credential
+provider and extra configuration, the runtime spec, manifests and their
+headers, the components' environments, the authorizer's and scheduler's
+configuration): stored and compared, not applied, until each is tried on a
+stand. A CRI fragment is applied only when the agent finds every key on the
+reviewed list ([ADR-0101](0101-owner-text.md)).

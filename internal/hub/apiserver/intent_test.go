@@ -119,7 +119,7 @@ func TestTheIntentIsReadOutsideTransactions(t *testing.T) {
 	if _, ok := replaced.(server.ReplaceClusterIntent200JSONResponse); !ok {
 		t.Fatalf("replace: %T", replaced)
 	}
-	refused, err := s.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: "cl-2", Body: &server.ClusterIntentCreate{Patches: ptr("machine:\n  kubelet:\n    extraArgs:\n      api-token: t" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n")}})
+	refused, err := s.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: "cl-2", Body: &server.ClusterIntentCreate{Patches: ptr("machine:\n  token: t" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestTheIntentIsReadOutsideTransactions(t *testing.T) {
 
 	// A text kept by an earlier hub that this one refuses: written past
 	// the API, so this process has not read it.
-	stored := "machine:\n  kubelet:\n    extraArgs:\n      api-token: x" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n"
+	stored := "machine:\n  token: x" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n"
 	if err := db.Write(ctx, func(q store.Queries) error {
 		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-2", ID: "in-old", Patches: stored, Version: 1, Digest: intent.Digest(stored),
 			SavedByKind: string(server.ActorKindAnonymous), SavedAt: store.Micros(now), CreatedAt: store.Micros(now), Etag: "e-old"})
@@ -138,7 +138,7 @@ func TestTheIntentIsReadOutsideTransactions(t *testing.T) {
 	}
 	before := intent.Checks()
 	got := reads("cl-2")
-	if len(got) != 1 || got[0].Refused == nil || *got[0].Refused != server.IntentRefusalReason("keyMaterial") {
+	if len(got) != 1 || got[0].Refused == nil || *got[0].Refused != server.IntentRefusalReason("redactedPath") {
 		t.Errorf("a stored text this hub refuses: %+v", got)
 	}
 	if n := intent.Checks() - before; n != 1 {
@@ -155,7 +155,7 @@ func TestTheIntentIsReadOutsideTransactions(t *testing.T) {
 // the conformance test, which signs in), and the paths read lists the
 // refused part. No text is read inside a transaction.
 func TestAReportAgainstARefusedTextIsNotShown(t *testing.T) {
-	ctx := context.Background()
+	ctx := asFleetAdmin() // a reader of the text: the refusal hides it
 	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -163,8 +163,8 @@ func TestAReportAgainstARefusedTextIsNotShown(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	// A text this hub refuses, unique so that its verdict is not kept yet.
-	stored := "machine:\n  kubelet:\n    extraArgs:\n      api-token: x" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n"
-	entries := `[{"document":"v1alpha1","path":"machine.kubelet.extraArgs.api-token","state":"matches"}]`
+	stored := "machine:\n  token: x" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n"
+	entries := `[{"document":"v1alpha1","path":"machine.token","state":"matches"}]`
 	if err := db.Write(ctx, func(q store.Queries) error {
 		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "cl-1", Etag: "e", CreatedAt: store.Micros(now), AttachmentState: string(server.AttachmentStatePending)}); err != nil {
 			return err
@@ -308,7 +308,7 @@ func TestTheIdempotencyRecordKeepsNoText(t *testing.T) {
 	}
 
 	// A record of an earlier hub for a text this one refuses.
-	refused := "machine:\n  kubelet:\n    extraArgs:\n      api-token: x" + label + "\n"
+	refused := "machine:\n  token: x" + label + "\n"
 	body := server.ClusterIntentCreate{Patches: ptr(refused)}
 	if err := db.Write(ctx, func(q store.Queries) error {
 		return q.PutIdempotencyKey(ctx, store.IdempotencyKey{Scope: idemScopeOf("nobody", "createClusterIntent/cl-2"), Key: key, RequestHash: hashOf(body),

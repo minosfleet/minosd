@@ -40,7 +40,9 @@ import (
 //     change under a running cluster;
 //   - cluster.controlPlane and cluster.clusterName: the address and the name
 //     every machine and client of the cluster knows it by;
-//   - cluster.extraManifestHeaders: request headers, where credentials live.
+//   - cluster.extraManifestHeaders: request headers, where credentials live;
+//   - the fields of the owner's free text (ownerText), stored and compared
+//     but not applied until tried on a stand.
 //
 // On 1.14 machine.env and machine.files are refused by name as well (they
 // are not on Talos 1.13's list either), and the one other document the
@@ -140,6 +142,33 @@ var neverChanged = []Field{
 	f(legacy, "cluster", "extraManifestHeaders"),
 }
 
+// ownerText are the fields that hold the owner's free text (files,
+// environments, pods, manifests, registry credentials and client keys,
+// credential providers, untyped configuration, log destinations). The hub
+// stores them as the owner wrote them and the agent compares them, but the
+// engine refuses them on every line until each has been tried on a stand:
+// they act at boot, carry credentials, or start code. Talos's list holds some
+// of them (machine.pods, machine.registries, machine.logging,
+// machine.kubelet); the rest are listed so that a wider list later does not
+// let them through unseen.
+var ownerText = []Field{
+	f(legacy, "machine", "files"),
+	f(legacy, "machine", "env"),
+	f(legacy, "machine", "pods"),
+	f(legacy, "machine", "registries", "config"),
+	f(legacy, "machine", "logging"),
+	f(legacy, "machine", "kubelet", "credentialProviderConfig"),
+	f(legacy, "machine", "kubelet", "extraConfig"),
+	f(legacy, "machine", "baseRuntimeSpecOverrides"),
+	f(legacy, "cluster", "inlineManifests"),
+	f(legacy, "cluster", "extraManifests"),
+	f(legacy, "cluster", "apiServer", "env"),
+	f(legacy, "cluster", "apiServer", "authorizationConfig"),
+	f(legacy, "cluster", "controllerManager", "env"),
+	f(legacy, "cluster", "scheduler", "env"),
+	f(legacy, "cluster", "scheduler", "config"),
+}
+
 // bootOnly114 are fields a Talos 1.14 stand applied "without a reboot" and
 // acted on only at the next boot.
 var bootOnly114 = []Field{
@@ -191,7 +220,8 @@ var nodeMeta114 = []Field{
 // containerd's configuration and restarts containerd without a reboot; the
 // running containers stayed (a fragment applied with talosctl on a 1.14
 // stand, 2026-12-03; the engine's own try and gates were not run there).
-// The hub and the agent admit only fragments of reviewed keys (ADR 0099);
+// The hub stores any fragment as the owner's text; the engine applies only
+// a fragment of reviewed keys (intent.CRIFragmentReviewed, ADR 0099), and
 // a key that joins that list needs its own trial on a stand.
 var criFragment114 = []Field{f("CRICustomizationConfig", "content")}
 
@@ -203,11 +233,11 @@ var criFragment114 = []Field{f("CRICustomizationConfig", "content")}
 var creatable114 = map[string]bool{"CRICustomizationConfig": true}
 
 var lines = map[string]live{
-	"1.13": {allow: engineList(), refuse: neverChanged, denied: deniedByTalos("1.13")},
+	"1.13": {allow: engineList(), refuse: append(slices.Clone(neverChanged), ownerText...), denied: deniedByTalos("1.13")},
 	"1.14": {
 		allow:   append(append(engineList(), nodeMeta114...), criFragment114...),
 		creates: creatable114,
-		refuse:  append(slices.Clone(neverChanged), bootOnly114...),
+		refuse:  append(append(slices.Clone(neverChanged), ownerText...), bootOnly114...),
 		denied:  deniedByTalos("1.14"),
 	},
 }
@@ -384,6 +414,20 @@ func (l Line) Creatable(kind string) bool { return l.l.creates[kind] }
 // keys from the document's root, without list positions.
 func (l Line) Settable(kind string, path []string) bool {
 	return l.l.allows(kind, path) && !l.l.deniedBy(kind, path) && !locksOut(kind, path)
+}
+
+// ReportedByEarlierAgents says whether an agent of a release before the
+// owner's text was kept (whose engine did not refuse ownerText) may report
+// the value at path of a document of kind as a setting on this line. The
+// hub takes such settings so that a released agent's snapshot is not
+// refused; this release's agent leaves them out (Settable).
+func (l Line) ReportedByEarlierAgents(kind string, path []string) bool {
+	earlier := l.l
+	earlier.refuse = slices.DeleteFunc(slices.Clone(l.l.refuse), func(x Field) bool {
+		return slices.ContainsFunc(ownerText, func(y Field) bool { return x.Kind == y.Kind && slices.Equal(x.Path, y.Path) }) &&
+			!slices.ContainsFunc(bootOnly114, func(y Field) bool { return x.Kind == y.Kind && slices.Equal(x.Path, y.Path) })
+	})
+	return earlier.allows(kind, path) && !earlier.deniedBy(kind, path) && !locksOut(kind, path)
 }
 
 // talosLine is the major and minor number of a Talos version tag

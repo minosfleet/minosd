@@ -617,13 +617,23 @@ anything Talos adds there later, is refused. It also refuses the
 certificate authorities of the machine (`machine.ca`,
 `machine.acceptedCAs`), the agent's own access
 (`machine.features.kubernetesTalosAPIAccess`) and `machine.install` (it
-acts at an installation or upgrade only). On Talos 1.14 `machine.env` and
-`machine.files` are refused by name: Talos 1.14 says "applied without a
-reboot" for them, and a stand saw both act only at the next boot. Of the
-documents other than the machine configuration, the engine changes only
-the labels, annotations and taints of `KubeNodeConfig` on 1.14, and the
-content of a `CRICustomizationConfig` (a CRI fragment of reviewed keys) on
-1.14, which it may also add to a machine that has none; every other
+acts at an installation or upgrade only). On both lines it refuses the
+fields of the owner's free text until each is tried on a stand:
+`machine.files`, `machine.env`, `machine.pods`, a registry's configuration
+(`machine.registries.config`; the mirrors stay), `machine.logging`,
+`machine.kubelet.credentialProviderConfig`, `machine.kubelet.extraConfig`,
+`machine.baseRuntimeSpecOverrides`, `cluster.inlineManifests`,
+`cluster.extraManifests`, `cluster.extraManifestHeaders`, the
+environments of the three control-plane components,
+`cluster.apiServer.authorizationConfig` and `cluster.scheduler.config`.
+The hub stores and compares them, and an apply that changes one is
+refused as not live. On Talos 1.14 `machine.env` and `machine.files` were
+also seen to act only at the next boot, though Talos says "applied without
+a reboot". Of the documents other than the machine configuration, the
+engine changes only the labels, annotations and taints of `KubeNodeConfig`
+on 1.14, and the content of a `CRICustomizationConfig` on 1.14 when every
+key it sets is on the reviewed list (the hub stores any fragment; the agent
+checks the keys before it builds), which it may also add to a machine that has none; every other
 document, on either line, is refused until it has been tried on a stand,
 also a new one whose fields Talos's encoder leaves out. A change of the extra arguments of a control plane's component
 restarts that component's static pod: its try lasts five minutes, its

@@ -90,10 +90,14 @@ func SettingPath(path string) ([]string, bool) {
 }
 
 // settable says whether any line the manage mode manages may change the
-// value at names of a document of docKind.
+// value at names of a document of docKind, or an agent of an earlier
+// release may report it as a setting: the hub keeps taking what released
+// agents send (a registry's configuration, pods, log destinations, the
+// kubelet's extra and credential provider configuration were settings
+// before the owner's free text was kept and no longer applied).
 func settable(docKind string, names []string) bool {
 	for _, n := range livelist.LineNames {
-		if l, ok := livelist.Named(n); ok && l.Settable(docKind, names) {
+		if l, ok := livelist.Named(n); ok && (l.Settable(docKind, names) || l.ReportedByEarlierAgents(docKind, names)) {
 			return true
 		}
 	}

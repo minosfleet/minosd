@@ -16,6 +16,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { getGetMachineIntentReportQueryOptions } from "../api/gen/minosd";
 import type { Cluster, Machine } from "../api/gen/minosd.schemas";
+import { canOperate } from "../lib/applyStart";
 import { count, plural, utc } from "../lib/format";
 import { states, worstOf } from "../lib/intent";
 import { inOrder, labelsText, reaches, roleWords, targetWords } from "../lib/layers";
@@ -23,6 +24,7 @@ import { type MachinePartState, machinePartState } from "../lib/machinepart";
 import { Status } from "../ui/bits";
 import { First, MachineIntent, shown, useIntent, useIntentLayers } from "../ui/intent";
 import { MachineFrame } from "../ui/MachineFrame";
+import { meQuery } from "../shell/session";
 import "../styles/cluster.css";
 
 const LayerPanel = lazy(() => import("./LayerPanel"));
@@ -52,15 +54,19 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
   const read = useIntent(c.id);
   const layers = useIntentLayers(c.id);
   const report = useQuery(getGetMachineIntentReportQueryOptions(m.id));
+  // The hub gives the text only to operators and admins of the cluster.
+  const operator = canOperate(useQuery(meQuery()).data, c.id);
   if (read.state === "loading" || (read.state === "declared" && !layers.data && !layers.isError)) {
     return <p className="note dim">Loading…</p>;
   }
   if (read.state === "error") {
     return <p className="note">The hub did not answer: {read.message}.</p>;
   }
-  const text = read.state === "declared" && read.intent.patches;
+  const text = read.state === "declared" ? read.intent.patches : undefined;
   const parts = inOrder(layers.data?.items ?? []).filter((l) => reaches(l.target, m) !== "no");
   const r = report.data;
+  // A viewer knows the base by the paths the machine's report names.
+  const base = Boolean(text) || (!operator && read.state === "declared" && Boolean(r?.paths.some((x) => !x.layerId)));
   const worst = r ? worstOf(r) : "notCompared";
   const st = states.find((s) => s.state === worst);
   const bad = r ? r.paths.filter((x) => x.state !== "matches").length : 0;
@@ -85,10 +91,10 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
         <section className="panel c8" aria-labelledby="mp-h">
           <div className="ph">
             <h2 id="mp-h">What reaches this machine</h2>
-            <span className="tag">{count((text ? 1 : 0) + parts.length)}</span>
+            <span className="tag">{count((base ? 1 : 0) + parts.length)}</span>
             <span className="sub">narrower wins: this machine, then a label, then the role, then the base</span>
           </div>
-          {!text && !parts.length ? (
+          {!base && !parts.length ? (
             <div className="empty-st">
               <p>No patch of the cluster&apos;s intent reaches {m.hostname}.</p>
               <button type="button" className="btn primary" onClick={onPatch}>
@@ -97,7 +103,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
             </div>
           ) : (
             <ol className="layers">
-              {text && (
+              {base && (
                 <li>
                   <div className="lh">
                     <b>All machines</b>
@@ -110,7 +116,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
                   {report.data && <MachinePartLine s={machinePartState(r, "")} />}
                   <details className="fold">
                     <summary>Text</summary>
-                    <pre className="code">{text}</pre>
+                    {text ? <pre className="code">{text}</pre> : <p className="dim">Only operators of this cluster read the text.</p>}
                   </details>
                 </li>
               )}
@@ -141,7 +147,7 @@ function MachinePatches({ m, c, onPatch }: { m: Machine; c: Cluster; onPatch(): 
                     ) : (
                       <details className="fold" open={mine}>
                         <summary>Text</summary>
-                        <pre className="code">{l.patches}</pre>
+                        {l.patches === undefined && !operator ? <p className="dim">Only operators of this cluster read the text.</p> : <pre className="code">{l.patches}</pre>}
                       </details>
                     )}
                   </li>

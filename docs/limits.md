@@ -166,6 +166,39 @@ In this version:
   recorded only for a machine that is in two views
   in a row. Gap markers (where the view jumped, and why) are recorded and
   not shown by the API ([ADR-0039](adr/0039-snapshot-commits.md)).
+- **What you write in free-form fields of an intent is stored by the hub
+  as written.** The hub refuses only the fields Talos redacts, the registry
+  credential documents and a private key it recognises. Files,
+  environments, manifests, arguments and a CRI fragment are kept in the
+  hub's database and its kept versions as you wrote them, with whatever
+  they hold; operators and admins of the cluster read them back, viewers do
+  not ([ADR-0101](adr/0101-owner-text.md)).
+- **A private key is recognised by its PEM header only**, or by one level of
+  base64 of a PEM block. A key in another encoding is kept as your text:
+  base64 of base64, a kubeconfig's `client-key-data`, ssh.com and PuTTY
+  keys, a WireGuard `PrivateKey` line, hex, raw DER. So is a value of a
+  field Talos redacts copied into a free-form field (the machine token
+  written into a file, for instance): only the field itself is refused.
+- **The names you write are read by viewers.** An intent's paths name the
+  keys of its maps and its document names as you wrote them: environment
+  variable names, label and annotation keys, header names, argument names,
+  `kind/name` of a named document. Paths and their states are read by every
+  viewer of the cluster; only the values are kept from them.
+- **A `RegistryTLSConfig` is refused whole, also when it holds only a CA.**
+  The same CA under `machine.registries.config` is kept. Write a
+  registry's CA there on Talos 1.13, and set the document with `talosctl`
+  on 1.14.
+- **The manage mode applies what you write where the field is live, as
+  written.** A credential in a registry mirror's URL, an extra argument with
+  a secret-named key, a time server URL with user information are stored,
+  compared and applied as you wrote them.
+- **The manage mode does not apply the owner's free-form fields.** Files,
+  environments, pods, a registry's configuration, log destinations, the
+  kubelet's credential provider and extra configuration, manifests and the
+  1.14 documents that hold them are stored and compared, and an apply that
+  changes one is refused until each is tried on a stand. A CRI fragment is
+  applied on Talos 1.14 only when every key it sets is on the reviewed list;
+  any other fragment is stored and compared, not applied.
 - **A cluster of more than 256 machines, or with more than 50000 fields of
   configuration over all its machines, is refused for its size.** The
   bounds keep the worst snapshot inside the memory the chart gives the hub

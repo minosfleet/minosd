@@ -139,8 +139,12 @@ func (s *Server) ListClusterIntentVersions(ctx context.Context, req server.ListC
 	if badPage != nil {
 		return server.ListClusterIntentVersions400ApplicationProblemPlusJSONResponse(problem(400, badPage.Error())), nil
 	}
+	text := readsText(ctx, req.ClusterId)
 	for i := range page {
 		judgeIntentVersion(&page[i], texts[i], false)
+		if !text {
+			versionWithoutText(&page[i])
+		}
 	}
 	return server.ListClusterIntentVersions200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
@@ -183,5 +187,8 @@ func (s *Server) GetClusterIntentVersion(ctx context.Context, req server.GetClus
 	}
 	judgeIntentVersion(view, text, true)
 	judgeVersionLayers(*view.Layers)
+	if !readsText(ctx, req.ClusterId) {
+		versionWithoutText(view)
+	}
 	return server.GetClusterIntentVersion200JSONResponse(*view), nil
 }

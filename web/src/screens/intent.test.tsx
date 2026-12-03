@@ -80,6 +80,8 @@ let readsFail = false;
 const noProblems = { lines: [{ line: "1.14", validated: true, problems: [] as unknown[] }] };
 /** What the stand-in's validation answers. */
 let validated: unknown = noProblems;
+/** Who the stand-in says the caller is; undefined: a caller with no grant. */
+let me: unknown;
 
 function json(status: number, body: unknown): Response {
   return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
@@ -121,6 +123,9 @@ function hub() {
           return json(200, { clusterId: "cl-a", status: "healthy", conditions: [], etcdMembers: [] });
         case `${api}/clusters/cl-a/components`:
           return json(200, { clusterId: "cl-a", kubernetes: "read", talosNotRead: [], components: [] });
+        case `${api}/me`:
+          if (me) return json(200, me);
+          break;
         case `${api}/machines/mc-2`:
           return json(200, machine);
         case `${api}/machines/mc-2/intent-report`:
@@ -157,6 +162,7 @@ afterEach(() => {
   allPaths = paths;
   readsFail = false;
   validated = noProblems;
+  me = undefined;
 });
 
 describe("the Intent tab", () => {
@@ -190,6 +196,30 @@ describe("the Intent tab", () => {
     expect(rows[0]?.querySelector("summary")?.textContent).toContain("machine.network.hostname");
     expect(rows[0]?.querySelector("summary")?.textContent).toContain("Talos hides this field");
     expect(rows[0]?.textContent).toContain("Replace the intent: this hub refuses this part.");
+  });
+
+  it("tells a viewer, whom the hub gives no text, that operators read it, and still names the base and its paths", async () => {
+    // The hub's read for a viewer: the same intent without its text and digest.
+    declared = { ...intent, patches: undefined, digest: undefined };
+    me = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
+    hub();
+    const { container } = show("/clusters/cl-a/intent");
+    await screen.findByText("Only operators and admins of this cluster read the text. Its paths and states are below.");
+    expect(container.textContent).not.toContain("time.example");
+    expect(screen.getByText(/the cluster's text · 3 paths/)).toBeTruthy();
+    expect(screen.queryByText("No text: the layers carry the intent.")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Edit text" })).toBeNull();
+    // The paths and their states are the viewer's as before.
+    expect((await screen.findAllByText("machine.network.nameservers")).length).toBeGreaterThan(0);
+  });
+
+  it("shows the text to an operator", async () => {
+    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    hub();
+    show("/clusters/cl-a/intent");
+    await screen.findAllByText("machine.network.nameservers");
+    expect(screen.queryByText(/Only operators and admins/)).toBeNull();
+    expect(await screen.findByText(/servers: \[time.example\]/)).toBeTruthy();
   });
 
   it("offers an empty editor and a replace with the etag for a stored text the hub refuses", async () => {
@@ -269,7 +299,7 @@ describe("the edit mode", () => {
     const rows = within(screen.getByRole("table", { name: "Refused parts" })).getAllByRole("row").slice(1);
     expect(rows.map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent))).toEqual([
       ["18", "cluster.secretboxEncryptionSecret", "Talos hides this field, so it could never be compared."],
-      ["24", "—", "Key material or a credential. Set secrets with talosctl."],
+      ["24", "—", "A private key. Set keys with talosctl."],
       ["30", "x", "Refused (aReasonFromANewerHub)."],
     ]);
     expect(document.body.textContent).not.toContain(echo);

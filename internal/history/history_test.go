@@ -173,3 +173,49 @@ func TestAVersionWhoseBeforeIsGoneOrRefusedListsNothing(t *testing.T) {
 		t.Errorf("a refused text before: %+v", bad)
 	}
 }
+
+// WithoutValues takes every value out of a version's entry, gives an entry
+// of another kind back as it is, and gives nothing of an entry it cannot
+// read.
+func TestWithoutValues(t *testing.T) {
+	item, err := VersionEntry(Entry{ID: "version-1", At: t0, Version: Version{Version: 1}}, Text{Text: "machine:\n  env:\n    DB_PASSWORD: hidden-value\n"}, nil, Namer{line: "1.14"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before, _ := item.MarshalJSON(); !strings.Contains(string(before), "hidden-value") {
+		t.Fatalf("the entry has no value to take out: %s", before)
+	}
+	out, err := WithoutValues(item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := out.MarshalJSON()
+	if strings.Contains(string(b), "hidden-value") || !strings.Contains(string(b), "machine.env.DB_PASSWORD") {
+		t.Errorf("without values: %s", b)
+	}
+	var change server.HistoryEntry
+	if err := change.UnmarshalJSON([]byte(`{"kind":"change","id":"ch-1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := WithoutValues(change); err != nil || !reflectEqualJSON(t, got, change) {
+		t.Errorf("a change entry: %v", err)
+	}
+	for _, raw := range []string{`{"kind":"version","paths":"hidden-value"}`, `{"paths":[{"value":"hidden-value"}]}`, `not json`} {
+		var bad server.HistoryEntry
+		_ = bad.UnmarshalJSON([]byte(raw))
+		got, err := WithoutValues(bad)
+		if err == nil {
+			t.Errorf("%s: no error", raw)
+		}
+		if b, _ := got.MarshalJSON(); strings.Contains(string(b), "hidden-value") {
+			t.Errorf("%s: an unreadable entry is given: %s", raw, b)
+		}
+	}
+}
+
+func reflectEqualJSON(t *testing.T, a, b server.HistoryEntry) bool {
+	t.Helper()
+	x, _ := a.MarshalJSON()
+	y, _ := b.MarshalJSON()
+	return string(x) == string(y)
+}

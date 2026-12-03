@@ -85,8 +85,12 @@ export function draftEdits(d: Draft): { document: string; path: string; value: s
   return [...d.values()].map((e) => ({ document: e.document, path: e.path, value: e.value, type: e.kind === "bool" || e.kind === "number" ? e.kind : "string" }));
 }
 
-/** Places the intent refuses whatever they hold: shown, never offered for editing. */
-const REFUSED = [/^machine\.registries\.config\{[^}]*\}\.(auth|tls)(\.|$)/, /^machine\.kubelet\.(extraConfig|credentialProviderConfig)(\.|\{|$)/, /^machine\.pods(\.|$)/];
+/**
+ * Places of the owner's free text that the manage mode does not change (the agent's live list refuses them
+ * until each is tried on a stand). An agent of this release does not report them; one of an earlier release
+ * still may, and the hub takes them: shown then, never offered for editing.
+ */
+const REFUSED = [/^machine\.registries\.config(\{|\.|$)/, /^machine\.kubelet\.(extraConfig|credentialProviderConfig)(\.|\{|$)/, /^machine\.(pods|logging)(\.|\{|$)/];
 
 const PLAIN = /^[A-Za-z][A-Za-z0-9]*$/;
 

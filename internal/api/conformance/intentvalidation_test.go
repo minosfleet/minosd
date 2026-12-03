@@ -114,7 +114,7 @@ func testIntentValidation(t *testing.T, h *harness) {
 		resp := validate(t, cl.Id, client.IntentValidationRequest{Patches: "cluster:\n  secret: c2VjcmV0LXZhbHVl\n", TalosLines: &[]string{"1.14"}})
 		wantStatus(t, "refused", resp.StatusCode(), http.StatusUnprocessableEntity, resp.Body)
 		r := resp.ApplicationproblemJSON422.Refused
-		if r == nil || len(*r) != 1 || (*r)[0].Reason != client.KeyMaterial || (*r)[0].Path == nil || *(*r)[0].Path != "cluster.secret" {
+		if r == nil || len(*r) != 1 || (*r)[0].Reason != client.RedactedPath || (*r)[0].Path == nil || *(*r)[0].Path != "cluster.secret" {
 			t.Errorf("refused: %s", resp.Body)
 		}
 		if strings.Contains(string(resp.Body), "c2VjcmV0") {

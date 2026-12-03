@@ -143,7 +143,7 @@ func TestIntentFormatAndRewrite(t *testing.T) {
 	})
 	t.Run("a text a save refuses is said by line and reason, never by value", func(t *testing.T) {
 		code, out, errOut := run("intent", "format", "--cluster-id", empty, "-f", patchesFile(t, "cluster:\n  secret: c2VjcmV0LXZhbHVl\n"))
-		if code != 1 || out != "" || !strings.Contains(errOut, "line 2 cluster.secret: keyMaterial") || strings.Contains(errOut, "c2VjcmV0") {
+		if code != 1 || out != "" || !strings.Contains(errOut, "line 2 cluster.secret: redactedPath") || strings.Contains(errOut, "c2VjcmV0") {
 			t.Fatalf("code %d\n%s\n%s", code, out, errOut)
 		}
 	})

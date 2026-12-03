@@ -87,6 +87,9 @@ const versions: Record<string, object> = {
 
 let shown: object[] = feed;
 const asked: URL[] = [];
+const operator = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+/** Who the stand-in says the caller is: the hub gives a version's text to an operator only. */
+let me: object = operator;
 
 function hub() {
   vi.stubGlobal(
@@ -97,6 +100,7 @@ function hub() {
       const path = url.pathname;
       const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
       if (path === `${api}/clusters/cl-a`) return ok(cluster);
+      if (path === `${api}/me`) return ok(me);
       if (path === `${api}/clusters/cl-a/history`) {
         const kinds = url.searchParams.getAll("kind");
         return ok({ items: kinds.length ? shown.filter((e) => kinds.includes((e as { kind: string }).kind)) : shown });
@@ -125,6 +129,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   shown = feed;
   asked.length = 0;
+  me = operator;
 });
 
 /** Every row of the table opened, then each entry's text: its row and the details below it. */
@@ -235,6 +240,17 @@ describe("the Activity page", () => {
     fireEvent.click(texts[1] as HTMLElement); // the version's own, after the apply's
     const pre = await screen.findByLabelText("Version 2");
     expect(pre.textContent).toBe("machine:\n  certSANs: [b.example]\n# layer ly-1, role worker\nmachine:\n  install:\n    wipe: false\n");
+  });
+
+  it("tells a viewer, whom the hub gives no text, that operators read it", async () => {
+    me = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
+    hub();
+    show();
+    await entriesOpened();
+    const texts = await screen.findAllByRole("button", { name: "Text" });
+    fireEvent.click(texts[1] as HTMLElement);
+    expect(await screen.findByText("Only operators and admins of this cluster read the text of a version.")).toBeTruthy();
+    expect(screen.queryByLabelText("Version 2")).toBeNull();
   });
 
   it("asks the hub for one kind when a filter is chosen", async () => {
