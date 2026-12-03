@@ -33,6 +33,8 @@ certificate is picked up by the next pass.
 |---|---|---|
 | The machines of the cluster | resource `Members` | `talos/member` |
 | What each machine runs | `Version` | `talos/version` |
+| The release of its running kernel | `Read` of the one file `/proc/sys/kernel/osrelease` (needs `os:admin`; a test holds the agent to that path) | field `kernel` of `talos/version`, to a hub that takes it |
+| When it booted | `SystemStat`, its `boot_time` only | field `bootTime` of `talos/machine-status`, to a hub that takes it |
 | Its stage and what keeps it from ready | resource `MachineStatus` | `talos/machine-status` |
 | Its services and their health | `ServiceList` | `talos/service` |
 | etcd members, on control plane machines | `EtcdMemberList` | `talos/etcd-member` |
