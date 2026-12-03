@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
@@ -13,6 +14,7 @@ import (
 // FormatIntentText lays out, orders or rewrites a text with the hub's own
 // code, on the server's machines and settings. Nothing is kept.
 func (s *Server) FormatIntentText(ctx context.Context, req server.FormatIntentTextRequestObject) (server.FormatIntentTextResponseObject, error) {
+	httpapi.ChangesNothing(ctx) // as the hub: a proposal leaves no audit entry
 	body := *req.Body
 	if refused := checkText(body.Patches); refused != nil {
 		return server.FormatIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil

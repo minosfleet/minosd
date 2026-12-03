@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
@@ -18,6 +19,7 @@ import (
 // is answered as a save would answer it. A rewrite's validation runs after
 // the read's transaction, bounded in time.
 func (s *Server) FormatIntentText(ctx context.Context, req server.FormatIntentTextRequestObject) (server.FormatIntentTextResponseObject, error) {
+	httpapi.ChangesNothing(ctx) // it only proposes a text
 	body := *req.Body
 	if refused := checkText(body.Patches); refused != nil {
 		return server.FormatIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil

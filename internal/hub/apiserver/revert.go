@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	core "github.com/minosfleet/minosd/internal/intent"
@@ -105,6 +106,9 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		return server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a path is chosen for twice"), nil)), nil
 	}
 	dryRun := body.DryRun != nil && *body.DryRun
+	if dryRun {
+		httpapi.ChangesNothing(ctx)
+	}
 	conflict := func(detail string, err error) {
 		resp = server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, detail), err))
 	}

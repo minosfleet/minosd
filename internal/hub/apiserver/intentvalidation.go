@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
@@ -15,6 +16,9 @@ import (
 // as a save would answer it, never validated. The validation runs after
 // the read's transaction, bounded in time.
 func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateIntentTextRequestObject) (server.ValidateIntentTextResponseObject, error) {
+	// A check stores nothing: the console sends one per pause in typing,
+	// and the audit log is for what changed.
+	httpapi.ChangesNothing(ctx)
 	body := *req.Body
 	if refused := checkText(body.Patches); refused != nil {
 		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil

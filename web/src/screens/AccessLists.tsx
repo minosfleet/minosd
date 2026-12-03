@@ -424,14 +424,20 @@ function seconds(iso: string): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
 }
 
-/** Who did it: the kind as an icon, the id; a user links to their page. */
-function AuditActor({ a }: { a: AuditEvent["actor"] }) {
+/**
+ * Who did it: the kind as an icon, a user by the name the hub gives (the id as its title, or beside
+ * it with full), linking to their page; else the id.
+ */
+function AuditActor({ a, full = false }: { a: AuditEvent["actor"]; full?: boolean }) {
   return (
     <WhoIcon kind={a.kind}>
       {a.kind === "user" && a.id ? (
-        <Link className="mono" to={`/access/users/${encodeURIComponent(a.id)}`} title={a.id}>
-          {a.id}
-        </Link>
+        <>
+          <Link className={a.name ? undefined : "mono"} to={`/access/users/${encodeURIComponent(a.id)}`} title={a.id}>
+            {a.name ?? a.id}
+          </Link>
+          {full && a.name && <span className="dim mono small"> {a.id}</span>}
+        </>
       ) : a.id ? (
         <span className="mono" title={`${a.kind} ${a.id}`}>
           {a.id}
@@ -555,7 +561,7 @@ export function Audit() {
           <Details
             items={[
               ["Time", <><span className="mono" data-row>{seconds(entry.time)}</span> <span className="dim" data-row>{ago(entry.time, now)} ago</span></>],
-              ["Actor", <AuditActor a={entry.actor} />],
+              ["Actor", <AuditActor a={entry.actor} full />],
               ["Action", <span className="mono" data-row>{entry.action}</span>],
               ["Object", <AuditObject r={entry.resource} names={names} />],
               ["Status", <><span className="mono" data-row>{entry.status}</span> · <StateBadge tone={outcomeTone[entry.outcome] ?? "off"} word={entry.outcome} /></>],

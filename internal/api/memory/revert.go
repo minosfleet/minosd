@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
@@ -26,11 +27,14 @@ func memoryParts(v server.ClusterIntentVersion) []core.RevertPart {
 // RevertClusterIntent makes the version that reverts an apply, as the hub
 // does. The in-memory server keeps nothing of the machines before an
 // apply, so every path the reverted version added is unknown here.
-func (s *Server) RevertClusterIntent(_ context.Context, req server.RevertClusterIntentRequestObject) (server.RevertClusterIntentResponseObject, error) {
+func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClusterIntentRequestObject) (server.RevertClusterIntentResponseObject, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	body := req.Body
+	if body.DryRun != nil && *body.DryRun {
+		httpapi.ChangesNothing(ctx) // as the hub: a dry run leaves no audit entry
+	}
 	choices, err := intent.RevertChoices(body.Choices)
 	if err != nil {
 		return server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a path is chosen for twice"), nil)), nil

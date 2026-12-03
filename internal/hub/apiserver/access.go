@@ -1188,6 +1188,19 @@ func auditView(e store.AuditEvent) server.AuditEvent {
 	return out
 }
 
+// nameAuditActors sets the names of the user actors of a page of the audit
+// log, reading each user once.
+func nameAuditActors(ctx context.Context, q store.Queries, items []server.AuditEvent) error {
+	n := userNames{}
+	for i := range items {
+		if err := n.read(ctx, q, &items[i].Actor); err != nil {
+			return err
+		}
+		n.fill(&items[i].Actor)
+	}
+	return nil
+}
+
 // auditBatch is how many entries of the audit log are read from the store at
 // a time. The log only grows, so it is never read whole: a list walks it in
 // its order, a batch at a time, until it has one page.
@@ -1244,8 +1257,7 @@ func (s *Server) ListAuditEvents(ctx context.Context, req server.ListAuditEvents
 	words := search.Parse(p.Q)
 	err := s.store.Read(ctx, func(q store.Queries) error {
 		items, more = items[:0], false
-		// The names of user actors, for the search; the entries are
-		// answered as they are stored, without them.
+		// The names of user actors, for the search.
 		people, err := personNamesFor(ctx, q, p.Q)
 		if err != nil {
 			return err
@@ -1296,6 +1308,12 @@ func (s *Server) ListAuditEvents(ctx context.Context, req server.ListAuditEvents
 	if err != nil {
 		return nil, err
 	}
+	// Who did it, as a person reads it: the user's name as the hub holds
+	// it now, read after the page is chosen (the search above matched the
+	// same names).
+	if err := s.store.Read(ctx, func(q store.Queries) error { return nameAuditActors(ctx, q, items) }); err != nil {
+		return nil, err
+	}
 	var next *string
 	if more {
 		last := items[len(items)-1]
@@ -1316,7 +1334,11 @@ func (s *Server) GetAuditEvent(ctx context.Context, req server.GetAuditEventRequ
 		if err != nil {
 			return err
 		}
-		resp = server.GetAuditEvent200JSONResponse(auditView(row))
+		e := auditView(row)
+		if err := nameActors(ctx, q, &e.Actor); err != nil {
+			return err
+		}
+		resp = server.GetAuditEvent200JSONResponse(e)
 		return nil
 	})
 	return resp, err
