@@ -37,7 +37,7 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
     case "redactedPath":
       return "Talos hides this field, so it could never be compared.";
     case "secretField":
-      return "Refused whatever it holds (files, manifests, environment), or a CRI fragment with a key not on the list. Set it with talosctl.";
+      return "Refused whatever it holds (files, manifests, environment), or a CRI fragment that holds more than its reviewed keys. Set it with talosctl.";
     case "json6902":
       return "A JSON patch. Write it as a strategic-merge patch.";
     case "notYaml":
