@@ -1,0 +1,23 @@
+-- name: InsertUpgradeRequest :exec
+INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,
+    cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetUpgradeRequest :one
+SELECT * FROM upgrade_requests WHERE id = ?;
+
+-- name: ListUpgradeRequests :many
+SELECT * FROM upgrade_requests WHERE cluster_id = ? ORDER BY created_at, id;
+
+-- name: ListOpenUpgradeRequestsOfCluster :many
+SELECT * FROM upgrade_requests WHERE cluster_id = ? AND state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id;
+
+-- name: UpdateUpgradeRequest :execrows
+UPDATE upgrade_requests SET state = ?, reason = ?, cancel_requested = ?, canceled_by_kind = ?, canceled_by_id = ?, updated_at = ?, sent_at = ?, sent_epoch = ?, started_at = ?, heard_at = ?, ended_at = ?, machines = ?
+WHERE id = ?;
+
+-- name: DeleteUpgradeRequestsBeyond :many
+DELETE FROM upgrade_requests AS d
+WHERE d.cluster_id = sqlc.arg(cluster_id) AND d.state IN ('done', 'failed', 'canceled') AND d.id NOT IN (
+    SELECT k.id FROM upgrade_requests AS k WHERE k.cluster_id = sqlc.arg(cluster_id) ORDER BY k.created_at DESC, k.id DESC LIMIT sqlc.arg(keep))
+RETURNING id;
