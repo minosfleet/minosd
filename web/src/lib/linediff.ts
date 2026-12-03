@@ -83,12 +83,12 @@ export function dropsAValue(diff: DiffLine[] | null): boolean {
     return false;
   }
   const keyOf = (t: string) => /^(\s*(?:- )?)([^#:\s][^:]*):\s+(?!#)\S/.exec(t);
-  const added = new Set(diff.filter((d) => d.op === "+").map((d) => keyOf(d.text)).filter((m) => m !== null).map((m) => m[1] + m[2]));
+  const added = new Set(diff.filter((d) => d.op === "+").map((d) => keyOf(d.text)).filter((m) => m !== null).map((m) => `${m[1] ?? ""}${m[2] ?? ""}`));
   return diff.some((d) => {
     if (d.op !== "-") {
       return false;
     }
     const m = keyOf(d.text);
-    return m !== null && !added.has(m[1] + m[2]);
+    return m !== null && !added.has(`${m[1] ?? ""}${m[2] ?? ""}`);
   });
 }
