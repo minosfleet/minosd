@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/cosi-project/runtime/pkg/safe"
+	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	"github.com/siderolabs/talos/pkg/machinery/resources/k8s"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -22,6 +23,11 @@ func reads(ctx context.Context, c *client.Client) {
 	// A file other than the kernel's release, and a path made at run time.
 	_, _ = c.Read(ctx, "/etc/shadow")
 	_, _ = c.Read(ctx, path(ctx))
+	// The gRPC call with a request made elsewhere: its path is not seen.
+	req := &machine.ReadRequest{Path: kernel}
+	_, _ = c.MachineClient.Read(ctx, req)
 }
+
+const kernel = "/proc/sys/kernel/osrelease"
 
 func path(context.Context) string { return "/proc/self/environ" }
