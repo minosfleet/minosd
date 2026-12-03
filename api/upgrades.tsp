@@ -1,0 +1,551 @@
+// Upgrade requests: the owner asks the agent of a cluster in the manage mode
+// to upgrade Talos on the cluster's machines to a version, one machine at a
+// time (control planes), then a first worker alone, then workers in
+// batches. This is the hub's side only: no agent runs an upgrade request
+// yet, so a request stays pending until it is canceled. What comes back,
+// when an agent does run them, is a state per machine from closed lists,
+// never a text of Talos.
+
+import "@typespec/http";
+import "@typespec/openapi";
+
+using Http;
+using OpenAPI;
+
+namespace Minosd;
+
+/** What an upgrade request upgrades. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["UpgradeKindTalos"])
+enum UpgradeKind {
+  /** Talos Linux on the machines, by its installer. */
+  talos,
+}
+
+/** Where an upgrade request is. */
+// The Go names say whose values they are: several are also states of apply requests.
+@extension(
+  "x-enum-varnames",
+  #[
+    "UpgradePending",
+    "UpgradeSent",
+    "UpgradeRunning",
+    "UpgradePaused",
+    "UpgradeDone",
+    "UpgradeFailed",
+    "UpgradeCanceled"
+  ]
+)
+enum UpgradeRequestState {
+  /** Created; the cluster's agent has not taken it yet. No agent of this release takes upgrade requests: one stays pending until it is canceled. */
+  pending,
+
+  /** Given to the cluster's agent, which has not said yet that it runs it. */
+  sent,
+
+  /** The agent runs it: control planes one at a time, then a first worker alone, then workers one at a time or in batches. */
+  running,
+
+  /** The agent stopped after the first worker, as the request asked (pauseAfterFirstWorker), and waits for a resume or a cancel. */
+  paused,
+
+  /** Every machine runs the version, or ran it already. Final. */
+  done,
+
+  /** It ended without every machine upgraded; reason says why. Final. */
+  failed,
+
+  /** Canceled by a caller before it ended; machines not reached were not touched. Final. */
+  canceled,
+}
+
+/** Why an upgrade request is failed or canceled. */
+// The Go names say whose values they are: several are also reasons of apply requests.
+@extension(
+  "x-enum-varnames",
+  #[
+    "UpgradeReasonAgentLost",
+    "UpgradeReasonAgentObserves",
+    "UpgradeReasonCanceled",
+    "UpgradeReasonMachineFailed",
+    "UpgradeReasonRolledBackByTalos",
+    "UpgradeReasonDrainBlocked",
+    "UpgradeReasonGateFailed",
+    "UpgradeReasonPathRefused",
+    "UpgradeReasonSignatureRefused",
+    "UpgradeReasonRefused"
+  ]
+)
+enum UpgradeRequestReason {
+  /** The hub has not heard of the request from the agent for ten minutes while it was sent or running. */
+  agentLost,
+
+  /** The cluster's agent says it observes: the owner switched the manage mode off, and it runs nothing. */
+  agentObserves,
+
+  /** A caller canceled it, or the cluster's setting apply went to report. */
+  canceled,
+
+  /** A machine did not end upgraded and the rollout stopped there: see the machines. */
+  machineFailed,
+
+  /** A machine booted its previous version again after the reboot (Talos rolled it back), and the rollout stopped there. */
+  rolledBackByTalos,
+
+  /** A machine could not be drained within drainTimeoutSeconds (a disruption budget, for one), and the rollout stopped there. */
+  drainBlocked,
+
+  /** A health gate (etcd, the control planes, the machine or its node) did not pass, and the rollout stopped there. */
+  gateFailed,
+
+  /** The agent refused the rollout before it changed any machine: Talos does not support the step from a machine's version to toVersion. */
+  pathRefused,
+
+  /** The agent refused the rollout before it changed any machine: the signature of the installer image did not verify. */
+  signatureRefused,
+
+  /** The agent refused the rollout for another reason it does not send. */
+  refused,
+}
+
+/** Where a machine is in an upgrade, as the agent says. */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #[
+    "MachineUpgradePending",
+    "MachineUpgradeInstalling",
+    "MachineUpgradeInstalled",
+    "MachineUpgradeCordoned",
+    "MachineUpgradeDraining",
+    "MachineUpgradeRebooting",
+    "MachineUpgradeChecking",
+    "MachineUpgradeDone",
+    "MachineUpgradeFailed",
+    "MachineUpgradeRolledBackByTalos",
+    "MachineUpgradeInstalledNotRebooted",
+    "MachineUpgradeSkipped",
+    "MachineUpgradeNotChosen"
+  ]
+)
+enum MachineUpgradeState {
+  /** Not reached yet. */
+  pending,
+
+  /** The installer of the version is being pulled and installed, without a reboot. */
+  installing,
+
+  /** The version is installed and the machine has not rebooted into it yet. */
+  installed,
+
+  /** The machine's node is cordoned. */
+  cordoned,
+
+  /** The machine's node is being drained. */
+  draining,
+
+  /** The machine is rebooting into the version. */
+  rebooting,
+
+  /** The machine booted again; its version and its health gates are being read. */
+  checking,
+
+  /** The machine runs the version, and its node was uncordoned. */
+  done,
+
+  /** The machine did not end upgraded; reason says why. */
+  failed,
+
+  /** The machine booted its previous version again after the reboot. */
+  rolledBackByTalos,
+
+  /** The version is installed and the machine was not rebooted into it (the rollout stopped first): it boots the version at its next reboot. */
+  installedNotRebooted,
+
+  /** Not touched: the rollout stopped before it, or it ran the version already. */
+  skipped,
+
+  /** Not part of this request: it names other machines. Nothing was done to the machine. */
+  notChosen,
+}
+
+/** One machine of an upgrade, as the agent last reported it. */
+model MachineUpgradeProgress {
+  /** The machine's address as the agent names it, the address it is read at. */
+  @minLength(1)
+  @maxLength(64)
+  machine: string;
+
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+
+  controlPlane: boolean;
+  state: MachineUpgradeState;
+
+  /** Why the machine is in its state, as one word of the agent's closed list; never a text of Talos. */
+  @pattern("^[a-zA-Z]{1,64}$")
+  reason?: string;
+
+  /** The Talos version the machine ran before it was upgraded. */
+  @maxLength(64)
+  fromVersion?: string;
+
+  /** When the agent began the machine, by the agent's clock. */
+  startedAt?: utcDateTime;
+
+  /** When the machine ended, by the agent's clock. */
+  endedAt?: utcDateTime;
+}
+
+/**
+ * The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
+ * control planes first, one at a time, then a first worker alone, then workers one at a time or in
+ * batches (workersAtOnce); each machine installed without a reboot, then (when drain is true)
+ * cordoned and drained, rebooted, checked to run the version and pass the health gates, and
+ * uncordoned. The request is the record of that work: it is created pending, and its state and
+ * its machines change as the agent reports.
+ *
+ * A request is made only when the cluster's setting apply is onRequest, its agent said in its
+ * session that it is in the manage mode (which the owner sets in the cluster; the hub cannot), and
+ * no other upgrade request, apply request or agent update of the cluster is unfinished. One of them
+ * runs at a time.
+ *
+ * No agent of this release takes upgrade requests: a request stays pending, with no machines, until
+ * a caller cancels it. While it is pending it holds the cluster's one place: no apply request and
+ * no agent update is made until it is canceled.
+ */
+model UpgradeRequest {
+  /** Identifier assigned by the server; never given to another object. */
+  @visibility(Lifecycle.Read)
+  @minLength(1)
+  id: string;
+
+  @visibility(Lifecycle.Read)
+  clusterId: string;
+
+  @visibility(Lifecycle.Read)
+  kind: UpgradeKind;
+
+  /** The version to upgrade to, as the request named it (`v1.14.7`). */
+  @visibility(Lifecycle.Read)
+  @maxLength(64)
+  toVersion: string;
+
+  /** The request allows toVersion to be a pre-release (`v1.15.0-beta.1`). */
+  @visibility(Lifecycle.Read)
+  allowPreRelease: boolean;
+
+  /**
+   * The machines the request is limited to, by their ids (a machine's id as the machines of the
+   * cluster read it), in the order they were sent. Absent: every machine of the cluster.
+   */
+  @visibility(Lifecycle.Read)
+  @minItems(1)
+  @maxItems(256)
+  machineIds?: string[];
+
+  /** How many workers go at once after the first worker, as an apply request takes it. Absent: one at a time. */
+  @visibility(Lifecycle.Read)
+  @pattern("^([1-9]|[1-4][0-9]|50)%?$")
+  workersAtOnce?: string;
+
+  /** Each machine's node is cordoned and drained before its reboot. */
+  @visibility(Lifecycle.Read)
+  drain: boolean;
+
+  /** How long a drain may take before the rollout stops (drainBlocked). */
+  @visibility(Lifecycle.Read)
+  @minValue(60)
+  @maxValue(3600)
+  drainTimeoutSeconds: int32;
+
+  /** The agent stops after the first worker (paused) until a caller resumes the request. */
+  @visibility(Lifecycle.Read)
+  pauseAfterFirstWorker: boolean;
+
+  /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. */
+  @visibility(Lifecycle.Read)
+  allowTwoControlPlanes: boolean;
+
+  @visibility(Lifecycle.Read)
+  state: UpgradeRequestState;
+
+  /** Present when state is failed or canceled. */
+  @visibility(Lifecycle.Read)
+  reason?: UpgradeRequestReason;
+
+  /**
+   * A caller asked to cancel the request after it was given to the agent: the agent begins no
+   * further machine, and ends the machine it is on before it stops.
+   */
+  @visibility(Lifecycle.Read)
+  cancelRequested: boolean;
+
+  /** Who made the request. */
+  @visibility(Lifecycle.Read)
+  requestedBy: Actor;
+
+  /** Who canceled it, when someone did. */
+  @visibility(Lifecycle.Read)
+  canceledBy?: Actor;
+
+  @visibility(Lifecycle.Read)
+  createdAt: utcDateTime;
+
+  /** When the state or the machines last changed. */
+  @visibility(Lifecycle.Read)
+  updatedAt: utcDateTime;
+
+  /** When the agent said that it runs it. */
+  @visibility(Lifecycle.Read)
+  startedAt?: utcDateTime;
+
+  /** When it reached a final state. */
+  @visibility(Lifecycle.Read)
+  endedAt?: utcDateTime;
+
+  /**
+   * The machines of the rollout as the agent last reported them, in the order the agent takes them.
+   * Empty until an agent reports: no agent of this release does.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(256)
+  machines: MachineUpgradeProgress[];
+}
+
+/** The fields a client sends to create an upgrade request. */
+model UpgradeRequestCreate {
+  kind: UpgradeKind;
+
+  /**
+   * The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
+   * allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422.
+   */
+  @minLength(1)
+  @maxLength(64)
+  toVersion: string;
+
+  /** Allow toVersion to be a pre-release. */
+  allowPreRelease?: boolean = false;
+
+  /**
+   * Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
+   * read it); each once, each a machine of the cluster now. Absent: every machine of the cluster.
+   */
+  @minItems(1)
+  @maxItems(256)
+  machineIds?: string[];
+
+  /**
+   * How many workers go at once after the first worker passed: a number of machines from 1 to 50
+   * (`"5"`), or a percentage of the chosen workers from 1 to 50 (`"10%"`), rounded up and never
+   * below one machine. Absent: one at a time. Control planes always go one at a time, and the first
+   * worker alone.
+   */
+  @pattern("^([1-9]|[1-4][0-9]|50)%?$")
+  workersAtOnce?: string;
+
+  /** Cordon and drain each machine's node before its reboot. */
+  drain?: boolean = true;
+
+  /** How long a drain may take, in seconds, before the rollout stops. */
+  @minValue(60)
+  @maxValue(3600)
+  drainTimeoutSeconds?: int32 = 600;
+
+  /** Stop after the first worker until a caller resumes the request. */
+  pauseAfterFirstWorker?: boolean = false;
+
+  /** Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots. */
+  allowTwoControlPlanes?: boolean = false;
+}
+
+/** Which rule refused the body of an upgrade request (422). */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #[
+    "UpgradeRuleNotAVersion",
+    "UpgradeRulePreRelease",
+    "UpgradeRuleUnknownMachine",
+    "UpgradeRuleMachineTwice",
+    "UpgradeRuleNoMachine"
+  ]
+)
+enum UpgradeCreateRule {
+  /** toVersion is not `v` and three numbers, with an optional pre-release. */
+  notAVersion,
+
+  /** toVersion is a pre-release and allowPreRelease is not true. */
+  preRelease,
+
+  /** A machine id is not one of the cluster's machines now. */
+  unknownMachine,
+
+  /** A machine id is named more than once. */
+  machineTwice,
+
+  /** The list names no machine: leave it out for a request of every machine. */
+  noMachine,
+}
+
+/**
+ * Problem details of an upgrade request the hub refused for its body (422). rule is present when a
+ * rule of the body refused it, and absent when the 422 has another cause (an Idempotency-Key sent
+ * before with another body, or a workersAtOnce the schema let through and the hub refuses).
+ */
+model UpgradeCreateProblem {
+  ...Problem;
+  rule?: UpgradeCreateRule;
+}
+
+/** An upgrade request refused for its body. */
+@error
+model UpgradeCreateRefusedResponse {
+  @statusCode statusCode: 422;
+  @header contentType: "application/problem+json";
+  @body body: UpgradeCreateProblem;
+}
+
+/** Why an upgrade request was not made, canceled or resumed (409). */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #[
+    "UpgradeConflictApplyOff",
+    "UpgradeConflictAgentObserves",
+    "UpgradeConflictRequestOpen",
+    "UpgradeConflictApplyOpen",
+    "UpgradeConflictAgentUpdateOpen",
+    "UpgradeConflictEnded",
+    "UpgradeConflictNotPaused"
+  ]
+)
+enum UpgradeConflict {
+  /** The cluster's setting apply is report: the hub takes no upgrade request for it. */
+  applyOff,
+
+  /** The cluster's agent observes, or has not said its mode in a session: the owner switches it to the manage mode in the cluster. */
+  agentObserves,
+
+  /** Another upgrade request of the cluster is not finished. */
+  requestOpen,
+
+  /** An apply request of the cluster is not finished. */
+  applyOpen,
+
+  /** An agent update of the cluster is not finished: its agent's pod is about to be replaced. */
+  agentUpdateOpen,
+
+  /** The request has ended already and cannot be canceled. */
+  ended,
+
+  /** The request is not paused: only a paused request is resumed. */
+  notPaused,
+}
+
+/** Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it. */
+model UpgradeProblem {
+  ...Problem;
+  conflict: UpgradeConflict;
+}
+
+/** A refused upgrade request, cancel or resume. */
+@error
+model UpgradeConflictResponse {
+  @statusCode statusCode: 409;
+  @header contentType: "application/problem+json";
+  @body body: UpgradeProblem;
+}
+
+enum UpgradeRequestSort {
+  createdAt: "createdAt",
+  createdAtDesc: "-createdAt",
+}
+
+@route("/clusters/{clusterId}/upgrade-requests")
+@tag("Upgrade requests")
+interface UpgradeRequests {
+  /**
+   * Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+   * with the request, pending; poll it or follow the event stream until its state is final. A
+   * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+   * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+   * the agent takes the request, and no agent of this release takes one: it stays pending until it
+   * is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+   * ended are deleted.
+   */
+  @operationId("createUpgradeRequest")
+  @post
+  create(
+    ...ClusterPath,
+    ...IdempotencyKeyHeader,
+    @bodyRoot request: UpgradeRequestCreate,
+  ):
+    | {
+        @statusCode statusCode: 201;
+        @header("Location") location: string;
+        @body body: UpgradeRequest;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | UpgradeConflictResponse
+    | UpgradeCreateRefusedResponse;
+
+  /** List the cluster's upgrade requests, newest first by default. */
+  @operationId("listUpgradeRequests")
+  @get
+  list(
+    ...ClusterPath,
+    ...PageParams,
+    @query sort?: UpgradeRequestSort = UpgradeRequestSort.createdAtDesc,
+    @query(#{ explode: true }) state?: UpgradeRequestState[],
+  ): PageResponse<UpgradeRequest> | CommonErrors | ProblemResponse<404>;
+
+  /** Read one upgrade request. */
+  @operationId("getUpgradeRequest")
+  @get
+  @route("/{id}")
+  get(...ClusterPath, @path id: string):
+    | {
+        @statusCode statusCode: 200;
+        @body body: UpgradeRequest;
+      }
+    | CommonErrors
+    | ProblemResponse<404>;
+
+  /**
+   * Cancel an upgrade request. One that was not given to the agent (pending) ends canceled at once;
+   * one that was given to it (sent, running or paused) is marked cancelRequested and ends when the
+   * agent reports that it stopped. Canceling a canceled request, also a second time, returns it;
+   * one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
+   */
+  @operationId("cancelUpgradeRequest")
+  @post
+  @route("/{id}/cancel")
+  cancel(...ClusterPath, @path id: string):
+    | {
+        @statusCode statusCode: 200;
+        @body body: UpgradeRequest;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | UpgradeConflictResponse;
+
+  /**
+   * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+   * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
+   * it is.
+   */
+  @operationId("resumeUpgradeRequest")
+  @post
+  @route("/{id}/resume")
+  resume(...ClusterPath, @path id: string):
+    | {
+        @statusCode statusCode: 200;
+        @body body: UpgradeRequest;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | UpgradeConflictResponse;
+}

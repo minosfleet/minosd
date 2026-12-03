@@ -105,6 +105,9 @@ enum ResourceKind {
 
   /** A cluster's agent update; id is the update's id. */
   agentUpdate,
+
+  /** A cluster's upgrade request; id is the request's id. */
+  upgradeRequest,
 }
 
 enum ResourceAction {

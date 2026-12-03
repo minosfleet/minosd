@@ -109,6 +109,7 @@ import type {
   ListOperationsParams,
   ListRoleBindingsParams,
   ListTokensParams,
+  ListUpgradeRequestsParams,
   ListUsersParams,
   LoginCodeExchange,
   Machine,
@@ -129,6 +130,11 @@ import type {
   TokenCreate,
   TokenIssued,
   TokenPage,
+  UpgradeCreateProblem,
+  UpgradeProblem,
+  UpgradeRequest,
+  UpgradeRequestCreate,
+  UpgradeRequestPage,
   User,
   UserCreate,
   UserPage,
@@ -5363,6 +5369,502 @@ export function useGetClusterSettings<TData = Awaited<ReturnType<typeof getClust
 
 
 
+
+export const getCreateUpgradeRequestUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-requests`
+}
+
+/**
+ * Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+ * with the request, pending; poll it or follow the event stream until its state is final. A
+ * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+ * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+ * the agent takes the request, and no agent of this release takes one: it stays pending until it
+ * is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+ * ended are deleted.
+ */
+export const createUpgradeRequest = async (clusterId: string,
+    upgradeRequestCreate: UpgradeRequestCreate, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequest> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<UpgradeRequest>(getCreateUpgradeRequestUrl(clusterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(upgradeRequestCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateUpgradeRequestMutationKey = () => ['createUpgradeRequest'] as const;
+
+export const getCreateUpgradeRequestMutationOptions = <TError = Problem | UpgradeProblem | UpgradeCreateProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createUpgradeRequest>>, TError,CreateUpgradeRequestMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createUpgradeRequest>>, TError,CreateUpgradeRequestMutationVariables, TContext> => {
+
+const mutationKey = getCreateUpgradeRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createUpgradeRequest>>, CreateUpgradeRequestMutationVariables> = (props) => {
+          const {clusterId,data} = props ?? {};
+
+          return  createUpgradeRequest(clusterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateUpgradeRequestMutationResult = NonNullable<Awaited<ReturnType<typeof createUpgradeRequest>>>
+    export type CreateUpgradeRequestMutationBody = UpgradeRequestCreate
+    export type CreateUpgradeRequestMutationError = Problem | UpgradeProblem | UpgradeCreateProblem
+    export type CreateUpgradeRequestMutationVariables = {clusterId: string;data: UpgradeRequestCreate}
+
+    /**
+ * Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+ * with the request, pending; poll it or follow the event stream until its state is final. A
+ * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+ * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+ * the agent takes the request, and no agent of this release takes one: it stays pending until it
+ * is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+ * ended are deleted.
+ */
+export const useCreateUpgradeRequest = <TError = Problem | UpgradeProblem | UpgradeCreateProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createUpgradeRequest>>, TError,CreateUpgradeRequestMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createUpgradeRequest>>,
+        TError,
+        CreateUpgradeRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateUpgradeRequestMutationOptions(options), queryClient);
+    }
+
+export const getListUpgradeRequestsUrl = (clusterId: string,
+    params?: ListUpgradeRequestsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["state"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/upgrade-requests?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/upgrade-requests`
+}
+
+/**
+ * List the cluster's upgrade requests, newest first by default.
+ */
+export const listUpgradeRequests = async (clusterId: string,
+    params?: ListUpgradeRequestsParams, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequestPage> => {
+
+  return apiFetch<UpgradeRequestPage>(getListUpgradeRequestsUrl(clusterId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListUpgradeRequestsQueryKey = (clusterId: string,
+    params?: ListUpgradeRequestsParams,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/upgrade-requests`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListUpgradeRequestsQueryOptions = <TData = Awaited<ReturnType<typeof listUpgradeRequests>>, TError = Problem>(clusterId: string,
+    params?: ListUpgradeRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeRequests>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListUpgradeRequestsQueryKey(clusterId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listUpgradeRequests>>> = ({ signal }) => listUpgradeRequests(clusterId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listUpgradeRequests>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListUpgradeRequestsQueryResult = NonNullable<Awaited<ReturnType<typeof listUpgradeRequests>>>
+export type ListUpgradeRequestsQueryError = Problem
+
+
+/** List the cluster's upgrade requests, newest first by default. */
+export function useListUpgradeRequests<TData = Awaited<ReturnType<typeof listUpgradeRequests>>, TError = Problem>(
+ clusterId: string,
+    params: undefined |  ListUpgradeRequestsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeRequests>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUpgradeRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listUpgradeRequests>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's upgrade requests, newest first by default. */
+export function useListUpgradeRequests<TData = Awaited<ReturnType<typeof listUpgradeRequests>>, TError = Problem>(
+ clusterId: string,
+    params?: ListUpgradeRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeRequests>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUpgradeRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listUpgradeRequests>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's upgrade requests, newest first by default. */
+export function useListUpgradeRequests<TData = Awaited<ReturnType<typeof listUpgradeRequests>>, TError = Problem>(
+ clusterId: string,
+    params?: ListUpgradeRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeRequests>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's upgrade requests, newest first by default. */
+export function useListUpgradeRequests<TData = Awaited<ReturnType<typeof listUpgradeRequests>>, TError = Problem>(
+ clusterId: string,
+    params?: ListUpgradeRequestsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeRequests>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListUpgradeRequestsQueryOptions(clusterId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetUpgradeRequestUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-requests/${id}`
+}
+
+/**
+ * Read one upgrade request.
+ */
+export const getUpgradeRequest = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequest> => {
+
+  return apiFetch<UpgradeRequest>(getGetUpgradeRequestUrl(clusterId,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetUpgradeRequestQueryKey = (clusterId: string,
+    id: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/upgrade-requests/${id}`
+    ] as const;
+    }
+
+
+export const getGetUpgradeRequestQueryOptions = <TData = Awaited<ReturnType<typeof getUpgradeRequest>>, TError = Problem>(clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeRequest>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetUpgradeRequestQueryKey(clusterId,id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUpgradeRequest>>> = ({ signal }) => getUpgradeRequest(clusterId,id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getUpgradeRequest>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetUpgradeRequestQueryResult = NonNullable<Awaited<ReturnType<typeof getUpgradeRequest>>>
+export type GetUpgradeRequestQueryError = Problem
+
+
+/** Read one upgrade request. */
+export function useGetUpgradeRequest<TData = Awaited<ReturnType<typeof getUpgradeRequest>>, TError = Problem>(
+ clusterId: string,
+    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeRequest>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUpgradeRequest>>,
+          TError,
+          Awaited<ReturnType<typeof getUpgradeRequest>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one upgrade request. */
+export function useGetUpgradeRequest<TData = Awaited<ReturnType<typeof getUpgradeRequest>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeRequest>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUpgradeRequest>>,
+          TError,
+          Awaited<ReturnType<typeof getUpgradeRequest>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one upgrade request. */
+export function useGetUpgradeRequest<TData = Awaited<ReturnType<typeof getUpgradeRequest>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeRequest>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one upgrade request. */
+export function useGetUpgradeRequest<TData = Awaited<ReturnType<typeof getUpgradeRequest>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeRequest>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetUpgradeRequestQueryOptions(clusterId,id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCancelUpgradeRequestUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-requests/${id}/cancel`
+}
+
+/**
+ * Cancel an upgrade request. One that was not given to the agent (pending) ends canceled at once;
+ * one that was given to it (sent, running or paused) is marked cancelRequested and ends when the
+ * agent reports that it stopped. Canceling a canceled request, also a second time, returns it;
+ * one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
+ */
+export const cancelUpgradeRequest = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequest> => {
+
+  return apiFetch<UpgradeRequest>(getCancelUpgradeRequestUrl(clusterId,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelUpgradeRequestMutationKey = () => ['cancelUpgradeRequest'] as const;
+
+export const getCancelUpgradeRequestMutationOptions = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelUpgradeRequest>>, TError,CancelUpgradeRequestMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelUpgradeRequest>>, TError,CancelUpgradeRequestMutationVariables, TContext> => {
+
+const mutationKey = getCancelUpgradeRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelUpgradeRequest>>, CancelUpgradeRequestMutationVariables> = (props) => {
+          const {clusterId,id} = props ?? {};
+
+          return  cancelUpgradeRequest(clusterId,id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelUpgradeRequestMutationResult = NonNullable<Awaited<ReturnType<typeof cancelUpgradeRequest>>>
+
+    export type CancelUpgradeRequestMutationError = Problem | UpgradeProblem
+    export type CancelUpgradeRequestMutationVariables = {clusterId: string;id: string}
+
+    /**
+ * Cancel an upgrade request. One that was not given to the agent (pending) ends canceled at once;
+ * one that was given to it (sent, running or paused) is marked cancelRequested and ends when the
+ * agent reports that it stopped. Canceling a canceled request, also a second time, returns it;
+ * one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
+ */
+export const useCancelUpgradeRequest = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelUpgradeRequest>>, TError,CancelUpgradeRequestMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelUpgradeRequest>>,
+        TError,
+        CancelUpgradeRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelUpgradeRequestMutationOptions(options), queryClient);
+    }
+
+export const getResumeUpgradeRequestUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-requests/${id}/resume`
+}
+
+/**
+ * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+ * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
+ * it is.
+ */
+export const resumeUpgradeRequest = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequest> => {
+
+  return apiFetch<UpgradeRequest>(getResumeUpgradeRequestUrl(clusterId,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getResumeUpgradeRequestMutationKey = () => ['resumeUpgradeRequest'] as const;
+
+export const getResumeUpgradeRequestMutationOptions = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeUpgradeRequest>>, TError,ResumeUpgradeRequestMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resumeUpgradeRequest>>, TError,ResumeUpgradeRequestMutationVariables, TContext> => {
+
+const mutationKey = getResumeUpgradeRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resumeUpgradeRequest>>, ResumeUpgradeRequestMutationVariables> = (props) => {
+          const {clusterId,id} = props ?? {};
+
+          return  resumeUpgradeRequest(clusterId,id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResumeUpgradeRequestMutationResult = NonNullable<Awaited<ReturnType<typeof resumeUpgradeRequest>>>
+
+    export type ResumeUpgradeRequestMutationError = Problem | UpgradeProblem
+    export type ResumeUpgradeRequestMutationVariables = {clusterId: string;id: string}
+
+    /**
+ * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+ * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
+ * it is.
+ */
+export const useResumeUpgradeRequest = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeUpgradeRequest>>, TError,ResumeUpgradeRequestMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resumeUpgradeRequest>>,
+        TError,
+        ResumeUpgradeRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResumeUpgradeRequestMutationOptions(options), queryClient);
+    }
 
 export const getGetClusterUrl = (id: string,) => {
 

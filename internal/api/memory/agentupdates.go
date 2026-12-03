@@ -132,6 +132,9 @@ func (s *Server) CreateAgentUpdate(_ context.Context, req server.CreateAgentUpda
 			return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an apply request of the cluster is not finished: its run would end with the agent's pod", server.AgentUpdateConflictApplyOpen)), nil
 		}
 	}
+	if s.openUpgradeOf(req.ClusterId) {
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an upgrade request of the cluster is not finished: cancel it first", server.AgentUpdateConflictUpgradeOpen)), nil
+	}
 	now := s.now()
 	u := &server.AgentUpdate{
 		Id: s.nextID("au"), ClusterId: req.ClusterId, FromImage: from, ToImage: target, State: server.AgentUpdateRequested,

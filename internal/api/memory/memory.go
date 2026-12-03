@@ -76,6 +76,8 @@ type Server struct {
 	// cluster's agent said it runs.
 	agentUpdates map[string]*server.AgentUpdate
 	agentImages  map[string]string
+	// upgradeRequests are the upgrade requests by id.
+	upgradeRequests map[string]*server.UpgradeRequest
 	// agentChooses are the clusters whose agent said it takes a request
 	// limited to chosen machines.
 	agentChooses map[string]bool
@@ -131,35 +133,36 @@ type idempotent struct {
 func New(refreshStep time.Duration) *Server {
 	now := func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 	return &Server{
-		now:            now,
-		started:        now().Truncate(time.Second),
-		clusters:       map[string]*server.Cluster{},
-		joinTokens:     map[string]*joinToken{},
-		attachLinks:    map[string]*attachLink{},
-		machines:       map[string]*server.Machine{},
-		health:         map[string]*server.ClusterHealth{},
-		components:     map[string]*server.ClusterComponents{},
-		settings:       map[string]*server.ClusterSettings{},
-		rewrite:        map[string]*intent.RewriteFacts{},
-		changes:        map[string]*server.Change{},
-		users:          map[string]*server.User{},
-		roleBindings:   map[string]*server.RoleBinding{},
-		tokens:         map[string]*token{},
-		audit:          map[string]*server.AuditEvent{},
-		operations:     map[string]*server.Operation{},
-		idempotency:    map[string]idempotent{},
-		intents:        map[string]*server.ClusterIntent{},
-		intentVersions: map[string]int64{},
-		intentHistory:  map[string][]server.ClusterIntentVersion{},
-		intentLayers:   map[string]map[string]*server.IntentLayer{},
-		intentReports:  map[string]map[string]server.IntentReport{},
-		applyRequests:  map[string]*server.ApplyRequest{},
-		agentUpdates:   map[string]*server.AgentUpdate{},
-		agentImages:    map[string]string{},
-		agentChooses:   map[string]bool{},
-		agentLayers:    map[string]bool{},
-		events:         newEventLog(1000),
-		refreshStep:    refreshStep,
+		now:             now,
+		started:         now().Truncate(time.Second),
+		clusters:        map[string]*server.Cluster{},
+		joinTokens:      map[string]*joinToken{},
+		attachLinks:     map[string]*attachLink{},
+		machines:        map[string]*server.Machine{},
+		health:          map[string]*server.ClusterHealth{},
+		components:      map[string]*server.ClusterComponents{},
+		settings:        map[string]*server.ClusterSettings{},
+		rewrite:         map[string]*intent.RewriteFacts{},
+		changes:         map[string]*server.Change{},
+		users:           map[string]*server.User{},
+		roleBindings:    map[string]*server.RoleBinding{},
+		tokens:          map[string]*token{},
+		audit:           map[string]*server.AuditEvent{},
+		operations:      map[string]*server.Operation{},
+		idempotency:     map[string]idempotent{},
+		intents:         map[string]*server.ClusterIntent{},
+		intentVersions:  map[string]int64{},
+		intentHistory:   map[string][]server.ClusterIntentVersion{},
+		intentLayers:    map[string]map[string]*server.IntentLayer{},
+		intentReports:   map[string]map[string]server.IntentReport{},
+		applyRequests:   map[string]*server.ApplyRequest{},
+		agentUpdates:    map[string]*server.AgentUpdate{},
+		agentImages:     map[string]string{},
+		upgradeRequests: map[string]*server.UpgradeRequest{},
+		agentChooses:    map[string]bool{},
+		agentLayers:     map[string]bool{},
+		events:          newEventLog(1000),
+		refreshStep:     refreshStep,
 	}
 }
 

@@ -341,6 +341,11 @@ func (s *Server) ReplaceCluster(ctx context.Context, req server.ReplaceClusterRe
 					if err := s.cancelAll(ctx, q, ender, row.ID, now); err != nil {
 						return err
 					}
+					ue := &upgradeEnder{audit: s.audit, batch: ev}
+					if err := cancelUpgrades(ctx, q, ue, row.ID, now); err != nil {
+						return err
+					}
+					ender.announces = append(ender.announces, ue.announces...)
 				}
 			}
 			c.Name, c.Description, c.Labels, c.Apply, c.Etag = want.Name, want.Description, want.Labels, want.Apply, row.Etag
@@ -375,6 +380,13 @@ func (s *Server) DeleteCluster(ctx context.Context, req server.DeleteClusterRequ
 		}
 		if len(open) > 0 {
 			resp = server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an apply request that is not finished; cancel it and wait for its end"))
+			return nil
+		}
+		// An upgrade request too.
+		if upgrading, err := openUpgrade(ctx, q, req.Id); err != nil {
+			return err
+		} else if upgrading {
+			resp = server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an upgrade request that is not finished; cancel it and wait for its end"))
 			return nil
 		}
 		tokens, err := q.ListJoinTokens(ctx, req.Id)

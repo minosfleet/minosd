@@ -309,6 +309,10 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 		if err != nil {
 			return err
 		}
+		upgrading, err := openUpgrade(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
 		switch {
 		case c.AgentMode != store.AgentManage:
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent observes: an agent in the observe mode is updated by running minosctl attach again", server.AgentUpdateConflictAgentObserves))
@@ -336,6 +340,9 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 			return nil
 		case slices.ContainsFunc(applies, func(r store.ApplyRequest) bool { return !applyFinal(r.State) }):
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an apply request of the cluster is not finished: its run would end with the agent's pod", server.AgentUpdateConflictApplyOpen))
+			return nil
+		case upgrading:
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an upgrade request of the cluster is not finished: cancel it first", server.AgentUpdateConflictUpgradeOpen))
 			return nil
 		}
 		kind, id := actorOf(ctx)

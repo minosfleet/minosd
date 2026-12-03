@@ -61,6 +61,7 @@ func TestContract(t *testing.T) {
 		t.Run("intent format", func(t *testing.T) { testIntentFormat(t, h) })
 		t.Run("apply requests", func(t *testing.T) { testApply(t, h) })
 		t.Run("agent updates", func(t *testing.T) { testAgentUpdates(t, h) })
+		t.Run("upgrade requests", func(t *testing.T) { testUpgrades(t, h) })
 		t.Run("history", func(t *testing.T) { testHistory(t, h) })
 		t.Run("revert", func(t *testing.T) { testRevert(t, h) })
 		t.Run("notifications", func(t *testing.T) { testNotifications(t, h) })
@@ -2223,6 +2224,8 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	// An agent update, of a cluster of its own: none is made while an
 	// apply request of the cluster is open.
 	au := newAgentUpdate(t, h, "secrets-updated")
+	// An upgrade request, of a cluster of its own for the same reason.
+	up := newUpgradeRequest(t, h, "secrets-upgraded")
 	// A layer of the intent, made after the apply request at version 1.
 	layer := newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("secrets")})
 	// A stream that is open while the secrets are issued, so that the events
@@ -2395,6 +2398,14 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) {
 			r, err := h.c.GetAgentUpdateWithResponse(ctx, au.ClusterId, au.Id)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.ListUpgradeRequestsWithResponse(ctx, up.ClusterId, nil)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetUpgradeRequestWithResponse(ctx, up.ClusterId, up.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {

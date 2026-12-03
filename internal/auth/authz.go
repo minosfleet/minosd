@@ -138,6 +138,14 @@ var rules = map[string]rule{
 	"listAgentUpdates":  {role: Viewer, where: onCluster, param: "clusterId"},
 	"getAgentUpdate":    {role: Viewer, where: onCluster, param: "clusterId"},
 
+	// Upgrade requests: made, canceled and resumed by whoever may ask for an
+	// apply request of the cluster, read by its viewers.
+	"createUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
+	"listUpgradeRequests":  {role: Viewer, where: onCluster, param: "clusterId"},
+	"getUpgradeRequest":    {role: Viewer, where: onCluster, param: "clusterId"},
+	"cancelUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
+	"resumeUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
+
 	"listMachines":   {role: Viewer, where: anywhere},
 	"getMachine":     {role: Viewer, where: anywhere},
 	"listChanges":    {role: Viewer, where: anywhere},

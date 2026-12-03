@@ -27,6 +27,7 @@ tags:
   - name: Intent
   - name: Apply requests
   - name: Agent updates
+  - name: Upgrade requests
   - name: History
   - name: Notifications
   - name: Operations
@@ -3554,6 +3555,361 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Clusters
+  /api/v1alpha1/clusters/{clusterId}/upgrade-requests:
+    post:
+      operationId: createUpgradeRequest
+      description: |-
+        Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+        with the request, pending; poll it or follow the event stream until its state is final. A
+        request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+        not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+        the agent takes the request, and no agent of this release takes one: it stays pending until it
+        is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+        ended are deleted.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeRequest'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: A refused upgrade request, cancel or resume.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/UpgradeProblem'
+        '422':
+          description: An upgrade request refused for its body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/UpgradeCreateProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade requests
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpgradeRequestCreate'
+    get:
+      operationId: listUpgradeRequests
+      description: List the cluster's upgrade requests, newest first by default.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UpgradeRequestSort'
+            default: -createdAt
+          explode: false
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/UpgradeRequestState'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeRequestPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade requests
+  /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}:
+    get:
+      operationId: getUpgradeRequest
+      description: Read one upgrade request.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeRequest'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade requests
+  /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/cancel:
+    post:
+      operationId: cancelUpgradeRequest
+      description: |-
+        Cancel an upgrade request. One that was not given to the agent (pending) ends canceled at once;
+        one that was given to it (sent, running or paused) is marked cancelRequested and ends when the
+        agent reports that it stopped. Canceling a canceled request, also a second time, returns it;
+        one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeRequest'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: A refused upgrade request, cancel or resume.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/UpgradeProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade requests
+  /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume:
+    post:
+      operationId: resumeUpgradeRequest
+      description: |-
+        Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+        Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
+        it is.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeRequest'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: A refused upgrade request, cancel or resume.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/UpgradeProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade requests
   /api/v1alpha1/clusters/{id}:
     get:
       operationId: getCluster
@@ -5699,8 +6055,8 @@ components:
             display name, as the hub's record of the user holds it when the object is read (an
             Idempotency-Key replay included). Both are as the identity provider sent them, not verified by
             the hub: a person who can change their e-mail at the provider can show another's, so a client
-            shows the id beside it. Given on an intent's savedBy, an apply request's requestedBy and
-            canceledBy, and an audit event's actor, to whoever may read that object; absent for tokens,
+            shows the id beside it. Given on an intent's savedBy, an apply request's and an upgrade
+            request's requestedBy and canceledBy, and an audit event's actor, to whoever may read that object; absent for tokens,
             system, anonymous, a user with neither, and a user the hub no longer has. A client shows the id
             when it is absent.
           readOnly: true
@@ -5826,6 +6182,7 @@ components:
         - applyOpen
         - noSignature
         - applyOff
+        - upgradeOpen
       description: Why an agent update was not asked for (409).
       x-enum-varnames:
         - AgentUpdateConflictAgentObserves
@@ -5837,6 +6194,7 @@ components:
         - AgentUpdateConflictApplyOpen
         - AgentUpdateConflictNoSignature
         - AgentUpdateConflictApplyOff
+        - AgentUpdateConflictUpgradeOpen
     AgentUpdatePage:
       type: object
       required:
@@ -5976,6 +6334,7 @@ components:
         - machineLayerUnresolved
         - agentCannotBatch
         - agentUpdateOpen
+        - upgradeOpen
       description: Why an apply request was not made, or not canceled (409).
       x-enum-varnames:
         - ApplyConflictApplyOff
@@ -5990,6 +6349,7 @@ components:
         - ApplyConflictMachineLayerUnresolved
         - ApplyConflictAgentCannotBatch
         - ApplyConflictAgentUpdateOpen
+        - ApplyConflictUpgradeOpen
     ApplyCreateProblem:
       type: object
       required:
@@ -9638,6 +9998,75 @@ components:
         - resetting
         - unknown
       description: The machine stage, as Talos reports it.
+    MachineUpgradeProgress:
+      type: object
+      required:
+        - machine
+        - controlPlane
+        - state
+      properties:
+        machine:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The machine's address as the agent names it, the address it is read at.
+        machineId:
+          type: string
+          description: The hub's id of the machine, when the cluster's view has a machine at that address.
+        controlPlane:
+          type: boolean
+        state:
+          $ref: '#/components/schemas/MachineUpgradeState'
+        reason:
+          type: string
+          pattern: ^[a-zA-Z]{1,64}$
+          description: Why the machine is in its state, as one word of the agent's closed list; never a text of Talos.
+        fromVersion:
+          type: string
+          maxLength: 64
+          description: The Talos version the machine ran before it was upgraded.
+        startedAt:
+          type: string
+          format: date-time
+          description: When the agent began the machine, by the agent's clock.
+        endedAt:
+          type: string
+          format: date-time
+          description: When the machine ended, by the agent's clock.
+      unevaluatedProperties:
+        not: {}
+      description: One machine of an upgrade, as the agent last reported it.
+    MachineUpgradeState:
+      type: string
+      enum:
+        - pending
+        - installing
+        - installed
+        - cordoned
+        - draining
+        - rebooting
+        - checking
+        - done
+        - failed
+        - rolledBackByTalos
+        - installedNotRebooted
+        - skipped
+        - notChosen
+      description: Where a machine is in an upgrade, as the agent says.
+      x-enum-varnames:
+        - MachineUpgradePending
+        - MachineUpgradeInstalling
+        - MachineUpgradeInstalled
+        - MachineUpgradeCordoned
+        - MachineUpgradeDraining
+        - MachineUpgradeRebooting
+        - MachineUpgradeChecking
+        - MachineUpgradeDone
+        - MachineUpgradeFailed
+        - MachineUpgradeRolledBackByTalos
+        - MachineUpgradeInstalledNotRebooted
+        - MachineUpgradeSkipped
+        - MachineUpgradeNotChosen
     MachineVersions:
       type: object
       required:
@@ -9952,6 +10381,7 @@ components:
         - applyRequest
         - notification
         - agentUpdate
+        - upgradeRequest
       description: The kinds of object an event can be about.
     Role:
       type: string
@@ -10460,6 +10890,367 @@ components:
         - -createdAt
         - expiresAt
         - -expiresAt
+    UpgradeConflict:
+      type: string
+      enum:
+        - applyOff
+        - agentObserves
+        - requestOpen
+        - applyOpen
+        - agentUpdateOpen
+        - ended
+        - notPaused
+      description: Why an upgrade request was not made, canceled or resumed (409).
+      x-enum-varnames:
+        - UpgradeConflictApplyOff
+        - UpgradeConflictAgentObserves
+        - UpgradeConflictRequestOpen
+        - UpgradeConflictApplyOpen
+        - UpgradeConflictAgentUpdateOpen
+        - UpgradeConflictEnded
+        - UpgradeConflictNotPaused
+    UpgradeCreateProblem:
+      type: object
+      required:
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          description: A URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: A short summary of the problem type.
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: An explanation specific to this occurrence.
+        rule:
+          $ref: '#/components/schemas/UpgradeCreateRule'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Problem details of an upgrade request the hub refused for its body (422). rule is present when a
+        rule of the body refused it, and absent when the 422 has another cause (an Idempotency-Key sent
+        before with another body, or a workersAtOnce the schema let through and the hub refuses).
+    UpgradeCreateRule:
+      type: string
+      enum:
+        - notAVersion
+        - preRelease
+        - unknownMachine
+        - machineTwice
+        - noMachine
+      description: Which rule refused the body of an upgrade request (422).
+      x-enum-varnames:
+        - UpgradeRuleNotAVersion
+        - UpgradeRulePreRelease
+        - UpgradeRuleUnknownMachine
+        - UpgradeRuleMachineTwice
+        - UpgradeRuleNoMachine
+    UpgradeKind:
+      type: string
+      enum:
+        - talos
+      description: What an upgrade request upgrades.
+      x-enum-varnames:
+        - UpgradeKindTalos
+    UpgradeProblem:
+      type: object
+      required:
+        - title
+        - status
+        - conflict
+      properties:
+        type:
+          type: string
+          description: A URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: A short summary of the problem type.
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: An explanation specific to this occurrence.
+        conflict:
+          $ref: '#/components/schemas/UpgradeConflict'
+      unevaluatedProperties:
+        not: {}
+      description: 'Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it.'
+    UpgradeRequest:
+      type: object
+      required:
+        - id
+        - clusterId
+        - kind
+        - toVersion
+        - allowPreRelease
+        - drain
+        - drainTimeoutSeconds
+        - pauseAfterFirstWorker
+        - allowTwoControlPlanes
+        - state
+        - cancelRequested
+        - requestedBy
+        - createdAt
+        - updatedAt
+        - machines
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier assigned by the server; never given to another object.
+          readOnly: true
+        clusterId:
+          type: string
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/UpgradeKind'
+          readOnly: true
+        toVersion:
+          type: string
+          maxLength: 64
+          description: The version to upgrade to, as the request named it (`v1.14.7`).
+          readOnly: true
+        allowPreRelease:
+          type: boolean
+          description: The request allows toVersion to be a pre-release (`v1.15.0-beta.1`).
+          readOnly: true
+        machineIds:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 256
+          description: |-
+            The machines the request is limited to, by their ids (a machine's id as the machines of the
+            cluster read it), in the order they were sent. Absent: every machine of the cluster.
+          readOnly: true
+        workersAtOnce:
+          type: string
+          pattern: ^([1-9]|[1-4][0-9]|50)%?$
+          description: 'How many workers go at once after the first worker, as an apply request takes it. Absent: one at a time.'
+          readOnly: true
+        drain:
+          type: boolean
+          description: Each machine's node is cordoned and drained before its reboot.
+          readOnly: true
+        drainTimeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 60
+          maximum: 3600
+          description: How long a drain may take before the rollout stops (drainBlocked).
+          readOnly: true
+        pauseAfterFirstWorker:
+          type: boolean
+          description: The agent stops after the first worker (paused) until a caller resumes the request.
+          readOnly: true
+        allowTwoControlPlanes:
+          type: boolean
+          description: The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+          readOnly: true
+        state:
+          $ref: '#/components/schemas/UpgradeRequestState'
+          readOnly: true
+        reason:
+          $ref: '#/components/schemas/UpgradeRequestReason'
+          description: Present when state is failed or canceled.
+          readOnly: true
+        cancelRequested:
+          type: boolean
+          description: |-
+            A caller asked to cancel the request after it was given to the agent: the agent begins no
+            further machine, and ends the machine it is on before it stops.
+          readOnly: true
+        requestedBy:
+          $ref: '#/components/schemas/Actor'
+          description: Who made the request.
+          readOnly: true
+        canceledBy:
+          $ref: '#/components/schemas/Actor'
+          description: Who canceled it, when someone did.
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the state or the machines last changed.
+          readOnly: true
+        startedAt:
+          type: string
+          format: date-time
+          description: When the agent said that it runs it.
+          readOnly: true
+        endedAt:
+          type: string
+          format: date-time
+          description: When it reached a final state.
+          readOnly: true
+        machines:
+          type: array
+          items:
+            $ref: '#/components/schemas/MachineUpgradeProgress'
+          maxItems: 256
+          description: |-
+            The machines of the rollout as the agent last reported them, in the order the agent takes them.
+            Empty until an agent reports: no agent of this release does.
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
+        control planes first, one at a time, then a first worker alone, then workers one at a time or in
+        batches (workersAtOnce); each machine installed without a reboot, then (when drain is true)
+        cordoned and drained, rebooted, checked to run the version and pass the health gates, and
+        uncordoned. The request is the record of that work: it is created pending, and its state and
+        its machines change as the agent reports.
+
+        A request is made only when the cluster's setting apply is onRequest, its agent said in its
+        session that it is in the manage mode (which the owner sets in the cluster; the hub cannot), and
+        no other upgrade request, apply request or agent update of the cluster is unfinished. One of them
+        runs at a time.
+
+        No agent of this release takes upgrade requests: a request stays pending, with no machines, until
+        a caller cancels it. While it is pending it holds the cluster's one place: no apply request and
+        no agent update is made until it is canceled.
+    UpgradeRequestCreate:
+      type: object
+      required:
+        - kind
+        - toVersion
+      properties:
+        kind:
+          $ref: '#/components/schemas/UpgradeKind'
+        toVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: |-
+            The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
+            allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422.
+        allowPreRelease:
+          type: boolean
+          description: Allow toVersion to be a pre-release.
+          default: false
+        machineIds:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 256
+          description: |-
+            Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
+            read it); each once, each a machine of the cluster now. Absent: every machine of the cluster.
+        workersAtOnce:
+          type: string
+          pattern: ^([1-9]|[1-4][0-9]|50)%?$
+          description: |-
+            How many workers go at once after the first worker passed: a number of machines from 1 to 50
+            (`"5"`), or a percentage of the chosen workers from 1 to 50 (`"10%"`), rounded up and never
+            below one machine. Absent: one at a time. Control planes always go one at a time, and the first
+            worker alone.
+        drain:
+          type: boolean
+          description: Cordon and drain each machine's node before its reboot.
+          default: true
+        drainTimeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 60
+          maximum: 3600
+          description: How long a drain may take, in seconds, before the rollout stops.
+          default: 600
+        pauseAfterFirstWorker:
+          type: boolean
+          description: Stop after the first worker until a caller resumes the request.
+          default: false
+        allowTwoControlPlanes:
+          type: boolean
+          description: Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+          default: false
+      unevaluatedProperties:
+        not: {}
+      description: The fields a client sends to create an upgrade request.
+    UpgradeRequestPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpgradeRequest'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
+    UpgradeRequestReason:
+      type: string
+      enum:
+        - agentLost
+        - agentObserves
+        - canceled
+        - machineFailed
+        - rolledBackByTalos
+        - drainBlocked
+        - gateFailed
+        - pathRefused
+        - signatureRefused
+        - refused
+      description: Why an upgrade request is failed or canceled.
+      x-enum-varnames:
+        - UpgradeReasonAgentLost
+        - UpgradeReasonAgentObserves
+        - UpgradeReasonCanceled
+        - UpgradeReasonMachineFailed
+        - UpgradeReasonRolledBackByTalos
+        - UpgradeReasonDrainBlocked
+        - UpgradeReasonGateFailed
+        - UpgradeReasonPathRefused
+        - UpgradeReasonSignatureRefused
+        - UpgradeReasonRefused
+    UpgradeRequestSort:
+      type: string
+      enum:
+        - createdAt
+        - -createdAt
+    UpgradeRequestState:
+      type: string
+      enum:
+        - pending
+        - sent
+        - running
+        - paused
+        - done
+        - failed
+        - canceled
+      description: Where an upgrade request is.
+      x-enum-varnames:
+        - UpgradePending
+        - UpgradeSent
+        - UpgradeRunning
+        - UpgradePaused
+        - UpgradeDone
+        - UpgradeFailed
+        - UpgradeCanceled
     User:
       type: object
       required:

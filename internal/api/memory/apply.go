@@ -71,6 +71,11 @@ func (s *Server) SetAgentMode(clusterID string, manage, chooses bool) error {
 				s.endAgentUpdate(u, server.AgentUpdateFailed, server.AgentUpdateReasonAgentObserves)
 			}
 		}
+		for _, u := range s.upgradeRequests {
+			if u.ClusterId == clusterID && !upgradeFinal(u.State) {
+				s.endUpgrade(u, server.UpgradeFailed, server.UpgradeReasonAgentObserves)
+			}
+		}
 	}
 	return nil
 }
@@ -139,6 +144,11 @@ func (s *Server) cancelOpen(clusterID string) {
 	for _, r := range s.applyRequests {
 		if r.ClusterId == clusterID {
 			s.cancelOne(r)
+		}
+	}
+	for _, r := range s.upgradeRequests {
+		if r.ClusterId == clusterID {
+			s.cancelUpgrade(r)
 		}
 	}
 }
@@ -225,6 +235,9 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		if u.ClusterId == req.ClusterId && !agentUpdateFinal(u.State) {
 			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.ApplyConflictAgentUpdateOpen)), nil
 		}
+	}
+	if s.openUpgradeOf(req.ClusterId) {
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an upgrade request of the cluster is not finished: cancel it first", server.ApplyConflictUpgradeOpen)), nil
 	}
 	for _, r := range s.applyRequests {
 		if r.ClusterId == req.ClusterId && !applyFinal(r.State) {
