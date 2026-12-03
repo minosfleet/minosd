@@ -92,4 +92,3 @@ func testRevert(t *testing.T, h *harness) {
 		t.Errorf("the intent after the revert is version %d", now.Version)
 	}
 }
-

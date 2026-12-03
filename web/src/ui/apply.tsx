@@ -277,7 +277,7 @@ export function RequestPanel(p: { c: Cluster; r: ApplyRequest; hosts: Map<string
             </Link>
             {revert && (
               <Link className="btn" to={`/clusters/${encodeURIComponent(c.id)}/history?revert=${encodeURIComponent(r.id)}`}>
-                <Icon name="rotate-ccw" />
+                <Icon name="history" />
                 Revert…
               </Link>
             )}

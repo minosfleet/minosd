@@ -32,7 +32,7 @@ const request = (id: string, state: string, version: number) => ({
   request: { id, clusterId: "cl-a", intentVersion: version, state, cancelRequested: false, requestedBy: ada, createdAt: now, updatedAt: now, machines: [{ machine: "10.7.0.2", controlPlane: true, state: "confirmed" }] },
 });
 
-let feed = [request("ar-2", "running", 4), request("ar-1", "done", 3)];
+const feed = [request("ar-2", "running", 4), request("ar-1", "done", 3)];
 
 const intent = { id: "cl-a", clusterId: "cl-a", patches: "", version: 4, savedBy: ada, savedAt: now, createdAt: now, etag: "e4" };
 
@@ -98,7 +98,6 @@ afterEach(() => {
   sent.length = 0;
   made = [200, { ...dry, dryRun: false, intent: { ...intent, version: 5, etag: "e5" } }];
   dryAnswer = [200, dry];
-  feed = [request("ar-2", "running", 4), request("ar-1", "done", 3)];
 });
 
 describe("Revert… on an apply", () => {
@@ -168,4 +167,3 @@ describe("Revert… on an apply", () => {
     expect(sent).toHaveLength(2);
   });
 });
-
