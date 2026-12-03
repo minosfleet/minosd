@@ -93,7 +93,10 @@ not switch it on in production yet.
 - **It cannot take a CRI fragment back.** A removal of a fragment's content
   is refused and a revert leaves the document: remove it with `talosctl`.
   A fragment's name decides its place in containerd's merge (by name), so
-  a fragment named to sort last wins over the same key set by hand.
+  a fragment named to sort last wins over the same key set by hand. A
+  fragment of the intent replaces a machine's fragment of the same name
+  whole, whatever the machine's held, and a revert cannot bring that back;
+  a fragment of another name is added beside it.
 - **It cannot hold off the owner's own `talosctl`.** Talos has no
   optimistic concurrency: an apply replaces the whole configuration and
   the last one wins. A `talosctl apply-config` that lands inside the
