@@ -70,11 +70,14 @@ The documentation for the people who run the clusters starts at
   say what its machines should hold, with targeted layers for a role, for
   node labels or for one machine. The hub validates it against the Talos
   line, keeps its last 100 versions, can lay it out and rewrite it for
-  Talos 1.14, and refuses key material in it. The agent compares every
+  Talos 1.14, and refuses the cluster's own secrets in it (fields Talos
+  redacts, private keys); the rest is kept as written and read back by
+  operators and admins only. The agent compares every
   machine with the intent and reports, per path, whether it matches,
   differs, is absent or invalid; never a value
   ([ADR-0057](docs/adr/0057-cluster-intent.md),
-  [ADR-0076](docs/adr/0076-targeted-intent-layers.md)).
+  [ADR-0076](docs/adr/0076-targeted-intent-layers.md),
+  [ADR-0101](docs/adr/0101-owner-text.md)).
 - **Apply and revert** (the manage mode). An apply request applies the
   current intent to every machine or to chosen ones; control planes go
   alone, workers in batches after the first. Each machine reports its

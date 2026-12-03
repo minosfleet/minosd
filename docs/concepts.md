@@ -266,7 +266,12 @@ a table without one. *Built* ([the hub](hub.md#what-is-in-the-store),
 
 What the hub does not keep:
 
-- any secret of a cluster, and anything a cluster needs to run;
+- any secret of a cluster, and anything a cluster needs to run: an intent
+  that holds a field Talos redacts, a registry credential document or a
+  private key is refused. What you write in an intent's free-form fields
+  (files, environments, manifests) is your text and is kept as written;
+  only operators and admins of the cluster read it back
+  ([ADR-0101](adr/0101-owner-text.md));
 - an access token of your identity provider, or anything of the provider
   in its store: it reads who signed in from the ID token; it keeps the ID
   token, and a refresh token to read the person's groups again, in memory
@@ -286,7 +291,9 @@ the paths and never hold the values. *Built*
 
 Sign-in is OpenID Connect against your own identity provider. A person the
 hub does not know yet can do nothing until a role binding names them or a
-group they are in. Three roles: a viewer reads; an operator also detaches
+group they are in. Three roles: a viewer reads, except the text of an
+intent, of which it sees the paths and their states; an operator also reads
+that text, detaches
 and refreshes the clusters of its grant, declares their intent and asks
 for an apply, and attaches new ones when the grant is for the whole
 fleet; an admin of the fleet also manages access.

@@ -48,3 +48,7 @@ cannot make that safe, and Talos's redaction does not touch it.
 - The TOML library has mostly one maintainer, short of the rule of two: it
   is taken because containerd itself parses its configuration with it, the
   input is bounded and its advisory is fixed in the pinned version.
+
+Later: 2026-12-03. The key list is gone: the fragment's content is the
+owner's free text, refused only for a private key; a removal of it is still
+never made ([ADR-0101](0101-owner-text.md)).

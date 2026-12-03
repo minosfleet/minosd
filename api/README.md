@@ -89,27 +89,24 @@ for each field path the intent names a state (`matches`, `differs`,
 name. The reports are a cache like machines and health. A cluster has at
 most one intent, so it is a sub-resource with its own address, like
 health, created with POST and replaced with PUT and its etag, as every other
-resource. A save is refused with 422 for these classes: key material
-anywhere in the text (comments included); fields whose type holds anything
-(an untyped configuration object) or an environment, and the typed places of
-files, manifests, pods and request headers, whatever they hold, except the
-admission control configuration, the audit policy,
-`KubeAuthenticationConfig`'s configuration, a seccomp profile's value and
-resource requests and limits, which are policies or quantities and are
-accepted with the text rules still applied inside, and a CRI fragment
-(`CRICustomizationConfig` content) that sets only reviewed keys with values
-of their types, with no comment; fields Talos redacts; and
-names, keys and URLs that carry a credential (a `NAME=value` word or
-comma-separated item included); also
-a JSON 6902 patch, a strategic-merge directive and a text that is not a
-Talos configuration in YAML. Only LF and CRLF line ends are accepted; another line
-break, a byte-order mark, a control character or invalid UTF-8 refuses the
-text. Its problem details list each refused part by
-line, path and reason, never by value. Free text in a typed string field (an
-argument, a label) is not proven free of secrets: the owner keeps secrets
-out of the intent and sets them with `talosctl`, and only viewers of the
-cluster read it (see
-[ADR-0057](../docs/adr/0057-cluster-intent.md)).
+resource. A save is refused with 422 for the cluster's own secrets only:
+fields Talos redacts (also left empty), the documents that exist to carry
+a secret (`RegistryAuthConfig`, `RegistryTLSConfig`), and a private key
+anywhere in the text, comments included (a PEM block of any type but a
+certificate, a request, a revocation list, a public key or a signature, its
+base64, or a binary scalar); also a JSON 6902 patch, a strategic-merge
+directive and a text that is not a Talos configuration in YAML. Only LF and
+CRLF line ends are accepted; another line break, a byte-order mark, a
+control character or invalid UTF-8 refuses the text. Its problem details
+list each refused part by line, path and reason, never by value. Everything
+else the owner writes, free-form fields included (files, environments,
+manifests, untyped configuration, a CRI fragment), is stored as written,
+and the text is given back only to operators and admins of the cluster: a
+viewer reads the intent, its layers and its kept versions without their
+text and digest, and the history without values; the paths and the
+comparison's states stay (see
+[ADR-0057](../docs/adr/0057-cluster-intent.md) and
+[ADR-0101](../docs/adr/0101-owner-text.md)).
 
 Every save that gives the intent a new version (a create, and a replace
 with another text) also keeps that version: its text, digest, who saved it
@@ -120,7 +117,7 @@ gives them newest first without their text, the read of one version gives
 its text, and a version trimmed away, or one the cluster never had, is
 404. They are read by whoever may read the intent, and like it: a kept
 text this hub refuses is served without its text and its digest, with the
-refused parts. There is no operation that compares two versions; a client
+refused parts, and a viewer reads them without text and digest. There is no operation that compares two versions; a client
 reads both. The versions are the hub's record of what the owner asked for,
 not the cluster's configuration: what was applied lives in the cluster
 ([ADR-0075](../docs/adr/0075-intent-versions.md)).
@@ -475,9 +472,10 @@ page). Such a change needs a reviewer's eye.
   an empty map or struct, or `cluster.allowSchedulingOnControlPlanes`, and
   counts the machines it read rather than naming them; the role label is
   judged by machine id, from what the hub keeps of the same report.
-- Free text in a typed string field of an intent (an argument, a label)
-  is not proven free of secrets; a secret there in a form the hub does not
-  refuse is kept and read by the cluster's viewers. A machine is compared once its agent
+- What the owner writes in free-form fields of an intent (files,
+  environments, manifests, arguments) is stored by the hub as written, in
+  its database and its kept versions; only operators and admins of the
+  cluster read it back. A machine is compared once its agent
   is of a version that compares; until then its report is "not compared".
 
 - OpenAPI 3.1 cannot type the events of a `text/event-stream` body (that
