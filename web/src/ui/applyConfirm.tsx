@@ -106,7 +106,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     : m
       ? `${plural(m.controlPlane, "control plane")}, then ${plural(m.worker, "worker")}`
       : "control planes, then workers";
-  // The version before, read once machines are chosen: a changed base reaches every machine (D145, mock-up 6A).
+  // The version before, read once machines are chosen: a changed base reaches every machine (mock-up 6A).
   const before = useQuery({ ...getGetClusterIntentVersionQueryOptions(c.id, version - 1), enabled: pick && version > 1 });
   const baseChanged = pick && before.isSuccess && (before.data.patches ?? "") !== (intent.patches ?? "");
   const others = total - picked.length;
