@@ -34,6 +34,12 @@ var unset = map[string]string{
 	"MachineExtension.Version": "the agent reads no Talos extensions yet",
 	"MachineVersions.Kernel":   "the agent sends no kernel yet",
 	"Machine.BootedAt":         "the agent sends no boot time yet",
+	// The forms of a value in a report: decoded from the agent's JSON to be
+	// checked, and answered as that JSON, never built field by field.
+	"ClearValue.Text":    "decoded and checked, answered as the agent's JSON",
+	"Digest.Algorithm":   "decoded and checked, answered as the agent's JSON",
+	"Digest.Hex":         "decoded and checked, answered as the agent's JSON",
+	"DigestValue.Digest": "decoded and checked, answered as the agent's JSON",
 	// Fields of the problem document that the hub leaves to the default.
 	"Problem.Type": "about:blank, the default of RFC 9457",
 }
