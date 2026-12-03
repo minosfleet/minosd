@@ -27,6 +27,15 @@ type Events interface {
 	Record(ctx context.Context, s Step) error
 }
 
+// Planner is Events that is also told, once a rollout is planned and
+// before any machine is changed, every machine the rollout will take, in
+// the order it takes them, each Pending. It writes nothing anywhere: the
+// relay of an apply request hands the list to the hub, so that the owner
+// sees the whole rollout from its start.
+type Planner interface {
+	Planned(machines []Step)
+}
+
 // EventCreator is the part of the Kubernetes API the engine uses: create
 // an Event in its own namespace. The typed client of client-go for the
 // Events of one namespace fits it.

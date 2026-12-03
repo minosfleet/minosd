@@ -596,6 +596,7 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 		e.stop(ctx, rep.Machines, 0, ReasonHalted)
 		return rep
 	}
+	e.announce(targets, rep.Machines)
 	// Control planes, one at a time.
 	for i, t := range targets {
 		if !t.controlPlane || rep.Machines[i].State != Pending {
@@ -1741,4 +1742,24 @@ func sameConfig(a, b []byte) (same bool) {
 		return false
 	}
 	return len(changes(fa, fb)) == 0
+}
+
+// announce tells a Planner every machine the rollout will take, in its
+// order: the control planes, then the workers, each still Pending. A
+// machine the plan already ended (one no part reaches, one not chosen) is
+// not in it; its step tells it later, as before.
+func (e *Engine) announce(targets []target, ms []MachineResult) {
+	p, ok := e.cfg.Events.(Planner)
+	if !ok {
+		return
+	}
+	var planned []Step
+	for _, cp := range []bool{true, false} {
+		for i, t := range targets {
+			if t.controlPlane == cp && t.chosen && ms[i].State == Pending {
+				planned = append(planned, Step{Machine: t.addr, ControlPlane: t.controlPlane, State: Pending})
+			}
+		}
+	}
+	p.Planned(planned)
 }
