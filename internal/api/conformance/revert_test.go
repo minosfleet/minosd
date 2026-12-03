@@ -62,6 +62,17 @@ func testRevert(t *testing.T, h *harness) {
 	if err := h.srv.ReportApply(ar.Id, server.ApplyDone, nil, []server.MachineApplyProgress{step("10.5.0.2", true, server.MachineApplyConfirmed, "")}); err != nil {
 		t.Fatal(err)
 	}
+	// A dry run changes nothing and leaves no audit entry; the revert below leaves one.
+	reverts := func() int {
+		n := 0
+		for _, e := range auditLog(t, h) {
+			if e.Action == "revertClusterIntent" && e.Outcome == client.AuditOutcomeSuccess {
+				n++
+			}
+		}
+		return n
+	}
+	before := reverts()
 	r, err = h.c.RevertClusterIntentWithResponse(ctx, cl.Id, &client.RevertClusterIntentParams{IfMatch: quoted(two.JSON200.Etag)},
 		client.IntentRevertRequest{ApplyRequestId: ar.Id, DryRun: &dry})
 	if err != nil {
@@ -84,6 +95,9 @@ func testRevert(t *testing.T, h *harness) {
 		t.Fatal(err)
 	}
 	wantStatus(t, "the revert", r.StatusCode(), http.StatusOK, r.Body)
+	if got := reverts(); got != before+1 {
+		t.Errorf("the dry run and the revert left %d successful revert entries, want the revert's one", got-before)
+	}
 	if r.JSON200.Intent == nil || r.JSON200.Intent.Patches == nil || *r.JSON200.Intent.Patches != "machine:\n  sysctls:\n    revert.one: \"1\"\n" ||
 		r.JSON200.Intent.Version != two.JSON200.Version+1 || r.JSON200.Intent.Removals != nil {
 		t.Errorf("the revert's version: %s", r.Body)

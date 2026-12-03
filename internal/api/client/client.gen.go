@@ -2359,9 +2359,10 @@ type Actor struct {
 	// display name, as the hub's record of the user holds it when the object is read (an
 	// Idempotency-Key replay included). Both are as the identity provider sent them, not verified by
 	// the hub: a person who can change their e-mail at the provider can show another's, so a client
-	// shows the id beside it. Given on an intent's savedBy and an apply request's requestedBy and
-	// canceledBy, to whoever may read that object; absent for tokens, system, anonymous, a user with
-	// neither, and a user the hub no longer has. A client shows the id when it is absent.
+	// shows the id beside it. Given on an intent's savedBy, an apply request's requestedBy and
+	// canceledBy, and an audit event's actor, to whoever may read that object; absent for tokens,
+	// system, anonymous, a user with neither, and a user the hub no longer has. A client shows the id
+	// when it is absent.
 	Name *string `json:"name,omitempty"`
 }
 
@@ -2739,7 +2740,9 @@ type AttachmentState string
 //
 // Only a caller with an accepted credential leaves an entry. A request without one (401), one whose
 // credential could not be checked (503), and a request that matches no operation, are not recorded,
-// so that nobody can write to the log without a credential. Every string of an entry is bounded.
+// so that nobody can write to the log without a credential. A call that changes nothing whatever it
+// answers (validateIntentText, formatIntentText, a dry run of revertClusterIntent) is not recorded
+// either, unless it was refused before it ran (403). Every string of an entry is bounded.
 type AuditEvent struct {
 	// Action What was done: the operationId of the API call, or "signIn", "signOut".
 	Action string `json:"action"`

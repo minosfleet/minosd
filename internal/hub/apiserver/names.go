@@ -54,7 +54,8 @@ func personNamesFor(ctx context.Context, q store.Queries, search *string) (map[s
 // Actor.name): a user's e-mail address from their last sign-in, else their
 // display name, read from the hub's record of the user. It is given on the
 // objects whose readers need it (an intent's savedBy, an apply request's
-// requestedBy and canceledBy) and is never stored with them: a user whose
+// requestedBy and canceledBy, an audit event's actor) and is never stored
+// with them: a user whose
 // record changed is read anew, one the hub no longer has gets none. Keyed
 // by user id; nil when the user has no name or no record.
 type userNames map[string]*string

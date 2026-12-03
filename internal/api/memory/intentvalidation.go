@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
@@ -13,6 +14,7 @@ import (
 // ValidateIntentText gives the advice on a text with the hub's own code:
 // the same checks, on the server's machines. Nothing is kept.
 func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateIntentTextRequestObject) (server.ValidateIntentTextResponseObject, error) {
+	httpapi.ChangesNothing(ctx) // as the hub: a check leaves no audit entry
 	body := *req.Body
 	if refused := checkText(body.Patches); refused != nil {
 		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
