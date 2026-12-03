@@ -1,0 +1,139 @@
+// Package fieldsweep holds one test: every field of a type the API answers
+// with is written somewhere in the hub's code. A field the contract
+// promises and no code sets is shown empty for ever (seen 2026-12-03: a
+// machine's kernel and boot time, the Kernel and Up columns of the console).
+package fieldsweep
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"sort"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/packages"
+)
+
+const (
+	module = "github.com/minosfleet/minosd"
+	server = module + "/internal/api/server"
+)
+
+// unset are the fields no code writes, each with why. A field leaves this
+// list when its code is written; the test fails on a field listed here that
+// is now written, so the list stays true.
+var unset = map[string]string{
+	// Answered once, at creation, before any use: never used then.
+	"AttachLinkIssued.UsedAt": "issued, not used yet",
+	"JoinTokenIssued.UsedAt":  "issued, not used yet",
+	"TokenIssued.LastUsedAt":  "issued, not used yet",
+	// Not built yet (status.md backlog, the author's item 15).
+	"HealthCondition.Since":    "no code keeps when a condition began",
+	"MachineExtension.Name":    "the agent reads no Talos extensions yet",
+	"MachineExtension.Version": "the agent reads no Talos extensions yet",
+	"MachineVersions.Kernel":   "the agent sends no kernel yet",
+	"Machine.BootedAt":         "the agent sends no boot time yet",
+	// Fields of the problem document that the hub leaves to the default.
+	"Problem.Type": "about:blank, the default of RFC 9457",
+}
+
+// generatedOnly are names of the generated server's own types, not of the
+// contract.
+func generatedOnly(name string) bool {
+	for _, s := range []string{"Params", "RequestObject", "Response", "Body", "Create", "Request", "Replace", "Edit", "Error", "ServerInterfaceWrapper", "StdHTTPServerOptions", "strictHandler", "LoginCodeExchange", "IntentRevertChoice"} {
+		if strings.Contains(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestEveryAnsweredFieldIsSetSomewhere(t *testing.T) {
+	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedSyntax, Dir: "../../.."}
+	pkgs, err := packages.Load(cfg, "./internal/...", "./cmd/...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := map[*types.Var]bool{}
+	all := map[*types.Var]string{}
+	mark := func(p *packages.Package, e ast.Expr) {
+		if s, ok := e.(*ast.SelectorExpr); ok {
+			if v, ok := p.TypesInfo.Uses[s.Sel].(*types.Var); ok {
+				written[v] = true
+			}
+		}
+	}
+	for _, p := range pkgs {
+		if len(p.Errors) > 0 {
+			t.Fatalf("%s: %v", p.PkgPath, p.Errors)
+		}
+		switch {
+		case p.PkgPath == server:
+			sc := p.Types.Scope()
+			for _, n := range sc.Names() {
+				tn, ok := sc.Lookup(n).(*types.TypeName)
+				if !ok || generatedOnly(n) {
+					continue
+				}
+				if st, ok := tn.Type().Underlying().(*types.Struct); ok {
+					for i := range st.NumFields() {
+						if f := st.Field(i); f.Exported() && f.Name() != "Kind" {
+							all[f] = n + "." + f.Name()
+						}
+					}
+				}
+			}
+			continue
+		case p.PkgPath == module+"/internal/api/client", strings.HasSuffix(p.PkgPath, "_test"), strings.Contains(p.PkgPath, "/conformance"):
+			continue
+		}
+		for _, f := range p.Syntax {
+			if strings.HasSuffix(p.Fset.Position(f.Pos()).Filename, "_test.go") {
+				continue
+			}
+			ast.Inspect(f, func(nd ast.Node) bool {
+				switch x := nd.(type) {
+				case *ast.KeyValueExpr:
+					if id, ok := x.Key.(*ast.Ident); ok {
+						if v, ok := p.TypesInfo.Uses[id].(*types.Var); ok {
+							written[v] = true
+						}
+					}
+				case *ast.AssignStmt:
+					for _, l := range x.Lhs {
+						mark(p, l)
+					}
+				case *ast.IncDecStmt:
+					mark(p, x.X)
+				case *ast.UnaryExpr:
+					if x.Op == token.AND {
+						mark(p, x.X) // written through a pointer
+					}
+				}
+				return true
+			})
+		}
+	}
+	var missing, stale []string
+	for v, n := range all {
+		why, listed := unset[n]
+		switch {
+		case !written[v] && !listed:
+			missing = append(missing, n)
+		case written[v] && listed:
+			stale = append(stale, n+" ("+why+")")
+		}
+	}
+	sort.Strings(missing)
+	sort.Strings(stale)
+	for _, n := range missing {
+		t.Errorf("%s is in the contract and no code sets it: set it, or list it in unset with why", n)
+	}
+	for _, n := range stale {
+		t.Errorf("%s is set now: take it off the unset list", n)
+	}
+	if len(all) < 100 {
+		t.Errorf("only %d fields found: the generated package moved or the filter is wrong", len(all))
+	}
+}
