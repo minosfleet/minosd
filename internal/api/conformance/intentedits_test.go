@@ -119,9 +119,9 @@ func testIntentEdits(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "digest key", r.StatusCode(), http.StatusUnprocessableEntity, r.Body)
-		// A field the intent refuses whatever it holds: the save's checks ran.
+		// A field Talos redacts: the save's checks ran.
 		r, err = h.c.EditClusterIntentWithResponse(ctx, cl.Id, &client.EditClusterIntentParams{IfMatch: quoted(etag)},
-			client.IntentFieldEdits{Edits: []client.IntentFieldEdit{edit("v1alpha1", "machine.env{=TOKEN}", "x", client.IntentFieldTypeString)}})
+			client.IntentFieldEdits{Edits: []client.IntentFieldEdit{edit("v1alpha1", "machine.token", "x", client.IntentFieldTypeString)}})
 		if err != nil {
 			t.Fatal(err)
 		}

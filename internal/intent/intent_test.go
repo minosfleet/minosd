@@ -3,6 +3,7 @@ package intent
 import (
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,17 +48,15 @@ func TestRefusals(t *testing.T) {
 		{"other directive", "machine:\n  $retainKeys: [a]\n", []string{"2 machine.$retainKeys patchDirective"}},
 		{"unknown dollar key", "machine:\n  $what: x\n", []string{"2 machine patchDirective"}},
 		{"pem value", "machine:\n  kubelet:\n    image: \"" + pem + "\"\n", []string{"3  keyMaterial"}},
-		{"base64 pem value", "machine:\n  kubelet:\n    image: LS0tLS1CRUdJTiBGT08=\n", []string{"3  keyMaterial"}},
+		{"base64 pem value cut short", "machine:\n  kubelet:\n    image: LS0tLS1CRUdJTiBGT08=\n", []string{"3  keyMaterial"}},
 		{"pem as a map key", "machine:\n  nodeLabels:\n    \"" + pem + "\": x\n", []string{"3  keyMaterial"}},
-		{"secret-named text", "machine:\n  kubelet:\n    extraArgs:\n      api-token: abc\n", []string{"4 machine.kubelet.extraArgs.api-token keyMaterial"}},
-		{"secret-named number", "machine:\n  kubelet:\n    extraArgs:\n      api-token: 12345\n", []string{"4 machine.kubelet.extraArgs.api-token keyMaterial"}},
-		{"secret word inside a name", "machine:\n  kubelet:\n    extraArgs:\n      tokenfile-path: abc\n", []string{"4 machine.kubelet.extraArgs.tokenfile-path keyMaterial"}},
-		{"secret name with spaces", "machine:\n  nodeLabels:\n    \" api-secret \": abc\n", []string{"3 machine.nodeLabels keyMaterial"}},
-		{"NAME=value by its name", "machine:\n  install:\n    extraKernelArgs: [talos.auth=abc]\n", []string{"3 machine.install.extraKernelArgs[0] keyMaterial"}},
+		{"pem through YAML's escapes", "machine:\n  kubelet:\n    image: \"\\x2d----BEGIN EC PRIVATE KEY-----\"\n", []string{"3 machine.kubelet.image keyMaterial"}},
 		{"binary scalar", "machine:\n  kubelet:\n    image: !!binary aGVsbG8=\n", []string{"3 machine.kubelet.image keyMaterial"}},
-		{"redacted v1alpha1 field", "cluster:\n  clusterName: x\n  secret: c2VjcmV0\n", []string{"3 cluster.secret keyMaterial"}},
-		{"a URL whose query names a secret", "apiVersion: v1alpha1\nkind: SideroLinkConfig\napiUrl: https://hub.example:8099?jointoken=abc\n",
-			[]string{"3 apiUrl keyMaterial"}},
+		{"redacted v1alpha1 field", "cluster:\n  clusterName: x\n  secret: c2VjcmV0\n", []string{"3 cluster.secret redactedPath"}},
+		{"a URL Talos redacts", "apiVersion: v1alpha1\nkind: SideroLinkConfig\napiUrl: https://hub.example:8099?jointoken=abc\n",
+			[]string{"3 apiUrl redactedPath"}},
+		{"a registry's password", "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          username: u\n          password: hunter2\n",
+			[]string{"7 machine.registries.config.\"r.example\".auth.password redactedPath"}},
 		{"alias", "machine:\n  sysctls: &s {a: \"1\"}\n", []string{"2 machine notYaml"}},
 		{"duplicate key", "machine:\n  sysctls: {a: \"1\"}\n  sysctls: {b: \"1\"}\n", []string{"3 machine notYaml"}},
 	}
@@ -79,7 +78,7 @@ func TestRefusals(t *testing.T) {
 func TestNoValueInARefusal(t *testing.T) {
 	for _, text := range []string{
 		"cluster:\n  secret: c2VjcmV0\n",
-		"machine:\n  kubelet:\n    extraArgs:\n      api-token: abcdefgh\n",
+		"machine:\n  kubelet:\n    extraArgs:\n      api-token: \"" + pem + "abcdefgh\"\n",
 		"machine:\n  sysctls: [abcdefgh\n",
 		"machine:\n  noSuchField: abcdefgh\n",
 	} {
@@ -160,9 +159,13 @@ func TestTooManyPaths(t *testing.T) {
 	}
 }
 
+// head is a commented PEM header line of a type, written apart as pem is.
+func head(typ string) string { return "# -----BEGIN " + typ + "-----\n" }
+
 // TestKeyMaterialAnywhereInTheText: the whole text is scanned before it is
-// parsed, comments and what follows "..." included, and a PEM block's base64
-// in every alignment and across lines.
+// parsed, comments and what follows "..." included, for a private key: a PEM
+// block of any type but a public one, a header cut short, and its base64 in
+// every alignment and across lines.
 func TestKeyMaterialAnywhereInTheText(t *testing.T) {
 	b64 := func(prefix string) string {
 		// The middle of the base64 of prefix+pem, cut where it no longer
@@ -180,8 +183,11 @@ func TestKeyMaterialAnywhereInTheText(t *testing.T) {
 		{"base64, third alignment", "# " + b64("xy") + "\n" + body, "1  keyMaterial"},
 		{"base64, first alignment, inside", "# " + b64("xyz") + "\n" + body, "1  keyMaterial"},
 		{"base64 across lines", "machine:\n  kubelet:\n    image: >\n      LS0tLS1C\n      RUdJTiBF\n", "4  keyMaterial"},
-		{"a commented bootstrap token", "# token: abcdef.0123456789abcdef\n" + body, "1  keyMaterial"},
-		{"a URL with user information in a comment", "# https://user:pass@proxy.example\n" + body, "1  keyMaterial"},
+		{"base64 of a whole key", "machine:\n  kubelet:\n    image: " + base64.StdEncoding.EncodeToString([]byte(pem+"\nMHcCAQEE\n-----END EC PRIVATE KEY-----\n")) + "\n", "3  keyMaterial"},
+		{"each form of a private key", head("PRIVATE KEY") + head("RSA PRIVATE KEY") + head("OPENSSH PRIVATE KEY") + head("ENCRYPTED PRIVATE KEY") + head("PGP PRIVATE KEY BLOCK") + head("UNHEARD OF") + "# -----BEGIN " + "CERTIFICATE but no end\n" + body,
+			"1  keyMaterial|2  keyMaterial|3  keyMaterial|4  keyMaterial|5  keyMaterial|6  keyMaterial|7  keyMaterial"},
+		{"a key after a certificate", head("CERTIFICATE") + "# MIIB\n# -----END CERTIFICATE-----\n# " + pem + "\n" + body, "4  keyMaterial"},
+		{"a key broken by a zero-width space", "# -----BEGIN " + "EC PRI\u200bVATE KEY-----\n" + body, "1  keyMaterial"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -193,129 +199,98 @@ func TestKeyMaterialAnywhereInTheText(t *testing.T) {
 	}
 }
 
-// TestEverySecretFieldIsRefused: each entry of secretFields and
-// secretDocuments is refused whatever it holds.
-func TestEverySecretFieldIsRefused(t *testing.T) {
-	for kind, fields := range secretFields {
-		for _, f := range fields {
-			var b strings.Builder
-			if kind != "v1alpha1" {
-				b.WriteString("apiVersion: v1alpha1\nkind: " + kind + "\nname: probe\n")
-			}
-			for i, name := range f {
-				if name == "*" {
-					name = "r.example"
-				}
-				b.WriteString(strings.Repeat("  ", i) + `"` + name + `":` + "\n")
-			}
-			b.WriteString(strings.Repeat("  ", len(f)) + "plain: harmless\n")
-			_, refused := Check(b.String())
-			if len(refused) != 1 || refused[0].Reason != ReasonSecretField {
-				t.Errorf("%s %v: refused %v", kind, f, parts(refused))
-			}
-		}
-	}
+// TestEverySecretDocumentIsRefused: each kind of secretDocuments is
+// refused whole, whatever it holds.
+func TestEverySecretDocumentIsRefused(t *testing.T) {
 	for kind := range secretDocuments {
 		_, refused := Check("apiVersion: v1alpha1\nkind: " + kind + "\nname: r.example\n")
 		if got := strings.Join(parts(refused), "|"); got != "1  secretField" {
 			t.Errorf("document %s: refused %q", kind, got)
 		}
 	}
+	if len(secretDocuments) != 2 {
+		t.Errorf("secretDocuments: %v", secretDocuments)
+	}
 }
 
-// TestReviewProbes are the secrets in free-form fields that a review put
-// into an intent and the hub took; each is refused now.
-func TestReviewProbes(t *testing.T) {
+// cert is a PEM certificate block, written apart as pem is.
+const cert = "-----BEGIN " + "CERTIFICATE-----\nMIIBkTCB+wIJAKHBfpegPjMCMA0GCSqGSIb3DQEBCwUAMBExDzANBgNVBAMMBnRl\n-----END CERTIFICATE-----\n"
+
+// TestTheOwnersTextIsKept: what the owner writes outside the fields Talos
+// redacts is kept as written, also where a secret may live: free-form
+// fields, secret-named keys, NAME=value words, URLs with credentials,
+// bootstrap-token-shaped words, a certificate, comments. Each of these was
+// refused by an earlier rule of the hub.
+func TestTheOwnersTextIsKept(t *testing.T) {
+	cases := []struct{ name, text, path string }{
+		{"a file with a password", "machine:\n  files:\n    - content: password=hunter2\n      path: /var/x\n      op: create\n", "v1alpha1 machine.files"},
+		{"an environment with a password-named variable", "machine:\n  env:\n    DB_PASSWORD: hunter2\n", "v1alpha1 machine.env.DB_PASSWORD"},
+		{"an inline manifest with a Secret", "cluster:\n  inlineManifests:\n    - name: s\n      contents: \"apiVersion: v1\\nkind: Secret\\nmetadata: {name: s}\\nstringData: {password: hunter2}\"\n", "v1alpha1 cluster.inlineManifests"},
+		{"a CRI fragment with registry auth", "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\".registry.configs.\"r.example\".auth]\n    username = \"u\"\n    password = \"hunter2\"\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", "CRICustomizationConfig/spegel content"},
+		{"a certificate", "machine:\n  files:\n    - content: |\n" + indent(cert, "        ") + "      path: /var/ca.crt\n      op: create\n", "v1alpha1 machine.files"},
+		{"a certificate in base64", "machine:\n  kubelet:\n    image: " + base64.StdEncoding.EncodeToString([]byte(cert)) + "\n", "v1alpha1 machine.kubelet.image"},
+		{"a certificate in a comment", "# " + strings.ReplaceAll(strings.TrimSpace(cert), "\n", "\n# ") + "\nmachine:\n  kubelet:\n    image: a\n", "v1alpha1 machine.kubelet.image"},
+		{"an extension's environment", "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: tailscale\nenvironment: [TS_AUTHKEY=tskey-abc]\n", "ExtensionServiceConfig/tailscale environment"},
+		{"EnvironmentConfig", "apiVersion: v1alpha1\nkind: EnvironmentConfig\nvariables:\n  DB_PASS: hunter2\n", "EnvironmentConfig variables.DB_PASS"},
+		{"EtcFileConfig", "apiVersion: v1alpha1\nkind: EtcFileConfig\nname: app.conf\ncontents: token=abc\n", "EtcFileConfig/app.conf contents"},
+		{"a manifest header", "cluster:\n  extraManifestHeaders:\n    Authorization: Bearer abc\n", "v1alpha1 cluster.extraManifestHeaders.Authorization"},
+		{"a static pod's env", "machine:\n  pods:\n    - kind: Pod\n      spec: {containers: [{env: [{name: X, value: y}]}]}\n", "v1alpha1 machine.pods"},
+		{"the kubelet's extra config", "machine:\n  kubelet:\n    extraConfig:\n      x: y\n", "v1alpha1 machine.kubelet.extraConfig.x"},
+		{"a registry's user name", "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          username: u\n", `v1alpha1 machine.registries.config."r.example".auth.username`},
+		{"a secret-named argument", "machine:\n  kubelet:\n    extraArgs:\n      api-token: abc\n", "v1alpha1 machine.kubelet.extraArgs.api-token"},
+		{"a NAME=value", "machine:\n  install:\n    extraKernelArgs: [\"console=ttyS0 password=hunter2\"]\n", "v1alpha1 machine.install.extraKernelArgs"},
+		{"a URL with credentials", "machine:\n  env:\n    HTTPS_PROXY: http://u:p@proxy.example\n", "v1alpha1 machine.env.HTTPS_PROXY"},
+		{"a URL query named like a secret", "cluster:\n  extraManifests: [\"https://x.example/m.yaml?token=abc\"]\n", "v1alpha1 cluster.extraManifests"},
+		{"a bootstrap-token-shaped word", "machine:\n  nodeLabels:\n    tag: abcdef.0123456789abcdef\n", "v1alpha1 machine.nodeLabels.tag"},
+		{"a commented password", "machine:\n  sysctls: {a: \"1\"} # password: hunter2\n", `v1alpha1 machine.sysctls.a`},
+		{"a secret-named key that carries a value", "machine:\n  nodeLabels: {\"password:hunter2\": x}\n", `v1alpha1 machine.nodeLabels.password:hunter2`},
+		{"CRLF line ends", "machine:\r\n  sysctls: {a: \"1\"}\r\n# password: hunter2\r\n", "v1alpha1 machine.sysctls.a"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			paths, refused := Check(tc.text)
+			if refused != nil {
+				t.Fatalf("refused %q", parts(refused))
+			}
+			var got []string
+			for _, p := range paths {
+				got = append(got, p.Document+" "+p.Path)
+			}
+			if !slices.Contains(got, tc.path) {
+				t.Errorf("paths %q, want %q among them", got, tc.path)
+			}
+		})
+	}
+}
+
+func indent(s, by string) string {
+	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	for i := range lines {
+		lines[i] = by + lines[i]
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// TestWhatYAMLReadsOtherwiseIsRefused: a line break YAML reads that the scan
+// does not, a byte-order mark, a control character or bytes that are not
+// UTF-8 refuse the text at its line, before anything else is read.
+func TestWhatYAMLReadsOtherwiseIsRefused(t *testing.T) {
 	cases := []struct{ name, text, want string }{
-		{"a file with a password", "machine:\n  files:\n    - content: password=hunter2\n      path: /var/x\n      op: create\n", "2 machine.files secretField"},
-		{"an extension's environment", "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: tailscale\nenvironment: [TS_AUTHKEY=tskey-abc]\n", "4 environment secretField"},
-		{"a proxy with a password", "machine:\n  env:\n    HTTPS_PROXY: http://u:p@proxy.example\n", "3  keyMaterial"},
-		{"a manifest header", "cluster:\n  extraManifestHeaders:\n    Authorization: Bearer abc\n", "2 cluster.extraManifestHeaders secretField"},
-		{"an inline Secret", "cluster:\n  inlineManifests:\n    - name: s\n      contents: \"kind: Secret\\nstringData: {a: b}\"\n", "2 cluster.inlineManifests secretField"},
-		{"a static pod's env", "machine:\n  pods:\n    - kind: Pod\n      spec: {containers: [{env: [{name: X, value: y}]}]}\n", "2 machine.pods secretField"},
-		{"an encryption configuration in a file", "machine:\n  files:\n    - content: \"kind: EncryptionConfiguration\"\n      path: /var/e\n      op: create\n", "2 machine.files secretField"},
-		{"a kernel argument URL with credentials", "machine:\n  install:\n    extraKernelArgs: [talos.config=https://u:p@cfg.example/x]\n", "3  keyMaterial"},
-		{"an environment with a secret value", "machine:\n  env:\n    SECRET_VALUE: abc\n    DB_PASS: def\n", "2 machine.env secretField"},
-		{"1.14: EnvironmentConfig", "apiVersion: v1alpha1\nkind: EnvironmentConfig\nvariables:\n  DB_PASS: hunter2\n", "1  secretField"},
-		{"1.14: EtcFileConfig", "apiVersion: v1alpha1\nkind: EtcFileConfig\nname: app.conf\ncontents: x\n", "4 contents secretField"},
-		{"1.14: CRICustomizationConfig", "apiVersion: v1alpha1\nkind: CRICustomizationConfig\ncontent: x\n", "3 content secretField"},
-		{"1.14: ContainerConfig", "apiVersion: v1alpha1\nkind: ContainerConfig\nname: c\nenvironment: [DB_PASS=x]\n", "4 environment secretField"},
-		{"the API server's env", "cluster:\n  apiServer:\n    env:\n      X: y\n", "3 cluster.apiServer.env secretField"},
-		{"the controller manager's env", "cluster:\n  controllerManager:\n    env:\n      X: y\n", "3 cluster.controllerManager.env secretField"},
-		{"the scheduler's env", "cluster:\n  scheduler:\n    env:\n      X: y\n", "3 cluster.scheduler.env secretField"},
-		{"a credential provider's env", "machine:\n  kubelet:\n    credentialProviderConfig:\n      providers: [{name: p, env: [{name: X, value: y}]}]\n", "3 machine.kubelet.credentialProviderConfig secretField"},
-		{"a commented-out secret field", "machine:\n  sysctls: {a: \"1\"}\n# secretboxEncryptionSecret: abc\n", "3  keyMaterial"},
-		{"a commented-out private key", "machine:\n  sysctls: {a: \"1\"}\n#   privateKey: abc\n", "3  keyMaterial"},
-		{"a commented-out password", "machine:\n  sysctls: {a: \"1\"} # password: hunter2\n", "2  keyMaterial"},
-		{"a quote in a URL's password", "machine:\n  kubelet:\n    image: \"https://user:pa'ss@mirror.example/k\"\n", "3  keyMaterial"},
-		{"a secret-named ancestor", "machine:\n  registries:\n    mirrors:\n      credentials.example:\n        endpoints: [\"https://m.example\"]\n", `5 machine.registries.mirrors."credentials.example".endpoints[0] keyMaterial`},
-		{"a token-named ancestor", "machine:\n  registries:\n    mirrors:\n      statictoken.example:\n        endpoints: [\"https://m.example\"]\n", `5 machine.registries.mirrors."statictoken.example".endpoints[0] keyMaterial`},
-		{"a NAME=value among words", "machine:\n  install:\n    extraKernelArgs: [\"console=ttyS0 password=hunter2\"]\n", "3 machine.install.extraKernelArgs[0] keyMaterial"},
-		{"a URL query named like a secret", "cluster:\n  extraManifests: [\"https://x.example/m.yaml?token=abc\"]\n", "2 cluster.extraManifests[0] keyMaterial"},
-		// The third review's probes.
-		{"a caret in a URL's password", "# https://user:pa^ss@mirror.example\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a backslash in a URL's password", "machine:\n  kubelet:\n    image: 'https://us\\er:p@mirror.example/k'\n", "3  keyMaterial"},
-		{"a non-ASCII letter in a URL's password", "machine:\n  kubelet:\n    image: 'https://user:pä@mirror.example/k'\n", "3  keyMaterial"},
-		{"a double quote in a URL's password", "machine:\n  kubelet:\n    image: 'https://user:p\"w@mirror.example/k'\n", "3  keyMaterial"},
-		{"braces and a bar in a URL's password", "machine:\n  kubelet:\n    image: 'https://user:p{a}ss|w@mirror.example/k'\n", "3  keyMaterial"},
-		{"untyped: base runtime spec overrides", "machine:\n  baseRuntimeSpecOverrides:\n    process:\n      env: [\"DB_PASS=hunter2\"]\n", "2 machine.baseRuntimeSpecOverrides secretField"},
-		{"untyped: CRIBaseRuntimeSpecConfig", "apiVersion: v1alpha1\nkind: CRIBaseRuntimeSpecConfig\noverrides:\n  process: {env: [\"DB_PASS=hunter2\"]}\n", "3 overrides secretField"},
-		{"untyped: flannel's backend", "apiVersion: v1alpha1\nkind: KubeFlannelCNIConfig\nbackendExtraConfig:\n  PSK: abc\n", "3 backendExtraConfig secretField"},
-		{"untyped: the kubelet's extra config", "machine:\n  kubelet:\n    extraConfig:\n      x: y\n", "3 machine.kubelet.extraConfig secretField"},
-		{"a query name after a URL that does not parse", "machine:\n  install:\n    extraKernelArgs: [\"talos.config=https://cfg.example/x?token=abc123\"]\n", "3 machine.install.extraKernelArgs[0] keyMaterial"},
-		{"a query name with a bad escape", "cluster:\n  extraManifests: [\"https://x.example/m?token=abc%zz\"]\n", "2 cluster.extraManifests[0] keyMaterial"},
-		{"a query name after a semicolon", "cluster:\n  extraManifests: [\"https://x.example/m?a=1;token=abc\"]\n", "2 cluster.extraManifests[0] keyMaterial"},
-		{"a fragment name", "cluster:\n  extraManifests: [\"https://x.example/m#access_token=abc\"]\n", "2  keyMaterial"},
-		{"a quoted URL in a value", "machine:\n  install:\n    extraKernelArgs: [\"foo='https://x.example/m?token=abc'\"]\n", "3 machine.install.extraKernelArgs[0] keyMaterial"},
-		{"comment markers run on", "## password: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a bullet in a comment", "# * password: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a flow mapping in a comment", "# machine: {password: hunter2}\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a header in a comment", "# curl -H \"Authorization: Bearer abc\"\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a NAME=value as a map key", "machine:\n  nodeLabels:\n    token=abc123: x\n", "3 machine.nodeLabels keyMaterial"},
-		// The fourth review's probes.
-		{"a field after a TODO in a comment", "# TODO: password: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a field after a field in a comment", "# name: token: abc123\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a field glued to a field in a comment", "# x:password: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a key that carries a password", "machine:\n  nodeLabels: {\"password:hunter2\": x}\n", "2 machine.nodeLabels keyMaterial"},
-		{"a key that carries a header", "machine:\n  nodeLabels: {\"Authorization: Bearer abc\": x}\n", "2 machine.nodeLabels keyMaterial"},
-		{"a key that carries items", "machine:\n  nodeLabels: {\"a=1,token=abc123\": x}\n", "2 machine.nodeLabels keyMaterial"},
-		{"a key that carries a value over a map", "machine:\n  nodeLabels: {\"password:hunter2\": {}}\n", "2 machine.nodeLabels keyMaterial"},
-		{"comma-separated mount options", "machine:\n  kubelet:\n    extraMounts: [{destination: /m, type: cifs, source: //s/x, options: [\"username=u,password=hunter2\"]}]\n", "3 machine.kubelet.extraMounts[0].options[0] keyMaterial"},
-		{"comma-separated kernel arguments", "machine:\n  install:\n    extraKernelArgs: [\"a=1,token=abc\"]\n", "3 machine.install.extraKernelArgs[0] keyMaterial"},
-		// The fifth review's probes.
-		{"a lone CR before a comment", "machine:\n  sysctls: {a: \"1\"}\r# password: hunter2\r", "2  notYaml"},
-		{"lone CRs only", "machine:\r# password: hunter2\r  sysctls: {a: \"1\"}\n", "1  notYaml"},
-		{"LF then CR", "machine:\n  sysctls: {a: \"1\"}\n\r# password: hunter2\n", "3  notYaml"},
-		{"NEL before a comment", "machine:\n  sysctls: {a: \"1\"}\u0085# password: hunter2\n", "2  notYaml"},
-		{"LS before a comment", "machine:\n  sysctls: {a: \"1\"}\u2028# password: hunter2\n", "2  notYaml"},
-		{"PS before a comment", "machine:\n  sysctls: {a: \"1\"}\u2029# password: hunter2\n", "2  notYaml"},
-		{"CRLF is a line end", "machine:\r\n  sysctls: {a: \"1\"}\r\n# password: hunter2\r\n", "3  keyMaterial"},
-		{"a name that carries a password", "apiVersion: v1alpha1\nkind: StaticHostConfig\nname: \"password:hunter2\"\nhostnames: [a.example]\n", "1  keyMaterial"},
-		{"a name that carries a header", "apiVersion: v1alpha1\nkind: StaticHostConfig\nname: \"Authorization: Bearer abc\"\nhostnames: [a.example]\n", "1  keyMaterial"},
-		// The sixth review's probes.
-		{"a # glued to a flow mapping", "machine:\n  sysctls: {a: \"1\"}# password: hunter2\n", "2  keyMaterial"},
-		{"a # glued to a quoted value", "machine:\n  sysctls:\n    a: \"1\"# password: hunter2\n", "3  keyMaterial"},
-		{"a # after a comma in a flow mapping", "machine:\n  sysctls: {a: \"1\",# password: hunter2\n    b: \"2\"}\n", "2  keyMaterial"},
-		{"a byte-order mark before a comment", "\ufeff# password: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  notYaml"},
+		{"a lone CR before a comment", "machine:\n  sysctls: {a: \"1\"}\r# " + pem + "\r", "2  notYaml"},
+		{"lone CRs only", "machine:\r# x\r  sysctls: {a: \"1\"}\n", "1  notYaml"},
+		{"LF then CR", "machine:\n  sysctls: {a: \"1\"}\n\r# x\n", "3  notYaml"},
+		{"NEL", "machine:\n  sysctls: {a: \"1\"}\u0085# x\n", "2  notYaml"},
+		{"LS", "machine:\n  sysctls: {a: \"1\"}\u2028# x\n", "2  notYaml"},
+		{"PS", "machine:\n  sysctls: {a: \"1\"}\u2029# x\n", "2  notYaml"},
+		{"a byte-order mark first", "\ufeff# x\nmachine:\n  sysctls: {a: \"1\"}\n", "1  notYaml"},
 		{"a byte-order mark further on", "machine:\n  sysctls: {a: \"1\"}\n\ufeff\n", "3  notYaml"},
 		{"UTF-16", "\xff\xfem\x00a\x00\n\x00", "1  notYaml"},
 		{"bytes that are not UTF-8", "machine:\n  sysctls: {a: \"\xc3\"}\n", "2  notYaml"},
 		{"a vertical tab", "machine:\n  sysctls:\n    a: \"1\"\v\n", "3  notYaml"},
 		{"a form feed", "machine:\n\f  sysctls: {a: \"1\"}\n", "2  notYaml"},
 		{"a NUL", "machine:\n  sysctls: {a: \"1\"}\x00\n", "2  notYaml"},
-		// The seventh review's probes.
-		{"a quoted name with a space", "# \"password \": hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a name before a no-break space", "# password\u00a0: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a name with a slash", "# password/x: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a name with a word after it", "# password db: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a name of three words", "# token for ci: abc\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a name with a remark", "# api_key (old): abc\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a name in brackets", "# [\"password\"]: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a name in emphasis", "# **password**: hunter2\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
-		{"a name with a question mark", "# password?: x\nmachine:\n  sysctls: {a: \"1\"}\n", "1  keyMaterial"},
 		{"a DEL", "machine:\n  sysctls: {a: \"1\x7f\"}\n", "2  notYaml"},
 		{"a C1 character", "machine:\n  sysctls: {a: \"1\u0090\"}\n", "2  notYaml"},
-		{"a numeric token", "cluster:\n  apiServer:\n    extraArgs:\n      api-token: 123456\n", "4 cluster.apiServer.extraArgs.api-token keyMaterial"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -327,27 +302,32 @@ func TestReviewProbes(t *testing.T) {
 	}
 }
 
-// TestAKeyFormNameIsNeverNamed: a map key that has the form of key
-// material is not in any path, also on the redacted-path pass.
+// TestAKeyFormNameIsNeverNamed: a map key that holds a private key is not
+// in any path, also on the redacted-path pass; other keys are named as
+// written.
 func TestAKeyFormNameIsNeverNamed(t *testing.T) {
 	segs := []seg{{name: "machine"}, {name: "registries"}, {name: "config"}, {name: "LS0tLS1CRUdJTi"}, {name: "auth"}}
 	if got := render(segs); got != "machine.registries.config" {
 		t.Errorf("render %q", got)
 	}
-	for _, key := range []string{"https://u:p@h.example", "abcdef.0123456789abcdef", "password:hunter2", "Authorization: Bearer abc", "a=1,token=abc123"} {
-		if got := render([]seg{{name: "machine"}, {name: "nodeLabels"}, {name: key}}); got != "machine.nodeLabels" {
-			t.Errorf("render names %q: %q", key, got)
-		}
+	if got := render([]seg{{name: "machine"}, {name: "nodeLabels"}, {name: pem}}); got != "machine.nodeLabels" {
+		t.Errorf("render names a key: %q", got)
 	}
-	// A kind of a secret's form names no document, also past the raw scan.
+	if got := render([]seg{{name: "machine"}, {name: "env"}, {name: "DB_PASSWORD"}}); got != "machine.env.DB_PASSWORD" {
+		t.Errorf("render of a plain key: %q", got)
+	}
+	// A kind that holds a key names no document, also past the raw scan.
 	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte("apiVersion: v1alpha1\nkind: abcdef.0123456789abcdef\n"), &doc); err != nil {
+	if err := yaml.Unmarshal([]byte("apiVersion: v1alpha1\nkind: \"x\\x2d----BEGIN EC PRIVATE KEY-----\"\n"), &doc); err != nil {
 		t.Fatal(err)
 	}
 	c := checker{seen: map[Path]bool{}, docs: map[string]bool{}}
 	c.document(doc.Content[0])
+	if len(c.refused) == 0 {
+		t.Error("not refused")
+	}
 	for _, r := range c.refused {
-		if strings.Contains(r.Document, "abcdef") {
+		if strings.Contains(r.Document, "BEGIN") {
 			t.Errorf("a refusal names the kind: %+v", r)
 		}
 	}
@@ -376,14 +356,14 @@ func TestRedactedPathsFollowTalos(t *testing.T) {
 	}
 }
 
-// TestNothingEchoedIsACredential: a kind or a name that holds a credential
-// by the rule for values is named in no refusal's document or path.
-func TestNothingEchoedIsACredential(t *testing.T) {
+// TestNothingEchoedIsAKey: a kind, a name or a key that holds a private key
+// is named in no refusal's document or path.
+func TestNothingEchoedIsAKey(t *testing.T) {
+	key := "\"x\\x2d----BEGIN EC PRIVATE KEY-----abc123\""
 	for _, text := range []string{
-		"apiVersion: v1alpha1\nkind: token=abc123\n",
-		"apiVersion: v1alpha1\nkind: StaticHostConfig\nname: token=abc123\nhostnames: [a.example]\n",
-		"machine:\n  nodeLabels:\n    token=abc123: x\n",
-		"apiVersion: v1alpha1\nkind: password:abc123\n",
+		"apiVersion: v1alpha1\nkind: " + key + "\n",
+		"apiVersion: v1alpha1\nkind: StaticHostConfig\nname: " + key + "\nhostnames: [a.example]\n",
+		"machine:\n  nodeLabels:\n    " + key + ": x\n",
 	} {
 		_, refused := CheckDetailed(text)
 		if len(refused) == 0 {

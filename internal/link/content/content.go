@@ -343,9 +343,8 @@ func template(docKind, path string) (string, bool) {
 var keyMaterial = [][]byte{[]byte("-----BEGIN"), []byte("LS0tLS1CRUdJTi")}
 
 // HasKeyMaterial reports whether a text has the form of key material. It is
-// the one rule of the hub for that form: what an agent sends is held to it
-// here, and an owner's intent for a cluster (package intent) is held to it
-// before it is kept.
+// the hub's rule for that form in what an agent sends. An owner's intent
+// is held to its own, narrower rule of private keys (package intent).
 func HasKeyMaterial(s string) bool { return hasKeyMaterial(s) }
 
 func hasKeyMaterial(s string) bool {

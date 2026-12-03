@@ -39,7 +39,6 @@ func TestTheHubTakesWellFormedSettings(t *testing.T) {
 		sf("machine.kubelet.extraArgs{#0123456789abcdef0123456789abcdef}", "text", digestV()),
 		sf("machine.nodeLabels{=team}", "label", clearV("payments")),
 		sf("machine.nodeTaints{=dedicated}", "taint", clearV("gpu:NoSchedule")),
-		sf("machine.registries.config{=registry.example.com:5000}.auth.password", "secret", withheldV(linkv1alpha1.Withheld_WITHHELD_SECRET)),
 		sf("machine.time.bootTimeout", "duration", clearV("2m30s")),
 		sf("machine.time.servers", "list", digestV()),
 	)
@@ -83,7 +82,11 @@ func TestTheHubRefusesSettingsOutOfForm(t *testing.T) {
 		{"a bool under sysctls", v1(sf("machine.sysctls{=a}", "bool", clearV("true"))), "under extra arguments, sysctls"},
 		{"a number under sysfs", v1(sf("machine.sysfs{=a}", "number", clearV("1"))), "under extra arguments, sysctls"},
 		{"an enum under the annotations", v1(sf("machine.nodeAnnotations{=a}", "enum", clearV("x"))), "under extra arguments, sysctls"},
-		{"an enum at a field named for a secret", v1(sf("machine.registries.config{=r.io}.auth.password", "enum", clearV("hunter2"))), "whose name says it is a secret"},
+		// A registry's configuration is no setting since the manage mode
+		// does not change it; the name rule behind is tested alone below.
+		{"an enum at a field named for a secret", v1(sf("machine.registries.config{=r.io}.auth.password", "enum", clearV("hunter2"))), "may not change on any line"},
+		{"a registry's user name", v1(sf("machine.registries.config{=r.io}.auth.username", "text", digestV())), "may not change on any line"},
+		{"a log destination", v1(sf("machine.logging.destinations", "list", digestV())), "may not change on any line"},
 		{"a secret as a digest", v1(sf("machine.time.bootTimeout", "secret", digestV())), "a digest of a kind that is not one"},
 		{"a digest of a clear kind", v1(sf("machine.nodeLabels{=team}", "label", digestV())), "a digest of a kind that is not one"},
 		{"key material in clear", v1(sf("machine.features.nodeAddressSortAlgorithm", "enum", clearV("LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t"))), "the form of key material"},
@@ -142,5 +145,18 @@ func TestTheTwoRulesOfKeyMaterialAgree(t *testing.T) {
 		if !settingrule.HasKeyMaterial("x" + string(form) + "y") {
 			t.Errorf("settingrule does not know %q", form)
 		}
+	}
+}
+
+// The name rule the settings are held to beside the list: a field named
+// for a secret, also under a map key.
+func TestASettingNamedForASecretIsKnown(t *testing.T) {
+	for _, p := range []string{"machine.registries.config{=r.io}.auth.password", "machine.network.wireguard.privateKey", "cluster.token"} {
+		if !namesSecret(p) {
+			t.Errorf("%s is not named for a secret", p)
+		}
+	}
+	if namesSecret("machine.registries.config{=r.io}.auth.username") {
+		t.Error("a user name is named for a secret")
 	}
 }

@@ -2794,7 +2794,8 @@ export const getGetClusterIntentUrl = (clusterId: string,) => {
 
 /**
  * Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
- * read without its patches, with the refused parts: replace it.
+ * read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+ * intent without its patches and digest; operators and admins read them.
  */
 export const getClusterIntent = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterIntent> => {
 
@@ -2842,7 +2843,8 @@ export type GetClusterIntentQueryError = Problem
 
 /**
  * Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
- * read without its patches, with the refused parts: replace it.
+ * read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+ * intent without its patches and digest; operators and admins read them.
  */
 export function useGetClusterIntent<TData = Awaited<ReturnType<typeof getClusterIntent>>, TError = Problem>(
  clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterIntent>>, TError, TData>> & Pick<
@@ -2856,7 +2858,8 @@ export function useGetClusterIntent<TData = Awaited<ReturnType<typeof getCluster
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
- * read without its patches, with the refused parts: replace it.
+ * read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+ * intent without its patches and digest; operators and admins read them.
  */
 export function useGetClusterIntent<TData = Awaited<ReturnType<typeof getClusterIntent>>, TError = Problem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterIntent>>, TError, TData>> & Pick<
@@ -2870,7 +2873,8 @@ export function useGetClusterIntent<TData = Awaited<ReturnType<typeof getCluster
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
- * read without its patches, with the refused parts: replace it.
+ * read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+ * intent without its patches and digest; operators and admins read them.
  */
 export function useGetClusterIntent<TData = Awaited<ReturnType<typeof getClusterIntent>>, TError = Problem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
@@ -2878,7 +2882,8 @@ export function useGetClusterIntent<TData = Awaited<ReturnType<typeof getCluster
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
- * read without its patches, with the refused parts: replace it.
+ * read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+ * intent without its patches and digest; operators and admins read them.
  */
 export function useGetClusterIntent<TData = Awaited<ReturnType<typeof getClusterIntent>>, TError = Problem>(
  clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getClusterIntent>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}

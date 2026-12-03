@@ -238,7 +238,7 @@ func testIntentLayers(t *testing.T, h *harness) {
 
 	t.Run("refused: a text the intent refuses, a machine of another cluster, a label key", func(t *testing.T) {
 		before := intentNow(t, h, cl.Id)
-		secret := client.IntentLayerWrite{Target: roleTarget(t, client.Controlplane), Patches: "machine:\n  kubelet:\n    extraArgs:\n      api-token: abcdef0123456789\n"}
+		secret := client.IntentLayerWrite{Target: roleTarget(t, client.Controlplane), Patches: "machine:\n  token: abcdef0123456789\n"}
 		r, err := h.c.CreateIntentLayerWithResponse(ctx, cl.Id, nil, secret)
 		if err != nil {
 			t.Fatal(err)

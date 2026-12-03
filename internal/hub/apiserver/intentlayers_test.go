@@ -160,7 +160,7 @@ func TestALayerIsRefusedAsTheIntentIs(t *testing.T) {
 	s, _ := layersHub(t)
 	ok := hubLayer(t, s, "cl-1", server.IntentLayerWrite{Target: hubTarget(t, "role", "worker"), Patches: "machine: {}\n"})
 	for what, w := range map[string]server.IntentLayerWrite{
-		"a credential":                      {Target: hubTarget(t, "role", "worker"), Patches: "machine:\n  kubelet:\n    extraArgs:\n      api-token: abcdef0123456789\n"},
+		"a credential":                      {Target: hubTarget(t, "role", "worker"), Patches: "machine:\n  token: abcdef0123456789\n"},
 		"a machine of another cluster":      {Target: hubTarget(t, "machine", "mc-2"), Patches: "machine: {}\n"},
 		"no such machine":                   {Target: hubTarget(t, "machine", "mc-none"), Patches: "machine: {}\n"},
 		"a label key the rule refuses":      {Target: hubTarget(t, "labels", "a b"), Patches: "machine: {}\n"},
@@ -208,9 +208,9 @@ func TestALayerIsRefusedAsTheIntentIs(t *testing.T) {
 // kept and this one refuses is read without its text, with its refused
 // parts, in a read, a list and a kept version.
 func TestAKeptLayerThisHubRefusesIsNotServed(t *testing.T) {
-	ctx := context.Background()
+	ctx := asFleetAdmin() // a reader of the text: the refusal hides it
 	s, db := layersHub(t)
-	stored := "machine:\n  kubelet:\n    extraArgs:\n      api-token: x" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n"
+	stored := "machine:\n  token: x" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n"
 	now := store.Micros(time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC))
 	if err := db.Write(ctx, func(q store.Queries) error {
 		if err := q.PutIntentLayer(ctx, store.IntentLayer{ID: "ly-old", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`, Patches: stored,
@@ -223,7 +223,7 @@ func TestAKeptLayerThisHubRefusesIsNotServed(t *testing.T) {
 	}
 	refused := func(what string, patches *string, parts *[]server.IntentRefusedPart) {
 		t.Helper()
-		if patches != nil || parts == nil || len(*parts) == 0 || (*parts)[0].Reason != server.IntentRefusalReason("keyMaterial") {
+		if patches != nil || parts == nil || len(*parts) == 0 || (*parts)[0].Reason != server.IntentRefusalReason("redactedPath") {
 			t.Errorf("%s: patches %v, refused %v", what, patches, parts)
 		}
 	}

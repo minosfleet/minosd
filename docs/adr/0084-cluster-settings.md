@@ -104,3 +104,10 @@ who can read the Node object.
   YAML library may reflow the text it rewrites (indentation of two spaces).
 - The engine's list moved to its own package; the engine builds its copy
   from it and its tests are unchanged.
+
+Later: 2026-12-03. The intent no longer refuses the owner's free-form
+fields, but the engine's list refuses them on both lines until each is
+tried on a stand (pods, a registry's configuration, log destinations, the
+kubelet's credential provider and extra configuration, and the rest the
+intent refused before); a registry's configuration and log destinations are
+therefore no longer settings ([ADR-0101](0101-owner-text.md)).

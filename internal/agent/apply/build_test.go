@@ -255,7 +255,10 @@ func TestBuildRefuses(t *testing.T) {
 				l = leaves(t, c.intent)
 			}
 			if c.widenRegistries {
+				// The backstop behind the lists: registry credentials
+				// let through by a wider list are still refused.
 				widen(t, f(legacy, "machine", "registries"))
+				unrefuse(t, f(legacy, "machine", "registries", "config"))
 			}
 			out, why := Build(raw, tag, l)
 			if why != c.want {
@@ -494,4 +497,118 @@ func dropDocument(kind string) func([]byte) []byte {
 		}
 		return []byte(strings.Join(out, "\n---\n"))
 	}
+}
+
+// The fields of the owner's free text are stored by the hub and compared,
+// never applied by the engine until tried on a stand: each is refused as not
+// live on both lines, set alone through the intent as the hub keeps it.
+func TestBuildRefusesTheOwnersText(t *testing.T) {
+	legacyTexts := map[string]string{
+		"machine.files":       "machine:\n  files:\n    - content: x\n      path: /var/minosd-test\n      op: create\n      permissions: 420\n",
+		"machine.env":         "machine:\n  env:\n    MINOSD_TEST: \"1\"\n",
+		"machine.pods":        "machine:\n  pods:\n    - apiVersion: v1\n      kind: Pod\n      metadata: {name: minosd-test}\n      spec: {containers: [{name: c, image: registry.example/c:1}]}\n",
+		"a registry's TLS":    "machine:\n  registries:\n    config:\n      r.example:\n        tls:\n          insecureSkipVerify: true\n",
+		"a registry's auth":   "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          username: u\n",
+		"machine.logging":     "machine:\n  logging:\n    destinations:\n      - endpoint: udp://u:p@127.0.0.1:12345/\n        format: json_lines\n",
+		"credential provider": "machine:\n  kubelet:\n    credentialProviderConfig:\n      apiVersion: kubelet.config.k8s.io/v1\n      kind: CredentialProviderConfig\n      providers: []\n",
+		"kubelet extraConfig": "machine:\n  kubelet:\n    extraConfig:\n      maxPods: 150\n",
+		"runtime spec":        "machine:\n  baseRuntimeSpecOverrides:\n    process:\n      noNewPrivileges: true\n",
+		"inline manifests":    "cluster:\n  inlineManifests:\n    - name: m\n      contents: \"apiVersion: v1\\nkind: Namespace\\nmetadata: {name: m}\\n\"\n",
+		"extra manifests":     "cluster:\n  extraManifests: [\"https://u:p@x.example/m.yaml\"]\n",
+		"manifest headers":    "cluster:\n  extraManifestHeaders:\n    Authorization: Bearer x\n",
+		"API server env":      "cluster:\n  apiServer:\n    env:\n      X: y\n",
+		"controller env":      "cluster:\n  controllerManager:\n    env:\n      X: y\n",
+		"scheduler env":       "cluster:\n  scheduler:\n    env:\n      X: y\n",
+		"scheduler config":    "cluster:\n  scheduler:\n    config:\n      apiVersion: kubescheduler.config.k8s.io/v1\n      kind: KubeSchedulerConfiguration\n",
+		"authorization":       "cluster:\n  apiServer:\n    authorizationConfig:\n      - type: Node\n        name: node\n",
+	}
+	documents := map[string]string{
+		"ExtensionServiceConfig":       "apiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: tailscale\nenvironment: [TS_AUTHKEY=x]\n",
+		"KubeStaticPodConfig":          "apiVersion: v1alpha1\nkind: KubeStaticPodConfig\nname: p\npod:\n  apiVersion: v1\n  kind: Pod\n  metadata: {name: p}\n",
+		"EtcFileConfig":                "apiVersion: v1alpha1\nkind: EtcFileConfig\nname: app.conf\ncontents: x\n",
+		"EnvironmentConfig":            "apiVersion: v1alpha1\nkind: EnvironmentConfig\nvariables:\n  X: y\n",
+		"CRIBaseRuntimeSpecConfig":     "apiVersion: v1alpha1\nkind: CRIBaseRuntimeSpecConfig\noverrides:\n  process: {noNewPrivileges: true}\n",
+		"KubeCredentialProviderConfig": "apiVersion: v1alpha1\nkind: KubeCredentialProviderConfig\nconfiguration:\n  apiVersion: kubelet.config.k8s.io/v1\n  kind: CredentialProviderConfig\n",
+		"KubeInlineManifestConfig":     "apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: m\nmanifest: \"apiVersion: v1\\nkind: Namespace\\nmetadata: {name: m}\\n\"\n",
+		"KubeExternalManifestConfig":   "apiVersion: v1alpha1\nkind: KubeExternalManifestConfig\nname: m\nurl: https://x.example/m.yaml\nheaders:\n  Authorization: Bearer x\n",
+		"KubeAPIServerConfig env":      "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\nenv:\n  X: y\n",
+		"KubeControllerManagerConfig":  "apiVersion: v1alpha1\nkind: KubeControllerManagerConfig\nenv:\n  X: y\n",
+		"KubeSchedulerConfig env":      "apiVersion: v1alpha1\nkind: KubeSchedulerConfig\nenv:\n  X: y\n",
+		"KubeSchedulerConfig config":   "apiVersion: v1alpha1\nkind: KubeSchedulerConfig\nconfig:\n  apiVersion: kubescheduler.config.k8s.io/v1\n  kind: KubeSchedulerConfiguration\n",
+		"KubeletConfig config":         "apiVersion: v1alpha1\nkind: KubeletConfig\nconfig:\n  maxPods: 150\n",
+	}
+	// Talos 1.14 refuses these v1alpha1 fields beside the documents that
+	// replace them: the build is invalid before the list is read, and the
+	// documents are refused as not live above.
+	movedIn114 := map[string]bool{"API server env": true, "controller env": true, "scheduler env": true, "scheduler config": true,
+		"kubelet extraConfig": true, "credential provider": true, "authorization": true}
+	run := func(name, line, text string, want Reason) {
+		t.Run(line+" "+name, func(t *testing.T) {
+			mt := machine.TypeWorker
+			// The cluster's parts and the documents (several hold a
+			// control-plane component's settings) on a control plane.
+			if strings.HasPrefix(text, "cluster:") || strings.HasPrefix(text, "apiVersion:") {
+				mt = machine.TypeControlPlane
+			}
+			if _, why := Build(node(t, line, mt, ""), tags[line], leaves(t, text)); why != want {
+				t.Errorf("Build gives %q, want %q", why, want)
+			}
+		})
+	}
+	for _, line := range []string{"1.13", "1.14"} {
+		for name, text := range legacyTexts {
+			want := ReasonNotLive
+			if line == "1.14" && movedIn114[name] {
+				want = ReasonInvalid
+			}
+			run(name, line, text, want)
+		}
+	}
+	for name, text := range documents {
+		want := ReasonNotLive
+		if name == "KubeExternalManifestConfig" {
+			// Refused before the list is read: the build of a valid
+			// document is invalid on this machinery (not looked into
+			// further; it is refused either way).
+			want = ReasonInvalid
+		}
+		run(name, "1.14", text, want)
+	}
+}
+
+// The hub keeps any CRI fragment as the owner's text; the engine applies one
+// on 1.14 only when every key it sets is on the reviewed list: a fragment
+// with a registry's credentials, a stream processor, a comment, an array or
+// another key is refused as not live, and one of reviewed keys builds.
+func TestBuildAppliesOnlyAReviewedFragment(t *testing.T) {
+	doc := func(content string) string {
+		return "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n" + indented(content)
+	}
+	reviewed := "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false\n"
+	for name, c := range map[string]struct {
+		content string
+		want    Reason
+	}{
+		"reviewed keys":        {reviewed, ""},
+		"a registry's auth":    {"[plugins.\"io.containerd.cri.v1.images\".registry.configs.\"r.example\".auth]\n  username = \"u\"\n  password = \"p\"\n", ReasonNotLive},
+		"a stream processor":   {"[stream_processors.\"io.example\"]\n  path = \"/usr/bin/x\"\n", ReasonNotLive},
+		"reviewed and more":    {reviewed + "  snapshotter = \"native\"\n", ReasonNotLive},
+		"a comment":            {"# note\n" + reviewed, ReasonNotLive},
+		"a value of a type":    {"[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = \"false\"\n", ReasonNotLive},
+		"text that is no TOML": {"[plugins\n", ReasonNotLive},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, why := Build(node(t, "1.14", machine.TypeWorker, ""), tags["1.14"], leaves(t, doc(c.content))); why != c.want {
+				t.Errorf("Build gives %q, want %q", why, c.want)
+			}
+		})
+	}
+}
+
+func indented(s string) string {
+	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	for i := range lines {
+		lines[i] = "  " + lines[i]
+	}
+	return strings.Join(lines, "\n") + "\n"
 }

@@ -89,6 +89,13 @@ func Build(raw []byte, tag string, leaves []intent.Leaf) (out []byte, why Reason
 	if len(todo) == 0 {
 		return nil, ReasonNoChange
 	}
+	for _, t := range todo {
+		// The hub keeps any CRI fragment as the owner's text; the engine
+		// applies only one whose every key is on the reviewed list.
+		if t.Kind == criFragmentKind && (len(t.Names) != 1 || t.Names[0] != "content" || !reviewedFragment(t.Value)) {
+			return nil, ReasonNotLive
+		}
+	}
 	patch, err := compare.Patch(todo)
 	if err != nil {
 		return nil, ReasonNotJudged
@@ -415,4 +422,15 @@ func restarts(before, sent []byte) (out []string) {
 // which a patch never changes in place.
 func identityLeaf(e entry) bool {
 	return e.kind != legacy && len(e.path) == 1 && (e.path[0] == "apiVersion" || e.path[0] == "kind" || e.path[0] == "name")
+}
+
+// criFragmentKind is the Talos 1.14 document whose content is a containerd
+// configuration fragment.
+const criFragmentKind = "CRICustomizationConfig"
+
+// reviewedFragment says whether a fragment's value is a text of reviewed
+// keys only (intent.CRIFragmentReviewed).
+func reviewedFragment(v any) bool {
+	s, ok := v.(string)
+	return ok && intent.CRIFragmentReviewed(s)
 }

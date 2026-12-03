@@ -6,18 +6,14 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// criFragmentKind is the Talos 1.14 document whose content is a containerd
-// configuration fragment, merged into the CRI's configuration on the node.
-const criFragmentKind = "CRICustomizationConfig"
-
-// criKeys are the keys a CRI fragment may set, each with the type its value
-// must have (ADR 0099). A fragment is containerd's configuration: it can carry
-// registry credentials and Authorization headers by design, and redefine
-// containerd itself (stream processors, runtimes, imports), so it is not
-// judged as text that might hold a key: every key it sets must be on this
-// reviewed list, and nothing else may stand in it. A key joins the list on
-// review, as a path of the agent's allow-list does, and after a trial on a
-// stand: the manage mode applies what this list admits.
+// criKeys are the keys of a CRI fragment the manage mode applies, each with
+// the type its value must have (ADR 0099). The hub stores any fragment as the
+// owner's text; a fragment is containerd's configuration and can carry
+// registry credentials and Authorization headers, and redefine containerd
+// itself (stream processors, runtimes, imports), so the agent applies one
+// only when every key it sets is on this reviewed list and nothing else
+// stands in it. A key joins the list on review and after a trial on a
+// stand, as a path of the agent's allow-list does.
 var criKeys = map[string]string{
 	// The setting Spegel documents for Talos: keep unpacked layers.
 	`plugins."io.containerd.cri.v1.images".discard_unpacked_layers`: "bool",
@@ -27,11 +23,11 @@ var criKeys = map[string]string{
 // few lines.
 const maxCRIFragment = 4096
 
-// criFragmentAllowed reports whether a CRI fragment sets only reviewed keys
+// CRIFragmentReviewed reports whether a CRI fragment sets only reviewed keys
 // with values of their types. A text that does not parse, is longer than
 // maxCRIFragment, holds a comment, holds an array or an inline table where a value stands,
 // or sets any other key is not.
-func criFragmentAllowed(text string) bool {
+func CRIFragmentReviewed(text string) bool {
 	if len(text) > maxCRIFragment || strings.TrimSpace(text) == "" {
 		return false
 	}

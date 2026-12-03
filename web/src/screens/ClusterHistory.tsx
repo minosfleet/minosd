@@ -25,9 +25,11 @@ import type {
 } from "../api/gen/minosd.schemas";
 import { useServerPages } from "../api/paged";
 import { isOpen, machineWord, requestWord, took } from "../lib/apply";
+import { canOperate } from "../lib/applyStart";
 import { ago, count, plural } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { Icon, type IconName } from "../shell/icons";
+import { meQuery } from "../shell/session";
 import { lineDiff } from "../lib/linediff";
 import { useListKeys } from "../shell/keys";
 import { opensRow } from "../table/rowClick";
@@ -458,6 +460,11 @@ export function versionText(v: ClusterIntentVersion): string | null {
 function VersionView({ c, version, against }: { c: Cluster; version: number; against?: number }) {
   const cur = useQuery(getGetClusterIntentVersionQueryOptions(c.id, version));
   const prev = useQuery({ ...getGetClusterIntentVersionQueryOptions(c.id, against ?? 0), enabled: against !== undefined });
+  // The hub gives the text only to operators and admins of the cluster.
+  const operator = canOperate(useQuery(meQuery()).data, c.id);
+  if (!operator) {
+    return <p className="note">Only operators and admins of this cluster read the text of a version.</p>;
+  }
   const failed = cur.error ?? (against !== undefined ? prev.error : null);
   if (failed) {
     return <p className="note">The hub did not answer the read of the kept version.</p>;

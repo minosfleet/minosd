@@ -130,6 +130,11 @@ func (s *Server) ListClusterHistory(ctx context.Context, req server.ListClusterH
 	if badPage != nil {
 		return server.ListClusterHistory400ApplicationProblemPlusJSONResponse(problem(400, badPage.Error())), nil
 	}
+	if !readsText(ctx, req.ClusterId) {
+		if err := historyWithoutValues(items); err != nil {
+			return nil, err
+		}
+	}
 	return server.ListClusterHistory200JSONResponse{Items: nonNil(items), NextCursor: next}, nil
 }
 

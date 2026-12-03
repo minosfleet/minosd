@@ -99,7 +99,7 @@ function Empty({ c, onLayer }: { c: Cluster; onLayer(id: string): void }) {
         </div>
         <details className="fold">
           <summary>What the hub refuses</summary>
-          <p>Key material, credentials, fields Talos hides, files, manifests, environments and JSON patches.</p>
+          <p>Private keys, fields Talos hides, registry credential documents and JSON patches. The rest is stored as written; only operators read it.</p>
         </details>
       </Card>
     </div>
@@ -280,7 +280,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
       <div className="cm">
         <div className="col">
           <Parts c={c} intent={intent} parts={parts} chosen={chosen} items={items} pstates={pstates} machines={machines.data?.items ?? []} onChoose={choose} onLayer={onLayer} />
-          <PartText c={c} intent={intent} part={chosen} onLayer={onLayer} />
+          <PartText c={c} intent={intent} part={chosen} onLayer={onLayer} hidden={!operator} />
           <section className="panel" aria-labelledby="ip-h">
             <div className="ph">
               <h2 id="ip-h">
@@ -406,7 +406,7 @@ function Parts(p: {
                   <button type="button" className="lnk pn" onClick={() => p.onChoose(part.key)} aria-pressed={on}>
                     {part.name}
                   </button>
-                  <span className="sub">{l ? plural(n, "path") : p.intent.patches ? `the cluster's text · ${plural(n, "path")}` : "no text: the layers carry the intent"}</span>
+                  <span className="sub">{l ? plural(n, "path") : p.intent.patches || n > 0 ? `the cluster's text · ${plural(n, "path")}` : "no text: the layers carry the intent"}</span>
                 </td>
                 <td>
                   {target}
@@ -415,7 +415,7 @@ function Parts(p: {
                 <td>
                   {l?.refused ? (
                     <StateBadge tone="crit" word={`refused: ${reasonWords(l.refused[0]?.reason ?? "")}`} />
-                  ) : !l && !p.intent.patches ? (
+                  ) : !l && !p.intent.patches && n === 0 ? (
                     <span className="dim">—</span>
                   ) : (
                     <PartLine s={s} />
@@ -445,8 +445,11 @@ function Parts(p: {
   );
 }
 
-/** The chosen part's text with its line numbers, and the hub's validation of it at its footer. */
-function PartText({ c, intent, part, onLayer }: { c: Cluster; intent: ClusterIntent; part: Part; onLayer(id: string): void }) {
+/**
+ * The chosen part's text with its line numbers, and the hub's validation of it at its footer. hidden:
+ * the caller is not an operator of the cluster, and the hub gives a viewer no text.
+ */
+function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: ClusterIntent; part: Part; onLayer(id: string): void; hidden: boolean }) {
   const l = part.layer;
   const text = (l ? l.patches : intent.patches) ?? "";
   const { v } = useValidation(c.id, text, l?.target);
@@ -459,7 +462,7 @@ function PartText({ c, intent, part, onLayer }: { c: Cluster; intent: ClusterInt
         </>
       }
       actions={
-        l ? (
+        hidden && !text ? undefined : l ? (
           <button type="button" className="btn sm" onClick={() => onLayer(l.id)} aria-label={`Edit the patch of ${part.name}`}>
             Edit layer
           </button>
@@ -487,6 +490,8 @@ function PartText({ c, intent, part, onLayer }: { c: Cluster; intent: ClusterInt
       </div>
       {l?.refused || (!l && intent.refused) ? (
         <p className="wy body">This hub refuses this text ({reasonWords((l?.refused ?? intent.refused)?.[0]?.reason ?? "")}): replace it.</p>
+      ) : hidden && !text ? (
+        <p className="body dim">Only operators and admins of this cluster read the text. Its paths and states are below.</p>
       ) : text ? (
         <CodeLines text={text} label={`The text of ${part.name}`} />
       ) : (

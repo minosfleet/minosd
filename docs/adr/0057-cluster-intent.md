@@ -233,3 +233,8 @@ every write of a layer gives the intent its next version
 Later: 2026-12-03. A CRI fragment (`CRICustomizationConfig` content) is no
 longer refused whatever it holds: it is admitted when it sets only reviewed
 keys, typed: [ADR-0099](0099-cri-fragment-keys.md).
+
+Later: 2026-12-03. The refusal classes are narrowed to the cluster's own
+secrets: fields Talos redacts, the registry credential documents and
+private keys; free-form fields are stored as written, and only operators
+and admins of the cluster read the text ([ADR-0101](0101-owner-text.md)).

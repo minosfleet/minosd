@@ -7,6 +7,26 @@ Each release upgrades in place from the previous one. Every version has
 
 ### API
 
+- The intent refuses only the cluster's own secrets: fields Talos redacts,
+  the `RegistryAuthConfig` and `RegistryTLSConfig` documents, and a private
+  key anywhere in the text (a PEM block that is not a certificate, a
+  request, a revocation list, a public key or a signature, its base64, a
+  binary scalar). Free-form fields (files, environments, manifests,
+  untyped configuration, any CRI fragment), secret-named keys, URLs with
+  credentials and certificates are stored as written. The refusal reasons
+  keep their names; `keyMaterial` now means a private key and
+  `secretField` a secret document.
+- A viewer of a cluster reads its intent, layers and kept versions without
+  their text and digest, and its history without values; operators and
+  admins read them.
+- The manage mode does not apply the owner's free-form fields: files,
+  environments, pods, a registry's configuration, log destinations, the
+  kubelet's credential provider and extra configuration, manifests and the
+  1.14 documents that hold them are stored and compared, and an apply that
+  changes one is refused (`fieldNotLive`). A registry's configuration and
+  log destinations are no longer settings.
+- A revert never removes a CA certificate, an accepted authority, the
+  service-account issuer or the cluster's id.
 - Upgrade requests, the hub's side: `POST/GET
   /clusters/{clusterId}/upgrade-requests`, with cancel and resume, for an
   upgrade of Talos on a cluster's machines; one of an upgrade request, an
@@ -39,7 +59,11 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-- None.
+- An agent of an earlier release reads the intent with the earlier rules:
+  it compares nothing against a text that holds a field they refused until
+  it is updated.
+- Viewers no longer read the text of an intent: grant operator to whoever
+  needs it.
 
 ## 0.2.0-alpha.5
 

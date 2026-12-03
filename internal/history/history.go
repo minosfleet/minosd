@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -362,3 +363,34 @@ func diff(cur Text, prev *Text, n Namer) ([]server.HistoryPath, int32, error) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// WithoutValues is an entry without the values of its paths: the entry of
+// a saved version for a reader who may not read the intent's text. An
+// apply's or a change's entry carries no value and is given back as it is.
+// An entry that cannot be read, or of a kind this hub does not know, is an
+// error: nothing of it is given.
+func WithoutValues(item server.HistoryEntry) (server.HistoryEntry, error) {
+	kind, err := item.Discriminator()
+	if err != nil {
+		return server.HistoryEntry{}, fmt.Errorf("history: an entry whose kind cannot be read: %w", err)
+	}
+	switch kind {
+	case string(server.HistoryKindApply), string(server.HistoryKindChange):
+		return item, nil
+	case string(server.HistoryEntryVersion):
+	default:
+		return server.HistoryEntry{}, fmt.Errorf("history: an entry of a kind this hub does not know")
+	}
+	v, err := item.AsHistoryVersionEntry()
+	if err != nil {
+		return server.HistoryEntry{}, fmt.Errorf("history: a version entry that cannot be read: %w", err)
+	}
+	for i := range v.Paths {
+		v.Paths[i].Value = nil
+	}
+	var out server.HistoryEntry
+	if err := out.FromHistoryVersionEntry(v); err != nil {
+		return server.HistoryEntry{}, err
+	}
+	return out, nil
+}

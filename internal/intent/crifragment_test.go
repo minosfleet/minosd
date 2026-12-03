@@ -5,12 +5,13 @@ import (
 	"testing"
 )
 
-// A CRI fragment passes only with reviewed keys of their types (ADR 0099): the
-// one Spegel needs; every credential, header, program, import or other key
-// of containerd is refused, and so is a comment, which parsing would drop.
-func TestTheCRIFragmentTakesOnlyReviewedKeys(t *testing.T) {
+// The hub stores any CRI fragment as the owner's text; the manage mode's
+// gate passes only one of reviewed keys of their types (ADR 0099): the one
+// Spegel needs. Every credential, header, program, import or other key of
+// containerd fails the gate, and so does a comment, which parsing would drop.
+func TestTheCRIFragmentGateTakesOnlyReviewedKeys(t *testing.T) {
 	doc := func(content string) string {
-		return "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n" + indent(content) + "\n"
+		return "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n" + indentFragment(content) + "\n"
 	}
 	for _, tc := range []struct {
 		name, content string
@@ -37,20 +38,20 @@ func TestTheCRIFragmentTakesOnlyReviewedKeys(t *testing.T) {
 		{"just under 4 KiB", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false" + strings.Repeat(" ", 3900), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, refused := CheckDetailed(doc(tc.content))
-			if got := len(refused) == 0; got != tc.pass {
-				t.Errorf("passed %v, want %v; refused %+v", got, tc.pass, refused)
+			if got := CRIFragmentReviewed(tc.content); got != tc.pass {
+				t.Errorf("the gate passes %v, want %v", got, tc.pass)
 			}
-			for _, r := range refused {
-				if r.Part.Path != nil && *r.Part.Path != "content" {
-					t.Errorf("refused at %q, want the content", *r.Part.Path)
-				}
+			if tc.content == "" {
+				return
+			}
+			if _, refused := CheckDetailed(doc(tc.content)); len(refused) != 0 {
+				t.Errorf("the hub refuses the owner's fragment: %+v", refused)
 			}
 		})
 	}
 }
 
-func indent(s string) string {
+func indentFragment(s string) string {
 	out := ""
 	for _, l := range splitLines(s) {
 		out += "  " + l + "\n"

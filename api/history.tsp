@@ -64,9 +64,10 @@ model HistoryPath {
 
   /**
    * The value the saved version sets at the path, as JSON, when the path was added or changed and
-   * the value is at most 200 bytes of JSON. Only in an entry of a saved version: the hub has that
-   * value in the intent's text, which the same readers may read. No value from before, and no value
-   * of an observed change, is ever given.
+   * the value is at most 200 bytes of JSON. Only in an entry of a saved version, and only for an
+   * operator or an admin of the cluster: the hub has that value in the intent's text, which only
+   * they read; absent for a viewer. No value from before, and no value of an observed change, is
+   * ever given.
    */
   @maxLength(200)
   value?: string;
