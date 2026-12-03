@@ -75,6 +75,9 @@ function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
 }
 
+/** The text of version 3, the one before the shown version 4: the same base unless a test changes it. */
+let previous = intent.patches;
+
 function hub() {
   vi.stubGlobal(
     "fetch",
@@ -95,6 +98,9 @@ function hub() {
         if (one[1] === "ar-broken") return json(500, { title: "Internal Server Error", status: 500 });
         const r = requests.find((x) => x.id === one[1]);
         return r ? json(200, r) : json(404, { title: "Not Found", status: 404 });
+      }
+      if (u.pathname === `${api}/clusters/cl-a/intent/versions/3`) {
+        return json(200, { ...intent, id: "cl-a@3", version: 3, patches: previous });
       }
       switch (u.pathname) {
         case `${api}/me`:
@@ -198,6 +204,21 @@ describe("applying the intent", () => {
     const cancel = await screen.findByRole("button", { name: "Cancel" });
     await waitFor(() => expect(document.activeElement).toBe(cancel));
     expect(screen.getByText("Asked: waiting for the agent")).toBeTruthy();
+  });
+
+  it("warns when a changed base goes to chosen machines only, and offers all of them", async () => {
+    previous = "machine:\n  sysctls: {}\n";
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByRole("heading", { name: "Apply version 4?" });
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen machines" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /10\.0\.0\.9 worker/ }));
+    expect(await screen.findByText(/changes the/)).toBeTruthy();
+    expect(screen.getByText(/will\s+show as differing until version 4 is applied to them too/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Apply to all \d+ instead$/ }));
+    expect((screen.getByRole("radio", { name: "All machines" }) as HTMLInputElement).checked).toBe(true);
+    previous = intent.patches;
   });
 
   it("applies to chosen machines only: the button counts them and the request names them", async () => {
