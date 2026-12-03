@@ -93,7 +93,7 @@ type relay struct {
 	machines []linkclient.MachineStep
 	// logs are the machines' logs as the engine last gave them, also of
 	// machines the run does not name yet: a machine is named from its
-	// first state.
+	// first state or from the plan (Planned).
 	logs map[string]machineLog
 }
 

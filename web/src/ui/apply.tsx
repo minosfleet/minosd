@@ -184,7 +184,11 @@ function progress(ms: readonly MachineApplyProgress[]) {
 }
 
 /** The progress as one sentence, as the reference's head of an apply: where it is, or where it ended. */
-function headline(state: string, k: number, n: number): string {
+export function headline(state: string, k: number, n: number): string {
+  if (k === 0) {
+    // The rollout's machines are listed from its start, all still pending: none was reached.
+    return state === "failed" ? "Failed before any machine" : state === "canceled" ? "Canceled before any machine" : state === "done" ? (n === 1 ? "Done on its 1 machine" : `Done on all ${count(n)} machines`) : `${plural(n, "machine")} to go`;
+  }
   switch (state) {
     case "pending":
     case "sent":
