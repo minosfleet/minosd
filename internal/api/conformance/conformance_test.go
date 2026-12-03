@@ -59,6 +59,7 @@ func TestContract(t *testing.T) {
 		t.Run("intent edits", func(t *testing.T) { testIntentEdits(t, h) })
 		t.Run("intent validation", func(t *testing.T) { testIntentValidation(t, h) })
 		t.Run("intent format", func(t *testing.T) { testIntentFormat(t, h) })
+		t.Run("intent import", func(t *testing.T) { testIntentImport(t, h) })
 		t.Run("apply requests", func(t *testing.T) { testApply(t, h) })
 		t.Run("agent updates", func(t *testing.T) { testAgentUpdates(t, h) })
 		t.Run("upgrade requests", func(t *testing.T) { testUpgrades(t, h) })
@@ -2441,6 +2442,17 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		id := e.Id
 		reads = append(reads, func() (int, []byte, error) { r, err := h.c.GetAuditEventWithResponse(ctx, id); return code(r, err) })
 	}
+	// An import proposal is read of a cluster that has no intent.
+	imp := attach(t, h, "secrets-import")
+	impObserved := observation(imp.Id, time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC))
+	impObserved.Import = importFacts(imp.Id)
+	if err := h.srv.Observe(imp.Id, impObserved); err != nil {
+		t.Fatal(err)
+	}
+	reads = append(reads, func() (int, []byte, error) {
+		r, err := h.c.GetIntentImportProposalWithResponse(ctx, imp.Id)
+		return code(r, err)
+	})
 	for _, read := range reads {
 		status, body, err := read()
 		if err != nil {

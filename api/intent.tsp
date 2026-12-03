@@ -1669,3 +1669,133 @@ interface IntentFormats {
     @body body: IntentFormat;
   } | CommonErrors | ProblemResponse<404> | IntentRefusedResponse;
 }
+
+// ---------------------------------------------------------------------------
+// The import of the cluster's configuration as the intent's first version
+
+/** One part of an import proposal: the intent's text, or one targeted layer, as ready text. */
+model IntentImportPart {
+  /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
+  target?: IntentLayerTarget;
+
+  /** The part as YAML text in the strategic-merge form of Talos; a save would keep it. */
+  @minLength(1)
+  @maxLength(262144)
+  patches: string;
+
+  /** The field paths the text names. */
+  @minValue(1)
+  paths: int32;
+
+  /** The machines the part reaches. */
+  @minValue(1)
+  machines: int32;
+}
+
+/** A part the hub would refuse to save, left out of the proposal with the refused parts. */
+model IntentImportRefusedPart {
+  /** The machines the part would have reached: absent for the intent's text. */
+  target?: IntentLayerTarget;
+
+  /** The refused parts of the part's text, as a save would list them; never a value. */
+  @maxItems(100)
+  refused: IntentRefusedPart[];
+}
+
+/** Why a field set on the cluster is not in the proposal. */
+enum IntentImportLeftOutReason {
+  /** The hub holds the value, or the name of a map key on its path, only as the agent's keyed digest, or not at all (a secret). */
+  digest,
+
+  /** An image: the Kubernetes and Talos upgrades own it, and an intent that names it would differ after each. */
+  image,
+
+  /** The machine's type: Talos sets it when a machine is configured, and it differs by role. */
+  machineType,
+}
+
+/** A field set on the cluster that the proposal does not hold. */
+model IntentImportLeftOut {
+  /** The document: v1alpha1 for the machine configuration, or the kind of another document. */
+  @minLength(1)
+  @maxLength(128)
+  document: string;
+
+  /**
+   * The field path, as the cluster's settings name it: field names joined by dots, a map key as
+   * {=name}, or {#digest} when the hub holds it only as a digest.
+   */
+  @minLength(1)
+  @maxLength(1024)
+  path: string;
+
+  /** Why the field is left out. */
+  reason: IntentImportLeftOutReason;
+
+  /** The machines on which the field is set and not imported. */
+  @minValue(1)
+  machines: int32;
+}
+
+/**
+ * A proposal for the intent's first version, made from what the hub already holds of the cluster:
+ * the agent's last report of its settings (the fields the manage mode may change). A value the
+ * agent sent in clear and equal on every machine goes to the intent's text; equal on every machine
+ * of a role but not on all, to a layer of that role; any other value in clear, to a layer of its
+ * machine. A field the hub holds only as a digest, an image and the machine's type are listed as
+ * left out. Each part is checked as a save would check it, and one a save would refuse is left out
+ * with its refused parts. Together the parts give every machine its own values in clear, and no
+ * value of another machine. Nothing is stored and nothing changes: the owner saves the parts with
+ * createClusterIntent and createIntentLayer.
+ */
+model IntentImportProposal {
+  /** The cluster the proposal is for. */
+  clusterId: string;
+
+  /** When the hub received the report the proposal is made from. */
+  observedAt: utcDateTime;
+
+  /** The machines whose settings the report carried: every machine of the cluster. */
+  @minValue(1)
+  machines: int32;
+
+  /** Of them, control planes. */
+  @minValue(0)
+  controlPlanes: int32;
+
+  /** Of them, workers. */
+  @minValue(0)
+  workers: int32;
+
+  /**
+   * The parts, in the order they take effect: the intent's text first when there is one, then the
+   * layers of roles (control planes, then workers), then the layers of one machine by machine id.
+   * At most one text, two role layers and one layer per machine.
+   */
+  @maxItems(259)
+  parts: IntentImportPart[];
+
+  /** Parts a save would refuse, left out. */
+  @maxItems(259)
+  refusedParts: IntentImportRefusedPart[];
+
+  /** Fields set on the cluster and not in the proposal, by document and path. At most 4096. */
+  @maxItems(4096)
+  leftOut: IntentImportLeftOut[];
+}
+
+@route("/clusters/{clusterId}/intent/import-proposal")
+@tag("Intent")
+interface IntentImports {
+  /**
+   * Propose the intent's first version from the agent's last report of the cluster's settings.
+   * Nothing is stored and nothing changes, here or in the cluster. It answers the values of the
+   * cluster's configuration in clear, as the intent's text does: only operators and admins of the
+   * cluster read it. A cluster that already has an intent gets 409: the import is for the first
+   * version. A cluster whose settings were not reported, or not for every machine of the cluster,
+   * gets 409 with the reason; the agent reports again within minutes.
+   */
+  @operationId("getIntentImportProposal")
+  @get
+  get(...ClusterPath): IntentImportProposal | CommonErrors | ProblemResponse<404> | ProblemResponse<409>;
+}

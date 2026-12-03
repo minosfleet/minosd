@@ -170,6 +170,8 @@ var needs = map[string]need{
 	// A validation of a text stores nothing: read like the intent.
 	"validateIntentText": {1, "cluster", false},
 	"formatIntentText":   {1, "cluster", false},
+	// An import proposal holds values in clear: read like the text.
+	"getIntentImportProposal": {2, "cluster", false},
 	// The revert of an apply makes a version: like a save.
 	"revertClusterIntent": {2, "cluster", false},
 

@@ -86,6 +86,10 @@ type Observation struct {
 	// the hub draws them from the same report; kept with the settings, and
 	// only with them (nil with settings keeps none).
 	Rewrite *intent.RewriteFacts
+	// Import are what an import of the configuration is made from, as the
+	// hub draws them from the same report; kept with the settings, and only
+	// with them.
+	Import *intent.ImportFacts
 }
 
 // Observe takes a full report of the agent of a cluster: it replaces what is
@@ -173,6 +177,12 @@ func (s *Server) Observe(clusterID string, o Observation) error {
 			s.rewrite[clusterID] = &f
 		} else {
 			delete(s.rewrite, clusterID)
+		}
+		if o.Import != nil {
+			f := clone(*o.Import)
+			s.imports[clusterID] = &f
+		} else {
+			delete(s.imports, clusterID)
 		}
 	}
 

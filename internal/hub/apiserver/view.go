@@ -502,6 +502,8 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 	o.Settings = &set
 	facts := RewriteFactsOf(clusterID, v)
 	o.Rewrite = &facts
+	imported := ImportFactsOf(clusterID, v)
+	o.Import = &imported
 
 	// Changes: only against a view of the same key generation, and only of
 	// machines that are in both.

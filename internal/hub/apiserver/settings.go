@@ -247,3 +247,103 @@ func (s *Server) GetClusterSettings(ctx context.Context, req server.GetClusterSe
 	})
 	return resp, err
 }
+
+// maxImportValues is the most machine positions the facts of an import
+// hold over all settings: 1,024 settings a machine at 256 machines.
+const maxImportValues = 1024 * MaxViewMachines
+
+// ImportFactsOf draws from a cluster's view what an import of its
+// configuration is made from: by setting, which machine has which value,
+// each in clear only where the link's check let it stand. A machine with a
+// settings problem is not read, and a problem of the member list says a
+// machine may be missing; past the bounds the facts say TooMany.
+func ImportFactsOf(clusterID string, v View) intent.ImportFacts {
+	f := intent.ImportFacts{Machines: []string{}, NotRead: []string{}, MembersRead: true, Settings: []intent.ImportSetting{}}
+	notRead := map[string]bool{}
+	for _, p := range v.Problems {
+		switch p.GetWhat() {
+		case content.KindMember:
+			f.MembersRead = false
+		case content.WhatSettings:
+			if p.GetMachine() == "" {
+				f.TooMany = true
+				continue
+			}
+			notRead[MachineID(clusterID, p.GetMachine())] = true
+		}
+	}
+	read := map[string]bool{}
+	for _, o := range v.Objects {
+		if strings.HasPrefix(o.GetKind(), content.SettingsKindPrefix) {
+			if id := MachineID(clusterID, o.GetMachine()); !notRead[id] {
+				read[id] = true
+			}
+		}
+	}
+	for id := range read {
+		f.Machines = append(f.Machines, id)
+	}
+	slices.Sort(f.Machines)
+	for id := range notRead {
+		f.NotRead = append(f.NotRead, id)
+	}
+	slices.Sort(f.NotRead)
+	at := make(map[string]int, len(f.Machines))
+	for i, id := range f.Machines {
+		at[id] = i
+	}
+	type vkey struct{ kind, key string }
+	settings := map[[2]string]*intent.ImportSetting{}
+	values := map[[2]string]map[vkey]int{}
+	held := 0
+	for _, o := range v.Objects {
+		document, ok := strings.CutPrefix(o.GetKind(), content.SettingsKindPrefix)
+		if !ok {
+			continue
+		}
+		m, ok := at[MachineID(clusterID, o.GetMachine())]
+		if !ok {
+			continue
+		}
+		for _, fl := range o.GetFields() {
+			k := [2]string{document, fl.GetPath()}
+			s := settings[k]
+			if s == nil {
+				if len(settings) >= maxSettingsKept {
+					f.TooMany = true
+					continue
+				}
+				names, ok := content.SettingPath(fl.GetPath())
+				if !ok {
+					continue
+				}
+				s = &intent.ImportSetting{Document: document, Path: fl.GetPath(), Values: []intent.ImportValue{}}
+				if !slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, "#") }) {
+					s.Names = names
+				}
+				settings[k] = s
+				values[k] = map[vkey]int{}
+			}
+			if held++; held > maxImportValues {
+				f.TooMany = true
+				continue
+			}
+			key, value := variantKey(fl.GetValue())
+			vk := vkey{fl.GetSetting(), key}
+			i, ok := values[k][vk]
+			if !ok {
+				i = len(s.Values)
+				values[k][vk] = i
+				s.Values = append(s.Values, intent.ImportValue{Kind: fl.GetSetting(), Clear: value, Machines: []int{}})
+			}
+			s.Values[i].Machines = append(s.Values[i].Machines, m)
+		}
+	}
+	for _, s := range settings {
+		f.Settings = append(f.Settings, *s)
+	}
+	slices.SortFunc(f.Settings, func(a, b intent.ImportSetting) int {
+		return cmp.Or(cmp.Compare(a.Document, b.Document), cmp.Compare(a.Path, b.Path))
+	})
+	return f
+}

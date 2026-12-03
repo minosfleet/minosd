@@ -388,7 +388,7 @@ func (s *storedHub) Observe(clusterID string, o memory.Observation) error {
 	}
 	return s.api.Server.Observe(context.Background(), clusterID, apiserver.Observation{
 		AgentVersion: o.AgentVersion, KubernetesVersion: o.KubernetesVersion, Machines: machines,
-		Health: o.Health, Changes: o.Changes, Components: o.Components, Settings: o.Settings, Rewrite: o.Rewrite,
+		Health: o.Health, Changes: o.Changes, Components: o.Components, Settings: o.Settings, Rewrite: o.Rewrite, Import: o.Import,
 	})
 }
 

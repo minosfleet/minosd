@@ -505,6 +505,9 @@ const NOT_A_LIST = [
   'getLinkCA',
   // The caller's read mark of the notifications: one object per caller.
   'getNotificationReadMark',
+  // A proposal for a cluster's first intent: one object per cluster, made
+  // at each read.
+  'getIntentImportProposal',
 ];
 
 // Query parameters of a list that are not filters.
