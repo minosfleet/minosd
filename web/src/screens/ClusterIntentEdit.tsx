@@ -16,6 +16,7 @@ import { createClusterIntent, deleteClusterIntent, getGetClusterIntentQueryKey, 
 import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
 import { reasonWords } from "../lib/intent";
+import { dropsAValue } from "../lib/linediff";
 import { useLeaveGuard, useScreenKey } from "../shell/keys";
 import { ColGroup, Th, useColumnWidths } from "../table/columns";
 import { ClusterFrame } from "../ui/ClusterFrame";
@@ -247,6 +248,11 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         }
       />
       <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
+      {base && dropsAValue(diff) && (
+        <p className="note dim" role="note">
+          Deleting a line removes nothing from the machines. To take a value back, revert the apply that set it (Activity, or the apply&apos;s page), or remove it with talosctl.
+        </p>
+      )}
       {v.state === "done" && v.result.errors > 0 && (
         <Alert
           tone="err"

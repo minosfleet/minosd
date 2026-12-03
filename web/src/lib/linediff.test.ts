@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lineDiff, MAX_CELLS } from "./linediff";
+import { dropsAValue, lineDiff, MAX_CELLS } from "./linediff";
 
 const show = (d: ReturnType<typeof lineDiff>) => d?.map((l) => l.op + l.text);
 
@@ -29,5 +29,17 @@ describe("lineDiff", () => {
     const a = Array.from({ length: side }, (_, i) => `a${i}`).join("\n");
     const b = Array.from({ length: side }, (_, i) => `b${i}`).join("\n");
     expect(lineDiff(a, b)).toBeNull();
+  });
+});
+
+describe("dropsAValue", () => {
+  const d = (a: string, b: string) => dropsAValue(lineDiff(a, b));
+  it("is a value taken out, not a value changed, a comment or a section", () => {
+    const v1 = "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n  zone: a\n";
+    expect(d(v1, "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  zone: a\n")).toBe(true);
+    expect(d(v1, "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: db\n  zone: a\n")).toBe(false);
+    expect(d(v1, v1 + "  # a note\n")).toBe(false);
+    expect(d("machine:\n  # tier: web\n", "machine: {}\n")).toBe(false);
+    expect(d("a: 1\n", "a: 1\n")).toBe(false);
   });
 });

@@ -32,7 +32,7 @@ const request = (id: string, state: string, version: number) => ({
   request: { id, clusterId: "cl-a", intentVersion: version, state, cancelRequested: false, requestedBy: ada, createdAt: now, updatedAt: now, machines: [{ machine: "10.7.0.2", controlPlane: true, state: "confirmed" }] },
 });
 
-const feed = [request("ar-2", "running", 4), request("ar-1", "done", 3)];
+let feed = [request("ar-2", "running", 4), request("ar-1", "done", 3)];
 
 const intent = { id: "cl-a", clusterId: "cl-a", patches: "", version: 4, savedBy: ada, savedAt: now, createdAt: now, etag: "e4" };
 
@@ -98,6 +98,7 @@ afterEach(() => {
   sent.length = 0;
   made = [200, { ...dry, dryRun: false, intent: { ...intent, version: 5, etag: "e5" } }];
   dryAnswer = [200, dry];
+  feed = [request("ar-2", "running", 4), request("ar-1", "done", 3)];
 });
 
 describe("Revert… on an apply", () => {
@@ -166,4 +167,20 @@ describe("Revert… on an apply", () => {
     await within(d).findByText("Not made: the reverted version changed a patch's target: revert it by hand in layer ly-1.");
     expect(sent).toHaveLength(2);
   });
+});
+
+// Version 1 reverts to the empty intent before it (D147): the button is
+// there, and the panel names what the new version is made from.
+it("offers Revert on the apply of version 1, made from the empty intent", async () => {
+  feed = [request("ar-0", "done", 1)];
+  dryAnswer = [200, { ...dry, applyRequestId: "ar-0", revertedVersion: 1, earlierVersion: 0 }];
+  hub();
+  show();
+  const table = await screen.findByRole("table", { name: "Activity of alpha" });
+  await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(1));
+  const row = table.querySelector<HTMLElement>("tbody > tr.ev")!;
+  fireEvent.click(within(row).getByRole("button", { name: /^Details of / }));
+  fireEvent.click(within(row.nextElementSibling as HTMLElement).getByRole("button", { name: "Revert…" }));
+  const d = await screen.findByRole("dialog", { name: "Revert the apply of version 1" });
+  await within(d).findByText(/Makes the new version from the empty intent before version 1/);
 });
