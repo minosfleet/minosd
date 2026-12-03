@@ -258,6 +258,23 @@ func (q *Queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]
 	return items, nil
 }
 
+const setClusterAgentUpgrades = `-- name: SetClusterAgentUpgrades :execrows
+UPDATE clusters SET agent_upgrades = ? WHERE id = ?
+`
+
+type SetClusterAgentUpgradesParams struct {
+	AgentUpgrades bool
+	ID            string
+}
+
+func (q *Queries) SetClusterAgentUpgrades(ctx context.Context, arg SetClusterAgentUpgradesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setClusterAgentUpgrades, arg.AgentUpgrades, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateUpgradeRequest = `-- name: UpdateUpgradeRequest :execrows
 UPDATE upgrade_requests SET state = ?, reason = ?, cancel_requested = ?, canceled_by_kind = ?, canceled_by_id = ?, updated_at = ?, sent_at = ?, sent_epoch = ?, started_at = ?, heard_at = ?, ended_at = ?, machines = ?
 WHERE id = ?

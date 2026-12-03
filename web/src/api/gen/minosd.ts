@@ -5383,8 +5383,8 @@ export const getCreateUpgradeRequestUrl = (clusterId: string,) => {
  * with the request, pending; poll it or follow the event stream until its state is final. A
  * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
  * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
- * the agent takes the request, and no agent of this release takes one: it stays pending until it
- * is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+ * the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
+ * them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
  * ended are deleted.
  */
 export const createUpgradeRequest = async (clusterId: string,
@@ -5456,8 +5456,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * with the request, pending; poll it or follow the event stream until its state is final. A
  * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
  * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
- * the agent takes the request, and no agent of this release takes one: it stays pending until it
- * is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+ * the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
+ * them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
  * ended are deleted.
  */
 export const useCreateUpgradeRequest = <TError = Problem | UpgradeProblem | UpgradeCreateProblem,
@@ -6072,9 +6072,10 @@ export const getDeleteClusterUrl = (id: string,) => {
  * Detach the cluster from the hub side: the hub revokes the agent's access and its join tokens and
  * forgets the cluster and what it observed. Nothing changes in the cluster; removing the agent
  * from it is done on the cluster side. Deleting a cluster that does not exist, also a second
- * time, gives 404. A cluster with an apply request that is not finished gets 409: cancel it and
- * wait for its end (the agent's word, or ten minutes without one), so that no run goes on in the
- * cluster that the hub no longer records.
+ * time, gives 404. A cluster with an apply request or an upgrade request that is not finished
+ * gets 409: cancel it and wait for its end (an apply request ends by the agent's word, or ten
+ * minutes without one; an upgrade request that no agent took ends at its cancel), so that no run
+ * goes on in the cluster that the hub no longer records.
  */
 export const deleteCluster = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
 
@@ -6129,9 +6130,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Detach the cluster from the hub side: the hub revokes the agent's access and its join tokens and
  * forgets the cluster and what it observed. Nothing changes in the cluster; removing the agent
  * from it is done on the cluster side. Deleting a cluster that does not exist, also a second
- * time, gives 404. A cluster with an apply request that is not finished gets 409: cancel it and
- * wait for its end (the agent's word, or ten minutes without one), so that no run goes on in the
- * cluster that the hub no longer records.
+ * time, gives 404. A cluster with an apply request or an upgrade request that is not finished
+ * gets 409: cancel it and wait for its end (an apply request ends by the agent's word, or ten
+ * minutes without one; an upgrade request that no agent took ends at its cancel), so that no run
+ * goes on in the cluster that the hub no longer records.
  */
 export const useDeleteCluster = <TError = Problem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCluster>>, TError,DeleteClusterMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}

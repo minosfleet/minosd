@@ -233,9 +233,10 @@ interface Clusters {
    * Detach the cluster from the hub side: the hub revokes the agent's access and its join tokens and
    * forgets the cluster and what it observed. Nothing changes in the cluster; removing the agent
    * from it is done on the cluster side. Deleting a cluster that does not exist, also a second
-   * time, gives 404. A cluster with an apply request that is not finished gets 409: cancel it and
-   * wait for its end (the agent's word, or ten minutes without one), so that no run goes on in the
-   * cluster that the hub no longer records.
+   * time, gives 404. A cluster with an apply request or an upgrade request that is not finished
+   * gets 409: cancel it and wait for its end (an apply request ends by the agent's word, or ten
+   * minutes without one; an upgrade request that no agent took ends at its cancel), so that no run
+   * goes on in the cluster that the hub no longer records.
    */
   @operationId("deleteCluster")
   @delete

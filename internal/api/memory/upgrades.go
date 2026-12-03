@@ -75,6 +75,19 @@ func (s *Server) cancelUpgrade(r *server.UpgradeRequest) {
 	s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
 }
 
+// SetAgentUpgrades stands in for an agent that says in its Hello whether
+// it runs upgrade requests; none does yet, so it is false until a test
+// sets it.
+func (s *Server) SetAgentUpgrades(clusterID string, upgrades bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.clusters[clusterID]; !ok {
+		return errors.New("no cluster " + clusterID)
+	}
+	s.agentUpgrades[clusterID] = upgrades
+	return nil
+}
+
 // SetUpgradeState stands in for an agent that moved a request to state.
 func (s *Server) SetUpgradeState(id string, state server.UpgradeRequestState) error {
 	s.mu.Lock()
@@ -138,6 +151,8 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's setting apply is report: the hub takes no upgrade request for it", server.UpgradeConflictApplyOff)), nil
 	case c.Attachment.Mode != server.Manage:
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves)), nil
+	case !s.agentUpgrades[req.ClusterId]:
+		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests, and no agent of this release does: upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade)), nil
 	case s.openUpgradeOf(req.ClusterId):
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen)), nil
 	}

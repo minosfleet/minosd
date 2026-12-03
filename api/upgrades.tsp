@@ -1,8 +1,8 @@
 // Upgrade requests: the owner asks the agent of a cluster in the manage mode
 // to upgrade Talos on the cluster's machines to a version, one machine at a
 // time (control planes), then a first worker alone, then workers in
-// batches. This is the hub's side only: no agent runs an upgrade request
-// yet, so a request stays pending until it is canceled. What comes back,
+// batches. This is the hub's side only: no agent of this release runs
+// upgrade requests, so the hub refuses them (agentCannotUpgrade). What comes back,
 // when an agent does run them, is a state per machine from closed lists,
 // never a text of Talos.
 
@@ -37,7 +37,7 @@ enum UpgradeKind {
   ]
 )
 enum UpgradeRequestState {
-  /** Created; the cluster's agent has not taken it yet. No agent of this release takes upgrade requests: one stays pending until it is canceled. */
+  /** Created; the cluster's agent has not taken it yet. */
   pending,
 
   /** Given to the cluster's agent, which has not said yet that it runs it. */
@@ -210,9 +210,9 @@ model MachineUpgradeProgress {
  * no other upgrade request, apply request or agent update of the cluster is unfinished. One of them
  * runs at a time.
  *
- * No agent of this release takes upgrade requests: a request stays pending, with no machines, until
- * a caller cancels it. While it is pending it holds the cluster's one place: no apply request and
- * no agent update is made until it is canceled.
+ * A request is made only for a cluster whose agent said in its session that it runs upgrade
+ * requests. No agent of this release says so: the hub refuses every upgrade request with
+ * agentCannotUpgrade.
  */
 model UpgradeRequest {
   /** Identifier assigned by the server; never given to another object. */
@@ -390,9 +390,10 @@ enum UpgradeCreateRule {
 }
 
 /**
- * Problem details of an upgrade request the hub refused for its body (422). rule is present when a
- * rule of the body refused it, and absent when the 422 has another cause (an Idempotency-Key sent
- * before with another body, or a workersAtOnce the schema let through and the hub refuses).
+ * Problem details of an upgrade request the hub refused for its body (422). rule is present when
+ * toVersion or the machines were refused (the rules below). It is absent for the other causes: an
+ * Idempotency-Key sent before with another body; a kind this hub does not know; a workersAtOnce
+ * or a drainTimeoutSeconds out of its range that reached the hub.
  */
 model UpgradeCreateProblem {
   ...Problem;
@@ -418,7 +419,8 @@ model UpgradeCreateRefusedResponse {
     "UpgradeConflictApplyOpen",
     "UpgradeConflictAgentUpdateOpen",
     "UpgradeConflictEnded",
-    "UpgradeConflictNotPaused"
+    "UpgradeConflictNotPaused",
+    "UpgradeConflictAgentCannotUpgrade"
   ]
 )
 enum UpgradeConflict {
@@ -442,6 +444,12 @@ enum UpgradeConflict {
 
   /** The request is not paused: only a paused request is resumed. */
   notPaused,
+
+  /**
+   * The cluster's agent has not said in its session that it runs upgrade requests. No agent of this
+   * release does: Talos is upgraded with talosctl until one does.
+   */
+  agentCannotUpgrade,
 }
 
 /** Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it. */
@@ -471,8 +479,8 @@ interface UpgradeRequests {
    * with the request, pending; poll it or follow the event stream until its state is final. A
    * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
    * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-   * the agent takes the request, and no agent of this release takes one: it stays pending until it
-   * is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+   * the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
+   * them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
    * ended are deleted.
    */
   @operationId("createUpgradeRequest")
