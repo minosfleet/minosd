@@ -3,9 +3,9 @@
 INSERT INTO table_classes (name, class, note) VALUES
     ('upgrade_requests', 'minosd-owned', 'the owner''s requests that a cluster''s agent upgrade Talos on its machines, and how each went: who asked, the version, the options, states and reasons from closed lists, and per machine its address, role, state, a reason word and the version it ran; versions are public');
 
--- The upgrade requests of a cluster. No agent runs them yet: a request
--- stays pending until it is canceled, and nothing writes sent_at,
--- sent_epoch, started_at, heard_at or machines.
+-- The upgrade requests of a cluster. No agent of this release runs them,
+-- so the hub refuses them (clusters.agent_upgrades is false); nothing
+-- writes sent_at, sent_epoch, started_at, heard_at or machines.
 --
 --   kind                       talos
 --   to_version                 the version asked for, "v" and three numbers, an optional pre-release

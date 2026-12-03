@@ -418,7 +418,7 @@ func readUpgrade(t *testing.T, h *harness, clusterID, id string) client.UpgradeR
 }
 
 // newUpgradeRequest attaches a cluster whose agent manages and asks for an
-// upgrade of it, which stays pending.
+// upgrade of it, which stays pending (no agent moves it).
 func newUpgradeRequest(t *testing.T, h *harness, name string) client.UpgradeRequest {
 	t.Helper()
 	cl := attach(t, h, name)
