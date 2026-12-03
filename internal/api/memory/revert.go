@@ -66,9 +66,6 @@ func (s *Server) RevertClusterIntent(_ context.Context, req server.RevertCluster
 		return conflict("the intent's current version is not the one the request applied: revert the later changes first", &core.RevertError{Reason: string(server.IntentRevertRefusedNotLatest)}), nil
 	}
 	var reverted, earlier *server.ClusterIntentVersion
-	if ar.IntentVersion == 1 {
-		earlier = &server.ClusterIntentVersion{} // the empty intent, as the hub (D147)
-	}
 	for i, v := range s.intentHistory[req.ClusterId] {
 		switch v.Version {
 		case ar.IntentVersion:
