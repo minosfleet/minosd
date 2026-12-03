@@ -105,3 +105,11 @@ func TestAPassReportsEveryMachine(t *testing.T) {
 		t.Errorf("an intent this agent refuses was compared: %+v", got)
 	}
 }
+
+func (*reader) KernelRelease(context.Context, string) (string, error) {
+	return "", errors.New("not read in this test")
+}
+
+func (*reader) BootTime(context.Context, string) (time.Time, error) {
+	return time.Time{}, errors.New("not read in this test")
+}

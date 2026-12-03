@@ -436,3 +436,11 @@ func TestADamagedConfigurationLetsNoSecretOut(t *testing.T) {
 		t.Fatal("the damages never reached one of the two ends: the test proves less than it says")
 	}
 }
+
+func (*cluster) KernelRelease(_ context.Context, node string) (string, error) {
+	return "6.18.5-talos", nil
+}
+
+func (*cluster) BootTime(context.Context, string) (time.Time, error) {
+	return time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC), nil
+}

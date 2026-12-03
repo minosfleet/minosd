@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -383,6 +384,17 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		isReady, _ := clearOf(fieldOf(m.status, "ready"))
 		am.Ready = isReady == "true"
 		am.Versions.Talos, _ = clearOf(fieldOf(m.version, "tag"))
+		// The kernel's release and the boot time, as the link's check let
+		// them in; held to their forms again, as host names are.
+		if k, ok := clearOf(fieldOf(m.version, "kernel")); ok && allowlist.HasForm(allowlist.FormatKernel, k) {
+			am.Versions.Kernel = &k
+		}
+		if s, ok := clearOf(fieldOf(m.status, "bootTime")); ok {
+			if n, err := strconv.ParseInt(s, 10, 64); err == nil && n >= 1e9 && n < 1e11 {
+				at := time.Unix(n, 0).UTC()
+				am.BootedAt = &at
+			}
+		}
 		am.Versions.Kubelet = imageVersion(imageOf(m.kubelet, m.legacy, "machine.kubelet.image"))
 		if o.KubernetesVersion == "" && am.Role == server.Controlplane {
 			if kv := imageVersion(imageOf(m.apiServer, m.legacy, "cluster.apiServer.image")); kv != nil {

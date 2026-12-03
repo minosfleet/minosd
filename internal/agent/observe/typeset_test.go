@@ -12,6 +12,8 @@ package observe
 // mint a credential (Kubeconfig).
 
 import (
+	"go/ast"
+	"go/constant"
 	"go/types"
 	"sort"
 	"strings"
@@ -46,16 +48,31 @@ var talosCalls = map[string]string{
 	"ServiceList":    "MachineService/ServiceList",
 	"EtcdMemberList": "MachineService/EtcdMemberList",
 	"EtcdStatus":     "MachineService/EtcdStatus: the version etcd reports",
+	"Read":           "MachineService/Read of the one file " + kernelReleaseFile + " (readPaths holds the path to it)",
+	// A method of a gRPC client of the machinery's API, called through the
+	// client's embedded field, is named with its interface.
+	"MachineServiceClient.SystemStat": "MachineService/SystemStat: boot_time only, the counters are dropped",
 }
+
+// readPaths are the paths the agent may pass to the client's Read: a call
+// with any other path, or a path that is not a constant, fails.
+var readPaths = map[string]bool{kernelReleaseFile: true}
 
 // neverRead are named apart: whatever a later change puts on the lists
 // above, these stay out.
 var neverRead = []string{"*k8s.StaticPod]", "*k8s.Manifest]", "*k8s.KubeletSpec]", "*k8s.KubeletConfig]", "*k8s.ExtraManifestsConfig]", "*secrets."}
-var neverCalled = []string{"Kubeconfig"}
+var neverCalled = []string{"Kubeconfig", "MachineServiceClient.Kubeconfig"}
 
 // talosUses returns what the packages of this module reached from dir use
 // of the Talos resources and of the Talos client.
 func talosUses(t *testing.T, dir string) (resources, calls map[string]bool) {
+	resources, calls, _ = talosUsesAndReads(t, dir)
+	return resources, calls
+}
+
+// talosUsesAndReads is talosUses with the paths given to the client's Read:
+// each constant path, or "a path that is not a constant".
+func talosUsesAndReads(t *testing.T, dir string) (resources, calls, reads map[string]bool) {
 	t.Helper()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes |
@@ -66,7 +83,7 @@ func talosUses(t *testing.T, dir string) (resources, calls map[string]bool) {
 	if err != nil || len(roots) == 0 {
 		t.Fatalf("load: %v", err)
 	}
-	resources, calls = map[string]bool{}, map[string]bool{}
+	resources, calls, reads = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	qualifier := func(p *types.Package) string { return p.Name() }
 	seen := map[string]bool{}
 	var walk func(p *packages.Package)
@@ -91,11 +108,20 @@ func talosUses(t *testing.T, dir string) (resources, calls map[string]bool) {
 		}
 		for _, obj := range p.TypesInfo.Uses {
 			fn, ok := obj.(*types.Func)
-			if !ok || fn.Pkg() == nil || fn.Pkg().Path() != clientPkg {
+			if !ok || fn.Pkg() == nil {
 				continue
 			}
 			recv := fn.Signature().Recv()
 			if recv == nil {
+				continue
+			}
+			if strings.HasPrefix(fn.Pkg().Path(), machinery+"api/") && types.IsInterface(recv.Type()) {
+				if named, ok := recv.Type().(*types.Named); ok {
+					calls[named.Obj().Name()+"."+fn.Name()] = true
+				}
+				continue
+			}
+			if fn.Pkg().Path() != clientPkg {
 				continue
 			}
 			if ptr, ok := recv.Type().(*types.Pointer); ok {
@@ -104,6 +130,28 @@ func talosUses(t *testing.T, dir string) (resources, calls map[string]bool) {
 				}
 			}
 		}
+		for _, f := range p.Syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				fn, ok := p.TypesInfo.Uses[sel.Sel].(*types.Func)
+				if !ok || fn.Pkg() == nil || fn.Pkg().Path() != clientPkg || fn.Name() != "Read" || fn.Signature().Recv() == nil || len(call.Args) != 2 {
+					return true
+				}
+				if tv := p.TypesInfo.Types[call.Args[1]]; tv.Value != nil && tv.Value.Kind() == constant.String {
+					reads[constant.StringVal(tv.Value)] = true
+				} else {
+					reads["a path that is not a constant"] = true
+				}
+				return true
+			})
+		}
 		for _, imp := range p.Imports {
 			walk(imp)
 		}
@@ -111,7 +159,18 @@ func talosUses(t *testing.T, dir string) (resources, calls map[string]bool) {
 	for _, r := range roots {
 		walk(r)
 	}
-	return resources, calls
+	return resources, calls, reads
+}
+
+// judgeReads returns what is wrong with the paths given to Read.
+func judgeReads(reads map[string]bool) []string {
+	var bad []string
+	for _, r := range sortedKeys(reads) {
+		if !readPaths[r] {
+			bad = append(bad, "Read of "+r)
+		}
+	}
+	return bad
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -154,9 +213,12 @@ func judgeTalos(resources, calls map[string]bool) []string {
 // This is the observe build: ApplyConfiguration, which only the manage
 // build makes, would be a call more.
 func TestTheAgentReadsTheReviewedTalosTypes(t *testing.T) {
-	resources, calls := talosUses(t, "../../../cmd/minosd-agent")
-	for _, b := range judgeTalos(resources, calls) {
+	resources, calls, reads := talosUsesAndReads(t, "../../../cmd/minosd-agent")
+	for _, b := range append(judgeTalos(resources, calls), judgeReads(reads)...) {
 		t.Error(b)
+	}
+	if !reads[kernelReleaseFile] {
+		t.Errorf("the agent does not read %s", kernelReleaseFile)
 	}
 	for _, r := range sortedKeys(talosResources) {
 		if !resources[r] {
@@ -173,13 +235,16 @@ func TestTheAgentReadsTheReviewedTalosTypes(t *testing.T) {
 // The check sees a read of a resource it must refuse, and a call that mints
 // a credential: a package that does both.
 func TestTheTalosTypeCheckSeesForbiddenReads(t *testing.T) {
-	resources, calls := talosUses(t, "testdata/forbidden")
-	bad := judgeTalos(resources, calls)
+	resources, calls, reads := talosUsesAndReads(t, "testdata/forbidden")
+	bad := append(judgeTalos(resources, calls), judgeReads(reads)...)
 	requireBad(t, bad,
 		"StateListAll[*k8s.StaticPod] is a resource the agent never reads",
 		"StateListAll[*k8s.Manifest] is a resource the agent never reads",
 		"StateGetByID[*k8s.KubeletSpec] is a resource the agent never reads",
 		"StateGetByID[*k8s.KubeletSpec] is not on the list of Talos resources the agent reads",
 		"Kubeconfig is a call the agent never makes",
+		"MachineServiceClient.Kubeconfig is a call the agent never makes",
+		"Read of /etc/shadow",
+		"Read of a path that is not a constant",
 	)
 }

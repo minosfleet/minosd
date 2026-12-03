@@ -284,6 +284,12 @@ message Session {
   // reply of ApplyPoll. An agent reports one only when told this in its
   // session.
   bool agent_updates = 11;
+
+  // The hub takes the field "kernel" of an object of the kind
+  // "talos/version" and the field "bootTime" of an object of the kind
+  // "talos/machine-status". A hub that does not say so refuses a chunk that
+  // holds one, and an agent sends them only when told this in its session.
+  bool kernel_and_boot = 12;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
