@@ -5,6 +5,15 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### API
+
+- Upgrade requests, the hub's side: `POST/GET
+  /clusters/{clusterId}/upgrade-requests`, with cancel and resume, for an
+  upgrade of Talos on a cluster's machines; one of an upgrade request, an
+  apply request and an agent update is open on a cluster at a time (the
+  new conflict `upgradeOpen` of the other two). No agent runs upgrade
+  requests yet: a request stays pending until it is canceled.
+
 ### Install
 
 - A hub on one machine with systemd: `docs/install.md` gains "One

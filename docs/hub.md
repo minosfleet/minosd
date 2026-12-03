@@ -1395,6 +1395,8 @@ with `{"intentVersion": N}`, the cluster's current intent version, and an
 | `requestOpen` | another request of the cluster is `pending`, `sent` or `running` |
 | `agentCannotChoose` | the request names machines and the agent did not say in its last Hello that it takes such a request: an agent of an earlier version (update it), or one whose session began before this hub's upgrade (it says so in its next Hello; restarting its pod makes one) |
 | `agentCannotBatch` | the request has `workersAtOnce` other than `"1"` and the agent did not say in the Hello of its current session that it takes workers in batches: update it, restart its pod after this hub's upgrade, or leave `workersAtOnce` out |
+| `agentUpdateOpen` | an agent update of the cluster is not finished |
+| `upgradeOpen` | an upgrade request of the cluster is not finished: cancel it first |
 
 **Workers in batches.** `{"intentVersion": N, "workersAtOnce": "5"}` (or
 `"10%"`) lets that many workers go at once after the first worker: a number
@@ -1566,6 +1568,55 @@ or a value, which makes the new text pass every check of a save). A dry run
 writes nothing. The new version keeps its removals beside the text, never in
 it; the hub gives them only to an agent that said in its session that it
 takes them, and refuses an apply of them otherwise (`agentCannotRemove`).
+
+## Upgrade requests
+
+An upgrade request asks a cluster's agent to upgrade Talos on the
+cluster's machines to a version: control planes one at a time, then a
+first worker alone, then workers one at a time or in batches
+([ADR-0099](adr/0100-upgrade-requests.md)). **No agent runs upgrade
+requests yet:** this version has the hub's side only. A request is
+recorded, read, canceled and resumed, and stays `pending`, with no
+machines, until it is canceled.
+
+**Making one.** `POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests`
+with `{"kind": "talos", "toVersion": "v1.14.7"}` and an `Idempotency-Key`
+to retry safely. Optional: `allowPreRelease` (a `toVersion` such as
+`v1.15.0-beta.1` is refused without it), `machineIds` and `workersAtOnce`
+as an apply request takes them, `drain` (`true`), `drainTimeoutSeconds`
+(600, from 60 to 3600), `pauseAfterFirstWorker` (`false`) and
+`allowTwoControlPlanes` (`false`). It answers 201 with the request,
+`pending`; 422 with a `rule` (`notAVersion`, `preRelease`,
+`unknownMachine`, `machineTwice`, `noMachine`); or 409 with a `conflict`:
+
+| `conflict` | Why |
+|---|---|
+| `applyOff` | the cluster's setting `apply` is `report` |
+| `agentObserves` | the agent said observe in its last Hello, or never said a mode |
+| `requestOpen` | another upgrade request of the cluster is not finished |
+| `applyOpen` | an apply request of the cluster is not finished |
+| `agentUpdateOpen` | an agent update of the cluster is not finished |
+
+One of the three, an upgrade request, an apply request or an agent update,
+is open on a cluster at a time: an apply request and an agent update are
+refused while an upgrade request is open (`upgradeOpen`), and so is
+deleting the cluster.
+
+**Cancel and resume.** `POST .../upgrade-requests/{id}/cancel` ends a
+`pending` request at once (`canceled`); one an agent has is marked
+`cancelRequested`. Canceling a canceled request returns it; one that ended
+otherwise gets 409 `ended`. `POST .../{id}/resume` takes a `paused`
+request back to `running`; any other, or a paused one a caller asked to
+cancel, gets 409 `notPaused`. The setting `apply` going to `report`
+cancels the cluster's open requests, and an agent that says it observes
+fails them (`agentObserves`).
+
+**Who.** Operators of the cluster make, cancel and resume; its viewers
+read and list them (`GET .../upgrade-requests`, newest first, filtered by
+`state`). Each call is audited; the end of a request is an entry of the
+hub (`endUpgradeRequest`, actor `system`). Every change is an
+`upgradeRequest` event of the stream. The newest 100 requests of a cluster
+are kept; older ones that ended are deleted.
 
 ## A cluster's settings
 
