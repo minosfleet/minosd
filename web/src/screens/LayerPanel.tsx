@@ -196,7 +196,7 @@ function Editor({ c, base: start, machine, onClose, onDirty }: { c: Cluster; bas
   const me = useQuery(meQuery()).data;
   const manage = Boolean(machine) && c.attachment.mode === "manage";
   const report = useQuery({ ...getGetMachineIntentReportQueryOptions(machine?.id ?? ""), enabled: manage });
-  const machines = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: 200 }), enabled: !machine && form.kind === "machine" });
+  const machines = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: 200 }), enabled: !machine });
 
   // A new layer is unsaved once it has text; a saved one once its text or its target moved.
   const dirty = base ? text !== (base.patches ?? "") || JSON.stringify(target) !== JSON.stringify(base.target) : text.trim() !== "";
@@ -392,31 +392,47 @@ function Said({ outcome }: { outcome: Outcome }) {
 }
 
 /** The target of a layer opened from the Intent tab: a role, node labels, or one machine. */
-function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; onForm(f: Form): void; machines: { id: string; hostname: string; addresses: string[] }[]; ids: string }) {
+/** The four targets of a patch, as cards with the machines each reaches (D145, mock-up 7A). */
+const KINDS: { kind: Form["kind"]; role?: MachineRole; title: string }[] = [
+  { kind: "role", role: "controlplane", title: "Control planes" },
+  { kind: "role", role: "worker", title: "Workers" },
+  { kind: "labels", title: "By node labels" },
+  { kind: "machine", title: "One machine" },
+];
+
+type TargetMachine = { id: string; hostname: string; addresses: string[]; role: MachineRole };
+
+function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; onForm(f: Form): void; machines: TargetMachine[]; ids: string }) {
   const labelsBad = form.kind === "labels" && form.text.trim() !== "" && !parseLabels(form.text);
+  const [q, setQ] = useState("");
+  const ofRole = (r: MachineRole) => machines.filter((m) => m.role === r);
+  const on = (k: (typeof KINDS)[number]) => form.kind === k.kind && (k.kind !== "role" || (form.kind === "role" && form.role === k.role));
+  const sub = (k: (typeof KINDS)[number]) =>
+    k.kind === "role" ? plural(ofRole(k.role as MachineRole).length, "machine") : k.kind === "labels" ? "machines whose labels match" : "wins over the rest";
+  const reached = form.kind === "role" ? ofRole(form.role) : form.kind === "machine" ? machines.filter((m) => m.id === form.machineId) : [];
+  const found = q.trim() ? machines.filter((m) => [m.hostname, ...m.addresses].some((x) => x.toLowerCase().includes(q.trim().toLowerCase()))).slice(0, 8) : [];
   return (
-    <div className="f lt">
-      <label htmlFor={`${ids}-k`}>Reaches</label>
-      <select
-        id={`${ids}-k`}
-        value={form.kind}
-        onChange={(e) => {
-          const k = e.target.value;
-          onForm(k === "role" ? { kind: "role", role: "worker" } : k === "labels" ? { kind: "labels", text: "" } : { kind: "machine", machineId: "" });
-        }}
-      >
-        <option value="role">a role</option>
-        <option value="labels">machines with node labels</option>
-        <option value="machine">one machine</option>
-      </select>
-      {form.kind === "role" && (
-        <select aria-label="Role" value={form.role} onChange={(e) => onForm({ kind: "role", role: e.target.value as MachineRole })}>
-          <option value="controlplane">control planes</option>
-          <option value="worker">workers</option>
-        </select>
-      )}
+    <div className="tgt">
+      <span className="lbl" id={`${ids}-k`}>
+        Reaches
+      </span>
+      <div className="tgc" role="radiogroup" aria-labelledby={`${ids}-k`}>
+        {KINDS.map((k) => (
+          <button
+            key={k.title}
+            type="button"
+            role="radio"
+            aria-checked={on(k)}
+            className={on(k) ? "on" : undefined}
+            onClick={() => onForm(k.kind === "role" ? { kind: "role", role: k.role as MachineRole } : k.kind === "labels" ? { kind: "labels", text: form.kind === "labels" ? form.text : "" } : { kind: "machine", machineId: form.kind === "machine" ? form.machineId : "" })}
+          >
+            <b>{k.title}</b>
+            <small>{sub(k)}</small>
+          </button>
+        ))}
+      </div>
       {form.kind === "labels" && (
-        <>
+        <div className="lt">
           <input
             aria-label="Node labels"
             className="mono"
@@ -425,18 +441,28 @@ function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; on
             aria-invalid={labelsBad || undefined}
             onChange={(e) => onForm({ kind: "labels", text: e.target.value })}
           />
-          <span className={labelsBad ? "no" : "dim"}>{labelsBad ? "Write key=value, joined by commas." : "As the agent reads the Node, before a rollout."}</span>
-        </>
+          <span className={labelsBad ? "no" : "dim"}>{labelsBad ? "Write key=value, joined by commas." : "Matched by the agent on each Node, before a rollout."}</span>
+        </div>
       )}
       {form.kind === "machine" && (
-        <select aria-label="Machine" value={form.machineId} onChange={(e) => onForm({ kind: "machine", machineId: e.target.value })}>
-          <option value="">choose a machine of {c.name}</option>
-          {machines.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.addresses[0] && m.addresses[0] !== m.hostname ? `${m.hostname} · ${m.addresses[0]}` : m.hostname}
-            </option>
+        <div className="lt">
+          <input aria-label="Find a machine" placeholder={`a machine of ${c.name}, by name or address`} value={q} onChange={(e) => setQ(e.target.value)} />
+          {found.map((m) => (
+            <button key={m.id} type="button" className="btn sm" aria-pressed={form.machineId === m.id} onClick={() => onForm({ kind: "machine", machineId: m.id })}>
+              {m.hostname}
+              {m.addresses[0] && m.addresses[0] !== m.hostname ? <span className="dim mono"> {m.addresses[0]}</span> : null}
+            </button>
           ))}
-        </select>
+        </div>
+      )}
+      {reached.length > 0 && (
+        <p className="chips" aria-label="Machines it reaches">
+          {reached.map((m) => (
+            <span key={m.id} className="chip2 mono">
+              {m.hostname}
+            </span>
+          ))}
+        </p>
       )}
     </div>
   );
