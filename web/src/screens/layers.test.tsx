@@ -309,7 +309,11 @@ describe("the Intent tab", () => {
     await screen.findByRole("heading", { level: 1, name: "Add a patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
     expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent/layers/new");
-    fireEvent.change(within(dialog).getByRole("combobox", { name: "Role" }), { target: { value: "controlplane" } });
+    // Four cards; Workers is chosen first, Control planes by a click.
+    expect(within(dialog).getByRole("radio", { name: /^Workers/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /^Control planes/ }));
+    expect(within(dialog).getByRole("radio", { name: /^Control planes/ }).getAttribute("aria-checked")).toBe("true");
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(4);
     fireEvent.change(await area(), { target: { value: "cluster:\n  apiServer: {}\n" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(sent).toHaveLength(1));

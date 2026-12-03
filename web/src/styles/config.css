@@ -79,3 +79,14 @@ pre.cbody { white-space: pre-wrap; }
 
 .reach td:first-child { white-space: nowrap; }
 .click { cursor: pointer; }
+/* A patch's target: four cards with the machines each reaches (mock-up 7A). */
+.tgt { margin: 4px 0 12px; }
+.tgt .lbl { display: block; font-size: 12.5px; color: var(--fg-2); margin-bottom: 6px; }
+.tgc { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tgc button { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--panel); }
+.tgc button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tgc button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.tgc small { color: var(--fg-3); font-size: 12px; }
+.tgt .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.tgt .chip2 { border: 1px solid var(--line-2); border-radius: 999px; padding: 0 9px; font-size: 12px; color: var(--fg-2); }
+@media (max-width: 720px) { .tgc { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
