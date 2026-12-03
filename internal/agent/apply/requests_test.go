@@ -1,7 +1,9 @@
 package apply
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -129,5 +131,40 @@ func TestThePlanIsListedAndThenFilledIn(t *testing.T) {
 	r.Planned([]Step{{Machine: "10.0.0.2", State: Pending}})
 	if len(told) != 3 || told[1].State != string(Applying) {
 		t.Errorf("a machine told again by a plan lost its state or was listed twice: %+v", told)
+	}
+}
+
+// Through the requests' own wiring (NewRequests, as the manage agent builds
+// it): the first progress the run is told is the whole rollout, pending.
+// A wrapper of the Events that is no Planner would turn this red.
+func TestARequestTellsItsWholeRolloutFirst(t *testing.T) {
+	c := newCluster(t, "1.13", "cp", "worker", "worker")
+	cfg := Config{
+		Open: c.open, Events: &events{}, Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)),
+		APIAnswers: c.apiAnswers,
+		Now:        c.clock.Now, Sleep: c.clock.Sleep,
+	}
+	long(&cfg)
+	r, err := NewRequests(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first []linkclient.MachineStep
+	progress := func(ms []linkclient.MachineStep) {
+		if first == nil {
+			first = ms
+		}
+	}
+	ms, refused := r.Apply(context.Background(), linkclient.Intent{Patches: sysctl}, nil, progress, nil)
+	if refused != "" || len(ms) != 3 {
+		t.Fatalf("the run: %q %+v", refused, ms)
+	}
+	if len(first) != 3 || !first[0].ControlPlane {
+		t.Fatalf("the first progress: %+v", first)
+	}
+	for _, m := range first {
+		if m.State != string(Pending) || !m.Started.IsZero() {
+			t.Errorf("a machine of the first progress is %s, started %v", m.State, m.Started)
+		}
 	}
 }

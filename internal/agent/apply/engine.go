@@ -1746,8 +1746,9 @@ func sameConfig(a, b []byte) (same bool) {
 
 // announce tells a Planner every machine the rollout will take, in its
 // order: the control planes, then the workers, each still Pending. A
-// machine the plan already ended (one no part reaches, one not chosen) is
-// not in it; its step tells it later, as before.
+// machine the plan already ended (one no part reaches) was told by its own
+// step before, and stands before them in the relay's list; one not chosen
+// is told only by the final report.
 func (e *Engine) announce(targets []target, ms []MachineResult) {
 	p, ok := e.cfg.Events.(Planner)
 	if !ok {
