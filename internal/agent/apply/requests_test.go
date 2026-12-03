@@ -73,7 +73,8 @@ func TestTheRolloutIsToldWholeBeforeItBegins(t *testing.T) {
 	c := newCluster(t, "1.13", "worker", "cp", "worker", "cp", "worker")
 	ev := &planning{}
 	e := c.engineWith(t, ev, long)
-	r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Count: 2}, nil)
+	// One at a time, so that the order taken is the order of the steps.
+	r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{}, nil)
 	if got := hosts(c, r, Confirmed, ""); len(got) != 5 {
 		t.Fatalf("confirmed: %v; the rollout: %v", got, outcome(c, r))
 	}
