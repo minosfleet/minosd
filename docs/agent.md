@@ -93,7 +93,7 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
 - **It reports the cluster's settings** to a hub that takes them, in the
   observe mode as in the manage mode (it is a read): per
   machine, each field the manage mode may change on the machine's Talos
-  line that is set, by its path, its kind by type, and its value only for
+  line that is set (a CRI fragment's content left out: it is free text), by its path, its kind by type, and its value only for
   the kinds safe by type (a boolean, a number, a word of a Talos type, a
   duration, an address or a prefix, a node label or taint); every other
   value as the keyed digest of the snapshot, a secret Talos redacts as
@@ -621,9 +621,11 @@ acts at an installation or upgrade only). On Talos 1.14 `machine.env` and
 `machine.files` are refused by name: Talos 1.14 says "applied without a
 reboot" for them, and a stand saw both act only at the next boot. Of the
 documents other than the machine configuration, the engine changes only
-the labels, annotations and taints of `KubeNodeConfig` on 1.14; every
-other document, on either line, is refused until it has been tried on a
-stand. A change of the extra arguments of a control plane's component
+the labels, annotations and taints of `KubeNodeConfig` on 1.14, and the
+content of a `CRICustomizationConfig` (a CRI fragment of reviewed keys) on
+1.14, which it may also add to a machine that has none; every other
+document, on either line, is refused until it has been tried on a stand,
+also a new one whose fields Talos's encoder leaves out. A change of the extra arguments of a control plane's component
 restarts that component's static pod: its try lasts five minutes, its
 gates start after 90 seconds, its margin is 60 seconds, and the pod counts
 only once its status changed after the try.

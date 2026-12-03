@@ -46,8 +46,9 @@ import (
 // are not on Talos 1.13's list either), and the one other document the
 // engine changes is KubeNodeConfig's labels, annotations and taints, the
 // 1.14 form of machine.nodeLabels, nodeAnnotations and nodeTaints; a label
-// set through it was seen to reach the node at once. Every other document of
-// either line is refused until it has been tried on a stand.
+// set through it was seen to reach the node at once. The one other is a CRI
+// fragment's content (CRICustomizationConfig), tried on a stand. Every other
+// document of either line is refused until it has been tried on a stand.
 //
 // Kept in step: TestTheListsWereReadForThePinnedMachinery fails when the
 // Talos machinery of go.mod is another version than ReviewedMachinery, and
@@ -77,6 +78,9 @@ type live struct {
 	allow  []Field
 	refuse []Field
 	denied []Field
+	// creates are the kinds of document the engine may add to a machine
+	// that has none (creatable).
+	creates map[string]bool
 }
 
 func f(kind string, path ...string) Field { return Field{Kind: kind, Path: path} }
@@ -183,12 +187,28 @@ var nodeMeta114 = []Field{
 	f("KubeNodeConfig", "taints"),
 }
 
+// criFragment114 is a CRI fragment's content: Talos merges it into
+// containerd's configuration and restarts containerd without a reboot; the
+// running containers stayed (a fragment applied with talosctl on a 1.14
+// stand, 2026-12-03; the engine's own try and gates were not run there).
+// The hub and the agent admit only fragments of reviewed keys (ADR 0099);
+// a key that joins that list needs its own trial on a stand.
+var criFragment114 = []Field{f("CRICustomizationConfig", "content")}
+
+// creatable114 are the kinds of document the engine may add to a 1.14
+// machine that has none of them: a new document is judged by its fields,
+// and its identity (apiVersion, kind, name) passes only for these. Any
+// other new document is refused, also one whose fields Talos's encoder
+// leaves out. 1.13 has none.
+var creatable114 = map[string]bool{"CRICustomizationConfig": true}
+
 var lines = map[string]live{
 	"1.13": {allow: engineList(), refuse: neverChanged, denied: deniedByTalos("1.13")},
 	"1.14": {
-		allow:  append(engineList(), nodeMeta114...),
-		refuse: append(slices.Clone(neverChanged), bootOnly114...),
-		denied: deniedByTalos("1.14"),
+		allow:   append(append(engineList(), nodeMeta114...), criFragment114...),
+		creates: creatable114,
+		refuse:  append(slices.Clone(neverChanged), bootOnly114...),
+		denied:  deniedByTalos("1.14"),
 	},
 }
 
@@ -352,6 +372,10 @@ func For(tag string) (Line, bool) {
 	l, ok := liveFor(tag)
 	return Line{l: l}, ok
 }
+
+// Creatable says whether the engine may add a document of kind to a machine
+// of this line that has none.
+func (l Line) Creatable(kind string) bool { return l.l.creates[kind] }
 
 // Settable says whether the manage mode may change the value at path of a
 // document of kind on this line: the path is under an allowed field and

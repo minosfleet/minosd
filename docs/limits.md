@@ -88,8 +88,12 @@ not switch it on in production yet.
   counts as a secret, the arguments Talos sets itself, and arguments that
   would cut the owner or the agent off. Of the documents other than the
   machine configuration, only the labels, annotations and taints of
-  `KubeNodeConfig` on Talos 1.14
+  `KubeNodeConfig` and a CRI fragment of reviewed keys on Talos 1.14
   ([the manage mode](agent.md#the-manage-mode)).
+- **It cannot take a CRI fragment back.** A removal of a fragment's content
+  is refused and a revert leaves the document: remove it with `talosctl`.
+  A fragment's name decides its place in containerd's merge (by name), so
+  a fragment named to sort last wins over the same key set by hand.
 - **It cannot hold off the owner's own `talosctl`.** Talos has no
   optimistic concurrency: an apply replaces the whole configuration and
   the last one wins. A `talosctl apply-config` that lands inside the

@@ -14,6 +14,13 @@ Each release upgrades in place from the previous one. Every version has
   new conflict `upgradeOpen` of the other two). No agent of this
   release runs upgrade requests, so the hub refuses them with the conflict
   `agentCannotUpgrade`.
+### Manage mode
+
+- On Talos 1.14 the manage mode applies a CRI fragment
+  (`CRICustomizationConfig`) of reviewed keys (today Spegel's
+  `discard_unpacked_layers`), and adds the document where a machine has
+  none; containerd restarts, the machine does not reboot. minosd never
+  removes a fragment: use `talosctl`.
 
 ### Install
 
