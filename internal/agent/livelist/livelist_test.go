@@ -1,6 +1,7 @@
 package livelist_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/agent/livelist"
@@ -45,6 +46,25 @@ func TestSettableIsWhatTheEngineChanges(t *testing.T) {
 	for _, c := range cases {
 		if got := c.line.Settable(c.kind, c.path); got != c.want {
 			t.Errorf("%s %v: %v, want %v", c.kind, c.path, got, c.want)
+		}
+	}
+}
+
+// The kinds of document the engine may add, per line: 1.13 none, 1.14 only
+// a CRI fragment. Any other kind added here must first be tried on a stand.
+func TestWhatEachLineMayCreate(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want []string
+	}{{"1.13", nil}, {"1.14", []string{"CRICustomizationConfig"}}} {
+		l, ok := livelist.Named(tc.line)
+		if !ok {
+			t.Fatalf("no line %s", tc.line)
+		}
+		for _, k := range []string{"CRICustomizationConfig", "KubeNodeConfig", "BlackholeRouteConfig", "TimeSyncConfig", "v1alpha1", "KubeletConfig"} {
+			if got, want := l.Creatable(k), slices.Contains(tc.want, k); got != want {
+				t.Errorf("%s: Creatable(%s) = %v, want %v", tc.line, k, got, want)
+			}
 		}
 	}
 }

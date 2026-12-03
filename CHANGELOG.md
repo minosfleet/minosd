@@ -10,8 +10,10 @@ Each release upgrades in place from the previous one. Every version has
 - On Talos 1.14 the manage mode applies a CRI fragment
   (`CRICustomizationConfig`) of reviewed keys (today Spegel's
   `discard_unpacked_layers`), and adds the document where a machine has
-  none; containerd restarts, the machine does not reboot. minosd never
-  removes a fragment: use `talosctl`.
+  none; containerd restarts, the machine does not reboot (seen with
+  talosctl on a 1.14 stand; the engine's own try was not run there). A
+  fragment replaces a machine's fragment of the same name whole. minosd
+  never removes a fragment: use `talosctl`.
 
 ### Install
 

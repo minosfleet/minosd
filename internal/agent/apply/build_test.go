@@ -229,6 +229,7 @@ func TestBuildRefuses(t *testing.T) {
 		{name: "a new route of an empty metric on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: BlackholeRouteConfig\nname: 10.96.0.0/12\nmetric: 0\n", want: ReasonNotLive},
 		{name: "a new kernel module of no parameters on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: nbd\nparameters: []\n", want: ReasonNotLive},
 		{name: "a time sync of a zero timeout on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: TimeSyncConfig\nbootTimeout: 0s\n", want: ReasonNotLive},
+		{name: "a node config onto a 1.14 machine without one", line: "1.14", raw: dropDocument("KubeNodeConfig"), intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  team: x\n", want: ReasonNotLive},
 		{name: "a CRI fragment on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", want: ReasonInvalid},
 		{name: "a CRI fragment on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", want: ""},
 		{name: "the legacy annotations on 1.14", line: "1.14", intent: "machine:\n  nodeAnnotations:\n    a: b\n", want: ReasonInvalid},
@@ -479,4 +480,18 @@ func TestTheDeniedArgumentsAreTalossOwn(t *testing.T) {
 		}
 	}
 	t.Logf("%d of 2 lines compared with Talos's sources", checked)
+}
+
+// dropDocument takes the documents of a kind out of a machine's
+// configuration: a machine that has none of them.
+func dropDocument(kind string) func([]byte) []byte {
+	return func(b []byte) []byte {
+		var out []string
+		for _, d := range strings.Split(string(b), "\n---\n") {
+			if !strings.Contains(d, "kind: "+kind+"\n") {
+				out = append(out, d)
+			}
+		}
+		return []byte(strings.Join(out, "\n---\n"))
+	}
 }
