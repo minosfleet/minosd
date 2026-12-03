@@ -2,6 +2,9 @@ package intent
 
 import (
 	"errors"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -139,8 +142,11 @@ func TestPlanRevertOfLayers(t *testing.T) {
 }
 
 // A removal is only a field of a document: never a document whole, never
-// a directive's or an identity's name, never where a secret lives; and the
-// text of a part still refuses a hand-written delete.
+// a directive's or an identity's name, never a field Talos redacts, above
+// one or under one, never in a document that exists to carry a secret, never
+// a CRI fragment's content; and the text of a part still refuses a
+// hand-written delete. A field that only the owner's text holds (an
+// environment variable, a file list) may be removed.
 func TestARemovalIsOnlyAField(t *testing.T) {
 	for _, r := range []Removal{
 		{},
@@ -150,8 +156,16 @@ func TestARemovalIsOnlyAField(t *testing.T) {
 		{APIVersion: "v1alpha1", Names: []string{"machine"}},
 		{Names: []string{"version"}},
 		{Names: []string{"machine", "$patch"}},
-		{Names: []string{"machine", "files"}},
-		{Names: []string{"machine", "env", "A"}},
+		{Names: []string{"machine", "token"}},
+		{Names: []string{"machine", "ca"}},
+		{Names: []string{"machine", "ca", "key", "x"}},
+		{Names: []string{"cluster"}},
+		{Names: []string{"machine", "registries", "config", "r.example", "auth", "password"}},
+		{Names: []string{"machine", "network", "interfaces"}},
+		{APIVersion: "v1alpha1", Kind: "WireguardConfig", Name: "wg0", Names: []string{"privateKey"}},
+		{APIVersion: "v1alpha1", Kind: "KubeEtcdEncryptionConfig", Names: []string{"config", "resources"}},
+		{APIVersion: "v1alpha1", Kind: "RegistryAuthConfig", Name: "r.example", Names: []string{"username"}},
+		{APIVersion: "v1alpha1", Kind: criFragmentKind, Name: "spegel", Names: []string{"content"}},
 		{Names: []string{"machine", ""}},
 	} {
 		if _, err := RemovalLeaf(r); !errors.Is(err, ErrRemoval) {
@@ -161,6 +175,17 @@ func TestARemovalIsOnlyAField(t *testing.T) {
 	l, err := RemovalLeaf(Removal{Names: []string{"machine", "nodeLabels", "a"}})
 	if err != nil || !l.Remove || l.Path.Path != "machine.nodeLabels.a" {
 		t.Errorf("a field removal: %+v %v", l, err)
+	}
+	for _, r := range []Removal{
+		{Names: []string{"machine", "env", "DB_PASSWORD"}},
+		{Names: []string{"machine", "files"}},
+		{Names: []string{"machine", "registries", "config", "r.example", "auth", "username"}},
+		{APIVersion: "v1alpha1", Kind: "ExtensionServiceConfig", Name: "tailscale", Names: []string{"environment"}},
+		{APIVersion: "v1alpha1", Kind: "EnvironmentConfig", Names: []string{"variables", "DB_PASS"}},
+	} {
+		if _, err := RemovalLeaf(r); err != nil {
+			t.Errorf("%+v: the owner's field refused: %v", r, err)
+		}
 	}
 	if _, err := PartLeaves(earlierText, []Removal{{Names: []string{"machine", "nodeLabels", "a"}}}); !errors.Is(err, ErrRemoval) {
 		t.Error("a removal of a path its text sets is taken")
@@ -211,5 +236,198 @@ func TestARemovalIsNoAncestor(t *testing.T) {
 	}
 	if _, err := RemovalLeaves([]Removal{{Names: []string{"machine", "nodeLabels", "b"}}, {Names: []string{"machine", "nodeLabels"}}}); !errors.Is(err, ErrRemoval) {
 		t.Error("a removal above another is taken")
+	}
+}
+
+// A removal beside a CA's key, at an accepted authority, the service-account
+// issuer or the cluster's id is refused: they are the cluster's identity.
+// The removal of a neighbouring field the owner writes is taken.
+func TestARemovalOfTheClustersIdentityIsRefused(t *testing.T) {
+	for _, r := range []Removal{
+		{Names: []string{"cluster", "clusterName"}},
+		{Names: []string{"cluster", "controlPlane", "endpoint"}},
+		{Names: []string{"machine", "type"}},
+		{APIVersion: "v1alpha1", Kind: "DiscoveryIdentityConfig", Names: []string{"clusterID"}},
+		{APIVersion: "v1alpha1", Kind: "KubeClusterConfig", Names: []string{"clusterName"}},
+		{APIVersion: "v1alpha1", Kind: "KubeClusterConfig", Names: []string{"endpoint"}},
+		{Names: []string{"cluster", "ca", "crt"}},
+		{Names: []string{"machine", "ca", "crt"}},
+		{Names: []string{"cluster", "etcd", "ca", "crt"}},
+		{Names: []string{"cluster", "aggregatorCA", "crt"}},
+		{Names: []string{"machine", "acceptedCAs"}},
+		{Names: []string{"cluster", "acceptedCAs"}},
+		{Names: []string{"cluster", "id"}},
+		{Names: []string{"cluster", "etcd"}},
+		{APIVersion: "v1alpha1", Kind: "KubeAPIServerCAConfig", Names: []string{"issuingCA", "cert"}},
+		{APIVersion: "v1alpha1", Kind: "KubeAggregatorCAConfig", Names: []string{"acceptedCAs"}},
+		{APIVersion: "v1alpha1", Kind: "KubeServiceAccountConfig", Names: []string{"accepted"}},
+	} {
+		if _, err := RemovalLeaf(r); !errors.Is(err, ErrRemoval) {
+			t.Errorf("%+v: taken", r)
+		}
+	}
+	for _, r := range []Removal{
+		{Names: []string{"cluster", "etcd", "extraArgs", "log-level"}},
+		{Names: []string{"machine", "certSANs"}},
+	} {
+		if _, err := RemovalLeaf(r); err != nil {
+			t.Errorf("%+v: refused: %v", r, err)
+		}
+	}
+}
+
+// TestIdentityFieldsExist: every entry of identityFields is a field of the
+// pinned machinery's document of its kind.
+func TestIdentityFieldsExist(t *testing.T) {
+	for kind, fields := range identityFields {
+		typ := documentType(kind)
+		if typ == nil {
+			t.Errorf("%s: the machinery has no such document", kind)
+			continue
+		}
+		for _, f := range fields {
+			if !yamlField(typ, f) {
+				t.Errorf("%s %v: no field of the machinery", kind, f)
+			}
+		}
+	}
+	if yamlField(documentType("v1alpha1"), []string{"cluster", "noSuchField"}) {
+		t.Error("the field walk finds a field that does not exist")
+	}
+}
+
+// yamlField reports whether YAML field names lead to a field of a type.
+func yamlField(typ reflect.Type, names []string) bool {
+	for _, n := range names {
+		next, ok := fieldType(typ, n)
+		if !ok {
+			return false
+		}
+		typ = next
+	}
+	return true
+}
+
+// fieldType is the type of the field of a struct with a YAML name, looked
+// for also in its inlined structs, through pointers and lists.
+func fieldType(typ reflect.Type, n string) (reflect.Type, bool) {
+	for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice {
+		typ = typ.Elem()
+	}
+	if typ.Kind() != reflect.Struct {
+		return nil, false
+	}
+	for i := range typ.NumField() {
+		f := typ.Field(i)
+		tag := strings.Split(f.Tag.Get("yaml"), ",")
+		if slices.Contains(tag[1:], "inline") {
+			if t, ok := fieldType(f.Type, n); ok {
+				return t, true
+			}
+			continue
+		}
+		if tag[0] == n {
+			return f.Type, true
+		}
+	}
+	return nil, false
+}
+
+// identityNamed walks a document type and returns the YAML paths of the
+// fields the machinery names as the cluster's identity or authority: a field
+// that holds a certificate and its key (a CA, an issuer, a client identity),
+// accepted authorities, the cluster's id, name and endpoint, a machine's
+// type. A map value is "*", a list element is not a step.
+func identityNamed(kind string, typ reflect.Type) [][]string {
+	var out [][]string
+	var walk func(reflect.Type, []string, []reflect.Type)
+	walk = func(typ reflect.Type, path []string, seen []reflect.Type) {
+		for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Array {
+			typ = typ.Elem()
+		}
+		if typ.Kind() == reflect.Map {
+			walk(typ.Elem(), append(slices.Clone(path), "*"), seen)
+			return
+		}
+		if typ.Kind() != reflect.Struct || slices.Contains(seen, typ) {
+			return
+		}
+		seen = append(seen, typ)
+		for i := range typ.NumField() {
+			f := typ.Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			tag := strings.Split(f.Tag.Get("yaml"), ",")
+			if tag[0] == "-" {
+				continue
+			}
+			if slices.Contains(tag[1:], "inline") {
+				walk(f.Type, path, seen)
+				continue
+			}
+			p := append(slices.Clone(path), tag[0])
+			ft := f.Type
+			for ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			last, parent := tag[0], ""
+			if len(path) > 0 {
+				parent = path[len(path)-1]
+			}
+			switch {
+			case strings.Contains(ft.Name(), "CertificateAndKey"),
+				last == "acceptedCAs", last == "accepted" && kind == "KubeServiceAccountConfig",
+				last == "clusterID", last == "id" && parent == "cluster",
+				last == "clusterName",
+				last == "endpoint" && (parent == "controlPlane" || kind == "KubeClusterConfig" && len(path) == 0),
+				last == "type" && parent == "machine":
+				out = append(out, p)
+				continue
+			}
+			walk(f.Type, p, seen)
+		}
+	}
+	walk(typ, nil, nil)
+	return out
+}
+
+// notIdentity are fields of a certificate and its key that are no identity
+// of the cluster, each with the reason.
+var notIdentity = map[string]string{
+	"v1alpha1 machine.registries.config.*.tls.clientIdentity": "a registry's client certificate: the owner's, not the cluster's",
+	"RegistryTLSConfig clientIdentity":                        "a registry's client certificate; the document is refused whole",
+}
+
+// TestEveryIdentityOfTheMachineryIsListed: every field the walk finds named as
+// the cluster's identity, in every document kind the pinned machinery
+// registers, is refused to a removal (identityFields or redactedFields), or
+// listed in notIdentity with its reason.
+func TestEveryIdentityOfTheMachineryIsListed(t *testing.T) {
+	found := 0
+	for _, kind := range append(registeredKinds(t), "v1alpha1") {
+		typ := documentType(kind)
+		if typ == nil {
+			continue
+		}
+		for _, p := range identityNamed(kind, typ) {
+			found++
+			key := kind + " " + strings.Join(p, ".")
+			if _, ok := notIdentity[key]; ok {
+				continue
+			}
+			names := slices.Clone(p)
+			for i := range names {
+				if names[i] == "*" {
+					names[i] = "x"
+				}
+			}
+			if !nearRedacted(kind, names) {
+				t.Errorf("%s: named as the cluster's identity by the machinery, and a removal there is taken", key)
+			}
+		}
+	}
+	if found < 12 {
+		t.Errorf("the walk found only %d identity fields", found)
 	}
 }

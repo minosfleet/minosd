@@ -351,7 +351,7 @@ func TestAnIntentThisHubRefusesIsGivenToNoAgent(t *testing.T) {
 	s.withIntents()
 	a, e := s.joined("cl-1", "s1")
 	// Refused by today's checks; the API would not have kept it.
-	refused := "machine:\n  kubelet:\n    extraArgs:\n      api-token: zq81hidden\n"
+	refused := "machine:\n  token: zq81hidden\n"
 	s.saveIntent("cl-1", refused, 2)
 	resp, reason, err := s.readIntent(a.id, e, "s1")
 	if err != nil || resp.GetNone() == nil || resp.GetIntent() != nil {

@@ -199,7 +199,7 @@ func testIntent(t *testing.T, h *harness) {
 		for _, p := range *resp.ApplicationproblemJSON422.Refused {
 			got = append(got, string(p.Reason)+" "+str(p.Path))
 		}
-		if want := "keyMaterial cluster.secret|patchDirective machine.network.$patch"; strings.Join(got, "|") != want {
+		if want := "redactedPath cluster.secret|patchDirective machine.network.$patch"; strings.Join(got, "|") != want {
 			t.Errorf("refused %q, want %q", strings.Join(got, "|"), want)
 		}
 		if strings.Contains(string(resp.Body), "c2VjcmV0LXZhbHVl") {
@@ -489,7 +489,7 @@ func TestARefusedIntentLeavesNoTrace(t *testing.T) {
 	texts := []string{
 		"machine:\n  env:\n    X: \"-----BEGIN " + "EC PRIVATE KEY----- " + marker + "\"\n",
 		"cluster:\n  secret: " + marker + "\n",
-		"machine:\n  env:\n    API_TOKEN: " + marker + "\n",
+		"machine:\n  token: " + marker + "\n",
 		"# " + marker + " -----BEGIN " + "EC PRIVATE KEY-----\nmachine:\n  sysctls: {a: \"1\"}\n",
 		"machine:\n  sysctls: {a: \"1\"}\n...\n" + marker + " LS0tLS1CRUdJTiBFQyBQUklWQVRF\n",
 		"machine:\n  " + marker + ": [unclosed\n",
@@ -570,8 +570,8 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 		if _, err := q.NextClusterIntentVersion(ctx, cl.Id); err != nil {
 			return err
 		}
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: cl.Id, ID: "in-old", Patches: "machine:\n  files: []\n", Version: 1,
-			Digest: "sha256:" + sha256Hex("machine:\n  files: []\n"), SavedByKind: "user", Etag: "old"})
+		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: cl.Id, ID: "in-old", Patches: "machine:\n  token: \"\"\n", Version: 1,
+			Digest: "sha256:" + sha256Hex("machine:\n  token: \"\"\n"), SavedByKind: "user", Etag: "old"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +581,7 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 	}
 	wantStatus(t, "paths", resp.StatusCode(), http.StatusOK, resp.Body)
 	items := resp.JSON200.Items
-	if len(items) != 1 || items[0].Refused == nil || *items[0].Refused != client.SecretField || items[0].Path != "machine.files" || items[0].Document != "v1alpha1" {
+	if len(items) != 1 || items[0].Refused == nil || *items[0].Refused != client.RedactedPath || items[0].Path != "machine.token" || items[0].Document != "v1alpha1" {
 		t.Errorf("paths of a text refused now: %s", resp.Body)
 	}
 
@@ -589,8 +589,8 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 	// stands against a text the hub refuses.
 	w1 := memory.MachineID(cl.Id, "uuid-w-1")
 	if err := h.hub.store.Write(ctx, func(q store.Queries) error {
-		return q.PutIntentReport(ctx, store.IntentReport{MachineID: w1, ClusterID: cl.Id, IntentVersion: 1, IntentDigest: "sha256:" + sha256Hex("machine:\n  files: []\n"),
-			TalosVersion: "v1.14.5", ReportedAt: time.Now().UnixMicro(), Paths: `[{"document":"v1alpha1","path":"machine.files","state":"matches"}]`})
+		return q.PutIntentReport(ctx, store.IntentReport{MachineID: w1, ClusterID: cl.Id, IntentVersion: 1, IntentDigest: "sha256:" + sha256Hex("machine:\n  token: \"\"\n"),
+			TalosVersion: "v1.14.5", ReportedAt: time.Now().UnixMicro(), Paths: `[{"document":"v1alpha1","path":"machine.token","state":"matches"}]`})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +630,7 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 	}
 	wantStatus(t, "read", read.StatusCode(), http.StatusOK, read.Body)
 	if read.JSON200.Patches != nil || read.JSON200.Digest != nil || read.JSON200.Refused == nil || strings.Contains(string(read.Body), `"patches"`) ||
-		strings.Contains(string(read.Body), sha256Hex("machine:\n  files: []\n")) {
+		strings.Contains(string(read.Body), sha256Hex("machine:\n  token: \"\"\n")) {
 		t.Errorf("the read of a refused text: %s", read.Body)
 	}
 	// Its kept version is read the same way: no text and no digest, in the
@@ -641,8 +641,8 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 	}
 	wantStatus(t, "the kept version", kept.StatusCode(), http.StatusOK, kept.Body)
 	if kept.JSON200.Patches != nil || kept.JSON200.Digest != nil || kept.JSON200.Refused == nil || len(*kept.JSON200.Refused) != 1 ||
-		(*kept.JSON200.Refused)[0].Reason != client.SecretField || strings.Contains(string(kept.Body), `"patches"`) ||
-		strings.Contains(string(kept.Body), sha256Hex("machine:\n  files: []\n")) {
+		(*kept.JSON200.Refused)[0].Reason != client.RedactedPath || strings.Contains(string(kept.Body), `"patches"`) ||
+		strings.Contains(string(kept.Body), sha256Hex("machine:\n  token: \"\"\n")) {
 		t.Errorf("the kept version of a refused text: %s", kept.Body)
 	}
 	versions, err := h.c.ListClusterIntentVersionsWithResponse(ctx, cl.Id, nil)
@@ -651,7 +651,7 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 	}
 	wantStatus(t, "the versions", versions.StatusCode(), http.StatusOK, versions.Body)
 	if v := versions.JSON200.Items; len(v) != 1 || v[0].Digest != nil || v[0].Refused == nil || v[0].Patches != nil ||
-		strings.Contains(string(versions.Body), sha256Hex("machine:\n  files: []\n")) {
+		strings.Contains(string(versions.Body), sha256Hex("machine:\n  token: \"\"\n")) {
 		t.Errorf("the versions of a refused text: %s", versions.Body)
 	}
 	// Replaced, the report against it is gone from both reads, not outdated.

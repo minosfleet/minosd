@@ -20,35 +20,26 @@ namespace Minosd;
  * keeps it as the owner declared it; the agent in the cluster compares every machine's
  * configuration against it and changes nothing.
  *
- * A save is refused (422, with the refused parts listed) for these classes and no others: key
- * material anywhere in the text, comments included (a PEM block, its base64, a bootstrap token);
- * a field whose type holds anything (an untyped configuration object) or an environment, and the
- * typed places of files, manifests, pods and request headers, whatever they hold, except these,
- * which are policies or quantities and are accepted with the text rules still applied inside: the
- * admission control configuration, the audit policy, the configuration of KubeAuthenticationConfig,
- * a seccomp profile's value, and resource requests and limits; the content of a
- * CRICustomizationConfig, a containerd fragment, is accepted only when it parses as TOML and sets
- * nothing but reviewed keys with values of their types (today one boolean,
- * plugins."io.containerd.cri.v1.images".discard_unpacked_layers), with no comment; a field that Talos redacts when it
- * shows a configuration, also when the text leaves it empty; a name, a key or a URL that carries a credential (a URL with user
- * information, a query parameter, or a NAME=value word or comma-separated item whose name is that
- * of a secret, a field named like a secret), also in a comment. A name is that of a secret when,
- * in lower case and without format characters, it holds key, token, secret, password, passphrase,
- * credential or auth anywhere; in a name of letters, digits, ".", "_", "-" and "/" only,
- * authorization, authorize, authorized or authentication followed, directly or after one "-",
- * "_" or ".", by mode, config, webhook, policy, kubeconfig, always or node, with the start or a
- * separator before it and the end or a separator after it, is not searched. Under such a name
- * these values pass, as they are not the form of a credential: a YAML boolean at a field, and
- * the text exactly true or false there, in a comment or in a NAME=value; a duration of at most four terms with
- * descending units, each of at most five digits with a fraction of at most five; an absolute path
- * in lower case under /etc, /var, /usr, /run, /system, /opt, /lib, /proc or /sys; a number of a
- * kernel parameter (machine.sysctls, machine.sysfs and the params of SysctlConfig and
- * SysfsConfig); and the Talos fields named so that hold a structure or a number (disk encryption
- * keys and their size, a bond's port key, keyless and public-key image rules). Free text in a
- * typed string field, such as an argument or a label, is not proven free of secrets: the owner
- * keeps secrets out of the intent and sets them with talosctl. Only viewers of the cluster read
- * the intent. A save is also refused when the text is a JSON 6902 patch, is not YAML, or holds a
- * document that is not a Talos configuration document.
+ * A save is refused (422, with the refused parts listed) for the cluster's own secrets and no other
+ * content: a field that Talos redacts when it shows a configuration (CA keys, machine and cluster
+ * tokens, the bootstrap token, service-account and encryption keys, a registry's password, auth and
+ * identity token, a registry client's key, a WireGuard key, a disk passphrase, and whatever else the
+ * Talos version the hub is built with redacts), also when the text leaves it empty; a document that
+ * exists to carry a secret (RegistryAuthConfig, RegistryTLSConfig), whatever it holds; and a private
+ * key anywhere in the text, comments included: a PEM block of any type but a certificate, a
+ * certificate request, a revocation list, a public key or a signature, a PEM header the hub cannot
+ * read to its end, the base64 of either, or a binary scalar. Everything else the owner writes,
+ * free-form fields included (files, environments, manifests and their headers, pods, extension
+ * service configuration, untyped configuration objects, a CRI fragment), is the owner's text: the
+ * hub stores it as written and gives it back only to operators and admins of the cluster. A viewer
+ * reads the intent without its text and its digest; the paths and the comparison's states are read
+ * by every viewer of the cluster, and a path names the keys and document names the owner wrote
+ * (environment variable names, label keys, header and argument names). A private key is
+ * recognised by its PEM header or one level of base64 of it only: a key in another encoding, or a
+ * value of a field Talos redacts written into a free-form field, is kept as the owner's text. The
+ * manage mode does not apply the free-form fields: they are stored and compared. A save is also refused when the text is a JSON 6902 patch, is not
+ * YAML, holds a strategic-merge directive, or holds a document that is not a Talos configuration
+ * document.
  * Only LF and CRLF line ends are accepted; a text with another line break, a byte-order mark, a
  * control character or bytes that are not UTF-8 is refused as not YAML.
  */
@@ -68,8 +59,9 @@ model ClusterIntent {
   /**
    * The patches that reach every machine, as YAML text in the strategic-merge form of Talos.
    * Returned exactly as it was saved, comments and order included. Absent when the intent has no
-   * such text (it holds only targeted layers), and when this hub refuses the stored text (refused):
-   * nothing of such a text is served to any reader.
+   * such text (it holds only targeted layers), when this hub refuses the stored text (refused):
+   * nothing of such a text is served to any reader, and for a viewer: only operators and admins of
+   * the cluster read the text.
    */
   @minLength(1)
   @maxLength(262144)
@@ -107,8 +99,9 @@ model ClusterIntent {
 
   /**
    * The SHA-256 of the text as saved (its UTF-8 bytes), in the form "sha256:" and 64 hex digits.
-   * Absent with the text when there is none, and when this hub refuses the stored text (refused):
-   * an unkeyed hash of a text would let a reader who knows the rest of it confirm a guessed value.
+   * Absent with the text when there is none, when this hub refuses the stored text (refused), and
+   * for a viewer: an unkeyed hash of a text would let a reader who knows the rest of it confirm a
+   * guessed value.
    */
   @visibility(Lifecycle.Read)
   @pattern("^sha256:[0-9a-f]{64}$")
@@ -161,10 +154,11 @@ model ClusterIntentReplace {
 /** Why a part of an intent's text was refused. */
 enum IntentRefusalReason {
   /**
-   * The part holds something that has the form of key material or of a credential: a PEM block or
-   * its base64, a binary scalar, a bootstrap token, a URL with user information, a NAME=value or a
-   * value at a field whose name is that of a secret, except the values the intent's description
-   * lets pass there.
+   * The part holds a private key: a PEM block of any type but a certificate, a certificate request,
+   * a revocation list, a public key or a signature, a PEM header the hub cannot read to its end, one
+   * level of base64 of either, or a binary scalar. Found anywhere in the text, comments included. Before this
+   * hub, also a credential by its form or its name (a bootstrap token, a URL with user information,
+   * a NAME=value or a field named like a secret): not given by this hub.
    */
   keyMaterial,
 
@@ -214,11 +208,10 @@ enum IntentRefusalReason {
   limit,
 
   /**
-   * The part sets a field that is refused whatever it holds: one whose type holds anything, an
-   * environment, or a place of files, manifests, pods or request headers. The admission control
-   * configuration, the audit policy, the configuration of KubeAuthenticationConfig, a seccomp
-   * profile's value and resource requests and limits are accepted instead, and a CRI fragment that
-   * sets only reviewed keys. Set refused fields with talosctl.
+   * The part is a document that exists to carry a secret (RegistryAuthConfig, RegistryTLSConfig),
+   * refused whatever it holds. Before this hub, also a free-form field refused whatever it held (an
+   * environment, files, manifests, pods, request headers, untyped configuration): those are the
+   * owner's text now and are not refused.
    */
   secretField,
 }
@@ -232,8 +225,8 @@ model IntentRefusedPart {
   /**
    * The field path of the refused part in its document, when it is known: field names joined by
    * dots, a name that holds a dot, a quote, a bracket or a space in double quotes, an element of a list as
-   * [n] counted from 0. A key that itself has the form of key material is never named: the path
-   * then stops at its parent.
+   * [n] counted from 0. A key that itself holds a private key is never named: the path then stops
+   * at its parent.
    */
   @maxLength(1024)
   path?: string;
@@ -282,7 +275,8 @@ interface ClusterIntents {
 
   /**
    * Read the cluster's intent. A cluster without one gets 404. A stored text this hub refuses is
-   * read without its patches, with the refused parts: replace it.
+   * read without its patches, with the refused parts: replace it. A viewer of the cluster reads the
+   * intent without its patches and digest; operators and admins read them.
    */
   @operationId("getClusterIntent")
   @get
@@ -385,8 +379,8 @@ model IntentLayer {
   /**
    * The patches, as YAML text in the strategic-merge form of Talos, under the rules of the intent's
    * text. Returned exactly as it was saved. Absent when this hub refuses the stored text (refused),
-   * and for a layer of removals only, which the revert of an apply leaves of a layer the reverted
-   * version added.
+   * for a layer of removals only, which the revert of an apply leaves of a layer the reverted
+   * version added, and for a viewer: only operators and admins of the cluster read the text.
    */
   @minLength(1)
   @maxLength(262144)
@@ -546,7 +540,7 @@ model ClusterIntentVersion {
 
   /**
    * The text as it was saved. Only in the read of one version, never in the list; absent when this
-   * hub refuses the text (refused), as on the intent's read.
+   * hub refuses the text (refused), and for a viewer, as on the intent's read.
    */
   @visibility(Lifecycle.Read)
   @minLength(1)
@@ -555,7 +549,7 @@ model ClusterIntentVersion {
 
   /**
    * The SHA-256 of the text as saved, in the form "sha256:" and 64 hex digits. Absent when this hub
-   * refuses the text (refused), as on the intent's read.
+   * refuses the text (refused), and for a viewer, as on the intent's read.
    */
   @visibility(Lifecycle.Read)
   @pattern("^sha256:[0-9a-f]{64}$")
@@ -600,7 +594,7 @@ model ClusterIntentVersionLayer {
 
   target: IntentLayerTarget;
 
-  /** The layer's text as it was saved; absent when this hub refuses it (refused). */
+  /** The layer's text as it was saved; absent when this hub refuses it (refused), and for a viewer. */
   @minLength(1)
   @maxLength(262144)
   patches?: string;
@@ -757,7 +751,7 @@ model IntentReport {
    * The digest of the intent the report was made against; absent when comparison is none or
    * outdated (the text of an outdated report is not held to be judged). Of the text when the
    * intent has no targeted layers; otherwise of the text and its layers together, so that it is not
-   * the intent's digest.
+   * the intent's digest. Absent for a viewer, as the intent's digest is.
    */
   @pattern("^sha256:[0-9a-f]{64}$")
   intentDigest?: string;
@@ -791,9 +785,14 @@ model IntentPathSummary {
   @minValue(1)
   position: int32;
 
+  /** The document, with its name as the owner wrote it ("kind/name"); read by every viewer. */
   @maxLength(256)
   document: string;
 
+  /**
+   * The field path, with the map keys the owner wrote (environment variable names, label keys,
+   * header and argument names); read by every viewer of the cluster, never with a value.
+   */
   @maxLength(1024)
   path: string;
 

@@ -144,3 +144,45 @@ func TestTheTwoRulesOfKeyMaterialAgree(t *testing.T) {
 		}
 	}
 }
+
+// The name rule the settings are held to beside the list: a field named
+// for a secret, also under a map key.
+func TestASettingNamedForASecretIsKnown(t *testing.T) {
+	for _, p := range []string{"machine.registries.config{=r.io}.auth.password", "machine.network.wireguard.privateKey", "cluster.token"} {
+		if !namesSecret(p) {
+			t.Errorf("%s is not named for a secret", p)
+		}
+	}
+	if namesSecret("machine.registries.config{=r.io}.auth.username") {
+		t.Error("a user name is named for a secret")
+	}
+}
+
+// An agent of an earlier release reports as settings the fields that this
+// release's engine no longer changes (a registry's configuration, pods, log
+// destinations, the kubelet's extra and credential provider configuration);
+// the hub takes them, so that a released agent's snapshot is not refused.
+func TestTheHubTakesWhatEarlierAgentsReportAsSettings(t *testing.T) {
+	v1 := func(fields ...*linkv1alpha1.ObservedField) []*linkv1alpha1.ObservedObject {
+		return settingsObject("settings/v1alpha1", fields...)
+	}
+	for name, f := range map[string]*linkv1alpha1.ObservedField{
+		"a registry's user name":     sf("machine.registries.config{=r.io:5000}.auth.username", "text", digestV()),
+		"a registry's password":      sf("machine.registries.config{=r.io:5000}.auth.password", "secret", withheldV(linkv1alpha1.Withheld_WITHHELD_SECRET)),
+		"a registry's TLS":           sf("machine.registries.config{=r.io:5000}.tls.insecureSkipVerify", "bool", clearV("true")),
+		"pods":                       sf("machine.pods", "list", digestV()),
+		"log destinations":           sf("machine.logging.destinations", "list", digestV()),
+		"the kubelet's extra config": sf("machine.kubelet.extraConfig{=maxPods}", "text", digestV()),
+		"a credential provider":      sf("machine.kubelet.credentialProviderConfig{=kind}", "text", digestV()),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := Check(v1(f), nil); err != nil {
+				t.Errorf("an earlier agent's setting is refused: %v", err)
+			}
+		})
+	}
+	// What no agent ever reported stays refused.
+	if err := Check(v1(sf("machine.env{=TOKEN}", "text", digestV())), nil); err == nil {
+		t.Error("the environment is taken as a setting")
+	}
+}

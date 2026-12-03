@@ -62,7 +62,7 @@ func TestAVerdictCountsTheBytesOfItsRefusals(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("apiVersion: v1alpha1\nkind: KubeletConfig\nextraArgs:\n")
 	for i := range 20 {
-		fmt.Fprintf(&b, "  %s-%d-token: abc\n", long, i)
+		fmt.Fprintf(&b, "  %s-%d: !!binary aGk=\n", long, i)
 	}
 	var v verdict
 	v.paths, v.refused = core.CheckDetailed(b.String())

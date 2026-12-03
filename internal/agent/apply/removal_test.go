@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -109,7 +110,6 @@ func TestBuildRefusesARemovalOffTheLiveList(t *testing.T) {
 		}{
 			{[]string{"machine", "install", "wipe"}, "machine:\n  install:\n    wipe: true\n", ReasonNotLive},
 			{[]string{"cluster", "apiServer", "extraArgs", "bind-address"}, "cluster:\n  apiServer:\n    extraArgs:\n      bind-address: 0.0.0.0\n", ReasonLocksOut},
-			{[]string{"machine", "token"}, "", ReasonNotLive},
 		} {
 			raw := node(t, line, machine.TypeControlPlane, c.own)
 			l, err := intent.RemovalLeaves([]intent.Removal{{Names: c.names}})
@@ -123,6 +123,10 @@ func TestBuildRefusesARemovalOffTheLiveList(t *testing.T) {
 				t.Errorf("%s: the removal of %v builds %q, want %q", line, c.names, why, c.want)
 			}
 		}
+	}
+	// A field Talos redacts never becomes a removal the agent could build.
+	if _, err := intent.RemovalLeaves([]intent.Removal{{Names: []string{"machine", "token"}}}); !errors.Is(err, intent.ErrRemoval) {
+		t.Errorf("a removal of machine.token: %v", err)
 	}
 }
 
@@ -173,7 +177,7 @@ func TestAnAnnotationKeyIsRemoved(t *testing.T) {
 // A removal of a field Talos does not write out (one at its default) is
 // met, and nothing is built: the comparison and the build agree.
 func TestARemovalOfAFieldAtItsDefaultIsMet(t *testing.T) {
-	for line, names := range map[string][]string{"1.13": {"machine", "install", "image"}, "1.14": {"cluster", "clusterName"}} {
+	for line, names := range map[string][]string{"1.13": {"machine", "install", "image"}, "1.14": {"machine", "nodeLabels", "minosd-absent"}} {
 		raw := node(t, line, machine.TypeWorker, "")
 		l, err := intent.RemovalLeaves([]intent.Removal{{Names: names}})
 		if err != nil {

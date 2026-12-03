@@ -171,8 +171,12 @@ func (s *Server) ListIntentLayers(ctx context.Context, req server.ListIntentLaye
 	if badPage != nil {
 		return server.ListIntentLayers400ApplicationProblemPlusJSONResponse(problem(400, badPage.Error())), nil
 	}
+	text := readsText(ctx, req.ClusterId)
 	for i := range page {
 		judgeLayer(&page[i])
+		if !text {
+			layerWithoutText(&page[i])
+		}
 	}
 	return server.ListIntentLayers200JSONResponse{Items: nonNil(page), NextCursor: next}, nil
 }
@@ -294,6 +298,9 @@ func (s *Server) GetIntentLayer(ctx context.Context, req server.GetIntentLayerRe
 		return resp, err
 	}
 	judgeLayer(view)
+	if !readsText(ctx, req.ClusterId) {
+		layerWithoutText(view)
+	}
 	return server.GetIntentLayer200JSONResponse{Body: *view, Headers: server.GetIntentLayer200ResponseHeaders{ETag: quoteETag(view.Etag)}}, nil
 }
 

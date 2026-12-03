@@ -531,6 +531,18 @@ func widen(t *testing.T, fs ...field) {
 	t.Cleanup(func() { lines["1.13"] = saved })
 }
 
+// unrefuse takes fields off the refused list of line 1.13 for one test.
+func unrefuse(t *testing.T, fs ...field) {
+	t.Helper()
+	saved := lines["1.13"]
+	l := saved
+	l.refuse = slices.DeleteFunc(slices.Clone(saved.refuse), func(x field) bool {
+		return slices.ContainsFunc(fs, func(y field) bool { return x.kind == y.kind && slices.Equal(x.path, y.path) })
+	})
+	lines["1.13"] = l
+	t.Cleanup(func() { lines["1.13"] = saved })
+}
+
 // apiAnswers is the Kubernetes API as the agent's account sees it.
 func (c *cluster) apiAnswers(context.Context) error {
 	c.mu.Lock()

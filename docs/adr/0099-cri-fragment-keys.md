@@ -50,3 +50,10 @@ without a reboot and kept the running containers (the engine's own try and
 gates were not run on a stand). A key that joins the reviewed list needs
 its own such trial. minosd never removes a fragment (a revert leaves the
 document); `talosctl` does.
+
+Later: 2026-12-03. The hub no longer judges a fragment by its keys: it
+stores any fragment as the owner's text, refused only for a private key.
+The key list moved to the agent, where it gates what the manage mode
+applies: a fragment whose every key is on the reviewed list is applied,
+any other is refused as not live. A removal of the content is still never
+made ([ADR-0101](0101-owner-text.md)).

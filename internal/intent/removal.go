@@ -16,8 +16,10 @@ import (
 //
 // The narrow form, and nothing else: a field of a document, never the main
 // v1alpha1 document nor any other document whole, never inside a list
-// element (a path of the intent never goes into one), never a field where a
-// secret usually lives, never a document's identity. The agent applies it
+// element (a path of the intent never goes into one), never a field Talos
+// redacts or of the cluster's identity (a CA certificate, the cluster id),
+// nor one above or under it, never a document that exists to carry
+// a secret, never a document's identity. The agent applies it
 // with Talos's own patcher as "$patch: delete" on that field; the comparison
 // judges it met when the machine's configuration does not have the field.
 
@@ -83,21 +85,21 @@ func RemovalLeaf(r Removal) (Leaf, error) {
 	if len(r.Names) == 1 && identity[r.Names[0]] {
 		return Leaf{}, ErrRemoval
 	}
-	segs := make([]seg, 0, len(r.Names))
 	for _, n := range r.Names {
 		if n == "" || !echoable(n) || strings.HasPrefix(n, "$") || n == "<<" {
 			return Leaf{}, ErrRemoval
 		}
-		segs = append(segs, seg{name: n})
-		if secretField(kind, segs) || (kind == criFragmentKind && len(segs) == 1 && n == "content") {
-			// A CRI fragment is never removed by minosd: a removal would
-			// delete whatever fragment the machine holds, a hand-set one
-			// included (ADR 0099).
-			return Leaf{}, ErrRemoval
-		}
 	}
-	if secretAncestor(kind, r.Names) {
-		// Deleting a field above a secret would delete the secret.
+	if kind == criFragmentKind && r.Names[0] == "content" {
+		// A CRI fragment is never removed by minosd: a removal would
+		// delete whatever fragment the machine holds, a hand-set one
+		// included (ADR 0099).
+		return Leaf{}, ErrRemoval
+	}
+	if nearRedacted(kind, r.Names) {
+		// A field Talos redacts or one of the cluster's identity, one above
+		// it (deleting it would delete the secret) or under it: the
+		// cluster's own, never the intent's to delete.
 		return Leaf{}, ErrRemoval
 	}
 	p := r.RemovalPath()
@@ -114,26 +116,9 @@ func RemovalLeaf(r Removal) (Leaf, error) {
 	return out, nil
 }
 
-// secretAncestor says whether names lie above a field where a secret
-// usually lives.
-func secretAncestor(kind string, names []string) bool {
-	for _, want := range secretFields[kind] {
-		if len(names) >= len(want) {
-			continue
-		}
-		match := true
-		for i := range names {
-			if want[i] != "*" && want[i] != names[i] {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
-		}
-	}
-	return false
-}
+// criFragmentKind is the Talos 1.14 document whose content is a containerd
+// configuration fragment, merged into the CRI's configuration on the node.
+const criFragmentKind = "CRICustomizationConfig"
 
 // related says whether one leaf's path is the other's or lies under it, in
 // one document.

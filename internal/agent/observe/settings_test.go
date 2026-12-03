@@ -116,8 +116,10 @@ func TestSettingsLetNoMarkerOut(t *testing.T) {
 					}
 				}
 				// The planting must have reached the settings, or the search
-				// below proves nothing.
-				if fields < 35 || digests < 25 {
+				// below proves nothing. Registry configurations and log
+				// destinations are no settings since the manage mode does
+				// not change them: 29 to 33 settings, 24 to 27 digests remain.
+				if fields < 27 || digests < 22 {
 					t.Fatalf("only %d settings (%d digests) from a planted configuration", fields, digests)
 				}
 				if got := leaked(settingsOutput(t, objects), present); len(got) > 0 {
@@ -284,24 +286,29 @@ func TestSettingsByType(t *testing.T) {
 			want := map[string]struct{ setting, clear string }{
 				"v1alpha1 machine.nodeLabels{=team}": {SettingLabel, "payments"},
 				// A label value that looks like key material is a digest.
-				"v1alpha1 machine.nodeLabels{=pem}":                                            {SettingText, ""},
-				"v1alpha1 machine.nodeTaints{=dedicated}":                                      {SettingTaint, "gpu:NoSchedule"},
-				"v1alpha1 machine.nodeAnnotations{=example.com/token}":                         {SettingText, ""},
-				"v1alpha1 machine.kubelet.extraArgs{=node-labels}":                             {SettingText, ""},
-				"v1alpha1 machine.kubelet.extraArgs{=max-pods}":                                {SettingText, ""},
-				"v1alpha1 machine.sysctls{=net.core.somaxconn}":                                {SettingText, ""},
-				"v1alpha1 machine.time.servers":                                                {SettingList, ""},
-				"v1alpha1 machine.time.bootTimeout":                                            {SettingDuration, "2m30s"},
-				"v1alpha1 machine.features.kubePrism.enabled":                                  {SettingBool, "true"},
-				"v1alpha1 machine.features.kubePrism.port":                                     {SettingNumber, "7445"},
-				"v1alpha1 machine.registries.config{=registry.example.com:5000}.auth.username": {SettingText, ""},
-				"v1alpha1 machine.registries.config{=registry.example.com:5000}.auth.password": {SettingSecret, ""},
-				"v1alpha1 cluster.apiServer.extraArgs{=feature-gates}":                         {SettingText, ""},
+				"v1alpha1 machine.nodeLabels{=pem}":                    {SettingText, ""},
+				"v1alpha1 machine.nodeTaints{=dedicated}":              {SettingTaint, "gpu:NoSchedule"},
+				"v1alpha1 machine.nodeAnnotations{=example.com/token}": {SettingText, ""},
+				"v1alpha1 machine.kubelet.extraArgs{=node-labels}":     {SettingText, ""},
+				"v1alpha1 machine.kubelet.extraArgs{=max-pods}":        {SettingText, ""},
+				"v1alpha1 machine.sysctls{=net.core.somaxconn}":        {SettingText, ""},
+				"v1alpha1 machine.time.servers":                        {SettingList, ""},
+				"v1alpha1 machine.time.bootTimeout":                    {SettingDuration, "2m30s"},
+				"v1alpha1 machine.features.kubePrism.enabled":          {SettingBool, "true"},
+				"v1alpha1 machine.features.kubePrism.port":             {SettingNumber, "7445"},
+				"v1alpha1 cluster.apiServer.extraArgs{=feature-gates}": {SettingText, ""},
 			}
 			if line == "1.14" {
 				want["KubeNodeConfig labels{=zone}"] = struct{ setting, clear string }{SettingLabel, "a"}
 				want["KubeNodeConfig taints{=gpu}"] = struct{ setting, clear string }{SettingTaint, ":NoExecute"}
 				want["KubeNodeConfig annotations{=example.com/note}"] = struct{ setting, clear string }{SettingText, ""}
+			}
+			// A registry's configuration is the owner's text the manage mode
+			// does not change: it is no setting.
+			for path := range got {
+				if strings.Contains(path, "machine.registries.config") {
+					t.Errorf("%s: a registry's configuration is in the settings", path)
+				}
 			}
 			for path, w := range want {
 				f, ok := got[path]

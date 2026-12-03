@@ -724,8 +724,8 @@ owner's machine.
 
 | Role | May |
 |---|---|
-| viewer | read clusters, machines, health, changes, operations, join tokens, intents and the event stream, for the clusters of the grant |
-| operator | also rename, detach and refresh those clusters, manage their join tokens and declare their intent and its targeted layers; attach a new cluster when the grant is for the whole fleet |
+| viewer | read clusters, machines, health, changes, operations, join tokens, intents and the event stream, for the clusters of the grant; an intent, its layers and its kept versions without their text and digest, the history without values |
+| operator | also read the text of those clusters' intents, rename, detach and refresh those clusters, manage their join tokens and declare their intent and its targeted layers; attach a new cluster when the grant is for the whole fleet |
 | admin | on the whole fleet: also manage users and role bindings, change clusters' labels, read the groups the hub has seen, and read the audit log |
 
 A role binding is for the whole fleet (`fleet`), for chosen clusters
