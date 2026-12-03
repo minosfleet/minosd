@@ -3,10 +3,12 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.5
 
-The agent of a cluster in the manage mode can be updated from the hub, and
-it checks the update's signature itself. The API gains the resource
+A pre-release in which the agent of a cluster in the manage mode can be
+updated from the hub, and checks the update's signature itself: only a
+release of this project's manage agent, newer than the one that runs, is
+taken. The API gains the resource
 `agent-updates`, the field `agentImage` of a cluster's attachment, the
 event kind `agentUpdate` and the conflict `agentUpdateOpen` of an apply
 request; no existing operation changes.
@@ -40,8 +42,8 @@ request; no existing operation changes.
   `sent`, `done`, `refused` and `failed`, each with a reason from a closed
   list. The console's Attachment tab offers "Update agent" when the agent
   runs another image of the same repository, and shows the owner's command
-  that puts the previous image back when an update changed the Deployment
-  and the agent did not come back
+  that puts the previous image back when an update failed because the
+  agent did not come back and the cluster is disconnected
   ([ADR-0096](docs/adr/0096-agent-update.md)).
 - The agent takes the update only when the image's signature, relayed by
   the hub and checked by the agent offline against a Sigstore trusted root
