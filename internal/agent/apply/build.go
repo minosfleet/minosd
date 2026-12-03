@@ -130,6 +130,11 @@ func Build(raw []byte, tag string, leaves []intent.Leaf) (out []byte, why Reason
 		if _, ok := fa[k]; ok {
 			e = fa[k]
 		}
+		if identityLeaf(e) {
+			// A document's apiVersion, kind and name change only when the
+			// document comes or goes: its other leaves are judged.
+			continue
+		}
 		if l.deniedBy(e.kind, e.path) {
 			return nil, ReasonDeniedByTalos
 		}
@@ -402,4 +407,11 @@ func restarts(before, sent []byte) (out []string) {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// identityLeaf says whether a leaf is the apiVersion, kind or name of a
+// document other than the machine configuration: the key of the document,
+// which a patch never changes in place.
+func identityLeaf(e entry) bool {
+	return e.kind != legacy && len(e.path) == 1 && (e.path[0] == "apiVersion" || e.path[0] == "kind" || e.path[0] == "name")
 }

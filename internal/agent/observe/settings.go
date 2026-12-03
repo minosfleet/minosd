@@ -181,7 +181,7 @@ func (p *settingsPipeline) objects(machine string, raw []byte) (objects []Object
 		var order []string
 		take := func(l allowlist.ValueLeaf, secret bool) {
 			steps, isList := unitSteps(l.Steps)
-			if !p.line.Settable(docKind, names(steps)) {
+			if !p.line.Settable(docKind, names(steps)) || notSettings[docKind] {
 				return
 			}
 			k := rawPath(steps)
@@ -417,3 +417,8 @@ func WithoutSettings(s Snapshot) Snapshot {
 	}
 	return out
 }
+
+// notSettings are documents the manage mode may change that the settings
+// leave out: a CRI fragment is free text the hub would show only as "set",
+// and a hub that does not know the document refuses the whole snapshot.
+var notSettings = map[string]bool{"CRICustomizationConfig": true}
