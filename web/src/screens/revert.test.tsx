@@ -169,18 +169,3 @@ describe("Revert… on an apply", () => {
   });
 });
 
-// Version 1 reverts to the empty intent before it (D147): the button is
-// there, and the panel names what the new version is made from.
-it("offers Revert on the apply of version 1, made from the empty intent", async () => {
-  feed = [request("ar-0", "done", 1)];
-  dryAnswer = [200, { ...dry, applyRequestId: "ar-0", revertedVersion: 1, earlierVersion: 0 }];
-  hub();
-  show();
-  const table = await screen.findByRole("table", { name: "Activity of alpha" });
-  await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(1));
-  const row = table.querySelector<HTMLElement>("tbody > tr.ev")!;
-  fireEvent.click(within(row).getByRole("button", { name: /^Details of / }));
-  fireEvent.click(within(row.nextElementSibling as HTMLElement).getByRole("button", { name: "Revert…" }));
-  const d = await screen.findByRole("dialog", { name: "Revert the apply of version 1" });
-  await within(d).findByText(/Makes the new version from the empty intent before version 1/);
-});

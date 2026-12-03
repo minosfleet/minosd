@@ -2964,9 +2964,8 @@ export interface IntentRevert {
      */
   revertedVersion: number;
   /**
-     * The version before it, which the new version is made from. 0 when the reverted version is
-     * version 1: the empty intent before it, with no text and no layers.
-     * @minimum 0
+     * The version before it, which the new version is made from.
+     * @minimum 1
      */
   earlierVersion: number;
   /**

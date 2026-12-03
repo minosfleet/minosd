@@ -33,7 +33,7 @@ const refusals: Record<string, string> = {
   valueNotWritable: "the value cannot stand at its path",
   unreadable: "this hub refuses a kept text of these versions",
   applyOpen: "the apply has not ended",
-  noEarlierVersion: "that version or the one before is no longer kept",
+  noEarlierVersion: "the version before is no longer kept",
   textRefused: "the hub refuses the new text",
   notConfirmed: "no machine was changed by this apply",
   notLatest: "a later version exists: revert it first",
@@ -130,7 +130,7 @@ function Body({ c, requestId, onClose, choices, onChoices }: { c: Cluster; reque
           {!r && !failed && <p className="dim">Reading what the revert would do…</p>}
           {r && (
             <p>
-              {r.earlierVersion > 0 ? `Makes the new version from version ${r.earlierVersion}` : "Makes the new version from the empty intent before version 1"}, then you apply it as usual.{" "}
+              Makes the new version from version {r.earlierVersion}, then you apply it as usual.{" "}
               {r.paths.length === 0 && "Nothing else differs."}
             </p>
           )}

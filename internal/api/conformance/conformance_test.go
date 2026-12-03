@@ -63,7 +63,6 @@ func TestContract(t *testing.T) {
 		t.Run("agent updates", func(t *testing.T) { testAgentUpdates(t, h) })
 		t.Run("history", func(t *testing.T) { testHistory(t, h) })
 		t.Run("revert", func(t *testing.T) { testRevert(t, h) })
-		t.Run("revert of version 1", func(t *testing.T) { testRevertOfTheFirstVersion(t, h) })
 		t.Run("notifications", func(t *testing.T) { testNotifications(t, h) })
 
 		t.Run("every operation of the contract was called", func(t *testing.T) {
