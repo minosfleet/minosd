@@ -907,8 +907,9 @@ Admins of the fleet read it, as they read users; nobody else does.
   sign-in and sign-out, with who (a user by name and id), what, the outcome and the request's id.
   It is append-only, and a request body is never recorded. Left out:
   - a call that changes nothing whatever it answers: the check of an
-    intent text, its format or rewrite proposal, a revert's dry run. A
-    refused one (403) is recorded.
+    intent text, its format or rewrite proposal, a revert's dry run. One
+    refused before it ran (a 400 of the contract's checks, a 403) is
+    recorded.
   - a refused or failed call of a person or a token that is granted
     nothing. Anyone the identity provider knows can be that person, and
     the log cannot be deleted from. Those calls are in the hub's log

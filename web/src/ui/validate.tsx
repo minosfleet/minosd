@@ -21,6 +21,9 @@ export type Validation =
   | { state: "refused"; parts: IntentRefusedPart[] }
   | { state: "failed"; text: string };
 
+/** The longest text the contract takes (maxLength of patches): a longer one is not sent. */
+export const MAX_TEXT = 262144;
+
 /** How long after the last key the text is validated. */
 export const VALIDATE_AFTER = 500;
 
@@ -42,6 +45,13 @@ export function useValidation(clusterId: string, text: string, target?: IntentLa
         const idle: Validation = { state: "idle" };
         setV(idle);
         return idle;
+      }
+      if (t.length > MAX_TEXT) {
+        // The hub would refuse it 400, and each refusal is an audit entry: say it here instead.
+        ctl.current = null;
+        const over: Validation = { state: "failed", text: `the text is longer than the hub takes (${MAX_TEXT.toLocaleString("en")} characters)` };
+        setV(over);
+        return over;
       }
       const a = new AbortController();
       ctl.current = a;

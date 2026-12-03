@@ -101,13 +101,14 @@ func partsServed(parts []core.RevertPart) bool {
 // a dry run what it would be.
 func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClusterIntentRequestObject) (resp server.RevertClusterIntentResponseObject, err error) {
 	body := req.Body
-	choices, err := intent.RevertChoices(body.Choices)
-	if err != nil {
-		return server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a path is chosen for twice"), nil)), nil
-	}
+	// A dry run changes nothing on every path, a refused choice included.
 	dryRun := body.DryRun != nil && *body.DryRun
 	if dryRun {
 		httpapi.ChangesNothing(ctx)
+	}
+	choices, err := intent.RevertChoices(body.Choices)
+	if err != nil {
+		return server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a path is chosen for twice"), nil)), nil
 	}
 	conflict := func(detail string, err error) {
 		resp = server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, detail), err))

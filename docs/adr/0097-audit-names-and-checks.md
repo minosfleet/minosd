@@ -16,8 +16,10 @@ intent's versions and on apply requests.
 
 - A call whose handler stores and changes nothing on every path leaves no
   entry: the check of an intent text, its format and rewrite proposal, and
-  a revert's dry run. The handler says so once it runs; a call the
-  authorization layer refuses never reaches it and is recorded as before.
+  a revert's dry run. The handler says so once it runs; a call refused
+  before it (the contract's checks, 400; authorization, 403) never reaches
+  it and is recorded as before. The console sends no text over the
+  contract's limit, so that typing cannot fill the log with 400s.
 - An audit event's actor carries the user's name as the hub holds it when
   the entry is read (`Actor.name`), as on an intent's versions; the id stays
   beside it, since the name is the identity provider's and not verified.
