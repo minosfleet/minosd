@@ -1,0 +1,387 @@
+package conformance_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agentimage"
+	"github.com/minosfleet/minosd/internal/api/client"
+	"github.com/minosfleet/minosd/internal/api/memory"
+	"github.com/minosfleet/minosd/internal/api/server"
+)
+
+// wantUpgradeConflict holds a 409 to the rule it names.
+func wantUpgradeConflict(t *testing.T, what string, status int, body []byte, why client.UpgradeConflict) {
+	t.Helper()
+	wantStatus(t, what, status, http.StatusConflict, body)
+	var p client.UpgradeProblem
+	if err := json.Unmarshal(body, &p); err != nil || p.Conflict != why {
+		t.Errorf("%s: the conflict is not %s: %s", what, why, body)
+	}
+}
+
+// wantUpgradeRule holds a 422 to the rule it names; "" for a 422 without one.
+func wantUpgradeRule(t *testing.T, what string, status int, body []byte, rule client.UpgradeCreateRule) {
+	t.Helper()
+	wantStatus(t, what, status, http.StatusUnprocessableEntity, body)
+	var p client.UpgradeCreateProblem
+	if err := json.Unmarshal(body, &p); err != nil {
+		t.Fatalf("%s: %v: %s", what, err, body)
+	}
+	switch {
+	case rule == "" && p.Rule != nil:
+		t.Errorf("%s: a rule where none was broken: %s", what, body)
+	case rule != "" && (p.Rule == nil || *p.Rule != rule):
+		t.Errorf("%s: the rule is not %s: %s", what, rule, body)
+	}
+}
+
+func testUpgrades(t *testing.T, h *harness) {
+	ctx := context.Background()
+	cl := attach(t, h, "upgraded")
+	obs := observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))
+	// A machine read at the address that stands first in its addresses:
+	// one a request can be limited to.
+	named := obs.Machines[2]
+	named.UID, named.Machine.Hostname, named.Machine.Addresses = "10.5.0.4", "w-named", []string{"10.5.0.4", "10.6.0.4"}
+	obs.Machines = append(obs.Machines, named)
+	if err := h.srv.Observe(cl.Id, obs); err != nil {
+		t.Fatal(err)
+	}
+	mc := memory.MachineID(cl.Id, "10.5.0.4")
+	create := func(key *string, body client.UpgradeRequestCreate) *client.CreateUpgradeRequestResponse {
+		t.Helper()
+		var params *client.CreateUpgradeRequestParams
+		if key != nil {
+			params = &client.CreateUpgradeRequestParams{IdempotencyKey: key}
+		}
+		resp, err := h.c.CreateUpgradeRequestWithResponse(ctx, cl.Id, params, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	plain := client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7"}
+	read := func(id string) client.UpgradeRequest {
+		t.Helper()
+		got, err := h.c.GetUpgradeRequestWithResponse(ctx, cl.Id, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "read upgrade request", got.StatusCode(), http.StatusOK, got.Body)
+		return *got.JSON200
+	}
+	cancel := func(id string) *client.CancelUpgradeRequestResponse {
+		t.Helper()
+		r, err := h.c.CancelUpgradeRequestWithResponse(ctx, cl.Id, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	resume := func(id string) *client.ResumeUpgradeRequestResponse {
+		t.Helper()
+		r, err := h.c.ResumeUpgradeRequestWithResponse(ctx, cl.Id, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+
+	t.Run("no request while the setting apply is report, or the agent observes", func(t *testing.T) {
+		r := create(nil, plain)
+		wantUpgradeConflict(t, "report", r.StatusCode(), r.Body, client.UpgradeConflictApplyOff)
+		cur, err := h.c.GetClusterWithResponse(ctx, cl.Id)
+		if err != nil || cur.JSON200 == nil {
+			t.Fatal(err)
+		}
+		c := *cur.JSON200
+		set, err := h.c.ReplaceClusterWithResponse(ctx, c.Id, &client.ReplaceClusterParams{IfMatch: quoted(c.Etag)},
+			client.ClusterReplace{Name: c.Name, Description: c.Description, Labels: c.Labels, Apply: ptr(client.OnRequest)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "apply onRequest", set.StatusCode(), http.StatusOK, set.Body)
+		r = create(nil, plain)
+		wantUpgradeConflict(t, "observe", r.StatusCode(), r.Body, client.UpgradeConflictAgentObserves)
+		missing, err := h.c.CreateUpgradeRequestWithResponse(ctx, "cl-none", nil, plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "no cluster", missing.StatusCode(), http.StatusNotFound, missing.Body)
+	})
+	if err := h.srv.SetAgentMode(cl.Id, true, true); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("a version that is not one, and machines that are not the cluster's, are refused", func(t *testing.T) {
+		for version, rule := range map[string]client.UpgradeCreateRule{
+			"1.14.7":         client.UpgradeRuleNotAVersion,
+			"v1.14":          client.UpgradeRuleNotAVersion,
+			"v01.14.7":       client.UpgradeRuleNotAVersion,
+			"v1.14.7 ":       client.UpgradeRuleNotAVersion,
+			"v1.14.7+build":  client.UpgradeRuleNotAVersion,
+			"v1.15.0-beta.1": client.UpgradeRulePreRelease,
+		} {
+			r := create(nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: version})
+			wantUpgradeRule(t, version, r.StatusCode(), r.Body, rule)
+		}
+		r := create(nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7", MachineIds: &[]string{mc, "mc-0000000000000000"}})
+		wantUpgradeRule(t, "an unknown machine", r.StatusCode(), r.Body, client.UpgradeRuleUnknownMachine)
+		r = create(nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7", MachineIds: &[]string{mc, mc}})
+		wantUpgradeRule(t, "a machine twice", r.StatusCode(), r.Body, client.UpgradeRuleMachineTwice)
+		list, err := h.c.ListUpgradeRequestsWithResponse(ctx, cl.Id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.JSON200.Items) != 0 {
+			t.Errorf("a refused request was kept: %s", list.Body)
+		}
+	})
+
+	var first client.UpgradeRequest
+	t.Run("created then read gives back what was sent", func(t *testing.T) {
+		sent := client.UpgradeRequestCreate{
+			Kind: client.UpgradeKindTalos, ToVersion: "v1.15.0-beta.1", AllowPreRelease: ptr(true), MachineIds: &[]string{mc},
+			WorkersAtOnce: ptr("5"), Drain: ptr(false), DrainTimeoutSeconds: ptr(int32(900)),
+			PauseAfterFirstWorker: ptr(true), AllowTwoControlPlanes: ptr(true),
+		}
+		key := "upgrade-1"
+		r := create(&key, sent)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		first = *r.JSON201
+		wantSubset(t, "create", sent, r.Body)
+		if first.Id == "" || first.ClusterId != cl.Id || first.State != client.UpgradePending || first.Reason != nil || first.CancelRequested ||
+			first.CanceledBy != nil || first.StartedAt != nil || first.EndedAt != nil || len(first.Machines) != 0 {
+			t.Errorf("server-set fields: %s", r.Body)
+		}
+		if loc := r.HTTPResponse.Header.Get("Location"); loc != "/api/v1alpha1/clusters/"+cl.Id+"/upgrade-requests/"+first.Id {
+			t.Errorf("Location %q", loc)
+		}
+		got, err := h.c.GetUpgradeRequestWithResponse(ctx, cl.Id, first.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "read", got.StatusCode(), http.StatusOK, got.Body)
+		wantSame(t, "read after create", got.Body, r.Body)
+
+		again := create(&key, sent)
+		wantStatus(t, "the same key again", again.StatusCode(), http.StatusCreated, again.Body)
+		if again.JSON201.Id != first.Id {
+			t.Errorf("the same key made another request: %s", again.JSON201.Id)
+		}
+		other := create(&key, plain)
+		wantUpgradeRule(t, "the same key with another body", other.StatusCode(), other.Body, "")
+		list, err := h.c.ListUpgradeRequestsWithResponse(ctx, cl.Id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.JSON200.Items) != 1 {
+			t.Errorf("the same key made more than one request: %s", list.Body)
+		}
+	})
+
+	t.Run("one request of the cluster runs at a time, with applies and agent updates", func(t *testing.T) {
+		second := create(nil, plain)
+		wantUpgradeConflict(t, "a second request", second.StatusCode(), second.Body, client.UpgradeConflictRequestOpen)
+		// No apply request while it is open.
+		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
+			t.Fatalf("create intent: %v", err)
+		}
+		ar, err := h.c.CreateApplyRequestWithResponse(ctx, cl.Id, nil, client.ApplyRequestCreate{IntentVersion: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantConflict(t, "an apply request during an upgrade", ar.StatusCode(), ar.Body, client.ApplyConflictUpgradeOpen)
+		// No agent update.
+		imgs, err := h.c.GetAgentImagesWithResponse(ctx)
+		if err != nil || imgs.JSON200 == nil || imgs.JSON200.AgentManageImage == nil {
+			t.Fatalf("the hub's images: %v", err)
+		}
+		if err := h.srv.SayAgentImage(cl.Id, agentimage.Repository(*imgs.JSON200.AgentManageImage)+":older@sha256:"+strings.Repeat("0", 64)); err != nil {
+			t.Fatal(err)
+		}
+		au, err := h.c.CreateAgentUpdateWithResponse(ctx, cl.Id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantUpdateConflict(t, "an agent update during an upgrade", au.StatusCode(), au.Body, client.AgentUpdateConflictUpgradeOpen)
+		// The cluster is not deleted from under it.
+		del, err := h.c.DeleteClusterWithResponse(ctx, cl.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "delete during an upgrade", del.StatusCode(), http.StatusConflict, del.Body)
+
+		// Canceled, it ends at once: nobody took it.
+		c := cancel(first.Id)
+		wantStatus(t, "cancel", c.StatusCode(), http.StatusOK, c.Body)
+		if got := *c.JSON200; got.State != client.UpgradeCanceled || got.Reason == nil || *got.Reason != client.UpgradeReasonCanceled ||
+			!got.CancelRequested || got.CanceledBy == nil || got.EndedAt == nil {
+			t.Errorf("a pending request canceled: %s", c.Body)
+		}
+		if got := read(first.Id); got.State != client.UpgradeCanceled {
+			t.Errorf("read after cancel: %+v", got)
+		}
+		again := cancel(first.Id)
+		wantStatus(t, "cancel again", again.StatusCode(), http.StatusOK, again.Body)
+		if again.JSON200.State != client.UpgradeCanceled {
+			t.Errorf("canceled again: %s", again.Body)
+		}
+		re := resume(first.Id)
+		wantUpgradeConflict(t, "resume of a canceled request", re.StatusCode(), re.Body, client.UpgradeConflictNotPaused)
+
+		// An apply request is open: no upgrade request.
+		ar, err = h.c.CreateApplyRequestWithResponse(ctx, cl.Id, nil, client.ApplyRequestCreate{IntentVersion: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "an apply request", ar.StatusCode(), http.StatusCreated, ar.Body)
+		r := create(nil, plain)
+		wantUpgradeConflict(t, "during an apply", r.StatusCode(), r.Body, client.UpgradeConflictApplyOpen)
+		if c, err := h.c.CancelApplyRequestWithResponse(ctx, cl.Id, ar.JSON201.Id); err != nil || c.StatusCode() != http.StatusOK {
+			t.Fatalf("cancel the apply request: %v", err)
+		}
+		// An agent update is open: no upgrade request.
+		au, err = h.c.CreateAgentUpdateWithResponse(ctx, cl.Id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "an agent update", au.StatusCode(), http.StatusCreated, au.Body)
+		r = create(nil, plain)
+		wantUpgradeConflict(t, "during an agent update", r.StatusCode(), r.Body, client.UpgradeConflictAgentUpdateOpen)
+		if err := h.srv.ReportAgentUpdate(au.JSON201.Id, "noRight"); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("left out, the options take their defaults", func(t *testing.T) {
+		r := create(nil, plain)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		got := *r.JSON201
+		if got.Kind != client.UpgradeKindTalos || got.ToVersion != "v1.14.7" || got.AllowPreRelease || !got.Drain || got.DrainTimeoutSeconds != 600 ||
+			got.PauseAfterFirstWorker || got.AllowTwoControlPlanes || got.MachineIds != nil || got.WorkersAtOnce != nil {
+			t.Errorf("the defaults: %s", r.Body)
+		}
+		// A pending one ends canceled when the setting goes to report.
+		cur, err := h.c.GetClusterWithResponse(ctx, cl.Id)
+		if err != nil || cur.JSON200 == nil {
+			t.Fatal(err)
+		}
+		c := *cur.JSON200
+		for _, apply := range []client.ApplySetting{client.Report, client.OnRequest} {
+			set, err := h.c.ReplaceClusterWithResponse(ctx, c.Id, &client.ReplaceClusterParams{IfMatch: quoted(c.Etag)},
+				client.ClusterReplace{Name: c.Name, Description: c.Description, Labels: c.Labels, Apply: ptr(apply)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantStatus(t, "apply "+string(apply), set.StatusCode(), http.StatusOK, set.Body)
+			c = *set.JSON200
+		}
+		if after := read(got.Id); after.State != client.UpgradeCanceled || after.Reason == nil || *after.Reason != client.UpgradeReasonCanceled {
+			t.Errorf("after the setting went to report: %+v", after)
+		}
+	})
+
+	t.Run("only a paused request is resumed; one the agent has is canceled by its word", func(t *testing.T) {
+		r := create(nil, plain)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		id := r.JSON201.Id
+		re := resume(id)
+		wantUpgradeConflict(t, "resume of a pending request", re.StatusCode(), re.Body, client.UpgradeConflictNotPaused)
+		if got := read(id); got.State != client.UpgradePending {
+			t.Errorf("a refused resume changed the request: %+v", got)
+		}
+		if err := h.srv.SetUpgradeState(id, server.UpgradePaused); err != nil {
+			t.Fatal(err)
+		}
+		re = resume(id)
+		wantStatus(t, "resume", re.StatusCode(), http.StatusOK, re.Body)
+		if re.JSON200.State != client.UpgradeRunning {
+			t.Errorf("resumed: %s", re.Body)
+		}
+		re = resume(id)
+		wantUpgradeConflict(t, "resume of a running request", re.StatusCode(), re.Body, client.UpgradeConflictNotPaused)
+		// Given to the agent: marked, and it goes on until the agent stops.
+		c := cancel(id)
+		wantStatus(t, "cancel of a running request", c.StatusCode(), http.StatusOK, c.Body)
+		if got := *c.JSON200; got.State != client.UpgradeRunning || !got.CancelRequested || got.CanceledBy == nil || got.EndedAt != nil {
+			t.Errorf("a running request canceled: %s", c.Body)
+		}
+		// Paused again by the agent, a request a caller canceled is not
+		// resumed.
+		if err := h.srv.SetUpgradeState(id, server.UpgradePaused); err != nil {
+			t.Fatal(err)
+		}
+		re = resume(id)
+		wantUpgradeConflict(t, "resume of a canceled paused request", re.StatusCode(), re.Body, client.UpgradeConflictNotPaused)
+		// An agent that observes ends it.
+		if err := h.srv.SetAgentMode(cl.Id, false, false); err != nil {
+			t.Fatal(err)
+		}
+		got := read(id)
+		if got.State != client.UpgradeFailed || got.Reason == nil || *got.Reason != client.UpgradeReasonAgentObserves || got.EndedAt == nil {
+			t.Errorf("a request of an agent that observes now: %+v", got)
+		}
+		c = cancel(id)
+		wantUpgradeConflict(t, "cancel of a failed request", c.StatusCode(), c.Body, client.UpgradeConflictEnded)
+		if err := h.srv.SetAgentMode(cl.Id, true, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("listed by state; an unknown one is not found", func(t *testing.T) {
+		for state, want := range map[client.UpgradeRequestState]int{client.UpgradeCanceled: 2, client.UpgradeFailed: 1, client.UpgradePending: 0} {
+			list, err := h.c.ListUpgradeRequestsWithResponse(ctx, cl.Id, &client.ListUpgradeRequestsParams{State: &[]client.UpgradeRequestState{state}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantStatus(t, "list", list.StatusCode(), http.StatusOK, list.Body)
+			if len(list.JSON200.Items) != want {
+				t.Errorf("%s: %d requests, want %d: %s", state, len(list.JSON200.Items), want, list.Body)
+			}
+		}
+		none, err := h.c.GetUpgradeRequestWithResponse(ctx, cl.Id, "up-none")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "no request", none.StatusCode(), http.StatusNotFound, none.Body)
+		for name, call := range map[string]func() (int, []byte){
+			"cancel": func() (int, []byte) { r := cancel("up-none"); return r.StatusCode(), r.Body },
+			"resume": func() (int, []byte) { r := resume("up-none"); return r.StatusCode(), r.Body },
+		} {
+			code, body := call()
+			wantStatus(t, name+" of no request", code, http.StatusNotFound, body)
+		}
+		other := attach(t, h, "upgraded-other")
+		got, err := h.c.GetUpgradeRequestWithResponse(ctx, other.Id, first.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a request read under another cluster", got.StatusCode(), http.StatusNotFound, got.Body)
+	})
+}
+
+// newUpgradeRequest attaches a cluster whose agent manages and asks for an
+// upgrade of it, which stays pending.
+func newUpgradeRequest(t *testing.T, h *harness, name string) client.UpgradeRequest {
+	t.Helper()
+	cl := attach(t, h, name)
+	allowApply(t, h, cl)
+	return upgradeRequestOf(t, h, cl.Id)
+}
+
+// upgradeRequestOf asks for an upgrade of a cluster that takes one.
+func upgradeRequestOf(t *testing.T, h *harness, clusterID string) client.UpgradeRequest {
+	t.Helper()
+	r, err := h.c.CreateUpgradeRequestWithResponse(context.Background(), clusterID, nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "create upgrade request", r.StatusCode(), http.StatusCreated, r.Body)
+	return *r.JSON201
+}

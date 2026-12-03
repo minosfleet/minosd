@@ -388,6 +388,9 @@ type backend interface {
 	// ReportAgentUpdate stands in for the agent: the update is given to it,
 	// and it refuses with refused, or changed its image ("").
 	ReportAgentUpdate(id, refused string) error
+	// SetUpgradeState stands in for an agent that moved an upgrade request
+	// to state: no agent runs upgrade requests yet.
+	SetUpgradeState(id string, state server.UpgradeRequestState) error
 }
 
 // The implementations the contract is tested against.

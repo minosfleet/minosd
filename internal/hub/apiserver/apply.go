@@ -639,6 +639,10 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
+		upgrading, err := openUpgrade(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
 		switch {
 		case c.ApplySetting != store.ApplyOnRequest:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's setting apply is report: the hub takes no apply request for it", server.ApplyConflictApplyOff))
@@ -683,6 +687,9 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		case updating:
 			// The agent's pod is about to be replaced: a run would end with it.
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.ApplyConflictAgentUpdateOpen))
+			return nil
+		case upgrading:
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an upgrade request of the cluster is not finished: cancel it first", server.ApplyConflictUpgradeOpen))
 			return nil
 		case openOf(rows) != nil:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen))
@@ -1120,6 +1127,12 @@ func (a *ApplyLink) Mode(ctx context.Context, q store.Queries, clusterID string,
 				}
 			}
 		}
+		// Upgrade requests too: an agent that observes runs none.
+		ue := &upgradeEnder{audit: a.Audit, batch: e.batch}
+		if err := failUpgrades(ctx, q, ue, clusterID, string(server.UpgradeReasonAgentObserves), now); err != nil {
+			return nil, err
+		}
+		e.announces = append(e.announces, ue.announces...)
 	}
 	return a.announce(e), nil
 }

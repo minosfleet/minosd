@@ -525,6 +525,21 @@ func (s *storedHub) ReportAgentUpdate(id, refused string) error {
 	return nil
 }
 
+// SetUpgradeState writes the request's state in the store, as the hub's
+// side of an agent that runs upgrade requests would: there is none yet.
+func (s *storedHub) SetUpgradeState(id string, state server.UpgradeRequestState) error {
+	ctx := context.Background()
+	return s.storedWrite(func(q store.Queries) (func(), error) {
+		r, err := q.GetUpgradeRequest(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		r.State, r.UpdatedAt = string(state), store.Micros(time.Now().UTC())
+		_, err = q.UpdateUpgradeRequest(ctx, r)
+		return nil, err
+	})
+}
+
 // ReportApply drives the hub's side of the link as the agent would: the
 // request is offered, and the machines are reported, running or ended.
 func (s *storedHub) ReportApply(id string, state server.ApplyRequestState, reason *server.ApplyRequestReason, machines []server.MachineApplyProgress) error {

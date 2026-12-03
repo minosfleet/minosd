@@ -833,8 +833,8 @@ model Actor {
    * display name, as the hub's record of the user holds it when the object is read (an
    * Idempotency-Key replay included). Both are as the identity provider sent them, not verified by
    * the hub: a person who can change their e-mail at the provider can show another's, so a client
-   * shows the id beside it. Given on an intent's savedBy, an apply request's requestedBy and
-   * canceledBy, and an audit event's actor, to whoever may read that object; absent for tokens,
+   * shows the id beside it. Given on an intent's savedBy, an apply request's and an upgrade
+   * request's requestedBy and canceledBy, and an audit event's actor, to whoever may read that object; absent for tokens,
    * system, anonymous, a user with neither, and a user the hub no longer has. A client shows the id
    * when it is absent.
    */

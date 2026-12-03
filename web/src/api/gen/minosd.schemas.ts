@@ -52,8 +52,8 @@ export interface Actor {
      * display name, as the hub's record of the user holds it when the object is read (an
      * Idempotency-Key replay included). Both are as the identity provider sent them, not verified by
      * the hub: a person who can change their e-mail at the provider can show another's, so a client
-     * shows the id beside it. Given on an intent's savedBy, an apply request's requestedBy and
-     * canceledBy, and an audit event's actor, to whoever may read that object; absent for tokens,
+     * shows the id beside it. Given on an intent's savedBy, an apply request's and an upgrade
+     * request's requestedBy and canceledBy, and an audit event's actor, to whoever may read that object; absent for tokens,
      * system, anonymous, a user with neither, and a user the hub no longer has. A client shows the id
      * when it is absent.
      * @maxLength 255
@@ -200,6 +200,7 @@ export const AgentUpdateConflict = {
   AgentUpdateConflictApplyOpen: 'applyOpen',
   AgentUpdateConflictNoSignature: 'noSignature',
   AgentUpdateConflictApplyOff: 'applyOff',
+  AgentUpdateConflictUpgradeOpen: 'upgradeOpen',
 } as const;
 
 /**
@@ -259,6 +260,7 @@ export const ApplyConflict = {
   ApplyConflictMachineLayerUnresolved: 'machineLayerUnresolved',
   ApplyConflictAgentCannotBatch: 'agentCannotBatch',
   ApplyConflictAgentUpdateOpen: 'agentUpdateOpen',
+  ApplyConflictUpgradeOpen: 'upgradeOpen',
 } as const;
 
 /**
@@ -3336,6 +3338,59 @@ export const MachineSort = {
 } as const;
 
 /**
+ * Where a machine is in an upgrade, as the agent says.
+ */
+export type MachineUpgradeState = typeof MachineUpgradeState[keyof typeof MachineUpgradeState];
+
+
+export const MachineUpgradeState = {
+  MachineUpgradePending: 'pending',
+  MachineUpgradeInstalling: 'installing',
+  MachineUpgradeInstalled: 'installed',
+  MachineUpgradeCordoned: 'cordoned',
+  MachineUpgradeDraining: 'draining',
+  MachineUpgradeRebooting: 'rebooting',
+  MachineUpgradeChecking: 'checking',
+  MachineUpgradeDone: 'done',
+  MachineUpgradeFailed: 'failed',
+  MachineUpgradeRolledBackByTalos: 'rolledBackByTalos',
+  MachineUpgradeInstalledNotRebooted: 'installedNotRebooted',
+  MachineUpgradeSkipped: 'skipped',
+  MachineUpgradeNotChosen: 'notChosen',
+} as const;
+
+/**
+ * One machine of an upgrade, as the agent last reported it.
+ */
+export interface MachineUpgradeProgress {
+  /**
+     * The machine's address as the agent names it, the address it is read at.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine: string;
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+  controlPlane: boolean;
+  state: MachineUpgradeState;
+  /**
+     * Why the machine is in its state, as one word of the agent's closed list; never a text of Talos.
+     * @pattern ^[a-zA-Z]{1,64}$
+     */
+  reason?: string;
+  /**
+     * The Talos version the machine ran before it was upgraded.
+     * @maxLength 64
+     */
+  fromVersion?: string;
+  /** When the agent began the machine, by the agent's clock. */
+  startedAt?: string;
+  /** When the machine ended, by the agent's clock. */
+  endedAt?: string;
+  [key: string]: unknown;
+}
+
+/**
  * What a notification is about. A later version may add a kind.
  */
 export type NotificationKind = typeof NotificationKind[keyof typeof NotificationKind];
@@ -3562,6 +3617,7 @@ export const ResourceKind = {
   applyRequest: 'applyRequest',
   notification: 'notification',
   agentUpdate: 'agentUpdate',
+  upgradeRequest: 'upgradeRequest',
 } as const;
 
 /**
@@ -3824,6 +3880,269 @@ export const TokenSort = {
   '-createdAt': '-createdAt',
   expiresAt: 'expiresAt',
   '-expiresAt': '-expiresAt',
+} as const;
+
+/**
+ * Why an upgrade request was not made, canceled or resumed (409).
+ */
+export type UpgradeConflict = typeof UpgradeConflict[keyof typeof UpgradeConflict];
+
+
+export const UpgradeConflict = {
+  UpgradeConflictApplyOff: 'applyOff',
+  UpgradeConflictAgentObserves: 'agentObserves',
+  UpgradeConflictRequestOpen: 'requestOpen',
+  UpgradeConflictApplyOpen: 'applyOpen',
+  UpgradeConflictAgentUpdateOpen: 'agentUpdateOpen',
+  UpgradeConflictEnded: 'ended',
+  UpgradeConflictNotPaused: 'notPaused',
+} as const;
+
+/**
+ * Which rule refused the body of an upgrade request (422).
+ */
+export type UpgradeCreateRule = typeof UpgradeCreateRule[keyof typeof UpgradeCreateRule];
+
+
+export const UpgradeCreateRule = {
+  UpgradeRuleNotAVersion: 'notAVersion',
+  UpgradeRulePreRelease: 'preRelease',
+  UpgradeRuleUnknownMachine: 'unknownMachine',
+  UpgradeRuleMachineTwice: 'machineTwice',
+  UpgradeRuleNoMachine: 'noMachine',
+} as const;
+
+/**
+ * Problem details of an upgrade request the hub refused for its body (422). rule is present when a
+ * rule of the body refused it, and absent when the 422 has another cause (an Idempotency-Key sent
+ * before with another body, or a workersAtOnce the schema let through and the hub refuses).
+ */
+export interface UpgradeCreateProblem {
+  /** A URI reference that identifies the problem type. */
+  type?: string;
+  /** A short summary of the problem type. */
+  title: string;
+  /**
+     * The HTTP status code.
+     * @minimum 100
+     * @maximum 599
+     */
+  status: number;
+  /** An explanation specific to this occurrence. */
+  detail?: string;
+  rule?: UpgradeCreateRule;
+  [key: string]: unknown;
+}
+
+/**
+ * What an upgrade request upgrades.
+ */
+export type UpgradeKind = typeof UpgradeKind[keyof typeof UpgradeKind];
+
+
+export const UpgradeKind = {
+  UpgradeKindTalos: 'talos',
+} as const;
+
+/**
+ * Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it.
+ */
+export interface UpgradeProblem {
+  /** A URI reference that identifies the problem type. */
+  type?: string;
+  /** A short summary of the problem type. */
+  title: string;
+  /**
+     * The HTTP status code.
+     * @minimum 100
+     * @maximum 599
+     */
+  status: number;
+  /** An explanation specific to this occurrence. */
+  detail?: string;
+  conflict: UpgradeConflict;
+  [key: string]: unknown;
+}
+
+/**
+ * Where an upgrade request is.
+ */
+export type UpgradeRequestState = typeof UpgradeRequestState[keyof typeof UpgradeRequestState];
+
+
+export const UpgradeRequestState = {
+  UpgradePending: 'pending',
+  UpgradeSent: 'sent',
+  UpgradeRunning: 'running',
+  UpgradePaused: 'paused',
+  UpgradeDone: 'done',
+  UpgradeFailed: 'failed',
+  UpgradeCanceled: 'canceled',
+} as const;
+
+/**
+ * Why an upgrade request is failed or canceled.
+ */
+export type UpgradeRequestReason = typeof UpgradeRequestReason[keyof typeof UpgradeRequestReason];
+
+
+export const UpgradeRequestReason = {
+  UpgradeReasonAgentLost: 'agentLost',
+  UpgradeReasonAgentObserves: 'agentObserves',
+  UpgradeReasonCanceled: 'canceled',
+  UpgradeReasonMachineFailed: 'machineFailed',
+  UpgradeReasonRolledBackByTalos: 'rolledBackByTalos',
+  UpgradeReasonDrainBlocked: 'drainBlocked',
+  UpgradeReasonGateFailed: 'gateFailed',
+  UpgradeReasonPathRefused: 'pathRefused',
+  UpgradeReasonSignatureRefused: 'signatureRefused',
+  UpgradeReasonRefused: 'refused',
+} as const;
+
+/**
+ * The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
+ * control planes first, one at a time, then a first worker alone, then workers one at a time or in
+ * batches (workersAtOnce); each machine installed without a reboot, then (when drain is true)
+ * cordoned and drained, rebooted, checked to run the version and pass the health gates, and
+ * uncordoned. The request is the record of that work: it is created pending, and its state and
+ * its machines change as the agent reports.
+ *
+ * A request is made only when the cluster's setting apply is onRequest, its agent said in its
+ * session that it is in the manage mode (which the owner sets in the cluster; the hub cannot), and
+ * no other upgrade request, apply request or agent update of the cluster is unfinished. One of them
+ * runs at a time.
+ *
+ * No agent of this release takes upgrade requests: a request stays pending, with no machines, until
+ * a caller cancels it. While it is pending it holds the cluster's one place: no apply request and
+ * no agent update is made until it is canceled.
+ */
+export interface UpgradeRequest {
+  /**
+     * Identifier assigned by the server; never given to another object.
+     * @minLength 1
+     */
+  readonly id: string;
+  readonly clusterId: string;
+  readonly kind: UpgradeKind;
+  /**
+     * The version to upgrade to, as the request named it (`v1.14.7`).
+     * @maxLength 64
+     */
+  readonly toVersion: string;
+  /** The request allows toVersion to be a pre-release (`v1.15.0-beta.1`). */
+  readonly allowPreRelease: boolean;
+  /**
+     * The machines the request is limited to, by their ids (a machine's id as the machines of the
+     * cluster read it), in the order they were sent. Absent: every machine of the cluster.
+     * @minItems 1
+     * @maxItems 256
+     */
+  readonly machineIds?: readonly string[];
+  /**
+     * How many workers go at once after the first worker, as an apply request takes it. Absent: one at a time.
+     * @pattern ^([1-9]|[1-4][0-9]|50)%?$
+     */
+  readonly workersAtOnce?: string;
+  /** Each machine's node is cordoned and drained before its reboot. */
+  readonly drain: boolean;
+  /**
+     * How long a drain may take before the rollout stops (drainBlocked).
+     * @minimum 60
+     * @maximum 3600
+     */
+  readonly drainTimeoutSeconds: number;
+  /** The agent stops after the first worker (paused) until a caller resumes the request. */
+  readonly pauseAfterFirstWorker: boolean;
+  /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. */
+  readonly allowTwoControlPlanes: boolean;
+  readonly state: UpgradeRequestState;
+  /** Present when state is failed or canceled. */
+  readonly reason?: UpgradeRequestReason;
+  /**
+     * A caller asked to cancel the request after it was given to the agent: the agent begins no
+     * further machine, and ends the machine it is on before it stops.
+     */
+  readonly cancelRequested: boolean;
+  /** Who made the request. */
+  readonly requestedBy: Actor;
+  /** Who canceled it, when someone did. */
+  readonly canceledBy?: Actor;
+  readonly createdAt: string;
+  /** When the state or the machines last changed. */
+  readonly updatedAt: string;
+  /** When the agent said that it runs it. */
+  readonly startedAt?: string;
+  /** When it reached a final state. */
+  readonly endedAt?: string;
+  /**
+     * The machines of the rollout as the agent last reported them, in the order the agent takes them.
+     * Empty until an agent reports: no agent of this release does.
+     * @maxItems 256
+     */
+  readonly machines: readonly MachineUpgradeProgress[];
+  [key: string]: unknown;
+}
+
+/**
+ * The fields a client sends to create an upgrade request.
+ */
+export interface UpgradeRequestCreate {
+  kind: UpgradeKind;
+  /**
+     * The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
+     * allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422.
+     * @minLength 1
+     * @maxLength 64
+     */
+  toVersion: string;
+  /** Allow toVersion to be a pre-release. */
+  allowPreRelease?: boolean;
+  /**
+     * Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
+     * read it); each once, each a machine of the cluster now. Absent: every machine of the cluster.
+     * @minItems 1
+     * @maxItems 256
+     */
+  machineIds?: string[];
+  /**
+     * How many workers go at once after the first worker passed: a number of machines from 1 to 50
+     * (`"5"`), or a percentage of the chosen workers from 1 to 50 (`"10%"`), rounded up and never
+     * below one machine. Absent: one at a time. Control planes always go one at a time, and the first
+     * worker alone.
+     * @pattern ^([1-9]|[1-4][0-9]|50)%?$
+     */
+  workersAtOnce?: string;
+  /** Cordon and drain each machine's node before its reboot. */
+  drain?: boolean;
+  /**
+     * How long a drain may take, in seconds, before the rollout stops.
+     * @minimum 60
+     * @maximum 3600
+     */
+  drainTimeoutSeconds?: number;
+  /** Stop after the first worker until a caller resumes the request. */
+  pauseAfterFirstWorker?: boolean;
+  /** Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots. */
+  allowTwoControlPlanes?: boolean;
+  [key: string]: unknown;
+}
+
+/**
+ * One page of a list.
+ */
+export interface UpgradeRequestPage {
+  items: UpgradeRequest[];
+  /** Opaque cursor for the next page; absent on the last page. */
+  nextCursor?: string;
+  [key: string]: unknown;
+}
+
+export type UpgradeRequestSort = typeof UpgradeRequestSort[keyof typeof UpgradeRequestSort];
+
+
+export const UpgradeRequestSort = {
+  createdAt: 'createdAt',
+  '-createdAt': '-createdAt',
 } as const;
 
 /**
@@ -4334,6 +4653,23 @@ export type ListClusterMachinesParams = {
    * @maxLength 200
    */
   q?: MachineFiltersQParameter;
+};
+
+export type ListUpgradeRequestsParams = {
+  /**
+   * Maximum number of items on the page.
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: PageParamsPageSizeParameter;
+  /**
+   * The nextCursor of the previous page. Valid only with the same sort and filters.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: PageParamsCursorParameter;
+  sort?: UpgradeRequestSort;
+  state?: UpgradeRequestState[];
 };
 
 export type StreamEventsParams = {

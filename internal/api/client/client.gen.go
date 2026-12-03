@@ -92,6 +92,7 @@ const (
 	AgentUpdateConflictOtherRepository AgentUpdateConflict = "otherRepository"
 	AgentUpdateConflictSameImage       AgentUpdateConflict = "sameImage"
 	AgentUpdateConflictUpdateOpen      AgentUpdateConflict = "updateOpen"
+	AgentUpdateConflictUpgradeOpen     AgentUpdateConflict = "upgradeOpen"
 )
 
 // Valid indicates whether the value is a known member of the AgentUpdateConflict enum.
@@ -114,6 +115,8 @@ func (e AgentUpdateConflict) Valid() bool {
 	case AgentUpdateConflictSameImage:
 		return true
 	case AgentUpdateConflictUpdateOpen:
+		return true
+	case AgentUpdateConflictUpgradeOpen:
 		return true
 	default:
 		return false
@@ -275,6 +278,7 @@ const (
 	ApplyConflictIntentRefused          ApplyConflict = "intentRefused"
 	ApplyConflictMachineLayerUnresolved ApplyConflict = "machineLayerUnresolved"
 	ApplyConflictRequestOpen            ApplyConflict = "requestOpen"
+	ApplyConflictUpgradeOpen            ApplyConflict = "upgradeOpen"
 )
 
 // Valid indicates whether the value is a known member of the ApplyConflict enum.
@@ -303,6 +307,8 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictMachineLayerUnresolved:
 		return true
 	case ApplyConflictRequestOpen:
+		return true
+	case ApplyConflictUpgradeOpen:
 		return true
 	default:
 		return false
@@ -1893,6 +1899,57 @@ func (e MachineStage) Valid() bool {
 	}
 }
 
+// Defines values for MachineUpgradeState.
+const (
+	MachineUpgradeChecking             MachineUpgradeState = "checking"
+	MachineUpgradeCordoned             MachineUpgradeState = "cordoned"
+	MachineUpgradeDone                 MachineUpgradeState = "done"
+	MachineUpgradeDraining             MachineUpgradeState = "draining"
+	MachineUpgradeFailed               MachineUpgradeState = "failed"
+	MachineUpgradeInstalled            MachineUpgradeState = "installed"
+	MachineUpgradeInstalledNotRebooted MachineUpgradeState = "installedNotRebooted"
+	MachineUpgradeInstalling           MachineUpgradeState = "installing"
+	MachineUpgradeNotChosen            MachineUpgradeState = "notChosen"
+	MachineUpgradePending              MachineUpgradeState = "pending"
+	MachineUpgradeRebooting            MachineUpgradeState = "rebooting"
+	MachineUpgradeRolledBackByTalos    MachineUpgradeState = "rolledBackByTalos"
+	MachineUpgradeSkipped              MachineUpgradeState = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the MachineUpgradeState enum.
+func (e MachineUpgradeState) Valid() bool {
+	switch e {
+	case MachineUpgradeChecking:
+		return true
+	case MachineUpgradeCordoned:
+		return true
+	case MachineUpgradeDone:
+		return true
+	case MachineUpgradeDraining:
+		return true
+	case MachineUpgradeFailed:
+		return true
+	case MachineUpgradeInstalled:
+		return true
+	case MachineUpgradeInstalledNotRebooted:
+		return true
+	case MachineUpgradeInstalling:
+		return true
+	case MachineUpgradeNotChosen:
+		return true
+	case MachineUpgradePending:
+		return true
+	case MachineUpgradeRebooting:
+		return true
+	case MachineUpgradeRolledBackByTalos:
+		return true
+	case MachineUpgradeSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotificationKind.
 const (
 	NotificationApplyEnded   NotificationKind = "applyEnded"
@@ -2042,23 +2099,24 @@ func (e ResourceAction) Valid() bool {
 
 // Defines values for ResourceKind.
 const (
-	ResourceKindAgentUpdate   ResourceKind = "agentUpdate"
-	ResourceKindApplyRequest  ResourceKind = "applyRequest"
-	ResourceKindAttachLink    ResourceKind = "attachLink"
-	ResourceKindAuditEvent    ResourceKind = "auditEvent"
-	ResourceKindChange        ResourceKind = "change"
-	ResourceKindCluster       ResourceKind = "cluster"
-	ResourceKindClusterHealth ResourceKind = "clusterHealth"
-	ResourceKindClusterIntent ResourceKind = "clusterIntent"
-	ResourceKindIntentLayer   ResourceKind = "intentLayer"
-	ResourceKindIntentReport  ResourceKind = "intentReport"
-	ResourceKindJoinToken     ResourceKind = "joinToken"
-	ResourceKindMachine       ResourceKind = "machine"
-	ResourceKindNotification  ResourceKind = "notification"
-	ResourceKindOperation     ResourceKind = "operation"
-	ResourceKindRoleBinding   ResourceKind = "roleBinding"
-	ResourceKindToken         ResourceKind = "token"
-	ResourceKindUser          ResourceKind = "user"
+	ResourceKindAgentUpdate    ResourceKind = "agentUpdate"
+	ResourceKindApplyRequest   ResourceKind = "applyRequest"
+	ResourceKindAttachLink     ResourceKind = "attachLink"
+	ResourceKindAuditEvent     ResourceKind = "auditEvent"
+	ResourceKindChange         ResourceKind = "change"
+	ResourceKindCluster        ResourceKind = "cluster"
+	ResourceKindClusterHealth  ResourceKind = "clusterHealth"
+	ResourceKindClusterIntent  ResourceKind = "clusterIntent"
+	ResourceKindIntentLayer    ResourceKind = "intentLayer"
+	ResourceKindIntentReport   ResourceKind = "intentReport"
+	ResourceKindJoinToken      ResourceKind = "joinToken"
+	ResourceKindMachine        ResourceKind = "machine"
+	ResourceKindNotification   ResourceKind = "notification"
+	ResourceKindOperation      ResourceKind = "operation"
+	ResourceKindRoleBinding    ResourceKind = "roleBinding"
+	ResourceKindToken          ResourceKind = "token"
+	ResourceKindUpgradeRequest ResourceKind = "upgradeRequest"
+	ResourceKindUser           ResourceKind = "user"
 )
 
 // Valid indicates whether the value is a known member of the ResourceKind enum.
@@ -2095,6 +2153,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindRoleBinding:
 		return true
 	case ResourceKindToken:
+		return true
+	case ResourceKindUpgradeRequest:
 		return true
 	case ResourceKindUser:
 		return true
@@ -2325,6 +2385,174 @@ func (e TokenSort) Valid() bool {
 	}
 }
 
+// Defines values for UpgradeConflict.
+const (
+	UpgradeConflictAgentObserves   UpgradeConflict = "agentObserves"
+	UpgradeConflictAgentUpdateOpen UpgradeConflict = "agentUpdateOpen"
+	UpgradeConflictApplyOff        UpgradeConflict = "applyOff"
+	UpgradeConflictApplyOpen       UpgradeConflict = "applyOpen"
+	UpgradeConflictEnded           UpgradeConflict = "ended"
+	UpgradeConflictNotPaused       UpgradeConflict = "notPaused"
+	UpgradeConflictRequestOpen     UpgradeConflict = "requestOpen"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeConflict enum.
+func (e UpgradeConflict) Valid() bool {
+	switch e {
+	case UpgradeConflictAgentObserves:
+		return true
+	case UpgradeConflictAgentUpdateOpen:
+		return true
+	case UpgradeConflictApplyOff:
+		return true
+	case UpgradeConflictApplyOpen:
+		return true
+	case UpgradeConflictEnded:
+		return true
+	case UpgradeConflictNotPaused:
+		return true
+	case UpgradeConflictRequestOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeCreateRule.
+const (
+	UpgradeRuleMachineTwice   UpgradeCreateRule = "machineTwice"
+	UpgradeRuleNoMachine      UpgradeCreateRule = "noMachine"
+	UpgradeRuleNotAVersion    UpgradeCreateRule = "notAVersion"
+	UpgradeRulePreRelease     UpgradeCreateRule = "preRelease"
+	UpgradeRuleUnknownMachine UpgradeCreateRule = "unknownMachine"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeCreateRule enum.
+func (e UpgradeCreateRule) Valid() bool {
+	switch e {
+	case UpgradeRuleMachineTwice:
+		return true
+	case UpgradeRuleNoMachine:
+		return true
+	case UpgradeRuleNotAVersion:
+		return true
+	case UpgradeRulePreRelease:
+		return true
+	case UpgradeRuleUnknownMachine:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeKind.
+const (
+	UpgradeKindTalos UpgradeKind = "talos"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeKind enum.
+func (e UpgradeKind) Valid() bool {
+	switch e {
+	case UpgradeKindTalos:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeRequestReason.
+const (
+	UpgradeReasonAgentLost         UpgradeRequestReason = "agentLost"
+	UpgradeReasonAgentObserves     UpgradeRequestReason = "agentObserves"
+	UpgradeReasonCanceled          UpgradeRequestReason = "canceled"
+	UpgradeReasonDrainBlocked      UpgradeRequestReason = "drainBlocked"
+	UpgradeReasonGateFailed        UpgradeRequestReason = "gateFailed"
+	UpgradeReasonMachineFailed     UpgradeRequestReason = "machineFailed"
+	UpgradeReasonPathRefused       UpgradeRequestReason = "pathRefused"
+	UpgradeReasonRefused           UpgradeRequestReason = "refused"
+	UpgradeReasonRolledBackByTalos UpgradeRequestReason = "rolledBackByTalos"
+	UpgradeReasonSignatureRefused  UpgradeRequestReason = "signatureRefused"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeRequestReason enum.
+func (e UpgradeRequestReason) Valid() bool {
+	switch e {
+	case UpgradeReasonAgentLost:
+		return true
+	case UpgradeReasonAgentObserves:
+		return true
+	case UpgradeReasonCanceled:
+		return true
+	case UpgradeReasonDrainBlocked:
+		return true
+	case UpgradeReasonGateFailed:
+		return true
+	case UpgradeReasonMachineFailed:
+		return true
+	case UpgradeReasonPathRefused:
+		return true
+	case UpgradeReasonRefused:
+		return true
+	case UpgradeReasonRolledBackByTalos:
+		return true
+	case UpgradeReasonSignatureRefused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeRequestSort.
+const (
+	UpgradeRequestSortCreatedAt      UpgradeRequestSort = "createdAt"
+	UpgradeRequestSortMinusCreatedAt UpgradeRequestSort = "-createdAt"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeRequestSort enum.
+func (e UpgradeRequestSort) Valid() bool {
+	switch e {
+	case UpgradeRequestSortCreatedAt:
+		return true
+	case UpgradeRequestSortMinusCreatedAt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeRequestState.
+const (
+	UpgradeCanceled UpgradeRequestState = "canceled"
+	UpgradeDone     UpgradeRequestState = "done"
+	UpgradeFailed   UpgradeRequestState = "failed"
+	UpgradePaused   UpgradeRequestState = "paused"
+	UpgradePending  UpgradeRequestState = "pending"
+	UpgradeRunning  UpgradeRequestState = "running"
+	UpgradeSent     UpgradeRequestState = "sent"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeRequestState enum.
+func (e UpgradeRequestState) Valid() bool {
+	switch e {
+	case UpgradeCanceled:
+		return true
+	case UpgradeDone:
+		return true
+	case UpgradeFailed:
+		return true
+	case UpgradePaused:
+		return true
+	case UpgradePending:
+		return true
+	case UpgradeRunning:
+		return true
+	case UpgradeSent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserSort.
 const (
 	UserSortCreatedAt        UserSort = "createdAt"
@@ -2362,8 +2590,8 @@ type Actor struct {
 	// display name, as the hub's record of the user holds it when the object is read (an
 	// Idempotency-Key replay included). Both are as the identity provider sent them, not verified by
 	// the hub: a person who can change their e-mail at the provider can show another's, so a client
-	// shows the id beside it. Given on an intent's savedBy, an apply request's requestedBy and
-	// canceledBy, and an audit event's actor, to whoever may read that object; absent for tokens,
+	// shows the id beside it. Given on an intent's savedBy, an apply request's and an upgrade
+	// request's requestedBy and canceledBy, and an audit event's actor, to whoever may read that object; absent for tokens,
 	// system, anonymous, a user with neither, and a user the hub no longer has. A client shows the id
 	// when it is absent.
 	Name *string `json:"name,omitempty"`
@@ -4336,6 +4564,35 @@ type MachineSort string
 // MachineStage The machine stage, as Talos reports it.
 type MachineStage string
 
+// MachineUpgradeProgress One machine of an upgrade, as the agent last reported it.
+type MachineUpgradeProgress struct {
+	ControlPlane bool `json:"controlPlane"`
+
+	// EndedAt When the machine ended, by the agent's clock.
+	EndedAt *time.Time `json:"endedAt,omitempty"`
+
+	// FromVersion The Talos version the machine ran before it was upgraded.
+	FromVersion *string `json:"fromVersion,omitempty"`
+
+	// Machine The machine's address as the agent names it, the address it is read at.
+	Machine string `json:"machine"`
+
+	// MachineId The hub's id of the machine, when the cluster's view has a machine at that address.
+	MachineId *string `json:"machineId,omitempty"`
+
+	// Reason Why the machine is in its state, as one word of the agent's closed list; never a text of Talos.
+	Reason *string `json:"reason,omitempty"`
+
+	// StartedAt When the agent began the machine, by the agent's clock.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+
+	// State Where a machine is in an upgrade, as the agent says.
+	State MachineUpgradeState `json:"state"`
+}
+
+// MachineUpgradeState Where a machine is in an upgrade, as the agent says.
+type MachineUpgradeState string
+
 // MachineVersions Versions of what runs on a machine.
 type MachineVersions struct {
 	Extensions []MachineExtension `json:"extensions"`
@@ -4767,6 +5024,184 @@ type TokenPage struct {
 
 // TokenSort defines model for TokenSort.
 type TokenSort string
+
+// UpgradeConflict Why an upgrade request was not made, canceled or resumed (409).
+type UpgradeConflict string
+
+// UpgradeCreateProblem Problem details of an upgrade request the hub refused for its body (422). rule is present when a
+// rule of the body refused it, and absent when the 422 has another cause (an Idempotency-Key sent
+// before with another body, or a workersAtOnce the schema let through and the hub refuses).
+type UpgradeCreateProblem struct {
+	// Detail An explanation specific to this occurrence.
+	Detail *string `json:"detail,omitempty"`
+
+	// Rule Which rule refused the body of an upgrade request (422).
+	Rule *UpgradeCreateRule `json:"rule,omitempty"`
+
+	// Status The HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title A short summary of the problem type.
+	Title string `json:"title"`
+
+	// Type A URI reference that identifies the problem type.
+	Type *string `json:"type,omitempty"`
+}
+
+// UpgradeCreateRule Which rule refused the body of an upgrade request (422).
+type UpgradeCreateRule string
+
+// UpgradeKind What an upgrade request upgrades.
+type UpgradeKind string
+
+// UpgradeProblem Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it.
+type UpgradeProblem struct {
+	// Conflict Why an upgrade request was not made, canceled or resumed (409).
+	Conflict UpgradeConflict `json:"conflict"`
+
+	// Detail An explanation specific to this occurrence.
+	Detail *string `json:"detail,omitempty"`
+
+	// Status The HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title A short summary of the problem type.
+	Title string `json:"title"`
+
+	// Type A URI reference that identifies the problem type.
+	Type *string `json:"type,omitempty"`
+}
+
+// UpgradeRequest The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
+// control planes first, one at a time, then a first worker alone, then workers one at a time or in
+// batches (workersAtOnce); each machine installed without a reboot, then (when drain is true)
+// cordoned and drained, rebooted, checked to run the version and pass the health gates, and
+// uncordoned. The request is the record of that work: it is created pending, and its state and
+// its machines change as the agent reports.
+//
+// A request is made only when the cluster's setting apply is onRequest, its agent said in its
+// session that it is in the manage mode (which the owner sets in the cluster; the hub cannot), and
+// no other upgrade request, apply request or agent update of the cluster is unfinished. One of them
+// runs at a time.
+//
+// No agent of this release takes upgrade requests: a request stays pending, with no machines, until
+// a caller cancels it. While it is pending it holds the cluster's one place: no apply request and
+// no agent update is made until it is canceled.
+type UpgradeRequest struct {
+	// AllowPreRelease The request allows toVersion to be a pre-release (`v1.15.0-beta.1`).
+	AllowPreRelease bool `json:"allowPreRelease"`
+
+	// AllowTwoControlPlanes The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+	AllowTwoControlPlanes bool `json:"allowTwoControlPlanes"`
+
+	// CancelRequested A caller asked to cancel the request after it was given to the agent: the agent begins no
+	// further machine, and ends the machine it is on before it stops.
+	CancelRequested bool `json:"cancelRequested"`
+
+	// CanceledBy Who canceled it, when someone did.
+	CanceledBy *Actor    `json:"canceledBy,omitempty"`
+	ClusterId  string    `json:"clusterId"`
+	CreatedAt  time.Time `json:"createdAt"`
+
+	// Drain Each machine's node is cordoned and drained before its reboot.
+	Drain bool `json:"drain"`
+
+	// DrainTimeoutSeconds How long a drain may take before the rollout stops (drainBlocked).
+	DrainTimeoutSeconds int32 `json:"drainTimeoutSeconds"`
+
+	// EndedAt When it reached a final state.
+	EndedAt *time.Time `json:"endedAt,omitempty"`
+
+	// Id Identifier assigned by the server; never given to another object.
+	Id string `json:"id"`
+
+	// Kind What an upgrade request upgrades.
+	Kind UpgradeKind `json:"kind"`
+
+	// MachineIds The machines the request is limited to, by their ids (a machine's id as the machines of the
+	// cluster read it), in the order they were sent. Absent: every machine of the cluster.
+	MachineIds *[]string `json:"machineIds,omitempty"`
+
+	// Machines The machines of the rollout as the agent last reported them, in the order the agent takes them.
+	// Empty until an agent reports: no agent of this release does.
+	Machines []MachineUpgradeProgress `json:"machines"`
+
+	// PauseAfterFirstWorker The agent stops after the first worker (paused) until a caller resumes the request.
+	PauseAfterFirstWorker bool `json:"pauseAfterFirstWorker"`
+
+	// Reason Present when state is failed or canceled.
+	Reason *UpgradeRequestReason `json:"reason,omitempty"`
+
+	// RequestedBy Who made the request.
+	RequestedBy Actor `json:"requestedBy"`
+
+	// StartedAt When the agent said that it runs it.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+
+	// State Where an upgrade request is.
+	State UpgradeRequestState `json:"state"`
+
+	// ToVersion The version to upgrade to, as the request named it (`v1.14.7`).
+	ToVersion string `json:"toVersion"`
+
+	// UpdatedAt When the state or the machines last changed.
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// WorkersAtOnce How many workers go at once after the first worker, as an apply request takes it. Absent: one at a time.
+	WorkersAtOnce *string `json:"workersAtOnce,omitempty"`
+}
+
+// UpgradeRequestCreate The fields a client sends to create an upgrade request.
+type UpgradeRequestCreate struct {
+	// AllowPreRelease Allow toVersion to be a pre-release.
+	AllowPreRelease *bool `json:"allowPreRelease,omitempty"`
+
+	// AllowTwoControlPlanes Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+	AllowTwoControlPlanes *bool `json:"allowTwoControlPlanes,omitempty"`
+
+	// Drain Cordon and drain each machine's node before its reboot.
+	Drain *bool `json:"drain,omitempty"`
+
+	// DrainTimeoutSeconds How long a drain may take, in seconds, before the rollout stops.
+	DrainTimeoutSeconds *int32 `json:"drainTimeoutSeconds,omitempty"`
+
+	// Kind What an upgrade request upgrades.
+	Kind UpgradeKind `json:"kind"`
+
+	// MachineIds Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
+	// read it); each once, each a machine of the cluster now. Absent: every machine of the cluster.
+	MachineIds *[]string `json:"machineIds,omitempty"`
+
+	// PauseAfterFirstWorker Stop after the first worker until a caller resumes the request.
+	PauseAfterFirstWorker *bool `json:"pauseAfterFirstWorker,omitempty"`
+
+	// ToVersion The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
+	// allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422.
+	ToVersion string `json:"toVersion"`
+
+	// WorkersAtOnce How many workers go at once after the first worker passed: a number of machines from 1 to 50
+	// (`"5"`), or a percentage of the chosen workers from 1 to 50 (`"10%"`), rounded up and never
+	// below one machine. Absent: one at a time. Control planes always go one at a time, and the first
+	// worker alone.
+	WorkersAtOnce *string `json:"workersAtOnce,omitempty"`
+}
+
+// UpgradeRequestPage One page of a list.
+type UpgradeRequestPage struct {
+	Items []UpgradeRequest `json:"items"`
+
+	// NextCursor Opaque cursor for the next page; absent on the last page.
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
+// UpgradeRequestReason Why an upgrade request is failed or canceled.
+type UpgradeRequestReason string
+
+// UpgradeRequestSort defines model for UpgradeRequestSort.
+type UpgradeRequestSort string
+
+// UpgradeRequestState Where an upgrade request is.
+type UpgradeRequestState string
 
 // User A person known to the hub, identified by the issuer and subject of their OpenID Connect identity.
 // A user is recorded at first sign-in, or created beforehand so that role bindings can name them.
@@ -5297,6 +5732,31 @@ type RefreshClusterParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// ListUpgradeRequestsParams defines parameters for ListUpgradeRequests.
+type ListUpgradeRequestsParams struct {
+	// PageSize Maximum number of items on the page.
+	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Cursor The nextCursor of the previous page. Valid only with the same sort and filters.
+	Cursor *PageParamsCursor      `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Sort   *UpgradeRequestSort    `form:"sort,omitempty" json:"sort,omitempty"`
+	State  *[]UpgradeRequestState `form:"state,omitempty" json:"state,omitempty"`
+}
+
+// CreateUpgradeRequestParams defines parameters for CreateUpgradeRequest.
+type CreateUpgradeRequestParams struct {
+	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
+	// first response again and creates nothing new; the replay is the first response as it was, even
+	// if the object has changed or been deleted since. A create that issues a secret answers a replay
+	// with 409 instead, because the secret is shown only once. The same key with another body is
+	// refused with 422. Keys are kept per operation and, for a sub-resource, per parent object.
+	//
+	// A key belongs to the caller that sent it: the same key sent by another caller is another key,
+	// and whether a caller may make the request is decided before its key is looked up, so a key
+	// never returns one caller's response, or the id of what it created, to another.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
 // ReplaceClusterParams defines parameters for ReplaceCluster.
 type ReplaceClusterParams struct {
 	// IfMatch The ETag header of the last read: the etag field in double quotes, or "*". Compared strongly:
@@ -5529,6 +5989,9 @@ type ValidateIntentTextJSONRequestBody = IntentValidationRequest
 
 // CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
 type CreateJoinTokenJSONRequestBody = JoinTokenCreate
+
+// CreateUpgradeRequestJSONRequestBody defines body for CreateUpgradeRequest for application/json ContentType.
+type CreateUpgradeRequestJSONRequestBody = UpgradeRequestCreate
 
 // ReplaceClusterJSONRequestBody defines body for ReplaceCluster for application/json ContentType.
 type ReplaceClusterJSONRequestBody = ClusterReplace
@@ -6518,6 +6981,55 @@ type ClientInterface interface {
 	//
 	// Read the cluster's settings: the fields the manage mode may change on a running machine, per field its value where it is safe by type (or only that it is set), on how many machines, and where they differ.
 	GetClusterSettings(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListUpgradeRequests performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `ListUpgradeRequests` operationId) request.
+	//
+	// List the cluster's upgrade requests, newest first by default.
+	ListUpgradeRequests(ctx context.Context, clusterId string, params *ListUpgradeRequestsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateUpgradeRequestWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+	// with the request, pending; poll it or follow the event stream until its state is final. A
+	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+	// the agent takes the request, and no agent of this release takes one: it stays pending until it
+	// is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+	// ended are deleted.
+	CreateUpgradeRequestWithBody(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+	// with the request, pending; poll it or follow the event stream until its state is final. A
+	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+	// the agent takes the request, and no agent of this release takes one: it stays pending until it
+	// is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+	// ended are deleted.
+	CreateUpgradeRequest(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, body CreateUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetUpgradeRequest performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id} (the `GetUpgradeRequest` operationId) request.
+	//
+	// Read one upgrade request.
+	GetUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/cancel (the `CancelUpgradeRequest` operationId) request.
+	//
+	// Cancel an upgrade request. One that was not given to the agent (pending) ends canceled at once;
+	// one that was given to it (sent, running or paused) is marked cancelRequested and ends when the
+	// agent reports that it stopped. Canceling a canceled request, also a second time, returns it;
+	// one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
+	CancelUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResumeUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
+	//
+	// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
+	// it is.
+	ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteCluster performs a DELETE /api/v1alpha1/clusters/{id} (the `DeleteCluster` operationId) request.
 	//
@@ -7904,6 +8416,115 @@ func (c *Client) RefreshCluster(ctx context.Context, clusterId string, params *R
 // Read the cluster's settings: the fields the manage mode may change on a running machine, per field its value where it is safe by type (or only that it is set), on how many machines, and where they differ.
 func (c *Client) GetClusterSettings(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetClusterSettingsRequest(c.Server, clusterId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListUpgradeRequests performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `ListUpgradeRequests` operationId) request.
+//
+// List the cluster's upgrade requests, newest first by default.
+func (c *Client) ListUpgradeRequests(ctx context.Context, clusterId string, params *ListUpgradeRequestsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListUpgradeRequestsRequest(c.Server, clusterId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateUpgradeRequestWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request,
+// with any type of body and a specified content type.
+//
+// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+// with the request, pending; poll it or follow the event stream until its state is final. A
+// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+// the agent takes the request, and no agent of this release takes one: it stays pending until it
+// is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+// ended are deleted.
+func (c *Client) CreateUpgradeRequestWithBody(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateUpgradeRequestRequestWithBody(c.Server, clusterId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+// with the request, pending; poll it or follow the event stream until its state is final. A
+// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+// the agent takes the request, and no agent of this release takes one: it stays pending until it
+// is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+// ended are deleted.
+func (c *Client) CreateUpgradeRequest(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, body CreateUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateUpgradeRequestRequest(c.Server, clusterId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetUpgradeRequest performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id} (the `GetUpgradeRequest` operationId) request.
+//
+// Read one upgrade request.
+func (c *Client) GetUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetUpgradeRequestRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/cancel (the `CancelUpgradeRequest` operationId) request.
+//
+// Cancel an upgrade request. One that was not given to the agent (pending) ends canceled at once;
+// one that was given to it (sent, running or paused) is marked cancelRequested and ends when the
+// agent reports that it stopped. Canceling a canceled request, also a second time, returns it;
+// one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
+func (c *Client) CancelUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelUpgradeRequestRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResumeUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
+//
+// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
+// it is.
+func (c *Client) ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResumeUpgradeRequestRequest(c.Server, clusterId, id)
 	if err != nil {
 		return nil, err
 	}
@@ -11857,6 +12478,288 @@ func NewGetClusterSettingsRequest(server string, clusterId string) (*http.Reques
 	return req, nil
 }
 
+// NewListUpgradeRequestsRequest constructs an http.Request for the ListUpgradeRequests method
+func NewListUpgradeRequestsRequest(server string, clusterId string, params *ListUpgradeRequestsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-requests", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.State != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "state", *params.State, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateUpgradeRequestRequest calls the generic CreateUpgradeRequest builder with application/json body
+func NewCreateUpgradeRequestRequest(server string, clusterId string, params *CreateUpgradeRequestParams, body CreateUpgradeRequestJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateUpgradeRequestRequestWithBody(server, clusterId, params, "application/json", bodyReader)
+}
+
+// NewCreateUpgradeRequestRequestWithBody constructs an http.Request for the CreateUpgradeRequest method, with any body, and a specified content type
+func NewCreateUpgradeRequestRequestWithBody(server string, clusterId string, params *CreateUpgradeRequestParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-requests", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetUpgradeRequestRequest constructs an http.Request for the GetUpgradeRequest method
+func NewGetUpgradeRequestRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-requests/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCancelUpgradeRequestRequest constructs an http.Request for the CancelUpgradeRequest method
+func NewCancelUpgradeRequestRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-requests/%s/cancel", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewResumeUpgradeRequestRequest constructs an http.Request for the ResumeUpgradeRequest method
+func NewResumeUpgradeRequestRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-requests/%s/resume", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewDeleteClusterRequest constructs an http.Request for the DeleteCluster method
 func NewDeleteClusterRequest(server string, id string) (*http.Request, error) {
 	var err error
@@ -14323,6 +15226,65 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetClusterSettingsWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterSettingsResponse, error)
+
+	// ListUpgradeRequestsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `ListUpgradeRequests` operationId) request.
+	//
+	// List the cluster's upgrade requests, newest first by default.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListUpgradeRequestsWithResponse(ctx context.Context, clusterId string, params *ListUpgradeRequestsParams, reqEditors ...RequestEditorFn) (*ListUpgradeRequestsResponse, error)
+
+	// CreateUpgradeRequestWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+	// with the request, pending; poll it or follow the event stream until its state is final. A
+	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+	// the agent takes the request, and no agent of this release takes one: it stays pending until it
+	// is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+	// ended are deleted.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateUpgradeRequestWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUpgradeRequestResponse, error)
+
+	// CreateUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+	// with the request, pending; poll it or follow the event stream until its state is final. A
+	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+	// the agent takes the request, and no agent of this release takes one: it stays pending until it
+	// is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+	// ended are deleted.
+	CreateUpgradeRequestWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, body CreateUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUpgradeRequestResponse, error)
+
+	// GetUpgradeRequestWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id} (the `GetUpgradeRequest` operationId) request.
+	//
+	// Read one upgrade request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetUpgradeRequestResponse, error)
+
+	// CancelUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/cancel (the `CancelUpgradeRequest` operationId) request.
+	//
+	// Cancel an upgrade request. One that was not given to the agent (pending) ends canceled at once;
+	// one that was given to it (sent, running or paused) is marked cancelRequested and ends when the
+	// agent reports that it stopped. Canceling a canceled request, also a second time, returns it;
+	// one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CancelUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*CancelUpgradeRequestResponse, error)
+
+	// ResumeUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
+	//
+	// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
+	// it is.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ResumeUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*ResumeUpgradeRequestResponse, error)
 
 	// DeleteClusterWithResponse performs a DELETE /api/v1alpha1/clusters/{id} (the `DeleteCluster` operationId) request.
 	//
@@ -18896,6 +19858,456 @@ func (r GetClusterSettingsResponse) ContentType() string {
 	return ""
 }
 
+type ListUpgradeRequestsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeRequestPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListUpgradeRequestsResponse) GetJSON200() *UpgradeRequestPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListUpgradeRequestsResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListUpgradeRequestsResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListUpgradeRequestsResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ListUpgradeRequestsResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListUpgradeRequestsResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ListUpgradeRequestsResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListUpgradeRequestsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListUpgradeRequestsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListUpgradeRequestsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListUpgradeRequestsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateUpgradeRequestResponse201Headers the declared response headers of an HTTP 201 response for CreateUpgradeRequest
+type CreateUpgradeRequestResponse201Headers struct {
+	Location string
+}
+
+type CreateUpgradeRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *UpgradeRequest
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *UpgradeProblem
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *UpgradeCreateProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateUpgradeRequestResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateUpgradeRequestResponse) GetJSON201() *UpgradeRequest {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateUpgradeRequestResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateUpgradeRequestResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateUpgradeRequestResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CreateUpgradeRequestResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateUpgradeRequestResponse) GetApplicationproblemJSON409() *UpgradeProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r CreateUpgradeRequestResponse) GetApplicationproblemJSON422() *UpgradeCreateProblem {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r CreateUpgradeRequestResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CreateUpgradeRequestResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateUpgradeRequestResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateUpgradeRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateUpgradeRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateUpgradeRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetUpgradeRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeRequest
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetUpgradeRequestResponse) GetJSON200() *UpgradeRequest {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetUpgradeRequestResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetUpgradeRequestResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetUpgradeRequestResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetUpgradeRequestResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetUpgradeRequestResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetUpgradeRequestResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetUpgradeRequestResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetUpgradeRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetUpgradeRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetUpgradeRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CancelUpgradeRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeRequest
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *UpgradeProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CancelUpgradeRequestResponse) GetJSON200() *UpgradeRequest {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CancelUpgradeRequestResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CancelUpgradeRequestResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CancelUpgradeRequestResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CancelUpgradeRequestResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CancelUpgradeRequestResponse) GetApplicationproblemJSON409() *UpgradeProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r CancelUpgradeRequestResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CancelUpgradeRequestResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CancelUpgradeRequestResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelUpgradeRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelUpgradeRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CancelUpgradeRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ResumeUpgradeRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeRequest
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *UpgradeProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ResumeUpgradeRequestResponse) GetJSON200() *UpgradeRequest {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ResumeUpgradeRequestResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ResumeUpgradeRequestResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ResumeUpgradeRequestResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ResumeUpgradeRequestResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ResumeUpgradeRequestResponse) GetApplicationproblemJSON409() *UpgradeProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ResumeUpgradeRequestResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ResumeUpgradeRequestResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ResumeUpgradeRequestResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResumeUpgradeRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResumeUpgradeRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResumeUpgradeRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteClusterResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -22483,6 +23895,101 @@ func (c *ClientWithResponses) GetClusterSettingsWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseGetClusterSettingsResponse(rsp)
+}
+
+// ListUpgradeRequestsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `ListUpgradeRequests` operationId) request.
+//
+// List the cluster's upgrade requests, newest first by default.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListUpgradeRequestsWithResponse(ctx context.Context, clusterId string, params *ListUpgradeRequestsParams, reqEditors ...RequestEditorFn) (*ListUpgradeRequestsResponse, error) {
+	rsp, err := c.ListUpgradeRequests(ctx, clusterId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListUpgradeRequestsResponse(rsp)
+}
+
+// CreateUpgradeRequestWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request,
+// with any type of body and a specified content type.
+//
+// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+// with the request, pending; poll it or follow the event stream until its state is final. A
+// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+// the agent takes the request, and no agent of this release takes one: it stays pending until it
+// is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+// ended are deleted.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateUpgradeRequestWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUpgradeRequestResponse, error) {
+	rsp, err := c.CreateUpgradeRequestWithBody(ctx, clusterId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateUpgradeRequestResponse(rsp)
+}
+
+// CreateUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+// with the request, pending; poll it or follow the event stream until its state is final. A
+// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
+// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
+// the agent takes the request, and no agent of this release takes one: it stays pending until it
+// is canceled. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+// ended are deleted.
+func (c *ClientWithResponses) CreateUpgradeRequestWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, body CreateUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUpgradeRequestResponse, error) {
+	rsp, err := c.CreateUpgradeRequest(ctx, clusterId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateUpgradeRequestResponse(rsp)
+}
+
+// GetUpgradeRequestWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id} (the `GetUpgradeRequest` operationId) request.
+//
+// Read one upgrade request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetUpgradeRequestResponse, error) {
+	rsp, err := c.GetUpgradeRequest(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetUpgradeRequestResponse(rsp)
+}
+
+// CancelUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/cancel (the `CancelUpgradeRequest` operationId) request.
+//
+// Cancel an upgrade request. One that was not given to the agent (pending) ends canceled at once;
+// one that was given to it (sent, running or paused) is marked cancelRequested and ends when the
+// agent reports that it stopped. Canceling a canceled request, also a second time, returns it;
+// one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CancelUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*CancelUpgradeRequestResponse, error) {
+	rsp, err := c.CancelUpgradeRequest(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelUpgradeRequestResponse(rsp)
+}
+
+// ResumeUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
+//
+// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
+// it is.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ResumeUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*ResumeUpgradeRequestResponse, error) {
+	rsp, err := c.ResumeUpgradeRequest(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResumeUpgradeRequestResponse(rsp)
 }
 
 // DeleteClusterWithResponse performs a DELETE /api/v1alpha1/clusters/{id} (the `DeleteCluster` operationId) request.
@@ -26682,6 +28189,387 @@ func ParseGetClusterSettingsResponse(rsp *http.Response) (*GetClusterSettingsRes
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListUpgradeRequestsResponse parses an HTTP response from a ListUpgradeRequestsWithResponse call
+func ParseListUpgradeRequestsResponse(rsp *http.Response) (*ListUpgradeRequestsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListUpgradeRequestsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeRequestPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateUpgradeRequestResponse parses an HTTP response from a CreateUpgradeRequestWithResponse call
+func ParseCreateUpgradeRequestResponse(rsp *http.Response) (*CreateUpgradeRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateUpgradeRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest UpgradeRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest UpgradeProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UpgradeCreateProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateUpgradeRequestResponse201Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetUpgradeRequestResponse parses an HTTP response from a GetUpgradeRequestWithResponse call
+func ParseGetUpgradeRequestResponse(rsp *http.Response) (*GetUpgradeRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetUpgradeRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCancelUpgradeRequestResponse parses an HTTP response from a CancelUpgradeRequestWithResponse call
+func ParseCancelUpgradeRequestResponse(rsp *http.Response) (*CancelUpgradeRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelUpgradeRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest UpgradeProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResumeUpgradeRequestResponse parses an HTTP response from a ResumeUpgradeRequestWithResponse call
+func ParseResumeUpgradeRequestResponse(rsp *http.Response) (*ResumeUpgradeRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResumeUpgradeRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest UpgradeProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Problem

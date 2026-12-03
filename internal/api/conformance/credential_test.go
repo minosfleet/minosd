@@ -49,6 +49,7 @@ var refusedBodies = map[string]string{
 	"editClusterIntent":           `{"edits":[{"document":"v1alpha1","path":"machine.sysctls{=vm.refused}","value":"3","type":"string"}]}`,
 	"editIntentLayer":             `{"edits":[{"document":"v1alpha1","path":"machine.sysctls{=vm.refused}","value":"4","type":"string"}]}`,
 	"createApplyRequest":          `{"intentVersion":1}`,
+	"createUpgradeRequest":        `{"kind":"talos","toVersion":"v1.14.7"}`,
 	"createIntentLayer":           `{"target":{"kind":"role","role":"worker"},"patches":"machine:\n  sysctls:\n    vm.refused: \"3\"\n"}`,
 	"replaceIntentLayer":          `{"target":{"kind":"role","role":"controlplane"},"patches":"machine:\n  sysctls:\n    vm.refused: \"4\"\n"}`,
 	"createJoinToken":             `{"expiresAt":"%LATER%"}`,
@@ -92,6 +93,13 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		au := agentUpdateOf(t, h, cl.Id)
 		if err := h.srv.ReportAgentUpdate(au.Id, "noRight"); err != nil {
 			t.Fatal(err)
+		}
+		// An upgrade request, so that its reads, cancel and resume have
+		// one: canceled before the apply request, which is not made while
+		// one is open.
+		up := upgradeRequestOf(t, h, cl.Id)
+		if c, err := h.c.CancelUpgradeRequestWithResponse(ctx, cl.Id, up.Id); err != nil || c.StatusCode() != http.StatusOK {
+			t.Fatalf("cancel the upgrade request: %v", err)
 		}
 		ar := newApplyRequest(t, h, cl.Id, 1)
 		// A layer of the intent, made after the apply request at version 1, so that its reads, replace and delete have one.
@@ -139,20 +147,21 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		// The id of an existing object of each collection: a path parameter is
 		// replaced by the id of the collection named just before it.
 		ids := map[string]string{
-			"clusters":       cl.Id,
-			"join-tokens":    jt.JSON201.Id,
-			"attach-links":   al.JSON201.Id,
-			"machines":       machines.JSON200.Items[0].Id,
-			"changes":        changes.JSON200.Items[0].Id,
-			"users":          user.Id,
-			"role-bindings":  binding.JSON201.Id,
-			"tokens":         tk.JSON201.Id,
-			"audit-events":   auditBefore[0].Id,
-			"operations":     op.Id,
-			"apply-requests": ar.Id,
-			"agent-updates":  au.Id,
-			"versions":       "1",
-			"layers":         layer.Id,
+			"clusters":         cl.Id,
+			"join-tokens":      jt.JSON201.Id,
+			"attach-links":     al.JSON201.Id,
+			"machines":         machines.JSON200.Items[0].Id,
+			"changes":          changes.JSON200.Items[0].Id,
+			"users":            user.Id,
+			"role-bindings":    binding.JSON201.Id,
+			"tokens":           tk.JSON201.Id,
+			"audit-events":     auditBefore[0].Id,
+			"operations":       op.Id,
+			"apply-requests":   ar.Id,
+			"agent-updates":    au.Id,
+			"upgrade-requests": up.Id,
+			"versions":         "1",
+			"layers":           layer.Id,
 		}
 		fill := strings.NewReplacer("%LATER%", later(time.Hour).Format(time.RFC3339), "%USER%", user.Id)
 

@@ -13,6 +13,7 @@ import "./access.tsp";
 import "./intent.tsp";
 import "./apply.tsp";
 import "./agentupdates.tsp";
+import "./upgrades.tsp";
 import "./history.tsp";
 import "./notifications.tsp";
 import "./operations.tsp";

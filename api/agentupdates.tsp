@@ -253,7 +253,8 @@ model AgentUpdate {
     "AgentUpdateConflictUpdateOpen",
     "AgentUpdateConflictApplyOpen",
     "AgentUpdateConflictNoSignature",
-    "AgentUpdateConflictApplyOff"
+    "AgentUpdateConflictApplyOff",
+    "AgentUpdateConflictUpgradeOpen"
   ]
 )
 enum AgentUpdateConflict {
@@ -287,6 +288,9 @@ enum AgentUpdateConflict {
 
   /** The cluster's setting apply is report: the hub takes no change for it. */
   applyOff,
+
+  /** An upgrade request of the cluster is not finished: cancel it first. */
+  upgradeOpen,
 }
 
 /** Problem details of a refused agent update (409): conflict says which rule refused it. */

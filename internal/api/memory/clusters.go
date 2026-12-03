@@ -200,6 +200,9 @@ func (s *Server) DeleteCluster(_ context.Context, req server.DeleteClusterReques
 			return server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an apply request that is not finished; cancel it and wait for its end")), nil
 		}
 	}
+	if s.openUpgradeOf(req.Id) {
+		return server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an upgrade request that is not finished; cancel it and wait for its end")), nil
+	}
 	delete(s.clusters, req.Id)
 	// Each removed join token is announced, as a revoke of it would be: a
 	// client that shows join tokens is told they are gone.
@@ -238,6 +241,11 @@ func (s *Server) DeleteCluster(_ context.Context, req server.DeleteClusterReques
 	for id, r := range s.applyRequests {
 		if r.ClusterId == req.Id {
 			delete(s.applyRequests, id)
+		}
+	}
+	for id, r := range s.upgradeRequests {
+		if r.ClusterId == req.Id {
+			delete(s.upgradeRequests, id)
 		}
 	}
 	for id, ch := range s.changes {
