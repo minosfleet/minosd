@@ -104,7 +104,7 @@ const CAPS: Record<string, number> = {
   "/access": 40, // by cluster: a cluster list, then who reaches it
   "/access/people": 40, // by people and groups
   "/access/users": 53, // 48 + 10%
-  "/access/bindings": 65, // the cards of D77: variant B's list, 59 + 10%
+  "/access/bindings": 65, // the access cards: variant B's list, 59 + 10%
   "/access/users/us-1": 74, // C's user page, 65 + 10%; then the page header's crumbs: Access, Users
   "/access/tokens": 69, // 62 + 10%
   "/access/audit": 53, // 51 + 10% would be 57: held at the 53 of before
@@ -708,7 +708,7 @@ describe("the word budget of the bell", () => {
   });
 });
 
-// A viewer or an operator sees their own access only (D77): the mock-up's
+// A viewer or an operator sees their own access only: the mock-up's
 // read-only state, at its count plus 10%.
 describe("the word budget of access for someone who is not a fleet admin", () => {
   it("/access, an operator", async () => {
@@ -828,7 +828,7 @@ describe("the word budget of a cluster's intent", () => {
 // Applying the intent (variant A of the apply mock-ups: all inside the
 // Intent tab). Each state may say at most the intent tab's own cap (51,
 // before applying existed) plus what variant A's mock-up of that state
-// counted over its apply area, in the same way (D61's counter).
+// counted over its apply area, in the same way (the word counter).
 describe("the word budget of applying", () => {
   const TAB = 51;
   const MOCK: Record<string, number> = {

@@ -253,7 +253,7 @@ export function RequestPanel(p: { c: Cluster; r: ApplyRequest; hosts: Map<string
   // Applying the same text again would be refused the same way: the next step is the patches.
   const edit = p.operator && !open && bad?.state === "refused" && bad.reason === "intentInvalid";
   const again = p.operator && !edit && !blocked(c, p.operator) && !open && r.state !== "done" && p.current !== undefined;
-  // The latest change after version 1, applied to at least one machine, can be reverted: on History, where its panel opens (D147).
+  // The latest change after version 1, applied to at least one machine, can be reverted: on History, where its panel opens.
   const revert = p.operator && !open && r.intentVersion > 1 && p.current === r.intentVersion && r.machines.some((m) => m.state === "confirmed");
   const todo = whatToDo(c, r, name);
   const pr = progress(r.machines);
