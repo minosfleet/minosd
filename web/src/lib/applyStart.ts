@@ -48,6 +48,8 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
       return "The agent has not said it takes workers in batches: update it, or apply one at a time.";
     case "agentUpdateOpen":
       return "An update of the agent is not finished: apply after it ends.";
+    case "upgradeOpen":
+      return "An upgrade of this cluster is not finished: cancel it, then apply.";
     default:
       return conflict ? `The hub refused it (${conflict}).` : "The hub refused it.";
   }
