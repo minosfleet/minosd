@@ -185,6 +185,12 @@ type Cluster struct {
 	// AgentBatchesEpoch is the same for an apply request's workers in
 	// batches. Written with AgentMode.
 	AgentBatchesEpoch int64
+	// AgentUpgrades says that the agent's Hello said it runs upgrade
+	// requests. The hub refuses an upgrade request while it is false. No
+	// agent says so yet: nothing but tests writes it
+	// (SetClusterAgentUpgrades); the agent's side of upgrades will set it
+	// from the Hello, with AgentMode.
+	AgentUpgrades bool
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -796,6 +802,9 @@ type Queries interface {
 	// cluster that are not among its keep newest, and returns their ids.
 	DeleteAgentUpdatesBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
 
+	// SetClusterAgentUpgrades writes Cluster.AgentUpgrades. Only tests
+	// call it until an agent says it runs upgrade requests.
+	SetClusterAgentUpgrades(ctx context.Context, id string, upgrades bool) (bool, error)
 	InsertUpgradeRequest(ctx context.Context, r UpgradeRequest) error
 	GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error)
 	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest

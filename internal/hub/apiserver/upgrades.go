@@ -20,10 +20,10 @@ import (
 // mode to upgrade Talos on its machines to a version. This is the hub's side
 // only: the request is recorded, read, canceled and resumed through the API,
 // and holds the cluster's one place beside apply requests and agent updates.
-// No agent takes an upgrade request yet and nothing offers one over the
-// link, so a request stays pending until a caller cancels it, or until the
-// cluster's agent says it observes, or its setting apply goes to report.
-// Nothing ends a pending request by time: there is no agent to wait for.
+// No agent says in its Hello that it runs upgrade requests yet
+// (store.Cluster.AgentUpgrades stays false), so the hub refuses every create
+// with agentCannotUpgrade; the rest is built and tested for when one does.
+// Nothing ends a pending request by time yet: that comes with the agent.
 
 const upgradePrefix = "up"
 
@@ -405,6 +405,11 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			return nil
 		case c.AgentMode != store.AgentManage:
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves))
+			return nil
+		case !c.AgentUpgrades:
+			// No agent says so yet (store.Cluster.AgentUpgrades): a request
+			// nothing runs would hold the cluster's one place for applies.
+			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests, and no agent of this release does: upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade))
 			return nil
 		case open:
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen))

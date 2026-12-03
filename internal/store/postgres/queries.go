@@ -828,3 +828,7 @@ func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID stri
 	}
 	return ids, wrap(err)
 }
+
+func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, upgrades bool) (bool, error) {
+	return found(a.q.SetClusterAgentUpgrades(ctx, db.SetClusterAgentUpgradesParams{AgentUpgrades: upgrades, ID: id}))
+}

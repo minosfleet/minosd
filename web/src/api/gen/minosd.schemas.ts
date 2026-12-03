@@ -3896,6 +3896,7 @@ export const UpgradeConflict = {
   UpgradeConflictAgentUpdateOpen: 'agentUpdateOpen',
   UpgradeConflictEnded: 'ended',
   UpgradeConflictNotPaused: 'notPaused',
+  UpgradeConflictAgentCannotUpgrade: 'agentCannotUpgrade',
 } as const;
 
 /**
@@ -3913,9 +3914,10 @@ export const UpgradeCreateRule = {
 } as const;
 
 /**
- * Problem details of an upgrade request the hub refused for its body (422). rule is present when a
- * rule of the body refused it, and absent when the 422 has another cause (an Idempotency-Key sent
- * before with another body, or a workersAtOnce the schema let through and the hub refuses).
+ * Problem details of an upgrade request the hub refused for its body (422). rule is present when
+ * toVersion or the machines were refused (the rules below). It is absent for the other causes: an
+ * Idempotency-Key sent before with another body; a kind this hub does not know; a workersAtOnce
+ * or a drainTimeoutSeconds out of its range that reached the hub.
  */
 export interface UpgradeCreateProblem {
   /** A URI reference that identifies the problem type. */
@@ -4012,9 +4014,9 @@ export const UpgradeRequestReason = {
  * no other upgrade request, apply request or agent update of the cluster is unfinished. One of them
  * runs at a time.
  *
- * No agent of this release takes upgrade requests: a request stays pending, with no machines, until
- * a caller cancels it. While it is pending it holds the cluster's one place: no apply request and
- * no agent update is made until it is canceled.
+ * A request is made only for a cluster whose agent said in its session that it runs upgrade
+ * requests. No agent of this release says so: the hub refuses every upgrade request with
+ * agentCannotUpgrade.
  */
 export interface UpgradeRequest {
   /**

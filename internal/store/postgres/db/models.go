@@ -110,6 +110,7 @@ type Cluster struct {
 	AgentLayersEpoch   int64
 	AgentRemovalsEpoch int64
 	AgentBatchesEpoch  int64
+	AgentUpgrades      bool
 }
 
 type ClusterComponent struct {

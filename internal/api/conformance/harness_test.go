@@ -391,6 +391,9 @@ type backend interface {
 	// SetUpgradeState stands in for an agent that moved an upgrade request
 	// to state: no agent runs upgrade requests yet.
 	SetUpgradeState(id string, state server.UpgradeRequestState) error
+	// SetAgentUpgrades stands in for the agent's Hello saying whether it
+	// runs upgrade requests: no agent says so yet.
+	SetAgentUpgrades(clusterID string, upgrades bool) error
 }
 
 // The implementations the contract is tested against.

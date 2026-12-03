@@ -47,3 +47,8 @@ CREATE TABLE upgrade_requests (
 );
 
 CREATE INDEX upgrade_requests_cluster ON upgrade_requests (cluster_id, created_at);
+
+-- Whether the cluster's agent said in its Hello that it runs upgrade
+-- requests. No agent says so yet and nothing writes it but tests: the
+-- hub refuses every upgrade request while it is false.
+ALTER TABLE clusters ADD COLUMN agent_upgrades BOOLEAN NOT NULL DEFAULT FALSE;

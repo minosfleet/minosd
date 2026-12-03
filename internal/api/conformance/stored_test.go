@@ -540,6 +540,19 @@ func (s *storedHub) SetUpgradeState(id string, state server.UpgradeRequestState)
 	})
 }
 
+// SetAgentUpgrades writes what the agent's Hello would say of upgrade
+// requests: no agent says it yet.
+func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
+	ctx := context.Background()
+	return s.storedWrite(func(q store.Queries) (func(), error) {
+		ok, err := q.SetClusterAgentUpgrades(ctx, clusterID, upgrades)
+		if err == nil && !ok {
+			err = errors.New("no cluster " + clusterID)
+		}
+		return nil, err
+	})
+}
+
 // ReportApply drives the hub's side of the link as the agent would: the
 // request is offered, and the machines are reported, running or ended.
 func (s *storedHub) ReportApply(id string, state server.ApplyRequestState, reason *server.ApplyRequestReason, machines []server.MachineApplyProgress) error {

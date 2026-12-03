@@ -117,6 +117,20 @@ func testUpgrades(t *testing.T, h *harness) {
 	if err := h.srv.SetAgentMode(cl.Id, true, true); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("no request while the agent has not said that it runs them", func(t *testing.T) {
+		r := create(nil, plain)
+		wantUpgradeConflict(t, "an agent that runs no upgrade", r.StatusCode(), r.Body, client.UpgradeConflictAgentCannotUpgrade)
+		list, err := h.c.ListUpgradeRequestsWithResponse(ctx, cl.Id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.JSON200.Items) != 0 {
+			t.Errorf("a refused request was kept: %s", list.Body)
+		}
+	})
+	if err := h.srv.SetAgentUpgrades(cl.Id, true); err != nil {
+		t.Fatal(err)
+	}
 
 	t.Run("a version that is not one, and machines that are not the cluster's, are refused", func(t *testing.T) {
 		for version, rule := range map[string]client.UpgradeCreateRule{
@@ -364,6 +378,43 @@ func testUpgrades(t *testing.T, h *harness) {
 		}
 		wantStatus(t, "a request read under another cluster", got.StatusCode(), http.StatusNotFound, got.Body)
 	})
+
+	t.Run("a request is not canceled or resumed under another cluster's path", func(t *testing.T) {
+		other := attach(t, h, "upgraded-elsewhere")
+		r := create(nil, plain)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		id := r.JSON201.Id
+		if err := h.srv.SetUpgradeState(id, server.UpgradePaused); err != nil {
+			t.Fatal(err)
+		}
+		c, err := h.c.CancelUpgradeRequestWithResponse(ctx, other.Id, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "cancel under another cluster", c.StatusCode(), http.StatusNotFound, c.Body)
+		re, err := h.c.ResumeUpgradeRequestWithResponse(ctx, other.Id, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "resume under another cluster", re.StatusCode(), http.StatusNotFound, re.Body)
+		if got := readUpgrade(t, h, cl.Id, id); got.State != client.UpgradePaused || got.CancelRequested || got.CanceledBy != nil {
+			t.Errorf("a call under another cluster changed the request: %+v", got)
+		}
+		if c := cancel(id); c.StatusCode() != http.StatusOK {
+			t.Fatalf("cancel: %s", c.Body)
+		}
+	})
+}
+
+// readUpgrade reads a request under the cluster it belongs to.
+func readUpgrade(t *testing.T, h *harness, clusterID, id string) client.UpgradeRequest {
+	t.Helper()
+	got, err := h.c.GetUpgradeRequestWithResponse(context.Background(), clusterID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "read upgrade request", got.StatusCode(), http.StatusOK, got.Body)
+	return *got.JSON200
 }
 
 // newUpgradeRequest attaches a cluster whose agent manages and asks for an
@@ -375,9 +426,13 @@ func newUpgradeRequest(t *testing.T, h *harness, name string) client.UpgradeRequ
 	return upgradeRequestOf(t, h, cl.Id)
 }
 
-// upgradeRequestOf asks for an upgrade of a cluster that takes one.
+// upgradeRequestOf has the cluster's agent say that it runs upgrade
+// requests, and asks for an upgrade of the cluster, which must take one.
 func upgradeRequestOf(t *testing.T, h *harness, clusterID string) client.UpgradeRequest {
 	t.Helper()
+	if err := h.srv.SetAgentUpgrades(clusterID, true); err != nil {
+		t.Fatal(err)
+	}
 	r, err := h.c.CreateUpgradeRequestWithResponse(context.Background(), clusterID, nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7"})
 	if err != nil {
 		t.Fatal(err)
