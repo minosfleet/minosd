@@ -10,9 +10,10 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 )
 
-// Upgrade requests. There is no agent here, as in the hub: a request stays
-// pending until it is canceled. SetUpgradeState stands in for an agent that
-// would move one.
+// Upgrade requests. There is no agent here, as in the hub: a request is
+// refused until SetAgentUpgrades says the agent runs them, and then stays
+// pending until it ends. SetUpgradeState stands in for an agent that would
+// move one.
 
 func upgradeProblem(detail string, why server.UpgradeConflict) server.UpgradeProblem {
 	p := problem(409, detail)

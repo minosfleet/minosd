@@ -64,6 +64,10 @@ is.
   the cluster's one place for apply requests, agent updates and the
   cluster's removal.
 - Required of the agent's side, when it is built:
+  - the agent's flag (`agent_upgrades`) is written at every Hello, false
+    when the agent does not say it, so an agent rolled back to an image
+    that does not run upgrades stops new requests at its next session; what
+    becomes of open requests then is decided with it;
   - a pending request older than a bound ends before the first offer to
     an agent, with a reason word of its own (such as `notTaken`, which
     needs a migration of the reason's CHECK);
