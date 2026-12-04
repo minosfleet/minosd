@@ -236,7 +236,7 @@ model MachineUpgradeProgress {
  * runs at a time.
  *
  * A request is made only for a cluster whose agent said in its session that it runs upgrade
- * requests. No agent of this release says so: the hub refuses every upgrade request with
+ * requests. Until it has, the hub refuses an upgrade request with
  * agentCannotUpgrade.
  */
 model UpgradeRequest {
@@ -471,8 +471,8 @@ enum UpgradeConflict {
   notPaused,
 
   /**
-   * The cluster's agent has not said in its session that it runs upgrade requests. No agent of this
-   * release does: Talos is upgraded with talosctl until one does.
+   * The cluster's agent has not said in its session that it runs upgrade requests. An agent of an
+   * earlier release, or a manage agent that needs minosctl manage on again: its log says which.
    */
   agentCannotUpgrade,
 }
@@ -504,8 +504,8 @@ interface UpgradeRequests {
    * with the request, pending; poll it or follow the event stream until its state is final. A
    * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
    * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-   * the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
-   * them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+   * the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+   * says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
    * ended are deleted.
    */
   @operationId("createUpgradeRequest")

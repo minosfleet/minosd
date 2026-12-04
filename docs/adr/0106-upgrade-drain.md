@@ -108,3 +108,5 @@ Two ways to drain were weighed, measured on the agent's manage build
   does not remove it.
 - Nothing uses this yet: the agent does not take upgrade requests in this
   version.
+
+Later: 2026-12-04, the manage agent runs upgrade requests and uses this drain ([ADR-0107](0107-upgrade-wiring.md)); the manage Deployment tolerates a cordoned node, and the cluster's only node that takes pods is neither cordoned nor drained.

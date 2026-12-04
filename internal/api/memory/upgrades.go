@@ -147,7 +147,7 @@ func (s *Server) cancelUpgrade(r *server.UpgradeRequest) {
 
 // SetAgentUpgrades stands in for the Hello of a new session of the
 // cluster's agent, in the mode it said last, saying whether it runs upgrade
-// requests; no agent does yet, so it is false until a test sets it. When it
+// requests; it is false until a test sets it. When it
 // is false the cluster's open request ends: notTaken when it was not given
 // to the agent, agentLost when it was.
 func (s *Server) SetAgentUpgrades(clusterID string, upgrades bool) error {
