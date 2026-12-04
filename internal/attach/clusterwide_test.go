@@ -188,6 +188,12 @@ func TestManageOnBindsNoRoleItDidNotCheck(t *testing.T) {
 	if f.has("RoleBinding", ManageRBAC) || f.has("Role", ManageRBAC) {
 		t.Error("the run's Role or RoleBinding stays after the refusal")
 	}
+	// Not even for a moment: no binding was applied.
+	for _, m := range f.mutations {
+		if strings.Contains(m, "Binding/"+ManageRBAC) && strings.HasPrefix(m, "apply ") {
+			t.Errorf("a binding was applied before its role was checked: %s", m)
+		}
+	}
 	if agent, rerr := a.readRunningAgent(context.Background()); rerr != nil || agent.manage {
 		t.Errorf("the agent: %+v %v", agent, rerr)
 	}
