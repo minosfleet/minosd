@@ -162,17 +162,25 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
   reads them back (each must hold what `manage.yaml` says and nothing
   else) and asks the cluster that the agent's account still may not
   create Secrets or Leases; then the ClusterRole and ClusterRoleBinding
-  `minosd-agent-manage`, of no namespace, which let the agent get, list and
+  `minosd-agent-manage`, of no namespace, which let the agent list and
   patch Nodes, list Pods in every namespace and create evictions of Pods,
-  and nothing else ([the drain of an upgrade](#the-drain-of-an-upgrade)),
-  read back in the same way; then the agent's Deployment with the manage
-  image and `--mode=manage`, otherwise as `agent.yaml` writes it.
+  and nothing else ([the drain of an upgrade](#the-drain-of-an-upgrade)).
+  The two roles are applied and read back first, their bindings after, so
+  that no binding names a role that holds more than `manage.yaml` says;
+  when anything fails, what the run created is deleted again. Then the
+  agent's Deployment with the manage image, `--mode=manage` and its own
+  pod's name, namespace and UID from the Downward API, otherwise as
+  `agent.yaml` writes it. Between the roles and the Deployment, for the
+  seconds the switch takes, the observe agent's account holds the rights
+  already; its code has no call that uses them.
 - `off` deletes that RoleBinding and that Role, then that
   ClusterRoleBinding and that ClusterRole, by their names (only with
   attach's mark; one of their names without it stops the switch), waits
-  until they are gone, then applies the Deployment as `agent.yaml` writes
-  it, with the observe image. When a delete is refused, it stops before the
-  Deployment: the agent stays in the manage mode, and running `off` again
+  until they are gone, asks the cluster that the agent's account may now
+  neither patch Nodes nor evict Pods (something else granting them stops
+  it, and it says how to find it), then applies the Deployment as
+  `agent.yaml` writes it, with the observe image. When a delete is refused,
+  it stops before the Deployment: the agent stays in the manage mode, and running `off` again
   goes on.
 - Each applies server-side under the field manager `minosctl` and takes
   the fields it writes from whoever wrote them before (`--force-conflicts`),
@@ -231,21 +239,39 @@ ClusterRole `minosd-agent-manage`:
   decided on: a node someone else changed meanwhile is read again. No
   annotation is written; Talos's own cordon marks (`talos.dev/cordoned`,
   `talos.dev/client-cordoned`) are left to Talos. A node that was
-  cordoned before the request is left cordoned after it.
+  cordoned before the request is left cordoned after it, also when the
+  machine fails.
+- **Who cordoned, in the report.** The machine's step says it from the
+  cordon to the machine's end: `cordoning` before the call (the answer
+  not heard yet), then `cordonedByRun` or `cordonedBefore`. A takeover by
+  the next agent session uncordons a node only when the word is
+  `cordonedByRun`; after `cordoning` it cannot tell, and leaves the node
+  cordoned (`kubectl uncordon NODE` when it was yours to give back).
 - **Drain** works as `kubectl drain --ignore-daemonsets
   --delete-emptydir-data` without `--force`: every pod of the node is
   evicted through the Eviction API (`policy/v1`), so every
   PodDisruptionBudget holds; a refused eviction is asked again every five
   seconds; no pod is ever deleted by the agent. It leaves DaemonSet pods,
   the mirror pods of static pods, and the agent's own pod, known by its
-  namespace and name (not by its labels): on the agent's own machine the
-  pod ends with the machine's reboot, and the next agent pod takes the
-  request over. A pod that no controller would make again (no controller,
-  and not finished) stops the drain before anything is evicted, as
-  `kubectl drain` does without `--force`: delete it or run the request
-  without a drain. A drain that has not ended within the request's drain
-  timeout stops the request (`drainBlocked`) with the machine installed
-  and not rebooted and its node cordoned.
+  namespace, name and UID from the Downward API (not by its labels) and
+  found in the cluster before anything is evicted: on the agent's own
+  machine the pod ends with the machine's reboot, and the next agent pod
+  takes the request over. The pods it evicts are those of its first
+  listing, by UID: a pod that lands on the node afterwards is not
+  evicted, and a pod counts as gone only when a later listing no longer
+  holds it. A pod that no controller would make again (no controller, and
+  not finished) stops the drain before anything is evicted, as `kubectl
+  drain` does without `--force`: delete it or run the request without a
+  drain. A drain that has not ended within the request's drain timeout
+  while a disruption budget refuses an eviction stops the request with
+  `drainBlocked`; one that ended for another reason (the API did not
+  answer, pods did not go) with `drainFailed`. Either way the machine is
+  installed and not rebooted, and the node the request cordoned is
+  uncordoned again (it still runs its old version); when that uncordon
+  fails, the word is `uncordonFailed` and the node stays cordoned.
+- **What the list of Pods reads.** Listing Pods returns whole pod objects,
+  their environment values included, into the agent's memory; the agent
+  uses their names, owners and phase, and nothing of them leaves it.
 - **Uncordon** sets `spec.unschedulable` back to false, only on a node the
   request cordoned.
 - **Limits.** The rule lets the agent patch every field of every Node; that

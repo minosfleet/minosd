@@ -221,7 +221,8 @@ Detach has two sides, and only one of them changes the cluster.
   patch to apply by hand, and exits with 1. It runs with your own
   `kubectl` and `talosctl`, needs no hub and works when the hub is gone,
   and `--dry-run` lists what it would do. Detach by hand, without
-  `minosctl`, is two commands. *Built*
+  `minosctl`, is five commands
+  ([detach by hand](attach.md#detach-by-hand)). *Built*
   ([attach](attach.md),
   [ADR-0030](adr/0030-attach-records-what-the-feature-was.md)).
 - **In the hub: deleting the cluster** makes the hub forget it and what it
