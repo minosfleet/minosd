@@ -238,12 +238,12 @@ func settingsView(machines, paths int) View {
 }
 
 // TestImportFactsKeepAtMostTheSettingsOfAView: past 4096 distinct settings
-// the facts say TooMany.
+// the facts say TooMany, and keep no setting.
 func TestImportFactsKeepAtMostTheSettingsOfAView(t *testing.T) {
 	if f := ImportFactsOf("c", settingsView(1, maxSettingsKept)); f.TooMany || len(f.Settings) != maxSettingsKept {
 		t.Fatalf("%d settings at the bound: too many %v", len(f.Settings), f.TooMany)
 	}
-	if f := ImportFactsOf("c", settingsView(1, maxSettingsKept+1)); !f.TooMany || len(f.Settings) != maxSettingsKept {
+	if f := ImportFactsOf("c", settingsView(1, maxSettingsKept+1)); !f.TooMany || len(f.Settings) != 0 {
 		t.Fatalf("%d settings past the bound: too many %v", len(f.Settings), f.TooMany)
 	}
 }

@@ -352,6 +352,11 @@ func ImportFactsOf(clusterID string, v View) intent.ImportFacts {
 			s.Values[i].Machines = append(s.Values[i].Machines, m)
 		}
 	}
+	// Past a bound the facts are of no use to an import, which needs all of
+	// them: only that is kept.
+	if f.TooMany {
+		return f
+	}
 	for _, s := range settings {
 		f.Settings = append(f.Settings, *s)
 	}

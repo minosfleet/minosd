@@ -18,7 +18,7 @@ import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
-import { createClusterIntent, createIntentLayer, getGetIntentImportProposalQueryOptions, getListClusterIntentVersionsQueryOptions, listMachines } from "../api/gen/minosd";
+import { createClusterIntent, createIntentLayer, getGetIntentImportProposalQueryKey, getGetIntentImportProposalQueryOptions, getListClusterIntentVersionsQueryOptions, listMachines } from "../api/gen/minosd";
 import type { Cluster, IntentImportLeftOut, IntentImportPart, IntentImportProposal, IntentImportRefusedPart, IntentLayerTarget, Machine } from "../api/gen/minosd.schemas";
 import { canOperate, failure } from "../lib/applyStart";
 import { ago, count, plural } from "../lib/format";
@@ -54,30 +54,41 @@ async function machinesOf(clusterId: string): Promise<Machine[]> {
 function Import({ c }: { c: Cluster }) {
   const me = useQuery(meQuery());
   const operator = canOperate(me.data, c.id);
-  const proposal = useQuery({ ...getGetIntentImportProposalQueryOptions(c.id), enabled: operator, retry: false, staleTime: Infinity });
+  // Read afresh by each opening of the page (never served from the cache of
+  // an earlier one), and only on that: a later read answers 409 once this
+  // page has saved, and the page goes on showing what it saves.
+  const proposal = useQuery({ ...getGetIntentImportProposalQueryOptions(c.id), enabled: operator, retry: false, staleTime: Infinity, gcTime: 0, refetchOnMount: "always" });
   const machines = useQuery({ queryKey: ["import-machines", c.id], queryFn: () => machinesOf(c.id), enabled: operator });
   const versions = useQuery({ ...getListClusterIntentVersionsQueryOptions(c.id, { pageSize: 1 }), enabled: operator });
-  // The proposal read first is kept: a later read of it (after a save that
-  // made the intent) answers 409, and the page goes on showing what it saves.
+  // The proposal of this opening's own read, and once shown the page stays
+  // shown: a read of the machines or the versions going back to pending (a
+  // refresh after a save, a live event) never takes it down, with its ticks,
+  // its message and the keys of its saves.
   const [kept, setKept] = useState<IntentImportProposal | undefined>(undefined);
-  if (proposal.data && !kept) {
+  if (proposal.data && proposal.isFetchedAfterMount && !kept) {
     setKept(proposal.data);
   }
+  const [shown, setShown] = useState<{ next?: number } | undefined>(undefined);
+  const settled = (machines.data || machines.isError) && (versions.data || versions.isError);
+  if (kept && settled && !shown) {
+    setShown({ next: versions.data ? (versions.data.items[0]?.version ?? 0) + 1 : undefined });
+  }
+  // Whether this page has sent a save: a 409 before that is no proposal.
+  const [started, setStarted] = useState(false);
   const back = `/clusters/${c.id}/intent`;
   let body;
   if (me.data && !operator) {
     body = <Alert tone="info" title="Only operators import">The proposal holds the cluster's values in clear.</Alert>;
-  } else if (kept && (machines.data || machines.isError) && (versions.data || versions.isError)) {
-    const names = new Map((machines.data ?? []).map((m) => [m.id, m.hostname]));
-    const next = (versions.data?.items[0]?.version ?? 0) + 1;
-    body = <Proposal c={c} p={kept} next={next} name={(id) => names.get(id) ?? id} back={back} />;
-  } else if (proposal.isError && !kept) {
+  } else if (proposal.isError && (!kept || !started)) {
     const e = proposal.error;
     body = (
       <Alert tone={e instanceof ApiError && e.status === 409 ? "info" : "err"} title="No proposal" action={<Link className="btn" to={back}>Back</Link>}>
         <p>{e instanceof ApiError && e.status === 409 ? e.message : failure(e)}</p>
       </Alert>
     );
+  } else if (kept && shown) {
+    const names = new Map((machines.data ?? []).map((m) => [m.id, m.hostname]));
+    body = <Proposal c={c} p={kept} next={shown.next} name={(id) => names.get(id) ?? id} back={back} onStart={() => setStarted(true)} />;
   } else {
     body = <p className="note dim">Loading…</p>;
   }
@@ -115,6 +126,21 @@ function refusedWords(r: IntentImportRefusedPart): string {
     : `refused as a save would refuse it (${r.refused.map((x) => x.path ?? `line ${x.line}`).join(", ")})`;
 }
 
+/** What the hub said of a failed save: its detail and the refused paths, or that it did not answer. */
+function why(e: unknown): string {
+  if (!(e instanceof ApiError)) {
+    return failure(e);
+  }
+  const refused = (e.problem as { refused?: { path?: string; line: number }[] } | undefined)?.refused ?? [];
+  const where = refused.map((r) => r.path ?? `line ${r.line}`).join(", ");
+  return `${e.message}${where ? ` (${where})` : ""}`;
+}
+
+/** Whether the same save may go through when sent again: no answer, or the hub's own failure. */
+function retryable(e: unknown): boolean {
+  return !(e instanceof ApiError) || e.status >= 500;
+}
+
 /** The query keys of the cluster's intent, the proposal left out: it is kept as read. */
 function intentReads(clusterId: string) {
   const prefix = `/api/v1alpha1/clusters/${clusterId}/intent`;
@@ -124,7 +150,7 @@ function intentReads(clusterId: string) {
   };
 }
 
-function Proposal({ c, p, next, name, back }: { c: Cluster; p: IntentImportProposal; next: number; name(id: string): string; back: string }) {
+function Proposal({ c, p, next, name, back, onStart }: { c: Cluster; p: IntentImportProposal; next?: number; name(id: string): string; back: string; onStart(): void }) {
   const now = useNow();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -133,8 +159,9 @@ function Proposal({ c, p, next, name, back }: { c: Cluster; p: IntentImportPropo
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState("");
   // The version the first save takes, held from the first try: a retry
-  // replays the parts saved before, which keep their versions.
-  const [first] = useState(next);
+  // replays the parts saved before, which keep their versions. Unknown when
+  // the versions could not be read: the button then names none.
+  const first = next;
   const keys = useRef(new Map<string, string>());
   const keyOf = (what: string) => {
     let k = keys.current.get(what);
@@ -148,7 +175,8 @@ function Proposal({ c, p, next, name, back }: { c: Cluster; p: IntentImportPropo
   const versions = chosen.length;
   const layers = chosen.filter((x) => x.target).length;
   const tooMany = layers > MAX_LAYERS;
-  const label = versions > 1 ? `Save as versions ${first}–${first + versions - 1}` : `Save as version ${first}`;
+  const label =
+    first === undefined ? (versions > 1 ? `Save ${versions} parts` : "Save") : versions > 1 ? `Save as versions ${first}–${first + versions - 1}` : `Save as version ${first}`;
 
   const save = async () => {
     if (busy || versions === 0 || tooMany) {
@@ -156,6 +184,7 @@ function Proposal({ c, p, next, name, back }: { c: Cluster; p: IntentImportPropo
     }
     setBusy(true);
     setOutcome("");
+    onStart();
     let saved = 0;
     try {
       for (const part of chosen) {
@@ -167,10 +196,13 @@ function Proposal({ c, p, next, name, back }: { c: Cluster; p: IntentImportPropo
         }
         saved++;
       }
+      // The proposal is gone with the save: a later opening reads it again.
+      client.removeQueries({ queryKey: getGetIntentImportProposalQueryKey(c.id) });
       await client.invalidateQueries({ predicate: intentReads(c.id) });
       navigate(back);
     } catch (e) {
-      setOutcome(saved > 0 ? `${count(saved)} of ${count(versions)} saved, then ${failure(e)}: the rest is not saved. Save again to go on.` : `Not saved: ${failure(e)}.`);
+      const failed = chosen[saved];
+      setOutcome(`${count(saved)} of ${count(versions)} saved; ${failed ? partName(failed, name) : "a part"}: ${why(e)}.${retryable(e) ? " Save again to go on." : ""}`);
       await client.invalidateQueries({ predicate: intentReads(c.id) });
     } finally {
       setBusy(false);

@@ -55,6 +55,8 @@ let newest = 0;
 let saveAnswer = (path: string): Response => (path.endsWith("/layers") ? json(201, { id: `ly-${sent.length}` }) : json(201, { id: "in-1" }));
 /** Whether the cluster has an intent: the proposal then answers 409, as the hub does. */
 let declared = false;
+/** The read of the versions fails (500), 60 ms late, while set. */
+let versionsFail = false;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
@@ -80,7 +82,13 @@ function hub() {
       if (path === `${api}/clusters/cl-a/intent/import-proposal`) {
         return declared ? json(409, { title: "Conflict", status: 409, detail: "the cluster has an intent; the import makes the first version only", conflict: "hasIntent" }) : importAnswer();
       }
-      if (path === `${api}/clusters/cl-a/intent/versions`) return json(200, { items: newest ? [{ version: newest }] : [] });
+      if (path === `${api}/clusters/cl-a/intent/versions`) {
+        if (versionsFail) {
+          await new Promise((r) => setTimeout(r, 60));
+          return json(500, { title: "Internal Server Error", status: 500 });
+        }
+        return json(200, { items: newest ? [{ version: newest }] : [] });
+      }
       if (path === `${api}/clusters/cl-a/intent`) return json(404, { title: "Not Found", status: 404, detail: "the cluster has no intent" });
       return json(200, { items: [] });
     }),
@@ -110,6 +118,7 @@ afterEach(() => {
   newest = 0;
   saveAnswer = (path) => (path.endsWith("/layers") ? json(201, { id: `ly-${sent.length}` }) : json(201, { id: "in-1" }));
   declared = false;
+  versionsFail = false;
 });
 
 describe("import from the cluster", () => {
@@ -161,6 +170,50 @@ describe("import from the cluster", () => {
     await waitFor(() => expect(sent.length).toBe(4));
     expect(sent.slice(2).map((s) => s.key)).toEqual(first);
     expect(await screen.findByText("No intent declared", {}, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it("keeps the message, the ticks and the keys of a part-way save when the versions could not be read", async () => {
+    versionsFail = true;
+    let refuse = true;
+    saveAnswer = (path) => (path.endsWith("/layers") && refuse ? json(503, { title: "Service Unavailable", status: 503, detail: "the store is busy" }) : json(201, { id: "x" }));
+    hub();
+    show("/clusters/cl-a/intent/import");
+    // The versions are unknown: the button names no version.
+    fireEvent.click(await screen.findByRole("button", { name: "Save 2 parts" }, { timeout: 3000 }));
+    expect((await screen.findByRole("alert", {}, { timeout: 3000 })).textContent).toContain("1 of 2 saved; Role: control planes: the store is busy. Save again to go on.");
+    // The failing read of the versions is read again after the save, late: the page stays.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByRole("alert")?.textContent ?? "no alert").toContain("1 of 2 saved");
+    expect((screen.getByRole("checkbox", { name: /One machine/ }) as HTMLInputElement).checked).toBe(false);
+    const first = sent.map((s) => s.key);
+    refuse = false;
+    fireEvent.click(screen.getByRole("button", { name: "Save 2 parts" }));
+    await waitFor(() => expect(sent.length).toBe(4));
+    expect(sent.slice(2).map((s) => s.key)).toEqual(first);
+  });
+
+  it("says what the hub refused, and offers no retry for it", async () => {
+    saveAnswer = (path) =>
+      path.endsWith("/layers")
+        ? json(422, { title: "Unprocessable Entity", status: 422, detail: "the intent's text was refused", refused: [{ line: 3, path: "machine.nodeLabels.zone", reason: "keyMaterial" }] })
+        : json(201, { id: "in-1" });
+    hub();
+    show("/clusters/cl-a/intent/import");
+    fireEvent.click(await screen.findByRole("button", { name: "Save as versions 1–2" }, { timeout: 3000 }));
+    const alert = (await screen.findByRole("alert", {}, { timeout: 3000 })).textContent ?? "";
+    expect(alert).toContain("Role: control planes: the intent's text was refused (machine.nodeLabels.zone)");
+    expect(alert).not.toContain("Save again");
+  });
+
+  it("after a whole save, the page opened again reads the proposal afresh and offers no save", async () => {
+    hub();
+    show("/clusters/cl-a/intent/import");
+    fireEvent.click(await screen.findByRole("button", { name: "Save as versions 1–2" }, { timeout: 3000 }));
+    await waitFor(() => expect(sent.length).toBe(2));
+    fireEvent.click(await screen.findByRole("link", { name: "Import from the cluster" }, { timeout: 3000 }));
+    expect(await screen.findByText(/the import makes the first version only/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Save/ })).toBeNull();
+    expect(sent.length).toBe(2);
   });
 
   it("names the versions the save takes after those the cluster had", async () => {
