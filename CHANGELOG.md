@@ -3,7 +3,17 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.6
+
+A pre-release in which a cluster in the manage mode can be upgraded to a
+newer Talos from the hub: an upgrade request, run by the cluster's own
+agent machine by machine, with the installer's signature checked in the
+agent, the etcd gate read right before each control plane's reboot, and a
+drain by eviction. The console gains a wizard and an upgrade's page. The
+manage mode gains a ClusterRole for the drain and a toleration of a
+cordoned node: run `minosctl manage on` again (see the upgrade notes).
+The API gains the resources `upgrade-requests` and `upgrade-targets`; no
+existing operation changes in a way that breaks a client.
 
 ### API
 
@@ -177,7 +187,7 @@ Each release upgrades in place from the previous one. Every version has
   container.
 - Correction: the notes of 0.2.0-alpha.4 listed this
   installation, but it was not in that release nor in 0.2.0-alpha.5; it
-  comes with the next.
+  is in this one.
 
 ### Fixed
 
