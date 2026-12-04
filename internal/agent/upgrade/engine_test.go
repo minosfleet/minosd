@@ -282,8 +282,10 @@ func TestAMachinesFailures(t *testing.T) {
 		{"the pull fails", func(m *fm) { m.pullFails = true }, "failed/pullFailed", EndMachineFailed, []string{"pull"}},
 		{"the installer fails", func(m *fm) { m.installExit = 1 }, "failed/installFailed", EndMachineFailed, []string{"pull", "install"}},
 		{"the installer's end is lost", func(m *fm) { m.installLost = true }, "failed/installNotAnswered", EndMachineFailed, []string{"pull", "install"}},
-		{"the drain times out", func(m *fm) { m.drainTimeout = true }, "installedNotRebooted/drainBlocked", EndDrainBlocked, []string{"pull", "install", "cordon", "drain"}},
-		{"the drain fails", func(m *fm) { m.drainFails = true }, "installedNotRebooted/drainFailed", EndMachineFailed, []string{"pull", "install", "cordon", "drain"}},
+		// Given up before its reboot: the node the run cordoned is uncordoned again.
+		{"the drain times out", func(m *fm) { m.drainTimeout = true }, "installedNotRebooted/drainBlocked", EndDrainBlocked, []string{"pull", "install", "cordon", "drain", "uncordon"}},
+		{"the drain fails", func(m *fm) { m.drainFails = true }, "installedNotRebooted/drainFailed", EndMachineFailed, []string{"pull", "install", "cordon", "drain", "uncordon"}},
+		{"the drain fails and so does the uncordon", func(m *fm) { m.drainFails, m.uncordonFails = true, true }, "installedNotRebooted/uncordonFailed", EndMachineFailed, []string{"pull", "install", "cordon", "drain", "uncordon", "uncordon", "uncordon", "uncordon", "uncordon"}},
 		{"the machine does not reboot", func(m *fm) { m.ignoresBoot = true }, "installedNotRebooted/rebootNotSeen", EndMachineFailed, []string{"pull", "install", "cordon", "drain", "reboot"}},
 		{"the machine does not come back", func(m *fm) { m.neverBack = true }, "failed/machineNotBack", EndMachineFailed, []string{"pull", "install", "cordon", "drain", "reboot"}},
 		{"Talos rolls the machine back", func(m *fm) { m.rollsBack = true }, "rolledBackByTalos/rolledBackByTalos", EndRolledBack, []string{"pull", "install", "cordon", "drain", "reboot"}},
@@ -304,8 +306,9 @@ func TestAMachinesFailures(t *testing.T) {
 				}
 			}
 			eq(t, "its writes", mine, tc.writes)
-			// The node of a machine that did not end done stays cordoned.
-			if c.cordoned["10.0.1.10"] != slices.Contains(tc.writes, "cordon") {
+			// The node of a machine that did not end done stays cordoned,
+			// unless the run gave it back before the reboot.
+			if c.cordoned["10.0.1.10"] != (slices.Contains(tc.writes, "cordon") && (!slices.Contains(tc.writes, "uncordon") || tc.state == "installedNotRebooted/uncordonFailed")) {
 				t.Errorf("cordoned: %v", c.cordoned["10.0.1.10"])
 			}
 			for _, a := range []string{"10.0.1.11", "10.0.1.12", "10.0.0.10"} {
@@ -411,8 +414,8 @@ func TestATakeover(t *testing.T) {
 	r := req()
 	r.Last = []MachineStep{
 		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
-		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, FromVersion: from, InstalledDigest: digest, Started: began},
-		{Machine: "10.0.0.12", ControlPlane: true, State: Draining, FromVersion: from, InstalledDigest: digest},
+		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: began},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Draining, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest},
 	}
 	rep := engine(t, c, "10.0.1.11").Run(context.Background(), r, Control{})
 	if rep.End != "" {

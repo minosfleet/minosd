@@ -105,7 +105,7 @@ func TestATakeoverWaitsForTheRebootAsked(t *testing.T) {
 	r := req()
 	r.Last = []MachineStep{
 		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
-		{Machine: "10.0.1.10", State: Rebooting, FromVersion: from, InstalledDigest: digest, Started: began},
+		{Machine: "10.0.1.10", State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: began},
 	}
 	c.cordoned["10.0.1.10"] = true
 	rep := e.Run(context.Background(), r, Control{})
@@ -163,7 +163,7 @@ func TestAControlPlaneBootingAtATakeoverIsJudgedFirst(t *testing.T) {
 	r := req()
 	r.Last = []MachineStep{
 		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
-		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, FromVersion: from, InstalledDigest: digest, Started: c.clock.Add(-5 * time.Minute)},
+		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: c.clock.Add(-5 * time.Minute)},
 	}
 	rep := e.Run(context.Background(), r, Control{})
 	if rep.End != "" || rep.Refused != "" || states(rep)["10.0.0.11"] != "done/" || c.cordoned["10.0.0.11"] {
@@ -203,21 +203,27 @@ func TestATakeoverRefusalAfterAChange(t *testing.T) {
 	}
 }
 
-// Cordon ownership at a takeover: a node is uncordoned only when the report
-// said the run cordoned it; never one of a machine the report left
-// installed, nor without drain.
+// Cordon ownership at a takeover: a node is uncordoned only when the
+// report's word says the request cordoned it (cordonedByRun); never when it
+// says cordoning (the cordon's answer was not heard), cordonedBefore or
+// nothing, nor for a machine the report left installed, nor without drain.
 func TestCordonOwnershipAtATakeover(t *testing.T) {
 	for _, tc := range []struct {
 		last  State
+		why   Reason
 		drain bool
 		stays bool
 	}{
-		{Installed, true, true},
-		{Cordoned, true, false},
-		{Draining, true, false},
-		{Rebooting, true, false},
-		{Checking, true, false},
-		{Rebooting, false, true},
+		{Installed, "", true, true},
+		{Cordoned, ReasonCordonedByRun, true, false},
+		{Draining, ReasonCordonedByRun, true, false},
+		{Rebooting, ReasonCordonedByRun, true, false},
+		{Checking, ReasonCordonedByRun, true, false},
+		{Rebooting, ReasonCordonedByRun, false, true},
+		{Cordoned, ReasonCordoning, true, true},
+		{Draining, ReasonCordonedBefore, true, true},
+		{Rebooting, ReasonCordonedBefore, true, true},
+		{Checking, "", true, true},
 	} {
 		c := newCluster(1, 1)
 		c.m("10.0.0.10").version, c.m("10.0.1.10").version = target, target
@@ -225,10 +231,10 @@ func TestCordonOwnershipAtATakeover(t *testing.T) {
 		c.m("10.0.1.10").bootAt = c.clock
 		r := req()
 		r.Drain = tc.drain
-		r.Last = []MachineStep{{Machine: "10.0.1.10", State: tc.last, FromVersion: from, Started: c.clock.Add(-time.Hour)}}
+		r.Last = []MachineStep{{Machine: "10.0.1.10", State: tc.last, Reason: tc.why, FromVersion: from, Started: c.clock.Add(-time.Hour)}}
 		rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{})
 		if rep.End != "" || c.cordoned["10.0.1.10"] != tc.stays {
-			t.Errorf("last %s, drain %v: ended %q, cordoned %v, want %v", tc.last, tc.drain, rep.End, c.cordoned["10.0.1.10"], tc.stays)
+			t.Errorf("last %s/%s, drain %v: ended %q, cordoned %v, want %v", tc.last, tc.why, tc.drain, rep.End, c.cordoned["10.0.1.10"], tc.stays)
 		}
 	}
 	// A fresh run says it cordons before it does.
@@ -237,7 +243,7 @@ func TestCordonOwnershipAtATakeover(t *testing.T) {
 	engine(t, c, "10.0.0.10").Run(context.Background(), req(), Control{Report: func(rep Report) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if states(rep)["10.0.1.10"] == "cordoned/" && !c.cordoned["10.0.1.10"] {
+		if states(rep)["10.0.1.10"] == "cordoned/cordoning" && !c.cordoned["10.0.1.10"] {
 			saw = true
 		}
 	}})
@@ -472,6 +478,40 @@ func TestTheAdaptersParsing(t *testing.T) {
 	} {
 		if got := configuredKubelet([]byte(text)); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
+// The word on the step from the cordon to the machine's end says who
+// cordoned the node: cordonedByRun when the run did, cordonedBefore when it
+// was cordoned before; a drain that fails gives back the node the run
+// cordoned and leaves the other cordoned.
+func TestTheStepSaysWhoCordoned(t *testing.T) {
+	for _, before := range []bool{false, true} {
+		c := newCluster(1, 1)
+		c.m("10.0.1.10").cordonedYet = before
+		seen := map[string]bool{}
+		engine(t, c, "10.0.0.10").Run(context.Background(), req(), Control{Report: func(rep Report) {
+			seen[states(rep)["10.0.1.10"]] = true
+		}})
+		who := "cordonedByRun"
+		if before {
+			who = "cordonedBefore"
+		}
+		for _, s := range []string{"draining/" + who, "rebooting/" + who, "checking/" + who} {
+			if !seen[s] {
+				t.Errorf("cordoned before %v: %s was never reported: %v", before, s, seen)
+			}
+		}
+	}
+	for _, before := range []bool{false, true} {
+		c := newCluster(1, 1)
+		c.m("10.0.1.10").cordonedYet = before
+		c.m("10.0.1.10").drainFails = true
+		engine(t, c, "10.0.0.10").Run(context.Background(), req(), Control{})
+		gaveBack := slices.Contains(c.written("uncordon"), "10.0.1.10")
+		if gaveBack == before {
+			t.Errorf("cordoned before %v, the drain failed: uncordoned %v", before, gaveBack)
 		}
 	}
 }

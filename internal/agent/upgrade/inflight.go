@@ -10,9 +10,10 @@ import (
 // checking), in the run's order, one at a time; false stops the run.
 //
 // A machine that runs the target now rebooted into it: its gates are
-// waited for and its node is uncordoned when the report said it was
-// cordoned (cordoned, draining, rebooting or checking, with a request that
-// drains), never otherwise. A machine on its old version that was
+// waited for and its node is uncordoned only when the report's word says
+// the request cordoned it (cordonedByRun, with a request that drains):
+// never when it says cordoning (the cordon's answer was not heard) or
+// cordonedBefore. A machine on its old version that was
 // installed, cordoned or draining is installed again by the plan. One
 // reported rebooting or checking on its old version has booted when its
 // boot time is after the step's start, or when its boot ID differs from
@@ -50,7 +51,7 @@ func (r *run) judge(ctx context.Context, en *entry) (ok bool) {
 			ok = r.fail(en, Failed, ReasonUnexpected)
 		}
 	}()
-	en.uncordon = r.req.Drain && en.last != Installed
+	en.uncordon = r.req.Drain && en.takenCordonedByRun
 	tag, read := r.versionWithin(ctx, en, e.cfg.Now().Add(e.cfg.BootWait))
 	switch {
 	case ctx.Err() != nil:
