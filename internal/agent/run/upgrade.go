@@ -137,6 +137,13 @@ func (r *upgradeRun) taken(seq uint64, sent time.Time) {
 	}
 }
 
+// tookAny says whether the hub took any report of the run.
+func (r *upgradeRun) tookAny() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.took > 0
+}
+
 func (r *upgradeRun) tookSince(seq uint64) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -218,6 +225,13 @@ func (a *Agent) upgradeHeld() {
 		a.fenceUp(errFenceStopped)
 	case !a.session || run.epoch != a.epoch:
 		a.fenceUp(errFenceSession)
+	case run.fence.Err() != nil && !run.dropped && !run.tookAny():
+		// Fenced before the hub took any report of it: it changed nothing,
+		// and its end would end a request the hub gives again (a takeover
+		// is given until a report is taken). It is reported no more; the
+		// next offer of the request is a run of its own.
+		a.log.Warn("agent: the upgrade request was fenced before the hub took a report of it; it is reported no more", "request", run.request)
+		run.dropped = true
 	}
 	if (run.dropped || run.endTaken) && run.ended() {
 		a.up = nil
@@ -367,6 +381,10 @@ func (a *Agent) upgradeTaken(run *upgradeRun) func(context.Context) error {
 // nothing changed for ApplyBeat; now sends even then.
 func (a *Agent) reportUpgrade(ctx context.Context, now bool) (time.Duration, bool) {
 	run := a.up
+	if run.fence.Err() != nil && !run.tookAny() {
+		// Read right before the send: upgradeHeld drops it at the next step.
+		return 0, false
+	}
 	p, has, changed, seq := run.report()
 	if !has || (!now && !changed && a.now().Sub(run.sentAt) < a.cfg.ApplyBeat) {
 		return 0, false
