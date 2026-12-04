@@ -606,8 +606,9 @@ release says that it runs them; this is the hub's side.
    nor while a request the hub ended may still run unheard (item 5). A
    request of every machine is given as a request of the machines of the
    hub's view at that moment, by their addresses (it is frozen then): a
-   machine that joins later is `notChosen`, and the request waits while the
-   view names no machine, names one by no address, or names more than 256.
+   machine that joins later is `notChosen`. The request waits while the
+   view names no machine yet, and fails `refused` at once (nothing done)
+   when the view names a machine by no address or more than 256 machines.
    The request is then sent, and given again only to the same session (its
    answer may have been lost); asked for from another session, a sent
    request fails `agentLost` at once. A sent request a caller canceled is
@@ -620,17 +621,26 @@ release says that it runs them; this is the hub's side.
    **A takeover.** A request that runs or waits paused when its session
    ends (the agent's pod restarted, or the machine it ran on rebooted) is
    given, in the poll of the cluster's next session that said the manage
-   mode and `upgrade_requests`, as `Upgrade` with `last` (the hub's last
-   taken step of each machine) and `resumed` (a caller resumed its pause
-   already). The request's session moves to the new one: reports of the
+   mode and `upgrade_requests`, once nothing was heard of it for two
+   minutes (two report periods; a rule on the stored request, so it holds
+   across hub processes), as `Upgrade` with `takeover`, `last` (the hub's
+   last taken step of each machine, possibly none) and `resumed` (a caller
+   resumed its pause already). Until then that session is given nothing.
+   The earlier agent process stops changing machines when it loses its
+   Lease or session, and the engine begins no machine before a report of
+   its own session was taken. The request's session moves to the new one: reports of the
    earlier session are fenced, or `Unknown` at a hub that still holds that
    session active. Each poll of the new session is given the takeover again
    until that session reports the request. The bound of a quiet agent counts
    again from the move, once for each session that reported: a session that
    was given the takeover and never reported gives the next one no more
-   time. A request taken over while paused, not resumed, shows `running`
-   until the new session reports `paused` again; until a caller resumes it,
-   a report that has begun more than one worker is refused (in any phase).
+   time. A request taken over while paused, not resumed, stays `paused`:
+   until a caller resumes it, a report of the new session in which any
+   machine, control planes included, left the state the hub kept is
+   refused with stop (a pending machine found `alreadyAt` or `skipped`
+   moved nothing), and a report that moves nothing leaves it paused. The
+   agent pauses before it changes any machine on such a takeover. A
+   `paused` report taken again clears the resume a caller gave before.
    A session that does not say `upgrade_requests` ends the request
    `agentLost` at its `Hello`, as before.
 3. A caller's resume of a paused request is given as `UpgradeResume(request)`
@@ -656,8 +666,10 @@ release says that it runs them; this is the hub's side.
    the hub's copy equal). The machines are the cluster's (its view, the
    machines the request runs on, or named by an earlier report of the
    request); a request names the machines it does not run on only as
-   `notChosen`, and those it runs on never so. A report of the run (not its
-   end) that names no machine leaves the machines as they were. A report of
+   `notChosen`, and those it runs on never so. A report that names no
+   machine, an end included, leaves the machines as they were; an end
+   `pathRefused`, `signatureRefused` or `refused` is held to the machines
+   kept from earlier reports too. A report of
    another session than the one the request was given to, or of a request
    the cluster does not have, is answered `Unknown`; one outside the rules
    is refused (`request` or `report`) with `Minosd-Upgrade-Stop: 1`. A

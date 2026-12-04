@@ -23,8 +23,13 @@ emptied the request's machines.
 
 - **Takeover.** A request that runs or is paused when its session ends is
   given, in the poll of the cluster's next session that said the manage
-  mode and `upgrade_requests`, with the last step the hub took of each
-  machine (`last`) and whether its pause was resumed (`resumed`). Its
+  mode and `upgrade_requests`, once nothing was heard of it for two report
+  periods (two minutes; the agent reports at least every minute), with the
+  last step the hub took of each machine (`last`), whether its pause was
+  resumed (`resumed`) and the flag `takeover`, true also when `last` is
+  empty. The two minutes are a rule on what the store holds, so they hold
+  across hub processes on one database; until then the new session is
+  given nothing. Its
   session moves to the new one; reports of the earlier one are refused
   from then on. The new session's polls are given the takeover until it
   reports. The bound of a quiet agent counts again from the move, once
@@ -32,11 +37,15 @@ emptied the request's machines.
   report cannot keep a request open. A request not yet taken (`sent`)
   still ends `agentLost` in another session, as before. While the request
   is open nothing else is given.
-- **A paused request taken over** shows `running` until the new session
-  reports `paused` again (the agent's run begins with a running report);
-  until a caller resumes it, the hub refuses any report that has begun
-  more than one worker, so the pause is held by the machines, not only by
-  the phase.
+- **A paused request taken over** that nobody resumed stays paused. Until
+  a caller resumes it, a report of the new session is refused with stop
+  when any machine, control planes included, leaves the state the hub
+  kept for it (a pending machine found at the version, or skipped by the
+  run's end, changes nothing). The agent's engine, on such a takeover,
+  pauses before it changes any machine, and counts a worker done in
+  `last` as the first worker, also when it is its own machine. A paused
+  report taken again clears `resumed`, so that a late copy of a report
+  from before the pause cannot leave the request resumed.
 - **A request the hub ended holds the cluster.** One the agent had begun
   (a report of it was taken) and the hub ended without the agent's own end
   holds the cluster until that end, or for its drain timeout and ten
@@ -50,11 +59,23 @@ emptied the request's machines.
   machine, names one by no address, or names more than 256, the request
   waits (and ends `notTaken` after thirty minutes): an empty list would
   read as every machine, and a machine left out would not be upgraded.
+  Revised: only a view that names no machine yet makes it wait; one that
+  names more than 256 machines, or a machine by no address, ends it at
+  once `failed` with the reason `refused` (nothing was done), so that it
+  does not hold the cluster for thirty minutes.
 - **A machine's reason** is a word of the agent's closed list; a test
-  holds the hub's copy equal to the agent's. A report of the run that
-  names no machine keeps the machines.
+  holds the hub's copy equal to the agent's, and fails when the agent's
+  list is not in the tree. A report that names no machine, its end
+  included, keeps the machines; an end "refused before any machine"
+  (`pathRefused`, `signatureRefused`, `refused`) is judged over the kept
+  machines too, so a run that changed a machine never ends so.
 
 ## Consequences
+
+- The earlier agent process must stop changing machines when it loses its
+  Lease or its session, and the engine begins no machine before a report
+  of its own session was taken (its Proceed): the two minutes of quiet
+  are not a lock, only the time such a process has to see that it lost.
 
 - The agent's engine must take `last` and `resumed`, report the takeover
   promptly, and never run the same request twice in one session (each

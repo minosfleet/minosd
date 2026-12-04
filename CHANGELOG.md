@@ -73,20 +73,23 @@ Each release upgrades in place from the previous one. Every version has
   `agentCannotUpgrade`.
 - Upgrade requests are taken over by the agent's next session: a request
   that runs or is paused when its agent's session ends (its pod restarted,
-  or the machine it ran on rebooted) is given to the cluster's next session
-  that runs upgrade requests, with the last step of each machine and
-  whether its pause was resumed, before its ten minutes run out; reports
-  of the earlier session are refused from then on. A request of every
-  machine is given for the machines of the cluster's view at that moment:
-  a machine that joins later is `notChosen`, and the request is `done`
-  when every machine of that list is. A request the hub ended (`agentLost`)
-  after the agent began it holds the cluster, until the agent reports its
-  end or for its drain timeout and ten minutes: no apply request, agent
-  update or other upgrade request is given meanwhile. A machine's reason
-  must be a word of the agent's list; a report that names no machine keeps
-  the machines; before a caller resumes a paused request, a report that
-  has begun a second worker is refused. Still no agent of this release
-  runs upgrade requests.
+  or the machine it ran on rebooted) and was not heard of for two minutes
+  is given to the cluster's next session that runs upgrade requests, with
+  the last step of each machine and whether its pause was resumed, before
+  its ten minutes run out; reports of the earlier session are refused from
+  then on. A paused request nobody resumed stays paused across a takeover,
+  and a report that moves any machine before the resume is refused; the
+  agent's engine pauses before it changes any machine on such a takeover.
+  A request of every machine is given for the machines of the cluster's
+  view at that moment: a machine that joins later is `notChosen`, and the
+  request is `done` when every machine of that list is; a view of more
+  than 256 machines, or with a machine named by no address, ends it
+  `refused` at once. A request the hub ended (`agentLost`) after the agent
+  began it holds the cluster, until the agent reports its end or for its
+  drain timeout and ten minutes: no apply request, agent update or other
+  upgrade request is given meanwhile. A machine's reason must be a word of
+  the agent's list; a report that names no machine, an end included, keeps
+  the machines. Still no agent of this release runs upgrade requests.
 ### Manage mode
 
 - An engine for Talos upgrades, not yet run by the agent: it checks the
