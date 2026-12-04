@@ -416,7 +416,7 @@ function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster;
             {AT_ONCE.map((v) => (
               <label key={v}>
                 <input type="radio" name={batches} checked={opts.atOnce === v} onChange={() => set({ ...opts, atOnce: v })} />
-                {v.replace("%", " %")}
+                {v.replace(/%$/, " %")}
               </label>
             ))}
           </div>

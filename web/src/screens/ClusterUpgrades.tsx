@@ -224,7 +224,7 @@ function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[
   const reached = r.machines.filter((m) => m.state !== "notChosen");
   const cps = reached.filter((m) => m.controlPlane);
   const ws = reached.filter((m) => !m.controlPlane);
-  const at = r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace("%", " %")} at once` : "one at a time";
+  const at = r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace(/%$/, " %")} at once` : "one at a time";
   return [
     { title: "Control planes, one at a time", ms: cps },
     { title: "First worker, alone", ms: ws.slice(0, 1) },
