@@ -110,7 +110,7 @@ var machineUpgradeReasons = map[string]bool{
 	"notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
 	"signatureMissing": true, "signatureInvalid": true, "signerNotFactory": true, "otherDigest": true, "notSignature": true,
 	"otherInstaller": true, "notHealthyBefore": true, "versionChanged": true, "etcdUnhealthy": true, "pullFailed": true,
-	"installFailed": true, "installNotAnswered": true, "cordonFailed": true, "drainBlocked": true, "drainFailed": true,
+	"installFailed": true, "installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true,
 	"bootIDUnread": true, "rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true,
 	"gatesFailed": true, "uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true,
 }
