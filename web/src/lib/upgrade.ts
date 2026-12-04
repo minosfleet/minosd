@@ -76,7 +76,7 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
     case "agentObserves":
       return "The agent observes: switch Management on.";
     case "agentCannotUpgrade":
-      return "The agent does not run upgrades: update it.";
+      return "The agent does not run upgrades: run minosctl manage on with this release.";
     case "nothingOpen":
       return "No apply, agent update or upgrade is running.";
     case "upgradeOpen":
@@ -389,7 +389,7 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined): s
     case "notPaused":
       return "It is not paused, or a stop was asked: nothing to resume.";
     case "agentCannotUpgrade":
-      return "The agent does not run upgrades: update it first.";
+      return "The agent does not run upgrades: run minosctl manage on with this release first.";
     default:
       return c ? `The hub refused it (${c}).` : "The hub refused it.";
   }

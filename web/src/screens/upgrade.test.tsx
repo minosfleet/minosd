@@ -222,7 +222,7 @@ describe("the wizard", () => {
     targets = () => json(200, { ...baseTargets, versions: baseTargets.versions.map((v) => ({ ...v, checks: { ...v.checks, agent: { result: "fail", reason: "agentCannotUpgrade" } } })) });
     hub();
     show("/clusters/cl-a/upgrades/new?step=version");
-    await screen.findByText("The agent does not run upgrades: update it.");
+    await screen.findByText("The agent does not run upgrades: run minosctl manage on with this release.");
     const group = screen.getByRole("radiogroup", { name: "Talos versions, newest first" });
     expect((within(group).getAllByRole("radio") as HTMLInputElement[]).every((r) => r.disabled)).toBe(true);
   });
