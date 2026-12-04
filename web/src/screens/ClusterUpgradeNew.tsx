@@ -487,7 +487,10 @@ function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster;
                 onChange={(e) => set({ ...opts, schematic: e.target.value, confirmed: false })}
               />
               <Alert tone="warn" title="Extensions may change">
-                <p>Every chosen machine installs this schematic: its extensions change to this one's. Only official extensions are accepted.</p>
+                <p>
+                  Every chosen machine installs this schematic: its extensions change to this one's. Only official extensions are accepted. A machine without a
+                  schematic of its own loses anything else its image carried.
+                </p>
                 <p>
                   <label className="chkl">
                     <input type="checkbox" checked={opts.confirmed} onChange={(e) => set({ ...opts, confirmed: e.target.checked })} />

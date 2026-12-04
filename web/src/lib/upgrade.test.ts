@@ -49,7 +49,7 @@ describe("the words of each closed list", () => {
     }
   });
   it("every refusal of a machine's installer has its words", () => {
-    for (const r of ["schematicUnknown", "extensionsNoSchematic", "schematicNotAcknowledged", "schematicNotExtensionsOnly", "stockOtherArch", "notFactory", "secureBoot", "platformUnknown", "installerNotFound"]) {
+    for (const r of ["schematicUnknown", "extensionsNoSchematic", "schematicNotAcknowledged", "schematicNotExtensionsOnly", "ownSchematicNotExtensionsOnly", "stockOtherArch", "notFactory", "secureBoot", "platformUnknown", "installerNotFound"]) {
       expect(machineReasonWords(r), r).not.toBe(r);
     }
   });

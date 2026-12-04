@@ -107,9 +107,12 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// extensions alone, checks the factory's signature for it as for
 		// the machine's own, and refuses a machine whose own schematic
 		// differs unless the owner acknowledged it
-		// ("upgrade.schematic_override"). The hub can change a machine's
-		// extensions, never its kernel arguments, configuration, overlay,
-		// an image or the factory.
+		// ("upgrade.schematic_override"). The hub can add official
+		// extensions and nothing else (no kernel argument, configuration,
+		// overlay, image or factory); it cannot remove more than official
+		// extensions from a machine whose own schematic the agent reads
+		// (refused); on a machine without a readable schematic an
+		// acknowledged override installs official extensions only.
 		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request upgrade.allow_two_control_planes upgrade.batch_count upgrade.batch_percent upgrade.drain upgrade.drain_timeout_seconds upgrade.kind upgrade.last.control_plane upgrade.last.ended_micros upgrade.last.from_version upgrade.last.installed_digest upgrade.last.machine upgrade.last.reason upgrade.last.started_micros upgrade.last.state upgrade.machines upgrade.pause_after_first_worker upgrade.request upgrade.resumed upgrade.schematic upgrade.schematic_override upgrade.takeover upgrade.to_version upgrade_resume.request",
 		// The receipt of a report with "stop" (the owner canceled, or the
 		// hub no longer follows the request), "fenced", or "unknown"
