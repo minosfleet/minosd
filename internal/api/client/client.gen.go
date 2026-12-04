@@ -2499,6 +2499,8 @@ const (
 	UpgradeCheckReasonTargetUnknown           UpgradeCheckReason = "targetUnknown"
 	UpgradeCheckReasonTwoControlPlanes        UpgradeCheckReason = "twoControlPlanes"
 	UpgradeCheckReasonUpgradeOpen             UpgradeCheckReason = "upgradeOpen"
+	UpgradeCheckReasonViewNotCurrent          UpgradeCheckReason = "viewNotCurrent"
+	UpgradeCheckReasonWouldDowngrade          UpgradeCheckReason = "wouldDowngrade"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeCheckReason enum.
@@ -2547,6 +2549,10 @@ func (e UpgradeCheckReason) Valid() bool {
 	case UpgradeCheckReasonTwoControlPlanes:
 		return true
 	case UpgradeCheckReasonUpgradeOpen:
+		return true
+	case UpgradeCheckReasonViewNotCurrent:
+		return true
+	case UpgradeCheckReasonWouldDowngrade:
 		return true
 	default:
 		return false
@@ -2808,6 +2814,24 @@ func (e UserSort) Valid() bool {
 	case UserSortMinusCreatedAt:
 		return true
 	case UserSortMinusDisplayName:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VersionListUnavailable.
+const (
+	VersionListNoSource   VersionListUnavailable = "noSource"
+	VersionListUnreadable VersionListUnavailable = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the VersionListUnavailable enum.
+func (e VersionListUnavailable) Valid() bool {
+	switch e {
+	case VersionListNoSource:
+		return true
+	case VersionListUnreadable:
 		return true
 	default:
 		return false
@@ -5637,17 +5661,43 @@ type UpgradeTargets struct {
 	// NotChecked What the hub does not check: always both, so that a client says so instead of showing them as passed.
 	NotChecked []UpgradeNotChecked `json:"notChecked"`
 
+	// ObservedAt When the cluster's view the checks read was reported by its agent; absent when it never reported.
+	ObservedAt *time.Time `json:"observedAt,omitempty"`
+
 	// Source Where the hub read the list of Talos versions.
 	Source TalosVersionSource `json:"source"`
 
 	// Stale The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy.
 	Stale bool `json:"stale"`
 
+	// Truncated More versions qualified than the 100 listed: the oldest were left out.
+	Truncated bool `json:"truncated"`
+
 	// Versions The stable versions of the list newer than the oldest Talos version a machine of the cluster
 	// runs (every stable version of the list when no machine's version is known), newest first, at
-	// most 100. Empty when every machine runs the newest. Pre-releases are left out: a request names
-	// one with allowPreRelease.
+	// most 100 (truncated says when more qualified). A version older than some machine's is listed
+	// with path fail (wouldDowngrade). Empty when every machine runs the newest. Pre-releases are left
+	// out: a request names one with allowPreRelease.
 	Versions []UpgradeTarget `json:"versions"`
+}
+
+// UpgradeTargetsProblem Problem details of a read of upgrade targets the hub cannot answer because it has no list of Talos
+// versions (502): versionList says why, so that a client tells it from a 502 of a proxy in front.
+type UpgradeTargetsProblem struct {
+	// Detail An explanation specific to this occurrence.
+	Detail *string `json:"detail,omitempty"`
+
+	// Status The HTTP status code.
+	Status int32 `json:"status"`
+
+	// Title A short summary of the problem type.
+	Title string `json:"title"`
+
+	// Type A URI reference that identifies the problem type.
+	Type *string `json:"type,omitempty"`
+
+	// VersionList Why the hub has no list of Talos versions (502).
+	VersionList VersionListUnavailable `json:"versionList"`
 }
 
 // User A person known to the hub, identified by the issuer and subject of their OpenID Connect identity.
@@ -5758,6 +5808,9 @@ type UserReplace struct {
 
 // UserSort defines model for UserSort.
 type UserSort string
+
+// VersionListUnavailable Why the hub has no list of Talos versions (502).
+type VersionListUnavailable string
 
 // IdempotencyKeyHeader defines model for IdempotencyKeyHeader.
 type IdempotencyKeyHeader = string
@@ -7496,9 +7549,9 @@ type ClientInterface interface {
 	// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
 	// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
 	// what is open. A version that passes every check can still be refused by the agent, which checks
-	// again before it changes any machine; notChecked says what only the agent checks. 502 when the
-	// hub cannot read its list of versions (the factory does not answer, or the file is not one) and
-	// holds no earlier copy.
+	// again before it changes any machine; notChecked says what only the agent checks. 502 with
+	// an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
+	// could not read the factory and holds no earlier copy.
 	GetUpgradeTargets(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteCluster performs a DELETE /api/v1alpha1/clusters/{id} (the `DeleteCluster` operationId) request.
@@ -9034,9 +9087,9 @@ func (c *Client) ResumeUpgradeRequest(ctx context.Context, clusterId string, id 
 // Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
 // each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
 // what is open. A version that passes every check can still be refused by the agent, which checks
-// again before it changes any machine; notChecked says what only the agent checks. 502 when the
-// hub cannot read its list of versions (the factory does not answer, or the file is not one) and
-// holds no earlier copy.
+// again before it changes any machine; notChecked says what only the agent checks. 502 with
+// an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
+// could not read the factory and holds no earlier copy.
 func (c *Client) GetUpgradeTargets(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetUpgradeTargetsRequest(c.Server, clusterId)
 	if err != nil {
@@ -15889,9 +15942,9 @@ type ClientWithResponsesInterface interface {
 	// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
 	// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
 	// what is open. A version that passes every check can still be refused by the agent, which checks
-	// again before it changes any machine; notChecked says what only the agent checks. 502 when the
-	// hub cannot read its list of versions (the factory does not answer, or the file is not one) and
-	// holds no earlier copy.
+	// again before it changes any machine; notChecked says what only the agent checks. 502 with
+	// an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
+	// could not read the factory and holds no earlier copy.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetUpgradeTargetsWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetUpgradeTargetsResponse, error)
@@ -21025,7 +21078,7 @@ type GetUpgradeTargetsResponse struct {
 	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
 	ApplicationproblemJSON500 *Problem
 	// ApplicationproblemJSON502 the response for an HTTP 502 `application/problem+json` response
-	ApplicationproblemJSON502 *Problem
+	ApplicationproblemJSON502 *UpgradeTargetsProblem
 	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
 	ApplicationproblemJSON503 *Problem
 }
@@ -21061,7 +21114,7 @@ func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON500() *Problem {
 }
 
 // GetApplicationproblemJSON502 returns the response for an HTTP 502 `application/problem+json` response
-func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON502() *Problem {
+func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON502() *UpgradeTargetsProblem {
 	return r.ApplicationproblemJSON502
 }
 
@@ -24809,9 +24862,9 @@ func (c *ClientWithResponses) ResumeUpgradeRequestWithResponse(ctx context.Conte
 // Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
 // each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
 // what is open. A version that passes every check can still be refused by the agent, which checks
-// again before it changes any machine; notChecked says what only the agent checks. 502 when the
-// hub cannot read its list of versions (the factory does not answer, or the file is not one) and
-// holds no earlier copy.
+// again before it changes any machine; notChecked says what only the agent checks. 502 with
+// an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
+// could not read the factory and holds no earlier copy.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetUpgradeTargetsWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetUpgradeTargetsResponse, error) {
@@ -29553,7 +29606,7 @@ func ParseGetUpgradeTargetsResponse(rsp *http.Response) (*GetUpgradeTargetsRespo
 		response.ApplicationproblemJSON500 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
-		var dest Problem
+		var dest UpgradeTargetsProblem
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

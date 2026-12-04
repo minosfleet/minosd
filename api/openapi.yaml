@@ -3987,9 +3987,9 @@ paths:
         Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
         each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
         what is open. A version that passes every check can still be refused by the agent, which checks
-        again before it changes any machine; notChecked says what only the agent checks. 502 when the
-        hub cannot read its list of versions (the factory does not answer, or the file is not one) and
-        holds no earlier copy.
+        again before it changes any machine; notChecked says what only the agent checks. 502 with
+        an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
+        could not read the factory and holds no earlier copy.
       parameters:
         - name: clusterId
           in: path
@@ -4034,11 +4034,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '502':
-          description: Server error
+          description: The hub has no list of Talos versions.
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Problem'
+                $ref: '#/components/schemas/UpgradeTargetsProblem'
         '503':
           description: Service unavailable.
           content:
@@ -11302,6 +11302,8 @@ components:
         - upgradeOpen
         - applyOpen
         - agentUpdateOpen
+        - wouldDowngrade
+        - viewNotCurrent
       description: 'Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.'
       x-enum-varnames:
         - UpgradeCheckReasonSupported
@@ -11326,6 +11328,8 @@ components:
         - UpgradeCheckReasonUpgradeOpen
         - UpgradeCheckReasonApplyOpen
         - UpgradeCheckReasonAgentUpdateOpen
+        - UpgradeCheckReasonWouldDowngrade
+        - UpgradeCheckReasonViewNotCurrent
     UpgradeCheckResult:
       type: string
       enum:
@@ -11784,6 +11788,7 @@ components:
         - source
         - listedAt
         - stale
+        - truncated
         - versions
         - notChecked
       properties:
@@ -11798,6 +11803,13 @@ components:
         stale:
           type: boolean
           description: 'The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy.'
+        observedAt:
+          type: string
+          format: date-time
+          description: When the cluster's view the checks read was reported by its agent; absent when it never reported.
+        truncated:
+          type: boolean
+          description: 'More versions qualified than the 100 listed: the oldest were left out.'
         versions:
           type: array
           items:
@@ -11806,8 +11818,9 @@ components:
           description: |-
             The stable versions of the list newer than the oldest Talos version a machine of the cluster
             runs (every stable version of the list when no machine's version is known), newest first, at
-            most 100. Empty when every machine runs the newest. Pre-releases are left out: a request names
-            one with allowPreRelease.
+            most 100 (truncated says when more qualified). A version older than some machine's is listed
+            with path fail (wouldDowngrade). Empty when every machine runs the newest. Pre-releases are left
+            out: a request names one with allowPreRelease.
         notChecked:
           type: array
           items:
@@ -11819,6 +11832,36 @@ components:
         The Talos versions an upgrade request may name for a cluster, newest first, each with the checks
         the hub can make of it now. Made at each read from the list of versions the hub holds and from
         what it holds of the cluster; nothing is asked of the cluster.
+    UpgradeTargetsProblem:
+      type: object
+      required:
+        - title
+        - status
+        - versionList
+      properties:
+        type:
+          type: string
+          description: A URI reference that identifies the problem type.
+          default: about:blank
+        title:
+          type: string
+          description: A short summary of the problem type.
+        status:
+          type: integer
+          format: int32
+          minimum: 100
+          maximum: 599
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: An explanation specific to this occurrence.
+        versionList:
+          $ref: '#/components/schemas/VersionListUnavailable'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Problem details of a read of upgrade targets the hub cannot answer because it has no list of Talos
+        versions (502): versionList says why, so that a client tells it from a 502 of a proxy in front.
     User:
       type: object
       required:
@@ -12014,6 +12057,15 @@ components:
         - -displayName
         - createdAt
         - -createdAt
+    VersionListUnavailable:
+      type: string
+      enum:
+        - noSource
+        - unreadable
+      description: Why the hub has no list of Talos versions (502).
+      x-enum-varnames:
+        - VersionListNoSource
+        - VersionListUnreadable
   securitySchemes:
     BearerAuth:
       type: http

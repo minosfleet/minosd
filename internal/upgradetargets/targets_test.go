@@ -3,6 +3,7 @@ package upgradetargets
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 )
@@ -15,7 +16,8 @@ func ptr[T any](v T) *T { return &v }
 func three() Cluster {
 	cp := Machine{ControlPlane: true, Talos: "v1.13.12", Kubelet: "v1.35.2"}
 	return Cluster{
-		Machines: []Machine{cp, cp, cp, {Talos: "v1.13.12", Kubelet: "v1.35.2"}},
+		ViewCurrent: true,
+		Machines:    []Machine{cp, cp, cp, {Talos: "v1.13.12", Kubelet: "v1.35.2"}},
 		Etcd: []server.EtcdMember{
 			{MemberId: "a", Healthy: ptr(true)}, {MemberId: "b", Healthy: ptr(true)}, {MemberId: "c", Healthy: ptr(true)},
 		},
@@ -38,51 +40,59 @@ func wantCheck(t *testing.T, what string, got server.UpgradeCheck, result server
 
 func TestPathCheck(t *testing.T) {
 	c := three()
-	wantCheck(t, "1.13 to 1.14", PathCheck("v1.14.7", c.Machines), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
+	wantCheck(t, "1.13 to 1.14", PathCheck("v1.14.7", c), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
 
 	// Talos 1.14 takes a host from 1.12.0 on: two machines on 1.11 are refused.
 	old := three()
 	old.Machines[0].Talos, old.Machines[3].Talos = "v1.11.6", "v1.11.6"
-	wantCheck(t, "1.11 to 1.14", PathCheck("v1.14.7", old.Machines), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 2)
+	wantCheck(t, "1.11 to 1.14", PathCheck("v1.14.7", old), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 2)
 
 	// A machine whose version is not known makes the path unknown, not passed.
 	quiet := three()
 	quiet.Machines[1].Talos = ""
-	wantCheck(t, "a version not known", PathCheck("v1.14.7", quiet.Machines), server.UpgradeCheckUnknown, server.UpgradeCheckReasonMachineVersionUnknown, 1)
+	wantCheck(t, "a version not known", PathCheck("v1.14.7", quiet), server.UpgradeCheckUnknown, server.UpgradeCheckReasonMachineVersionUnknown, 1)
 
 	// A refused machine wins over an unknown one.
 	both := three()
 	both.Machines[0].Talos, both.Machines[1].Talos = "v1.10.0", "not a version"
-	wantCheck(t, "refused and unknown", PathCheck("v1.14.7", both.Machines), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+	wantCheck(t, "refused and unknown", PathCheck("v1.14.7", both), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
 
 	// A minor the machinery's tables do not know is unknown, never passed.
-	wantCheck(t, "a minor newer than the tables", PathCheck("v1.99.0", c.Machines), server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, -1)
+	wantCheck(t, "a minor newer than the tables", PathCheck("v1.99.0", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, -1)
 
-	wantCheck(t, "no machine", PathCheck("v1.14.7", nil), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines, -1)
+	// A target older than a machine's version would take it back.
+	newer := three()
+	newer.Machines[0].Talos, newer.Machines[1].Talos = "v1.14.8", "v1.14.8"
+	wantCheck(t, "1.14.8 to 1.14.7", PathCheck("v1.14.7", newer), server.UpgradeCheckFail, server.UpgradeCheckReasonWouldDowngrade, 2)
+	same := three()
+	same.Machines[0].Talos = "v1.14.7"
+	wantCheck(t, "a machine at the target", PathCheck("v1.14.7", same), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
+
+	wantCheck(t, "no machine", PathCheck("v1.14.7", Cluster{ViewCurrent: true}), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines, -1)
 }
 
 func TestKubernetesCheck(t *testing.T) {
 	c := three()
-	wantCheck(t, "1.35 on Talos 1.14", KubernetesCheck("v1.14.7", c.Machines), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
+	wantCheck(t, "1.35 on Talos 1.14", KubernetesCheck("v1.14.7", c), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
 
 	// Talos 1.14 supports Kubernetes from 1.32.0: a kubelet of 1.31 is refused.
 	old := three()
 	old.Machines[3].Kubelet = "v1.31.4"
-	wantCheck(t, "1.31 on Talos 1.14", KubernetesCheck("v1.14.7", old.Machines), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+	wantCheck(t, "1.31 on Talos 1.14", KubernetesCheck("v1.14.7", old), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
 
 	// Talos 1.13 supports Kubernetes below 1.37.
 	newer := three()
 	for i := range newer.Machines {
 		newer.Machines[i].Kubelet = "v1.37.1"
 	}
-	wantCheck(t, "1.37 on Talos 1.13", KubernetesCheck("v1.13.13", newer.Machines), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 4)
+	wantCheck(t, "1.37 on Talos 1.13", KubernetesCheck("v1.13.13", newer), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 4)
 
 	quiet := three()
 	quiet.Machines[2].Kubelet = ""
-	wantCheck(t, "a kubelet not known", KubernetesCheck("v1.14.7", quiet.Machines), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 1)
+	wantCheck(t, "a kubelet not known", KubernetesCheck("v1.14.7", quiet), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 1)
 
-	wantCheck(t, "a minor newer than the tables", KubernetesCheck("v1.99.0", c.Machines), server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, -1)
-	wantCheck(t, "no machine", KubernetesCheck("v1.14.7", nil), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines, -1)
+	wantCheck(t, "a minor newer than the tables", KubernetesCheck("v1.99.0", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, -1)
+	wantCheck(t, "no machine", KubernetesCheck("v1.14.7", Cluster{ViewCurrent: true}), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines, -1)
 }
 
 func TestEtcdCheck(t *testing.T) {
@@ -115,6 +125,18 @@ func TestEtcdCheck(t *testing.T) {
 	none := three()
 	none.Etcd = nil
 	wantCheck(t, "no member reported", EtcdCheck(none), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNotReported, -1)
+}
+
+// A view of an earlier time is not judged: path, Kubernetes and etcd are
+// unknown while the agent does not report.
+func TestAViewNotCurrentIsNotJudged(t *testing.T) {
+	c := three()
+	c.ViewCurrent = false
+	wantCheck(t, "path", PathCheck("v1.14.7", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent, -1)
+	wantCheck(t, "kubernetes", KubernetesCheck("v1.14.7", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent, -1)
+	wantCheck(t, "etcd", EtcdCheck(c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent, -1)
+	// The hub's own records are current whatever the view.
+	wantCheck(t, "agent", AgentCheck(c), server.UpgradeCheckPass, server.UpgradeCheckReasonRunsUpgrades, -1)
 }
 
 func TestAgentCheck(t *testing.T) {
@@ -193,6 +215,12 @@ func TestTargets(t *testing.T) {
 	if got := Targets(many, Cluster{}); len(got) != MaxTargets || got[0].Version != "v1.14.300" {
 		t.Errorf("%d targets of 300, want %d from the newest", len(got), MaxTargets)
 	}
+	if a := Answer("cl-1", List{Versions: many}, Cluster{}); !a.Truncated || len(a.Versions) != MaxTargets {
+		t.Errorf("300 versions: truncated %v, %d listed", a.Truncated, len(a.Versions))
+	}
+	if a := Answer("cl-1", List{Versions: many[:MaxTargets]}, Cluster{}); a.Truncated {
+		t.Errorf("%d versions said truncated", MaxTargets)
+	}
 }
 
 func TestAnswerSaysWhatIsNotChecked(t *testing.T) {
@@ -200,7 +228,12 @@ func TestAnswerSaysWhatIsNotChecked(t *testing.T) {
 	if len(a.NotChecked) != 2 || a.NotChecked[0] != server.UpgradeNotCheckedInstaller || a.NotChecked[1] != server.UpgradeNotCheckedDisruptionBudgets {
 		t.Errorf("notChecked %v", a.NotChecked)
 	}
-	if a.ClusterId != "cl-1" || len(a.Versions) != 1 || a.Source != server.TalosVersionSourceFile {
+	if a.ClusterId != "cl-1" || len(a.Versions) != 1 || a.Source != server.TalosVersionSourceFile || a.ObservedAt != nil {
 		t.Errorf("answer %+v", a)
+	}
+	c := three()
+	c.ObservedAt = time.Date(2026, 12, 4, 9, 0, 0, 0, time.FixedZone("x", 3600))
+	if a := Answer("cl-1", List{Versions: []string{"v1.14.7"}}, c); a.ObservedAt == nil || !a.ObservedAt.Equal(c.ObservedAt) || a.ObservedAt.Location() != time.UTC {
+		t.Errorf("observedAt %v, want %v in UTC", a.ObservedAt, c.ObservedAt)
 	}
 }

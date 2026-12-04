@@ -27,6 +27,7 @@ func (s *Server) GetUpgradeTargets(ctx context.Context, req server.GetUpgradeTar
 		return server.GetUpgradeTargets404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
 	c := upgradetargets.Cluster{
+		ViewCurrent:    cl.Attachment.State == server.AttachmentStateConnected,
 		ApplyOnRequest: applySettingOf(cl) == server.OnRequest,
 		Manage:         cl.Attachment.Mode == server.Manage,
 		RunsUpgrades:   s.agentUpgrades[req.ClusterId] && cl.Attachment.Mode == server.Manage,
@@ -55,12 +56,16 @@ func (s *Server) GetUpgradeTargets(ctx context.Context, req server.GetUpgradeTar
 			c.AgentUpdateOpen = true
 		}
 	}
+	if cl.Observed != nil {
+		c.ObservedAt = cl.Observed.ObservedAt
+	}
 	src := s.talosVersions
 	s.mu.Unlock()
 
 	list, err := src.Versions(ctx)
 	if err != nil {
-		return server.GetUpgradeTargets502ApplicationProblemPlusJSONResponse(problem(502, "the server could not read its list of Talos versions")), nil
+		p := problem(502, "the server could not read its list of Talos versions")
+		return server.GetUpgradeTargets502ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, VersionList: server.VersionListUnreadable}, nil
 	}
 	return server.GetUpgradeTargets200JSONResponse(upgradetargets.Answer(req.ClusterId, list, c)), nil
 }

@@ -13,6 +13,13 @@ import (
 // returns the open check of its one version.
 func openOfTargets(t *testing.T, f *updFixture) server.UpgradeCheck {
 	t.Helper()
+	return targetsOf(t, f).Versions[0].Checks.Open
+}
+
+// targetsOf reads the upgrade targets of the fixture's cluster, from a list
+// of one version.
+func targetsOf(t *testing.T, f *updFixture) server.GetUpgradeTargets200JSONResponse {
+	t.Helper()
 	f.s.versions = upgradetargets.Fixed{List: upgradetargets.List{Versions: []string{"v1.14.7"}, Source: server.TalosVersionSourceFile, ListedAt: f.clock}}
 	resp, err := f.s.GetUpgradeTargets(f.ctx, server.GetUpgradeTargetsRequestObject{ClusterId: "cl-1"})
 	if err != nil {
@@ -22,7 +29,7 @@ func openOfTargets(t *testing.T, f *updFixture) server.UpgradeCheck {
 	if !ok || len(got.Versions) != 1 {
 		t.Fatalf("the targets were not read: %#v", resp)
 	}
-	return got.Versions[0].Checks.Open
+	return got
 }
 
 // The open check reads the hub's own records as a create of an upgrade
@@ -32,6 +39,12 @@ func TestTheOpenCheckReadsTheHubsRecords(t *testing.T) {
 	f := newUpdFixture(t)
 	if c := openOfTargets(t, f); c.Result != server.UpgradeCheckPass || c.Reason != server.UpgradeCheckReasonNothingOpen {
 		t.Errorf("nothing open: %s %s", c.Result, c.Reason)
+	}
+	// The fixture's cluster has no report: its view is not current, and
+	// the checks that read it are not judged.
+	if got := targetsOf(t, f); got.Versions[0].Checks.Path.Reason != server.UpgradeCheckReasonViewNotCurrent ||
+		got.Versions[0].Checks.Etcd.Reason != server.UpgradeCheckReasonViewNotCurrent || got.ObservedAt != nil {
+		t.Errorf("a cluster that never reported: %+v", got)
 	}
 	f.create()
 	if c := openOfTargets(t, f); c.Result != server.UpgradeCheckFail || c.Reason != server.UpgradeCheckReasonAgentUpdateOpen {

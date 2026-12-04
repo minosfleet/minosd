@@ -50,7 +50,7 @@ func testUpgradeTargets(t *testing.T, h *harness) {
 
 	t.Run("the versions newer than the oldest machine's, newest first, with their checks", func(t *testing.T) {
 		got := read()
-		if got.ClusterId != cl.Id || got.Source != client.TalosVersionSourceFile || !got.ListedAt.Equal(memory.TalosVersions.ListedAt) || got.Stale {
+		if got.ClusterId != cl.Id || got.Source != client.TalosVersionSourceFile || !got.ListedAt.Equal(memory.TalosVersions.ListedAt) || got.Stale || got.Truncated || got.ObservedAt == nil {
 			t.Errorf("the answer's own fields: %+v", got)
 		}
 		if len(got.NotChecked) != 2 || got.NotChecked[0] != client.UpgradeNotCheckedInstaller || got.NotChecked[1] != client.UpgradeNotCheckedDisruptionBudgets {
@@ -62,7 +62,8 @@ func testUpgradeTargets(t *testing.T, h *harness) {
 			{"v1.15.1", client.UpgradeRelationOther, true, client.UpgradeCheckUnknown, client.UpgradeCheckUnknown, client.UpgradeCheckReasonTargetUnknown, client.UpgradeCheckReasonTargetUnknown},
 			{"v1.14.8", client.UpgradeRelationNextMinor, true, client.UpgradeCheckPass, client.UpgradeCheckPass, client.UpgradeCheckReasonSupported, client.UpgradeCheckReasonSupported},
 			{"v1.14.7", client.UpgradeRelationNextMinor, false, client.UpgradeCheckPass, client.UpgradeCheckPass, client.UpgradeCheckReasonSupported, client.UpgradeCheckReasonSupported},
-			{"v1.13.13", client.UpgradeRelationPatch, true, client.UpgradeCheckPass, client.UpgradeCheckPass, client.UpgradeCheckReasonSupported, client.UpgradeCheckReasonSupported},
+			// The two control planes run v1.14.5: v1.13.13 would take them back.
+			{"v1.13.13", client.UpgradeRelationPatch, true, client.UpgradeCheckFail, client.UpgradeCheckPass, client.UpgradeCheckReasonWouldDowngrade, client.UpgradeCheckReasonSupported},
 		}
 		if len(got.Versions) != len(want) {
 			t.Fatalf("%d versions, want %d: %+v", len(got.Versions), len(want), got.Versions)
@@ -144,6 +145,7 @@ func TestUpgradeTargetsWithoutAList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := map[string]client.VersionListUnavailable{"a factory that does not answer": client.VersionListUnreadable, "no source": client.VersionListNoSource}
 	for name, src := range map[string]upgradetargets.Source{"a factory that does not answer": factory, "no source": nil} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) { o.TalosVersions = src })
@@ -153,6 +155,9 @@ func TestUpgradeTargetsWithoutAList(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantStatus(t, "read upgrade targets", r.StatusCode(), http.StatusBadGateway, r.Body)
+			if r.ApplicationproblemJSON502 == nil || r.ApplicationproblemJSON502.VersionList != want[name] {
+				t.Errorf("the 502 does not say why: %s", r.Body)
+			}
 		})
 	}
 }

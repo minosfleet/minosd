@@ -4131,6 +4131,8 @@ export const UpgradeCheckReason = {
   UpgradeCheckReasonUpgradeOpen: 'upgradeOpen',
   UpgradeCheckReasonApplyOpen: 'applyOpen',
   UpgradeCheckReasonAgentUpdateOpen: 'agentUpdateOpen',
+  UpgradeCheckReasonWouldDowngrade: 'wouldDowngrade',
+  UpgradeCheckReasonViewNotCurrent: 'viewNotCurrent',
 } as const;
 
 /**
@@ -4483,16 +4485,53 @@ export interface UpgradeTargets {
   listedAt: string;
   /** The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy. */
   stale: boolean;
+  /** When the cluster's view the checks read was reported by its agent; absent when it never reported. */
+  observedAt?: string;
+  /** More versions qualified than the 100 listed: the oldest were left out. */
+  truncated: boolean;
   /**
      * The stable versions of the list newer than the oldest Talos version a machine of the cluster
      * runs (every stable version of the list when no machine's version is known), newest first, at
-     * most 100. Empty when every machine runs the newest. Pre-releases are left out: a request names
-     * one with allowPreRelease.
+     * most 100 (truncated says when more qualified). A version older than some machine's is listed
+     * with path fail (wouldDowngrade). Empty when every machine runs the newest. Pre-releases are left
+     * out: a request names one with allowPreRelease.
      * @maxItems 100
      */
   versions: UpgradeTarget[];
   /** What the hub does not check: always both, so that a client says so instead of showing them as passed. */
   notChecked: UpgradeNotChecked[];
+  [key: string]: unknown;
+}
+
+/**
+ * Why the hub has no list of Talos versions (502).
+ */
+export type VersionListUnavailable = typeof VersionListUnavailable[keyof typeof VersionListUnavailable];
+
+
+export const VersionListUnavailable = {
+  VersionListNoSource: 'noSource',
+  VersionListUnreadable: 'unreadable',
+} as const;
+
+/**
+ * Problem details of a read of upgrade targets the hub cannot answer because it has no list of Talos
+ * versions (502): versionList says why, so that a client tells it from a 502 of a proxy in front.
+ */
+export interface UpgradeTargetsProblem {
+  /** A URI reference that identifies the problem type. */
+  type?: string;
+  /** A short summary of the problem type. */
+  title: string;
+  /**
+     * The HTTP status code.
+     * @minimum 100
+     * @maximum 599
+     */
+  status: number;
+  /** An explanation specific to this occurrence. */
+  detail?: string;
+  versionList: VersionListUnavailable;
   [key: string]: unknown;
 }
 

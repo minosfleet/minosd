@@ -678,6 +678,9 @@ const PROBLEM_EXTENSIONS = [
   // A refused import proposal names why (one word of a closed list), never
   // a value of the cluster.
   'IntentImportProblem',
+  // A read of upgrade targets without a list of Talos versions says why
+  // (one word of a closed list), so that it is told from a proxy's 502.
+  'UpgradeTargetsProblem',
 ];
 
 function extendsProblem(name, ctx) {
