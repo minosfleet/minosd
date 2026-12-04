@@ -110,3 +110,5 @@ the machine's schematic), and should not be the one that vouches for it.
   implementation, with the rights it needs, comes with the wiring.
 
 Later: 2026-12-04, the engine is wired to the agent link ([ADR-0107](0107-upgrade-wiring.md)): the manage agent runs upgrade requests, every Reboot waits for a taken report that says the machine reboots, and a fence ends what the engine otherwise runs to its end.
+
+Later: 2026-12-04, a machine with no schematic and no system extension (installed from Talos's own installer) is upgraded with the factory's installer of the empty schematic, the one `talosctl upgrade` installs by default, verified as any other; a machine with extensions and no schematic is refused with its own reason, `extensionsNoSchematic`.

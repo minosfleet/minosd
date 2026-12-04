@@ -377,6 +377,26 @@ and the drain above. The observe image holds none of it
   stays cordoned with the hub Pending until you uncordon it (`kubectl
   uncordon NODE`). Upgrade such a machine with a request without a drain,
   or give the hub a second replica that can run elsewhere.
+- **Which installer.** Each machine is upgraded with the image factory's
+  installer for its own platform and schematic,
+  `factory.talos.dev/<platform>-installer/<schematic>:<version>`, resolved
+  to a digest whose signature by the factory the agent checks. The
+  schematic is the machine's own (`talosctl get imagefactoryschematics` on
+  Talos 1.14, the `schematic` entry of `talosctl get extensions` on 1.13).
+  A machine with no schematic and no system extension at all (installed
+  from Talos's own installer or image, not from the factory) gets the
+  installer of the factory's empty schematic,
+  `376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba`, the
+  one `talosctl upgrade` installs when no `--image` is given. A machine
+  with extensions and no schematic is refused before any machine changes
+  (`extensionsNoSchematic`): its extensions cannot be named from the
+  machine. Make a schematic with the same extensions at the factory and
+  upgrade it with talosctl (`talosctl upgrade --nodes NODE --image
+  factory.talos.dev/<platform>-installer/<schematic>:<version>`); from then
+  on it carries its schematic. An image you built yourself with an overlay
+  (a single-board computer) and no extension cannot be told from a stock
+  one: upgrade such machines with talosctl and their own installer.
+  Machines with secure boot are refused.
 - **Limits.** An install that the fence cuts may go on inside Talos: the
   next session installs the same verified digest again, which Talos may
   refuse while the first one runs (the machine then fails, and the request

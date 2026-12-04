@@ -3,6 +3,18 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+### Fixed
+
+- An upgrade request is no longer refused with `schematicUnknown` on
+  machines installed without the image factory and without extensions
+  (Talos's own installer or image): the agent upgrades them with the
+  factory's installer of the empty schematic, as `talosctl upgrade` does
+  by default, its signature checked as any other. A machine with
+  extensions and no schematic is refused with its own reason,
+  `extensionsNoSchematic`, which the console says in words.
+
 ## 0.2.0-alpha.6
 
 A pre-release in which a cluster in the manage mode can be upgraded to a
