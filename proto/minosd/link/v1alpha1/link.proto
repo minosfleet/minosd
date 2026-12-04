@@ -741,15 +741,23 @@ message UpgradeOffer {
   // the order of that report; the agent goes on from each machine's state
   // instead of beginning anew. Empty for a request that no session began.
   // The hub gives a takeover only to the cluster's newest session that
-  // said upgrade_requests, before the request's bound of a quiet agent
-  // ran out; from then on it takes the request's reports from this session
-  // only. The agent's first report of a takeover is taken like the first
-  // report of a new run (stop when a caller canceled it). Until that
-  // report, every poll of this session is given the takeover again.
+  // said upgrade_requests, once the request was not heard of for two
+  // minutes (the agent reports at least every minute) and before its bound
+  // of a quiet agent ran out; from then on it takes the request's reports
+  // from this session only. The agent's first report of a takeover is
+  // taken like the first report of a new run (stop when a caller canceled
+  // it). Until that report, every poll of this session is given the
+  // takeover again. A request taken over while paused, not resumed, stays
+  // paused: the agent changes no machine, control planes included, until
+  // the resume; a report that shows a machine moved is refused with stop.
   repeated UpgradeMachineStep last = 11;
   // A caller resumed the run's pause after its first worker already: the
   // run does not pause again. Only in a takeover.
   bool resumed = 12;
+  // This offer is a takeover: true also when last is empty (the earlier
+  // session reported no machine). An agent goes on with the run instead of
+  // beginning it; it refuses last or resumed in an offer that is not one.
+  bool takeover = 13;
 }
 
 // A caller resumed the upgrade request the agent paused.

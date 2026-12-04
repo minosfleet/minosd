@@ -53,6 +53,9 @@ type UpgradeOffer struct {
 	// Resumed, for a takeover, says that a caller resumed the run's pause
 	// after its first worker already.
 	Resumed bool
+	// Takeover says that the offer goes on with a run an earlier session
+	// began, also when Last is empty.
+	Takeover bool
 }
 
 // UpgradeResume is the resume of the upgrade request the agent paused.
@@ -121,8 +124,8 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer) (ApplyOffer, bool, error) {
 		len(o.GetMachines()) > 0 && !chosenForm(o.GetMachines()),
 		(c != 0 && p != 0) || c > MaxBatch || p > MaxBatch,
 		o.GetDrainTimeoutSeconds() < minDrainSeconds || o.GetDrainTimeoutSeconds() > maxDrainSeconds,
-		// Resumed says something only of a takeover.
-		o.GetResumed() && len(o.GetLast()) == 0:
+		// Last and resumed say something only of a takeover.
+		!o.GetTakeover() && (o.GetResumed() || len(o.GetLast()) > 0):
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
 	last, ok := lastSteps(o.GetLast())
@@ -132,7 +135,7 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer) (ApplyOffer, bool, error) {
 	return ApplyOffer{Upgrade: &UpgradeOffer{Request: o.GetRequest(), ToVersion: o.GetToVersion(), Machines: append([]string(nil), o.GetMachines()...),
 		BatchCount: int(c), BatchPercent: int(p), Drain: o.GetDrain(), DrainTimeout: time.Duration(o.GetDrainTimeoutSeconds()) * time.Second,
 		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes(),
-		Last: last, Resumed: o.GetResumed()}}, true, nil
+		Last: last, Resumed: o.GetResumed(), Takeover: o.GetTakeover()}}, true, nil
 }
 
 func upgradeResume(r *linkv1alpha1.UpgradeResume) (ApplyOffer, bool, error) {
