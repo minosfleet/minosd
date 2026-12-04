@@ -1,0 +1,74 @@
+/* The Talos upgrade wizard and an upgrade's page (variant A of mock-up 12):
+   loaded with those screens only, beside config.css and apply.css. */
+
+/* The steps on top, one per screen: done in green, the current one in blue. */
+.wz { display: grid; gap: 16px; min-width: 0; }
+.wzsteps { display: flex; margin: 0; padding: 0; list-style: none; }
+.wzsteps li { flex: 1; min-width: 0; padding: 8px 10px; border-top: 3px solid var(--line-2); color: var(--fg-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wzsteps li.done { border-color: var(--ok); color: var(--fg-2); }
+.wzsteps li.now { border-color: var(--primary); color: var(--fg); font-weight: 600; }
+.wzsteps .lnk { font-size: inherit; color: inherit; }
+.wzb { padding: 16px 18px; display: grid; gap: 12px; }
+.wzb > h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.wzb > h2:focus { outline: none; }
+.wzf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line); }
+.wzf .sp { flex: 1; }
+.pad { margin: 0; }
+
+/* What: a card per thing to upgrade. */
+.wzc { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.wzc .tc { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--panel); cursor: pointer; }
+.wzc .tc input { grid-row: span 2; margin: 2px 0 0; accent-color: var(--primary-solid); }
+.wzc .tc.on { border-color: var(--primary); background: var(--primary-soft); }
+.wzc .tc.off { cursor: default; color: var(--fg-3); }
+.wzc .t1 { font-weight: 600; }
+.wzc .t2 { color: var(--fg-3); font-size: 12.5px; }
+
+/* Version: one row per version, its marks and its checks in a line. */
+.vlist { display: grid; border: 1px solid var(--line); border-radius: var(--r); }
+.vr { display: grid; grid-template-columns: auto 110px auto minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.vr:last-child { border-bottom: 0; }
+.vr input { margin: 0; accent-color: var(--primary-solid); }
+.vr.on { background: var(--primary-soft); }
+.vr.no { cursor: default; }
+.vr.no .v { color: var(--fg-3); }
+.vr .marks { display: flex; gap: 6px; }
+.vr .mk { border: 1px solid var(--line-2); border-radius: 999px; padding: 0 8px; font-size: 12px; color: var(--fg-2); white-space: nowrap; }
+.vr .cl { overflow-wrap: anywhere; font-size: 12.5px; }
+.vr .cl.crit, .chk .res.crit { color: var(--err); }
+
+/* Checks: a mark, what is checked, and the reason in words. */
+.chk .res { width: 84px; font-weight: 600; font-family: var(--mono); font-size: 12px; }
+.chk .res.ok { color: var(--ok); }
+.chk .res.warn { color: var(--warn); }
+.chk .res.off { color: var(--fg-3); }
+.chk th { width: 190px; text-align: left; font-weight: 500; }
+.chk td.wrap, .plan td { white-space: normal; }
+
+/* Options: one field per line. */
+.wzo { display: grid; gap: 14px; }
+.wzo .f { display: grid; gap: 6px; justify-items: start; }
+.wzo .lbl { color: var(--fg-2); font-weight: 500; }
+.wzo .picks { display: grid; gap: 0; width: 100%; max-width: 640px; border: 1px solid var(--line); border-radius: var(--r); }
+.wzo .picks label { display: flex; gap: 8px; align-items: center; padding: 4px 10px; }
+.chkl { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.chkl input { margin: 0; accent-color: var(--primary-solid); }
+.wzo .sub { padding-left: 24px; color: var(--fg-2); }
+
+/* Review: the plan by machine. */
+.plan .w-n { width: 44px; }
+.plan .w-role { width: 120px; }
+.plan .w-ver, .um .w-ver { width: 150px; }
+
+/* An upgrade's page: what a stopped upgrade left, with its commands. */
+.mr .phase th { text-align: left; }
+.fhint.ufoot { margin: 0; padding: 10px 16px; }
+.left { display: grid; gap: 14px; padding: 12px 16px; }
+.left p { margin: 0 0 6px; }
+
+@media (max-width: 760px) {
+  .vr { grid-template-columns: auto 1fr; }
+  .vr .marks, .vr .cl { grid-column: 2; }
+  .chk th { width: auto; }
+  .plan .w-role, .plan td:nth-child(3), .plan th:nth-child(3) { display: none; }
+}

@@ -33,11 +33,12 @@ async function ids(page: Page, base: string) {
   const cl = (await get("/clusters?q=prod-us-gw")).items.find((c) => c.name === "prod-us-gw") ?? (await get("/clusters")).items[0];
   const m = (await get(`/clusters/${cl.id}/machines`)).items[0];
   const r = (await get(`/clusters/${cl.id}/apply-requests`)).items[0];
+  const up = (await get(`/clusters/${cl.id}/upgrade-requests`)).items[0];
   const u = (await get("/users")).items[0];
-  return { c: cl.id, m: m?.id, r: r?.id, u: u?.id };
+  return { c: cl.id, m: m?.id, r: r?.id, up: up?.id, u: u?.id };
 }
 
-function screens(x: { c: string; m?: string; r?: string; u?: string }): string[] {
+function screens(x: { c: string; m?: string; r?: string; up?: string; u?: string }): string[] {
   const c = `/clusters/${x.c}`;
   return [
     "/",
@@ -50,6 +51,9 @@ function screens(x: { c: string; m?: string; r?: string; u?: string }): string[]
     `${c}/intent/edit`,
     `${c}/intent/requests`,
     ...(x.r ? [`${c}/intent/requests/${x.r}`] : []),
+    `${c}/upgrades`,
+    `${c}/upgrades/new?step=checks&to=v1.14.7`,
+    ...(x.up ? [`${c}/upgrades/${x.up}`] : []),
     `${c}/history`,
     `${c}/access`,
     `${c}/settings`,

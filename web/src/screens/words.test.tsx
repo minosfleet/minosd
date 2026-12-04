@@ -33,6 +33,8 @@ import ClusterIntent from "./ClusterIntent";
 import ClusterHistory from "./ClusterHistory";
 import ClusterAccess from "./ClusterAccess";
 import ClusterSettings from "./ClusterSettings";
+import ClusterUpgradeNew from "./ClusterUpgradeNew";
+import ClusterUpgrades from "./ClusterUpgrades";
 import ClusterIntentEdit from "./ClusterIntentEdit";
 import ClusterIntentImport from "./ClusterIntentImport";
 import ClusterMachines from "./ClusterMachines";
@@ -367,6 +369,26 @@ let intentReports: object[] = allReports;
 /** The cluster's apply requests, newest first. */
 let shownRequests: Record<string, unknown>[] = [];
 
+/** The cluster's upgrade requests, newest first, and the versions it may be upgraded to. */
+let shownUpgrades: Record<string, unknown>[] = [];
+/** The machines of the cluster's list, for the upgrade tests only: other screens keep the empty list they were measured on. */
+let clusterMachines: object[] | null = null;
+const upgradeChecks = {
+  path: { result: "pass", reason: "supported" },
+  kubernetes: { result: "pass", reason: "supported" },
+  etcd: { result: "pass", reason: "healthy" },
+  agent: { result: "pass", reason: "runsUpgrades" },
+  open: { result: "pass", reason: "nothingOpen" },
+};
+const upgradeTargets = {
+  clusterId: "cl-a", source: "factory", listedAt: now, stale: false, observedAt: now, truncated: false, notChecked: ["installer", "disruptionBudgets"],
+  versions: [
+    { version: "v1.15.1", relation: "nextMinor", newestPatch: true, checks: { ...upgradeChecks, kubernetes: { result: "fail", reason: "notSupported", machines: 3 } } },
+    { version: "v1.14.7", relation: "patch", newestPatch: true, checks: upgradeChecks },
+    { version: "v1.14.6", relation: "patch", newestPatch: false, checks: upgradeChecks },
+  ],
+};
+
 /** The cluster's history as the mock-up shows it: a change by hand, an apply, two versions. */
 const history = [
   { kind: "change", id: "ch-1", at: later, machineId: "mc-1", paths: [{ path: "machine.kubelet.extraArgs.max-pods", change: "changed" }], pathsLeftOut: 0, throughMinosd: false },
@@ -439,6 +461,13 @@ function hub(write?: (method: string, path: string) => Response | undefined) {
       if (path === `${api}/clusters/cl-a/intent/reports`) return json(200, { items: shownIntent ? intentReports : [] });
       if (path === `${api}/clusters/cl-a/apply-requests`) return json(200, { items: shownRequests });
       if (path === `${api}/clusters/cl-a/history`) return json(200, { items: history });
+      if (path === `${api}/clusters/cl-a/upgrade-targets`) return json(200, upgradeTargets);
+      if (clusterMachines && path === `${api}/clusters/cl-a/machines`) return json(200, { items: clusterMachines });
+      if (path === `${api}/clusters/cl-a/upgrade-requests`) return json(200, { items: shownUpgrades });
+      if (path.startsWith(`${api}/clusters/cl-a/upgrade-requests/`)) {
+        const r = shownUpgrades.find((x) => x.id === path.slice(path.lastIndexOf("/") + 1));
+        return r ? json(200, r) : json(404, { title: "Not Found", status: 404 });
+      }
       if (path === `${api}/clusters/cl-a/settings`) return json(200, shownSettings);
       if (path === `${api}/clusters/cl-a/intent/import-proposal`) return json(200, importProposal);
       if (path.endsWith("attach-inventory.gen.json")) return json(200, inventoryData);
@@ -475,6 +504,9 @@ function show(path: string) {
           <Route path="/clusters/:id/intent/import" element={<ClusterIntentImport />} />
           <Route path="/clusters/:id/intent/requests" element={<ClusterApply />} />
           <Route path="/clusters/:id/intent/requests/:rid" element={<ClusterApply />} />
+          <Route path="/clusters/:id/upgrades" element={<ClusterUpgrades />} />
+          <Route path="/clusters/:id/upgrades/new" element={<ClusterUpgradeNew />} />
+          <Route path="/clusters/:id/upgrades/:uid" element={<ClusterUpgrades />} />
           <Route path="/clusters/:id/history" element={<ClusterHistory />} />
           <Route path="/clusters/:id/access" element={<ClusterAccess />} />
           <Route path="/clusters/:id/settings" element={<ClusterSettings />} />
@@ -511,6 +543,8 @@ afterEach(() => {
   shownMe = fleetAdmin;
   shownIntent = intent;
   shownRequests = [];
+  shownUpgrades = [];
+  clusterMachines = null;
   intentReports = allReports;
 });
 
@@ -956,6 +990,68 @@ describe("the word budget of applying", () => {
     const c = countWords(root, { skip: "[data-frame]" });
     report("apply: r-ended", c);
     expect(c.view).toBeLessThanOrEqual(TAB + (MOCK["r-ended"] ?? 0));
+  });
+});
+
+// Upgrading Talos (variant A of mock-up 12: a wizard of five steps, one per
+// screen, then the page of an upgrade). Each step and each state of the page
+// is capped at its count when it was built, on a cluster that manages and
+// takes requests, three control planes.
+describe("the word budget of upgrading", () => {
+  const CAPS: Record<string, number> = {
+    // The steps: the step bar (ten words) on each, then the step's own; the
+    // checks name seven checks, two of them the agent's, each with its words.
+    what: 23, version: 48, checks: 118, options: 52, review: 68,
+    // The list, and the page of an upgrade in each state: its header, the
+    // progress line, the machines' steps, the Details card, and what a
+    // stopped upgrade left with its commands.
+    list: 38, pending: 51, running: 55, paused: 68, done: 51, failed: 108, stopped: 114,
+  };
+  const manage = { ...alpha, apply: "onRequest", attachment: { ...alpha.attachment, mode: "manage" } };
+  const mu = (addr: string, id: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: addr, machineId: id, controlPlane: true, state, fromVersion: "v1.14.5", startedAt: now, ...extra });
+  const u = (over: Record<string, unknown>) => ({
+    id: "ur-1", clusterId: "cl-a", kind: "talos", toVersion: "v1.14.7", allowPreRelease: false, drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, allowTwoControlPlanes: false,
+    state: "running", cancelRequested: false, requestedBy: { kind: "user", id: "us-1" }, createdAt: now, updatedAt: now, startedAt: now, machines: [] as object[], ...over,
+  });
+  const steps: [string, string, string][] = [
+    ["what", "/clusters/cl-a/upgrades/new", "What to upgrade"],
+    ["version", "/clusters/cl-a/upgrades/new?step=version&to=v1.14.7", "Version"],
+    ["checks", "/clusters/cl-a/upgrades/new?step=checks&to=v1.14.7", "Checks for Talos v1.14.7 on 3 machines"],
+    ["options", "/clusters/cl-a/upgrades/new?step=options&to=v1.14.7", "Options"],
+    ["review", "/clusters/cl-a/upgrades/new?step=review&to=v1.14.7", "Review"],
+  ];
+  const three = [1, 2, 3].map((i) => ({ ...machine, id: `mc-${i}`, hostname: `alpha-cp-${i}`, addresses: [`10.0.0.${6 + i}`] }));
+  it.each(steps)("%s", async (name, path, heading) => {
+    shownCluster = manage;
+    clusterMachines = three;
+    hub();
+    const root = await settled(path);
+    await screen.findByRole("heading", { name: heading });
+    const c = countWords(root, { skip: "[data-frame]" });
+    report(`upgrade: ${name}`, c);
+    expect(longSentences(c)).toEqual([]);
+    expect(c.view, name).toBeLessThanOrEqual(CAPS[name] ?? 0);
+  });
+  const pages: [string, string, Record<string, unknown>[]][] = [
+    ["list", "/clusters/cl-a/upgrades", [u({ state: "done", endedAt: later }), u({ id: "ur-0", state: "failed", reason: "drainBlocked", endedAt: later })]],
+    ["pending", "/clusters/cl-a/upgrades/ur-1", [u({ state: "pending", startedAt: undefined })]],
+    ["running", "/clusters/cl-a/upgrades/ur-1", [u({ machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "draining"), mu("10.0.0.9", "mc-3", "pending")] })]],
+    ["paused", "/clusters/cl-a/upgrades/ur-1", [u({ state: "paused", pauseAfterFirstWorker: true, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "done", { endedAt: later }), mu("10.0.0.9", "mc-3", "pending")] })]],
+    ["done", "/clusters/cl-a/upgrades/ur-1", [u({ state: "done", endedAt: later, machines: ["10.0.0.7", "10.0.0.8", "10.0.0.9"].map((a, i) => mu(a, `mc-${i + 1}`, "done", { endedAt: later })) })]],
+    ["failed", "/clusters/cl-a/upgrades/ur-1", [u({ state: "failed", reason: "rolledBackByTalos", endedAt: later, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "rolledBackByTalos", { reason: "rolledBackByTalos", endedAt: later }), mu("10.0.0.9", "mc-3", "skipped", { reason: "halted" })] })]],
+    ["stopped", "/clusters/cl-a/upgrades/ur-1", [u({ state: "canceled", reason: "canceled", cancelRequested: true, canceledBy: { kind: "user", id: "us-1" }, endedAt: later, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "installedNotRebooted", { reason: "canceled", endedAt: later }), mu("10.0.0.9", "mc-3", "skipped", { reason: "canceled" })] })]],
+  ];
+  it.each(pages)("%s", async (name, path, upgrades) => {
+    shownCluster = manage;
+    clusterMachines = three;
+    shownUpgrades = upgrades;
+    hub();
+    const root = await settled(path);
+    await screen.findByRole("heading", { name: name === "list" ? "Upgrades" : "Upgrade Talos to v1.14.7" });
+    const c = countWords(root, { skip: "[data-frame]" });
+    report(`upgrade: ${name}`, c);
+    expect(longSentences(c)).toEqual([]);
+    expect(c.view, name).toBeLessThanOrEqual(CAPS[name] ?? 0);
   });
 });
 

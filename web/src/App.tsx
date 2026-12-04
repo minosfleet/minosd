@@ -19,6 +19,8 @@ const ClusterIntentEdit = lazy(() => import("./screens/ClusterIntentEdit"));
 const ClusterIntentLayer = lazy(() => import("./screens/ClusterIntentLayer"));
 const ClusterIntentImport = lazy(() => import("./screens/ClusterIntentImport"));
 const ClusterApply = lazy(() => import("./screens/ClusterApply"));
+const ClusterUpgrades = lazy(() => import("./screens/ClusterUpgrades"));
+const ClusterUpgradeNew = lazy(() => import("./screens/ClusterUpgradeNew"));
 const ClusterHistory = lazy(() => import("./screens/ClusterHistory"));
 const ClusterAccess = lazy(() => import("./screens/ClusterAccess"));
 const ClusterSettings = lazy(() => import("./screens/ClusterSettings"));
@@ -48,6 +50,9 @@ export function App() {
           <Route path="/clusters/:id/intent/import" element={<ClusterIntentImport />} />
           <Route path="/clusters/:id/intent/requests" element={<ClusterApply />} />
           <Route path="/clusters/:id/intent/requests/:rid" element={<ClusterApply />} />
+          <Route path="/clusters/:id/upgrades" element={<ClusterUpgrades />} />
+          <Route path="/clusters/:id/upgrades/new" element={<ClusterUpgradeNew />} />
+          <Route path="/clusters/:id/upgrades/:uid" element={<ClusterUpgrades />} />
           <Route path="/clusters/:id/history" element={<ClusterHistory />} />
           <Route path="/clusters/:id/access" element={<ClusterAccess />} />
           <Route path="/clusters/:id/settings" element={<ClusterSettings />} />
