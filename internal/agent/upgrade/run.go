@@ -29,9 +29,11 @@ type entry struct {
 	// uncordon says that the run cordoned the node, or the session taken
 	// over said it did: it is uncordoned when the machine is done.
 	uncordon bool
-	// cordonedBefore says that the session taken over said it cordoned the
-	// node.
-	cordonedBefore bool
+	// takenCordonedByRun says that the session taken over said, by the
+	// word cordonedByRun on the machine's step, that the request cordoned
+	// the node. Any other word (cordoning, cordonedBefore, none) leaves it
+	// cordoned.
+	takenCordonedByRun bool
 	// begun says that this run began the machine.
 	begun bool
 	step  MachineStep
@@ -255,7 +257,7 @@ func (r *run) takeover() (*entry, Reason) {
 			continue
 		}
 		en.step.State, en.step.Reason, en.last = s.State, s.Reason, s.State
-		en.cordonedBefore = s.State == Cordoned || s.State == Draining
+		en.takenCordonedByRun = s.Reason == ReasonCordonedByRun
 		en.step.FromVersion, en.step.Started, en.step.Ended, en.step.InstalledDigest = s.FromVersion, s.Started, s.Ended, s.InstalledDigest
 	}
 	return nil, ""

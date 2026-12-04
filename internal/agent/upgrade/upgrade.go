@@ -119,19 +119,28 @@ const (
 	ReasonInstall       Reason = "installFailed"
 	ReasonInstallLost   Reason = "installNotAnswered"
 	ReasonCordon        Reason = "cordonFailed"
-	ReasonDrainBlocked  Reason = "drainBlocked"
-	ReasonDrain         Reason = "drainFailed"
-	ReasonBootID        Reason = "bootIDUnread"
-	ReasonReboot        Reason = "rebootNotSeen"
-	ReasonBootLost      Reason = "machineNotBack"
-	ReasonRolledBack    Reason = "rolledBackByTalos"
-	ReasonOtherVersion  Reason = "versionUnexpected"
-	ReasonGates         Reason = "gatesFailed"
-	ReasonUncordon      Reason = "uncordonFailed"
-	ReasonCanceled      Reason = "canceled"
-	ReasonHalted        Reason = "halted"
-	ReasonUnexpected    Reason = "unexpected"
-	ReasonResumedFailed Reason = "endedBefore"
+	// Who cordoned the node, said on the step from the cordon to the
+	// machine's end (cordoned, draining, rebooting, checking), so that a
+	// takeover knows whether to uncordon it: cordoning is said before the
+	// call and means unknown (the node is then left cordoned);
+	// cordonedByRun that this request cordoned it; cordonedBefore that it
+	// was cordoned before, and stays so.
+	ReasonCordoning      Reason = "cordoning"
+	ReasonCordonedByRun  Reason = "cordonedByRun"
+	ReasonCordonedBefore Reason = "cordonedBefore"
+	ReasonDrainBlocked   Reason = "drainBlocked"
+	ReasonDrain          Reason = "drainFailed"
+	ReasonBootID         Reason = "bootIDUnread"
+	ReasonReboot         Reason = "rebootNotSeen"
+	ReasonBootLost       Reason = "machineNotBack"
+	ReasonRolledBack     Reason = "rolledBackByTalos"
+	ReasonOtherVersion   Reason = "versionUnexpected"
+	ReasonGates          Reason = "gatesFailed"
+	ReasonUncordon       Reason = "uncordonFailed"
+	ReasonCanceled       Reason = "canceled"
+	ReasonHalted         Reason = "halted"
+	ReasonUnexpected     Reason = "unexpected"
+	ReasonResumedFailed  Reason = "endedBefore"
 )
 
 // Reasons are every word a machine's reason may be: the engine's closed
@@ -141,7 +150,8 @@ var Reasons = []Reason{
 	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
 	ReasonK8sNotSupported, ReasonSchematic, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry,
 	ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
-	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon, ReasonDrainBlocked,
+	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon,
+	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked,
 	ReasonDrain, ReasonBootID, ReasonReboot, ReasonBootLost, ReasonRolledBack, ReasonOtherVersion, ReasonGates,
 	ReasonUncordon, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonResumedFailed,
 }

@@ -292,7 +292,7 @@ func (r *run) machine(ctx context.Context, en *entry) (ok bool) {
 		return false
 	}
 	if ctx.Err() != nil {
-		return r.fail(en, InstalledNotRebooted, ReasonCanceled)
+		return r.giveUp(ctx, en, ReasonCanceled)
 	}
 	if !r.reboot(ctx, en) {
 		return false
@@ -380,9 +380,10 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 		return r.fail(en, InstalledNotRebooted, ReasonCanceled)
 	}
 	m := Machine{Address: en.addr, Hostname: en.hostname}
-	// Cordoned is said before the call: a session that ends during it
-	// leaves a report from which the next one uncordons the node.
-	r.set(en, func(s *MachineStep) { s.State = Cordoned })
+	// Cordoned is said before the call, with the word cordoning: a session
+	// that ends during it leaves a report from which the next one cannot
+	// tell who cordoned the node, and leaves it cordoned.
+	r.set(en, func(s *MachineStep) { s.State, s.Reason = Cordoned, ReasonCordoning })
 	cctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	already, err := e.cfg.Nodes.Cordon(cctx, m)
 	cancel()
@@ -390,20 +391,42 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 		return r.fail(en, InstalledNotRebooted, ReasonCordon)
 	}
 	// A node cordoned before the run is left cordoned; one the session
-	// taken over said it cordoned is the run's own.
-	en.uncordon = !already || en.cordonedBefore
-	r.set(en, func(s *MachineStep) { s.State = Draining })
-	// The drain has its own bound; a call-off ends it, the node cordoned.
+	// taken over said it cordoned (cordonedByRun) is the run's own.
+	en.uncordon = !already || en.takenCordonedByRun
+	who := ReasonCordonedBefore
+	if en.uncordon {
+		who = ReasonCordonedByRun
+	}
+	r.set(en, func(s *MachineStep) { s.State, s.Reason = Draining, who })
+	// The drain has its own bound; a call-off ends it.
 	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout)
 	switch {
 	case errors.Is(err, ErrDrainTimeout):
-		return r.fail(en, InstalledNotRebooted, ReasonDrainBlocked)
+		return r.giveUp(ctx, en, ReasonDrainBlocked)
 	case err != nil && ctx.Err() != nil:
-		return r.fail(en, InstalledNotRebooted, ReasonCanceled)
+		return r.giveUp(ctx, en, ReasonCanceled)
 	case err != nil:
-		return r.fail(en, InstalledNotRebooted, ReasonDrain)
+		return r.giveUp(ctx, en, ReasonDrain)
 	}
 	return true
+}
+
+// giveUp ends a machine the run installed and did not reboot, after it
+// may have cordoned its node: the node the run cordoned is uncordoned
+// again (the machine still runs its old version), and the step ends
+// installedNotRebooted with why. A node cordoned before stays cordoned.
+// When the uncordon does not succeed, the word is uncordonFailed and the
+// node stays cordoned.
+func (r *run) giveUp(ctx context.Context, en *entry, why Reason) bool {
+	if en.uncordon {
+		if r.uncordonTries(context.WithoutCancel(ctx), en) {
+			en.uncordon = false
+			r.e.cfg.Log.Info("agent: upgrade: the machine was given up before its reboot, and its node uncordoned", "machine", en.addr)
+		} else {
+			why = ReasonUncordon
+		}
+	}
+	return r.fail(en, InstalledNotRebooted, why)
 }
 
 // reboot reboots the machine and waits for a new boot ID. The boot ID is
@@ -412,14 +435,14 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 	e := r.e
 	before, ok := r.bootID(ctx, en)
 	if !ok || before == "" {
-		return r.fail(en, InstalledNotRebooted, ReasonBootID)
+		return r.giveUp(ctx, en, ReasonBootID)
 	}
 	// A control plane is rebooted only on an etcd that holds without it
 	// now: the gate before the machine was read before its pull, install
 	// and drain, which can take long.
 	if en.cp {
 		if why := r.beforeReboot(ctx, en); why != "" {
-			return r.fail(en, InstalledNotRebooted, why)
+			return r.giveUp(ctx, en, why)
 		}
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -592,6 +615,15 @@ func (r *run) gatesOnce(ctx context.Context, en *entry, m Machine) bool {
 // uncordon makes the machine's node schedulable again, a few times when it
 // does not answer.
 func (r *run) uncordon(ctx context.Context, en *entry) bool {
+	if !r.uncordonTries(ctx, en) {
+		return r.fail(en, Failed, ReasonUncordon)
+	}
+	return true
+}
+
+// uncordonTries asks Nodes to uncordon the machine's node, up to
+// UncordonTries times: true when it did.
+func (r *run) uncordonTries(ctx context.Context, en *entry) bool {
 	e := r.e
 	m := Machine{Address: en.addr, Hostname: en.hostname}
 	for i := 0; ; i++ {
@@ -602,10 +634,10 @@ func (r *run) uncordon(ctx context.Context, en *entry) bool {
 			return true
 		}
 		if i+1 >= e.cfg.UncordonTries {
-			return r.fail(en, Failed, ReasonUncordon)
+			return false
 		}
 		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
-			return r.fail(en, Failed, ReasonUncordon)
+			return false
 		}
 	}
 }
