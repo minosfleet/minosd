@@ -1,4 +1,4 @@
-# 0105. The drain of an upgrade: our own eviction loop on client-go, and a ClusterRole of the manage mode
+# 0106. The drain of an upgrade: our own eviction loop on client-go, and a ClusterRole of the manage mode
 
 Date: 2026-12-04
 

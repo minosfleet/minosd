@@ -452,7 +452,7 @@ var machineUpgradeReasons = map[string]bool{
 	"otherInstaller": true,
 	// A machine's own steps.
 	"notHealthyBefore": true, "versionChanged": true, "etcdUnhealthy": true, "pullFailed": true, "installFailed": true,
-	"installNotAnswered": true, "cordonFailed": true, "drainBlocked": true, "drainFailed": true, "bootIDUnread": true,
+	"installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true, "bootIDUnread": true,
 	"rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true, "gatesFailed": true,
 	"uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true,
 }
