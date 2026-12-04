@@ -16,8 +16,9 @@
 # against the Sigstore root built into it.
 #
 # It also holds a ClusterRole and ClusterRoleBinding, of no namespace, that
-# let the agent get, list and patch Nodes, list Pods in every namespace and
-# evict Pods, so that an upgrade request with a drain can cordon the node
+# let the agent list and patch Nodes, list Pods in every namespace (whole
+# pod objects, environment values included, are read into the agent's
+# memory; nothing of them leaves it) and evict Pods, so that an upgrade request with a drain can cordon the node
 # of the machine it upgrades (spec.unschedulable, no annotation), evict its
 # pods through the Eviction API, which every PodDisruptionBudget holds, and
 # uncordon it. The rule covers every field of every Node; the agent's code
@@ -81,7 +82,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["nodes"]
-    verbs: ["get", "list", "patch"]
+    verbs: ["list", "patch"]
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["list"]

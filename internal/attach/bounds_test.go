@@ -101,7 +101,7 @@ func TestAttachReadsBackWhatBoundsTheAgent(t *testing.T) {
 			if strings.Contains(err.Error()+out, boundsMarker) || strings.ContainsAny(err.Error(), "\t\x1b") {
 				t.Errorf("the error carries a value of the cluster, or a control character: %q", err.Error())
 			}
-			if len(f.patched) != 0 || f.state("10.6.0.2").Enabled || contains(f.mutations, "pipe secret "+JoinTokenSecret) || contains(f.mutations, "apply Deployment/"+AgentName) || len(f.reviewsAt) != 2 {
+			if len(f.patched) != 0 || f.state("10.6.0.2").Enabled || contains(f.mutations, "pipe secret "+JoinTokenSecret) || contains(f.mutations, "apply Deployment/"+AgentName) || len(f.reviewsAt) != 4 {
 				t.Errorf("the bounds differ, and attach went on: %v (reviews of the first attach: %v)", f.mutations, f.reviewsAt)
 			}
 			if strings.Contains(out, "read them back") {
