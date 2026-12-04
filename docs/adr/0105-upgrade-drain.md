@@ -35,12 +35,25 @@ Two ways to drain were weighed, measured on the agent's manage build
   is what `kubectl drain --ignore-daemonsets --delete-emptydir-data` does
   without `--force`: eviction through `policy/v1` (every
   PodDisruptionBudget holds), a refused eviction asked again every five
-  seconds as kubectl does, each eviction bound to the pod's UID, a pod
-  being deleted waited for, no pod ever deleted by the agent. It leaves
-  DaemonSet pods, mirror pods and the agent's own pod, named by its
-  namespace and name; a pod no controller would make again refuses the
-  drain before anything is evicted. A drain that has not ended in its time
-  answers `ErrDrainTimeout` and leaves the node cordoned.
+  seconds as kubectl does, each eviction bound to the pod's UID, no pod
+  ever deleted by the agent. The pods it evicts are those of its first
+  listing, by UID; a newcomer to the node is not evicted, and a pod is gone
+  only when a later listing no longer holds it (an eviction's 404 or 409
+  says nothing). It leaves DaemonSet pods of `apps`, mirror pods and the
+  agent's own pod, named by its namespace, name and UID from the Downward
+  API (environment of the manage Deployment) and found in the cluster
+  before the first eviction; a pod no controller would make again refuses
+  the drain before anything is evicted. A drain that has not ended in its
+  time while a budget refuses an eviction answers `ErrDrainTimeout`
+  (`drainBlocked`); otherwise `ErrDrainStalled` (`drainFailed`); a listing
+  that fails is tried again within the time.
+- **Who cordoned is said in the report.** The machine's step carries
+  `cordoning` before the call, then `cordonedByRun` or `cordonedBefore`,
+  to its end. A takeover uncordons only after `cordonedByRun`; after
+  `cordoning` it cannot tell, and leaves the node cordoned. A machine given
+  up after the cordon and before its reboot (drain blocked or failed, a
+  call-off, the etcd gate) has the node the run cordoned uncordoned again;
+  a node cordoned before stays cordoned.
 - **The node** of a machine is the one Node whose `InternalIP` is the
   machine's address; none or two refuses.
 - **Cordon and uncordon** change `spec.unschedulable` only, by a merge patch
@@ -48,14 +61,22 @@ Two ways to drain were weighed, measured on the agent's manage build
   cordoned meanwhile is never taken for the run's own. No annotation:
   Talos's `talos.dev/cordoned` and `talos.dev/client-cordoned` are Talos's.
 - **The ClusterRole `minosd-agent-manage`** and its ClusterRoleBinding to
-  the agent's ServiceAccount, with attach's labels: `get`, `list` and
-  `patch` on `nodes`; `list` on `pods`; `create` on `pods/eviction`.
-  Nothing else. `minosctl manage on` applies them from `manage.yaml` and
-  reads them back; `manage off` deletes them by name; detach deletes them
-  by name and attach's mark, also when the namespace and the hub are gone;
-  attach refuses to go on over them. The observe mode never has them.
+  the agent's ServiceAccount, with attach's labels: `list` and `patch` on
+  `nodes`; `list` on `pods`; `create` on `pods/eviction`. Nothing else.
+  `minosctl manage on` applies the roles, reads them back, then the
+  bindings, reads them back, and deletes what it created when a check
+  fails; `manage off` deletes them by name and asks the cluster
+  (SubjectAccessReview) that the agent's account may neither patch Nodes
+  nor evict Pods; attach asks the same; detach deletes them by name and
+  attach's mark, also when the namespace and the hub are gone; attach
+  refuses to go on over them. They exist from `manage on` to `manage off`:
+  for the seconds between the bindings and the Deployment's switch, an
+  observe agent's account holds them, and its code has no call that uses
+  them.
 - A static test holds the package's calls of client-go to that list, the
-  two writes once each; another that the observe build never reaches it.
+  two writes once each, and the ClusterRole of the template to exactly the
+  rights those calls need; another that the observe build never reaches
+  the package.
 
 ## Consequences
 
@@ -66,7 +87,10 @@ Two ways to drain were weighed, measured on the agent's manage build
   this adds cordoning and evicting pods.
 - A cluster with a pod that has no controller cannot be drained until the
   owner deletes the pod or runs the upgrade without a drain.
-- `minosctl manage off` during a drain leaves the node cordoned.
+- `minosctl manage off` during a drain leaves the node cordoned, and so
+  does a takeover after `cordoning`, and an uncordon that fails.
+- Listing Pods reads whole pod objects, environment values included, into
+  the agent's memory; nothing of them leaves it.
 - A cluster switched to the manage mode by an earlier minosctl lacks the
   ClusterRole until `manage on` runs again; an earlier minosctl's detach
   does not remove it.
