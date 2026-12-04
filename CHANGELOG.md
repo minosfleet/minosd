@@ -16,8 +16,10 @@ Each release upgrades in place from the previous one. Every version has
   embedded configuration or overlay). The installer still comes from the
   factory, its signature checked for that schematic. Without the
   acknowledgement the agent refuses such a machine before any machine
-  changes (`schematicNotAcknowledged`). Machines already at the target
-  keep theirs. New words: the
+  changes (`schematicNotAcknowledged`). A machine's own schematic that
+  holds more than official extensions is never replaced
+  (`ownSchematicNotExtensionsOnly`). Machines already at the target keep
+  theirs. New words: the
   rules `notASchematic` and `overrideWithoutSchematic`, the conflict
   `agentCannotNameSchematic` (an agent of an earlier release, which the hub
   never gives a named schematic).

@@ -49,9 +49,13 @@ not switch it on in production yet.
   within the fields below, as with any management system: that is what the
   owner grants by switching it on. A compromised hub can then change the
   cluster's configuration, and through an upgrade request change a
-  machine's Talos version and its extensions (by naming a schematic of
-  official extensions), never its kernel arguments or overlay through a
-  schematic, which the agent refuses. The cluster's secrets still never
+  machine's Talos version and add official extensions (by naming a
+  schematic of official extensions); it can add no kernel argument,
+  configuration or overlay. On a machine whose own schematic the agent can
+  read it cannot remove them either; on a machine without one (not
+  amd64, extensions without a schematic, another factory), an
+  acknowledged override installs official extensions only and drops
+  whatever else the image carried. The cluster's secrets still never
   leave it.
   `minosctl manage off`, or deleting the Role, RoleBinding, ClusterRole
   and ClusterRoleBinding `minosd-agent-manage` and applying `agent.yaml`
