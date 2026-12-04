@@ -129,3 +129,83 @@ func TestANamedSchematicIsCheckedBeforeAnyMachine(t *testing.T) {
 		}
 	})
 }
+
+// A named schematic never takes away what a machine's own schematic holds
+// besides official extensions: a machine whose own (a public factory's,
+// readable) holds an overlay, kernel arguments or anything else is refused
+// before any machine changes, also with the acknowledgement. An own of
+// official extensions only may be replaced. Each own schematic is read
+// once; the machine whose own is the named one is not read.
+func TestAMachinesOwnSchematicIsNotTakenAway(t *testing.T) {
+	const iscsi = "613e1592b2da41ae5e265e8789429f22e121aab91cb4deb6bc3c0b6262961245"
+	kernelArgs := "customization:\n    extraKernelArgs:\n        - console=ttyS1\n    systemExtensions:\n        officialExtensions:\n            - siderolabs/qemu-guest-agent\n"
+	overlay := "overlay:\n    image: ghcr.io/siderolabs/sbc-raspberry-pi\n    name: rpi_generic\ncustomization: {}\n"
+	texts := map[string]string{
+		other: factoryTexts[other], empty: factoryTexts[empty], idOf(kernelArgs): kernelArgs, idOf(overlay): overlay,
+		iscsi: "customization:\n    systemExtensions:\n        officialExtensions:\n            - siderolabs/iscsi-tools\n            - siderolabs/util-linux-tools\n",
+	}
+	for _, tc := range []struct {
+		name  string
+		owns  []string // the three machines' own schematics
+		why   Reason
+		reads int
+	}{
+		{"official extensions only, the same on every machine", []string{iscsi, iscsi, iscsi}, "", 2},
+		{"official extensions only, two of them and the named one", []string{iscsi, empty, other}, "", 3},
+		{"kernel arguments on one", []string{iscsi, iscsi, idOf(kernelArgs)}, ReasonOwnNotExtensionsOnly, 3},
+		{"an overlay on one", []string{other, idOf(overlay), iscsi}, ReasonOwnNotExtensionsOnly, 2},
+		{"not at the factory", []string{iscsi, strings.Repeat("ab", 32), iscsi}, ReasonOwnNotExtensionsOnly, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCluster(1, 2)
+			for i, m := range c.machines {
+				m.src = Source{Schematic: tc.owns[i], Factory: FactoryURL, Platform: "metal"}
+			}
+			c.schematics = texts
+			var images []string
+			rq := req()
+			rq.Schematic, rq.SchematicOverride = other, true
+			rep := engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.Verifier = namedVerifier{c, other, &images} }).Run(context.Background(), rq, Control{})
+			if (tc.why == "" && c.schematicReads != tc.reads) || c.schematicReads > tc.reads {
+				// A refusal stops at the machine it is about: fewer reads.
+				t.Errorf("read %d schematics, want %d", c.schematicReads, tc.reads)
+			}
+			if tc.why == "" {
+				if rep.End != "" {
+					t.Fatalf("ended %q, %q: %v", rep.End, rep.Refused, states(rep))
+				}
+				return
+			}
+			if rep.End != EndRefused || rep.Refused != tc.why || len(c.writes) != 0 {
+				t.Fatalf("ended %q, %q, written %v; want refused, %q", rep.End, rep.Refused, c.writes, tc.why)
+			}
+		})
+	}
+	t.Run("the factory not reached", func(t *testing.T) {
+		c := newCluster(1, 1)
+		for _, m := range c.machines {
+			m.src = Source{Schematic: iscsi, Factory: FactoryURL, Platform: "metal"}
+		}
+		c.schematics = texts
+		reg := failingOwn{fr{c}, iscsi}
+		rq := req()
+		rq.Schematic, rq.SchematicOverride = other, true
+		rep := engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.Registry = reg }).Run(context.Background(), rq, Control{})
+		if rep.End != EndRefused || rep.Refused != ReasonRegistry || len(c.writes) != 0 {
+			t.Errorf("ended %q, %q, written %v", rep.End, rep.Refused, c.writes)
+		}
+	})
+}
+
+// failingOwn is the fake registry whose read of one schematic fails.
+type failingOwn struct {
+	fr
+	failing string
+}
+
+func (r failingOwn) Schematic(ctx context.Context, id string) ([]byte, error) {
+	if id == r.failing {
+		return nil, ErrRegistryUnreachable
+	}
+	return r.fr.Schematic(ctx, id)
+}
