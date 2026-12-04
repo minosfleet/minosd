@@ -19,6 +19,12 @@ const (
 	FactoryRegistry = "factory.talos.dev"
 	// FactoryURL is the factory as a machine names the one that made it.
 	FactoryURL = "https://factory.talos.dev"
+	// EmptySchematic is the image factory's schematic without
+	// customizations: the SHA-256 of its canonical form "customization:
+	// {}\n". Talos names its default installer with it
+	// (DefaultInstallerImageSchematic in pkg/images/images.go of
+	// siderolabs/talos v1.14.6, the default image of talosctl upgrade).
+	EmptySchematic = "376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba"
 	// lifecycleFrom is the last version whose Talos API has no
 	// LifecycleService: the engine installs only through it.
 	lifecycleFrom = "v1.13.0-alpha.2"
@@ -211,6 +217,18 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 		cancel()
 		if err != nil {
 			return en, ReasonUnreachable
+		}
+		if src.NoSchematic {
+			switch {
+			case src.Schematic != "" || src.Factory != "":
+				return en, ReasonSchematic
+			case src.Extensions != 0:
+				return en, ReasonExtensionsNoSchematic
+			}
+			// Installed without the factory and without extensions:
+			// Talos's own installer, which is the factory's of the empty
+			// schematic (what talosctl upgrade installs by default).
+			src.Schematic, src.Factory = EmptySchematic, FactoryURL
 		}
 		switch {
 		case !schematicForm.MatchString(src.Schematic):

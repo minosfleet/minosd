@@ -321,6 +321,7 @@ const MACHINE_REASON: Record<string, string> = {
   kubernetesUnknown: "its Kubernetes version is not known",
   kubernetesNotSupported: "its Kubernetes is not supported by the version",
   schematicUnknown: "its schematic is not known",
+  extensionsNoSchematic: "it runs extensions but has no image factory schematic",
   notFactory: "its installer does not come from the image factory",
   secureBoot: "secure boot is not supported yet",
   platformUnknown: "its platform is not known",
