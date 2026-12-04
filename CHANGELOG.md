@@ -12,8 +12,9 @@ agent, the etcd gate read right before each control plane's reboot, and a
 drain by eviction. The console gains a wizard and an upgrade's page. The
 manage mode gains a ClusterRole for the drain and a toleration of a
 cordoned node: run `minosctl manage on` again (see the upgrade notes).
-The API gains the resources `upgrade-requests` and `upgrade-targets`; no
-existing operation changes in a way that breaks a client.
+The API gains the resources `upgrade-requests` and `upgrade-targets`; the
+contract's breaking-change check against 0.2.0-alpha.5 finds no break,
+and what a viewer may read changes (see the upgrade notes).
 
 ### API
 
