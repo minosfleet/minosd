@@ -109,13 +109,23 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	if end, ok := r.endedBefore(); ok {
 		return r.end(end, "")
 	}
+	// The session's first report comes before anything is asked of the
+	// caller: Proceed is asked for each machine judged below.
+	r.report()
 	// Machines the session taken over left in a step are judged before
 	// anything is planned: a control plane still booting is not read for
 	// the plan.
 	if !r.inflight(ctx) {
 		return r.finish()
 	}
-	if en, why := r.plan(ctx, t); why != "" {
+	// The plan reads through a client opened now: the wait above can be
+	// long, and the credential is renewed by the cluster.
+	pt, err := e.cfg.Open(ctx)
+	if err != nil {
+		return r.refuse(nil, ReasonUnreachable)
+	}
+	defer pt.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	if en, why := r.plan(ctx, pt); why != "" {
 		return r.refuse(en, why)
 	}
 	r.report()

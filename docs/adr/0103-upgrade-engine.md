@@ -82,8 +82,9 @@ the machine's schematic), and should not be the one that vouches for it.
   anything is planned: one that runs the target has its gates waited for;
   one reported rebooting or checking on its old version is a rollback by
   Talos when it booted after its step began (its boot time against the
-  step's start), and otherwise is waited for until it boots (none: the
-  reboot was not seen); one installed, cordoned or draining on its old
+  step's start, or a boot ID other than this session's first reading of
+  it), and otherwise is waited for until it boots (none: the reboot was not
+  seen, or the machine is not back when it stopped answering); one installed, cordoned or draining on its old
   version is installed again by the verified digest. A refusal of a
   takeover whose report holds a changed machine ends as a failure, never
   as a refusal: the contract's refusals say that nothing was changed.
@@ -99,5 +100,11 @@ the machine's schematic), and should not be the one that vouches for it.
 - A node the session taken over reported cordoned is uncordoned; whether
   it was cordoned before that run is not known then. A node cordoned by a
   session whose "cordoned" report never reached the hub stays cordoned.
+- At a takeover, a machine that rebooted before this session first read it,
+  whose clock puts that boot before its step's start (a skew larger than
+  the time from the step's start to the reboot, which holds the pull and
+  the install), and that booted its old version again, is waited for and
+  ends "reboot not seen" rather than "rolled back by Talos". It stays
+  installed and not rebooted in the report; nothing is changed on it.
 - Cordon, drain and the node reads are an interface here; their Kubernetes
   implementation, with the rights it needs, comes with the wiring.

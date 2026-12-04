@@ -258,7 +258,9 @@ type Request struct {
 // Control is how the run is driven from outside: each must be safe to call
 // from several goroutines.
 type Control struct {
-	// Report is given the run each time it changes; it must be quick.
+	// Report is given the run each time it changes. It is called under the
+	// run's report lock, which orders the reports: it must be quick and must
+	// not wait on the network (hand the report to a sender and return).
 	Report func(Report)
 	// Proceed is asked before each machine of a control plane and before
 	// each batch of workers: it blocks until the next may begin, and an

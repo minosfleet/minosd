@@ -60,9 +60,15 @@ func (r *run) execute(ctx context.Context) Report {
 			return r.finish()
 		}
 		at += len(group)
+		// Only a machine that ended done counts as the first worker: one
+		// found at the target already did not show the version works.
 		first := workersDone == 0
-		workersDone += len(group)
-		if first && (at < len(workers) || own != nil) && !r.pause(ctx) {
+		for _, en := range group {
+			if r.state(en) == Done {
+				workersDone++
+			}
+		}
+		if first && workersDone > 0 && (at < len(workers) || own != nil) && !r.pause(ctx) {
 			return r.finish()
 		}
 	}

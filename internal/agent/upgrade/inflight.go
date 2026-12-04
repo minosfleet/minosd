@@ -11,13 +11,16 @@ import (
 //
 // A machine that runs the target now rebooted into it: its gates are
 // waited for and its node is uncordoned when the report said it was
-// cordoned (cordoned, draining, rebooting or checking, with a request
-// that drains), never otherwise. A machine on its old version that was
+// cordoned (cordoned, draining, rebooting or checking, with a request that
+// drains), never otherwise. A machine on its old version that was
 // installed, cordoned or draining is installed again by the plan. One
-// reported rebooting or checking on its old version is judged by its boot
-// time against the step's start: a boot since then is a rollback by Talos;
-// none, and the engine waits for the boot it was asked for, up to
-// BootWait, and reads the version again.
+// reported rebooting or checking on its old version has booted when its
+// boot time is after the step's start, or when its boot ID differs from
+// this session's first reading of it; booted, it is a rollback by Talos;
+// not yet, and the engine waits for the boot it was asked for, up to
+// BootWait, and reads the version again. A call-off is heard while the
+// engine waits; once the machine runs the target, its gates and uncordon
+// run to their end.
 func (r *run) inflight(ctx context.Context) bool {
 	for _, en := range r.entries {
 		switch en.last {
@@ -31,7 +34,7 @@ func (r *run) inflight(ctx context.Context) bool {
 		if !r.begin(ctx, en) {
 			return false
 		}
-		if !r.judge(context.WithoutCancel(ctx), en) {
+		if !r.judge(ctx, en) {
 			return false
 		}
 	}
@@ -49,43 +52,53 @@ func (r *run) judge(ctx context.Context, en *entry) (ok bool) {
 	}()
 	en.uncordon = r.req.Drain && en.last != Installed
 	tag, read := r.versionWithin(ctx, en, e.cfg.Now().Add(e.cfg.BootWait))
-	if !read {
+	switch {
+	case ctx.Err() != nil:
+		en.begun = true
+		return r.fail(en, Failed, ReasonCanceled)
+	case !read:
 		en.begun = true
 		return r.fail(en, Failed, ReasonBootLost)
-	}
-	if tag == r.req.ToVersion {
-		en.begun = true
-		r.set(en, func(s *MachineStep) { s.State = Checking })
-		return r.gates(ctx, en) && r.finishMachine(ctx, en)
-	}
-	if en.last == Installed || en.last == Cordoned || en.last == Draining {
+	case tag == r.req.ToVersion:
+		return r.atTarget(ctx, en)
+	case en.last == Installed || en.last == Cordoned || en.last == Draining:
 		// Not rebooted: installed again by the plan's verified digest.
 		return true
 	}
 	en.begun = true
-	booted, read := r.bootedSince(ctx, en)
-	if !read {
-		return r.fail(en, Failed, ReasonBootLost)
-	}
-	if !booted {
-		// The reboot was asked for and has not come yet: wait for it.
-		until := e.cfg.Now().Add(e.cfg.BootWait)
-		for !booted {
-			if !e.cfg.Now().Before(until) {
-				return r.fail(en, InstalledNotRebooted, ReasonReboot)
-			}
-			if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
-				return r.fail(en, InstalledNotRebooted, ReasonReboot)
-			}
-			booted, _ = r.bootedSince(ctx, en)
-		}
-		if tag, read = r.versionWithin(ctx, en, e.cfg.Now().Add(e.cfg.BootWait)); !read {
-			return r.fail(en, Failed, ReasonBootLost)
+	firstID, _ := r.bootID(ctx, en)
+	until := e.cfg.Now().Add(e.cfg.BootWait)
+	for {
+		booted, answered, now := r.bootSeen(ctx, en, firstID)
+		if now != "" {
+			tag = now
 		}
 		if tag == r.req.ToVersion {
-			r.set(en, func(s *MachineStep) { s.State = Checking })
-			return r.gates(ctx, en) && r.finishMachine(ctx, en)
+			return r.atTarget(ctx, en)
 		}
+		if booted {
+			break
+		}
+		if !e.cfg.Now().Before(until) {
+			if answered {
+				// It answers, and has not booted since its step began.
+				return r.fail(en, InstalledNotRebooted, ReasonReboot)
+			}
+			return r.fail(en, Failed, ReasonBootLost)
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+	}
+	// Booted since its step began, and not on the target: its version once
+	// it answers says what it booted.
+	if tag, read = r.versionWithin(ctx, en, e.cfg.Now().Add(e.cfg.BootWait)); ctx.Err() != nil {
+		return r.fail(en, Failed, ReasonCanceled)
+	} else if !read {
+		return r.fail(en, Failed, ReasonBootLost)
+	}
+	if tag == r.req.ToVersion {
+		return r.atTarget(ctx, en)
 	}
 	if en.step.FromVersion != "" && tag == en.step.FromVersion {
 		e.cfg.Log.Warn("agent: upgrade: the machine booted its previous version again", "machine", en.addr)
@@ -94,8 +107,18 @@ func (r *run) judge(ctx context.Context, en *entry) (ok bool) {
 	return r.fail(en, Failed, ReasonOtherVersion)
 }
 
+// atTarget ends a machine found on the target: its gates, then its node,
+// to their end whatever happens to the run.
+func (r *run) atTarget(ctx context.Context, en *entry) bool {
+	en.begun = true
+	ctx = context.WithoutCancel(ctx)
+	r.set(en, func(s *MachineStep) { s.State = Checking })
+	return r.gates(ctx, en) && r.finishMachine(ctx, en)
+}
+
 // versionWithin reads the machine's version until it answers or until
-// passes; read is false when it never answered.
+// passes; read is false when it never answered, or the wait was called
+// off.
 func (r *run) versionWithin(ctx context.Context, en *entry, until time.Time) (tag string, read bool) {
 	e := r.e
 	for {
@@ -115,23 +138,30 @@ func (r *run) versionWithin(ctx context.Context, en *entry, until time.Time) (ta
 	}
 }
 
-// bootedSince says whether the machine booted after its step began, by its
-// boot time (the machine's clock, to the second) against the step's start
-// (the agent's clock). The step began with the pull and the install, minutes
-// before the reboot: a skew between the two clocks smaller than that does
-// not change the answer.
-func (r *run) bootedSince(ctx context.Context, en *entry) (booted, read bool) {
+// bootSeen is one reading of a machine waited for: booted when its boot
+// time is after its step's start, by the machine's clock against the
+// agent's, or when its boot ID is another than firstID, this session's
+// first reading (which no clock touches); answered when any of the reads
+// answered; tag its version when it was read.
+func (r *run) bootSeen(ctx context.Context, en *entry, firstID string) (booted, answered bool, tag string) {
 	e := r.e
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
-		return false, false
+		return false, false, ""
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
-	bt, err := t.BootTime(rctx, en.addr)
-	if err != nil || bt.IsZero() {
-		return false, false
+	if bt, err := t.BootTime(rctx, en.addr); err == nil && !bt.IsZero() {
+		answered = true
+		booted = bt.After(en.step.Started)
 	}
-	return bt.After(en.step.Started), true
+	if id, err := t.BootID(rctx, en.addr); err == nil && id != "" {
+		answered = true
+		booted = booted || (firstID != "" && id != firstID)
+	}
+	if v, err := t.Version(rctx, en.addr); err == nil && v.Tag != "" {
+		answered, tag = true, v.Tag
+	}
+	return booted, answered, tag
 }
