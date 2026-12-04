@@ -462,7 +462,8 @@ type Owner struct {
 type Entry struct {
 	APIVersion string
 	Kind       string
-	// Namespace is empty for an object of attach's namespace, and
+	// Namespace is empty for an object of attach's namespace and for an
+	// object of a kind that belongs to no namespace (ClusterWide), and
 	// OutsideNamespace for one of the objects attach creates there.
 	Namespace string
 	Name      string
@@ -491,6 +492,11 @@ func (e Entry) object() Object {
 	if e.Namespace != "" {
 		ns = e.Namespace
 	}
+	if clusterScoped(e.APIVersion, e.Kind) {
+		// A kind of no namespace: the entry's empty namespace is not
+		// attach's.
+		ns = ""
+	}
 	return Object{APIVersion: e.APIVersion, Kind: e.Kind, Namespace: ns, Name: e.Name}
 }
 
@@ -499,6 +505,9 @@ func (e Entry) object() Object {
 // is written in quotes, with its control characters as escapes.
 func (e Entry) ref() string {
 	if _, outside := outsideOf(e); outside {
+		return e.object().ref()
+	}
+	if _, cluster := clusterWideOf(e); cluster {
 		return e.object().ref()
 	}
 	if _, listed := resourceOf(e.APIVersion, e.Kind); listed && safeName(e.Name) {

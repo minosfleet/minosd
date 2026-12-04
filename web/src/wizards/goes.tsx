@@ -7,8 +7,9 @@ import { Remains } from "./parts";
 /** What detach removes and what stays, from the same inventory. */
 export function GoesAndStays({ inventory }: { inventory: Inventory }) {
   const byAttach = inventory.objects.filter((o) => o.by === "attach");
-  // What attach creates outside its namespace: deleting the namespace does not take it.
-  const outside = byAttach.filter((o) => o.namespace && o.namespace !== inventory.namespace);
+  // What attach or the manage switch creates outside its namespace, in another one or in none (a
+  // ClusterRole): deleting the namespace does not take it.
+  const outside = byAttach.filter((o) => o.kind !== "Namespace" && o.namespace !== inventory.namespace);
   return (
     <details className="fold">
       <summary>What goes and what stays</summary>

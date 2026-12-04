@@ -21,12 +21,15 @@ is started. No Talos configuration is changed.
 
 on   applies what manage.yaml holds: the Role and RoleBinding
      minosd-agent-manage in minosd-system, which let the agent create
-     Events there and nothing else (read back, and the cluster asked that
-     the agent still may not create Secrets or Leases), then the agent's
-     Deployment with the manage image and --mode=manage.
-off  deletes that RoleBinding and Role by name (only with attach's mark),
-     then applies the agent's Deployment as agent.yaml writes it, with the
-     observe image.
+     Events there and get and patch its own Deployment by its name, and
+     the ClusterRole and ClusterRoleBinding minosd-agent-manage, which let
+     it get, list and patch Nodes, list Pods and evict Pods, for the drain
+     of an upgrade (each read back, and the cluster asked that the agent
+     still may not create Secrets or Leases), then the agent's Deployment
+     with the manage image and --mode=manage.
+off  deletes that RoleBinding, Role, ClusterRoleBinding and ClusterRole by
+     name (only with attach's mark), then applies the agent's Deployment
+     as agent.yaml writes it, with the observe image.
 
 The Deployment is written by this minosctl, server-side under the field
 manager minosctl and taking its fields from whoever wrote them before

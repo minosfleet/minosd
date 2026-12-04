@@ -50,6 +50,9 @@ type fakeCluster struct {
 	// outside are the objects in kube-system under the names of attach's
 	// Role and RoleBinding there (InNamespace is kube-system).
 	outside []obj
+	// clusterObjs are the objects of no namespace under attach's names: the
+	// manage mode's ClusterRole and ClusterRoleBinding.
+	clusterObjs []obj
 	// tick counts the listings of the namespace: the model's clock.
 	tick int
 	// podGrace is how many listings a pod that is being deleted stays
@@ -453,6 +456,9 @@ type obj struct {
 	// InNamespace is what the object says its namespace is, when it is to
 	// say another one than the agent's.
 	InNamespace string
+	// ClusterScoped says that the object's kind belongs to no namespace:
+	// it says none.
+	ClusterScoped bool
 
 	gcAt, stopAt int // the listing at which the collector, or the node, is done; 0: not set
 }
@@ -589,6 +595,9 @@ func (f *fakeCluster) meta(o obj) map[string]any {
 		"managedFields": []any{map[string]any{"manager": FieldManager, "operation": "Apply", "apiVersion": o.APIVersion,
 			"fieldsType": "FieldsV1", "fieldsV1": map[string]any{"f:metadata": map[string]any{"f:labels": map[string]any{}}}}},
 	}
+	if o.ClusterScoped {
+		delete(m, "namespace")
+	}
 	if labels := o.labels(); len(labels) > 0 {
 		m["labels"] = labels
 	}
@@ -635,6 +644,17 @@ func (f *fakeCluster) whole(o obj) map[string]any {
 	}
 	out["apiVersion"], out["kind"], out["metadata"] = o.APIVersion, o.Kind, f.meta(o)
 	return out
+}
+
+// clusterKinds are the kinds of the model's objects of no namespace, in
+// order.
+func (f *fakeCluster) clusterKinds() string {
+	var kinds []string
+	for _, e := range f.clusterObjs {
+		kinds = append(kinds, e.Kind)
+	}
+	sort.Strings(kinds)
+	return strings.Join(kinds, " ")
 }
 
 func (f *fakeCluster) has(kind, name string) bool {
@@ -1199,6 +1219,33 @@ func (f *fakeCluster) kubectl(args []string, stdin []byte) ([]byte, error) {
 		}
 		f.outside = keep
 		return nil, nil
+	case cmd == "get clusterroles.v1.rbac.authorization.k8s.io,clusterrolebindings.v1.rbac.authorization.k8s.io --field-selector metadata.name="+ManageRBAC+" -o json":
+		var items []any
+		for _, e := range f.clusterObjs {
+			items = append(items, f.whole(e))
+		}
+		return list(items)
+	case len(args) == 5 && args[0] == "delete" && args[2] == ManageRBAC && args[3] == "--ignore-not-found" && args[4] == "--wait=false":
+		kind, ok := map[string]string{"clusterroles.v1.rbac.authorization.k8s.io": "ClusterRole", "clusterrolebindings.v1.rbac.authorization.k8s.io": "ClusterRoleBinding"}[args[1]]
+		if !ok {
+			f.t.Fatalf("kubectl: a delete of %s %s outside every namespace", args[1], args[2])
+		}
+		f.mutations = append(f.mutations, "delete "+kind+"/"+ManageRBAC)
+		if f.refuseDelete["cluster/"+kind] {
+			return nil, &ToolError{Bin: "kubectl", Err: errors.New("exit status 1"), Stderr: "Error from server (Forbidden): admission webhook denied the request"}
+		}
+		var keep []obj
+		for _, e := range f.clusterObjs {
+			switch {
+			case e.Kind != kind:
+				keep = append(keep, e)
+			case len(e.Finalizers) > 0:
+				e.Terminating = true
+				keep = append(keep, e)
+			}
+		}
+		f.clusterObjs = keep
+		return nil, nil
 	case cmd == "get configmaps.v1. "+RecordConfigMap+inNamespace+" --ignore-not-found -o json":
 		e := f.find("v1", "ConfigMap", RecordConfigMap)
 		if e == nil {
@@ -1289,6 +1336,47 @@ func (f *fakeCluster) apply(file string, stdin []byte, force bool) ([]byte, erro
 				f.add(obj{APIVersion: "v1", Kind: "ServiceAccount", Name: "default"})
 			}
 			f.nsExists, f.nsLabeled = true, d.Metadata.Labels[LabelPartOf] == PartOf
+			continue
+		}
+		if d.Kind == "ClusterRole" || d.Kind == "ClusterRoleBinding" {
+			if d.Metadata.Namespace != "" || d.Metadata.Name != ManageRBAC {
+				f.t.Fatalf("apply puts %s/%s into %q", d.Kind, d.Metadata.Name, d.Metadata.Namespace)
+			}
+			body := map[string]any{}
+			for k, v := range doc {
+				if k != "apiVersion" && k != "kind" && k != "metadata" {
+					body[k] = v
+				}
+			}
+			labels := map[string]string{}
+			for k, v := range d.Metadata.Labels {
+				if k != LabelPartOf {
+					labels[k] = v
+				}
+			}
+			e := obj{APIVersion: d.APIVersion, Kind: d.Kind, Name: d.Metadata.Name, PartOf: d.Metadata.Labels[LabelPartOf], Labels: labels, Body: body, ClusterScoped: true}
+			replaced := false
+			for i, x := range f.clusterObjs {
+				if x.Kind == e.Kind {
+					// A forced apply sets the labels and fields it names and
+					// keeps the rest.
+					for k, v := range x.Labels {
+						if _, ok := e.Labels[k]; !ok {
+							e.Labels[k] = v
+						}
+					}
+					for k, v := range x.Body {
+						if _, ok := e.Body[k]; !ok {
+							e.Body[k] = v
+						}
+					}
+					e.Finalizers, e.Terminating = x.Finalizers, x.Terminating
+					f.clusterObjs[i], replaced = e, true
+				}
+			}
+			if !replaced {
+				f.clusterObjs = append(f.clusterObjs, e)
+			}
 			continue
 		}
 		if d.Metadata.Namespace == OutsideNamespace {

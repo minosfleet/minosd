@@ -9,8 +9,8 @@ import (
 
 // The inventory: everything attach adds to a cluster, and what becomes of
 // it on detach. docs/attach.md publishes it, and a test fails when the two
-// differ. Detach removes the objects of Objects, the record and the
-// namespace, and nothing else.
+// differ. Detach removes the objects of Objects, the record, the namespace,
+// the objects of Outside and of ClusterWide, and nothing else.
 
 // Object is one Kubernetes object of the inventory.
 type Object struct {
@@ -186,6 +186,9 @@ func InventoryMarkdown(line Line) string {
 	for _, o := range Outside {
 		row(o)
 	}
+	for _, o := range ClusterWide {
+		row(o)
+	}
 
 	b.WriteString("\n**Created by Talos when the feature is on; stays after detach.**\n\n")
 	b.WriteString("| What stays | What it is |\n|---|---|\n")
@@ -309,6 +312,9 @@ func Web() WebInventory {
 		add(o, RemovalWithOwner)
 	}
 	for _, o := range Outside {
+		add(o, RemovalByName)
+	}
+	for _, o := range ClusterWide {
 		add(o, RemovalByName)
 	}
 	for _, r := range Remains {

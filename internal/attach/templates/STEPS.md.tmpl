@@ -98,7 +98,10 @@ image and `--mode=manage`, and the Role and RoleBinding
 get and patch its own Deployment `minosd-agent`: the rule covers the whole
 Deployment, and the agent's code changes only its image, when an update is
 asked for through the hub, and only to a signed release of the manage agent
-newer than its own.
+newer than its own. It also holds the ClusterRole and ClusterRoleBinding
+`minosd-agent-manage`, of no namespace, which let the agent cordon, drain
+by eviction and uncordon the nodes of an upgrade: get, list and patch of
+Nodes, list of Pods, create of `pods/eviction`.
 
 ```sh
 kubectl --kubeconfig <kubeconfig> --context <context> \
@@ -111,10 +114,13 @@ Back to the observe mode:
 kubectl --kubeconfig <kubeconfig> --context <context> \
   -n minosd-system delete rolebinding,role minosd-agent-manage
 kubectl --kubeconfig <kubeconfig> --context <context> \
+  delete clusterrolebinding,clusterrole minosd-agent-manage
+kubectl --kubeconfig <kubeconfig> --context <context> \
   apply --server-side --field-manager=minosctl -f agent.yaml
 ```
 
-Detach removes the Role and the RoleBinding with the rest.
+Detach removes the Role, the RoleBinding, the ClusterRole and the
+ClusterRoleBinding with the rest.
 
 {{end}}## Detach
 

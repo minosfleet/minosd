@@ -958,6 +958,11 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			known = true
 			fmt.Fprintf(stderr, "minosctl detach: not finished. The agent's Role or RoleBinding in kube-system is still in the cluster.\n%s", outside.ByHand())
 		}
+		var clusterWide *attach.ClusterWideLeftError
+		if errors.As(err, &clusterWide) {
+			known = true
+			fmt.Fprintf(stderr, "minosctl detach: not finished. The manage mode's ClusterRole or ClusterRoleBinding is still in the cluster.\n%s", clusterWide.ByHand())
+		}
 		var kept *attach.NamespaceLeftError
 		if errors.As(err, &kept) {
 			known = true
