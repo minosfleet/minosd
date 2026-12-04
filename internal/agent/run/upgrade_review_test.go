@@ -139,6 +139,10 @@ func TestARunFencedForSilenceThenTheSessionChangesSettles(t *testing.T) {
 			if hellos > 3 || sends == 0 {
 				t.Errorf("the agent does not settle: %d Hellos and %d snapshot sends in one second; the run of the old session is reported for ever (%d stale reports)", hellos, sends, stale)
 			}
+			// The run of the old session is forgotten: the request given
+			// again (the hub's takeover) is a run of the new one.
+			link.set(func(s *scripted) { s.offers = append(s.offers, upOffer()) })
+			f.eventually("the request given again is run", func() bool { return u.count() == 2 })
 			f.end()
 		})
 	}
@@ -175,6 +179,8 @@ func TestTheNextTermSettlesAfterARunCutByTheLease(t *testing.T) {
 	if hellos > 3 || sends == 0 {
 		t.Errorf("the agent does not settle in its next term: %d Hellos and %d snapshot sends in one second (%d stale reports)", hellos, sends, stale)
 	}
+	link.set(func(s *scripted) { s.offers = append(s.offers, upOffer()) })
+	f.eventually("the request given again is run in the next term", func() bool { return u.count() == 2 })
 	f.end()
 }
 
