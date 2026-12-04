@@ -69,6 +69,38 @@ func extensionsOf(id string, text []byte) (extensions []string, ok bool) {
 	return ext, true
 }
 
+// ownOnlyExtensions reads a machine's own schematic from the factory, once
+// per schematic (seen keeps the answers), and says "" when it holds
+// official system extensions only: a named schematic may then replace it.
+// Any other answer refuses the request (ownSchematicNotExtensionsOnly, or
+// registryUnreachable when the factory could not be read).
+func (r *run) ownOnlyExtensions(ctx context.Context, own string, seen map[string]Reason) Reason {
+	if why, ok := seen[own]; ok {
+		return why
+	}
+	e := r.e
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.FetchTimeout)
+	text, err := e.cfg.Registry.Schematic(rctx, own)
+	cancel()
+	why := Reason("")
+	switch {
+	case errors.Is(err, ErrRegistryUnreachable):
+		why = ReasonRegistry
+	case err != nil || len(text) > MaxSchematic:
+		why = ReasonOwnNotExtensionsOnly
+	default:
+		if _, ok := extensionsOf(own, text); !ok {
+			why = ReasonOwnNotExtensionsOnly
+		}
+	}
+	if why != "" {
+		e.cfg.Log.Warn("agent: upgrade: a machine's own schematic holds more than official system extensions, or cannot be read: a named schematic would remove it",
+			"schematic", own, "reason", string(why))
+	}
+	seen[own] = why
+	return why
+}
+
 // namedSchematic reads the request's named schematic from the factory and
 // checks it (extensionsOf), before any machine changes: "" when it may be
 // installed.

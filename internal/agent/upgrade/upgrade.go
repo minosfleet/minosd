@@ -108,6 +108,11 @@ const (
 	// extensions, or its content is not what its id names, or it could not
 	// be read in its bounds.
 	ReasonNotExtensionsOnly Reason = "schematicNotExtensionsOnly"
+	// A machine's own schematic, which a named one would replace, holds
+	// more than official system extensions (an overlay, kernel arguments,
+	// a configuration), or cannot be read from the factory: replacing it
+	// would remove them, which no acknowledgement allows.
+	ReasonOwnNotExtensionsOnly Reason = "ownSchematicNotExtensionsOnly"
 	// The machine has no schematic and no extension, as one installed from
 	// Talos's own installer, but is not amd64: an image built with an
 	// overlay looks the same, so its installer cannot be named.
@@ -171,7 +176,7 @@ const (
 var Reasons = []Reason{
 	ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
-	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonStockArch,
+	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch,
 	ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
 	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon,
 	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked,
@@ -204,7 +209,7 @@ func endOf(r Reason) End {
 	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller:
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
-		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonStockArch,
+		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch,
 		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights:
 		return EndRefused
 	case ReasonNotHealthy, ReasonEtcd, ReasonGates:

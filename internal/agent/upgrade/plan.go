@@ -218,6 +218,9 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 		}
 	}
 	byRepo := map[string]*installer{}
+	// The machines' own schematics a named one replaces, each read and
+	// checked once.
+	ownRead := map[string]Reason{}
 	for _, en := range work {
 		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 		src, err := t.Source(rctx, en.addr, en.from)
@@ -240,6 +243,12 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 		case why == ReasonSchematic:
 			// What the named schematic would change cannot be told.
 			return en, why
+		case why == "" && own != named && r.ownOnlyExtensions(ctx, own, ownRead) != "":
+			// The machine's own schematic holds more than official
+			// extensions (an overlay, kernel arguments, a configuration):
+			// installing the named one would take them away. Never, also
+			// with the acknowledgement.
+			return en, ownRead[own]
 		case (why != "" || own != named) && !r.req.SchematicOverride:
 			// The named schematic is not the machine's own (or the
 			// machine's own cannot be named): its extensions change, which

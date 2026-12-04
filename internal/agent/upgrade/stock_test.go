@@ -136,7 +136,7 @@ func TestTheSourceFromTalossResources(t *testing.T) {
 			if tc.listFail {
 				st = listFails{st}
 			}
-			got, err := (&talos{TalosReader: archOnly{arch: tc.arch}, c: &client.Client{COSI: st}}).Source(ctx, "10.0.0.10", tc.tag)
+			got, err := (&talos{TalosReader: archOnly{node: "10.0.0.10", arch: tc.arch}, c: &client.Client{COSI: st}}).Source(ctx, "10.0.0.10", tc.tag)
 			if tc.fails {
 				if err == nil {
 					t.Fatalf("read %+v, want a failure", got)
@@ -154,14 +154,19 @@ func TestTheSourceFromTalossResources(t *testing.T) {
 	}
 }
 
-// archOnly is a Talos reader that answers Version with arch, "" as a
-// version that cannot be read.
+// archOnly is a Talos reader that answers Version of node with arch, ""
+// as a version that cannot be read; any other node answers another arch,
+// so that a read of the wrong machine goes red.
 type archOnly struct {
 	observe.TalosReader
-	arch string
+	node, arch string
 }
 
-func (a archOnly) Version(context.Context, string) (observe.Version, error) {
+func (a archOnly) Version(_ context.Context, node string) (observe.Version, error) {
+	if node != a.node {
+		// The machine asked about is another: the arch must be its own.
+		return observe.Version{Tag: "v1.14.6", Arch: "s390x"}, nil
+	}
 	if a.arch == "" {
 		return observe.Version{}, errors.New("unavailable")
 	}
