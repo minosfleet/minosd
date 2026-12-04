@@ -626,9 +626,9 @@ release says that it runs them; this is the hub's side.
    across hub processes), as `Upgrade` with `takeover`, `last` (the hub's
    last taken step of each machine, possibly none) and `resumed` (a caller
    resumed its pause already). Until then that session is given nothing.
-   The earlier agent process stops changing machines when it loses its
-   Lease or session, and the engine begins no machine before a report of
-   its own session was taken. The request's session moves to the new one: reports of the
+   The earlier agent process must stop changing machines when it loses its
+   Lease or session, and the engine must begin no machine before a report
+   of its own session was taken. The request's session moves to the new one: reports of the
    earlier session are fenced, or `Unknown` at a hub that still holds that
    session active. Each poll of the new session is given the takeover again
    until that session reports the request. The bound of a quiet agent counts

@@ -56,13 +56,11 @@ emptied the request's machines.
   machines of the view, by the addresses the agent names them by, and is
   offered as a request of those machines. A machine that joins later is
   `notChosen`; the end is judged over that list. While the view names no
-  machine, names one by no address, or names more than 256, the request
-  waits (and ends `notTaken` after thirty minutes): an empty list would
-  read as every machine, and a machine left out would not be upgraded.
-  Revised: only a view that names no machine yet makes it wait; one that
-  names more than 256 machines, or a machine by no address, ends it at
-  once `failed` with the reason `refused` (nothing was done), so that it
-  does not hold the cluster for thirty minutes.
+  machine yet the request waits (and ends `notTaken` after thirty
+  minutes); a view of more than 256 machines, or with a machine named by
+  no address, ends it at once `failed` with the reason `refused` (nothing
+  was done): an empty list would read as every machine, and a machine left
+  out would not be upgraded.
 - **A machine's reason** is a word of the agent's closed list; a test
   holds the hub's copy equal to the agent's, and fails when the agent's
   list is not in the tree. A report that names no machine, its end
