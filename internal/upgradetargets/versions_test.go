@@ -30,6 +30,8 @@ func TestParseList(t *testing.T) {
 		"not JSON":       `v1.14.7`,
 		"too many":       "[" + strings.Repeat(`"x",`, MaxEntries) + `"x"]`,
 		"too many bytes": `["` + strings.Repeat("v", MaxListBytes) + `"]`,
+		"empty":          `[]`,
+		"no stable":      `["v1.15.0-beta.1","latest"]`,
 	} {
 		if _, err := ParseList([]byte(body)); err == nil {
 			t.Errorf("%s: taken", name)
@@ -109,7 +111,7 @@ func TestFactoryKeepsTheListForAnHour(t *testing.T) {
 }
 
 func TestFactoryWithNoCopy(t *testing.T) {
-	for name, body := range map[string]string{"down": "", "not a list": `{"no": 1}`} {
+	for name, body := range map[string]string{"down": "", "not a list": `{"no": 1}`, "empty": `[]`, "only pre-releases": `["v1.15.0-alpha.1"]`} {
 		f := newFactory(t, body)
 		src, err := NewFactory(f.srv.URL, nil)
 		if err != nil {
@@ -121,6 +123,8 @@ func TestFactoryWithNoCopy(t *testing.T) {
 	}
 }
 
+// The read is bounded by the factory's own timeout, whatever the caller's
+// context, and the client the hub builds has FetchTimeout.
 func TestFactoryTimesOut(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -130,10 +134,14 @@ func TestFactoryTimesOut(t *testing.T) {
 		}
 	}))
 	t.Cleanup(func() { close(release); srv.Close() })
-	src, err := NewFactory(srv.URL, &http.Client{Timeout: 50 * time.Millisecond})
+	src, err := NewFactory(srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if src.client.Timeout != FetchTimeout || src.timeout != FetchTimeout {
+		t.Errorf("the client's timeout is %s and the read's %s, want %s", src.client.Timeout, src.timeout, FetchTimeout)
+	}
+	src.timeout = 50 * time.Millisecond
 	start := time.Now()
 	if _, err := src.Versions(context.Background()); !errors.Is(err, ErrNoList) {
 		t.Errorf("%v, want ErrNoList", err)
@@ -143,8 +151,116 @@ func TestFactoryTimesOut(t *testing.T) {
 	}
 }
 
+// A caller that goes away stops waiting; the read goes on, is shared with
+// the next caller, and the caller's cancellation is never a failure.
+func TestACallersCancelIsNotAFailure(t *testing.T) {
+	release := make(chan struct{})
+	var reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		<-release
+		_, _ = w.Write([]byte(`["v1.14.7"]`))
+	}))
+	t.Cleanup(srv.Close)
+	src, err := NewFactory(srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	gone := make(chan error, 1)
+	go func() { _, err := src.Versions(ctx); gone <- err }()
+	for reads.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if err := <-gone; !errors.Is(err, context.Canceled) {
+		t.Errorf("the caller that went away: %v, want its own cancellation", err)
+	}
+	// A second caller shares the read in flight, which the first one's
+	// cancellation did not end.
+	second := make(chan List, 1)
+	go func() { l, _ := src.Versions(context.Background()); second <- l }()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	l := <-second
+	if len(l.Versions) != 1 || l.Stale || reads.Load() != 1 {
+		t.Errorf("after a caller's cancel: %+v, %d reads, want one good read", l, reads.Load())
+	}
+}
+
+// Concurrent callers share one read.
+func TestOneReadForConcurrentCallers(t *testing.T) {
+	release := make(chan struct{})
+	var reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		<-release
+		_, _ = w.Write([]byte(`["v1.14.7"]`))
+	}))
+	t.Cleanup(srv.Close)
+	src, err := NewFactory(srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const callers = 8
+	done := make(chan error, callers)
+	for range callers {
+		go func() { _, err := src.Versions(context.Background()); done <- err }()
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	for range callers {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if n := reads.Load(); n != 1 {
+		t.Errorf("%d reads for %d callers, want 1", n, callers)
+	}
+}
+
+// Redirects are followed only to the same scheme and host.
+func TestFactoryRedirects(t *testing.T) {
+	other := newFactory(t, `["v1.13.13"]`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/same/versions":
+			http.Redirect(w, r, "/list", http.StatusFound)
+		case "/list":
+			_, _ = w.Write([]byte(`["v1.14.7"]`))
+		case "/other/versions":
+			http.Redirect(w, r, other.srv.URL+"/versions", http.StatusFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	read := func(base string, transport http.RoundTripper) (List, error) {
+		t.Helper()
+		src, err := NewFactory(base, transport)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return src.Versions(context.Background())
+	}
+	if l, err := read(srv.URL+"/same", nil); err != nil || len(l.Versions) != 1 || l.Versions[0] != "v1.14.7" {
+		t.Errorf("a redirect on the same host: %+v %v", l, err)
+	}
+	if _, err := read(srv.URL+"/other", nil); !errors.Is(err, ErrNoList) || other.reads.Load() != 0 {
+		t.Errorf("a redirect to another host: %v, the other asked %d times", err, other.reads.Load())
+	}
+	// https to http on the same host and port is refused.
+	tls := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://"+r.Host+"/list", http.StatusFound)
+	}))
+	t.Cleanup(tls.Close)
+	if _, err := read(tls.URL, tls.Client().Transport); !errors.Is(err, ErrNoList) {
+		t.Errorf("a redirect from https to http: %v, want ErrNoList", err)
+	}
+}
+
+// The body is bounded by its bytes, whatever it holds: one version and
+// spaces past the bound is refused.
 func TestFactoryRefusesABody(t *testing.T) {
-	f := newFactory(t, `["`+strings.Repeat("v", MaxListBytes+10)+`"]`)
+	f := newFactory(t, `["v1.14.7"`+strings.Repeat(" ", MaxListBytes)+`]`)
 	src, err := NewFactory(f.srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -194,9 +310,16 @@ func TestFile(t *testing.T) {
 		t.Errorf("a broken file: %+v %v", l, err)
 	}
 
-	// A file that is not a list is refused at the start.
+	// A file that is not a list, or holds no stable version, is refused at
+	// the start.
 	if _, err := NewFile(path); err == nil {
 		t.Error("a broken file taken at the start")
+	}
+	if err := os.WriteFile(path, []byte(`["v1.15.0-beta.1"]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewFile(path); err == nil {
+		t.Error("a file without a stable version taken at the start")
 	}
 	if _, err := NewFile(filepath.Join(t.TempDir(), "none")); err == nil {
 		t.Error("a missing file taken at the start")

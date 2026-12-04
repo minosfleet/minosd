@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -136,6 +137,11 @@ type Config struct {
 	// same shape read instead, for a hub with no way to the factory.
 	TalosFactoryURL   string
 	TalosVersionsFile string
+
+	// talosTransport, when set, is how the hub reaches the factory; no
+	// flag sets it. Tests set it, so that no test can reach a real factory
+	// whatever the URL.
+	talosTransport http.RoundTripper
 
 	// AgentStale and AgentSilence are how long an agent that has joined
 	// may go without a report before its cluster is shown as stale, and as

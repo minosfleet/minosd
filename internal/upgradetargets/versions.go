@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -56,6 +57,22 @@ const RetryAfter = time.Minute
 // ErrNoList says that the source could not read its list and holds no
 // earlier copy. Its text names no value of the factory's answer.
 var ErrNoList = errors.New("upgradetargets: the list of Talos versions could not be read and no earlier copy is held")
+
+// ErrNoStable says that a list holds no stable version.
+var ErrNoStable = errors.New("upgradetargets: the list holds no stable Talos version")
+
+// maxErrText bounds the text of a failure kept and logged: an error of the
+// HTTP client may carry a long address or a part of an answer.
+const maxErrText = 256
+
+// cut returns the error's text, at most maxErrText bytes.
+func cut(err error) string {
+	t := err.Error()
+	if len(t) > maxErrText {
+		t = t[:maxErrText] + "..."
+	}
+	return t
+}
 
 // List is a list of stable Talos versions as a source holds it.
 type List struct {
@@ -131,8 +148,9 @@ func cmpInt(a, b int) int {
 // ParseList reads a list of versions in the factory's shape: a JSON array of
 // strings. It keeps the stable versions, each once, newest first, and drops
 // every other entry (pre-releases, and strings that are not versions). A
-// body that is not such an array, or holds more than MaxEntries entries, is
-// refused.
+// body that is not such an array, holds more than MaxEntries entries, or
+// holds no stable version is refused: an empty list is a failed read, never
+// a list that offers nothing.
 func ParseList(body []byte) ([]string, error) {
 	if len(body) > MaxListBytes {
 		return nil, fmt.Errorf("upgradetargets: the list is larger than %d bytes", MaxListBytes)
@@ -156,6 +174,9 @@ func ParseList(body []byte) ([]string, error) {
 		}
 		seen[s] = true
 		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil, ErrNoStable
 	}
 	SortNewestFirst(out)
 	return out, nil
@@ -185,37 +206,42 @@ func (f Fixed) Versions(context.Context) (List, error) {
 
 // Factory reads the image factory's list and keeps it for KeepFor. A read
 // that fails is answered with the last good copy, marked stale, or with
-// ErrNoList; the factory is not asked again for RetryAfter. Reads are made
-// one at a time: a caller waits for the read in flight.
+// ErrNoList; the factory is not asked again for RetryAfter. One read is in
+// flight at a time, shared by every caller that waits for it, and it runs on
+// a context of its own, bounded by FetchTimeout: a caller that goes away
+// stops waiting, never the read, and is never counted as a failure.
 type Factory struct {
-	url    string
-	client *http.Client
-	now    func() time.Time
+	// Log, when set, gets one line per failed read of the factory.
+	Log *slog.Logger
+
+	url     string
+	client  *http.Client
+	now     func() time.Time
+	timeout time.Duration
 
 	mu       sync.Mutex
 	held     *List
 	failedAt time.Time
-	lastErr  error
+	lastErr  string
+	inflight chan struct{}
 }
 
 // NewFactory returns the source of the factory at base (its scheme, host and
-// optional path, without /versions). client nil uses a client with
-// FetchTimeout and no redirects to another host.
-func NewFactory(base string, client *http.Client) (*Factory, error) {
+// optional path, without /versions). transport nil uses the default. A
+// redirect is followed only to the same scheme and host, at most twice.
+func NewFactory(base string, transport http.RoundTripper) (*Factory, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return nil, fmt.Errorf("upgradetargets: the factory's address %q is not an http(s) address without a query", base)
 	}
-	if client == nil {
-		client = &http.Client{Timeout: FetchTimeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 3 || req.URL.Host != u.Host {
-				return errors.New("upgradetargets: the factory redirected elsewhere")
-			}
-			return nil
-		}}
-	}
+	client := &http.Client{Transport: transport, Timeout: FetchTimeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) > 2 || req.URL.Scheme != u.Scheme || req.URL.Host != u.Host {
+			return errors.New("upgradetargets: the factory redirected to another scheme or host, or too often")
+		}
+		return nil
+	}}
 	u.Path = trimSlash(u.Path) + "/versions"
-	return &Factory{url: u.String(), client: client, now: time.Now}, nil
+	return &Factory{url: u.String(), client: client, now: time.Now, timeout: FetchTimeout}, nil
 }
 
 func trimSlash(p string) string {
@@ -226,25 +252,63 @@ func trimSlash(p string) string {
 }
 
 // Versions returns the list, reading it from the factory when the held copy
-// is older than KeepFor.
+// is older than KeepFor. It waits for the read at most as long as ctx lets
+// it, and then returns ctx's error.
 func (f *Factory) Versions(ctx context.Context) (List, error) {
+	waited := false
+	for {
+		f.mu.Lock()
+		now := f.now()
+		switch {
+		case f.held != nil && now.Sub(f.held.ListedAt) < KeepFor:
+			l := f.copyHeld()
+			f.mu.Unlock()
+			return l, nil
+		case waited || (!f.failedAt.IsZero() && now.Sub(f.failedAt) < RetryAfter):
+			l, err := f.fallback()
+			f.mu.Unlock()
+			return l, err
+		}
+		if f.inflight == nil {
+			f.inflight = make(chan struct{})
+			go f.read(context.WithoutCancel(ctx), f.inflight)
+		}
+		done := f.inflight
+		f.mu.Unlock()
+		select {
+		case <-done:
+			waited = true
+		case <-ctx.Done():
+			return List{}, ctx.Err()
+		}
+	}
+}
+
+// read reads the factory once and records what came of it.
+func (f *Factory) read(ctx context.Context, done chan struct{}) {
+	ctx, cancel := context.WithTimeout(ctx, f.timeout)
+	defer cancel()
+	versions, err := f.fetch(ctx)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer close(done)
+	f.inflight = nil
 	now := f.now()
-	if f.held != nil && now.Sub(f.held.ListedAt) < KeepFor {
-		return f.copyHeld(), nil
-	}
-	if !f.failedAt.IsZero() && now.Sub(f.failedAt) < RetryAfter {
-		return f.fallback()
-	}
-	versions, err := f.fetch(ctx)
 	if err != nil {
-		f.failedAt, f.lastErr = now, err
-		return f.fallback()
+		f.failedAt, f.lastErr = now, cut(err)
+		if f.Log != nil {
+			if f.held != nil {
+				f.Log.Warn("the list of Talos versions could not be read again from the image factory: the last copy is answered, marked stale, and the factory is asked again in a minute",
+					"listedAt", f.held.ListedAt, "error", f.lastErr)
+			} else {
+				f.Log.Warn("the list of Talos versions could not be read from the image factory: the upgrade targets answer 502 until it can be (it is asked again in a minute); give talos-versions-file to a hub with no way to it",
+					"error", f.lastErr)
+			}
+		}
+		return
 	}
-	f.failedAt, f.lastErr = time.Time{}, nil
+	f.failedAt, f.lastErr = time.Time{}, ""
 	f.held = &List{Versions: versions, Source: server.TalosVersionSourceFactory, ListedAt: now}
-	return f.copyHeld(), nil
 }
 
 func (f *Factory) copyHeld() List {
@@ -255,7 +319,7 @@ func (f *Factory) copyHeld() List {
 
 func (f *Factory) fallback() (List, error) {
 	if f.held == nil {
-		return List{}, fmt.Errorf("%w: %v", ErrNoList, f.lastErr)
+		return List{}, fmt.Errorf("%w: %s", ErrNoList, f.lastErr)
 	}
 	l := f.copyHeld()
 	l.Stale = true
@@ -263,8 +327,6 @@ func (f *Factory) fallback() (List, error) {
 }
 
 func (f *Factory) fetch(ctx context.Context) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
 	if err != nil {
 		return nil, err
@@ -286,9 +348,13 @@ func (f *Factory) fetch(ctx context.Context) ([]string, error) {
 }
 
 // File reads a list from a file of the factory's shape, again whenever its
-// modification time or size changes. A file that cannot be read or is not a
-// list after a good read is answered with the last good copy, marked stale.
+// modification time or size changes. A file that cannot be read, is not a
+// list or holds no stable version after a good read is answered with the
+// last good copy, marked stale; the failure is logged once.
 type File struct {
+	// Log, when set, gets one line per failed read of a changed file.
+	Log *slog.Logger
+
 	path string
 	now  func() time.Time
 
@@ -297,11 +363,11 @@ type File struct {
 	heldMod  time.Time
 	heldSize int64
 	failedAt time.Time
-	lastErr  error
+	lastErr  string
 }
 
-// NewFile reads the file at path once and refuses it when it is not a list:
-// an operator's mistake is said at the hub's start.
+// NewFile reads the file at path once and refuses it when it is not a list
+// with a stable version: an operator's mistake is said at the hub's start.
 func NewFile(path string) (*File, error) {
 	f := &File{path: path, now: time.Now}
 	if err := f.read(); err != nil {
@@ -347,16 +413,19 @@ func (f *File) Versions(context.Context) (List, error) {
 	stale := false
 	if f.failedAt.IsZero() || now.Sub(f.failedAt) >= RetryAfter {
 		if err := f.read(); err != nil {
-			f.failedAt, f.lastErr = now, err
+			if f.lastErr == "" && f.Log != nil {
+				f.Log.Warn("talos-versions-file could not be read again: the last good copy is answered, marked stale, until it can be", "file", f.path, "error", cut(err))
+			}
+			f.failedAt, f.lastErr = now, cut(err)
 			stale = true
 		} else {
-			f.failedAt, f.lastErr = time.Time{}, nil
+			f.failedAt, f.lastErr = time.Time{}, ""
 		}
 	} else {
 		stale = true
 	}
 	if f.held == nil {
-		return List{}, fmt.Errorf("%w: %v", ErrNoList, f.lastErr)
+		return List{}, fmt.Errorf("%w: %s", ErrNoList, f.lastErr)
 	}
 	l := *f.held
 	l.Versions = slices.Clone(l.Versions)
