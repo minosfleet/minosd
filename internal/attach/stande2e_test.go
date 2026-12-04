@@ -1109,6 +1109,14 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 		end := takeSnapshot(t, a, p.Facts)
 		unexpected, _ := compare(rest, end)
 		for _, u := range unexpected {
+			// The upgrade phase reboots every machine: the pods of
+			// kube-system are made again and the static pods' mirrors
+			// change, as after any reboot. Those are said, not failed;
+			// anything else still fails.
+			if upgrade && rebootChurn(u) {
+				t.Logf("at the end the stand differs from its start, as after a reboot: %s", u)
+				continue
+			}
 			t.Errorf("at the end the stand differs from what it was before the test: %s", u)
 		}
 		for _, n := range facts.Nodes {
@@ -1634,4 +1642,29 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	if code := hub.call(http.MethodGet, "/api/v1alpha1/clusters/"+cluster.Id, nil, nil, nil); code != http.StatusNotFound {
 		t.Errorf("reading the deleted cluster: %d, want 404", code)
 	}
+}
+
+// rebootChurn says whether a difference of the stand is what a reboot of
+// its machines makes of kube-system: its pods made again, the static pods'
+// mirror annotations, and the endpoints that follow the pods.
+func rebootChurn(u string) bool {
+	for _, p := range []string{"added: pods kube-system/", "removed: pods kube-system/", "changed: endpoints kube-system/",
+		"changed: endpointslices.discovery.k8s.io kube-system/", "changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation"} {
+		if strings.HasPrefix(u, p) {
+			return true
+		}
+	}
+	if strings.HasPrefix(u, "changed: pods kube-system/") {
+		_, at, ok := strings.Cut(u, " at ")
+		if !ok {
+			return false
+		}
+		for _, f := range strings.Split(at, ", ") {
+			if !strings.HasPrefix(f, ".metadata.annotations.kubernetes.io/config.") && !strings.HasPrefix(f, ".metadata.") && !strings.HasPrefix(f, ".status") {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
