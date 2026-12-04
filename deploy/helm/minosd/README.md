@@ -86,6 +86,8 @@ from Secrets you create, by name.
 | `hub.agentImage` | the release's; empty in the tree | The agent's image, `registry/name[:tag]@sha256:<64 hex>`, that attach links hand to clusters; empty: no attach links |
 | `hub.agentManageImage` | the release's; empty in the tree | The manage mode's agent image, pinned the same way |
 | `hub.publicTLSPin`, `hub.publicTLSTrusted` | empty, `false` | How a machine fetching an attach link trusts the certificate at `hub.publicURL` |
+| `hub.talos.factoryURL` | `https://factory.talos.dev` | The image factory whose list of Talos versions the console's upgrade wizard offers, read when the wizard first asks; empty: none |
+| `hub.talos.versionsConfigMap.name`, `.key` | empty, `versions.json` | A ConfigMap whose key holds a JSON list of Talos versions (`["v1.14.7", ...]`), read instead of the factory by a hub with no way to it |
 | `hub.tls.existingSecret` | empty: plain HTTP behind your proxy | A `kubernetes.io/tls` Secret for the hub to serve TLS itself |
 | `store.type` | `sqlite` | `postgres` for your own PostgreSQL: separate roles and more replicas of `api` and `worker` |
 | `store.postgres.host`, `.port`, `.database`, `.user` | none, `5432`, `minosd`, `minosd` | Where the database is. `host` is required with `postgres` |

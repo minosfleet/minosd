@@ -86,6 +86,11 @@ spec:
           imagePullPolicy: {{ $root.Values.image.pullPolicy }}
           args:
             - --role={{ $role }}
+            {{- if hasKey ($root.Values.hub.talos | default dict) "factoryURL" }}
+            # A flag, not the environment: an empty value there means "not
+            # given", and an empty factoryURL here means no factory.
+            - {{ printf "--talos-factory-url=%s" $root.Values.hub.talos.factoryURL | quote }}
+            {{- end }}
           env:
             - name: MINOSD_LISTEN
               value: ":8080"
@@ -174,6 +179,12 @@ spec:
             {{- end }}
             - name: MINOSD_PUBLIC_TLS_TRUSTED
               value: {{ $root.Values.hub.publicTLSTrusted | quote }}
+            {{- with $root.Values.hub.talos }}
+            {{- if (.versionsConfigMap).name }}
+            - name: MINOSD_TALOS_VERSIONS_FILE
+              value: /etc/minosd/talos-versions/versions.json
+            {{- end }}
+            {{- end }}
             - name: MINOSD_LOG_LEVEL
               value: {{ $root.Values.hub.logLevel | quote }}
             {{- with $root.Values.hub.otlpEndpoint }}
@@ -271,6 +282,13 @@ spec:
               mountPath: /etc/minosd/oidc-ca
               readOnly: true
             {{- end }}
+            {{- if (($root.Values.hub.talos).versionsConfigMap).name }}
+            # The directory, not a subPath: a subPath is never updated, and
+            # the hub reads the list again when it changes.
+            - name: talos-versions
+              mountPath: /etc/minosd/talos-versions
+              readOnly: true
+            {{- end }}
             {{- if $root.Values.hub.tls.existingSecret }}
             - name: tls
               mountPath: /run/secrets/minosd/tls
@@ -344,6 +362,14 @@ spec:
             items:
               - key: {{ $root.Values.hub.oidc.caConfigMap.key }}
                 path: ca.crt
+        {{- end }}
+        {{- if (($root.Values.hub.talos).versionsConfigMap).name }}
+        - name: talos-versions
+          configMap:
+            name: {{ $root.Values.hub.talos.versionsConfigMap.name }}
+            items:
+              - key: {{ $root.Values.hub.talos.versionsConfigMap.key }}
+                path: versions.json
         {{- end }}
         {{- if $root.Values.hub.tls.existingSecret }}
         - name: tls

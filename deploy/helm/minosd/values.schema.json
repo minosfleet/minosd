@@ -143,6 +143,25 @@
         "otlpEndpoint": { "anyOf": [{ "type": "string", "maxLength": 0 }, { "type": "string", "pattern": "^https?://\\S+$" }] },
         "drainDelaySeconds": { "type": "integer", "minimum": 0, "maximum": 300 },
         "shutdownGraceSeconds": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "talos": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "factoryURL": {
+              "description": "The image factory whose list of Talos versions the upgrade wizard offers: an https address without a query, a fragment or a user; empty for none. The hub checks it again at its start.",
+              "anyOf": [{ "type": "string", "maxLength": 0 }, { "type": "string", "pattern": "^https://[^\\s@?#]+$" }]
+            },
+            "versionsConfigMap": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "key"],
+              "properties": {
+                "name": { "$ref": "#/definitions/optionalName" },
+                "key": { "type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$" }
+              }
+            }
+          }
+        },
         "link": {
           "type": "object",
           "additionalProperties": false,
