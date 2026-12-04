@@ -3427,11 +3427,13 @@ type UpgradeOffer struct {
 	Takeover bool `protobuf:"varint,13,opt,name=takeover,proto3" json:"takeover,omitempty"`
 	// The image factory schematic the owner named for every chosen machine's
 	// installer: 64 lowercase hex digits, empty for each machine's own. Given
-	// only to a session whose Hello said upgrade_schematic. The installer
-	// still comes from the public image factory, its signature checked by
-	// the agent for this schematic.
+	// only to a session whose Hello said upgrade_schematic. The agent reads
+	// its content from the public image factory, checks that the content is
+	// what the id names, and takes only a schematic of official system
+	// extensions (schematicNotExtensionsOnly otherwise); the installer comes
+	// from the factory, its signature checked for this schematic.
 	Schematic string `protobuf:"bytes,14,opt,name=schematic,proto3" json:"schematic,omitempty"`
-	// The owner acknowledged that schematic may change the extensions of
+	// The owner acknowledged that schematic changes the extensions of
 	// machines whose own schematic differs from it; without it the agent
 	// refuses such a machine (schematicNotAcknowledged) before any machine
 	// changes. Never without schematic.
