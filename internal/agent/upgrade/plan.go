@@ -243,11 +243,13 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 		case why == ReasonSchematic:
 			// What the named schematic would change cannot be told.
 			return en, why
-		case why == "" && own != named && r.ownOnlyExtensions(ctx, own, ownRead) != "":
+		case (why == "" || why == ReasonNotFactory) && own != named && r.ownOnlyExtensions(ctx, own, ownRead) != "":
 			// The machine's own schematic holds more than official
 			// extensions (an overlay, kernel arguments, a configuration):
 			// installing the named one would take them away. Never, also
-			// with the acknowledgement.
+			// with the acknowledgement. Ids name content, so the public
+			// factory's text of the id is the machine's schematic also when
+			// another factory built its image; one it does not have refuses.
 			return en, ownRead[own]
 		case (why != "" || own != named) && !r.req.SchematicOverride:
 			// The named schematic is not the machine's own (or the
