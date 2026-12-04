@@ -88,7 +88,7 @@ for (const scheme of ["light", "dark"] as const) {
       found.push(...result.violations.map((v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`));
     }
     expect(found).toEqual([]);
-    expect(checked).toBe(25);
+    expect(checked).toBe(30);
   });
 }
 
@@ -980,6 +980,81 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   await expect(page.locator("main .ap .todo")).toContainText("1 machine keeps version");
   await page.goto(`${WRITE}/clusters/${cl}/intent/requests`);
   await expect(page.getByRole("table", { name: "Apply requests, newest first" }).locator("tbody tr").first()).toContainText("canceled");
+  expect(w.problems).toEqual([]);
+});
+
+test("upgrading Talos: the wizard step by step from the keyboard to a request, followed live to a stop, with what it left", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const w = watch(page, WRITE);
+  // A cluster of its own on the server of writes: its agent switched to manage, requests on, and it runs upgrades.
+  const cl = await clusterId(request, WRITE, "prod-us-ml");
+  expect((await request.post(`${WRITE}/dev/clusters/${cl}/mode/manage`)).status()).toBe(204);
+  const c = await json<{ name: string; description?: string; labels: Record<string, string>; etag: string }>(request, `${WRITE}${api}/clusters/${cl}`);
+  const put = await request.put(`${WRITE}${api}/clusters/${cl}`, { headers: { "If-Match": `"${c.etag}"` }, data: { name: c.name, description: c.description, labels: c.labels, apply: "onRequest" } });
+  expect(put.status()).toBe(200);
+  expect((await request.post(`${WRITE}/dev/clusters/${cl}/runs-upgrades`)).status()).toBe(204);
+  const step = async (s: string) => expect((await request.post(`${WRITE}/dev/clusters/${cl}/upgrade/${s}`)).status()).toBe(204);
+
+  await page.goto(`${WRITE}/clusters/${cl}/upgrades`);
+  await settled(page, "Upgrades");
+  await expect(page.locator("main")).toContainText("No upgrade yet.");
+  await page.getByRole("link", { name: "Upgrade Talos…" }).click();
+  await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/upgrades/new`);
+  await expect(page.getByRole("radio", { name: /Kubernetes/ })).toBeDisabled();
+  await page.getByRole("button", { name: "Next: version" }).click();
+
+  // Each step's heading takes the focus; the version is chosen with the arrows, as a radio group is.
+  await expect(page.getByRole("heading", { name: "Version" })).toBeFocused();
+  await expect(page.getByRole("radio", { name: /^v1\.15\.1/ })).toBeDisabled();
+  await page.getByRole("radio", { name: /^v1\.14\.7/ }).focus();
+  await page.keyboard.press("Space");
+  await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/upgrades/new?step=version&to=v1.14.7`);
+  await page.getByRole("button", { name: "Next: checks" }).click();
+  await expect(page.getByRole("heading", { name: /^Checks for Talos v1\.14\.7/ })).toBeFocused();
+  const checks = page.getByRole("table", { name: "Checks" });
+  await expect(checks.locator("tr")).toHaveCount(7);
+  await expect(checks).toContainText("Checked by the agent before any machine changes.");
+  // The step passes axe in this state.
+  const axe = await new AxeBuilder({ page }).include("main").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((v) => v.id)).toEqual([]);
+  await page.getByRole("button", { name: "Next: options" }).click();
+  await expect(page.getByRole("heading", { name: "Options" })).toBeFocused();
+  await page.getByRole("checkbox", { name: /Pause after the first worker/ }).check();
+  await page.getByRole("button", { name: "Next: review" }).click();
+  await expect(page.getByRole("heading", { name: "Review" })).toBeFocused();
+  const plan = page.getByRole("table", { name: "The plan, in the order the agent takes machines" });
+  await expect(plan.locator("tbody tr")).toHaveCount(14);
+  await expect(plan.locator("tbody tr").first()).toContainText("prod-us-ml-cp-1");
+
+  // Back keeps the choices; the address of a step opens it again.
+  await page.goBack();
+  await expect(page.getByRole("checkbox", { name: /Pause after the first worker/ })).toBeChecked();
+  await page.goForward();
+  await page.getByRole("button", { name: "Upgrade Talos to v1.14.7 on 14 machines" }).click();
+  await expect(page).toHaveURL(new RegExp(`/clusters/${cl}/upgrades/[^/]+$`));
+  const own = page.url();
+  const line = page.locator("main .stline");
+  await expect(line).toHaveText("Waiting for the agent to take it.");
+
+  // The agent's reports arrive over the event stream: the machine it is on, its step.
+  await step("take");
+  await expect(line).toHaveText("On prod-us-ml-cp-1.");
+  const machines = page.getByRole("table", { name: "Machines, in the order the agent takes them" });
+  await expect(machines.locator("tbody tr.now")).toContainText("pulling and installing");
+  await page.getByRole("button", { name: "Stop after this machine" }).click();
+  await expect(line).toContainText("Stopping");
+  await expect(page.getByRole("button", { name: "Stop after this machine" })).toHaveCount(0);
+  await step("stop");
+  await expect(line).toHaveText("Stopped by a caller, after the machine it was on.");
+  const left = page.getByRole("region", { name: "Left to finish" });
+  await expect(left).toContainText("installed, not rebooted");
+  await expect(left).toContainText(/talosctl -n [0-9.]+ reboot/);
+  await expect(page.getByText("Stop is not a rollback", { exact: false })).toHaveCount(1);
+  await page.reload();
+  await expect(line).toHaveText("Stopped by a caller, after the machine it was on.");
+  expect(page.url()).toBe(own);
+  await page.goto(`${WRITE}/clusters/${cl}/upgrades`);
+  await expect(page.getByRole("table", { name: "Upgrades, newest first" }).locator("tbody tr").first()).toContainText("stopped");
   expect(w.problems).toEqual([]);
 });
 

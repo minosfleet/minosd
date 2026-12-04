@@ -1,0 +1,465 @@
+// A cluster's Talos upgrades (the item "Upgrades" of its tree, only where its
+// agent manages): the newest requests the hub keeps, filtered by state
+// (/clusters/<id>/upgrades), and one request on its own address
+// (/clusters/<id>/upgrades/<request>): its machines in the order the agent
+// takes them, each with its step, version and time, Stop and Resume, and
+// what a stopped upgrade left on a machine with the talosctl command that
+// finishes it. Followed live through the one event stream per tab
+// (upgradeRequest events). The wizard that makes a request is its own
+// screen (ClusterUpgradeNew.tsx, /clusters/<id>/upgrades/new).
+
+import "../styles/config.css";
+import "../styles/apply.css";
+import "../styles/upgrade.css";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+
+import { ApiError } from "../api/fetcher";
+import {
+  cancelUpgradeRequest,
+  getGetUpgradeRequestQueryKey,
+  getGetUpgradeRequestQueryOptions,
+  getListUpgradeRequestsQueryOptions,
+  resumeUpgradeRequest,
+} from "../api/gen/minosd";
+import type { Cluster, MachineUpgradeProgress, UpgradeProblem, UpgradeRequest, UpgradeRequestState } from "../api/gen/minosd.schemas";
+import { clock, hms, took, underFor } from "../lib/apply";
+import { canOperate, failure } from "../lib/applyStart";
+import { ago, count, plural, utc } from "../lib/format";
+import { leftOn, machineMark, machineReasonWords, machineStep, requestMark, requestReasonWords, upgradeBlocked, upgradeConflictWords, upgradeOpen, upgradeProgress } from "../lib/upgrade";
+import { useNow } from "../lib/useNow";
+import { Icon } from "../shell/icons";
+import { meQuery } from "../shell/session";
+import { CheckWithout } from "../ui/bits";
+import { ClusterFrame } from "../ui/ClusterFrame";
+import { useClusterMachines } from "../ui/clusterMachines";
+import { PageHead } from "../ui/head";
+import { StateBadge } from "../ui/page";
+import { Card, Details } from "../ui/parts";
+import { Who } from "../ui/who";
+
+export default function ClusterUpgrades() {
+  return <ClusterFrame>{(c) => <Page c={c} />}</ClusterFrame>;
+}
+
+function Page({ c }: { c: Cluster }) {
+  const { uid } = useParams();
+  const [search] = useSearchParams();
+  const me = useQuery(meQuery());
+  const operator = canOperate(me.data, c.id);
+  if (uid) {
+    return <One c={c} uid={uid} operator={operator} />;
+  }
+  const why = upgradeBlocked(c, operator);
+  return (
+    <>
+      <PageHead
+        facts="the newest 100 are kept"
+        actions={
+          me.isPending ? undefined : why ? (
+            <span className="apb">
+              <button type="button" className="btn" disabled aria-describedby="up-why">
+                <Icon name="play" />
+                Upgrade Talos…
+              </button>
+              <span id="up-why" className="fhint">
+                {why}
+              </span>
+            </span>
+          ) : (
+            <Link className="btn primary" to={`/clusters/${c.id}/upgrades/new`}>
+              <Icon name="play" />
+              Upgrade Talos…
+            </Link>
+          )
+        }
+      />
+      {c.attachment.mode === "manage" ? <History c={c} filter={search.get("state") ?? ""} /> : <p className="note">Observed only: this cluster's agent upgrades nothing.</p>}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- the list
+
+const OPEN: UpgradeRequestState[] = ["pending", "sent", "running", "paused"];
+const FILTERS: { key: string; label: string; states?: UpgradeRequestState[] }[] = [
+  { key: "", label: "All" },
+  { key: "open", label: "Open", states: OPEN },
+  { key: "done", label: "Done", states: ["done"] },
+  { key: "failed", label: "Failed", states: ["failed"] },
+  { key: "canceled", label: "Stopped", states: ["canceled"] },
+];
+
+function Badge({ state }: { state: string }) {
+  const [tone, word] = requestMark(state);
+  return <StateBadge tone={tone} word={word} />;
+}
+
+/** The newest requests the hub keeps, filtered by state on the server; a row opens its request. */
+function History({ c, filter }: { c: Cluster; filter: string }) {
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const now = useNow();
+  const f = FILTERS.find((x) => x.key === filter) ?? FILTERS[0];
+  const list = useQuery(getListUpgradeRequestsQueryOptions(c.id, { pageSize: 100, ...(f?.states ? { state: f.states } : {}) }));
+  const items = list.data?.items;
+  const path = (r: UpgradeRequest) => `/clusters/${c.id}/upgrades/${r.id}`;
+  const seed = (r: UpgradeRequest) => client.setQueryData(getGetUpgradeRequestQueryKey(c.id, r.id), r);
+  return (
+    <section className="panel" aria-labelledby="uh-h">
+      <div className="ph">
+        <h2 id="uh-h">Newest first</h2>
+      </div>
+      <div className="toolbar">
+        <span className="dim">State</span>
+        <div className="seg" role="group" aria-label="State">
+          {FILTERS.map((x) => (
+            <button
+              key={x.key}
+              type="button"
+              className="chip"
+              aria-pressed={x.key === (f?.key ?? "")}
+              onClick={() => navigate(`/clusters/${c.id}/upgrades${x.key ? `?state=${x.key}` : ""}`, { replace: true })}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {list.isError && !items ? (
+        <p className="note">Not read: {failure(list.error)}.</p>
+      ) : !items ? (
+        <p className="note dim">&nbsp;</p>
+      ) : !items.length ? (
+        <p className="note">{f?.key ? "None in this state." : "No upgrade yet."}</p>
+      ) : (
+        <table className="t hist" aria-label="Upgrades, newest first">
+          <thead>
+            <tr>
+              <th className="w-ver">To</th>
+              <th className="w-st">State</th>
+              <th>Machines</th>
+              <th className="opt w-by">Asked by</th>
+              <th className="w-at">Asked, UTC</th>
+              <th className="opt w-took">Took</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((r) => {
+              const pr = upgradeProgress(r.machines);
+              const why = r.reason && r.reason !== "canceled" ? requestReasonWords(r.reason) : "";
+              return (
+                <tr
+                  key={r.id}
+                  className={r.state === "failed" ? "click bad" : "click"}
+                  onClick={(e) => {
+                    if (!(e.target instanceof Element && e.target.closest("a"))) {
+                      seed(r);
+                      navigate(path(r));
+                    }
+                  }}
+                >
+                  <td>
+                    <Link to={path(r)} onClick={() => seed(r)} className="mono" data-row>
+                      {r.toVersion}
+                    </Link>
+                  </td>
+                  <td>
+                    <Badge state={r.state} />
+                  </td>
+                  <td className="wrap">
+                    <span data-row>{pr.n ? `${count(pr.done)} of ${count(pr.n)} done` : "not reported yet"}</span>
+                    {why && <span className="wy">{why}</span>}
+                    {pr.n > 0 && (
+                      <span className={pr.bad ? "bar4 err" : "bar4"} aria-hidden="true">
+                        <i style={{ width: `${Math.round((100 * pr.done) / pr.n)}%` }} />
+                      </span>
+                    )}
+                  </td>
+                  <td className="opt">
+                    <Who a={r.requestedBy} compact />
+                  </td>
+                  <td className="wrap">
+                    <span data-row>{utc(r.createdAt).slice(0, 16)}</span>
+                    <span className="wy" data-row>
+                      {ago(r.createdAt, now)} ago
+                    </span>
+                  </td>
+                  <td className="opt">
+                    <span data-row>{took(r.createdAt, r.endedAt) || "–"}</span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- one request
+
+function One({ c, uid, operator }: { c: Cluster; uid: string; operator: boolean }) {
+  const q = useQuery(getGetUpgradeRequestQueryOptions(c.id, uid));
+  const all = useClusterMachines(c.id);
+  // Drawn once the machines' names are known (or cannot be), so that nothing moves when they arrive.
+  if ((!q.data && !q.isError) || !all.settled) {
+    return <p className="note dim">Loading…</p>;
+  }
+  if (!q.data) {
+    return (
+      <p className="note stale" role="status">
+        {q.error instanceof ApiError && q.error.status === 404 ? "The hub has no upgrade with this id: it keeps the newest 100 of a cluster." : `This upgrade was not read: ${failure(q.error)}.`}
+      </p>
+    );
+  }
+  return <Progress c={c} r={q.data} operator={operator} hosts={all.hostnames} byAddress={new Map(all.machines.flatMap((m) => m.addresses.map((a): [string, string] => [a, m.hostname])))} />;
+}
+
+/** The phases of a rollout in the order the agent takes them: control planes, the first worker alone, then the workers. */
+function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[] }[] {
+  const reached = r.machines.filter((m) => m.state !== "notChosen");
+  const cps = reached.filter((m) => m.controlPlane);
+  const ws = reached.filter((m) => !m.controlPlane);
+  const at = r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace("%", " %")} at once` : "one at a time";
+  return [
+    { title: "Control planes, one at a time", ms: cps },
+    { title: "First worker, alone", ms: ws.slice(0, 1) },
+    { title: `Workers, ${at}`, ms: ws.slice(1) },
+    { title: "Not chosen", ms: r.machines.filter((m) => m.state === "notChosen") },
+  ].filter((g) => g.ms.length > 0);
+}
+
+const dotOf: Record<string, string> = { ok: "ok", crit: "crit", warn: "crit", acc: "now", off: "" };
+
+export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: UpgradeRequest; operator: boolean; hosts: Map<string, string>; byAddress: Map<string, string> }) {
+  const client = useQueryClient();
+  const open = upgradeOpen(r);
+  const now = useNow(open ? 1000 : 60_000);
+  const head = useRef<HTMLElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const name = (m: MachineUpgradeProgress) => (m.machineId && hosts.get(m.machineId)) || byAddress.get(m.machine) || m.machine;
+  const act = async (what: "stop" | "resume") => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      const fresh = what === "stop" ? await cancelUpgradeRequest(c.id, r.id) : await resumeUpgradeRequest(c.id, r.id);
+      client.setQueryData(getGetUpgradeRequestQueryKey(c.id, r.id), fresh);
+      head.current?.focus();
+    } catch (e) {
+      const conflict = e instanceof ApiError && e.status === 409 ? (e.problem as UpgradeProblem | undefined)?.conflict : undefined;
+      setErr(conflict !== undefined ? upgradeConflictWords(conflict) : `Not sent: ${failure(e)}.`);
+    } finally {
+      await client.invalidateQueries({ queryKey: getGetUpgradeRequestQueryKey(c.id, r.id) });
+      setBusy(false);
+    }
+  };
+  const pr = upgradeProgress(r.machines);
+  const canStop = operator && open && !r.cancelRequested;
+  const canResume = operator && r.state === "paused" && !r.cancelRequested;
+  const at = r.machines.find((m) => machineStep(m.state) !== "");
+  const left = useMemo(
+    () =>
+      r.machines.flatMap((m) => {
+        const l = leftOn(m, r.toVersion, (m.machineId && hosts.get(m.machineId)) || byAddress.get(m.machine), !open);
+        return l ? [{ m, ...l }] : [];
+      }),
+    [r, hosts, byAddress, open],
+  );
+  const line = stateLine(r, at ? name(at) : undefined);
+  const chosen = r.machineIds?.length;
+  return (
+    <div className="ap">
+      <PageHead
+        title={`Upgrade Talos to ${r.toVersion}`}
+        trail={[{ label: r.toVersion }]}
+        badge={<Badge state={r.state} />}
+        facts={
+          <span data-row>
+            Asked {utc(r.createdAt)} by <Who a={r.requestedBy} compact />
+            {r.endedAt ? ` · ended ${hms(r.endedAt)}` : ""} · {took(r.createdAt, r.endedAt || (open ? new Date(now).toISOString() : undefined))}
+          </span>
+        }
+        actions={
+          <>
+            {canResume && (
+              <button type="button" className="btn primary" disabled={busy} onClick={() => void act("resume")}>
+                <Icon name="play" />
+                Resume
+              </button>
+            )}
+            {canStop && (
+              <button type="button" className="btn danger" disabled={busy} onClick={() => void act("stop")}>
+                <Icon name="x" />
+                {r.state === "pending" ? "Cancel" : "Stop after this machine"}
+              </button>
+            )}
+          </>
+        }
+      />
+      {err && (
+        <div className="live-s bad" role="alert">
+          <span>
+            <b>Not sent.</b> {err}
+          </span>
+        </div>
+      )}
+      <section className="panel prog" aria-label="Progress" ref={head} tabIndex={-1}>
+        <div className="hd">
+          {pr.n > 0 && (
+            <b className="big" data-row>
+              {r.state === "done" ? `Done on ${plural(pr.n, "machine")}` : `${count(pr.done)} of ${count(pr.n)} done`}
+            </b>
+          )}
+          <span className={`stline ${line.tone}`} role={line.tone === "bad" ? "alert" : "status"}>
+            {line.text}
+          </span>
+        </div>
+        {pr.n > 0 && (
+          <div className={pr.bad ? "bar4 err" : r.state === "done" ? "bar4 ok" : "bar4"} aria-hidden="true">
+            <i style={{ width: `${Math.round((100 * (pr.done + pr.active / 2)) / pr.n)}%` }} />
+          </div>
+        )}
+      </section>
+      <div className="cm">
+        <div className="col">
+          <section className="panel" aria-labelledby="um-h">
+            <div className="ph">
+              <h2 id="um-h">Machines</h2>
+              <span className="dim">in the order they run</span>
+            </div>
+            {r.machines.length === 0 ? (
+              <p className="note">{open ? "Listed once the agent takes the request." : "The agent reported no machine."}</p>
+            ) : (
+              <table className="t mr um" aria-label="Machines, in the order the agent takes them">
+                <colgroup>
+                  <col className="w-ic" />
+                  <col className="w-host" />
+                  <col />
+                  <col className="w-ver" />
+                  <col className="w-took" />
+                </colgroup>
+                <thead className="vh">
+                  <tr>
+                    <th>State</th>
+                    <th>Machine</th>
+                    <th>Step</th>
+                    <th>Version</th>
+                    <th>Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {phases(r).map((g) => (
+                    <Fragment key={g.title}>
+                      <tr className="phase">
+                        <th colSpan={5} scope="colgroup">
+                          {g.title}
+                        </th>
+                      </tr>
+                      {g.ms.map((m) => {
+                        const [tone, word] = machineMark(m.state);
+                        const step = machineStep(m.state);
+                        const live = open && step !== "";
+                        const why = step || machineReasonWords(m.reason);
+                        const shown = name(m);
+                        return (
+                          <tr key={m.machine} className={live ? "now" : tone === "crit" || tone === "warn" ? "bad" : undefined}>
+                            <td className="ic">
+                              <span className={`dot ${live ? "now" : (dotOf[tone] ?? "")}`} aria-hidden="true">
+                                {tone === "ok" ? "✓" : tone === "crit" || tone === "warn" ? "✕" : ""}
+                              </span>
+                            </td>
+                            <td className="host">
+                              <b data-row>{shown}</b>
+                              <span className="mono dim" data-row>
+                                {shown !== m.machine ? `${m.machine} · ` : ""}
+                                {m.controlPlane ? "control plane" : "worker"}
+                              </span>
+                            </td>
+                            <td className="rsn">
+                              <b className={`sw ${tone}`}>{word}</b>
+                              {why && <span className={tone === "crit" ? "wy crit" : "wy dim"}> {why}</span>}
+                            </td>
+                            <td className="mono">
+                              <span data-row>{m.state === "done" ? `${m.fromVersion ? `${m.fromVersion} → ` : ""}${r.toVersion}` : m.state === "alreadyAt" ? r.toVersion : (m.fromVersion ?? "–")}</span>
+                            </td>
+                            <td className="tm">
+                              <span data-row>{m.endedAt ? took(m.startedAt, m.endedAt) || "–" : live && m.startedAt ? clock(underFor(m.startedAt, now)) : "–"}</span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className="fhint ufoot">Stop is not a rollback: machines already upgraded stay upgraded.</p>
+          </section>
+        </div>
+        <div className="col">
+          {left.length > 0 && (
+            <Card title="Left to finish">
+              <div className="cbody left">
+                {left.map((x) => (
+                  <div key={x.m.machine}>
+                    <p>
+                      <b data-row>{name(x.m)}</b>: {machineMark(x.m.state)[1]}. {x.says}
+                    </p>
+                    {x.commands.length > 0 && <CheckWithout title="With your own talosconfig and kubeconfig" commands={x.commands} />}
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+          <Card title="Details">
+            <Details
+              items={[
+                ["State", <Badge state={r.state} />],
+                ["To", <span className="mono" data-row>{r.toVersion}</span>],
+                ["Machines", chosen ? `${plural(chosen, "chosen machine")}` : "every machine"],
+                ["Drain", r.drain ? `yes, up to ${Math.round(r.drainTimeoutSeconds / 60)} min` : "no"],
+                ["Workers at once", <span data-row>{r.workersAtOnce ?? "1"}</span>],
+                ["Pause", r.pauseAfterFirstWorker ? "after the first worker" : "none"],
+                ...(r.allowTwoControlPlanes ? [["Two control planes", "allowed"] as [ReactNode, ReactNode]] : []),
+                ...(r.startedAt ? [["Taken", <span data-row>{hms(r.startedAt)}</span>] as [ReactNode, ReactNode]] : []),
+                ...(r.cancelRequested ? [["Stop", <>asked by <Who a={r.canceledBy} /></>] as [ReactNode, ReactNode]] : []),
+                ["Id", <span className="mono" data-row>{r.id}</span>],
+              ]}
+            />
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** What the request does now, first. */
+function stateLine(r: UpgradeRequest, on: string | undefined): { tone: string; text: string } {
+  if (upgradeOpen(r) && r.cancelRequested) {
+    return { tone: "warn", text: on ? `Stopping: the agent ends ${on}, then begins no other machine.` : "Stopping: the agent begins no other machine." };
+  }
+  switch (r.state) {
+    case "pending":
+      return { tone: "", text: "Waiting for the agent to take it." };
+    case "sent":
+      return { tone: "", text: "The agent took it: it checks the path and the installer's signature first." };
+    case "running":
+      return { tone: "", text: on ? `On ${on}.` : "Running." };
+    case "paused":
+      return { tone: "warn", text: "Paused after the first worker, as asked: resume to go on with the workers." };
+    case "done":
+      return { tone: "ok", text: "Every machine runs the version." };
+    case "canceled":
+      return { tone: "", text: requestReasonWords("canceled") };
+    default:
+      return { tone: "bad", text: requestReasonWords(r.reason) || "It ended without every machine upgraded." };
+  }
+}

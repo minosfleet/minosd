@@ -1,6 +1,7 @@
 // The tree of a cluster in the left navigation: what a cluster's pages are,
 // in order, at their stable addresses. The digits 1 … 9 open them in this
-// order (ui/ClusterFrame.tsx), [ and ] the previous and the next.
+// order (ui/ClusterFrame.tsx), [ and ] the previous and the next: on a
+// cluster that manages, the tenth (Attachment) is reached by ] and the tree.
 
 import type { IconName } from "./icons";
 
@@ -28,6 +29,8 @@ const items: TreeItem[] = [
     holds: (r) => r === "/intent" || r.startsWith("/intent/edit") || r.startsWith("/intent/layers/"),
   },
   { slug: "/intent/requests", title: "Apply requests", icon: "play", holds: (r) => r.startsWith("/intent/requests") },
+  // Talos upgrades: the list, the wizard and each request.
+  { slug: "/upgrades", title: "Upgrades", icon: "circle-arrow-up", holds: (r) => r.startsWith("/upgrades") },
   { slug: "/history", title: "Activity", icon: "activity", holds: is("/history") },
   { slug: "/changes", title: "Changes", icon: "history", child: true, holds: is("/changes") },
   { slug: "/settings", title: "Settings", icon: "settings-2", holds: is("/settings") },
@@ -35,7 +38,7 @@ const items: TreeItem[] = [
   { slug: "/attachment", title: "Attachment", icon: "link", holds: is("/attachment") },
 ];
 
-/** A cluster's pages; apply requests only where its agent manages (nothing of managing on an observe cluster). */
+/** A cluster's pages; apply requests and upgrades only where its agent manages (nothing of managing on an observe cluster). */
 export function clusterTree(manage: boolean): TreeItem[] {
-  return manage ? items : items.filter((i) => i.slug !== "/intent/requests");
+  return manage ? items : items.filter((i) => i.slug !== "/intent/requests" && i.slug !== "/upgrades");
 }

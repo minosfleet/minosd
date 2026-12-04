@@ -188,13 +188,19 @@ describe("a cluster's tree", () => {
     const help = listedKeys();
     for (const [mode, titles] of [
       ["observe", ["Overview", "Machines", "Configuration", "Activity", "Changes", "Settings", "Access", "Attachment"]],
-      ["manage", ["Overview", "Machines", "Configuration", "Apply requests", "Activity", "Changes", "Settings", "Access", "Attachment"]],
+      ["manage", ["Overview", "Machines", "Configuration", "Apply requests", "Upgrades", "Activity", "Changes", "Settings", "Access", "Attachment"]],
     ] as const) {
       const nav = tree("/clusters/cl-a", mode);
       const links = [...nav.querySelectorAll("a.item")];
       expect(links.map((a) => a.querySelector("span")?.textContent)).toEqual(titles);
       expect(nav.querySelectorAll("kbd")).toHaveLength(0);
       links.forEach((a, i) => {
+        // The digits reach nine pages; a tenth (Attachment, where the cluster manages) is reached by ] and the tree.
+        if (i >= 9) {
+          expect(a.getAttribute("aria-keyshortcuts")).toBeNull();
+          expect(a.getAttribute("title")).toBeNull();
+          return;
+        }
         expect(a.getAttribute("aria-keyshortcuts")).toBe(String(i + 1));
         expect(a.getAttribute("title")).toBe(`Press ${i + 1}`);
         expect(help.has(String(i + 1)), String(i + 1)).toBe(true);

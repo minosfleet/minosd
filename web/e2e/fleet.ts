@@ -38,6 +38,9 @@ export async function screensOf(request: APIRequestContext): Promise<[string, st
   // prod-us-gw's agent manages, and its history holds a rollout that failed and rolled back.
   const failed = await json<{ items: { id: string }[] }>(request, `${DEMO}${api}/clusters/${cl}/apply-requests?state=failed`);
   const ar = failed.items[0]?.id ?? "";
+  // Its agent runs upgrades, and its one upgrade was rolled back by Talos.
+  const upgrades = await json<{ items: { id: string }[] }>(request, `${DEMO}${api}/clusters/${cl}/upgrade-requests`);
+  const ur = upgrades.items[0]?.id ?? "";
   return [
     [`/clusters/${cl}`, "prod-us-gw"],
     // A cluster's other pages are titled by the page, the cluster named in their crumbs.
@@ -52,6 +55,12 @@ export async function screensOf(request: APIRequestContext): Promise<[string, st
     [`/clusters/${empty}/intent/import`, "Import from the cluster"],
     [`/clusters/${cl}/intent/requests`, "Apply requests"],
     [`/clusters/${cl}/intent/requests/${ar}`, /^Apply of v\d+$/],
+    // The upgrades: the list, the wizard's first step, its checks and its review, and an upgrade.
+    [`/clusters/${cl}/upgrades`, "Upgrades"],
+    [`/clusters/${cl}/upgrades/new`, "Upgrade Talos"],
+    [`/clusters/${cl}/upgrades/new?step=checks&to=v1.14.7`, "Upgrade Talos"],
+    [`/clusters/${cl}/upgrades/new?step=review&to=v1.14.7`, "Upgrade Talos"],
+    [`/clusters/${cl}/upgrades/${ur}`, "Upgrade Talos to v1.14.7"],
     [`/clusters/${cl}/history`, "Activity"],
     ["/machines", "Machines"],
     [`/machines/${mc}`, "prod-us-gw-w-019"],
