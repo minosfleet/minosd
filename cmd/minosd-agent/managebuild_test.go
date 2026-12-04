@@ -6,11 +6,18 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"log/slog"
+	"reflect"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/run"
+	"github.com/minosfleet/minosd/internal/agent/upgrade"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -71,5 +78,52 @@ func TestTheUpgraderIsReadyOnlyWhenItCanBe(t *testing.T) {
 	p := u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001"}, run.UpgradeControl{})
 	if p.Phase != linkclient.UpgradeEnded || p.Reason != "refused" || len(p.Machines) != 0 {
 		t.Errorf("a request without the own machine: %+v", p)
+	}
+}
+
+// The engine is given every part of the loop's control: a field of
+// upgrade.Control left out (Taken, the wait for the report of a reboot;
+// Fence, the end of what a stopped process may change) would leave the
+// engine without it, and no other test of the command sees that.
+func TestTheEngineGetsTheWholeControl(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "upgrade_on.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	found := 0
+	ast.Inspect(f, func(n ast.Node) bool {
+		cl, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		sel, ok := cl.Type.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Control" {
+			return true
+		}
+		if x, ok := sel.X.(*ast.Ident); !ok || x.Name != "upgrade" {
+			return true
+		}
+		found++
+		for _, e := range cl.Elts {
+			if kv, ok := e.(*ast.KeyValueExpr); ok {
+				keys = append(keys, kv.Key.(*ast.Ident).Name)
+			}
+		}
+		return true
+	})
+	if found != 1 {
+		t.Fatalf("%d upgrade.Control literals in upgrade_on.go, want one", found)
+	}
+	var want []string
+	typ := reflect.TypeOf(upgrade.Control{})
+	for i := range typ.NumField() {
+		want = append(want, typ.Field(i).Name)
+	}
+	sort.Strings(keys)
+	sort.Strings(want)
+	if strings.Join(keys, ",") != strings.Join(want, ",") {
+		t.Errorf("the engine is given %v of the control, want %v", keys, want)
 	}
 }
