@@ -322,6 +322,7 @@ const MACHINE_REASON: Record<string, string> = {
   kubernetesNotSupported: "its Kubernetes is not supported by the version",
   schematicUnknown: "its schematic is not known",
   extensionsNoSchematic: "it runs extensions but has no image factory schematic",
+  schematicNotAcknowledged: "the chosen schematic is not its own, and the change was not confirmed",
   notFactory: "its installer does not come from the image factory",
   secureBoot: "secure boot is not supported yet",
   platformUnknown: "its platform is not known",
@@ -391,10 +392,15 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined): s
       return "It is not paused, or a stop was asked: nothing to resume.";
     case "agentCannotUpgrade":
       return "The agent does not run upgrades: run minosctl manage on with this release first.";
+    case "agentCannotNameSchematic":
+      return "The agent cannot install a chosen schematic: update it, or choose Automatic.";
     default:
       return c ? `The hub refused it (${c}).` : "The hub refused it.";
   }
 }
+
+/** An image factory schematic's id: 64 lowercase hex digits. */
+export const SCHEMATIC = /^[0-9a-f]{64}$/;
 
 /** Which rule refused the body of a request (422), in one line. */
 export function upgradeRuleWords(rule: UpgradeCreateRule | string | undefined): string {
@@ -409,6 +415,10 @@ export function upgradeRuleWords(rule: UpgradeCreateRule | string | undefined): 
       return "A machine was chosen twice. Choose again.";
     case "noMachine":
       return "No machine was chosen.";
+    case "notASchematic":
+      return "The schematic is not 64 lowercase hex digits.";
+    case "overrideWithoutSchematic":
+      return "The override was confirmed without a schematic.";
     default:
       return "The hub refused the request's fields.";
   }

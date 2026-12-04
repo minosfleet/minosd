@@ -429,6 +429,19 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                 ["Workers at once", <span data-row>{r.workersAtOnce ?? "1"}</span>],
                 ["Pause", r.pauseAfterFirstWorker ? "after the first worker" : "none"],
                 ...(r.allowTwoControlPlanes ? [["Two control planes", "allowed"] as [ReactNode, ReactNode]] : []),
+                ...(r.schematic
+                  ? [
+                      [
+                        "Schematic",
+                        <>
+                          <span className="mono" data-row>
+                            {r.schematic}
+                          </span>
+                          {r.schematicOverride ? ", change confirmed" : ""}
+                        </>,
+                      ] as [ReactNode, ReactNode],
+                    ]
+                  : []),
                 ...(r.startedAt ? [["Taken", <span data-row>{hms(r.startedAt)}</span>] as [ReactNode, ReactNode]] : []),
                 ...(r.cancelRequested ? [["Stop", <>asked by <Who a={r.canceledBy} /></>] as [ReactNode, ReactNode]] : []),
                 ["Id", <span className="mono" data-row>{r.id}</span>],
