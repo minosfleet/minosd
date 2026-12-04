@@ -29,6 +29,21 @@ var kubeCalls = map[string]string{
 	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).List":           "pods list: the pods of the node",
 	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionsGetter).Evictions": "selects the evictions of a namespace; no request",
 	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict":   "WRITE pods/eviction create: one pod, by its UID",
+	// What runs upgrade requests asks before the agent says it does
+	// (ready.go): the client of the pod's account, the rights it has, the
+	// node its pod runs on.
+	"k8s.io/client-go/rest.InClusterConfig":                                                                        "the pod's service account; no request",
+	"k8s.io/client-go/kubernetes.NewForConfig":                                                                     "the typed client; no request",
+	"(k8s.io/client-go/kubernetes.Interface).AuthorizationV1":                                                      "selects the authorization group; no request",
+	"(k8s.io/client-go/kubernetes/typed/authorization/v1.SelfSubjectAccessReviewsGetter).SelfSubjectAccessReviews": "selects the reviews; no request",
+	"(k8s.io/client-go/kubernetes/typed/authorization/v1.SelfSubjectAccessReviewInterface).Create":                 "ASK selfsubjectaccessreviews create: whether the account has a right; the API server keeps nothing",
+}
+
+// askAboutSelf are the requests every authenticated account may make of
+// itself (the cluster's own role system:basic-user): they need no right of
+// the manage mode's ClusterRole.
+var askAboutSelf = map[string]bool{
+	"(k8s.io/client-go/kubernetes/typed/authorization/v1.SelfSubjectAccessReviewInterface).Create": true,
 }
 
 // writes are the calls of kubeCalls that change the cluster, each used
@@ -84,16 +99,18 @@ func TestTheNodesUseTheListedKubernetesCalls(t *testing.T) {
 	// No other way to the network, a file or a process.
 	for _, imp := range p.Types.Imports() {
 		switch imp.Path() {
-		case "net", "net/http", "os", "os/exec", "syscall", "unsafe", "reflect", "k8s.io/client-go/rest", "k8s.io/client-go/dynamic":
+		// k8s.io/client-go/rest gives the pod's own configuration only
+		// (rest.InClusterConfig, on the list above).
+		case "net", "net/http", "os", "os/exec", "syscall", "unsafe", "reflect", "k8s.io/client-go/dynamic":
 			t.Errorf("the package imports %s", imp.Path())
 		}
 	}
 }
 
 // The observe build of the agent never reaches this package, whatever the
-// manage build does: its code changes nodes. Nothing imports it yet in any
-// build; the manage build's command will, when the agent runs upgrade
-// requests, and then only that build.
+// manage build does: its code changes nodes. Only the manage build's
+// command imports it (cmd/minosd-agent, upgrade_on.go), and nothing else
+// of the module.
 func TestTheObserveBuildNeverReachesTheNodes(t *testing.T) {
 	const self = module + "/internal/agent/nodes"
 	for _, tags := range []string{"", "manage"} {
@@ -108,10 +125,18 @@ func TestTheObserveBuildNeverReachesTheNodes(t *testing.T) {
 		if len(pkgs) < 20 {
 			t.Fatalf("only %d packages loaded: the check is not looking", len(pkgs))
 		}
+		importers := 0
 		for _, p := range pkgs {
 			if _, ok := p.Imports[self]; ok {
+				if tags == "manage" && p.PkgPath == module+"/cmd/minosd-agent" {
+					importers++
+					continue
+				}
 				t.Errorf("with tags %q, %s imports the nodes package", tags, p.PkgPath)
 			}
+		}
+		if tags == "manage" && importers != 1 {
+			t.Errorf("the manage build's command does not import the nodes package: the check is not looking")
 		}
 	}
 	// The observe command, with everything it reaches.
@@ -154,7 +179,7 @@ func TestTheClusterRoleIsTheRightsOfTheCalls(t *testing.T) {
 		want[right] = true
 	}
 	for call, what := range kubeCalls {
-		if _, ok := rightOf[call]; !ok && !strings.Contains(what, "no request") {
+		if _, ok := rightOf[call]; !ok && !strings.Contains(what, "no request") && !askAboutSelf[call] {
 			t.Errorf("%s makes a request and needs a right that rightOf does not name", call)
 		}
 	}
@@ -227,6 +252,42 @@ func TestTheManageDeploymentCarriesTheOwnPod(t *testing.T) {
 		want := "- name: " + name + "\n              valueFrom:\n                fieldRef:\n                  fieldPath: " + path + "\n"
 		if !strings.Contains(s[i:], want) {
 			t.Errorf("the manage Deployment does not give %s from %s", name, path)
+		}
+	}
+}
+
+// Rights, which the agent asks the API server about before it says that it
+// runs upgrade requests, are the rights of this package's requests: a
+// right asked and not used would turn upgrade requests off for nothing, a
+// right used and not asked would let the agent say it runs them without
+// it.
+func TestTheRightsAskedAreTheRightsOfTheCalls(t *testing.T) {
+	want := map[string]bool{}
+	for _, r := range rightOf {
+		want[r] = true
+	}
+	got := map[string]bool{}
+	for _, r := range Rights {
+		if r.Group != "" || r.Namespace != "" || r.Name != "" {
+			t.Errorf("a right asked outside the core group, in one namespace or by name: %+v", r)
+		}
+		res := r.Resource
+		if r.Subresource != "" {
+			res += "/" + r.Subresource
+		}
+		got[res+" "+r.Verb] = true
+	}
+	if len(got) != len(Rights) {
+		t.Errorf("a right is asked twice: %+v", Rights)
+	}
+	for r := range want {
+		if !got[r] {
+			t.Errorf("%q is used and not asked", r)
+		}
+	}
+	for r := range got {
+		if !want[r] {
+			t.Errorf("%q is asked and not used", r)
 		}
 	}
 }
