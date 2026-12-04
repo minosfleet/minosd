@@ -135,6 +135,21 @@ func NewWithRoot(trustedRoot []byte) (*Checker, error) {
 	// certificate is checked at that time, not now. Not
 	// WithoutStatementPredicate: its summary of the statement drops the
 	// subject's annotations, which the rules below read.
+	v, err := newVerifier(tr)
+	if err != nil {
+		return nil, err
+	}
+	c := &Checker{verifier: v}
+	if err := c.withIdentity(identityRE); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// newVerifier is the verifier of a trusted root: one embedded certificate
+// timestamp, one transparency log entry, and one RFC 3161 timestamp of a
+// timestamping authority of the root.
+func newVerifier(tr *root.TrustedRoot) (*verify.Verifier, error) {
 	v, err := verify.NewVerifier(tr,
 		verify.WithSignedCertificateTimestamps(1),
 		verify.WithTransparencyLog(1),
@@ -142,11 +157,7 @@ func NewWithRoot(trustedRoot []byte) (*Checker, error) {
 	if err != nil {
 		return nil, errors.New("signature: no verifier can be made of the trusted root")
 	}
-	c := &Checker{verifier: v}
-	if err := c.withIdentity(identityRE); err != nil {
-		return nil, err
-	}
-	return c, nil
+	return v, nil
 }
 
 // withIdentity sets the identity the policy asks for: the issuer, and the
