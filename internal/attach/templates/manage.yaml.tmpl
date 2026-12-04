@@ -13,14 +13,27 @@
 # asks, to the hub's manage image, of the same repository and pinned by
 # digest, and only when the image's signature shows a release of minosd's
 # manage agent newer than the one running, which the agent checks itself
-# against the Sigstore root built into it. The agent of
-# agent.yaml observes, holds no code that changes a machine, and has no
-# right to create anything. The way back:
+# against the Sigstore root built into it.
+#
+# It also holds a ClusterRole and ClusterRoleBinding, of no namespace, that
+# let the agent get, list and patch Nodes, list Pods in every namespace and
+# evict Pods, so that an upgrade request with a drain can cordon the node
+# of the machine it upgrades (spec.unschedulable, no annotation), evict its
+# pods through the Eviction API, which every PodDisruptionBudget holds, and
+# uncordon it. The rule covers every field of every Node; the agent's code
+# changes only spec.unschedulable, and evicts no DaemonSet pod, no mirror
+# pod and not itself. It deletes no pod.
+#
+# The agent of agent.yaml observes, holds no code that changes a machine,
+# and has no right to create anything. The way back:
 #
 #   kubectl -n minosd-system delete rolebinding,role minosd-agent-manage
+#   kubectl delete clusterrolebinding,clusterrole minosd-agent-manage
 #   kubectl apply --server-side --field-manager=minosctl -f agent.yaml
 #
-# Detach removes the Role and the RoleBinding as well, by their names.
+# "minosctl manage off" does all three. Detach removes the Role, the
+# RoleBinding, the ClusterRole and the ClusterRoleBinding as well, by their
+# names.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -51,6 +64,42 @@ metadata:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
+  name: minosd-agent-manage
+subjects:
+  - kind: ServiceAccount
+    name: minosd-agent
+    namespace: minosd-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: minosd-agent-manage
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: minosd-agent-manage
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
   name: minosd-agent-manage
 subjects:
   - kind: ServiceAccount

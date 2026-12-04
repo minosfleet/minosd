@@ -138,6 +138,13 @@ type Plan struct {
 	Outside        []Entry
 	OutsideForeign []Entry
 
+	// ClusterWide are the manage mode's ClusterRole and ClusterRoleBinding,
+	// by kind, name and attach's mark: detach deletes them.
+	// ClusterWideForeign have their kinds and names and not attach's mark:
+	// never touched.
+	ClusterWide        []Entry
+	ClusterWideForeign []Entry
+
 	access *Access // the files of this run, for the commands that are printed
 }
 
@@ -697,6 +704,12 @@ func (a *Access) BuildPlan(ctx context.Context) (*Plan, error) {
 	}
 	p.Outside, p.OutsideForeign = classifyOutside(outside)
 
+	clusterWide, err := a.readClusterWide(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p.ClusterWide, p.ClusterWideForeign = classifyClusterWide(clusterWide)
+
 	p.Remains, err = a.readRemains(ctx)
 	if err != nil {
 		return nil, err
@@ -947,6 +960,7 @@ func (p *Plan) Print(w io.Writer, dryRun bool) {
 	}
 	if !p.NotAttachs {
 		p.printOutside(w, dryRun)
+		p.printClusterWide(w, dryRun)
 	}
 
 	fmt.Fprintln(w, "\nTalos configuration of the control plane machines (attach switches on \"Talos API access from")
@@ -1456,6 +1470,18 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 		}
 	}
 
+	// 2c. The manage mode's ClusterRole and ClusterRoleBinding, by kind and
+	// name and with attach's mark. They belong to no namespace, and are
+	// removed also when the namespace is gone already.
+	var clusterWideLeft *ClusterWideLeftError
+	var clusterWideUnread error
+	if halt == nil && !(start.Exists && !start.Labeled) {
+		var err error
+		if clusterWideLeft, err = a.detachClusterWide(ctx, w, halted); err != nil {
+			clusterWideUnread = errClusterWideUnread
+		}
+	}
+
 	// 3. The Talos configuration. Objects were deleted and minutes may have
 	// passed since the plan was built: the record and each machine are read
 	// again immediately before the machine's configuration is changed. What
@@ -1701,6 +1727,12 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 	}
 	if outsideUnread != nil {
 		errs = append(errs, outsideUnread)
+	}
+	if clusterWideLeft != nil {
+		errs = append(errs, clusterWideLeft)
+	}
+	if clusterWideUnread != nil {
+		errs = append(errs, clusterWideUnread)
 	}
 	if kept != nil {
 		errs = append(errs, kept)

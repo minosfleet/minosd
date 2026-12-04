@@ -118,9 +118,10 @@ func TestThePlanNamesWhatAttachApplies(t *testing.T) {
 	}
 }
 
-// TestTheModeSwitch: on applies the manage mode's Role, RoleBinding and
-// Deployment, off deletes the two by name and applies the observe
-// Deployment; each says its plan first and changes nothing when it is not
+// TestTheModeSwitch: on applies the manage mode's Role, RoleBinding,
+// ClusterRole, ClusterRoleBinding and Deployment, off deletes the four by
+// name and applies the observe Deployment; the observe mode never holds
+// the ClusterRole; each says its plan first and changes nothing when it is not
 // confirmed, and refuses another cluster's id.
 func TestTheModeSwitch(t *testing.T) {
 	f, a, _, _ := attached(t, "v1.14.5")
@@ -135,7 +136,7 @@ func TestTheModeSwitch(t *testing.T) {
 	for _, o := range plan.Objects {
 		verbs = append(verbs, o.Verb+" "+o.Kind+" "+o.Name)
 	}
-	if strings.Join(verbs, ", ") != "create Role minosd-agent-manage, create RoleBinding minosd-agent-manage, update Deployment minosd-agent" {
+	if strings.Join(verbs, ", ") != "create Role minosd-agent-manage, create RoleBinding minosd-agent-manage, create ClusterRole minosd-agent-manage, create ClusterRoleBinding minosd-agent-manage, update Deployment minosd-agent" {
 		t.Errorf("the plan of on: %v", verbs)
 	}
 	if err := a.SwitchMode(context.Background(), true, "c-other", manageImage, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "started for the cluster c-7f3a9d2e") {
@@ -149,6 +150,17 @@ func TestTheModeSwitch(t *testing.T) {
 	}
 	if !f.has("Role", ManageRBAC) || !f.has("RoleBinding", ManageRBAC) {
 		t.Error("on: the manage mode's Role or RoleBinding is not there")
+	}
+	if got := f.clusterKinds(); got != "ClusterRole ClusterRoleBinding" {
+		t.Errorf("on: the manage mode's objects of no namespace are %q", got)
+	}
+	for _, e := range f.clusterObjs {
+		if e.Labels[LabelManagedBy] != ManagedBy || e.PartOf != PartOf {
+			t.Errorf("on: %s %s does not carry attach's mark", e.Kind, e.Name)
+		}
+	}
+	if !strings.Contains(out.String(), "the ClusterRole and ClusterRoleBinding "+ManageRBAC+", and read them back") {
+		t.Errorf("on: the output does not say the ClusterRole was read back:\n%s", out.String())
 	}
 	agent, err := a.readRunningAgent(context.Background())
 	if err != nil || !agent.manage || agent.image != manageImage {
@@ -164,11 +176,25 @@ func TestTheModeSwitch(t *testing.T) {
 	for _, o := range plan.Objects {
 		verbs = append(verbs, o.Verb+" "+o.Kind+" "+o.Name)
 	}
-	if strings.Join(verbs, ", ") != "delete RoleBinding minosd-agent-manage, delete Role minosd-agent-manage, update Deployment minosd-agent" {
+	if strings.Join(verbs, ", ") != "delete RoleBinding minosd-agent-manage, delete Role minosd-agent-manage, delete ClusterRoleBinding minosd-agent-manage, delete ClusterRole minosd-agent-manage, update Deployment minosd-agent" {
 		t.Errorf("the plan of off: %v", verbs)
 	}
 	if f.has("Role", ManageRBAC) || f.has("RoleBinding", ManageRBAC) {
 		t.Error("off: the manage mode's Role or RoleBinding is still there")
+	}
+	if got := f.clusterKinds(); got != "" {
+		t.Errorf("off: still there, of no namespace: %q", got)
+	}
+	// Off again, on an observe cluster: nothing of no namespace to delete,
+	// and nothing is applied there.
+	f.mutations = nil
+	if err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &out); err != nil {
+		t.Fatalf("off again: %v", err)
+	}
+	for _, m := range f.mutations {
+		if strings.Contains(m, "Cluster") {
+			t.Errorf("off on an observe cluster: %s", m)
+		}
 	}
 	agent, err = a.readRunningAgent(context.Background())
 	if err != nil || agent.manage || agent.image != testImage {
@@ -195,6 +221,16 @@ func TestTheModeSwitchRefuses(t *testing.T) {
 		{"a RoleBinding of the name without attach's mark", func(f *fakeCluster) {
 			f.entries = append(f.entries, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "RoleBinding", Name: ManageRBAC})
 		}, "without attach's mark"},
+		{"a ClusterRole of the name without attach's mark", func(f *fakeCluster) {
+			f.clusterObjs = append(f.clusterObjs, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", Name: ManageRBAC, ClusterScoped: true})
+		}, "without attach's mark"},
+		{"a ClusterRoleBinding of the name being deleted", func(f *fakeCluster) {
+			f.clusterObjs = append(f.clusterObjs, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRoleBinding", Name: ManageRBAC, PartOf: PartOf, Labels: marked, ClusterScoped: true, Terminating: true, Finalizers: []string{"example.com/hold"}})
+		}, "is being deleted"},
+		{"a ClusterRole that holds more after the apply", func(f *fakeCluster) {
+			f.clusterObjs = append(f.clusterObjs, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", Name: ManageRBAC, PartOf: PartOf, Labels: marked, ClusterScoped: true,
+				Body: map[string]any{"rules": []any{}, "aggregationRule": map[string]any{"clusterRoleSelectors": []any{map[string]any{"matchLabels": map[string]any{"rbac.example.com/aggregate-to-admin": "true"}}}}}})
+		}, "differs at"},
 		{"a Deployment without attach's mark", func(f *fakeCluster) {
 			for i := range f.entries {
 				if f.entries[i].Kind == "Deployment" {

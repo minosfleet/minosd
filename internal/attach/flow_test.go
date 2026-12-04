@@ -49,8 +49,9 @@ func attachedWith(t *testing.T, version string, prepare func(*fakeCluster)) (*fa
 }
 
 // ownerSwitchesToManage puts into the cluster what the owner's apply of
-// manage.yaml adds to agent.yaml's objects: the Role and RoleBinding of the
-// manage mode, with attach's labels. The tests of detach that walk every
+// manage.yaml adds to agent.yaml's objects: the Role, RoleBinding,
+// ClusterRole and ClusterRoleBinding of the manage mode, with attach's
+// labels. The tests of detach that walk every
 // object of the inventory put them in first.
 func ownerSwitchesToManage(f *fakeCluster) {
 	labels := map[string]string{"app.kubernetes.io/name": AgentName, LabelManagedBy: ManagedBy}
@@ -59,6 +60,12 @@ func ownerSwitchesToManage(f *fakeCluster) {
 	f.applied(obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "RoleBinding", Name: ManageRBAC, PartOf: PartOf, Labels: labels,
 		Body: map[string]any{"roleRef": map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": ManageRBAC},
 			"subjects": []any{map[string]any{"kind": "ServiceAccount", "name": AgentName, "namespace": Namespace}}}})
+	f.clusterObjs = append(f.clusterObjs,
+		obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRoleBinding", Name: ManageRBAC, PartOf: PartOf, Labels: labels, ClusterScoped: true,
+			Body: map[string]any{"roleRef": map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": ManageRBAC},
+				"subjects": []any{map[string]any{"kind": "ServiceAccount", "name": AgentName, "namespace": Namespace}}}},
+		obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", Name: ManageRBAC, PartOf: PartOf, Labels: labels, ClusterScoped: true,
+			Body: map[string]any{"rules": []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes"}, "verbs": []any{"get", "list", "patch"}}}}})
 }
 
 // ownersCopy gives an Access the record file "attach --apply" wrote into
@@ -345,6 +352,11 @@ func TestDetachRemovesExactlyWhatAttachCreated(t *testing.T) {
 					t.Errorf("the dry run does not list %s", o.ref())
 				}
 			}
+			for _, o := range ClusterWide {
+				if !strings.Contains(listing.String(), "  "+o.ref()+"\n") {
+					t.Errorf("the dry run does not list %s", o.ref())
+				}
+			}
 			// ...the namespace, the Talos change, and each thing that stays.
 			for _, s := range []string{
 				"Would remove the namespace minosd-system.",
@@ -375,6 +387,10 @@ func TestDetachRemovesExactlyWhatAttachCreated(t *testing.T) {
 			for _, o := range Outside {
 				want = append(want, "delete "+OutsideNamespace+"/"+o.Kind+"/"+o.Name)
 			}
+			// Then the manage mode's ClusterRoleBinding and ClusterRole.
+			for _, o := range ClusterWide {
+				want = append(want, "delete "+o.Kind+"/"+o.Name)
+			}
 			// The form attach wrote is removed, and that one only; the record
 			// goes after the Talos configuration, the namespace last.
 			want = append(want, "talos "+map[Line]string{Line113: "field-delete", Line114: "document-delete"}[m.Line]+" 10.6.0.2",
@@ -382,8 +398,8 @@ func TestDetachRemovesExactlyWhatAttachCreated(t *testing.T) {
 			if strings.Join(f.mutations, "\n") != strings.Join(want, "\n") {
 				t.Errorf("changes made:\n%s\nwant:\n%s", strings.Join(f.mutations, "\n"), strings.Join(want, "\n"))
 			}
-			if f.nsExists || len(f.entries) != 0 || len(f.outside) != 0 || f.state("10.6.0.2").Enabled {
-				t.Errorf("left behind: namespace %v, objects %v, in kube-system %v, feature %s", f.nsExists, f.entries, f.outside, f.state("10.6.0.2"))
+			if f.nsExists || len(f.entries) != 0 || len(f.outside) != 0 || len(f.clusterObjs) != 0 || f.state("10.6.0.2").Enabled {
+				t.Errorf("left behind: namespace %v, objects %v, in kube-system %v, of no namespace %v, feature %s", f.nsExists, f.entries, f.outside, f.clusterObjs, f.state("10.6.0.2"))
 			}
 			if !f.crd || !f.svc || !f.invKey {
 				t.Error("what Talos created was removed")
@@ -1517,7 +1533,7 @@ func TestAttachAgainOverTheManageModeRefuses(t *testing.T) {
 	}
 	for _, want := range []string{
 		"the agent is in the manage mode",
-		"To attach again, delete them first (\"kubectl -n " + Namespace + " delete rolebinding,role " + ManageRBAC + "\") and attach again: that leaves the agent in the observe mode.",
+		"To attach again, delete them first (\"kubectl -n " + Namespace + " delete rolebinding,role " + ManageRBAC + "\" and \"kubectl delete clusterrolebinding,clusterrole " + ManageRBAC + "\", or \"minosctl manage off\") and attach again: that leaves the agent in the observe mode.",
 		"To stay in the manage mode, apply manage.yaml again after it (\"kubectl apply --server-side --field-manager=minosctl -f manage.yaml\").",
 		"Nothing was changed",
 	} {
@@ -1530,9 +1546,25 @@ func TestAttachAgainOverTheManageModeRefuses(t *testing.T) {
 			t.Errorf("attach again over the manage mode changed the cluster: %s", mu)
 		}
 	}
-	// Back in the observe mode, attach again goes ahead.
+	// Without the Role, the manage mode's ClusterRole still refuses it.
 	f.remove("rbac.authorization.k8s.io/v1", "RoleBinding", ManageRBAC)
 	f.remove("rbac.authorization.k8s.io/v1", "Role", ManageRBAC)
+	f.mutations = nil
+	dirC := filepath.Join(t.TempDir(), "againC")
+	if err := m.Write(dirC); err != nil {
+		t.Fatal(err)
+	}
+	err = a.Apply(context.Background(), m, dirC, &out)
+	if err == nil || !strings.Contains(err.Error(), "ClusterRoleBinding.rbac.authorization.k8s.io "+ManageRBAC+" is in the cluster") || !strings.Contains(err.Error(), "minosctl manage off") {
+		t.Fatalf("attach again over the manage mode's ClusterRole: %v", err)
+	}
+	for _, mu := range f.mutations {
+		if !strings.HasPrefix(mu, "get ") {
+			t.Errorf("attach again over the manage mode's ClusterRole changed the cluster: %s", mu)
+		}
+	}
+	// Back in the observe mode, attach again goes ahead.
+	f.clusterObjs = nil
 	dir2 := filepath.Join(t.TempDir(), "again2")
 	if err := m.Write(dir2); err != nil {
 		t.Fatal(err)

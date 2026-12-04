@@ -221,7 +221,7 @@ func splitAgentManifest(content []byte) (bounds, rest, deployment []byte, err er
 // role: it is not one of them, and is not forced.
 func isBound(apiVersion, kind string) bool {
 	switch kind {
-	case "Role", "RoleBinding":
+	case "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding":
 		return apiVersion == "rbac.authorization.k8s.io/v1"
 	case "NetworkPolicy":
 		return apiVersion == "networking.k8s.io/v1"
@@ -262,7 +262,11 @@ func checkBounds(manifest []byte, entries []Entry) error {
 		meta, _ := want["metadata"].(map[string]any)
 		name, _ := meta["name"].(string)
 		ns, _ := meta["namespace"].(string)
-		if !isBound(apiVersion, kind) || name == "" || (ns != Namespace && ns != OutsideNamespace) {
+		inPlace := ns == Namespace || ns == OutsideNamespace
+		if clusterScoped(apiVersion, kind) {
+			inPlace = ns == ""
+		}
+		if !isBound(apiVersion, kind) || name == "" || !inPlace {
 			return fmt.Errorf("%s: the part that bounds the agent holds something else", FileAgent)
 		}
 		delete(want, "apiVersion")
@@ -272,7 +276,9 @@ func checkBounds(manifest []byte, entries []Entry) error {
 		o := Object{APIVersion: apiVersion, Kind: kind, Namespace: ns, Name: name}
 		var found *Entry
 		for i := range entries {
-			// An entry of attach's namespace has no namespace of its own.
+			// An entry of attach's namespace has no namespace of its own,
+			// nor has one of a kind of no namespace (its kind tells them
+			// apart).
 			inNS := (entries[i].Namespace == "" && ns == Namespace) || entries[i].Namespace == ns
 			if entries[i].is(o) && inNS {
 				found = &entries[i]
@@ -457,7 +463,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	// owner chooses first.
 	for _, e := range ns.Entries {
 		if (e.Kind == "Role" || e.Kind == "RoleBinding") && e.Name == ManageRBAC {
-			return fmt.Errorf("the agent is in the manage mode: %s is in the cluster. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's Role behind. To attach again, delete them first (\"kubectl -n %s delete rolebinding,role %s\") and attach again: that leaves the agent in the observe mode. To stay in the manage mode, apply manage.yaml again after it (\"kubectl apply --server-side --field-manager=%s -f manage.yaml\"). Nothing was changed", e.ref(), Namespace, ManageRBAC, FieldManager)
+			return fmt.Errorf("the agent is in the manage mode: %s is in the cluster. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's Role behind. To attach again, delete them first (\"kubectl -n %s delete rolebinding,role %s\" and \"kubectl delete clusterrolebinding,clusterrole %s\", or \"minosctl manage off\") and attach again: that leaves the agent in the observe mode. To stay in the manage mode, apply manage.yaml again after it (\"kubectl apply --server-side --field-manager=%s -f manage.yaml\"). Nothing was changed", e.ref(), Namespace, ManageRBAC, ManageRBAC, FieldManager)
 		}
 	}
 
@@ -558,6 +564,16 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	}
 	if err := refuseForeignOutside(outsideBefore); err != nil {
 		return fmt.Errorf("%w. %s", err, noMachine)
+	}
+	// The manage mode's ClusterRole and ClusterRoleBinding: attach never
+	// applies them, and does not go on over them, as it does not over the
+	// manage mode's Role.
+	clusterWide, err := a.readClusterWide(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the manage mode's ClusterRole and ClusterRoleBinding %s: %w. %s", ManageRBAC, err, noMachine)
+	}
+	if len(clusterWide) > 0 {
+		return fmt.Errorf("%s is in the cluster: the agent is, or was, in the manage mode. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's rights behind. Run \"minosctl manage off\" first (or, for one without attach's mark, look at it: it is not attach's), then attach again. %s", clusterWide[0].ref(), noMachine)
 	}
 
 	// Everything is read: the plan is said, and nothing is changed unless

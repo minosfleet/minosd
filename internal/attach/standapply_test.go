@@ -192,6 +192,9 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		if _, err := a.kubectl(ctx, nil, "--namespace", Namespace, "delete", "rolebinding,role", "minosd-agent-manage", "--ignore-not-found"); err != nil {
 			return err
 		}
+		if _, err := a.kubectl(ctx, nil, "delete", "clusterrolebinding,clusterrole", "minosd-agent-manage", "--ignore-not-found"); err != nil {
+			return err
+		}
 		_, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "-f", filepath.Join(r.out, FileAgent))
 		return err
 	}
@@ -256,6 +259,13 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	switched := time.Now()
 	if _, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "-f", filepath.Join(r.out, FileManage)); err != nil {
 		t.Fatalf("applying %s: %v", FileManage, err)
+	}
+	// The manage mode's ClusterRole and its binding are in the cluster,
+	// with attach's mark, and hold what manage.yaml says.
+	if cw, err := a.readClusterWide(ctx); err != nil {
+		t.Fatalf("reading the manage mode's ClusterRole: %v", err)
+	} else if ours, foreign := classifyClusterWide(cw); len(ours) != 2 || len(foreign) != 0 {
+		t.Fatalf("after %s, of no namespace: ours %d, foreign %d", FileManage, len(ours), len(foreign))
 	}
 	waitMode(client.Manage)
 	t.Logf("the hub shows the agent in the manage mode %s after manage.yaml was applied", time.Since(switched).Round(time.Second))
@@ -585,6 +595,9 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	// Back to the observe mode, and every machine's configuration back.
 	if err := observeAgain(); err != nil {
 		t.Fatalf("back to the observe mode: %v", err)
+	}
+	if cw, err := a.readClusterWide(ctx); err != nil || len(cw) != 0 {
+		t.Errorf("back in the observe mode, of no namespace: %d objects, %v", len(cw), err)
 	}
 	waitMode(client.Observe)
 	restore()

@@ -472,14 +472,15 @@ func TestTheManageSwitch(t *testing.T) {
 		var got []string
 		for _, d := range documents(t, m.file(FileManage)) {
 			meta := d["metadata"].(map[string]any)
-			o := Object{APIVersion: d["apiVersion"].(string), Kind: d["kind"].(string), Namespace: meta["namespace"].(string), Name: meta["name"].(string)}
+			ns, _ := meta["namespace"].(string)
+			o := Object{APIVersion: d["apiVersion"].(string), Kind: d["kind"].(string), Namespace: ns, Name: meta["name"].(string)}
 			got = append(got, o.APIVersion+" "+o.ref())
 			labels := meta["labels"].(map[string]any)
 			if labels[LabelManagedBy] != ManagedBy || labels[LabelPartOf] != PartOf {
 				t.Errorf("%s: %s in manage.yaml does not carry attach's labels", line, o.ref())
 			}
 			found := false
-			for _, x := range Objects {
+			for _, x := range append(append([]Object{}, Objects...), ClusterWide...) {
 				found = found || (x.APIVersion == o.APIVersion && x.Kind == o.Kind && x.Namespace == o.Namespace && x.Name == o.Name)
 			}
 			if !found {
@@ -494,6 +495,20 @@ func TestTheManageSwitch(t *testing.T) {
 				if fmt.Sprint(d["roleRef"]) != "map[apiGroup:rbac.authorization.k8s.io kind:Role name:"+ManageRBAC+"]" ||
 					fmt.Sprint(d["subjects"]) != "[map[kind:ServiceAccount name:"+AgentName+" namespace:"+Namespace+"]]" {
 					t.Errorf("%s: the manage RoleBinding is %v %v", line, d["roleRef"], d["subjects"])
+				}
+			case "ClusterRole":
+				// The drain of an upgrade, and nothing else: no delete, no
+				// update, no other kind, no Node status.
+				if fmt.Sprint(d["rules"]) != "[map[apiGroups:[] resources:[nodes] verbs:[get list patch]] map[apiGroups:[] resources:[pods] verbs:[list]] map[apiGroups:[] resources:[pods/eviction] verbs:[create]]]" {
+					t.Errorf("%s: the manage ClusterRole allows %v; only get, list and patch of Nodes, list of Pods and create of pods/eviction", line, d["rules"])
+				}
+				if _, ok := d["aggregationRule"]; ok {
+					t.Errorf("%s: the manage ClusterRole aggregates others", line)
+				}
+			case "ClusterRoleBinding":
+				if fmt.Sprint(d["roleRef"]) != "map[apiGroup:rbac.authorization.k8s.io kind:ClusterRole name:"+ManageRBAC+"]" ||
+					fmt.Sprint(d["subjects"]) != "[map[kind:ServiceAccount name:"+AgentName+" namespace:"+Namespace+"]]" {
+					t.Errorf("%s: the manage ClusterRoleBinding is %v %v", line, d["roleRef"], d["subjects"])
 				}
 			case "Deployment":
 				c := at(t, d, "spec", "template", "spec", "containers", 0).(map[string]any)
@@ -517,6 +532,8 @@ func TestTheManageSwitch(t *testing.T) {
 		want := []string{
 			"rbac.authorization.k8s.io/v1 Role.rbac.authorization.k8s.io " + Namespace + "/" + ManageRBAC,
 			"rbac.authorization.k8s.io/v1 RoleBinding.rbac.authorization.k8s.io " + Namespace + "/" + ManageRBAC,
+			"rbac.authorization.k8s.io/v1 ClusterRole.rbac.authorization.k8s.io " + ManageRBAC,
+			"rbac.authorization.k8s.io/v1 ClusterRoleBinding.rbac.authorization.k8s.io " + ManageRBAC,
 			"apps/v1 Deployment.apps " + Namespace + "/" + AgentName,
 		}
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -532,8 +549,10 @@ func TestTheManageSwitch(t *testing.T) {
 
 // TestTheManageRoleGrantsItsOwn: the manage mode's Role lets the agent
 // create Events in its namespace, and get and patch its own Deployment by
-// its name (the agent update), and nothing else; the observe manifest
-// holds no patch at all (TestRoleGrantsTheAgentsOwnOnly).
+// its name (the agent update), and nothing else; its ClusterRole lets it
+// cordon, drain by eviction and uncordon nodes, and nothing else; the
+// observe manifest holds no patch at all (TestRoleGrantsTheAgentsOwnOnly)
+// and the observe switch applies no rights.
 func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 	const image = "registry.example/minosd/minosd-agent-manage:v1@sha256:1111111111111111111111111111111111111111111111111111111111111111"
 	rbac, dep, err := renderMode("cl-1", "https://hub.example:8443", image, true)
@@ -566,9 +585,35 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 	if !strings.Contains(string(dep), "the hub can ask the agent\n          # to change this one field") {
 		t.Errorf("the manage mode's Deployment does not say what the hub may change:\n%s", dep)
 	}
-	_, obs, err := renderMode("cl-1", "https://hub.example:8443", image, false)
+	// The ClusterRole the switch applies, and its binding to the agent
+	// alone. The observe mode applies no rights at all.
+	var cluster []string
+	for _, d := range documents(t, rbac) {
+		switch d["kind"] {
+		case "ClusterRole":
+			for _, r := range at(t, d, "rules").([]any) {
+				rule := r.(map[string]any)
+				cluster = append(cluster, fmt.Sprintf("groups=%v resources=%v names=%v verbs=%v", rule["apiGroups"], rule["resources"], rule["resourceNames"], rule["verbs"]))
+			}
+		case "ClusterRoleBinding":
+			cluster = append(cluster, fmt.Sprintf("binding %v to %v", d["roleRef"], d["subjects"]))
+		}
+	}
+	wantCluster := []string{
+		"groups=[] resources=[nodes] names=<nil> verbs=[get list patch]",
+		"groups=[] resources=[pods] names=<nil> verbs=[list]",
+		"groups=[] resources=[pods/eviction] names=<nil> verbs=[create]",
+		"binding map[apiGroup:rbac.authorization.k8s.io kind:ClusterRole name:" + ManageRBAC + "] to [map[kind:ServiceAccount name:" + AgentName + " namespace:" + Namespace + "]]",
+	}
+	if strings.Join(cluster, "\n") != strings.Join(wantCluster, "\n") {
+		t.Errorf("the manage mode's ClusterRole grants\n%s\nwant\n%s", strings.Join(cluster, "\n"), strings.Join(wantCluster, "\n"))
+	}
+	obsRBAC, obs, err := renderMode("cl-1", "https://hub.example:8443", image, false)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if obsRBAC != nil {
+		t.Errorf("the observe mode applies rights:\n%s", obsRBAC)
 	}
 	if !strings.Contains(string(obs), "The hub cannot change it: only you can.") || strings.Contains(string(obs), "the hub can ask") {
 		t.Errorf("the observe mode's Deployment:\n%s", obs)

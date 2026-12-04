@@ -15,8 +15,11 @@ import (
 // RoleBinding minosd-agent-manage, which let the agent create Events in its
 // namespace and get and patch its own Deployment by its name, so that it
 // can change the image of its own container to the hub's manage image when
-// the owner asks through the hub, and the agent's Deployment with the
-// manage image and --mode=manage). Off: that Role and RoleBinding deleted by name, and the
+// the owner asks through the hub; the ClusterRole and ClusterRoleBinding
+// minosd-agent-manage, which let it cordon, drain by eviction and uncordon
+// the nodes of the machines an upgrade request reaches; and the agent's
+// Deployment with the manage image and --mode=manage). Off: that Role,
+// RoleBinding, ClusterRole and ClusterRoleBinding deleted by name, and the
 // Deployment as agent.yaml writes it. The hub has no part in it.
 //
 // The Deployment is written again from this minosctl's templates with the
@@ -113,7 +116,8 @@ func (a *Access) readRunningAgent(ctx context.Context) (*runningAgent, error) {
 }
 
 // renderMode returns what the switch applies: for the manage mode, the
-// Role and RoleBinding of manage.yaml and its Deployment; for the observe
+// Role, RoleBinding, ClusterRole and ClusterRoleBinding of manage.yaml and
+// its Deployment; for the observe
 // mode, the Deployment of agent.yaml alone.
 func renderMode(clusterID, hubURL, image string, manage bool) (rbac, deployment []byte, err error) {
 	if len(image) > 512 || !imageRE.MatchString(image) {
@@ -140,7 +144,7 @@ func renderMode(clusterID, hubURL, image string, manage bool) (rbac, deployment 
 		return nil, nil, err
 	}
 	if len(rest) != 0 || len(bounds) == 0 || len(dep) == 0 {
-		return nil, nil, errors.New("attach: manage.yaml does not hold the Role, the RoleBinding and the Deployment")
+		return nil, nil, errors.New("attach: manage.yaml does not hold the Role, the RoleBinding, the ClusterRole, the ClusterRoleBinding and the Deployment")
 	}
 	return bounds, dep, nil
 }
@@ -199,13 +203,32 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 			}
 		}
 	}
+	// The ClusterRole and ClusterRoleBinding of the manage mode, likewise.
+	clusterWide, err := a.readClusterWide(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the manage mode's ClusterRole and ClusterRoleBinding: %w. Nothing was changed", err)
+	}
+	for _, e := range clusterWide {
+		o, ok := clusterWideOf(e)
+		if !ok {
+			continue
+		}
+		if !e.marked() {
+			return fmt.Errorf("%s is in the cluster without attach's mark (%s=%s): it is not attach's, and the mode is not switched over it. Nothing was changed", e.ref(), LabelManagedBy, ManagedBy)
+		}
+		if e.Terminating {
+			return fmt.Errorf("%s is being deleted. Nothing was changed", e.ref())
+		}
+		found[o.Kind] = e
+	}
 
 	plan := &ChangePlan{What: "the switch to the observe mode"}
 	if manage {
 		plan.What = "the switch to the manage mode"
-		// The RoleBinding names the Role: the Role goes first.
-		for _, kind := range []string{"Role", "RoleBinding"} {
-			for _, o := range manageObjs {
+		// A binding names its role: the role goes first.
+		all := append(append([]Object{}, manageObjs...), ClusterWide...)
+		for _, kind := range []string{"Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding"} {
+			for _, o := range all {
 				if o.Kind == kind {
 					_, there := found[kind]
 					plan.Objects = append(plan.Objects, objectChanges([]Object{o}, func(Object) bool { return there })...)
@@ -213,7 +236,8 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 			}
 		}
 	} else {
-		for _, o := range manageObjs { // RoleBinding, then Role
+		// RoleBinding, Role, ClusterRoleBinding, ClusterRole.
+		for _, o := range append(append([]Object{}, manageObjs...), ClusterWide...) {
 			if _, there := found[o.Kind]; there {
 				plan.Objects = append(plan.Objects, ObjectChange{Verb: "delete", APIVersion: o.APIVersion, Kind: o.Kind, Namespace: o.Namespace, Name: o.Name})
 			}
@@ -226,7 +250,7 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	}
 	plan.Notes = append(plan.Notes, fmt.Sprintf("The agent's Deployment is written as this minosctl writes it for the %s mode, with the image %s, the cluster %s and the hub %s (from the running Deployment). No Talos configuration is changed.", mode, image, clusterID, agent.hubURL))
 	if manage {
-		plan.Texts = append(plan.Texts, PlanText{Name: "the manage mode's Role and RoleBinding", Body: rbac})
+		plan.Texts = append(plan.Texts, PlanText{Name: "the manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding", Body: rbac})
 	}
 	plan.Texts = append(plan.Texts, PlanText{Name: "the agent's Deployment", Body: deployment})
 	if a.Confirm != nil {
@@ -241,25 +265,29 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	}
 	if manage {
 		if err := apply(rbac); err != nil {
-			return fmt.Errorf("applying the manage mode's Role and RoleBinding: %w. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role and RoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", err)
+			return fmt.Errorf("applying the manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding: %w. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", err)
 		}
 		back, err := a.readNamespace(ctx)
 		if err != nil {
-			return fmt.Errorf("reading back the manage mode's Role and RoleBinding: %w. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role and RoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", err)
+			return fmt.Errorf("reading back the manage mode's Role and RoleBinding: %w. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", err)
 		}
-		if err := checkBounds(rbac, back.Entries); err != nil {
-			return fmt.Errorf("%w. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role and RoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", err)
+		backCluster, err := a.readClusterWide(ctx)
+		if err != nil {
+			return fmt.Errorf("reading back the manage mode's ClusterRole and ClusterRoleBinding: %w. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", err)
+		}
+		if err := checkBounds(rbac, append(append([]Entry{}, back.Entries...), backCluster...)); err != nil {
+			return fmt.Errorf("%w. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", err)
 		}
 		for _, q := range createRefused {
 			may, err := a.agentMay(ctx, "create", q.group, q.resource)
 			if err != nil {
-				return fmt.Errorf("asking the cluster whether the agent's account may create %s in %s: %w. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role and RoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", q.resource, Namespace, err)
+				return fmt.Errorf("asking the cluster whether the agent's account may create %s in %s: %w. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", q.resource, Namespace, err)
 			}
 			if may {
-				return fmt.Errorf("the agent's account may create %s in %s: something other than what attach writes gives it that right. Find it and remove it, then switch again. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role and RoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", q.resource, Namespace)
+				return fmt.Errorf("the agent's account may create %s in %s: something other than what attach writes gives it that right. Find it and remove it, then switch again. The agent's Deployment was not changed: the agent stays in the observe mode. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding may be in the cluster now; \"minosctl manage off\" takes them away", q.resource, Namespace)
 			}
 		}
-		fmt.Fprintf(w, "applied the Role and RoleBinding %s/%s and read them back: each holds what manage.yaml says and nothing else\n", Namespace, ManageRBAC)
+		fmt.Fprintf(w, "applied the Role and RoleBinding %s/%s and the ClusterRole and ClusterRoleBinding %s, and read them back: each holds what manage.yaml says and nothing else\n", Namespace, ManageRBAC, ManageRBAC)
 	} else {
 		for _, o := range manageObjs {
 			e, there := found[o.Kind]
@@ -267,16 +295,26 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 				continue
 			}
 			if err := a.removeObject(ctx, e, w); err != nil {
-				return fmt.Errorf("deleting %s: %w. The agent's Deployment was not changed: the agent stays in the manage mode, and what of the manage mode's Role and RoleBinding was not deleted remains. Run \"minosctl manage off\" again", o.ref(), err)
+				return fmt.Errorf("deleting %s: %w. The agent's Deployment was not changed: the agent stays in the manage mode, and what of the manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding was not deleted remains. Run \"minosctl manage off\" again", o.ref(), err)
+			}
+			fmt.Fprintf(w, "deleted %s\n", o.ref())
+		}
+		for _, o := range ClusterWide {
+			e, there := found[o.Kind]
+			if !there {
+				continue
+			}
+			if err := a.removeClusterWide(ctx, e); err != nil {
+				return fmt.Errorf("deleting %s: %w. The agent's Deployment was not changed: the agent stays in the manage mode, and what of the manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding was not deleted remains. Run \"minosctl manage off\" again", o.ref(), err)
 			}
 			fmt.Fprintf(w, "deleted %s\n", o.ref())
 		}
 	}
 	if err := apply(deployment); err != nil {
 		if manage {
-			return fmt.Errorf("applying the agent's Deployment for the manage mode: %w. The manage mode's Role and RoleBinding are in the cluster and the agent stays in the observe mode: run \"minosctl manage on\" again, or \"minosctl manage off\" to take them away", err)
+			return fmt.Errorf("applying the agent's Deployment for the manage mode: %w. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding are in the cluster and the agent stays in the observe mode: run \"minosctl manage on\" again, or \"minosctl manage off\" to take them away", err)
 		}
-		return fmt.Errorf("applying the agent's Deployment for the observe mode: %w. The manage mode's Role and RoleBinding are deleted, and the agent still runs the manage image, now without the right to write its Events: run \"minosctl manage off\" again", err)
+		return fmt.Errorf("applying the agent's Deployment for the observe mode: %w. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding are deleted, and the agent still runs the manage image, now without its rights: run \"minosctl manage off\" again", err)
 	}
 	now, err := a.readRunningAgent(ctx)
 	if err != nil {

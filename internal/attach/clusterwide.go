@@ -1,0 +1,238 @@
+package attach
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// What the manage mode adds to the whole cluster: one ClusterRole and its
+// ClusterRoleBinding, which let the agent cordon, drain and uncordon the
+// nodes of the machines it upgrades. "minosctl manage on" applies them
+// from manage.yaml (attach never does), "minosctl manage off" deletes
+// them, and so does detach. They belong to no namespace and do not go with
+// attach's: each is deleted by its kind and name, and only with attach's
+// mark; one of their names without it is someone else's and is never
+// touched.
+
+// ClusterWide are the objects of the whole cluster, in the order in which
+// detach and "manage off" delete them: the binding first.
+var ClusterWide = []Object{
+	{"rbac.authorization.k8s.io/v1", "ClusterRoleBinding", "", ManageRBAC, "attach",
+		"only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: gives the ClusterRole below to the agent's service account. It belongs to no namespace: `minosctl manage off` and detach delete it by its name"},
+	{"rbac.authorization.k8s.io/v1", "ClusterRole", "", ManageRBAC, "attach",
+		"only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: lets the agent get, list and patch Nodes, list Pods in every namespace, and create evictions of Pods, nothing else, so that an upgrade request with a drain can cordon a machine's node (`spec.unschedulable`), evict its pods through the Eviction API, which every PodDisruptionBudget holds, and uncordon it. The rule covers every field of every Node; the agent's code changes only `spec.unschedulable`, of the node of the machine it upgrades, and evicts no DaemonSet pod, no mirror pod and not itself. No delete: a pod a budget protects is waited for, never removed. It belongs to no namespace: `minosctl manage off` and detach delete it by its name"},
+}
+
+// clusterResource is how kubectl is told the kinds of ClusterWide.
+var clusterResource = map[string]string{
+	"ClusterRole":        "clusterroles.v1.rbac.authorization.k8s.io",
+	"ClusterRoleBinding": "clusterrolebindings.v1.rbac.authorization.k8s.io",
+}
+
+// clusterScoped reports whether a kind of the inventory belongs to no
+// namespace.
+func clusterScoped(apiVersion, kind string) bool {
+	_, ok := clusterResource[kind]
+	return ok && apiVersion == "rbac.authorization.k8s.io/v1"
+}
+
+// clusterWideOf returns the object of ClusterWide an entry is, by kind and
+// name.
+func clusterWideOf(e Entry) (Object, bool) {
+	for _, o := range ClusterWide {
+		if e.APIVersion == o.APIVersion && e.Kind == o.Kind && e.Name == o.Name {
+			return o, true
+		}
+	}
+	return Object{}, false
+}
+
+// clusterWideTarget names an object of ClusterWide to kubectl, without a
+// namespace.
+func clusterWideTarget(e Entry) ([]string, error) {
+	o, ok := clusterWideOf(e)
+	if !ok {
+		return nil, errTarget
+	}
+	return []string{clusterResource[o.Kind], o.Name}, nil
+}
+
+// readClusterWide reads the objects of ClusterWide's kinds and names,
+// whatever their labels: their kind, name, labels and what holds them, and
+// their body for the check of what was applied.
+func (a *Access) readClusterWide(ctx context.Context) ([]Entry, error) {
+	out, err := a.kubectl(ctx, nil, "get", clusterResource["ClusterRole"]+","+clusterResource["ClusterRoleBinding"],
+		"--field-selector", "metadata.name="+ManageRBAC, "-o", "json")
+	if err != nil {
+		return nil, err
+	}
+	bad := errAnswer("the ClusterRole and ClusterRoleBinding " + ManageRBAC)
+	var list struct {
+		Kind  string                       `json:"kind"`
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if err := decodeOne(out, &list); err != nil || list.Kind != "List" {
+		return nil, bad
+	}
+	var entries []Entry
+	for _, item := range list.Items {
+		var apiVersion, kind string
+		var m objectMeta
+		if json.Unmarshal(item["apiVersion"], &apiVersion) != nil || json.Unmarshal(item["kind"], &kind) != nil ||
+			item["metadata"] == nil || json.Unmarshal(item["metadata"], &m) != nil || m.Namespace != "" || m.Name != ManageRBAC || !clusterScoped(apiVersion, kind) {
+			return nil, bad
+		}
+		e := Entry{APIVersion: apiVersion, Kind: kind, Name: m.Name, PartOf: m.Labels[LabelPartOf], Labels: m.Labels,
+			Terminating: m.DeletionTimestamp != nil, Finalizers: m.Finalizers, Annotations: len(m.Annotations)}
+		for _, o := range m.OwnerReferences {
+			e.Owners = append(e.Owners, Owner{Kind: o.Kind, Name: o.Name})
+		}
+		delete(item, "apiVersion")
+		delete(item, "kind")
+		delete(item, "metadata")
+		delete(item, "status")
+		e.Body = item
+		entries = append(entries, e)
+	}
+	return entries, nil
+}
+
+// classifyClusterWide sorts what readClusterWide found: attach's own (kind,
+// name and attach's mark), and the rest, which nothing of minosctl touches.
+func classifyClusterWide(entries []Entry) (ours, foreign []Entry) {
+	for _, o := range ClusterWide {
+		for _, e := range entries {
+			if x, ok := clusterWideOf(e); ok && x == o && e.marked() {
+				ours = append(ours, e)
+			}
+		}
+	}
+	for _, e := range entries {
+		if _, ok := clusterWideOf(e); !ok || !e.marked() {
+			foreign = append(foreign, e)
+		}
+	}
+	return ours, foreign
+}
+
+// removeClusterWide deletes one object of ClusterWide and waits until it is
+// gone. It asks for nothing when attach's namespace is there without
+// attach's label (stillAttachs). It removes no finalizer: nothing of the agent can write these
+// objects, so a finalizer on them is someone else's, and is said.
+func (a *Access) removeClusterWide(ctx context.Context, e Entry) error {
+	t, err := clusterWideTarget(e)
+	if err != nil {
+		return err
+	}
+	if err := a.stillAttachs(ctx); err != nil {
+		return err
+	}
+	if _, err := a.kubectl(ctx, nil, append(append([]string{"delete"}, t...), "--ignore-not-found", "--wait=false")...); err != nil {
+		return err
+	}
+	return poll(ctx, "it is gone", func() (bool, error) {
+		now, err := a.readClusterWide(ctx)
+		if err != nil {
+			return false, err
+		}
+		for _, x := range now {
+			if x.Kind == e.Kind && x.Name == e.Name {
+				if holding, _ := x.heldBy(); len(holding) > 0 {
+					return false, fmt.Errorf("it carries the finalizer %s, which minosctl does not remove from it: its delete does not end while the finalizer is there", shown(holding))
+				}
+				return false, nil
+			}
+		}
+		return true, nil
+	})
+}
+
+// ClusterWideLeftError is what Detach returns when an object of attach that
+// belongs to no namespace is still there at the end.
+type ClusterWideLeftError struct {
+	Objects []Entry
+	access  *Access
+}
+
+func (e *ClusterWideLeftError) Error() string {
+	var names []string
+	for _, o := range e.Objects {
+		names = append(names, o.ref()+held(o))
+	}
+	return "still in the cluster, outside every namespace: " + strings.Join(names, "; ")
+}
+
+// ByHand returns the commands that show what holds each object and that
+// delete it.
+func (e *ClusterWideLeftError) ByHand() string {
+	a := e.access
+	if a == nil {
+		a = &Access{Kubeconfig: "FILE", KubeContext: "NAME"}
+	}
+	var b strings.Builder
+	for _, o := range e.Objects {
+		t, err := clusterWideTarget(o)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&b, "\n%s:\n  shows whether it is being deleted, and its finalizers:\n    %s\n  deletes it:\n    %s\n", o.ref(),
+			a.command(append(append([]string{"get"}, t...), "-o", "jsonpath={.metadata.deletionTimestamp} {.metadata.finalizers}")...),
+			a.command(append([]string{"delete"}, t...)...))
+	}
+	return b.String()
+}
+
+// printClusterWide writes what the plan says of the objects of the whole
+// cluster.
+func (p *Plan) printClusterWide(w io.Writer, dryRun bool) {
+	will := "Removing"
+	if dryRun {
+		will = "Would remove"
+	}
+	fmt.Fprintf(w, "\n%s, outside every namespace (created by \"minosctl manage on\"):\n", will)
+	if len(p.ClusterWide) == 0 {
+		fmt.Fprintf(w, "  nothing: no ClusterRole or ClusterRoleBinding %s of attach's is in the cluster\n", ManageRBAC)
+	}
+	for _, e := range p.ClusterWide {
+		fmt.Fprintf(w, "  %s%s\n", e.ref(), held(e))
+	}
+	for _, e := range p.ClusterWideForeign {
+		fmt.Fprintf(w, "  left: %s (it has attach's name, not attach's mark, the label %s=%s: not taken for attach's)\n", e.ref(), LabelManagedBy, ManagedBy)
+	}
+}
+
+// detachClusterWide is the step of Detach that deletes attach's objects of
+// the whole cluster. It returns what is still there afterwards.
+func (a *Access) detachClusterWide(ctx context.Context, w io.Writer, halted func(error) bool) (*ClusterWideLeftError, error) {
+	now, err := a.readClusterWide(ctx)
+	if err != nil {
+		fmt.Fprintf(w, "COULD NOT read the ClusterRole and ClusterRoleBinding %s (%v)\n", ManageRBAC, err)
+		return nil, err
+	}
+	ours, _ := classifyClusterWide(now)
+	for _, e := range ours {
+		if err := a.removeClusterWide(ctx, e); halted(err) {
+			return nil, nil
+		} else if err != nil {
+			fmt.Fprintf(w, "COULD NOT remove %s: %v. Going on\n", e.ref(), err)
+			continue
+		}
+		fmt.Fprintf(w, "removed %s\n", e.ref())
+	}
+	after, err := a.readClusterWide(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if left, _ := classifyClusterWide(after); len(left) > 0 {
+		return &ClusterWideLeftError{Objects: left, access: a}, nil
+	}
+	return nil, nil
+}
+
+// errClusterWideUnread is joined into what Detach returns when the objects
+// of the whole cluster could not be read.
+var errClusterWideUnread = errors.New("whether the manage mode's ClusterRole and ClusterRoleBinding " + ManageRBAC + " are still there could not be read; run detach again")
