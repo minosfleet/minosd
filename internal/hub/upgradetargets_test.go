@@ -130,3 +130,18 @@ func TestRunServesUpgradeTargetsFromTheFactory(t *testing.T) {
 		t.Fatalf("the hub did not stop; log:\n%s", logs)
 	}
 }
+
+// Only a process that serves the API reads the versions file: a worker or
+// a gateway starts whatever the file holds.
+func TestTheVersionsFileIsReadOnlyByTheAPI(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "none.json")
+	for _, role := range []Role{RoleWorker, RoleGateway} {
+		src, err := talosVersionsOf(&Config{Role: role, TalosVersionsFile: missing}, nil)
+		if err != nil || src != nil {
+			t.Errorf("%s: %v %v, want no source and no error", role, src, err)
+		}
+	}
+	if _, err := talosVersionsOf(&Config{Role: RoleAPI, TalosVersionsFile: missing}, nil); err == nil {
+		t.Error("the API with a missing versions file starts")
+	}
+}
