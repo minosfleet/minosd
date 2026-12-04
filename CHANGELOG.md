@@ -3,7 +3,15 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.7
+
+A pre-release that lets the manage agent upgrade machines installed
+without the image factory: a stock amd64 machine with no extension takes
+the factory's installer of the empty schematic, signature-checked. An
+upgrade request may also name a schematic of official extensions, which
+the agent checks against the factory's text, with an acknowledgement.
+The contract's breaking-change check against 0.2.0-alpha.6 finds no
+break.
 
 ### API
 
@@ -41,6 +49,9 @@ Each release upgrades in place from the previous one. Every version has
   overlay looks the same). A machine with extensions and no schematic is
   refused with its own reason, `extensionsNoSchematic`, which the console
   says in words.
+- The upgrade wizard told the owner of an agent that does not run upgrades
+  to update it; it now says to run `minosctl manage on` with this release,
+  which is what gives the agent its own pod's name and the drain's rights.
 
 ### Upgrade notes
 
@@ -49,6 +60,12 @@ Each release upgrades in place from the previous one. Every version has
 - A request that names a schematic needs an agent of this release: an
   earlier agent is refused with `agentCannotNameSchematic` until it is
   updated. Requests without a schematic work with either.
+- Update the agent from the console (the hub offers its own manage image).
+  A hub whose settings name the agent's images (`--agent-image`,
+  `--agent-manage-image`, or the chart's `hub.agentImage` and
+  `hub.agentManageImage`) keeps handing out those: set them to this
+  release's digests, or leave them unset with the chart, before you update
+  the agents.
 
 ## 0.2.0-alpha.6
 
