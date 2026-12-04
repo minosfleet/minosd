@@ -602,7 +602,10 @@ side.
    schematic; the hub records it with `upgrade_requests`, and gives a
    request that names a schematic only to a session whose `Hello` said
    both (an agent that does not know the field would install each
-   machine's own schematic).
+   machine's own schematic), and takes over a run that names one only in
+   such a session. The agent reads a named schematic's content from the
+   factory, checks it against the id and takes only official system
+   extensions.
 2. `ApplyPoll` answers `Upgrade(request, kind, to_version, machines,
    batch, drain, drain timeout, pause after the first worker, two control
    planes, schematic, schematic override)` only to a session whose `Hello` said the manage mode and

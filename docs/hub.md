@@ -1593,8 +1593,10 @@ as an apply request takes them, `drain` (`true`), `drainTimeoutSeconds`
 hex digits, of every chosen machine's installer instead of each machine's
 own, and the acknowledgement that machines whose own schematic differs
 change their extensions; without it the agent refuses such a machine
-before any machine changes (`schematicNotAcknowledged`,
-[which installer](agent.md#upgrade-requests)). It answers 201 with the
+before any machine changes (`schematicNotAcknowledged`). The agent takes
+only a schematic of official system extensions, whose content it reads
+from the factory and checks against the id (`schematicNotExtensionsOnly`
+otherwise; [a named schematic](agent.md#upgrade-requests)). It answers 201 with the
 request, `pending`; 422 with a `rule` (`notAVersion`, `preRelease`,
 `unknownMachine`, `machineTwice`, `noMachine`, `notASchematic`,
 `overrideWithoutSchematic`); or 409 with a `conflict`:
