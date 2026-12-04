@@ -75,6 +75,12 @@ type cluster struct {
 	resolved                     string
 	bundles                      [][]byte
 	resolves                     int
+	// schematics are the factory's texts by id (the real factory's two
+	// below when nil); schematicErr fails every read of one; schematicReads
+	// counts them.
+	schematics     map[string]string
+	schematicErr   error
+	schematicReads int
 	// Verifier.
 	refuse string
 	// Nodes: unschedulable nodes, by address.
@@ -409,6 +415,31 @@ func (n fn) Ready(_ context.Context, m Machine) (bool, error) {
 // The registry and the verifier.
 
 type fr struct{ c *cluster }
+
+// factoryTexts are texts the real factory serves (GET /schematics/<id>,
+// read 2026-12-04 from factory.talos.dev, Image Factory v1.8.0).
+var factoryTexts = map[string]string{
+	empty: "customization: {}\n",
+	other: "customization:\n    systemExtensions:\n        officialExtensions:\n            - siderolabs/qemu-guest-agent\n",
+}
+
+func (r fr) Schematic(_ context.Context, id string) ([]byte, error) {
+	r.c.mu.Lock()
+	defer r.c.mu.Unlock()
+	r.c.schematicReads++
+	if r.c.schematicErr != nil {
+		return nil, r.c.schematicErr
+	}
+	texts := r.c.schematics
+	if texts == nil {
+		texts = factoryTexts
+	}
+	t, ok := texts[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return []byte(t), nil
+}
 
 func (r fr) Resolve(_ context.Context, repo, tag string) (string, error) {
 	r.c.mu.Lock()

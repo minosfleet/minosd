@@ -15,6 +15,8 @@ import (
 	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
 // The empty schematic is the factory's schematic without customizations:
@@ -37,13 +39,16 @@ func TestAMachineWithoutASchematic(t *testing.T) {
 		src  Source
 		why  Reason
 	}{
-		{"no schematic, no extension", Source{NoSchematic: true, Platform: "metal"}, ""},
-		{"no schematic, extensions", Source{NoSchematic: true, Extensions: 2, Platform: "metal"}, ReasonExtensionsNoSchematic},
+		{"no schematic, no extension", Source{NoSchematic: true, Platform: "metal", Arch: "amd64"}, ""},
+		{"no schematic, no extension, arm64", Source{NoSchematic: true, Platform: "metal", Arch: "arm64"}, ReasonStockArch},
+		{"no schematic, no extension, arch not read", Source{NoSchematic: true, Platform: "metal"}, ReasonStockArch},
+		{"no schematic, no extension, AMD64", Source{NoSchematic: true, Platform: "metal", Arch: "AMD64"}, ReasonStockArch},
+		{"no schematic, extensions", Source{NoSchematic: true, Extensions: 2, Platform: "metal", Arch: "amd64"}, ReasonExtensionsNoSchematic},
 		{"no schematic, its extensions not read", Source{Platform: "metal"}, ReasonSchematic},
 		{"no schematic said, with a schematic", Source{NoSchematic: true, Schematic: empty, Platform: "metal"}, ReasonSchematic},
 		{"no schematic said, with a factory", Source{NoSchematic: true, Factory: FactoryURL, Platform: "metal"}, ReasonSchematic},
-		{"no schematic, no extension, secure boot", Source{NoSchematic: true, Platform: "metal", SecureBoot: true}, ReasonSecureBoot},
-		{"no schematic, no extension, no platform", Source{NoSchematic: true}, ReasonPlatform},
+		{"no schematic, no extension, secure boot", Source{NoSchematic: true, Platform: "metal", SecureBoot: true, Arch: "amd64"}, ReasonSecureBoot},
+		{"no schematic, no extension, no platform", Source{NoSchematic: true, Arch: "amd64"}, ReasonPlatform},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCluster(1, 2)
@@ -98,20 +103,25 @@ func TestTheSourceFromTalossResources(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		tag      string
+		arch     string
 		res      []resource.Resource
 		listFail bool
 		want     Source
 		fails    bool
 	}{
-		{"1.14, a schematic", "v1.14.6", []resource.Resource{schematic()}, false, Source{Schematic: empty, Factory: FactoryURL}, false},
-		{"1.14, a schematic, the list not read", "v1.14.6", []resource.Resource{schematic()}, true, Source{Schematic: empty, Factory: FactoryURL}, false},
-		{"1.14, none, no extension", "v1.14.6", nil, false, Source{NoSchematic: true}, false},
-		{"1.14, none, an extension", "v1.14.6", []resource.Resource{ext("iscsi-tools", "v0.2.0", "Sidero Labs")}, false, Source{NoSchematic: true, Extensions: 1}, false},
-		{"1.14, none, the list fails", "v1.14.6", nil, true, Source{}, false},
-		{"1.13, the schematic extension", "v1.13.13", []resource.Resource{ext("schematic", empty, "Image Factory (https://factory.talos.dev)")}, false, Source{Schematic: empty, Factory: FactoryURL}, false},
-		{"1.13, none, no extension", "v1.13.13", nil, false, Source{NoSchematic: true}, false},
-		{"1.13, none, an extension", "v1.13.13", []resource.Resource{ext("iscsi-tools", "v0.2.0", "Sidero Labs")}, false, Source{NoSchematic: true, Extensions: 1}, false},
-		{"1.13, the list fails", "v1.13.13", nil, true, Source{}, true},
+		{"1.14, a schematic", "v1.14.6", "amd64", []resource.Resource{schematic()}, false, Source{Schematic: empty, Factory: FactoryURL}, false},
+		{"1.14, a schematic, the list not read", "v1.14.6", "amd64", []resource.Resource{schematic()}, true, Source{Schematic: empty, Factory: FactoryURL}, false},
+		{"1.14, none, no extension", "v1.14.6", "amd64", nil, false, Source{NoSchematic: true, Arch: "amd64"}, false},
+		{"1.14, none, an extension", "v1.14.6", "amd64", []resource.Resource{ext("iscsi-tools", "v0.2.0", "Sidero Labs")}, false, Source{NoSchematic: true, Extensions: 1, Arch: "amd64"}, false},
+		{"1.14, none, the list fails", "v1.14.6", "amd64", nil, true, Source{}, false},
+		{"1.13, the schematic extension", "v1.13.13", "amd64", []resource.Resource{ext("schematic", empty, "Image Factory (https://factory.talos.dev)")}, false, Source{Schematic: empty, Factory: FactoryURL}, false},
+		{"1.13, none, no extension", "v1.13.13", "amd64", nil, false, Source{NoSchematic: true, Arch: "amd64"}, false},
+		{"1.13, none, an extension", "v1.13.13", "amd64", []resource.Resource{ext("iscsi-tools", "v0.2.0", "Sidero Labs")}, false, Source{NoSchematic: true, Extensions: 1, Arch: "amd64"}, false},
+		{"1.14, none, the schematic extension without its resource", "v1.14.6", "amd64", []resource.Resource{ext("schematic", "", "Image Factory")}, false, Source{NoSchematic: true, Extensions: 1, Arch: "amd64"}, false},
+		{"1.14, none, no extension, arm64", "v1.14.6", "arm64", nil, false, Source{NoSchematic: true, Arch: "arm64"}, false},
+		{"1.14, none, no extension, the version not read", "v1.14.6", "", nil, false, Source{NoSchematic: true}, false},
+		{"1.14, a schematic, the arch not read for it", "v1.14.6", "arm64", []resource.Resource{schematic()}, false, Source{Schematic: empty, Factory: FactoryURL}, false},
+		{"1.13, the list fails", "v1.13.13", "amd64", nil, true, Source{}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -126,7 +136,7 @@ func TestTheSourceFromTalossResources(t *testing.T) {
 			if tc.listFail {
 				st = listFails{st}
 			}
-			got, err := (&talos{c: &client.Client{COSI: st}}).Source(ctx, "10.0.0.10", tc.tag)
+			got, err := (&talos{TalosReader: archOnly{arch: tc.arch}, c: &client.Client{COSI: st}}).Source(ctx, "10.0.0.10", tc.tag)
 			if tc.fails {
 				if err == nil {
 					t.Fatalf("read %+v, want a failure", got)
@@ -142,6 +152,20 @@ func TestTheSourceFromTalossResources(t *testing.T) {
 			}
 		})
 	}
+}
+
+// archOnly is a Talos reader that answers Version with arch, "" as a
+// version that cannot be read.
+type archOnly struct {
+	observe.TalosReader
+	arch string
+}
+
+func (a archOnly) Version(context.Context, string) (observe.Version, error) {
+	if a.arch == "" {
+		return observe.Version{}, errors.New("unavailable")
+	}
+	return observe.Version{Tag: "v1.14.6", Arch: a.arch}, nil
 }
 
 // listFails is a state whose List of ExtensionStatus fails.
@@ -193,7 +217,10 @@ func TestANamedSchematic(t *testing.T) {
 		why      Reason
 	}{
 		{"the machine's own, not acknowledged", Source{Schematic: other, Factory: FactoryURL, Platform: "metal"}, other, false, ""},
-		{"the empty one on a stock machine, not acknowledged", Source{NoSchematic: true, Platform: "metal"}, empty, false, ""},
+		{"the empty one on a stock machine, not acknowledged", Source{NoSchematic: true, Platform: "metal", Arch: "amd64"}, empty, false, ""},
+		{"on a stock-looking arm64 machine, not acknowledged", Source{NoSchematic: true, Platform: "metal", Arch: "arm64"}, other, false, ReasonSchematicNotAck},
+		{"on a stock-looking arm64 machine, acknowledged", Source{NoSchematic: true, Platform: "metal", Arch: "arm64"}, other, true, ""},
+		{"the empty one on a stock-looking arm64 machine, not acknowledged", Source{NoSchematic: true, Platform: "metal", Arch: "arm64"}, empty, false, ReasonSchematicNotAck},
 		{"another, not acknowledged", Source{Schematic: empty, Factory: FactoryURL, Platform: "metal"}, other, false, ReasonSchematicNotAck},
 		{"another, acknowledged", Source{Schematic: empty, Factory: FactoryURL, Platform: "metal"}, other, true, ""},
 		{"extensions without a schematic, not acknowledged", Source{NoSchematic: true, Extensions: 1, Platform: "metal"}, other, false, ReasonSchematicNotAck},

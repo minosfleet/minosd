@@ -654,7 +654,10 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			// applies.
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade))
 			return nil
-		case body.Schematic != nil && !c.AgentUpgradeSchematic:
+		case body.Schematic != nil && c.AgentUpgradeSchematicEpoch != c.AgentUpgradesEpoch:
+			// runs holds AgentUpgradesEpoch to the cluster's session; the
+			// word that the agent takes a named schematic counts only when
+			// it was said in that same session.
 			// An agent that does not know the field would install each
 			// machine's own schematic: the request is never given to it.
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic))

@@ -3,6 +3,7 @@ package upgrade
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -50,6 +51,41 @@ func (r *registry) Resolve(ctx context.Context, repo, tag string) (string, error
 		return "", ErrRegistryUnreachable
 	}
 	return d, nil
+}
+
+// Schematic reads the factory's text of the schematic id
+// (GET <factory>/schematics/<id>, the image factory's API), anonymously,
+// at most MaxSchematic bytes, following no redirect.
+func (r *registry) Schematic(ctx context.Context, id string) ([]byte, error) {
+	if !schematicForm.MatchString(id) {
+		return nil, ErrNotFound
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, FactoryURL+"/schematics/"+id, nil)
+	if err != nil {
+		return nil, ErrRegistryUnreachable
+	}
+	req.Header.Set("Accept", "application/yaml")
+	c := &http.Client{Transport: r.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, ErrRegistryUnreachable
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, ErrRegistryUnreachable
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxSchematic+1))
+	switch {
+	case err != nil:
+		return nil, ErrRegistryUnreachable
+	case len(b) > MaxSchematic:
+		return nil, ErrSchematicTooLarge
+	}
+	return b, nil
 }
 
 func (r *registry) Bundles(ctx context.Context, repo, digest string, n int) ([][]byte, error) {

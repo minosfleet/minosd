@@ -104,11 +104,19 @@ const (
 	// machine's own cannot be named) and the owner did not acknowledge
 	// that its extensions change.
 	ReasonSchematicNotAck Reason = "schematicNotAcknowledged"
-	ReasonNotFactory      Reason = "notFactory"
-	ReasonSecureBoot      Reason = "secureBoot"
-	ReasonPlatform        Reason = "platformUnknown"
-	ReasonRegistry        Reason = "registryUnreachable"
-	ReasonNoInstaller     Reason = "installerNotFound"
+	// The named schematic holds something besides official system
+	// extensions, or its content is not what its id names, or it could not
+	// be read in its bounds.
+	ReasonNotExtensionsOnly Reason = "schematicNotExtensionsOnly"
+	// The machine has no schematic and no extension, as one installed from
+	// Talos's own installer, but is not amd64: an image built with an
+	// overlay looks the same, so its installer cannot be named.
+	ReasonStockArch   Reason = "stockOtherArch"
+	ReasonNotFactory  Reason = "notFactory"
+	ReasonSecureBoot  Reason = "secureBoot"
+	ReasonPlatform    Reason = "platformUnknown"
+	ReasonRegistry    Reason = "registryUnreachable"
+	ReasonNoInstaller Reason = "installerNotFound"
 	// The signature check's words (internal/agent/signature).
 	ReasonSigMissing   Reason = "signatureMissing"
 	ReasonSigInvalid   Reason = "signatureInvalid"
@@ -163,8 +171,8 @@ const (
 var Reasons = []Reason{
 	ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
-	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotFactory, ReasonSecureBoot,
-	ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
+	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonStockArch,
+	ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
 	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon,
 	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked,
 	ReasonDrain, ReasonBootID, ReasonReboot, ReasonBootLost, ReasonRolledBack, ReasonOtherVersion, ReasonGates,
@@ -196,7 +204,7 @@ func endOf(r Reason) End {
 	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller:
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
-		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck,
+		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonStockArch,
 		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights:
 		return EndRefused
 	case ReasonNotHealthy, ReasonEtcd, ReasonGates:
@@ -280,9 +288,12 @@ type Request struct {
 	Resumed bool
 	// Schematic, when not empty, is the image factory schematic every
 	// chosen machine is installed from instead of its own, 64 lowercase hex
-	// digits; SchematicOverride, that the owner acknowledged that it may
-	// change the extensions of a machine whose own schematic differs. A
-	// machine whose own differs is refused without it.
+	// digits. The engine reads its content from the factory, checks that the
+	// content is what the id names, and takes only a schematic of official
+	// system extensions: nothing else (kernel arguments, META, an embedded
+	// configuration, an overlay, a bootloader). SchematicOverride says that
+	// the owner acknowledged that it changes the extensions of a machine
+	// whose own schematic differs; such a machine is refused without it.
 	Schematic         string
 	SchematicOverride bool
 }
@@ -367,6 +378,11 @@ type Source struct {
 	SecureBoot  bool
 	NoSchematic bool
 	Extensions  int
+	// Arch is the machine's own architecture as its Talos says it
+	// (Version.Arch), "" when not read: a machine with no schematic and no
+	// extension is taken as installed from Talos's own installer only on
+	// amd64.
+	Arch string
 }
 
 // Talos is what the engine asks of the Talos API: reads, and three calls
@@ -418,6 +434,10 @@ type Registry interface {
 	// Bundles are up to n signature bundles of repo@digest, newest first:
 	// ErrRegistryUnreachable, ErrNoSignature.
 	Bundles(ctx context.Context, repo, digest string, n int) ([][]byte, error)
+	// Schematic is the factory's text of the schematic id, at most
+	// MaxSchematic bytes: ErrRegistryUnreachable, ErrNotFound,
+	// ErrSchematicTooLarge. What the text says is the engine's to check.
+	Schematic(ctx context.Context, id string) ([]byte, error)
 }
 
 // Errors of Registry.
@@ -425,6 +445,7 @@ var (
 	ErrRegistryUnreachable = errors.New("upgrade: the registry could not be read")
 	ErrNotFound            = errors.New("upgrade: the registry has no such image")
 	ErrNoSignature         = errors.New("upgrade: the registry lists no signature of the image")
+	ErrSchematicTooLarge   = errors.New("upgrade: the factory's schematic is larger than its bound")
 )
 
 // Verifier checks a bundle as the image factory's signature of a digest

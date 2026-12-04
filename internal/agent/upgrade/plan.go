@@ -210,6 +210,13 @@ func (r *run) kubernetes(ctx context.Context, t Talos, tv *compatibility.TalosVe
 // installer is set only when it passed.
 func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, Reason) {
 	e := r.e
+	if r.req.Schematic != "" && len(work) > 0 {
+		// A named schematic is read and checked once, before any machine:
+		// official system extensions only.
+		if why := r.namedSchematic(ctx); why != "" {
+			return nil, why
+		}
+	}
 	byRepo := map[string]*installer{}
 	for _, en := range work {
 		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
@@ -224,6 +231,10 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 			// Each machine's own.
 			if why != "" {
 				return en, why
+			}
+			if src.NoSchematic {
+				e.cfg.Log.Info("agent: upgrade: a machine with no schematic and no extension is taken as installed from Talos's own installer",
+					"machine", en.addr, "schematic", own, "arch", src.Arch)
 			}
 			src.Schematic = own
 		case why == ReasonSchematic:
@@ -259,18 +270,24 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 
 // ownSchematic is the public factory's schematic a machine was installed
 // from: its own (ImageFactorySchematic, or the extension "schematic"), or,
-// for a machine with no schematic and no extension at all, which Talos's
-// own installer made, the empty schematic (what talosctl upgrade installs
-// by default). why says when there is none: the schematic cannot be read
-// or is not of its form (schematicUnknown), the machine runs extensions
-// without one (extensionsNoSchematic), or another factory made it, or the
-// machine does not name its factory (notFactory, with its schematic).
+// for an amd64 machine with no schematic and no extension at all, which
+// Talos's own installer made, the empty schematic (what talosctl upgrade
+// installs by default on metal). why says when there is none: the
+// schematic cannot be read or is not of its form (schematicUnknown), the
+// machine runs extensions without one (extensionsNoSchematic), it has
+// neither and is not amd64 (stockOtherArch), or another factory made it,
+// or the machine does not name its factory (notFactory, with its
+// schematic).
 func ownSchematic(src Source) (schematic string, why Reason) {
 	switch {
 	case src.NoSchematic && (src.Schematic != "" || src.Factory != ""):
 		return "", ReasonSchematic
 	case src.NoSchematic && src.Extensions != 0:
 		return "", ReasonExtensionsNoSchematic
+	case src.NoSchematic && src.Arch != "amd64":
+		// Only on amd64 is a machine with neither taken as stock: an image
+		// built with an overlay (a single-board computer) has neither too.
+		return "", ReasonStockArch
 	case src.NoSchematic:
 		return EmptySchematic, ""
 	case !schematicForm.MatchString(src.Schematic):

@@ -107,7 +107,7 @@ var machineUpgradeReasons = map[string]bool{
 	"busy": true, "unreachable": true, "membersUnknown": true, "tooManyMachines": true, "chosenMachineGone": true,
 	"ownMachineUnknown": true, "twoControlPlanes": true, "requestNotValid": true, "versionUnknown": true, "notNewer": true,
 	"pathRefused": true, "talosTooOld": true, "kubernetesUnknown": true, "kubernetesNotSupported": true, "schematicUnknown": true,
-	"extensionsNoSchematic": true, "schematicNotAcknowledged": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
+	"extensionsNoSchematic": true, "schematicNotAcknowledged": true, "schematicNotExtensionsOnly": true, "stockOtherArch": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
 	"signatureMissing": true, "signatureInvalid": true, "signerNotFactory": true, "otherDigest": true, "notSignature": true,
 	"otherInstaller": true, "notHealthyBefore": true, "versionChanged": true, "etcdUnhealthy": true, "pullFailed": true,
 	"installFailed": true, "installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true,
@@ -293,7 +293,9 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 	}
 	if run.session != s.upgradeSessions[r.ClusterId] {
 		switch {
-		case !s.agentUpgrades[r.ClusterId]:
+		case !s.agentUpgrades[r.ClusterId], r.Schematic != nil && !s.agentSchematic[r.ClusterId]:
+			// A run that names a schematic is taken over only by a session
+			// that takes one.
 			return errors.New("the upgrade request is not known")
 		case r.State == server.UpgradeSent:
 			// Never taken: it ends, and is not given to a second session.

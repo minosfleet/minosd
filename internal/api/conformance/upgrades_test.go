@@ -246,6 +246,21 @@ func testUpgrades(t *testing.T, h *harness) {
 		}
 	})
 
+	t.Run("a request that names a schematic is given only to an agent that takes one", func(t *testing.T) {
+		if err := h.srv.SetAgentUpgradesNoSchematic(cl.Id); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(first.Id, memory.UpgradePhaseRunning, "", nil); err == nil {
+			t.Error("given to an agent that does not take a schematic")
+		}
+		if got := read(first.Id); got.State != client.UpgradePending {
+			t.Errorf("withheld, it stays pending: %+v", got)
+		}
+		if err := h.srv.SetAgentUpgrades(cl.Id, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("one request of the cluster runs at a time, with applies and agent updates", func(t *testing.T) {
 		second := create(nil, plain)
 		wantUpgradeConflict(t, "a second request", second.StatusCode(), second.Body, client.UpgradeConflictRequestOpen)

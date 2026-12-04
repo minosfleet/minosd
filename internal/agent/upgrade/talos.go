@@ -163,6 +163,14 @@ func (t *talos) Source(ctx context.Context, node, tag string) (Source, error) {
 		return Source{}, errors.New("upgrade: the machine's security state cannot be read")
 	}
 	src.SecureBoot = ss.TypedSpec().SecureBoot
+	if src.NoSchematic {
+		// The machine's own architecture, never the agent's: a machine
+		// with neither a schematic nor an extension is taken as stock only
+		// on amd64. A version that cannot be read leaves it "".
+		if v, err := t.Version(ctx, node); err == nil {
+			src.Arch = v.Arch
+		}
+	}
 	return src, nil
 }
 
