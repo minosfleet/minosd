@@ -268,7 +268,9 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 	watch := func(what, id string, limit time.Duration, on func(client.UpgradeRequest) bool) client.UpgradeRequest {
 		t.Helper()
 		began, last, fired := time.Now(), "", false
-		for deadline := began.Add(limit); ; time.Sleep(3 * time.Second) {
+		// Read every second: a control plane whose installer is pulled
+		// already passes from installing to rebooting within seconds.
+		for deadline := began.Add(limit); ; time.Sleep(time.Second) {
 			ur := read(id)
 			if d := describe(ur); d != last {
 				t.Logf("%s, +%s: %s", what, time.Since(began).Round(time.Second), d)
