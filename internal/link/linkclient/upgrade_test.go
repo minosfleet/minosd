@@ -156,22 +156,28 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 	}
 	offer := func(edit func(o *linkv1alpha1.UpgradeOffer)) *linkv1alpha1.ApplyPollResponse {
 		o := &linkv1alpha1.UpgradeOffer{Request: upgA, Kind: linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS, ToVersion: "v1.14.7",
-			Machines: []string{"10.5.0.2", "10.5.0.3"}, DrainTimeoutSeconds: 600, Last: []*linkv1alpha1.UpgradeMachineStep{step()}, Resumed: true}
+			Machines: []string{"10.5.0.2", "10.5.0.3"}, DrainTimeoutSeconds: 600, Last: []*linkv1alpha1.UpgradeMachineStep{step()}, Resumed: true, Takeover: true}
 		edit(o)
 		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Upgrade{Upgrade: o}}
 	}
 	got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}).Poll(context.Background(), 1, "s1", true)
-	if err != nil || !ok || got.Upgrade == nil || !got.Upgrade.Resumed || len(got.Upgrade.Last) != 1 {
+	if err != nil || !ok || got.Upgrade == nil || !got.Upgrade.Resumed || !got.Upgrade.Takeover || len(got.Upgrade.Last) != 1 {
 		t.Fatalf("the takeover: %+v %v %v", got.Upgrade, ok, err)
 	}
 	if l := got.Upgrade.Last[0]; l.Machine != "10.5.0.3" || l.State != "rebooting" || l.FromVersion != "v1.13.12" || !l.Started.Equal(started) || !l.Ended.IsZero() || l.InstalledDigest == "" {
 		t.Errorf("the last step: %+v", l)
 	}
+	// A takeover whose earlier session reported no machine: still one.
+	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Last, o.Resumed = nil, false })}).Poll(context.Background(), 1, "s1", true)
+	if err != nil || !ok || !got.Upgrade.Takeover || len(got.Upgrade.Last) != 0 {
+		t.Errorf("a takeover with no step: %+v %v %v", got.Upgrade, ok, err)
+	}
 	edit := func(f func(m *linkv1alpha1.UpgradeMachineStep)) func(o *linkv1alpha1.UpgradeOffer) {
 		return func(o *linkv1alpha1.UpgradeOffer) { f(o.Last[0]) }
 	}
 	for name, e := range map[string]func(o *linkv1alpha1.UpgradeOffer){
-		"resumed without steps":    func(o *linkv1alpha1.UpgradeOffer) { o.Last = nil },
+		"resumed, not a takeover":  func(o *linkv1alpha1.UpgradeOffer) { o.Takeover, o.Last = false, nil },
+		"steps, not a takeover":    func(o *linkv1alpha1.UpgradeOffer) { o.Takeover, o.Resumed = false, false },
 		"a machine twice":          func(o *linkv1alpha1.UpgradeOffer) { o.Last = append(o.Last, step()) },
 		"a machine not an address": edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.Machine = "w-1" }),
 		"a state of free text":     edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.State = "two words" }),

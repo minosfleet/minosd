@@ -3393,15 +3393,23 @@ type UpgradeOffer struct {
 	// the order of that report; the agent goes on from each machine's state
 	// instead of beginning anew. Empty for a request that no session began.
 	// The hub gives a takeover only to the cluster's newest session that
-	// said upgrade_requests, before the request's bound of a quiet agent
-	// ran out; from then on it takes the request's reports from this session
-	// only. The agent's first report of a takeover is taken like the first
-	// report of a new run (stop when a caller canceled it). Until that
-	// report, every poll of this session is given the takeover again.
+	// said upgrade_requests, once the request was not heard of for two
+	// minutes (the agent reports at least every minute) and before its bound
+	// of a quiet agent ran out; from then on it takes the request's reports
+	// from this session only. The agent's first report of a takeover is
+	// taken like the first report of a new run (stop when a caller canceled
+	// it). Until that report, every poll of this session is given the
+	// takeover again. A request taken over while paused, not resumed, stays
+	// paused: the agent changes no machine, control planes included, until
+	// the resume; a report that shows a machine moved is refused with stop.
 	Last []*UpgradeMachineStep `protobuf:"bytes,11,rep,name=last,proto3" json:"last,omitempty"`
 	// A caller resumed the run's pause after its first worker already: the
 	// run does not pause again. Only in a takeover.
-	Resumed       bool `protobuf:"varint,12,opt,name=resumed,proto3" json:"resumed,omitempty"`
+	Resumed bool `protobuf:"varint,12,opt,name=resumed,proto3" json:"resumed,omitempty"`
+	// This offer is a takeover: true also when last is empty (the earlier
+	// session reported no machine). An agent goes on with the run instead of
+	// beginning it; it refuses last or resumed in an offer that is not one.
+	Takeover      bool `protobuf:"varint,13,opt,name=takeover,proto3" json:"takeover,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3516,6 +3524,13 @@ func (x *UpgradeOffer) GetLast() []*UpgradeMachineStep {
 func (x *UpgradeOffer) GetResumed() bool {
 	if x != nil {
 		return x.Resumed
+	}
+	return false
+}
+
+func (x *UpgradeOffer) GetTakeover() bool {
+	if x != nil {
+		return x.Takeover
 	}
 	return false
 }
@@ -5490,7 +5505,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x06update\x18\x05 \x01(\v2&.minosd.link.v1alpha1.AgentUpdateOfferH\x00R\x06update\x12>\n" +
 	"\aupgrade\x18\x06 \x01(\v2\".minosd.link.v1alpha1.UpgradeOfferH\x00R\aupgrade\x12L\n" +
 	"\x0eupgrade_resume\x18\a \x01(\v2#.minosd.link.v1alpha1.UpgradeResumeH\x00R\rupgradeResumeB\a\n" +
-	"\x05reply\"\xf4\x03\n" +
+	"\x05reply\"\x90\x04\n" +
 	"\fUpgradeOffer\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x125\n" +
 	"\x04kind\x18\x02 \x01(\x0e2!.minosd.link.v1alpha1.UpgradeKindR\x04kind\x12\x1d\n" +
@@ -5506,7 +5521,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x18allow_two_control_planes\x18\n" +
 	" \x01(\bR\x15allowTwoControlPlanes\x12<\n" +
 	"\x04last\x18\v \x03(\v2(.minosd.link.v1alpha1.UpgradeMachineStepR\x04last\x12\x18\n" +
-	"\aresumed\x18\f \x01(\bR\aresumed\")\n" +
+	"\aresumed\x18\f \x01(\bR\aresumed\x12\x1a\n" +
+	"\btakeover\x18\r \x01(\bR\btakeover\")\n" +
 	"\rUpgradeResume\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\"Z\n" +
 	"\x10AgentUpdateOffer\x12\x18\n" +
