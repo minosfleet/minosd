@@ -2415,6 +2415,24 @@ func (e TalosComponentPart) Valid() bool {
 	}
 }
 
+// Defines values for TalosVersionSource.
+const (
+	TalosVersionSourceFactory TalosVersionSource = "factory"
+	TalosVersionSourceFile    TalosVersionSource = "file"
+)
+
+// Valid indicates whether the value is a known member of the TalosVersionSource enum.
+func (e TalosVersionSource) Valid() bool {
+	switch e {
+	case TalosVersionSourceFactory:
+		return true
+	case TalosVersionSourceFile:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TokenKind.
 const (
 	Api   TokenKind = "api"
@@ -2451,6 +2469,108 @@ func (e TokenSort) Valid() bool {
 	case TokenSortMinusCreatedAt:
 		return true
 	case TokenSortMinusExpiresAt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeCheckReason.
+const (
+	UpgradeCheckReasonAgentCannotUpgrade      UpgradeCheckReason = "agentCannotUpgrade"
+	UpgradeCheckReasonAgentObserves           UpgradeCheckReason = "agentObserves"
+	UpgradeCheckReasonAgentUpdateOpen         UpgradeCheckReason = "agentUpdateOpen"
+	UpgradeCheckReasonApplyOff                UpgradeCheckReason = "applyOff"
+	UpgradeCheckReasonApplyOpen               UpgradeCheckReason = "applyOpen"
+	UpgradeCheckReasonHealthy                 UpgradeCheckReason = "healthy"
+	UpgradeCheckReasonKubernetesUnknown       UpgradeCheckReason = "kubernetesUnknown"
+	UpgradeCheckReasonLearner                 UpgradeCheckReason = "learner"
+	UpgradeCheckReasonMachineVersionUnknown   UpgradeCheckReason = "machineVersionUnknown"
+	UpgradeCheckReasonMemberUnhealthy         UpgradeCheckReason = "memberUnhealthy"
+	UpgradeCheckReasonMemberUnknown           UpgradeCheckReason = "memberUnknown"
+	UpgradeCheckReasonMembersNotControlPlanes UpgradeCheckReason = "membersNotControlPlanes"
+	UpgradeCheckReasonNoMachines              UpgradeCheckReason = "noMachines"
+	UpgradeCheckReasonNotReported             UpgradeCheckReason = "notReported"
+	UpgradeCheckReasonNotSupported            UpgradeCheckReason = "notSupported"
+	UpgradeCheckReasonNothingOpen             UpgradeCheckReason = "nothingOpen"
+	UpgradeCheckReasonOneControlPlane         UpgradeCheckReason = "oneControlPlane"
+	UpgradeCheckReasonRunsUpgrades            UpgradeCheckReason = "runsUpgrades"
+	UpgradeCheckReasonSupported               UpgradeCheckReason = "supported"
+	UpgradeCheckReasonTargetUnknown           UpgradeCheckReason = "targetUnknown"
+	UpgradeCheckReasonTwoControlPlanes        UpgradeCheckReason = "twoControlPlanes"
+	UpgradeCheckReasonUpgradeOpen             UpgradeCheckReason = "upgradeOpen"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeCheckReason enum.
+func (e UpgradeCheckReason) Valid() bool {
+	switch e {
+	case UpgradeCheckReasonAgentCannotUpgrade:
+		return true
+	case UpgradeCheckReasonAgentObserves:
+		return true
+	case UpgradeCheckReasonAgentUpdateOpen:
+		return true
+	case UpgradeCheckReasonApplyOff:
+		return true
+	case UpgradeCheckReasonApplyOpen:
+		return true
+	case UpgradeCheckReasonHealthy:
+		return true
+	case UpgradeCheckReasonKubernetesUnknown:
+		return true
+	case UpgradeCheckReasonLearner:
+		return true
+	case UpgradeCheckReasonMachineVersionUnknown:
+		return true
+	case UpgradeCheckReasonMemberUnhealthy:
+		return true
+	case UpgradeCheckReasonMemberUnknown:
+		return true
+	case UpgradeCheckReasonMembersNotControlPlanes:
+		return true
+	case UpgradeCheckReasonNoMachines:
+		return true
+	case UpgradeCheckReasonNotReported:
+		return true
+	case UpgradeCheckReasonNotSupported:
+		return true
+	case UpgradeCheckReasonNothingOpen:
+		return true
+	case UpgradeCheckReasonOneControlPlane:
+		return true
+	case UpgradeCheckReasonRunsUpgrades:
+		return true
+	case UpgradeCheckReasonSupported:
+		return true
+	case UpgradeCheckReasonTargetUnknown:
+		return true
+	case UpgradeCheckReasonTwoControlPlanes:
+		return true
+	case UpgradeCheckReasonUpgradeOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeCheckResult.
+const (
+	UpgradeCheckFail    UpgradeCheckResult = "fail"
+	UpgradeCheckPass    UpgradeCheckResult = "pass"
+	UpgradeCheckUnknown UpgradeCheckResult = "unknown"
+	UpgradeCheckWarn    UpgradeCheckResult = "warn"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeCheckResult enum.
+func (e UpgradeCheckResult) Valid() bool {
+	switch e {
+	case UpgradeCheckFail:
+		return true
+	case UpgradeCheckPass:
+		return true
+	case UpgradeCheckUnknown:
+		return true
+	case UpgradeCheckWarn:
 		return true
 	default:
 		return false
@@ -2529,6 +2649,45 @@ const (
 func (e UpgradeKind) Valid() bool {
 	switch e {
 	case UpgradeKindTalos:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeNotChecked.
+const (
+	UpgradeNotCheckedDisruptionBudgets UpgradeNotChecked = "disruptionBudgets"
+	UpgradeNotCheckedInstaller         UpgradeNotChecked = "installer"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeNotChecked enum.
+func (e UpgradeNotChecked) Valid() bool {
+	switch e {
+	case UpgradeNotCheckedDisruptionBudgets:
+		return true
+	case UpgradeNotCheckedInstaller:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeRelation.
+const (
+	UpgradeRelationNextMinor UpgradeRelation = "nextMinor"
+	UpgradeRelationOther     UpgradeRelation = "other"
+	UpgradeRelationPatch     UpgradeRelation = "patch"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeRelation enum.
+func (e UpgradeRelation) Valid() bool {
+	switch e {
+	case UpgradeRelationNextMinor:
+		return true
+	case UpgradeRelationOther:
+		return true
+	case UpgradeRelationPatch:
 		return true
 	default:
 		return false
@@ -5128,6 +5287,9 @@ type TalosPatch struct {
 	Patch string `json:"patch"`
 }
 
+// TalosVersionSource Where the hub read the list of Talos versions.
+type TalosVersionSource string
+
 // Token A token issued by the hub for minosctl, Terraform or CI. Its secret value is returned once, in the
 // response that creates it; the hub keeps only a hash. Every token expires. A token never grants
 // more than the user who created it holds. All fields are set on create; to change one, create a
@@ -5223,6 +5385,24 @@ type TokenPage struct {
 // TokenSort defines model for TokenSort.
 type TokenSort string
 
+// UpgradeCheck One check of an upgrade target.
+type UpgradeCheck struct {
+	// Machines How many machines (for etcd, members) the reason is about, where the reason says so.
+	Machines *int32 `json:"machines,omitempty"`
+
+	// Reason Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.
+	Reason UpgradeCheckReason `json:"reason"`
+
+	// Result The outcome of one check of an upgrade target.
+	Result UpgradeCheckResult `json:"result"`
+}
+
+// UpgradeCheckReason Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.
+type UpgradeCheckReason string
+
+// UpgradeCheckResult The outcome of one check of an upgrade target.
+type UpgradeCheckResult string
+
 // UpgradeConflict Why an upgrade request was not made, canceled or resumed (409).
 type UpgradeConflict string
 
@@ -5253,6 +5433,9 @@ type UpgradeCreateRule string
 // UpgradeKind What an upgrade request upgrades.
 type UpgradeKind string
 
+// UpgradeNotChecked What the hub does not check before a request, and the agent checks when it runs one.
+type UpgradeNotChecked string
+
 // UpgradeProblem Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it.
 type UpgradeProblem struct {
 	// Conflict Why an upgrade request was not made, canceled or resumed (409).
@@ -5270,6 +5453,9 @@ type UpgradeProblem struct {
 	// Type A URI reference that identifies the problem type.
 	Type *string `json:"type,omitempty"`
 }
+
+// UpgradeRelation How a version stands to the Talos versions the cluster's machines run now.
+type UpgradeRelation string
 
 // UpgradeRequest The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
 // control planes first, one at a time, then a first worker alone, then workers one at a time or in
@@ -5401,6 +5587,68 @@ type UpgradeRequestSort string
 
 // UpgradeRequestState Where an upgrade request is.
 type UpgradeRequestState string
+
+// UpgradeTarget A Talos version an upgrade request may name for the cluster.
+type UpgradeTarget struct {
+	// Checks The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
+	// agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
+	// before it changes any machine, and etcd again before each control plane.
+	Checks UpgradeTargetChecks `json:"checks"`
+
+	// NewestPatch The newest version of its minor in the list.
+	NewestPatch bool `json:"newestPatch"`
+
+	// Relation How a version stands to the Talos versions the cluster's machines run now.
+	Relation UpgradeRelation `json:"relation"`
+
+	// Version The version as a request names it (`v1.14.7`). Never a pre-release.
+	Version string `json:"version"`
+}
+
+// UpgradeTargetChecks The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
+// agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
+// before it changes any machine, and etcd again before each control plane.
+type UpgradeTargetChecks struct {
+	// Agent The cluster's agent and setting take an upgrade request. The same for every version.
+	Agent UpgradeCheck `json:"agent"`
+
+	// Etcd The cluster's etcd as its view shows it. The same for every version.
+	Etcd UpgradeCheck `json:"etcd"`
+
+	// Kubernetes The Kubernetes each machine runs (its kubelet's version), supported by this version, by the same tables.
+	Kubernetes UpgradeCheck `json:"kubernetes"`
+
+	// Open Nothing else runs on the cluster: one apply request, agent update or upgrade request at a time. The same for every version.
+	Open UpgradeCheck `json:"open"`
+
+	// Path The step from each machine's Talos version to this one, by the tables of the Talos machinery this hub was built with.
+	Path UpgradeCheck `json:"path"`
+}
+
+// UpgradeTargets The Talos versions an upgrade request may name for a cluster, newest first, each with the checks
+// the hub can make of it now. Made at each read from the list of versions the hub holds and from
+// what it holds of the cluster; nothing is asked of the cluster.
+type UpgradeTargets struct {
+	ClusterId string `json:"clusterId"`
+
+	// ListedAt When the hub read its list from the factory, or when the file was last changed.
+	ListedAt time.Time `json:"listedAt"`
+
+	// NotChecked What the hub does not check: always both, so that a client says so instead of showing them as passed.
+	NotChecked []UpgradeNotChecked `json:"notChecked"`
+
+	// Source Where the hub read the list of Talos versions.
+	Source TalosVersionSource `json:"source"`
+
+	// Stale The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy.
+	Stale bool `json:"stale"`
+
+	// Versions The stable versions of the list newer than the oldest Talos version a machine of the cluster
+	// runs (every stable version of the list when no machine's version is known), newest first, at
+	// most 100. Empty when every machine runs the newest. Pre-releases are left out: a request names
+	// one with allowPreRelease.
+	Versions []UpgradeTarget `json:"versions"`
+}
 
 // User A person known to the hub, identified by the issuer and subject of their OpenID Connect identity.
 // A user is recorded at first sign-in, or created beforehand so that role bindings can name them.
@@ -7243,6 +7491,16 @@ type ClientInterface interface {
 	// it is.
 	ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetUpgradeTargets performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
+	//
+	// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+	// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+	// what is open. A version that passes every check can still be refused by the agent, which checks
+	// again before it changes any machine; notChecked says what only the agent checks. 502 when the
+	// hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+	// holds no earlier copy.
+	GetUpgradeTargets(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteCluster performs a DELETE /api/v1alpha1/clusters/{id} (the `DeleteCluster` operationId) request.
 	//
 	// Detach the cluster from the hub side: the hub revokes the agent's access and its join tokens and
@@ -8761,6 +9019,26 @@ func (c *Client) CancelUpgradeRequest(ctx context.Context, clusterId string, id 
 // it is.
 func (c *Client) ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewResumeUpgradeRequestRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetUpgradeTargets performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
+//
+// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+// what is open. A version that passes every check can still be refused by the agent, which checks
+// again before it changes any machine; notChecked says what only the agent checks. 502 when the
+// hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+// holds no earlier copy.
+func (c *Client) GetUpgradeTargets(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetUpgradeTargetsRequest(c.Server, clusterId)
 	if err != nil {
 		return nil, err
 	}
@@ -13031,6 +13309,40 @@ func NewResumeUpgradeRequestRequest(server string, clusterId string, id string) 
 	return req, nil
 }
 
+// NewGetUpgradeTargetsRequest constructs an http.Request for the GetUpgradeTargets method
+func NewGetUpgradeTargetsRequest(server string, clusterId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-targets", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewDeleteClusterRequest constructs an http.Request for the DeleteCluster method
 func NewDeleteClusterRequest(server string, id string) (*http.Request, error) {
 	var err error
@@ -15571,6 +15883,18 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ResumeUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*ResumeUpgradeRequestResponse, error)
+
+	// GetUpgradeTargetsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
+	//
+	// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+	// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+	// what is open. A version that passes every check can still be refused by the agent, which checks
+	// again before it changes any machine; notChecked says what only the agent checks. 502 when the
+	// hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+	// holds no earlier copy.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetUpgradeTargetsWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetUpgradeTargetsResponse, error)
 
 	// DeleteClusterWithResponse performs a DELETE /api/v1alpha1/clusters/{id} (the `DeleteCluster` operationId) request.
 	//
@@ -20685,6 +21009,96 @@ func (r ResumeUpgradeRequestResponse) ContentType() string {
 	return ""
 }
 
+type GetUpgradeTargetsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeTargets
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON502 the response for an HTTP 502 `application/problem+json` response
+	ApplicationproblemJSON502 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetUpgradeTargetsResponse) GetJSON200() *UpgradeTargets {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON502 returns the response for an HTTP 502 `application/problem+json` response
+func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON502() *Problem {
+	return r.ApplicationproblemJSON502
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetUpgradeTargetsResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetUpgradeTargetsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetUpgradeTargetsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetUpgradeTargetsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetUpgradeTargetsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteClusterResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -24388,6 +24802,24 @@ func (c *ClientWithResponses) ResumeUpgradeRequestWithResponse(ctx context.Conte
 		return nil, err
 	}
 	return ParseResumeUpgradeRequestResponse(rsp)
+}
+
+// GetUpgradeTargetsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
+//
+// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+// what is open. A version that passes every check can still be refused by the agent, which checks
+// again before it changes any machine; notChecked says what only the agent checks. 502 when the
+// hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+// holds no earlier copy.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetUpgradeTargetsWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetUpgradeTargetsResponse, error) {
+	rsp, err := c.GetUpgradeTargets(ctx, clusterId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetUpgradeTargetsResponse(rsp)
 }
 
 // DeleteClusterWithResponse performs a DELETE /api/v1alpha1/clusters/{id} (the `DeleteCluster` operationId) request.
@@ -29051,6 +29483,81 @@ func ParseResumeUpgradeRequestResponse(rsp *http.Response) (*ResumeUpgradeReques
 			return nil, err
 		}
 		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetUpgradeTargetsResponse parses an HTTP response from a GetUpgradeTargetsWithResponse call
+func ParseGetUpgradeTargetsResponse(rsp *http.Response) (*GetUpgradeTargetsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetUpgradeTargetsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeTargets
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON502 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Problem

@@ -27,6 +27,7 @@ import (
 	"github.com/minosfleet/minosd/internal/store/postgres"
 	"github.com/minosfleet/minosd/internal/store/postgres/pgtest"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // The identity provider the hub of the tests is configured for. Nothing
@@ -252,6 +253,8 @@ func newStoredHub(t *testing.T, change func(*hub.APIOptions)) *storedHub {
 		// The tests fetch many links from one address; the limit has a
 		// test of its own.
 		AttachFetchBurst: 10000,
+		// The list the in-memory server offers, so that both answer alike.
+		TalosVersions: upgradetargets.Fixed{List: memory.TalosVersions},
 	}
 	if change != nil {
 		change(&opts)

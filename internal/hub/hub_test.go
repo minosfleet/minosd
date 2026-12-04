@@ -139,10 +139,21 @@ func TestConfigRefusals(t *testing.T) {
 		"a pin that is not a SHA-256":          append([]string{"--public-tls-pin", "sha256//abc="}, api...),
 		"a pin in hexadecimal":                 append([]string{"--public-tls-pin", "sha256//" + strings.Repeat("ab", 32)}, api...),
 		"trust that is not a boolean":          append([]string{"--public-tls-trusted", "yes"}, api...),
+		"a factory over http":                  append([]string{"--talos-factory-url", "http://factory.example.test"}, api...),
+		"a factory with a query":               append([]string{"--talos-factory-url", "https://factory.example.test/?x=1"}, api...),
+		"a factory with a user":                append([]string{"--talos-factory-url", "https://u@factory.example.test"}, api...),
 	} {
 		if _, err := LoadConfig(args, noEnv, io.Discard); err == nil {
 			t.Errorf("%s is accepted", name)
 		}
+	}
+	// The factory is the default; a versions file stands in for it, and an
+	// empty factory leaves the hub without a list.
+	if c, err := LoadConfig(api, noEnv, io.Discard); err != nil || c.TalosFactoryURL != "https://factory.talos.dev" || c.TalosVersionsFile != "" {
+		t.Errorf("the default source of Talos versions: %+v %v", c, err)
+	}
+	if _, err := LoadConfig(append([]string{"--talos-factory-url", "", "--talos-versions-file", "/x/versions.json"}, api...), noEnv, io.Discard); err != nil {
+		t.Errorf("a versions file without a factory is refused: %v", err)
 	}
 	// A value that is refused is not repeated: a mistyped setting may hold
 	// what was meant for another.

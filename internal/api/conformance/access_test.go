@@ -196,6 +196,7 @@ var needs = map[string]need{
 	// through, a create answers 409, a cancel or resume of no request 404.
 	"createUpgradeRequest": {2, "cluster", false},
 	"listUpgradeRequests":  {1, "cluster", false},
+	"getUpgradeTargets":    {1, "cluster", false},
 	"getUpgradeRequest":    {1, "cluster", false},
 	"cancelUpgradeRequest": {2, "cluster", false},
 	"resumeUpgradeRequest": {2, "cluster", false},

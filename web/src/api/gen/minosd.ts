@@ -137,6 +137,7 @@ import type {
   UpgradeRequest,
   UpgradeRequestCreate,
   UpgradeRequestPage,
+  UpgradeTargets,
   User,
   UserCreate,
   UserPage,
@@ -6007,6 +6008,140 @@ export const useResumeUpgradeRequest = <TError = Problem | UpgradeProblem,
       > => {
       return useMutation(getResumeUpgradeRequestMutationOptions(options), queryClient);
     }
+
+export const getGetUpgradeTargetsUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-targets`
+}
+
+/**
+ * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+ * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+ * what is open. A version that passes every check can still be refused by the agent, which checks
+ * again before it changes any machine; notChecked says what only the agent checks. 502 when the
+ * hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+ * holds no earlier copy.
+ */
+export const getUpgradeTargets = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeTargets> => {
+
+  return apiFetch<UpgradeTargets>(getGetUpgradeTargetsUrl(clusterId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetUpgradeTargetsQueryKey = (clusterId: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/upgrade-targets`
+    ] as const;
+    }
+
+
+export const getGetUpgradeTargetsQueryOptions = <TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem>(clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetUpgradeTargetsQueryKey(clusterId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUpgradeTargets>>> = ({ signal }) => getUpgradeTargets(clusterId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetUpgradeTargetsQueryResult = NonNullable<Awaited<ReturnType<typeof getUpgradeTargets>>>
+export type GetUpgradeTargetsQueryError = Problem
+
+
+/**
+ * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+ * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+ * what is open. A version that passes every check can still be refused by the agent, which checks
+ * again before it changes any machine; notChecked says what only the agent checks. 502 when the
+ * hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+ * holds no earlier copy.
+ */
+export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem>(
+ clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUpgradeTargets>>,
+          TError,
+          Awaited<ReturnType<typeof getUpgradeTargets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+ * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+ * what is open. A version that passes every check can still be refused by the agent, which checks
+ * again before it changes any machine; notChecked says what only the agent checks. 502 when the
+ * hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+ * holds no earlier copy.
+ */
+export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUpgradeTargets>>,
+          TError,
+          Awaited<ReturnType<typeof getUpgradeTargets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+ * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+ * what is open. A version that passes every check can still be refused by the agent, which checks
+ * again before it changes any machine; notChecked says what only the agent checks. 502 when the
+ * hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+ * holds no earlier copy.
+ */
+export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+ * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+ * what is open. A version that passes every check can still be refused by the agent, which checks
+ * again before it changes any machine; notChecked says what only the agent checks. 502 when the
+ * hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+ * holds no earlier copy.
+ */
+export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem>(
+ clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetUpgradeTargetsQueryOptions(clusterId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetClusterUrl = (id: string,) => {
 

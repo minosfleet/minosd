@@ -3958,6 +3958,17 @@ export interface TalosAccessPatches {
 }
 
 /**
+ * Where the hub read the list of Talos versions.
+ */
+export type TalosVersionSource = typeof TalosVersionSource[keyof typeof TalosVersionSource];
+
+
+export const TalosVersionSource = {
+  TalosVersionSourceFactory: 'factory',
+  TalosVersionSourceFile: 'file',
+} as const;
+
+/**
  * What issued a token.
  */
 export type TokenKind = typeof TokenKind[keyof typeof TokenKind];
@@ -4079,6 +4090,64 @@ export const TokenSort = {
 } as const;
 
 /**
+ * The outcome of one check of an upgrade target.
+ */
+export type UpgradeCheckResult = typeof UpgradeCheckResult[keyof typeof UpgradeCheckResult];
+
+
+export const UpgradeCheckResult = {
+  UpgradeCheckPass: 'pass',
+  UpgradeCheckWarn: 'warn',
+  UpgradeCheckFail: 'fail',
+  UpgradeCheckUnknown: 'unknown',
+} as const;
+
+/**
+ * Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.
+ */
+export type UpgradeCheckReason = typeof UpgradeCheckReason[keyof typeof UpgradeCheckReason];
+
+
+export const UpgradeCheckReason = {
+  UpgradeCheckReasonSupported: 'supported',
+  UpgradeCheckReasonNotSupported: 'notSupported',
+  UpgradeCheckReasonTargetUnknown: 'targetUnknown',
+  UpgradeCheckReasonMachineVersionUnknown: 'machineVersionUnknown',
+  UpgradeCheckReasonNoMachines: 'noMachines',
+  UpgradeCheckReasonKubernetesUnknown: 'kubernetesUnknown',
+  UpgradeCheckReasonHealthy: 'healthy',
+  UpgradeCheckReasonOneControlPlane: 'oneControlPlane',
+  UpgradeCheckReasonTwoControlPlanes: 'twoControlPlanes',
+  UpgradeCheckReasonMemberUnhealthy: 'memberUnhealthy',
+  UpgradeCheckReasonMemberUnknown: 'memberUnknown',
+  UpgradeCheckReasonLearner: 'learner',
+  UpgradeCheckReasonMembersNotControlPlanes: 'membersNotControlPlanes',
+  UpgradeCheckReasonNotReported: 'notReported',
+  UpgradeCheckReasonRunsUpgrades: 'runsUpgrades',
+  UpgradeCheckReasonApplyOff: 'applyOff',
+  UpgradeCheckReasonAgentObserves: 'agentObserves',
+  UpgradeCheckReasonAgentCannotUpgrade: 'agentCannotUpgrade',
+  UpgradeCheckReasonNothingOpen: 'nothingOpen',
+  UpgradeCheckReasonUpgradeOpen: 'upgradeOpen',
+  UpgradeCheckReasonApplyOpen: 'applyOpen',
+  UpgradeCheckReasonAgentUpdateOpen: 'agentUpdateOpen',
+} as const;
+
+/**
+ * One check of an upgrade target.
+ */
+export interface UpgradeCheck {
+  result: UpgradeCheckResult;
+  reason: UpgradeCheckReason;
+  /**
+     * How many machines (for etcd, members) the reason is about, where the reason says so.
+     * @minimum 0
+     */
+  machines?: number;
+  [key: string]: unknown;
+}
+
+/**
  * Why an upgrade request was not made, canceled or resumed (409).
  */
 export type UpgradeConflict = typeof UpgradeConflict[keyof typeof UpgradeConflict];
@@ -4143,6 +4212,17 @@ export const UpgradeKind = {
 } as const;
 
 /**
+ * What the hub does not check before a request, and the agent checks when it runs one.
+ */
+export type UpgradeNotChecked = typeof UpgradeNotChecked[keyof typeof UpgradeNotChecked];
+
+
+export const UpgradeNotChecked = {
+  UpgradeNotCheckedInstaller: 'installer',
+  UpgradeNotCheckedDisruptionBudgets: 'disruptionBudgets',
+} as const;
+
+/**
  * Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it.
  */
 export interface UpgradeProblem {
@@ -4161,6 +4241,18 @@ export interface UpgradeProblem {
   conflict: UpgradeConflict;
   [key: string]: unknown;
 }
+
+/**
+ * How a version stands to the Talos versions the cluster's machines run now.
+ */
+export type UpgradeRelation = typeof UpgradeRelation[keyof typeof UpgradeRelation];
+
+
+export const UpgradeRelation = {
+  UpgradeRelationPatch: 'patch',
+  UpgradeRelationNextMinor: 'nextMinor',
+  UpgradeRelationOther: 'other',
+} as const;
 
 /**
  * Where an upgrade request is.
@@ -4343,6 +4435,66 @@ export const UpgradeRequestSort = {
   createdAt: 'createdAt',
   '-createdAt': '-createdAt',
 } as const;
+
+/**
+ * The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
+ * agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
+ * before it changes any machine, and etcd again before each control plane.
+ */
+export interface UpgradeTargetChecks {
+  /** The step from each machine's Talos version to this one, by the tables of the Talos machinery this hub was built with. */
+  path: UpgradeCheck;
+  /** The Kubernetes each machine runs (its kubelet's version), supported by this version, by the same tables. */
+  kubernetes: UpgradeCheck;
+  /** The cluster's etcd as its view shows it. The same for every version. */
+  etcd: UpgradeCheck;
+  /** The cluster's agent and setting take an upgrade request. The same for every version. */
+  agent: UpgradeCheck;
+  /** Nothing else runs on the cluster: one apply request, agent update or upgrade request at a time. The same for every version. */
+  open: UpgradeCheck;
+  [key: string]: unknown;
+}
+
+/**
+ * A Talos version an upgrade request may name for the cluster.
+ */
+export interface UpgradeTarget {
+  /**
+     * The version as a request names it (`v1.14.7`). Never a pre-release.
+     * @maxLength 64
+     */
+  version: string;
+  relation: UpgradeRelation;
+  /** The newest version of its minor in the list. */
+  newestPatch: boolean;
+  checks: UpgradeTargetChecks;
+  [key: string]: unknown;
+}
+
+/**
+ * The Talos versions an upgrade request may name for a cluster, newest first, each with the checks
+ * the hub can make of it now. Made at each read from the list of versions the hub holds and from
+ * what it holds of the cluster; nothing is asked of the cluster.
+ */
+export interface UpgradeTargets {
+  clusterId: string;
+  source: TalosVersionSource;
+  /** When the hub read its list from the factory, or when the file was last changed. */
+  listedAt: string;
+  /** The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy. */
+  stale: boolean;
+  /**
+     * The stable versions of the list newer than the oldest Talos version a machine of the cluster
+     * runs (every stable version of the list when no machine's version is known), newest first, at
+     * most 100. Empty when every machine runs the newest. Pre-releases are left out: a request names
+     * one with allowPreRelease.
+     * @maxItems 100
+     */
+  versions: UpgradeTarget[];
+  /** What the hub does not check: always both, so that a client says so instead of showing them as passed. */
+  notChecked: UpgradeNotChecked[];
+  [key: string]: unknown;
+}
 
 /**
  * One part of what a user is allowed now, and where it comes from.

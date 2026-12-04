@@ -586,3 +586,258 @@ interface UpgradeRequests {
     | ProblemResponse<404>
     | UpgradeConflictResponse;
 }
+
+// ---------------------------------------------------------------------------
+// Upgrade targets: the Talos versions an upgrade request may name for a
+// cluster, with what the hub can check of each before a request is made.
+
+/** Where the hub read the list of Talos versions. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["TalosVersionSourceFactory", "TalosVersionSourceFile"])
+enum TalosVersionSource {
+  /** The image factory's list of versions (the hub's talos-factory-url), read by the hub and kept for an hour. */
+  factory,
+
+  /** A file the hub's operator gave it (talos-versions-file), for a hub with no way to the factory. */
+  file,
+}
+
+/** How a version stands to the Talos versions the cluster's machines run now. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["UpgradeRelationPatch", "UpgradeRelationNextMinor", "UpgradeRelationOther"])
+enum UpgradeRelation {
+  /** A newer patch of the minor version of the oldest version a machine runs. */
+  patch,
+
+  /** A version of the next minor after that of the oldest version a machine runs. */
+  nextMinor,
+
+  /** Any other: a minor further on, another major, or no machine's version is known. */
+  other,
+}
+
+/** The outcome of one check of an upgrade target. */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #["UpgradeCheckPass", "UpgradeCheckWarn", "UpgradeCheckFail", "UpgradeCheckUnknown"]
+)
+enum UpgradeCheckResult {
+  /** The check holds. */
+  pass,
+
+  /** The check holds, with a risk the reason names: a request may still be made. */
+  warn,
+
+  /** The check does not hold: a request would be refused, by the hub or by the agent before it changes any machine. */
+  fail,
+
+  /** The hub cannot tell: the reason says what it lacks. */
+  `unknown`,
+}
+
+/** Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos. */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #[
+    "UpgradeCheckReasonSupported",
+    "UpgradeCheckReasonNotSupported",
+    "UpgradeCheckReasonTargetUnknown",
+    "UpgradeCheckReasonMachineVersionUnknown",
+    "UpgradeCheckReasonNoMachines",
+    "UpgradeCheckReasonKubernetesUnknown",
+    "UpgradeCheckReasonHealthy",
+    "UpgradeCheckReasonOneControlPlane",
+    "UpgradeCheckReasonTwoControlPlanes",
+    "UpgradeCheckReasonMemberUnhealthy",
+    "UpgradeCheckReasonMemberUnknown",
+    "UpgradeCheckReasonLearner",
+    "UpgradeCheckReasonMembersNotControlPlanes",
+    "UpgradeCheckReasonNotReported",
+    "UpgradeCheckReasonRunsUpgrades",
+    "UpgradeCheckReasonApplyOff",
+    "UpgradeCheckReasonAgentObserves",
+    "UpgradeCheckReasonAgentCannotUpgrade",
+    "UpgradeCheckReasonNothingOpen",
+    "UpgradeCheckReasonUpgradeOpen",
+    "UpgradeCheckReasonApplyOpen",
+    "UpgradeCheckReasonAgentUpdateOpen"
+  ]
+)
+enum UpgradeCheckReason {
+  /** path, kubernetes: Talos's tables support it for every machine. */
+  supported,
+
+  /** path: Talos's tables do not support the step from the version of some machines; kubernetes: the Kubernetes some machines run is not supported by the version. machines counts them. */
+  notSupported,
+
+  /** path, kubernetes: the version is newer than the Talos tables this hub was built with know. Never pass: the agent checks again with its own tables. */
+  targetUnknown,
+
+  /** path: the Talos version of some machines is not known (not reported, or not a version). machines counts them. */
+  machineVersionUnknown,
+
+  /** path, kubernetes: the hub knows no machine of the cluster yet. */
+  noMachines,
+
+  /** kubernetes: the Kubernetes version of some machines is not known (their kubelet's image says none). machines counts them. */
+  kubernetesUnknown,
+
+  /** etcd: every member is healthy (its etcd knows a leader and reports no error, its service runs healthy) and voting, one member per control plane. */
+  healthy,
+
+  /** etcd: as healthy, on one control plane: the cluster's Kubernetes API is down while it reboots. */
+  oneControlPlane,
+
+  /** etcd: as healthy, on two control planes: etcd loses its quorum while one of them reboots, and a request must allow it (allowTwoControlPlanes). */
+  twoControlPlanes,
+
+  /** etcd: a member is not healthy. machines counts those members. */
+  memberUnhealthy,
+
+  /** etcd: the health of a member is not known (not read, or no control plane speaks for it). machines counts those members. */
+  memberUnknown,
+
+  /** etcd: a member is a learner, not voting yet. */
+  learner,
+
+  /** etcd: the members are not one per control plane. */
+  membersNotControlPlanes,
+
+  /** etcd: the cluster's view has no control plane or no etcd member yet. */
+  notReported,
+
+  /** agent: the cluster's agent is in the manage mode and said in its session that it runs upgrade requests, and the cluster's setting apply is onRequest. */
+  runsUpgrades,
+
+  /** agent: the cluster's setting apply is report: the hub takes no upgrade request for it. */
+  applyOff,
+
+  /** agent: the cluster's agent observes, or has not said its mode. */
+  agentObserves,
+
+  /** agent: the cluster's agent has not said in its session that it runs upgrade requests. */
+  agentCannotUpgrade,
+
+  /** open: no apply request, agent update or upgrade request of the cluster is unfinished. */
+  nothingOpen,
+
+  /** open: an upgrade request of the cluster is unfinished. */
+  upgradeOpen,
+
+  /** open: an apply request of the cluster is unfinished. */
+  applyOpen,
+
+  /** open: an agent update of the cluster is unfinished. */
+  agentUpdateOpen,
+}
+
+/** One check of an upgrade target. */
+model UpgradeCheck {
+  result: UpgradeCheckResult;
+  reason: UpgradeCheckReason;
+
+  /** How many machines (for etcd, members) the reason is about, where the reason says so. */
+  @minValue(0)
+  machines?: int32;
+}
+
+/**
+ * The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
+ * agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
+ * before it changes any machine, and etcd again before each control plane.
+ */
+model UpgradeTargetChecks {
+  /** The step from each machine's Talos version to this one, by the tables of the Talos machinery this hub was built with. */
+  path: UpgradeCheck;
+
+  /** The Kubernetes each machine runs (its kubelet's version), supported by this version, by the same tables. */
+  kubernetes: UpgradeCheck;
+
+  /** The cluster's etcd as its view shows it. The same for every version. */
+  etcd: UpgradeCheck;
+
+  /** The cluster's agent and setting take an upgrade request. The same for every version. */
+  agent: UpgradeCheck;
+
+  /** Nothing else runs on the cluster: one apply request, agent update or upgrade request at a time. The same for every version. */
+  open: UpgradeCheck;
+}
+
+/** A Talos version an upgrade request may name for the cluster. */
+model UpgradeTarget {
+  /** The version as a request names it (`v1.14.7`). Never a pre-release. */
+  @maxLength(64)
+  version: string;
+
+  relation: UpgradeRelation;
+
+  /** The newest version of its minor in the list. */
+  newestPatch: boolean;
+
+  checks: UpgradeTargetChecks;
+}
+
+/** What the hub does not check before a request, and the agent checks when it runs one. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["UpgradeNotCheckedInstaller", "UpgradeNotCheckedDisruptionBudgets"])
+enum UpgradeNotChecked {
+  /**
+   * The installer image of each machine (from its own schematic) and its signature: the agent
+   * resolves and verifies them for the whole request before it changes any machine, and refuses
+   * the request (signatureRefused) when one fails.
+   */
+  installer,
+
+  /** Disruption budgets that would block a drain: a machine whose drain they block ends the rollout (drainBlocked). */
+  disruptionBudgets,
+}
+
+/**
+ * The Talos versions an upgrade request may name for a cluster, newest first, each with the checks
+ * the hub can make of it now. Made at each read from the list of versions the hub holds and from
+ * what it holds of the cluster; nothing is asked of the cluster.
+ */
+model UpgradeTargets {
+  clusterId: string;
+
+  source: TalosVersionSource;
+
+  /** When the hub read its list from the factory, or when the file was last changed. */
+  listedAt: utcDateTime;
+
+  /** The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy. */
+  stale: boolean;
+
+  /**
+   * The stable versions of the list newer than the oldest Talos version a machine of the cluster
+   * runs (every stable version of the list when no machine's version is known), newest first, at
+   * most 100. Empty when every machine runs the newest. Pre-releases are left out: a request names
+   * one with allowPreRelease.
+   */
+  @maxItems(100)
+  versions: UpgradeTarget[];
+
+  /** What the hub does not check: always both, so that a client says so instead of showing them as passed. */
+  notChecked: UpgradeNotChecked[];
+}
+
+@route("/clusters/{clusterId}/upgrade-targets")
+@tag("Upgrade requests")
+interface UpgradeTargetsRead {
+  /**
+   * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+   * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+   * what is open. A version that passes every check can still be refused by the agent, which checks
+   * again before it changes any machine; notChecked says what only the agent checks. 502 when the
+   * hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+   * holds no earlier copy.
+   */
+  @operationId("getUpgradeTargets")
+  @get
+  get(...ClusterPath): {
+    @statusCode statusCode: 200;
+    @body body: UpgradeTargets;
+  } | CommonErrors | ProblemResponse<404> | ProblemResponse<502>;
+}

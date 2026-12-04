@@ -3980,6 +3980,73 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Upgrade requests
+  /api/v1alpha1/clusters/{clusterId}/upgrade-targets:
+    get:
+      operationId: getUpgradeTargets
+      description: |-
+        Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
+        each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
+        what is open. A version that passes every check can still be refused by the agent, which checks
+        again before it changes any machine; notChecked says what only the agent checks. 502 when the
+        hub cannot read its list of versions (the factory does not answer, or the file is not one) and
+        holds no earlier copy.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeTargets'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '502':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade requests
   /api/v1alpha1/clusters/{id}:
     get:
       operationId: getCluster
@@ -11003,6 +11070,15 @@ components:
       unevaluatedProperties:
         not: {}
       description: The Talos patch that switches on "Talos API access from Kubernetes" for the agent.
+    TalosVersionSource:
+      type: string
+      enum:
+        - factory
+        - file
+      description: Where the hub read the list of Talos versions.
+      x-enum-varnames:
+        - TalosVersionSourceFactory
+        - TalosVersionSourceFile
     Token:
       type: object
       required:
@@ -11183,6 +11259,86 @@ components:
         - -createdAt
         - expiresAt
         - -expiresAt
+    UpgradeCheck:
+      type: object
+      required:
+        - result
+        - reason
+      properties:
+        result:
+          $ref: '#/components/schemas/UpgradeCheckResult'
+        reason:
+          $ref: '#/components/schemas/UpgradeCheckReason'
+        machines:
+          type: integer
+          format: int32
+          minimum: 0
+          description: How many machines (for etcd, members) the reason is about, where the reason says so.
+      unevaluatedProperties:
+        not: {}
+      description: One check of an upgrade target.
+    UpgradeCheckReason:
+      type: string
+      enum:
+        - supported
+        - notSupported
+        - targetUnknown
+        - machineVersionUnknown
+        - noMachines
+        - kubernetesUnknown
+        - healthy
+        - oneControlPlane
+        - twoControlPlanes
+        - memberUnhealthy
+        - memberUnknown
+        - learner
+        - membersNotControlPlanes
+        - notReported
+        - runsUpgrades
+        - applyOff
+        - agentObserves
+        - agentCannotUpgrade
+        - nothingOpen
+        - upgradeOpen
+        - applyOpen
+        - agentUpdateOpen
+      description: 'Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.'
+      x-enum-varnames:
+        - UpgradeCheckReasonSupported
+        - UpgradeCheckReasonNotSupported
+        - UpgradeCheckReasonTargetUnknown
+        - UpgradeCheckReasonMachineVersionUnknown
+        - UpgradeCheckReasonNoMachines
+        - UpgradeCheckReasonKubernetesUnknown
+        - UpgradeCheckReasonHealthy
+        - UpgradeCheckReasonOneControlPlane
+        - UpgradeCheckReasonTwoControlPlanes
+        - UpgradeCheckReasonMemberUnhealthy
+        - UpgradeCheckReasonMemberUnknown
+        - UpgradeCheckReasonLearner
+        - UpgradeCheckReasonMembersNotControlPlanes
+        - UpgradeCheckReasonNotReported
+        - UpgradeCheckReasonRunsUpgrades
+        - UpgradeCheckReasonApplyOff
+        - UpgradeCheckReasonAgentObserves
+        - UpgradeCheckReasonAgentCannotUpgrade
+        - UpgradeCheckReasonNothingOpen
+        - UpgradeCheckReasonUpgradeOpen
+        - UpgradeCheckReasonApplyOpen
+        - UpgradeCheckReasonAgentUpdateOpen
+    UpgradeCheckResult:
+      type: string
+      enum:
+        - pass
+        - warn
+        - fail
+        - unknown
+      description: The outcome of one check of an upgrade target.
+      x-enum-varnames:
+        - UpgradeCheckPass
+        - UpgradeCheckWarn
+        - UpgradeCheckFail
+        - UpgradeCheckUnknown
     UpgradeConflict:
       type: string
       enum:
@@ -11257,6 +11413,15 @@ components:
       description: What an upgrade request upgrades.
       x-enum-varnames:
         - UpgradeKindTalos
+    UpgradeNotChecked:
+      type: string
+      enum:
+        - installer
+        - disruptionBudgets
+      description: What the hub does not check before a request, and the agent checks when it runs one.
+      x-enum-varnames:
+        - UpgradeNotCheckedInstaller
+        - UpgradeNotCheckedDisruptionBudgets
     UpgradeProblem:
       type: object
       required:
@@ -11285,6 +11450,17 @@ components:
       unevaluatedProperties:
         not: {}
       description: 'Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it.'
+    UpgradeRelation:
+      type: string
+      enum:
+        - patch
+        - nextMinor
+        - other
+      description: How a version stands to the Talos versions the cluster's machines run now.
+      x-enum-varnames:
+        - UpgradeRelationPatch
+        - UpgradeRelationNextMinor
+        - UpgradeRelationOther
     UpgradeRequest:
       type: object
       required:
@@ -11549,6 +11725,100 @@ components:
         - UpgradeDone
         - UpgradeFailed
         - UpgradeCanceled
+    UpgradeTarget:
+      type: object
+      required:
+        - version
+        - relation
+        - newestPatch
+        - checks
+      properties:
+        version:
+          type: string
+          maxLength: 64
+          description: The version as a request names it (`v1.14.7`). Never a pre-release.
+        relation:
+          $ref: '#/components/schemas/UpgradeRelation'
+        newestPatch:
+          type: boolean
+          description: The newest version of its minor in the list.
+        checks:
+          $ref: '#/components/schemas/UpgradeTargetChecks'
+      unevaluatedProperties:
+        not: {}
+      description: A Talos version an upgrade request may name for the cluster.
+    UpgradeTargetChecks:
+      type: object
+      required:
+        - path
+        - kubernetes
+        - etcd
+        - agent
+        - open
+      properties:
+        path:
+          $ref: '#/components/schemas/UpgradeCheck'
+          description: The step from each machine's Talos version to this one, by the tables of the Talos machinery this hub was built with.
+        kubernetes:
+          $ref: '#/components/schemas/UpgradeCheck'
+          description: The Kubernetes each machine runs (its kubelet's version), supported by this version, by the same tables.
+        etcd:
+          $ref: '#/components/schemas/UpgradeCheck'
+          description: The cluster's etcd as its view shows it. The same for every version.
+        agent:
+          $ref: '#/components/schemas/UpgradeCheck'
+          description: The cluster's agent and setting take an upgrade request. The same for every version.
+        open:
+          $ref: '#/components/schemas/UpgradeCheck'
+          description: 'Nothing else runs on the cluster: one apply request, agent update or upgrade request at a time. The same for every version.'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
+        agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
+        before it changes any machine, and etcd again before each control plane.
+    UpgradeTargets:
+      type: object
+      required:
+        - clusterId
+        - source
+        - listedAt
+        - stale
+        - versions
+        - notChecked
+      properties:
+        clusterId:
+          type: string
+        source:
+          $ref: '#/components/schemas/TalosVersionSource'
+        listedAt:
+          type: string
+          format: date-time
+          description: When the hub read its list from the factory, or when the file was last changed.
+        stale:
+          type: boolean
+          description: 'The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy.'
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpgradeTarget'
+          maxItems: 100
+          description: |-
+            The stable versions of the list newer than the oldest Talos version a machine of the cluster
+            runs (every stable version of the list when no machine's version is known), newest first, at
+            most 100. Empty when every machine runs the newest. Pre-releases are left out: a request names
+            one with allowPreRelease.
+        notChecked:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpgradeNotChecked'
+          description: 'What the hub does not check: always both, so that a client says so instead of showing them as passed.'
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        The Talos versions an upgrade request may name for a cluster, newest first, each with the checks
+        the hub can make of it now. Made at each read from the list of versions the hub holds and from
+        what it holds of the cluster; nothing is asked of the cluster.
     User:
       type: object
       required:

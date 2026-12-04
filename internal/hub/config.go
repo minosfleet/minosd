@@ -19,6 +19,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/attach"
 	"github.com/minosfleet/minosd/internal/pki"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // Role is a part of the hub that a process can run.
@@ -129,6 +130,12 @@ type Config struct {
 	SessionIdle     time.Duration
 	GroupsMaxAge    time.Duration
 	GroupsRefresh   time.Duration
+
+	// TalosFactoryURL is the image factory whose list of versions the
+	// upgrade targets offer; TalosVersionsFile, when set, is a file of the
+	// same shape read instead, for a hub with no way to the factory.
+	TalosFactoryURL   string
+	TalosVersionsFile string
 
 	// AgentStale and AgentSilence are how long an agent that has joined
 	// may go without a report before its cluster is shown as stale, and as
@@ -258,6 +265,8 @@ var settings = []setting{
 	{"groups-refresh", "1h", "the age at which a person's groups are read again through the provider's refresh token, at their next request; below groups-max-age", dur(func(c *Config) *time.Duration { return &c.GroupsRefresh })},
 	{"agent-stale", "2m", "how long an agent may go without a report before its cluster is shown as stale and what it reported as last known; above the agents' --snapshot-period and below agent-silence", dur(func(c *Config) *time.Duration { return &c.AgentStale })},
 	{"agent-silence", "3m", "how long an agent may go without a report before its cluster is shown as disconnected; above agent-stale", dur(func(c *Config) *time.Duration { return &c.AgentSilence })},
+	{"talos-factory-url", "https://factory.talos.dev", "https address of the image factory whose list of Talos versions (GET <url>/versions) the upgrade targets offer; read by the hub and kept for an hour; empty: no list, unless talos-versions-file", str(func(c *Config) *string { return &c.TalosFactoryURL })},
+	{"talos-versions-file", "", "path of a file with a JSON list of Talos versions in the factory's shape ([\"v1.14.7\", ...]), read instead of the factory, for a hub with no way to it; read again when it changes", str(func(c *Config) *string { return &c.TalosVersionsFile })},
 	{"log-level", "info", "debug, info, warn or error", str(func(c *Config) *string { return &c.LogLevel })},
 	{"otlp-endpoint", "", "URL of an OTLP/HTTP collector for traces; empty for no traces", str(func(c *Config) *string { return &c.OTLPEndpoint })},
 	{"drain-delay", "5s", "how long the hub reports not ready before it stops accepting requests", dur(func(c *Config) *time.Duration { return &c.DrainDelay })},
@@ -392,6 +401,14 @@ func (c *Config) validate() error {
 	}
 	if c.AgentManageImageBundleFile != "" && c.AgentManageImage == "" {
 		return errors.New("agent-manage-image-bundle-file needs agent-manage-image")
+	}
+	if c.TalosFactoryURL != "" && c.TalosVersionsFile == "" {
+		if !strings.HasPrefix(c.TalosFactoryURL, "https://") {
+			return errors.New("talos-factory-url must be an https address")
+		}
+		if _, err := upgradetargets.NewFactory(c.TalosFactoryURL, nil); err != nil {
+			return errors.New("talos-factory-url must be an https address without a query, a fragment or a user")
+		}
 	}
 	if c.PublicTLSPin != "" {
 		if !publicTLSPinRE.MatchString(c.PublicTLSPin) {

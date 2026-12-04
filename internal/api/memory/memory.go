@@ -23,6 +23,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // Limits the contract states.
@@ -82,6 +83,9 @@ type Server struct {
 	// agentUpgrades are the clusters whose agent said it runs upgrade
 	// requests (SetAgentUpgrades).
 	agentUpgrades map[string]bool
+	// talosVersions is the list of Talos versions the upgrade targets
+	// offer: TalosVersions, fixed.
+	talosVersions upgradetargets.Source
 	// upgradeResumes are the upgrade requests a caller resumed whose agent
 	// has not said yet that it went on.
 	upgradeResumes map[string]bool
@@ -169,6 +173,7 @@ func New(refreshStep time.Duration) *Server {
 		upgradeRequests: map[string]*server.UpgradeRequest{},
 		agentUpgrades:   map[string]bool{},
 		upgradeResumes:  map[string]bool{},
+		talosVersions:   upgradetargets.Fixed{List: TalosVersions},
 		agentChooses:    map[string]bool{},
 		agentLayers:     map[string]bool{},
 		events:          newEventLog(1000),

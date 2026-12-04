@@ -508,6 +508,9 @@ const NOT_A_LIST = [
   // A proposal for a cluster's first intent: one object per cluster, made
   // at each read.
   'getIntentImportProposal',
+  // The Talos versions an upgrade request may name for one cluster, with
+  // the hub's checks of each: one object per cluster, made at each read.
+  'getUpgradeTargets',
 ];
 
 // Query parameters of a list that are not filters.
