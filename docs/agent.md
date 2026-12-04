@@ -428,7 +428,7 @@ and the drain above. The observe image holds none of it
   extensions is never replaced, also with the acknowledgement
   (`ownSchematicNotExtensionsOnly`), so a named schematic cannot take an
   overlay or kernel arguments away. A machine with no readable schematic
-  (not amd64, extensions without one, another factory) that is
+  (a stock-looking machine, amd64 or not, extensions without one) that is
   acknowledged gets official extensions only: whatever else its image
   carried is dropped. A machine already at the target is passed over and
   keeps its schematic.

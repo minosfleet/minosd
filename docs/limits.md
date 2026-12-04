@@ -52,8 +52,8 @@ not switch it on in production yet.
   machine's Talos version and add official extensions (by naming a
   schematic of official extensions); it can add no kernel argument,
   configuration or overlay. On a machine whose own schematic the agent can
-  read it cannot remove them either; on a machine without one (not
-  amd64, extensions without a schematic, another factory), an
+  read it cannot remove them either; on a machine without one (a
+  stock-looking machine, amd64 or not, extensions without a schematic), an
   acknowledged override installs official extensions only and drops
   whatever else the image carried. The cluster's secrets still never
   leave it.

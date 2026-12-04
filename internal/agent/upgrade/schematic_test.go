@@ -181,6 +181,23 @@ func TestAMachinesOwnSchematicIsNotTakenAway(t *testing.T) {
 			}
 		})
 	}
+	t.Run("kernel arguments on a machine of another factory", func(t *testing.T) {
+		// Ids name content: the public factory's text of that id is the
+		// machine's schematic, whichever factory built its image.
+		c := newCluster(1, 2)
+		for _, m := range c.machines {
+			m.src = Source{Schematic: iscsi, Factory: FactoryURL, Platform: "metal"}
+		}
+		c.machines[2].src = Source{Schematic: idOf(kernelArgs), Factory: "https://factory.example.com", Platform: "metal"}
+		c.schematics = texts
+		rq := req()
+		rq.Schematic, rq.SchematicOverride = other, true
+		var images []string
+		rep := engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.Verifier = namedVerifier{c, other, &images} }).Run(context.Background(), rq, Control{})
+		if rep.End != EndRefused || rep.Refused != ReasonOwnNotExtensionsOnly || len(c.writes) != 0 {
+			t.Errorf("ended %q, %q, written %v; want refused, %q", rep.End, rep.Refused, c.writes, ReasonOwnNotExtensionsOnly)
+		}
+	})
 	t.Run("the factory not reached", func(t *testing.T) {
 		c := newCluster(1, 1)
 		for _, m := range c.machines {

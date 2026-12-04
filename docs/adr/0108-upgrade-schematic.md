@@ -50,8 +50,8 @@ factory built it.
   cannot remove them either: an own schematic that holds anything but
   official extensions is never replaced, also with the acknowledgement
   (`ownSchematicNotExtensionsOnly`). On a machine with no readable
-  schematic (a stock-looking machine that is not amd64, extensions without
-  a schematic, another factory's), an acknowledged override installs
+  schematic (a stock-looking machine, amd64 or not, extensions without a
+  schematic), an acknowledged override installs
   official extensions only and drops whatever else the image carried.
 - **Acknowledged where it changes something.** Where the named schematic
   is not a machine's own (another schematic, extensions without one, a
