@@ -73,6 +73,12 @@ Each release upgrades in place from the previous one. Every version has
   `agentCannotUpgrade`.
 ### Manage mode
 
+- An engine for Talos upgrades, not yet run by the agent: it checks the
+  path, the Kubernetes version and the image factory's signature of each
+  machine's installer before it changes any machine, and upgrades the
+  machine the agent runs on last. Nothing changes for users in this
+  release: the agent does not take upgrade requests yet.
+
 - On Talos 1.14 the manage mode applies a CRI fragment
   (`CRICustomizationConfig`) of reviewed keys (today Spegel's
   `discard_unpacked_layers`), and adds the document where a machine has

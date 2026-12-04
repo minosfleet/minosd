@@ -1,0 +1,446 @@
+package upgrade
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
+)
+
+const (
+	from    = "v1.13.13"
+	target  = "v1.14.7"
+	empty   = "376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba"
+	digest  = "sha256:c2ea1eb57a282dc4b147a4fca59efa43dc493f463c3f25f893aae2b56cf7aa81"
+	kubelet = "ghcr.io/siderolabs/kubelet:v1.34.2"
+)
+
+// fm is one machine of a fake cluster.
+type fm struct {
+	addr, host string
+	cp         bool
+	version    string
+	boot       int
+	src        Source
+	kubelet    string
+	apiserver  string
+	installed  string // the ref installed on the other slot
+	// What the machine does.
+	pullFails    bool
+	installExit  int
+	installLost  bool
+	rollsBack    bool // boots its previous version after the reboot
+	ignoresBoot  bool // answers the reboot and does not reboot
+	neverBack    bool // does not answer after the reboot
+	sick         bool // fails its gates
+	sickAfter    bool // fails its gates after its reboot
+	learner      bool // its etcd member is a learner
+	etcdSick     bool // its etcd member has no leader
+	cordonedYet  bool // its node was cordoned before the run
+	drainTimeout bool
+	drainFails   bool
+	sourceFails  bool
+}
+
+// cluster is a fake cluster: its Talos API, its nodes, its registry and a
+// verifier, with a log of every write in order.
+type cluster struct {
+	mu       sync.Mutex
+	machines []*fm
+	writes   []string
+	clock    time.Time
+	// Registry.
+	unreachable, notFound, noSig bool
+	resolved                     string
+	bundles                      [][]byte
+	resolves                     int
+	// Verifier.
+	refuse string
+	// Nodes: unschedulable nodes, by address.
+	cordoned map[string]bool
+}
+
+func newCluster(cps, workers int) *cluster {
+	c := &cluster{clock: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC), resolved: digest, cordoned: map[string]bool{}}
+	for i := range cps {
+		c.machines = append(c.machines, &fm{addr: fmt.Sprintf("10.0.0.%d", 10+i), host: fmt.Sprintf("cp-%d", i+1), cp: true})
+	}
+	for i := range workers {
+		c.machines = append(c.machines, &fm{addr: fmt.Sprintf("10.0.1.%d", 10+i), host: fmt.Sprintf("w-%02d", i+1)})
+	}
+	for _, m := range c.machines {
+		m.version, m.boot, m.kubelet = from, 1, kubelet
+		m.src = Source{Schematic: empty, Factory: FactoryURL, Platform: "metal"}
+		if m.cp {
+			m.apiserver = "registry.k8s.io/kube-apiserver:v1.34.2"
+		}
+	}
+	return c
+}
+
+func (c *cluster) m(addr string) *fm {
+	for _, m := range c.machines {
+		if m.addr == addr {
+			return m
+		}
+	}
+	return nil
+}
+
+func (c *cluster) write(f string, a ...any) {
+	c.writes = append(c.writes, fmt.Sprintf(f, a...))
+}
+
+// written are the writes of a kind ("install", "reboot", "cordon", ...),
+// by machine address, in order.
+func (c *cluster) written(kind string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, w := range c.writes {
+		if k, addr, ok := strings.Cut(w, " "); ok && k == kind {
+			addr, _, _ = strings.Cut(addr, " ")
+			out = append(out, addr)
+		}
+	}
+	return out
+}
+
+func (c *cluster) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.clock
+}
+
+func (c *cluster) sleep(ctx context.Context, d time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.clock = c.clock.Add(d)
+	c.mu.Unlock()
+	return nil
+}
+
+var errFake = errors.New("fake: refused")
+
+// The Talos API.
+
+type ft struct{ c *cluster }
+
+func (t ft) Close() error { return nil }
+
+func (t ft) Members(context.Context) ([]observe.Member, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	var out []observe.Member
+	for _, m := range t.c.machines {
+		out = append(out, observe.Member{ID: m.host, Hostname: m.host, Addresses: []netip.Addr{netip.MustParseAddr(m.addr)}, ControlPlane: m.cp})
+	}
+	return out, nil
+}
+
+func (t ft) NodeIP(_ context.Context, node string) ([]netip.Addr, error) {
+	return []netip.Addr{netip.MustParseAddr(node)}, nil
+}
+
+// up says whether a machine answers now: not one that never comes back
+// after its reboot.
+func (t ft) up(m *fm) bool { return m != nil && !(m.neverBack && m.boot > 1) }
+
+func (t ft) Version(_ context.Context, node string) (observe.Version, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	if !t.up(m) {
+		return observe.Version{}, errFake
+	}
+	return observe.Version{Tag: m.version}, nil
+}
+
+func (t ft) sick(m *fm) bool { return m.sick || (m.sickAfter && m.boot > 1) }
+
+func (t ft) MachineStatus(_ context.Context, node string) (observe.MachineStatus, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	if !t.up(m) {
+		return observe.MachineStatus{}, errFake
+	}
+	if t.sick(m) {
+		return observe.MachineStatus{Stage: "running", Unmet: []observe.UnmetCondition{{Name: "nodeReady"}}}, nil
+	}
+	return observe.MachineStatus{Stage: "running", Ready: true}, nil
+}
+
+func (t ft) Services(_ context.Context, node string) ([]observe.Service, error) {
+	return []observe.Service{{ID: "kubelet", State: "Running", Healthy: true}, {ID: "etcd", State: "Running", Healthy: true}}, nil
+}
+
+func (t ft) EtcdMembers(context.Context, string) ([]observe.EtcdMember, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	var out []observe.EtcdMember
+	for _, m := range t.c.machines {
+		if m.cp {
+			out = append(out, observe.EtcdMember{ID: uint64(len(out) + 1), Hostname: m.host, Learner: m.learner})
+		}
+	}
+	return out, nil
+}
+
+func (t ft) EtcdMemberHealthy(_ context.Context, node string) (bool, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	if !t.up(m) {
+		return false, errFake
+	}
+	return !m.etcdSick, nil
+}
+
+func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticPodStatus, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	if !m.cp {
+		return nil, nil
+	}
+	cm := strings.Replace(m.apiserver, "kube-apiserver", "kube-controller-manager", 1)
+	sch := strings.Replace(m.apiserver, "kube-apiserver", "kube-scheduler", 1)
+	return []observe.StaticPodStatus{
+		{ID: "kube-system/kube-apiserver-" + m.host, Ready: true, Images: []string{m.apiserver}},
+		{ID: "kube-system/kube-controller-manager-" + m.host, Ready: true, Images: []string{cm}},
+		{ID: "kube-system/kube-scheduler-" + m.host, Ready: true, Images: []string{sch}},
+	}, nil
+}
+
+func (t ft) KubeletImage(_ context.Context, node string) (string, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	if m := t.c.m(node); m.kubelet != "" {
+		return m.kubelet, nil
+	}
+	return "", errFake
+}
+
+func (t ft) Source(_ context.Context, node, _ string) (Source, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	if m.sourceFails {
+		return Source{}, errFake
+	}
+	return m.src, nil
+}
+
+func (t ft) BootID(_ context.Context, node string) (string, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	if !t.up(m) {
+		return "", errFake
+	}
+	return fmt.Sprintf("boot-%s-%d", m.addr, m.boot), nil
+}
+
+func (t ft) Pull(_ context.Context, node, ref string) error {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	t.c.write("pull %s %s", node, ref)
+	if t.c.m(node).pullFails {
+		return errFake
+	}
+	return nil
+}
+
+func (t ft) Install(_ context.Context, node, ref string) error {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	t.c.write("install %s %s", node, ref)
+	m := t.c.m(node)
+	switch {
+	case m.installLost:
+		return ErrInstallLost
+	case m.installExit != 0:
+		return ErrInstall
+	}
+	m.installed = ref
+	return nil
+}
+
+func (t ft) Reboot(_ context.Context, node string) error {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	t.c.write("reboot %s", node)
+	m := t.c.m(node)
+	if m.ignoresBoot {
+		return nil
+	}
+	m.boot++
+	if m.installed != "" && !m.rollsBack {
+		m.version = target
+	}
+	return nil
+}
+
+// The nodes.
+
+type fn struct{ c *cluster }
+
+func (n fn) Cordon(_ context.Context, m Machine) (bool, error) {
+	n.c.mu.Lock()
+	defer n.c.mu.Unlock()
+	n.c.write("cordon %s", m.Address)
+	already := n.c.cordoned[m.Address] || n.c.m(m.Address).cordonedYet
+	n.c.cordoned[m.Address] = true
+	return already, nil
+}
+
+func (n fn) Drain(_ context.Context, m Machine, _ time.Duration) error {
+	n.c.mu.Lock()
+	defer n.c.mu.Unlock()
+	n.c.write("drain %s", m.Address)
+	switch fm := n.c.m(m.Address); {
+	case fm.drainTimeout:
+		return ErrDrainTimeout
+	case fm.drainFails:
+		return errFake
+	}
+	return nil
+}
+
+func (n fn) Uncordon(_ context.Context, m Machine) error {
+	n.c.mu.Lock()
+	defer n.c.mu.Unlock()
+	n.c.write("uncordon %s", m.Address)
+	n.c.cordoned[m.Address] = false
+	return nil
+}
+
+func (n fn) Ready(_ context.Context, m Machine) (bool, error) {
+	n.c.mu.Lock()
+	defer n.c.mu.Unlock()
+	fm := n.c.m(m.Address)
+	return !(fm.sick || (fm.sickAfter && fm.boot > 1)), nil
+}
+
+// The registry and the verifier.
+
+type fr struct{ c *cluster }
+
+func (r fr) Resolve(_ context.Context, repo, tag string) (string, error) {
+	r.c.mu.Lock()
+	defer r.c.mu.Unlock()
+	r.c.resolves++
+	switch {
+	case r.c.unreachable:
+		return "", ErrRegistryUnreachable
+	case r.c.notFound || tag != target:
+		return "", ErrNotFound
+	}
+	return r.c.resolved, nil
+}
+
+func (r fr) Bundles(_ context.Context, repo, d string, n int) ([][]byte, error) {
+	r.c.mu.Lock()
+	defer r.c.mu.Unlock()
+	switch {
+	case r.c.noSig:
+		return nil, ErrNoSignature
+	case r.c.bundles != nil:
+		return r.c.bundles[:min(n, len(r.c.bundles))], nil
+	}
+	return [][]byte{[]byte("signed " + d)}, nil
+}
+
+type fv struct{ c *cluster }
+
+func (v fv) Check(b []byte, d string) string {
+	v.c.mu.Lock()
+	defer v.c.mu.Unlock()
+	if v.c.refuse != "" {
+		return v.c.refuse
+	}
+	if string(b) != "signed "+d {
+		return "otherDigest"
+	}
+	return ""
+}
+
+// engine is an engine on the fake cluster, its own machine own.
+func engine(t *testing.T, c *cluster, own string, edit ...func(*Config)) *Engine {
+	t.Helper()
+	cfg := Config{
+		Open:       func(context.Context) (Talos, error) { return ft{c}, nil },
+		Nodes:      fn{c},
+		Registry:   fr{c},
+		Verifier:   fv{c},
+		APIAnswers: func(context.Context) error { return nil },
+		Own:        own,
+		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now:        c.now,
+		Sleep:      c.sleep,
+	}
+	for _, f := range edit {
+		f(&cfg)
+	}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// reports keeps every report of a run.
+type reports struct {
+	mu  sync.Mutex
+	all []Report
+}
+
+func (r *reports) add(rep Report) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.all = append(r.all, rep)
+}
+
+func (r *reports) phases() []Phase {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []Phase
+	for _, rep := range r.all {
+		if len(out) == 0 || out[len(out)-1] != rep.Phase {
+			out = append(out, rep.Phase)
+		}
+	}
+	return out
+}
+
+// states is each machine's state and reason, by address.
+func states(rep Report) map[string]string {
+	out := map[string]string{}
+	for _, m := range rep.Machines {
+		out[m.Machine] = string(m.State) + "/" + string(m.Reason)
+	}
+	return out
+}
+
+func req() Request {
+	return Request{ToVersion: target, Drain: true, DrainTimeout: 10 * time.Minute}
+}
+
+func eq(t *testing.T, what string, got, want []string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("%s: %v, want %v", what, got, want)
+	}
+}
