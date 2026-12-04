@@ -23,3 +23,7 @@ func newEngine(*slog.Logger) (run.Applier, error) { return nil, errObserveOnly }
 // newUpdater refuses: this build has no agent update. It is asked only in
 // the manage mode, which this build refuses before.
 func newUpdater() (run.Updater, error) { return nil, errObserveOnly }
+
+// newUpgrader refuses: this build runs no upgrade request. It is asked
+// only in the manage mode, which this build refuses before.
+func newUpgrader(*slog.Logger) (run.Upgrader, error) { return nil, errObserveOnly }

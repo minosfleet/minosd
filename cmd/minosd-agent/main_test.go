@@ -36,7 +36,10 @@ var agentPackages = map[string]string{
 	"internal/agent/compare":                         "the comparison with the owner's intent; reaches machines only through observe's reader, held by its own test, TestTheComparisonWritesNothing",
 	"internal/agent/apply":                           "the manage mode's engine and the agent update (the one patch of the agent's own Deployment): only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild), built there only with --mode=manage (TestTheObserveModeBuildsNoEngine); the only writer to a machine, held by TestOnlyTheEngineWritesToAMachine",
 	"internal/agentimage":                            "the form of the agent's image, for its Hello and the update: the standard library only",
-	"internal/agent/signature":                       "the check of an update's signature, offline against the Sigstore root built in: only in the build with the tag manage, imported by the engine's package only",
+	"internal/agent/signature":                       "the check of an update's and an installer's signature, offline against the Sigstore root built in: only in the build with the tag manage, imported by the engines' packages only",
+	"internal/agent/upgrade":                         "the upgrade engine: only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild), built there only with --mode=manage (TestTheObserveModeBuildsNoUpgrader); its three writes to a machine are held by its own test, TestTheEngineChangesMachinesOnlyThroughThreeCalls",
+	"internal/agent/nodes":                           "the cordon and drain of the upgrade engine, on the manage mode's ClusterRole: only in the build with the tag manage; its two writes are held by its own test, TestTheNodesUseTheListedKubernetesCalls",
+	"internal/ocisig":                                "the bounded read of an image's digest and signatures from its registry, for the upgrade engine's installer: only in the build with the tag manage",
 	"internal/intent":                                "the paths of an intent, the table of kinds and the fixed messages, shared with the hub; it reaches nothing",
 	"internal/link/linkclient":                       "the agent's end of the link",
 	"internal/link/content":                          "the bounds and the form of what a chunk may carry, shared with the hub; it reaches nothing",
@@ -59,15 +62,18 @@ var reaches = []struct {
 	// reads, and the manage mode's engine, whose one write a test of its
 	// own holds to one place. The loop, the link and the command cannot
 	// call a machine.
-	{"github.com/siderolabs/talos/pkg/machinery/client", "the Talos client", []string{"internal/agent/observe", "internal/agent/apply"}, false},
-	{"github.com/siderolabs/talos/pkg/machinery/api", "the Talos API", []string{"internal/agent/observe", "internal/agent/apply"}, false},
-	{"github.com/cosi-project/runtime", "the Talos resource API", []string{"internal/agent/observe", "internal/agent/apply"}, false},
-	{"google.golang.org/grpc", "gRPC", []string{"internal/agent/observe", "internal/agent/apply"}, false},
+	{"github.com/siderolabs/talos/pkg/machinery/client", "the Talos client", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade"}, false},
+	{"github.com/siderolabs/talos/pkg/machinery/api", "the Talos API", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade"}, false},
+	{"github.com/cosi-project/runtime", "the Talos resource API", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade"}, false},
+	{"google.golang.org/grpc", "gRPC", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade"}, false},
 	// The Kubernetes API: the digest key Secret in observe, the Secret for
-	// the hub and the Lease in kube, the Events of the engine.
-	{"k8s.io/client-go", "the Kubernetes client", []string{"internal/agent/observe", "internal/agent/kube", "internal/agent/apply"}, false},
-	// The network: the link's client, and the generated client it uses.
-	{"net/http", "HTTP", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect"}, false},
+	// the hub and the Lease in kube, the Events of the engine, the nodes
+	// of the upgrade engine.
+	{"k8s.io/client-go", "the Kubernetes client", []string{"internal/agent/observe", "internal/agent/kube", "internal/agent/apply", "internal/agent/nodes"}, false},
+	// The network: the link's client, and the generated client it uses;
+	// the upgrade engine's read of the image factory's registry.
+	{"net/http", "HTTP", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect", "internal/agent/upgrade"}, false},
+	{"github.com/google/go-containerregistry", "a registry", []string{"internal/agent/upgrade", "internal/ocisig"}, false},
 	{"connectrpc.com/connect", "the link's RPC", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect"}, false},
 	// Dialling and TLS: the link's client, which pins the hub; package
 	// observe names the type of an address and of a network error, and is
@@ -119,7 +125,8 @@ func check(pkgs map[string][]string) (bad []string) {
 	for rel := range agentPackages {
 		// The engine is in the manage build only; whether it is there is
 		// TestTheEngineIsOnlyInTheManageBuild's to say.
-		if rel == "internal/agent/apply" || rel == "internal/agent/signature" {
+		switch rel {
+		case "internal/agent/apply", "internal/agent/signature", "internal/agent/upgrade", "internal/agent/nodes", "internal/ocisig":
 			continue
 		}
 		if _, ok := pkgs[module+"/"+rel]; !ok {
@@ -274,17 +281,37 @@ func TestTheObserveModeBuildsNoUpdater(t *testing.T) {
 	}
 }
 
-// Both builds are made of the agent's packages, with what each may import;
-// only the manage build holds the engine.
-func TestTheEngineIsOnlyInTheManageBuild(t *testing.T) {
-	const engine = module + "/internal/agent/apply"
-	observe := modulePackages(t, ".", ".")
-	if _, ok := observe[engine]; ok {
-		t.Error("the observe build holds the engine")
+// In the observe mode the command builds nothing that runs upgrade
+// requests: the agent never says that it runs them.
+func TestTheObserveModeBuildsNoUpgrader(t *testing.T) {
+	for _, mode := range []string{modeObserve, "", "Manage"} {
+		built, err := upgraderFor(mode, func() (run.Upgrader, error) {
+			t.Errorf("the mode %q asked for the upgrader", mode)
+			return nil, nil
+		})
+		if built != nil || err != nil {
+			t.Errorf("the mode %q: %v, %v", mode, built, err)
+		}
 	}
+	asked := false
+	if _, err := upgraderFor(modeManage, func() (run.Upgrader, error) { asked = true; return nil, nil }); err != nil || !asked {
+		t.Errorf("the manage mode did not ask for the upgrader: %v", err)
+	}
+}
+
+// Both builds are made of the agent's packages, with what each may import;
+// only the manage build holds the engines: the apply engine, the upgrade
+// engine, its nodes and its registry reads.
+func TestTheEngineIsOnlyInTheManageBuild(t *testing.T) {
+	observe := modulePackages(t, ".", ".")
 	manage := modulePackagesTagged(t, ".", ".", "manage")
-	if _, ok := manage[engine]; !ok {
-		t.Error("the manage build does not hold the engine: the check is not looking")
+	for _, engine := range []string{"/internal/agent/apply", "/internal/agent/upgrade", "/internal/agent/nodes", "/internal/ocisig"} {
+		if _, ok := observe[module+engine]; ok {
+			t.Errorf("the observe build holds %s", engine)
+		}
+		if _, ok := manage[module+engine]; !ok {
+			t.Errorf("the manage build does not hold %s: the check is not looking", engine)
+		}
 	}
 	if bad := check(manage); len(bad) != 0 {
 		t.Errorf("the manage build:\n  %s", strings.Join(bad, "\n  "))

@@ -1,0 +1,149 @@
+//go:build manage
+
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"sync"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/minosfleet/minosd/internal/agent/kube"
+	"github.com/minosfleet/minosd/internal/agent/nodes"
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agent/run"
+	"github.com/minosfleet/minosd/internal/agent/signature"
+	"github.com/minosfleet/minosd/internal/agent/upgrade"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+// newUpgrader is what runs upgrade requests as the command runs it, in the
+// manage mode only: the engine of package upgrade, on the Talos API
+// through the credential the cluster mounts, the image factory's registry
+// read anonymously, the factory's signature checked offline, and the nodes
+// cordoned and drained on the rights of the manage mode's ClusterRole. The
+// agent says that it runs upgrade requests only while Ready says so.
+func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
+	client, err := nodes.InClusterClient()
+	if err != nil {
+		return nil, err
+	}
+	clients, err := kube.InCluster()
+	if err != nil {
+		return nil, err
+	}
+	checker, err := signature.NewInstaller()
+	if err != nil {
+		return nil, err
+	}
+	u := &upgrader{log: log, allowed: func(ctx context.Context) error { return nodes.Allowed(ctx, client) }}
+	u.own, u.ownErr = podFromEnv(os.Getenv)
+	var n upgrade.Nodes
+	if u.ownErr == nil {
+		if n, err = nodes.New(nodes.Config{Client: client, Own: u.own, Log: log}); err != nil {
+			return nil, err
+		}
+	}
+	u.cfg = upgrade.Config{
+		Open: func(ctx context.Context) (upgrade.Talos, error) {
+			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "")
+		},
+		Nodes:    n,
+		Registry: upgrade.NewRegistry(nil),
+		Verifier: checker,
+		// One authenticated request as the agent's account: its own Lease,
+		// which its Role lets it read.
+		APIAnswers: func(ctx context.Context) error {
+			_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
+			return err
+		},
+		Log:         log,
+		MaxMachines: run.MaxMachines,
+	}
+	u.address = func(ctx context.Context) (string, error) { return nodes.OwnAddress(ctx, client, u.own) }
+	return u, nil
+}
+
+// podFromEnv is the agent's own pod as the Downward API gives it to the
+// container (internal/attach/templates/deployment.tmpl): nodes.ErrNoOwnPod
+// when any part is missing.
+func podFromEnv(getenv func(string) string) (nodes.Pod, error) {
+	p := nodes.Pod{Namespace: getenv(nodes.EnvPodNamespace), Name: getenv(nodes.EnvPodName), UID: getenv(nodes.EnvPodUID)}
+	if p.Namespace == "" || p.Name == "" || p.UID == "" {
+		return nodes.Pod{}, nodes.ErrNoOwnPod
+	}
+	return p, nil
+}
+
+// upgrader is the manage build's run.Upgrader.
+type upgrader struct {
+	cfg    upgrade.Config
+	own    nodes.Pod
+	ownErr error
+	log    *slog.Logger
+	// address reads the address of the node the agent's pod runs on.
+	address func(ctx context.Context) (string, error)
+	// allowed asks the API server whether the agent's account has the
+	// rights of the manage mode's ClusterRole (nodes.Allowed).
+	allowed func(ctx context.Context) error
+
+	// engine is made at the first request, with the address of the node
+	// the agent's pod runs on, which does not change for the pod's life:
+	// one engine, which runs one request at a time.
+	mu     sync.Mutex
+	engine *upgrade.Engine
+}
+
+// Ready says whether the agent may say that it runs upgrade requests: its
+// own pod is named to it, and its account has every right of the manage
+// mode's ClusterRole, as the API server answers now.
+func (u *upgrader) Ready(ctx context.Context) error {
+	if u.ownErr != nil {
+		return u.ownErr
+	}
+	return u.allowed(ctx)
+}
+
+// Upgrade runs the request of the offer on the one engine.
+func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, ctl run.UpgradeControl) linkclient.UpgradeProgress {
+	e, why := u.engineOf(ctx)
+	if why != "" {
+		u.log.Warn("agent: upgrade: the request is refused before any machine changed", "reason", string(why))
+		return upgrade.ProgressOf(offer.Request, upgrade.Report{Phase: upgrade.PhaseEnded, End: upgrade.EndRefused, Refused: why})
+	}
+	rep := e.Run(ctx, upgrade.RequestOf(offer), upgrade.Control{
+		Report:  func(r upgrade.Report) { ctl.Report(upgrade.ProgressOf(offer.Request, r)) },
+		Proceed: ctl.Proceed,
+		Resume:  ctl.Resume,
+		Taken:   ctl.Taken,
+		Fence:   ctl.Fence,
+	})
+	return upgrade.ProgressOf(offer.Request, rep)
+}
+
+// engineOf is the engine, made once the address of the agent's own
+// machine was read: a reason of the engine's when it cannot be.
+func (u *upgrader) engineOf(ctx context.Context) (*upgrade.Engine, upgrade.Reason) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.engine != nil {
+		return u.engine, ""
+	}
+	if u.ownErr != nil {
+		return nil, upgrade.ReasonOwnUnknown
+	}
+	own, err := u.address(ctx)
+	if err != nil {
+		return nil, upgrade.ReasonOwnUnknown
+	}
+	cfg := u.cfg
+	cfg.Own = own
+	e, err := upgrade.New(cfg)
+	if err != nil {
+		return nil, upgrade.ReasonOwnUnknown
+	}
+	u.engine = e
+	return e, ""
+}
