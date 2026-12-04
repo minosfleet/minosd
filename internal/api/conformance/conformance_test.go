@@ -63,6 +63,7 @@ func TestContract(t *testing.T) {
 		t.Run("apply requests", func(t *testing.T) { testApply(t, h) })
 		t.Run("agent updates", func(t *testing.T) { testAgentUpdates(t, h) })
 		t.Run("upgrade requests", func(t *testing.T) { testUpgrades(t, h) })
+		t.Run("upgrade targets", func(t *testing.T) { testUpgradeTargets(t, h) })
 		t.Run("history", func(t *testing.T) { testHistory(t, h) })
 		t.Run("revert", func(t *testing.T) { testRevert(t, h) })
 		t.Run("notifications", func(t *testing.T) { testNotifications(t, h) })
@@ -2335,6 +2336,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) {
 			r, err := h.c.GetClusterSettingsWithResponse(ctx, cl.Id)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetUpgradeTargetsWithResponse(ctx, cl.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) { return code(machines, nil) },

@@ -149,6 +149,9 @@ var rules = map[string]rule{
 	"getUpgradeRequest":    {role: Viewer, where: onCluster, param: "clusterId"},
 	"cancelUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
 	"resumeUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
+	// The versions an upgrade request may name, with the hub's checks of
+	// each, read by the cluster's viewers like its health.
+	"getUpgradeTargets": {role: Viewer, where: onCluster, param: "clusterId"},
 
 	"listMachines":   {role: Viewer, where: anywhere},
 	"getMachine":     {role: Viewer, where: anywhere},

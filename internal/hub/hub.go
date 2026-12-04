@@ -38,6 +38,7 @@ import (
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/postgres"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 	"github.com/minosfleet/minosd/web"
 )
 
@@ -93,6 +94,10 @@ type APIOptions struct {
 	// process, which tells a cluster's agent at once of a request made or
 	// asked to stop. nil when this process has no link.
 	ApplyWord func(clusterID string)
+
+	// TalosVersions is passed to the API server: where the upgrade targets
+	// read the Talos versions. nil answers that the hub has no list.
+	TalosVersions upgradetargets.Source
 }
 
 // NewAPI assembles the public side: every request gets an id, a log line
@@ -116,7 +121,7 @@ func NewAPI(o APIOptions) (*API, error) {
 		return nil, err
 	}
 	srv, err := apiserver.New(apiserver.Options{Store: o.Store, Events: log, Auth: svc, Log: o.Log, Wake: o.Wake, ApplyWord: o.ApplyWord, Done: o.Done, KeepAlive: o.KeepAlive, AgentStale: o.AgentStale, AgentSilence: o.AgentSilence, GroupsMaxAge: o.Auth.GroupsMaxAge, Login: signIn,
-		BootstrapAdmin: o.Auth.BootstrapAdmin(), AttachLinks: o.AttachLinks, Audit: rec})
+		BootstrapAdmin: o.Auth.BootstrapAdmin(), AttachLinks: o.AttachLinks, Audit: rec, TalosVersions: o.TalosVersions})
 	if err != nil {
 		return nil, err
 	}
@@ -271,6 +276,24 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 				return
 			}
 			log.InfoContext(ctx, "the signature of the manage image was read; agent updates relay it", "image", cfg.AgentManageImage)
+		}()
+	}
+
+	// The list of Talos versions the upgrade targets offer: an operator's
+	// file is read now, and refused now when it is not a list; the
+	// factory's list is read in the background, so that the first read
+	// finds it.
+	versions, err := talosVersionsOf(cfg)
+	if err != nil {
+		return err
+	}
+	if f, ok := versions.(*upgradetargets.Factory); ok && cfg.Has(RoleAPI) {
+		go func() {
+			if _, err := f.Versions(ctx); err != nil && ctx.Err() == nil {
+				log.WarnContext(ctx, "the list of Talos versions could not be read from the image factory: the upgrade targets answer 502 until it can be (it is read again a minute after a failure); give talos-versions-file for a hub with no way to it", "factory", cfg.TalosFactoryURL, "error", err.Error())
+				return
+			}
+			log.InfoContext(ctx, "the list of Talos versions was read from the image factory", "factory", cfg.TalosFactoryURL)
 		}()
 	}
 
@@ -465,12 +488,13 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 				default:
 				}
 			},
-			Done:         streamsDone,
-			Interface:    ui,
-			AgentStale:   cfg.AgentStale,
-			AgentSilence: cfg.AgentSilence,
-			AttachLinks:  links,
-			ApplyWord:    applyWordOf(agents),
+			Done:          streamsDone,
+			Interface:     ui,
+			AgentStale:    cfg.AgentStale,
+			AgentSilence:  cfg.AgentSilence,
+			AttachLinks:   links,
+			ApplyWord:     applyWordOf(agents),
+			TalosVersions: versions,
 		})
 		if err != nil {
 			return err
@@ -757,4 +781,16 @@ func applyWordOf(agents *link.Server) func(string) {
 		return nil
 	}
 	return agents.ApplyWord
+}
+
+// talosVersionsOf returns the source of Talos versions the configuration
+// names: the file when one is given, else the factory, else none.
+func talosVersionsOf(cfg *Config) (upgradetargets.Source, error) {
+	switch {
+	case cfg.TalosVersionsFile != "":
+		return upgradetargets.NewFile(cfg.TalosVersionsFile)
+	case cfg.TalosFactoryURL != "":
+		return upgradetargets.NewFactory(cfg.TalosFactoryURL, nil)
+	}
+	return nil, nil
 }

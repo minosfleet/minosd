@@ -37,6 +37,7 @@ import (
 	"github.com/minosfleet/minosd/internal/hub/events"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // Limits the contract states.
@@ -107,6 +108,10 @@ type Server struct {
 	// applyWord tells the agent link of this process that an apply request
 	// of a cluster was made, or asked to stop; nil tells nobody.
 	applyWord func(clusterID string)
+
+	// versions is the list of Talos versions the upgrade targets offer;
+	// nil answers that the hub has none.
+	versions upgradetargets.Source
 }
 
 var _ server.StrictServerInterface = (*Server)(nil)
@@ -169,6 +174,11 @@ type Options struct {
 	// agent link of the same process tells the cluster's agent at once
 	// (link.Server.ApplyWord). The agent's poll stays without it.
 	ApplyWord func(clusterID string)
+
+	// TalosVersions is where the upgrade targets read the Talos versions
+	// (the image factory, or the operator's file); without it the read
+	// answers that the hub has no list.
+	TalosVersions upgradetargets.Source
 }
 
 // New returns a server.
@@ -202,7 +212,8 @@ func New(o Options) (*Server, error) {
 	return &Server{
 		store: o.Store, events: o.Events, auth: o.Auth, log: o.Log, keepAlive: o.KeepAlive, wake: o.Wake, done: o.Done, stale: o.AgentStale, silence: o.AgentSilence,
 		groupsMaxAge: o.GroupsMaxAge, login: o.Login, bootstrap: o.BootstrapAdmin, attach: o.AttachLinks, audit: o.Audit, applyLost: o.ApplyLost, applyWord: o.ApplyWord,
-		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+		versions: o.TalosVersions,
+		now:      func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}, nil
 }
 
