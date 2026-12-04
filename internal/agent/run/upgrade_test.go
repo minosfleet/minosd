@@ -1,0 +1,502 @@
+package run
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/hub/apiserver"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+func (s *scripted) ReportUpgrade(_ context.Context, epoch uint64, stream string, p linkclient.UpgradeProgress) (bool, error) {
+	s.mu.Lock()
+	answer := s.upgradeAnswer
+	s.note("upgraded epoch=%d request=%s phase=%d machines=%d reason=%s", epoch, p.Request, p.Phase, len(p.Machines), p.Reason)
+	s.mu.Unlock()
+	stop, err := false, error(nil)
+	if answer != nil {
+		stop, err = answer(p)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil {
+		s.upgraded = append(s.upgraded, p)
+	}
+	return stop, err
+}
+
+func (s *scripted) upgradeReports() []linkclient.UpgradeProgress {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]linkclient.UpgradeProgress(nil), s.upgraded...)
+}
+
+const upRequest = "up-000000000000000000000001"
+
+// upgrader is a fake of the manage build's Upgrader: Ready answers ready;
+// each run calls body, which drives the control as an engine would.
+type upgrader struct {
+	mu     sync.Mutex
+	ready  error
+	readys int
+	runs   []linkclient.UpgradeOffer
+	body   func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress
+}
+
+func (u *upgrader) Ready(context.Context) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.readys++
+	return u.ready
+}
+
+func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, ctl UpgradeControl) linkclient.UpgradeProgress {
+	u.mu.Lock()
+	u.runs = append(u.runs, offer)
+	body := u.body
+	u.mu.Unlock()
+	if body == nil {
+		return linkclient.UpgradeProgress{Request: offer.Request, Phase: linkclient.UpgradeEnded}
+	}
+	return body(ctx, ctl)
+}
+
+func (u *upgrader) count() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return len(u.runs)
+}
+
+func upOffer() linkclient.ApplyOffer {
+	return linkclient.ApplyOffer{Upgrade: &linkclient.UpgradeOffer{Request: upRequest, ToVersion: "v1.14.7", Drain: true, DrainTimeout: 10 * time.Minute}}
+}
+
+func step(state string) linkclient.UpgradeProgress {
+	return linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradeRunning,
+		Machines: []linkclient.UpgradeMachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: state}}}
+}
+
+func upgrading(f *fixture, u *upgrader) {
+	managing(f, newEngine())
+	f.agent.cfg.Upgrade = u
+}
+
+// The agent says in its Hello that it runs upgrade requests only when it
+// runs the manage build in the manage mode and its Upgrader is ready now;
+// otherwise it says nothing of them, logs why once, and asks for none.
+func TestTheHelloSaysUpgradeRequestsOnlyWhenReady(t *testing.T) {
+	said := func(link *scripted) (yes, no int) {
+		for _, c := range link.log() {
+			if !strings.HasPrefix(c, "hello ") {
+				continue
+			}
+			if strings.Contains(c, " upgrades=true") {
+				yes++
+			} else {
+				no++
+			}
+		}
+		return yes, no
+	}
+	t.Run("ready", func(t *testing.T) {
+		link := &scripted{has: true, applyRequests: true, upgradeRequests: true}
+		f := newFixture(t, link)
+		upgrading(f, &upgrader{})
+		f.start()
+		f.eventually("an upgrade poll", func() bool { return upgradePolls(link) > 0 })
+		f.end()
+		if yes, no := said(link); yes == 0 || no != 0 {
+			t.Errorf("Hellos with upgrades %d, without %d", yes, no)
+		}
+	})
+	t.Run("not ready", func(t *testing.T) {
+		link := &scripted{has: true, applyRequests: true, upgradeRequests: true, hellos: []helloAnswer{{err: linkclient.ErrBusy}, {err: linkclient.ErrBusy}}}
+		f := newFixture(t, link)
+		u := &upgrader{ready: errors.New("the agent's account lacks a right")}
+		upgrading(f, u)
+		f.start()
+		f.eventually("three Hellos and polls", func() bool { return link.count("hello ") >= 3 && link.count("poll ") > 0 })
+		f.end()
+		if yes, _ := said(link); yes != 0 {
+			t.Errorf("an agent not ready said it runs upgrade requests %d times", yes)
+		}
+		if n := upgradePolls(link); n != 0 {
+			t.Errorf("an agent not ready asked for upgrade requests %d times", n)
+		}
+		if n := strings.Count(f.logs.String(), "does not say that it runs upgrade requests"); n != 1 {
+			t.Errorf("why was logged %d times:\n%s", n, f.logs)
+		}
+	})
+	t.Run("observe mode", func(t *testing.T) {
+		link := &scripted{has: true, applyRequests: true, upgradeRequests: true}
+		f := newFixture(t, link)
+		u := &upgrader{}
+		f.agent.cfg.Upgrade = u // without the apply engine: the observe mode
+		f.start()
+		f.eventually("several snapshots", func() bool { return link.count("send ") >= 3 })
+		f.end()
+		if yes, _ := said(link); yes != 0 || u.readys != 0 {
+			t.Errorf("an agent that observes said upgrades %d times, asked ready %d times", yes, u.readys)
+		}
+	})
+	t.Run("after an agent update", func(t *testing.T) {
+		link := &scripted{has: true, applyRequests: true, upgradeRequests: true}
+		f := newFixture(t, link)
+		upgrading(f, &upgrader{})
+		f.agent.updated = true
+		f.start()
+		f.eventually("several snapshots", func() bool { return link.count("send ") >= 3 })
+		f.end()
+		if yes, _ := said(link); yes != 0 {
+			t.Errorf("an agent that took an update said upgrades %d times", yes)
+		}
+	})
+}
+
+func upgradePolls(link *scripted) int {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+	return link.upgradePolls
+}
+
+// An offer starts one run; the same request given again while it runs
+// (the answer that took it may have been lost) is the same run, never a
+// second one; another offer while it runs is not taken.
+func TestAnOfferStartsOneRun(t *testing.T) {
+	again := upOffer()
+	other := upOffer()
+	other.Upgrade = &linkclient.UpgradeOffer{Request: "up-000000000000000000000002", ToVersion: "v1.14.7"}
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true,
+		offers: []linkclient.ApplyOffer{upOffer(), again, other, {Request: "ar-000000000000000000000001", IntentVersion: 1, IntentDigest: offerDigest}}}
+	f := newFixture(t, link)
+	release := make(chan struct{})
+	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		ctl.Report(step("installing"))
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return step("done")
+	}}
+	upgrading(f, u)
+	f.start()
+	f.eventually("every offer polled", func() bool {
+		link.mu.Lock()
+		defer link.mu.Unlock()
+		return len(link.offers) == 0
+	})
+	f.eventually("a report", func() bool { return len(link.upgradeReports()) > 0 })
+	close(release)
+	f.eventually("the end", func() bool {
+		r := link.upgradeReports()
+		return len(r) > 0 && r[len(r)-1].Phase == linkclient.UpgradeEnded
+	})
+	f.end()
+	if n := u.count(); n != 1 {
+		t.Errorf("%d runs", n)
+	}
+	if n := link.count("applied "); n != 0 {
+		t.Errorf("an apply request was run beside the upgrade: %d reports", n)
+	}
+	for _, p := range link.upgradeReports() {
+		if p.Request != upRequest {
+			t.Errorf("a report of %s", p.Request)
+		}
+	}
+}
+
+// Every change of the run is reported, and the last report is repeated
+// while nothing changes; Proceed and Taken return only once a report made
+// after them was taken, the first report included.
+func TestProceedWaitsForATakenReport(t *testing.T) {
+	var mu sync.Mutex
+	hold := true
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}
+	link.upgradeAnswer = func(linkclient.UpgradeProgress) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if hold {
+			return false, errors.New("the hub did not answer")
+		}
+		return false, nil
+	}
+	f := newFixture(t, link)
+	proceeded := make(chan time.Time, 2)
+	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		ctl.Report(step("pending"))
+		if err := ctl.Proceed(ctx); err != nil {
+			return step("skipped")
+		}
+		proceeded <- time.Now()
+		ctl.Report(step("rebooting"))
+		if err := ctl.Taken(ctx); err != nil {
+			return step("installedNotRebooted")
+		}
+		proceeded <- time.Now()
+		<-ctx.Done()
+		return step("done")
+	}}
+	upgrading(f, u)
+	f.agent.cfg.UpgradeFence = time.Hour
+	f.start()
+	f.eventually("reports tried", func() bool { return link.count("upgraded ") >= 3 })
+	select {
+	case <-proceeded:
+		t.Fatal("Proceed returned while no report was taken")
+	default:
+	}
+	mu.Lock()
+	hold = false
+	mu.Unlock()
+	var first time.Time
+	select {
+	case first = <-proceeded:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Proceed did not return after a report was taken")
+	}
+	select {
+	case at := <-proceeded:
+		// Taken returned after a report that says rebooting was taken.
+		var rebooting bool
+		for _, p := range link.upgradeReports() {
+			rebooting = rebooting || (len(p.Machines) == 1 && p.Machines[0].State == "rebooting")
+		}
+		if !rebooting || at.Before(first) {
+			t.Errorf("Taken returned without the report of rebooting taken: %v", link.upgradeReports())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Taken did not return")
+	}
+	// Nothing changes now; the last report is repeated.
+	n := len(link.upgradeReports())
+	f.eventually("the report repeated", func() bool { return len(link.upgradeReports()) >= n+3 })
+	f.end()
+}
+
+// A report answered "stop" calls the run off before it counts as taken:
+// a Proceed waiting for it returns the call-off, never a taken report.
+func TestStopEndsTheUpgradeRun(t *testing.T) {
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}
+	link.upgradeAnswer = func(p linkclient.UpgradeProgress) (bool, error) { return p.Phase != linkclient.UpgradeEnded, nil }
+	f := newFixture(t, link)
+	got := make(chan error, 1)
+	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		ctl.Report(step("pending"))
+		err := ctl.Proceed(ctx)
+		got <- err
+		if err != nil {
+			return linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradeEnded, Reason: "canceled",
+				Machines: []linkclient.UpgradeMachineStep{{Machine: "10.5.0.2", State: "skipped", Reason: "canceled"}}}
+		}
+		return step("done")
+	}}
+	upgrading(f, u)
+	f.start()
+	select {
+	case err := <-got:
+		if err == nil {
+			t.Fatal("Proceed passed a stop")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Proceed did not return")
+	}
+	f.eventually("the end reported", func() bool {
+		r := link.upgradeReports()
+		return len(r) > 0 && r[len(r)-1].Phase == linkclient.UpgradeEnded && r[len(r)-1].Reason == "canceled"
+	})
+	f.end()
+}
+
+// The resume of the pause comes in the reply of a poll, and one that comes
+// before the run reaches its pause is kept for it.
+func TestAResumeIsLatched(t *testing.T) {
+	resume := linkclient.ApplyOffer{Resume: &linkclient.UpgradeResume{Request: upRequest}}
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer(), resume}}
+	f := newFixture(t, link)
+	resumed := make(chan error, 1)
+	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		ctl.Report(step("done"))
+		// The pause is reached only after the resume was polled.
+		for {
+			link.mu.Lock()
+			n := len(link.offers)
+			link.mu.Unlock()
+			if n == 0 {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(20 * time.Millisecond)
+		ctl.Report(linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradePaused, Machines: step("done").Machines})
+		resumed <- ctl.Resume(ctx)
+		return step("done")
+	}}
+	upgrading(f, u)
+	f.start()
+	select {
+	case err := <-resumed:
+		if err != nil {
+			t.Errorf("the resume: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the resume that came before the pause was lost")
+	}
+	f.end()
+	// A resume of another request is not this run's.
+	link = &scripted{has: true, applyRequests: true, upgradeRequests: true,
+		offers: []linkclient.ApplyOffer{upOffer(), {Resume: &linkclient.UpgradeResume{Request: "up-000000000000000000000009"}}}}
+	f = newFixture(t, link)
+	u = &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		ctl.Report(linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradePaused, Machines: step("done").Machines})
+		rctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		defer cancel()
+		resumed <- ctl.Resume(rctx)
+		return step("done")
+	}}
+	upgrading(f, u)
+	f.start()
+	select {
+	case err := <-resumed:
+		if err == nil {
+			t.Error("a resume of another request resumed the run")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no answer")
+	}
+	f.end()
+}
+
+// The run is fenced, and changes no machine, when the hub has taken none
+// of its reports for UpgradeFence counted from when the last taken one was
+// sent; and at once when the term ends (the Lease is lost).
+func TestTheFenceEndsWithinItsTime(t *testing.T) {
+	const fence = 300 * time.Millisecond
+	t.Run("silence", func(t *testing.T) {
+		var mu sync.Mutex
+		var lastTaken time.Time
+		quiet := false
+		link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}
+		link.upgradeAnswer = func(linkclient.UpgradeProgress) (bool, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if quiet {
+				return false, errors.New("the hub did not answer")
+			}
+			lastTaken = time.Now()
+			return false, nil
+		}
+		f := newFixture(t, link)
+		fenced := make(chan time.Time, 1)
+		u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+			ctl.Report(step("installing"))
+			<-ctl.Fence.Done()
+			fenced <- time.Now()
+			if ctx.Err() == nil {
+				t.Error("the run's context outlived the fence")
+			}
+			return step("failed")
+		}}
+		upgrading(f, u)
+		f.agent.cfg.UpgradeFence = fence
+		f.start()
+		f.eventually("reports taken", func() bool { return len(link.upgradeReports()) >= 3 })
+		mu.Lock()
+		quiet = true
+		mu.Unlock()
+		select {
+		case at := <-fenced:
+			mu.Lock()
+			last := lastTaken
+			mu.Unlock()
+			// The last taken report was sent before it was taken: the fence
+			// is at most UpgradeFence after the take.
+			if d := at.Sub(last); d > fence+50*time.Millisecond {
+				t.Errorf("fenced %v after the last report taken, want at most %v", d, fence)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the run was never fenced")
+		}
+		f.end()
+	})
+	t.Run("the Lease is lost", func(t *testing.T) {
+		link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}
+		f := newFixture(t, link)
+		fenced := make(chan struct{})
+		u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+			ctl.Report(step("installing"))
+			<-ctl.Fence.Done()
+			close(fenced)
+			return step("failed")
+		}}
+		upgrading(f, u)
+		f.agent.cfg.UpgradeFence = time.Hour
+		f.start()
+		f.eventually("a report taken", func() bool { return len(link.upgradeReports()) >= 1 })
+		f.end()
+		select {
+		case <-fenced:
+		case <-time.After(time.Second):
+			t.Fatal("the run outlived the term")
+		}
+		// Its end is not reported: the next session takes the run over.
+		for _, p := range link.upgradeReports() {
+			if p.Phase == linkclient.UpgradeEnded {
+				t.Errorf("the end was reported after the term: %+v", p)
+			}
+		}
+	})
+	t.Run("the session is over", func(t *testing.T) {
+		link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}
+		var mu sync.Mutex
+		fencedOnce := false
+		link.upgradeAnswer = func(linkclient.UpgradeProgress) (bool, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if !fencedOnce {
+				fencedOnce = true
+				return false, linkclient.ErrFenced
+			}
+			return false, nil
+		}
+		f := newFixture(t, link)
+		fenced := make(chan error, 1)
+		u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+			ctl.Report(step("installing"))
+			<-ctl.Fence.Done()
+			fenced <- context.Cause(ctl.Fence)
+			return step("failed")
+		}}
+		upgrading(f, u)
+		f.agent.cfg.UpgradeFence = time.Hour
+		f.start()
+		select {
+		case err := <-fenced:
+			if !errors.Is(err, errFenceSession) {
+				t.Errorf("fenced for %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("a run whose session is over was not fenced")
+		}
+		f.end()
+		if n := u.count(); n != 1 {
+			t.Errorf("%d runs", n)
+		}
+	})
+}
+
+// The fence comes before the hub's takeover can: the hub gives a run to
+// another session only after two minutes without a report, and the fence
+// leaves time for the calls it cuts to end.
+func TestTheFenceIsBelowTheHubsQuiet(t *testing.T) {
+	if margin := apiserver.UpgradeTakeoverQuiet - UpgradeFence; margin < 30*time.Second {
+		t.Errorf("the fence %v leaves %v before the hub's quiet %v", UpgradeFence, margin, apiserver.UpgradeTakeoverQuiet)
+	}
+	// The report is repeated well inside the fence.
+	if applyBeat*4 > UpgradeFence {
+		t.Errorf("the report is repeated every %v: too few inside the fence %v", applyBeat, UpgradeFence)
+	}
+}

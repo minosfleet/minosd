@@ -117,6 +117,14 @@ type scripted struct {
 	agentUpdates bool
 	updated      []string
 	updateErrs   []error
+	// upgradeRequests makes the session say that the hub takes upgrade
+	// requests, when the Hello said the agent runs them; upgradePolls
+	// counts the polls that said so; upgraded are the upgrade reports;
+	// upgradeAnswer, when set, answers each of them.
+	upgradeRequests bool
+	upgradePolls    int
+	upgraded        []linkclient.UpgradeProgress
+	upgradeAnswer   func(p linkclient.UpgradeProgress) (stop bool, err error)
 }
 
 func (s *scripted) Binding() string {
@@ -252,6 +260,9 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 		// line as it was.
 		update = fmt.Sprintf(" image=%s updates=%v", h.Image, h.Updates)
 	}
+	if h.Upgrades {
+		update += " upgrades=true"
+	}
 	s.note("hello stream=%s manage=%v version=%s gen=%s buffered=%d..%d%s", h.Stream, h.Manage, h.AgentVersion, h.KeyGeneration, h.BufferedLow, h.BufferedHigh, update)
 	if s.lapsed() {
 		return linkclient.Session{}, linkclient.ErrExpired
@@ -267,7 +278,8 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 		}
 	}
 	s.epoch++
-	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates}, nil
+	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
+		UpgradeRequests: s.upgradeRequests && h.Upgrades}, nil
 }
 
 func (s *scripted) SendSnapshot(_ context.Context, epoch uint64, snap linkclient.Snapshot, from int) (int, error) {

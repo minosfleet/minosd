@@ -622,7 +622,8 @@ type Hello struct {
 	// manage mode.
 	Updates bool
 	// Upgrades says that the agent runs upgrade requests: only in the
-	// manage mode. No agent of this version says it.
+	// manage mode, and only when its own pod is named to it and its account
+	// has the rights of the manage mode's ClusterRole.
 	Upgrades bool
 }
 

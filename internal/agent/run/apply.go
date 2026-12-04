@@ -176,6 +176,9 @@ func (a *Agent) applyStep(ctx context.Context) (wait time.Duration, ended bool) 
 	if a.run != nil {
 		return a.reportRun(ctx, woken)
 	}
+	if wait, ended, ok := a.upgradeStep(ctx, woken); ok {
+		return wait, ended
+	}
 	if a.updateReport != nil {
 		return a.reportUpdate(ctx)
 	}
@@ -188,21 +191,24 @@ func (a *Agent) applyStep(ctx context.Context) (wait time.Duration, ended bool) 
 		return 0, false
 	}
 	a.nextPoll = a.now().Add(a.cfg.ApplyPoll)
-	var (
-		offer linkclient.ApplyOffer
-		ok    bool
-		err   error
-	)
-	err = a.call(func() (err error) {
-		offer, ok, err = a.cfg.Link.ApplyPoll(ctx, a.epoch, a.stream)
-		return err
-	})
+	offer, ok, began, err := a.poll(ctx)
 	if done, w, ended := a.applyAnswer(ctx, "asking for an apply request", err); done || !ok {
 		return w, ended
 	}
 	if offer.Update != nil {
 		a.update(ctx, *offer.Update)
 		return a.reportUpdate(ctx)
+	}
+	switch {
+	case offer.Upgrade != nil && a.upgrades() && a.upgradeRequests:
+		a.startUpgrade(ctx, *offer.Upgrade, began)
+		return 0, false
+	case offer.Upgrade != nil, offer.Resume != nil:
+		// Not an answer this agent asked for: the poll said whether it
+		// takes upgrade requests (linkclient refuses them otherwise), and
+		// a resume names a run this agent does not follow.
+		a.log.Warn("agent: the hub gave an upgrade request, or its resume, that this agent does not run; it is not taken")
+		return 0, false
 	}
 	a.start(ctx, offer)
 	return a.reportRun(ctx, true)
@@ -394,7 +400,7 @@ func (a *Agent) applyAnswer(ctx context.Context, what string, err error) (done b
 // applyWait shortens the loop's wait while a run is followed or a poll is
 // due.
 func (a *Agent) applyWait(wait time.Duration) time.Duration {
-	if a.run != nil {
+	if a.run != nil || a.up != nil {
 		// Also without a session: the silence is watched.
 		return min(wait, applyTick, a.cfg.ApplyBeat)
 	}

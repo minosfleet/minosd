@@ -49,9 +49,14 @@ type Link interface {
 	Intent(ctx context.Context, epoch uint64, stream string) (in linkclient.Intent, ok bool, err error)
 	// ReportIntent sends one machine's comparison in the session.
 	ReportIntent(ctx context.Context, epoch uint64, stream string, r linkclient.IntentReport) error
-	// ApplyPoll asks for the next apply request in the session; ok is
-	// false when none waits.
-	ApplyPoll(ctx context.Context, epoch uint64, stream string) (offer linkclient.ApplyOffer, ok bool, err error)
+	// Poll asks for the next apply request, agent update, upgrade request
+	// or resume of one in the session; ok is false when none waits.
+	// upgrades says whether the agent said in the session that it runs
+	// upgrade requests: without it an upgrade request is not an answer.
+	Poll(ctx context.Context, epoch uint64, stream string, upgrades bool) (offer linkclient.ApplyOffer, ok bool, err error)
+	// ReportUpgrade reports the upgrade request the agent runs; stop says
+	// that the run stops.
+	ReportUpgrade(ctx context.Context, epoch uint64, stream string, p linkclient.UpgradeProgress) (stop bool, err error)
 	// ReportApply reports the request the agent runs; stop says that the
 	// run stops.
 	ReportApply(ctx context.Context, epoch uint64, stream string, p linkclient.ApplyProgress) (stop bool, err error)
@@ -160,6 +165,12 @@ type Config struct {
 	// build: it reads the agent's own image for every Hello and changes it
 	// when the hub offers an update. Only the manage build sets it.
 	Update Updater
+	// Upgrade, when set with Apply, runs upgrade requests: the agent says
+	// so in a Hello when it is ready (Upgrader.Ready). Only the manage
+	// build sets it.
+	Upgrade Upgrader
+	// UpgradeFence overrides UpgradeFence; tests shorten it.
+	UpgradeFence time.Duration
 }
 
 // The states an agent says it is in.
@@ -255,6 +266,16 @@ type Agent struct {
 	updated  bool
 	nextPoll time.Time
 	run      *applyRun
+	// upgradeRequests says that this agent said in the session's Hello that
+	// it runs upgrade requests and the hub takes them; upgradeWhy is why it
+	// did not say so, as last logged. up is the upgrade request being run,
+	// until its goroutine ended and the hub took its end (or it was
+	// fenced); unread is when the first poll of the session whose answer
+	// was not read began, zero when none.
+	upgradeRequests bool
+	upgradeWhy      string
+	up              *upgradeRun
+	unread          time.Time
 	// applyWaits says that the hub of the session takes ApplyWait. words
 	// receives the epoch of a word the waiter heard, at most one held;
 	// woken says that a word of this session came and the next apply step
@@ -312,6 +333,7 @@ func New(cfg Config) (*Agent, error) {
 	def(&cfg.ApplyBeat, applyBeat)
 	def(&cfg.ApplySilence, applySilence)
 	def(&cfg.ApplyLastWord, applyLastWord)
+	def(&cfg.UpgradeFence, UpgradeFence)
 	a := &Agent{cfg: cfg, log: cfg.Log, now: cfg.Now, words: make(chan uint64, 1)}
 	if allowlist.HasForm(allowlist.FormatVersion, cfg.Version) {
 		a.version = cfg.Version
@@ -366,7 +388,7 @@ func name() string {
 // sent, a snapshot owed (A1, A7).
 func (a *Agent) newStream() {
 	a.stream, a.highestSent = name(), 0
-	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.applyRequests, a.applyWaits, a.agentUpdates = false, 0, false, false, false, false, false, false, false, false, false
+	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.applyRequests, a.applyWaits, a.agentUpdates, a.upgradeRequests = false, 0, false, false, false, false, false, false, false, false, false, false
 	a.pending, a.owed = nil, true
 }
 
@@ -407,8 +429,10 @@ func (a *Agent) Run(ctx context.Context) {
 	a.identity, a.session, a.stopped = false, false, ""
 	a.owed = true
 	// A run of this term ends with it: its context is this one. So does
-	// the wait for the hub's words.
+	// the wait for the hub's words, and an upgrade request's run, which
+	// changes no machine once the term is over.
 	defer a.endRun(ctx)
+	defer a.endUpgrade()
 	defer a.unfollow()
 	atOnce := 0
 	for ctx.Err() == nil {
@@ -441,6 +465,8 @@ func (a *Agent) Run(ctx context.Context) {
 // step does the one next thing and returns how long to wait before the
 // step after it.
 func (a *Agent) step(ctx context.Context) time.Duration {
+	// An upgrade request's run outside its session changes nothing more.
+	a.upgradeHeld()
 	switch {
 	case a.stopped != "":
 		// A stopped agent reports to nobody: its run is called off.
@@ -507,6 +533,7 @@ func (a *Agent) stop(ctx context.Context, err error) time.Duration {
 		a.log.Warn("agent: the hub's answer is final for this agent's certificate; the apply request it runs is called off", "request", a.run.request)
 		a.drop(a.run)
 	}
+	a.fenceUp(errFenceStopped)
 	a.session, a.pending = false, nil
 	a.deadBinding = a.cfg.Link.Binding()
 	switch {
@@ -754,13 +781,14 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// In the manage mode the agent says the image it runs, read from its
 	// own Deployment; one it cannot read is said as none.
 	image := a.ownImage(ctx)
+	upgrades := a.upgradesNow(ctx)
 	var sess linkclient.Session
 	err = a.call(func() (err error) {
 		// The buffer is empty: this agent buffers nothing. An empty
 		// buffer is one above the highest position sent.
 		sess, err = a.cfg.Link.Hello(ctx, linkclient.Hello{Stream: a.stream, KeyGeneration: gen,
 			BufferedLow: a.highestSent + 1, BufferedHigh: a.highestSent, AgentVersion: a.version, Manage: a.manage(),
-			Image: image, Updates: a.updates()})
+			Image: image, Updates: a.updates(), Upgrades: upgrades})
 		return err
 	})
 	switch {
@@ -810,13 +838,17 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// A report of an update is sent in the session it was offered in only.
 	a.agentUpdates, a.updateReport = sess.AgentUpdates, nil
 	a.applyWaits, a.woken = sess.ApplyWait, false
+	// Upgrade requests, when this agent said it runs them and the hub
+	// takes them. A run given in an earlier session changes nothing more.
+	a.upgradeRequests, a.unread = upgrades && sess.UpgradeRequests, time.Time{}
+	a.upgradeHeld()
 	// A snapshot read before this session is not sent in it: it is read
 	// anew. Another process of the agent may have published a newer one
 	// while this one did not hold the session, and a snapshot of another
 	// stream is not ordered against it.
 	a.pending, a.next = nil, 1
 	a.log.Info("agent: the hub granted a session", "epoch", sess.Epoch, "stream", a.stream, "numbered", sess.Numbered, "components", sess.Components, "settings", sess.Settings,
-		"manage", a.manage(), "applyRequests", sess.ApplyRequests, "applyWait", sess.ApplyWait, "agentUpdates", sess.AgentUpdates)
+		"manage", a.manage(), "applyRequests", sess.ApplyRequests, "applyWait", sess.ApplyWait, "agentUpdates", sess.AgentUpdates, "upgradeRequests", a.upgradeRequests)
 	return 0
 }
 
