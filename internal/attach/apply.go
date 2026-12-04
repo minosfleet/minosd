@@ -463,7 +463,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	// owner chooses first.
 	for _, e := range ns.Entries {
 		if (e.Kind == "Role" || e.Kind == "RoleBinding") && e.Name == ManageRBAC {
-			return fmt.Errorf("the agent is in the manage mode: %s is in the cluster. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's Role behind. To attach again, delete them first (\"kubectl -n %s delete rolebinding,role %s\" and \"kubectl delete clusterrolebinding,clusterrole %s\", or \"minosctl manage off\") and attach again: that leaves the agent in the observe mode. To stay in the manage mode, apply manage.yaml again after it (\"kubectl apply --server-side --field-manager=%s -f manage.yaml\"). Nothing was changed", e.ref(), Namespace, ManageRBAC, ManageRBAC, FieldManager)
+			return fmt.Errorf("the agent is in the manage mode: %s is in the cluster. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's Role behind. To attach again, run \"minosctl manage off\" first, or delete them yourself (%s: only what carries attach's mark) and attach again: that leaves the agent in the observe mode. To stay in the manage mode, apply manage.yaml again after it (\"kubectl apply --server-side --field-manager=%s -f manage.yaml\"). Nothing was changed", e.ref(), a.deleteManageRights(), FieldManager)
 		}
 	}
 
@@ -578,8 +578,8 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 			// No namespace, no agent: manage off cannot run; detach can.
 			way = "Run \"minosctl detach\" first, which removes it also without the namespace"
 		}
-		return fmt.Errorf("%s is in the cluster: the agent is, or was, in the manage mode. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's rights behind. %s, or delete it yourself (%s); one without attach's mark is not attach's: look at it first. Then attach again. %s",
-			clusterWide[0].ref(), way, a.command("delete", "clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io", ManageRBAC, "--ignore-not-found"), noMachine)
+		return fmt.Errorf("%s is in the cluster: the agent is, or was, in the manage mode. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's rights behind. %s, or delete attach's yourself (%s: they delete only what carries attach's mark; one without the mark is not attach's: look at it first). Then attach again. %s",
+			clusterWide[0].ref(), way, a.deleteManageRights(), noMachine)
 	}
 
 	// Everything is read: the plan is said, and nothing is changed unless

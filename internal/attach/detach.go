@@ -339,8 +339,8 @@ func (e *NamespaceLeftError) WayOut() string {
 			"If the namespace is to be your own from now on, \"minosctl detach --dry-run\" lists what is in it and what\n" +
 			"each control plane machine holds; nothing more is removed while the label is off. If the Talos feature is\n" +
 			"still on as attach wrote it, switch it off by hand. If the cluster was in the manage mode, its ClusterRole\n" +
-			"and ClusterRoleBinding " + ManageRBAC + " are outside the namespace and still there; delete them by hand:\n\n  " +
-			a.command("delete", "clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io", ManageRBAC, "--ignore-not-found") +
+			"and ClusterRoleBinding " + ManageRBAC + " are outside the namespace and still there; delete them by hand, only\n" +
+			"where they carry attach's mark:\n\n  " + a.command(append([]string{"delete", "clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io"}, markedOnly...)...) +
 			"\n\n" + ByHandPatches
 	}
 	var b strings.Builder

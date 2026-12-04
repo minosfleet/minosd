@@ -112,9 +112,9 @@ Back to the observe mode:
 
 ```sh
 kubectl --kubeconfig <kubeconfig> --context <context> \
-  -n minosd-system delete rolebinding,role minosd-agent-manage
+  -n minosd-system delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 kubectl --kubeconfig <kubeconfig> --context <context> \
-  delete clusterrolebinding,clusterrole minosd-agent-manage
+  delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 kubectl --kubeconfig <kubeconfig> --context <context> \
   apply --server-side --field-manager=minosctl -f agent.yaml
 ```
@@ -160,7 +160,7 @@ cannot know that the feature was off before. By hand:
    kubectl --kubeconfig <kubeconfig> --context <context> --namespace kube-system \
      delete rolebindings.v1.rbac.authorization.k8s.io,roles.v1.rbac.authorization.k8s.io minosd-agent-components
    kubectl --kubeconfig <kubeconfig> --context <context> \
-     delete clusterrolebinding,clusterrole minosd-agent-manage --ignore-not-found
+     delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
    ```
 
 2. Switch the feature off, on every control plane machine. No reboot. Skip

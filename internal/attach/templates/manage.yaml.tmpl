@@ -28,8 +28,8 @@
 # The agent of agent.yaml observes, holds no code that changes a machine,
 # and has no right to create anything. The way back:
 #
-#   kubectl -n minosd-system delete rolebinding,role minosd-agent-manage
-#   kubectl delete clusterrolebinding,clusterrole minosd-agent-manage
+#   kubectl -n minosd-system delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
+#   kubectl delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 #   kubectl apply --server-side --field-manager=minosctl -f agent.yaml
 #
 # "minosctl manage off" does all three. Detach removes the Role, the

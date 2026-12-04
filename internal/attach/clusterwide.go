@@ -179,9 +179,9 @@ func (e *ClusterWideLeftError) ByHand() string {
 		if err != nil {
 			continue
 		}
-		fmt.Fprintf(&b, "\n%s:\n  shows whether it is being deleted, and its finalizers:\n    %s\n  deletes it:\n    %s\n", o.ref(),
+		fmt.Fprintf(&b, "\n%s:\n  shows whether it is being deleted, and its finalizers:\n    %s\n  deletes it, only with attach's mark:\n    %s\n", o.ref(),
 			a.command(append(append([]string{"get"}, t...), "-o", "jsonpath={.metadata.deletionTimestamp} {.metadata.finalizers}")...),
-			a.command(append([]string{"delete"}, t...)...))
+			a.command(append([]string{"delete", t[0]}, markedOnly...)...))
 	}
 	return b.String()
 }
@@ -233,6 +233,19 @@ func (a *Access) detachClusterWide(ctx context.Context, w io.Writer, halted func
 	return nil, nil
 }
 
+// markedOnly are the selectors a printed delete of the manage mode's
+// rights carries: their name, and attach's mark, so that the command
+// deletes nothing that is not attach's.
+var markedOnly = []string{"--selector=" + LabelManagedBy + "=" + ManagedBy, "--field-selector=metadata.name=" + ManageRBAC}
+
+// deleteManageRights are the two commands, as the owner runs them, that
+// delete the manage mode's RoleBinding and Role, and its ClusterRoleBinding
+// and ClusterRole, only where they carry attach's mark.
+func (a *Access) deleteManageRights() string {
+	return a.command(append([]string{"--namespace", Namespace, "delete", "rolebindings.v1.rbac.authorization.k8s.io,roles.v1.rbac.authorization.k8s.io"}, markedOnly...)...) +
+		" and " + a.command(append([]string{"delete", "clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io"}, markedOnly...)...)
+}
+
 // drainRights are the rights of the manage mode's ClusterRole that write:
 // the agent's account must hold neither outside the manage mode.
 var drainRights = []struct{ verb, resource, subresource, words string }{
@@ -251,9 +264,8 @@ func (a *Access) refuseDrainRights(ctx context.Context, what string) error {
 			return fmt.Errorf("asking the cluster whether the agent's account may %s: %w. %s", q.words, err, what)
 		}
 		if may {
-			return fmt.Errorf("the agent's account (ServiceAccount %s/%s) may %s, a right of the manage mode only: something gives it that right, a ClusterRoleBinding that names it or a group it is in (an earlier minosctl's \"manage off\" leaves the ClusterRole %s and its binding: %s). Find it (%s) and remove it. %s",
-				Namespace, AgentName, q.words, ManageRBAC,
-				a.command("delete", "clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io", ManageRBAC, "--ignore-not-found"),
+			return fmt.Errorf("the agent's account (ServiceAccount %s/%s) may %s in every namespace (the cluster was asked for a request of no namespace and no object name), a right of the manage mode only: something gives it that right, a ClusterRoleBinding that names the account or a group it is in. When this release's \"minosctl manage on\" ran and an earlier minosctl's \"manage off\" followed, the manage mode's ClusterRole %s and its binding are still there: %s. Otherwise find the grant (%s) and remove it. %s",
+				Namespace, AgentName, q.words, ManageRBAC, a.deleteManageRights(),
 				a.command("get", "clusterrolebindings.v1.rbac.authorization.k8s.io", "-o", "wide"), what)
 		}
 	}
