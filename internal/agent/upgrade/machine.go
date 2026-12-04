@@ -317,7 +317,11 @@ func (r *run) finishMachine(ctx context.Context, en *entry) bool {
 	if en.uncordon && !r.uncordon(ctx, en) {
 		return false
 	}
-	r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Ended = Done, "", r.e.cfg.Now() })
+	why := Reason("")
+	if en.onlyNode {
+		why = ReasonOnlyNode
+	}
+	r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Ended = Done, why, r.e.cfg.Now() })
 	r.e.cfg.Log.Info("agent: upgrade: a machine runs the version", "machine", en.addr)
 	return true
 }
@@ -397,6 +401,24 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 		return r.giveUp(ctx, en, ReasonCanceled)
 	}
 	m := Machine{Address: en.addr, Hostname: en.hostname}
+	// A node that is the cluster's only Ready, schedulable node has nowhere
+	// to send its pods: a drain would leave the cluster's DNS and every
+	// workload Pending behind a cordon. It is neither cordoned nor drained,
+	// and the machine reboots as in a request without a drain.
+	if !en.uncordon {
+		actx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		alone, err := e.cfg.Nodes.Alone(actx, m)
+		cancel()
+		if err != nil {
+			return r.giveUp(ctx, en, ReasonCordon)
+		}
+		if alone {
+			en.onlyNode = true
+			e.cfg.Log.Info("agent: upgrade: the machine's node is the cluster's only one that takes pods; it is not cordoned or drained", "machine", en.addr)
+			r.set(en, func(s *MachineStep) { s.Reason = ReasonOnlyNode })
+			return true
+		}
+	}
 	// Cordoned is said before the call, with the word cordoning: a session
 	// that ends during it leaves a report from which the next one cannot
 	// tell who cordoned the node, and leaves it cordoned.
@@ -445,15 +467,19 @@ func (r *run) giveUp(_ context.Context, en *entry, why Reason) bool {
 
 // giveBack uncordons, as the run ends, the node of every machine whose
 // cordon is the request's (this run's, or the session's it took over:
-// cordonedByRun) and that ended in this run before it was asked to
-// reboot: an install skipped or failed, a drain blocked or failed, a
-// cordon that failed, a call-off, a stop, a refused takeover. Such a
-// machine still runs its old version. A run that ends at once because the
-// session it took over had ended a machine gives nothing back, and a
-// refusal before the takeover is judged gives nothing back: those nodes
-// stay cordoned (the safe side). A node cordoned before the request stays cordoned.
-// The machine keeps its reason; when the uncordon fails, the agent's log
-// says so and the node stays cordoned.
+// cordonedByRun) and for which no Reboot call was made, in this run or by
+// the session taken over (a step reported rebooting or checking): an
+// install skipped or failed, a drain blocked or failed, a cordon that
+// failed, a call-off, a stop, a reboot whose report was not taken, and a
+// refusal of the request after the cluster's members were read (of the
+// takeover, for the machines it read before it refused, or of the plan).
+// Such a machine still runs its old version. Nothing is given back after
+// the fence, by a refusal before the members were read, or by a run that
+// ends at once because the session it took over had ended a machine
+// (endedBefore): those nodes stay cordoned, the safe side. A node cordoned
+// before the request stays cordoned. The machine keeps its reason; when
+// the uncordon fails, the agent's log says so and the node stays
+// cordoned.
 func (r *run) giveBack() {
 	r.mu.Lock()
 	var held []*entry
@@ -506,9 +532,6 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 		return r.giveUp(ctx, en, ReasonCanceled)
 	}
 	e.cfg.Log.Info("agent: upgrade: rebooting a machine into the version", "machine", en.addr)
-	// From here the machine may reboot: its node is then uncordoned only
-	// when it ends done.
-	en.rebootAsked = true
 	whole := r.toEnd
 	// Its answer decides nothing (the boot ID does), but a refusal is asked
 	// once more before the wait. Right before each call the call-off and
@@ -523,11 +546,13 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 		if ctx.Err() != nil || !r.live() {
 			_ = t.Close()
 			if called == 0 {
-				en.rebootAsked = false
 				return r.giveUp(ctx, en, ReasonCanceled)
 			}
 			break
 		}
+		// From the first call on, the machine may reboot: its node is then
+		// uncordoned only when it ends done.
+		en.rebootAsked = true
 		called++
 		rctx, cancel := context.WithTimeout(whole, e.cfg.ReadTimeout)
 		err = t.Reboot(rctx, en.addr)
@@ -536,6 +561,11 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 		if err == nil {
 			break
 		}
+	}
+	if called == 0 {
+		// The Talos API could not be opened for the call: nothing was
+		// asked of the machine.
+		return r.giveUp(ctx, en, ReasonReboot)
 	}
 	ctx = whole
 	until := e.cfg.Now().Add(e.cfg.BootWait)

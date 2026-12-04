@@ -40,7 +40,10 @@ type entry struct {
 	rebootAsked bool
 	// begun says that this run began the machine.
 	begun bool
-	step  MachineStep
+	// onlyNode says that the machine's node is the cluster's only Ready,
+	// schedulable node: it was neither cordoned nor drained.
+	onlyNode bool
+	step     MachineStep
 }
 
 // installer is an installer image, by its digest, whose signature passed.
@@ -419,6 +422,9 @@ func (r *run) set(en *entry, change func(s *MachineStep)) {
 // the tests, like a client whose context ended, are not trusted to refuse).
 func (r *run) live() bool {
 	if r.ctl.Fence != nil && r.ctl.Fence.Err() != nil {
+		return false
+	}
+	if r.ctl.Live != nil && !r.ctl.Live() {
 		return false
 	}
 	return r.toEnd.Err() == nil

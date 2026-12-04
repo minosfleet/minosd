@@ -123,3 +123,38 @@ func TestOwnAddressIsThePodsNode(t *testing.T) {
 		t.Errorf("no pod named: %v", err)
 	}
 }
+
+// A node is alone when no other node is Ready and schedulable: a cordoned
+// or NotReady node does not take its pods.
+func TestAloneOnlyWithoutAnotherReadySchedulableNode(t *testing.T) {
+	notReady := node("worker-2", "10.0.1.12", false)
+	notReady.Status.Conditions[0].Status = corev1.ConditionFalse
+	n := func(objs ...runtime.Object) *Nodes {
+		t.Helper()
+		out, err := New(Config{Client: fake.NewClientset(objs...), Own: Pod{Namespace: agentNS, Name: agentPod, UID: "uid"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	cases := []struct {
+		name string
+		objs []runtime.Object
+		want bool
+	}{
+		{"one node", []runtime.Object{node("worker-1", machine.Address, false)}, true},
+		{"a tainted control plane is still Ready and schedulable by the field", []runtime.Object{node("worker-1", machine.Address, false), node("cp-1", "10.0.0.10", false)}, false},
+		{"the other is cordoned", []runtime.Object{node("worker-1", machine.Address, false), node("worker-2", "10.0.1.12", true)}, true},
+		{"the other is NotReady", []runtime.Object{node("worker-1", machine.Address, false), notReady}, true},
+		{"another one takes pods", []runtime.Object{node("worker-1", machine.Address, false), node("worker-2", "10.0.1.12", true), node("worker-3", "10.0.1.13", false)}, false},
+	}
+	for _, c := range cases {
+		got, err := n(c.objs...).Alone(context.Background(), machine)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %v, %v; want %v", c.name, got, err, c.want)
+		}
+	}
+	if _, err := n().Alone(context.Background(), machine); !errors.Is(err, ErrNoNode) {
+		t.Errorf("no node: %v", err)
+	}
+}

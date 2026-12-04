@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -233,4 +234,79 @@ func (p pullCuts) Pull(ctx context.Context, node, ref string) error {
 	err := p.ft.Pull(ctx, node, ref)
 	p.cut()
 	return err
+}
+
+// A machine whose node is the cluster's only one that takes pods is
+// neither cordoned nor drained, and says so; one where that cannot be read
+// is not rebooted.
+func TestTheOnlyNodeIsNotDrained(t *testing.T) {
+	c := newCluster(1, 0)
+	c.alone = map[string]bool{"10.0.0.10": true}
+	rep := engine(t, c, "10.0.0.10").Run(context.Background(), req(), Control{})
+	if rep.End != "" || states(rep)["10.0.0.10"] != "done/notDrainedOnlyNode" {
+		t.Fatalf("the one node: %q %v", rep.End, states(rep))
+	}
+	if got := append(c.written("cordon"), c.written("drain")...); len(got) != 0 {
+		t.Errorf("the only node was cordoned or drained: %v", got)
+	}
+	if got := c.written("reboot"); len(got) != 1 {
+		t.Errorf("reboots: %v", got)
+	}
+
+	c = newCluster(1, 0)
+	c.aloneFails = true
+	rep = engine(t, c, "10.0.0.10").Run(context.Background(), req(), Control{})
+	if got := states(rep)["10.0.0.10"]; got != "installedNotRebooted/cordonFailed" {
+		t.Errorf("unread: %s", got)
+	}
+	if got := append(c.written("cordon"), c.written("reboot")...); len(got) != 0 {
+		t.Errorf("a machine whose node could not be read was cordoned or rebooted: %v", got)
+	}
+}
+
+// Live is read before every change: a deadline passed by the clock ends
+// the run's changes, also before the fence's timer cut it.
+func TestLiveIsReadBeforeEveryChange(t *testing.T) {
+	c := newCluster(1, 1)
+	var live atomic.Bool
+	live.Store(true)
+	ctl := Control{Live: live.Load, Taken: func(context.Context) error { live.Store(false); return nil }}
+	engine(t, c, "10.0.1.10").Run(context.Background(), req(), ctl)
+	if got := c.written("reboot"); len(got) != 0 {
+		t.Errorf("rebooted past the deadline: %v", got)
+	}
+	if got := c.written("uncordon"); len(got) != 0 {
+		t.Errorf("uncordoned past the deadline: %v", got)
+	}
+}
+
+// A reboot that could not be asked (the Talos API did not open) leaves the
+// machine as it was: its node is given back.
+func TestARebootNeverAskedGivesTheNodeBack(t *testing.T) {
+	c := newCluster(1, 1)
+	opens := 0
+	e := engine(t, c, "10.0.1.10", func(cfg *Config) {
+		open := cfg.Open
+		cfg.Open = func(ctx context.Context) (Talos, error) {
+			c.mu.Lock()
+			rebooting := false
+			for _, w := range c.writes {
+				rebooting = rebooting || kindOf(w) == "taken"
+			}
+			c.mu.Unlock()
+			if rebooting {
+				opens++
+				return nil, errFake
+			}
+			return open(ctx)
+		}
+	})
+	rep := e.Run(context.Background(), req(), Control{Taken: takenLog(c, nil)})
+	if got := states(rep)["10.0.0.10"]; got != "installedNotRebooted/rebootNotSeen" {
+		t.Errorf("the control plane: %s", got)
+	}
+	eq(t, "uncordoned", c.written("uncordon"), []string{"10.0.0.10"})
+	if opens != 2 {
+		t.Errorf("the Talos API was asked %d times for the reboot, want 2", opens)
+	}
 }

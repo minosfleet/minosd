@@ -81,6 +81,10 @@ type cluster struct {
 	cordoned map[string]bool
 	// twice lists the first member twice.
 	twice bool
+	// alone are the nodes that are the cluster's only Ready, schedulable
+	// node, by address; aloneFails fails the question.
+	alone      map[string]bool
+	aloneFails bool
 }
 
 func newCluster(cps, workers int) *cluster {
@@ -384,6 +388,15 @@ func (n fn) Uncordon(_ context.Context, m Machine) error {
 	}
 	n.c.cordoned[m.Address] = false
 	return nil
+}
+
+func (n fn) Alone(_ context.Context, m Machine) (bool, error) {
+	n.c.mu.Lock()
+	defer n.c.mu.Unlock()
+	if n.c.aloneFails {
+		return false, errFake
+	}
+	return n.c.alone[m.Address], nil
 }
 
 func (n fn) Ready(_ context.Context, m Machine) (bool, error) {

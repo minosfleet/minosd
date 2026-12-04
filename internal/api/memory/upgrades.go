@@ -112,7 +112,7 @@ var machineUpgradeReasons = map[string]bool{
 	"otherInstaller": true, "notHealthyBefore": true, "versionChanged": true, "etcdUnhealthy": true, "pullFailed": true,
 	"installFailed": true, "installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true,
 	"bootIDUnread": true, "rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true,
-	"gatesFailed": true, "uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true,
+	"gatesFailed": true, "uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true, "notDrainedOnlyNode": true, "rightsMissing": true,
 }
 
 // upgradeUntouched are the states of a machine the run has not changed.
