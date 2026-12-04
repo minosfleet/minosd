@@ -16,13 +16,11 @@ package agentsig
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"sort"
 	"sync"
 	"time"
 
@@ -32,21 +30,16 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/minosfleet/minosd/internal/agentimage"
+	"github.com/minosfleet/minosd/internal/ocisig"
 )
 
-// What a cosign 3 image signature is among an image's referrers.
+// What a cosign 3 image signature is among an image's referrers
+// (internal/ocisig).
 const (
-	// BundleType is the artifact type, and the layer's media type, of a
-	// Sigstore bundle.
-	BundleType = "application/vnd.dev.sigstore.bundle.v0.3+json"
-	// predicateAnnotation names the bundle's predicate type on the
-	// referrer's descriptor.
-	predicateAnnotation = "dev.sigstore.bundle.predicateType"
-	// SignPredicate is the predicate type of an image signature; an SBOM
-	// attestation hangs off the same image with another (and is about a
-	// hundred times larger).
-	SignPredicate     = "https://sigstore.dev/cosign/sign/v1"
-	createdAnnotation = "org.opencontainers.image.created"
+	BundleType          = ocisig.BundleType
+	predicateAnnotation = ocisig.PredicateAnnotation
+	SignPredicate       = ocisig.SignPredicate
+	createdAnnotation   = ocisig.CreatedAnnotation
 )
 
 // FetchTimeout bounds one fetch from the registry.
@@ -60,9 +53,9 @@ const retryAfter = time.Minute
 // answers.
 var (
 	ErrNoImage     = errors.New("agentsig: this hub has no manage image of the agent (agent-manage-image)")
-	ErrNoSignature = errors.New("agentsig: the registry lists no cosign signature of the hub's manage image")
-	ErrTooLarge    = errors.New("agentsig: the signature bundle is larger than the hub relays")
-	ErrNotBundle   = errors.New("agentsig: the signature is not a Sigstore bundle")
+	ErrNoSignature = ocisig.ErrNoSignature
+	ErrTooLarge    = ocisig.ErrTooLarge
+	ErrNotBundle   = ocisig.ErrNotBundle
 )
 
 // Source gives the bundle of the hub's manage image.
@@ -127,18 +120,7 @@ func ReadFile(path string) ([]byte, error) {
 
 // form holds a bundle to what the hub relays: a JSON object of the bundle
 // media type, within the size.
-func form(b []byte) error {
-	if len(b) > agentimage.MaxBundle {
-		return ErrTooLarge
-	}
-	var head struct {
-		MediaType string `json:"mediaType"`
-	}
-	if err := json.Unmarshal(b, &head); err != nil || head.MediaType != BundleType {
-		return ErrNotBundle
-	}
-	return nil
-}
+func form(b []byte) error { return ocisig.Form(b, agentimage.MaxBundle) }
 
 // Registry reads the bundle from the registry of the image, and keeps it:
 // the image is pinned by digest, and its signature does not change.
@@ -247,79 +229,19 @@ func (r *Registry) fetch(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, ErrNoImage
 	}
-	opts := []remote.Option{remote.WithContext(ctx), remote.WithAuth(authn.Anonymous), remote.WithTransport(r.transport)}
-	idx, err := remote.Referrers(d, opts...)
+	bs, err := ocisig.Bundles(d, 1, agentimage.MaxBundle, remote.WithContext(ctx), remote.WithAuth(authn.Anonymous), remote.WithTransport(r.transport))
 	if err != nil {
-		return nil, fmt.Errorf("agentsig: the referrers of the hub's manage image could not be read from its registry: %w", err)
+		return nil, fmt.Errorf("agentsig: the hub's manage image: %w", err)
 	}
-	m, err := idx.IndexManifest()
-	if err != nil {
-		return nil, fmt.Errorf("agentsig: the referrers of the hub's manage image do not read: %w", err)
-	}
-	desc, ok := pick(m.Manifests)
-	if !ok {
-		return nil, ErrNoSignature
-	}
-	sig, err := remote.Get(d.Context().Digest(desc.Digest.String()), opts...)
-	if err != nil {
-		return nil, fmt.Errorf("agentsig: the signature's manifest could not be read: %w", err)
-	}
-	var sm v1.Manifest
-	if err := json.Unmarshal(sig.Manifest, &sm); err != nil {
-		return nil, ErrNotBundle
-	}
-	if len(sm.Layers) != 1 || string(sm.Layers[0].MediaType) != BundleType {
-		return nil, ErrNotBundle
-	}
-	if sm.Layers[0].Size > agentimage.MaxBundle {
-		return nil, ErrTooLarge
-	}
-	layer, err := remote.Layer(d.Context().Digest(sm.Layers[0].Digest.String()), opts...)
-	if err != nil {
-		return nil, fmt.Errorf("agentsig: the signature bundle could not be read: %w", err)
-	}
-	rc, err := layer.Compressed()
-	if err != nil {
-		return nil, fmt.Errorf("agentsig: the signature bundle could not be read: %w", err)
-	}
-	defer rc.Close()
-	// The reader checks the blob's digest when it reaches its end.
-	b, err := io.ReadAll(io.LimitReader(rc, agentimage.MaxBundle+1))
-	if err != nil {
-		return nil, fmt.Errorf("agentsig: the signature bundle could not be read: %w", err)
-	}
-	if _, err := io.Copy(io.Discard, rc); err != nil {
-		return nil, fmt.Errorf("agentsig: the signature bundle is not its digest: %w", err)
-	}
-	if err := form(b); err != nil {
-		return nil, err
-	}
-	return b, nil
+	return bs[0], nil
 }
 
-// pick chooses cosign's image signature among the referrers: the one
-// whose predicate type, as the referrer's annotation says it, is an image
-// signature; of several, the newest by its creation time, then by digest.
-// SBOM attestations are never fetched. The artifact type is not read here:
-// registries give it from the manifest's artifactType or from its config's
-// media type; that the referrer holds one Sigstore bundle is held when its
-// manifest is read.
+// pick chooses cosign's image signature among the referrers: the first of
+// ocisig.Pick's order, the newest.
 func pick(ds []v1.Descriptor) (v1.Descriptor, bool) {
-	var sigs []v1.Descriptor
-	for _, d := range ds {
-		if d.Annotations[predicateAnnotation] == SignPredicate && d.Size > 0 && d.Size <= 64<<10 {
-			sigs = append(sigs, d)
-		}
-	}
+	sigs := ocisig.Pick(ds)
 	if len(sigs) == 0 {
 		return v1.Descriptor{}, false
 	}
-	sort.Slice(sigs, func(i, j int) bool {
-		a, b := sigs[i].Annotations[createdAnnotation], sigs[j].Annotations[createdAnnotation]
-		if a != b {
-			return a > b
-		}
-		return sigs[i].Digest.String() < sigs[j].Digest.String()
-	})
 	return sigs[0], true
 }
