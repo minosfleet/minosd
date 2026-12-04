@@ -23,10 +23,13 @@ built.
   machine at a time ([upgrade requests](agent.md#upgrade-requests)); its
   pod must reach the image factory's registry. A machine is upgraded only
   with a factory installer: from its own schematic, or, when it has no
-  schematic and no extension, from the factory's empty schematic, or from
-  a schematic the request names and the owner acknowledges where it is not
-  the machine's own; one with extensions and no schematic (unless a
-  schematic is named), and one with secure boot, are refused
+  schematic and no extension on amd64, from the factory's empty schematic,
+  or from a schematic of official extensions only that the request names
+  and the owner acknowledges where it is not the machine's own; one with
+  extensions and no schematic, or with neither on another architecture
+  (unless a schematic is named), and one with secure boot, are refused.
+  On amd64 an image you built yourself without extensions (an overlay,
+  kernel arguments, your own kernel) cannot be told from a stock one
   ([which installer](agent.md#upgrade-requests)).
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),
@@ -45,7 +48,11 @@ not switch it on in production yet.
 - **Whoever controls the hub can change a cluster in the manage mode**,
   within the fields below, as with any management system: that is what the
   owner grants by switching it on. A compromised hub can then change the
-  cluster's configuration. The cluster's secrets still never leave it.
+  cluster's configuration, and through an upgrade request change a
+  machine's Talos version and its extensions (by naming a schematic of
+  official extensions), never its kernel arguments or overlay through a
+  schematic, which the agent refuses. The cluster's secrets still never
+  leave it.
   `minosctl manage off`, or deleting the Role, RoleBinding, ClusterRole
   and ClusterRoleBinding `minosd-agent-manage` and applying `agent.yaml`
   again, takes the grant

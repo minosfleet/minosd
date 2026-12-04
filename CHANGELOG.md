@@ -10,9 +10,14 @@ Each release upgrades in place from the previous one. Every version has
 - An upgrade request may name the image factory schematic of every chosen
   machine's installer (`schematic`) and acknowledge that machines whose own
   schematic differs change their extensions (`schematicOverride`). The
-  installer still comes from the factory, its signature checked for that
-  schematic. Without the acknowledgement the agent refuses such a machine
-  before any machine changes (`schematicNotAcknowledged`). New words: the
+  agent reads the schematic from the factory, checks its content against
+  the id and takes only official system extensions
+  (`schematicNotExtensionsOnly` otherwise: no kernel arguments, META,
+  embedded configuration or overlay). The installer still comes from the
+  factory, its signature checked for that schematic. Without the
+  acknowledgement the agent refuses such a machine before any machine
+  changes (`schematicNotAcknowledged`). Machines already at the target
+  keep theirs. New words: the
   rules `notASchematic` and `overrideWithoutSchematic`, the conflict
   `agentCannotNameSchematic` (an agent of an earlier release, which the hub
   never gives a named schematic).
@@ -29,9 +34,11 @@ Each release upgrades in place from the previous one. Every version has
   machines installed without the image factory and without extensions
   (Talos's own installer or image): the agent upgrades them with the
   factory's installer of the empty schematic, as `talosctl upgrade` does
-  by default, its signature checked as any other. A machine with
-  extensions and no schematic is refused with its own reason,
-  `extensionsNoSchematic`, which the console says in words.
+  by default on metal, its signature checked as any other, on amd64 only
+  (another architecture is refused, `stockOtherArch`: an image with an
+  overlay looks the same). A machine with extensions and no schematic is
+  refused with its own reason, `extensionsNoSchematic`, which the console
+  says in words.
 
 ### Upgrade notes
 

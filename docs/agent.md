@@ -383,29 +383,47 @@ and the drain above. The observe image holds none of it
   to a digest whose signature by the factory the agent checks. The
   schematic is the machine's own (`talosctl get imagefactoryschematics` on
   Talos 1.14, the `schematic` entry of `talosctl get extensions` on 1.13).
-  A machine with no schematic and no system extension at all (installed
-  from Talos's own installer or image, not from the factory) gets the
-  installer of the factory's empty schematic,
+  An amd64 machine with no schematic and no system extension at all
+  (installed from Talos's own installer or image, not from the factory)
+  gets the installer of the factory's empty schematic,
   `376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba`, the
-  one `talosctl upgrade` installs when no `--image` is given. A machine
-  with extensions and no schematic is refused before any machine changes
-  (`extensionsNoSchematic`): its extensions cannot be named from the
-  machine. Make a schematic with the same extensions at the factory and
-  upgrade it with talosctl (`talosctl upgrade --nodes NODE --image
-  factory.talos.dev/<platform>-installer/<schematic>:<version>`); from then
-  on it carries its schematic. An image you built yourself with an overlay
-  (a single-board computer) and no extension cannot be told from a stock
-  one: upgrade such machines with talosctl and their own installer.
-  Machines with secure boot are refused. A request may instead name one
-  schematic for every chosen machine (`schematic`): its installer comes
-  from the factory and is verified the same way, for that schematic. Where
-  it is not a machine's own (another schematic, extensions without one,
-  another factory), the machine's extensions change, and the agent refuses
-  the run before any machine changes (`schematicNotAcknowledged`) unless
-  the request acknowledges it (`schematicOverride`); a machine whose own
-  cannot be read is refused whatever was acknowledged. The agent says in
-  its Hello that it takes a named schematic (`upgrade_schematic`); the hub
-  gives such a request to no other agent.
+  one `talosctl upgrade` installs on metal when no `--image` is given; the
+  agent's log says so for each such machine. The same machine on another
+  architecture is refused (`stockOtherArch`): an image built with an
+  overlay (a single-board computer) has neither a schematic nor an
+  extension either. On amd64 any image you built yourself without
+  extensions (with an overlay, extra kernel arguments or your own kernel)
+  looks stock too and would get the plain installer: upgrade such
+  machines with talosctl and their own installer, or name their schematic
+  in the request. A machine with extensions and no schematic is refused
+  before any machine changes (`extensionsNoSchematic`): its extensions
+  cannot be named from the machine. This includes a 1.14 machine whose
+  `talosctl get extensions` lists a `schematic` entry with an empty
+  version and `talosctl get imagefactoryschematics` lists nothing. Make a
+  schematic with the same extensions at the factory and upgrade it with
+  talosctl (`talosctl upgrade --nodes NODE --image
+  factory.talos.dev/<platform>-installer/<schematic>:<version>`), or name
+  that schematic in the request; from then on it carries its schematic.
+  Machines with secure boot are refused.
+- **A named schematic.** A request may name one schematic for every
+  chosen machine (`schematic`). The agent reads it from the factory
+  (`GET https://factory.talos.dev/schematics/<id>`, at most 64 KiB, within
+  the registry's time bound), checks that the SHA-256 of the text is the
+  id, as the factory computes it, and takes only a schematic of official
+  system extensions: one with extra kernel arguments, META, an embedded
+  machine configuration, an overlay, a bootloader, secure boot or disk
+  image options, an owner, or any field the agent does not know, is
+  refused before any machine changes (`schematicNotExtensionsOnly`). The
+  installer comes from the factory and is verified the same way, for that
+  schematic. Where it is not a machine's own (another schematic,
+  extensions without one, a stock-looking machine that is not amd64,
+  another factory), the machine's extensions change, and the agent
+  refuses the run before any machine changes (`schematicNotAcknowledged`)
+  unless the request acknowledges it (`schematicOverride`); a machine
+  whose own cannot be read is refused whatever was acknowledged. A
+  machine already at the target is passed over and keeps its schematic.
+  The agent says in its Hello that it takes a named schematic
+  (`upgrade_schematic`); the hub gives such a request to no other agent.
 - **Limits.** An install that the fence cuts may go on inside Talos: the
   next session installs the same verified digest again, which Talos may
   refuse while the first one runs (the machine then fails, and the request
