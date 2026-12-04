@@ -3,6 +3,11 @@ package apiserver
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -148,6 +153,12 @@ func newUpFixture(t *testing.T) *upFixture {
 			return err
 		}
 		if err := q.InsertLinkBinding(ctx, f.binding, "cl-1", 1); err != nil {
+			return err
+		}
+		// One machine in the view, named by its address: a request of
+		// every machine is given for it.
+		id := MachineID("cl-1", "10.5.0.2")
+		if err := q.UpsertMachine(ctx, store.Machine{ID: id, ClusterID: "cl-1", Doc: `{"id":"` + id + `","addresses":["10.5.0.2"]}`}); err != nil {
 			return err
 		}
 		_, err := q.ActivateLinkBinding(ctx, f.binding)
@@ -361,5 +372,85 @@ func TestNothingElseIsGivenWhileAnUpgradeIsOpen(t *testing.T) {
 	end(up.Id)
 	if !updateOffer() {
 		t.Error("the agent update was not given after the upgrade request ended")
+	}
+}
+
+// The reasons a report may give a machine are the agent's: the closed list
+// of its upgrade engine (internal/agent/upgrade, Reasons), read from its
+// source so that neither package imports the other. The engine is not in
+// every tree yet: the test says so and passes without it, and fails when
+// the file is there and its list cannot be read.
+func TestTheMachineReasonsAreTheEngines(t *testing.T) {
+	const engine = "../../agent/upgrade/upgrade.go"
+	src, err := os.ReadFile(engine)
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skip("the agent's upgrade engine is not in this tree: " + engine)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), engine, src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The values of the engine's constants of type Reason, by name.
+	values := map[string]string{}
+	var list []string
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, sp := range g.Specs {
+			v, ok := sp.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, n := range v.Names {
+				switch {
+				case g.Tok == token.CONST && i < len(v.Values):
+					if id, ok := v.Type.(*ast.Ident); ok && id.Name == "Reason" {
+						if lit, ok := v.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+							values[n.Name] = strings.Trim(lit.Value, `"`)
+						}
+					}
+				case g.Tok == token.VAR && n.Name == "Reasons" && i < len(v.Values):
+					c, ok := v.Values[i].(*ast.CompositeLit)
+					if !ok {
+						t.Fatalf("%s: Reasons is not a list", engine)
+					}
+					for _, el := range c.Elts {
+						id, ok := el.(*ast.Ident)
+						if !ok {
+							t.Fatalf("%s: an element of Reasons is not a constant's name", engine)
+						}
+						list = append(list, id.Name)
+					}
+				}
+			}
+		}
+	}
+	if len(list) == 0 {
+		t.Fatalf("%s: no list Reasons", engine)
+	}
+	want := map[string]bool{}
+	for _, name := range list {
+		v, ok := values[name]
+		if !ok {
+			t.Fatalf("%s: Reasons names %s, which is not a constant of type Reason there", engine, name)
+		}
+		want[v] = true
+	}
+	if !maps.Equal(machineUpgradeReasons, want) {
+		for w := range want {
+			if !machineUpgradeReasons[w] {
+				t.Errorf("the engine's reason %q is not the hub's", w)
+			}
+		}
+		for w := range machineUpgradeReasons {
+			if !want[w] {
+				t.Errorf("the hub's reason %q is not the engine's", w)
+			}
+		}
 	}
 }

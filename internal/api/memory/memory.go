@@ -89,6 +89,11 @@ type Server struct {
 	// upgradeResumes are the upgrade requests a caller resumed whose agent
 	// has not said yet that it went on.
 	upgradeResumes map[string]bool
+	// upgradeRuns is what the hub keeps of an upgrade request given to an
+	// agent besides the request itself, by its id; upgradeSessions counts
+	// the sessions of each cluster's agent (SetAgentUpgrades).
+	upgradeRuns     map[string]*upgradeRun
+	upgradeSessions map[string]int
 	// agentChooses are the clusters whose agent said it takes a request
 	// limited to chosen machines.
 	agentChooses map[string]bool
@@ -173,6 +178,8 @@ func New(refreshStep time.Duration) *Server {
 		upgradeRequests: map[string]*server.UpgradeRequest{},
 		agentUpgrades:   map[string]bool{},
 		upgradeResumes:  map[string]bool{},
+		upgradeRuns:     map[string]*upgradeRun{},
+		upgradeSessions: map[string]int{},
 		talosVersions:   upgradetargets.Fixed{List: TalosVersions},
 		agentChooses:    map[string]bool{},
 		agentLayers:     map[string]bool{},

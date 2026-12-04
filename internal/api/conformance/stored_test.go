@@ -580,18 +580,18 @@ func (s *storedHub) ReportUpgrade(id string, phase memory.UpgradePhase, reason s
 		return err
 	}
 	link := s.upgradeLink()
-	if r.State == string(server.UpgradePending) {
-		offered := false
-		if err := s.storedWrite(func(q store.Queries) (func(), error) {
-			offer, _, announce, err := link.Offer(ctx, q, r.ClusterID, s.upgradeEpoch, time.Now().UTC())
-			offered = offer.GetRequest() == id
-			return announce, err
-		}); err != nil {
-			return err
-		}
-		if !offered {
-			return errors.New("the upgrade request was not offered")
-		}
+	// The agent polls before it reports: a pending request is given, and a
+	// later session takes over a running one.
+	offered := false
+	if err := s.storedWrite(func(q store.Queries) (func(), error) {
+		offer, _, announce, err := link.Offer(ctx, q, r.ClusterID, s.upgradeEpoch, time.Now().UTC())
+		offered = offer.GetRequest() == id
+		return announce, err
+	}); err != nil {
+		return err
+	}
+	if r.State == string(server.UpgradePending) && !offered {
+		return errors.New("the upgrade request was not offered")
 	}
 	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(s.upgradeEpoch), Stream: "s", Request: id, Reason: string(reason)}
 	switch phase {

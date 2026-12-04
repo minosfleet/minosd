@@ -161,12 +161,12 @@ func (q queries) DeleteToken(a0 context.Context, a1 string) (bool, error) {
 	return q.q.DeleteToken(a0, a1)
 }
 
-func (q queries) DeleteUpgradeRequestsBeyond(a0 context.Context, a1 string, a2 int) ([]string, error) {
+func (q queries) DeleteUpgradeRequestsBeyond(a0 context.Context, a1 string, a2 int, a3 int64) ([]string, error) {
 	if err := q.s.step(Statement, "DeleteUpgradeRequestsBeyond"); err != nil {
 		var zero []string
 		return zero, err
 	}
-	return q.q.DeleteUpgradeRequestsBeyond(a0, a1, a2)
+	return q.q.DeleteUpgradeRequestsBeyond(a0, a1, a2, a3)
 }
 
 func (q queries) DeleteUser(a0 context.Context, a1 string) (bool, error) {
@@ -671,6 +671,14 @@ func (q queries) ListClusters(a0 context.Context) ([]store.Cluster, error) {
 		return zero, err
 	}
 	return q.q.ListClusters(a0)
+}
+
+func (q queries) ListHeldUpgradeRequestsOfCluster(a0 context.Context, a1 string, a2 int64) ([]store.UpgradeRequest, error) {
+	if err := q.s.step(Statement, "ListHeldUpgradeRequestsOfCluster"); err != nil {
+		var zero []store.UpgradeRequest
+		return zero, err
+	}
+	return q.q.ListHeldUpgradeRequestsOfCluster(a0, a1, a2)
 }
 
 func (q queries) ListIntentLayers(a0 context.Context, a1 string) ([]store.IntentLayer, error) {

@@ -579,9 +579,10 @@ func (u *UpdateLink) Offer(ctx context.Context, q store.Queries, clusterID strin
 	}
 	// Nor while an upgrade request of the cluster is open (the API refuses
 	// an update then; a hub of an earlier version on the same database
-	// does not): the agent's pod would be replaced under the run. The
+	// does not), or one the hub ended may still run unheard
+	// (upgradeHolds): the agent's pod would be replaced under the run. The
 	// update waits.
-	if upgrading, err := openUpgrade(ctx, q, clusterID, now, UpgradeNotTaken, ApplyLost); err != nil || upgrading {
+	if upgrading, err := upgradeBusy(ctx, q, clusterID, now, UpgradeNotTaken, ApplyLost); err != nil || upgrading {
 		return nil, u.announce(e), err
 	}
 	why := ""

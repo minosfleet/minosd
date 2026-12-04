@@ -190,7 +190,7 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 	}
 	if upgrade != nil {
 		s.log.InfoContext(ctx, "link: an upgrade request was given to the cluster's agent", "cluster", id.ClusterID, "request", upgrade.GetRequest(),
-			"toVersion", upgrade.GetToVersion(), "chosenMachines", len(upgrade.GetMachines()), "remote", remote)
+			"toVersion", upgrade.GetToVersion(), "machines", len(upgrade.GetMachines()), "takeover", len(upgrade.GetLast()) > 0, "remote", remote)
 		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Upgrade{Upgrade: upgrade}}, nil
 	}
 	if resume != nil {
