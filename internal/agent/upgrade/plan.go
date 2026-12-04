@@ -67,10 +67,8 @@ func (r *run) plan(ctx context.Context, t Talos) (*entry, Reason) {
 		case Done, AlreadyAt:
 			continue
 		case Rebooting, Checking:
-			// It may be booting still: its version is judged when it is
-			// read, before any other machine is begun.
-			en.resume = Rebooting
-			continue
+			// Judged before the plan (inflight); never planned.
+			return en, ReasonUnexpected
 		}
 		tag, why := e.version(ctx, t, en.addr)
 		if why != "" {
@@ -81,14 +79,9 @@ func (r *run) plan(ctx context.Context, t Talos) (*entry, Reason) {
 			en.step.FromVersion = reportedVersion(tag)
 		}
 		if tag == target {
-			switch en.step.State {
-			case Installed, Cordoned, Draining:
-				// Rebooted into the version after its last report: its
-				// gates and its node are what is left.
-				en.resume = Rebooting
-			default:
-				en.step.State = AlreadyAt
-			}
+			// One the session taken over left installed was judged before
+			// the plan: this one runs the version without this request.
+			en.step.State = AlreadyAt
 			continue
 		}
 		if why := path(tag, target, tv); why != "" {
@@ -222,7 +215,9 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 		switch {
 		case !schematicForm.MatchString(src.Schematic):
 			return en, ReasonSchematic
-		case src.Factory != "" && strings.TrimSuffix(src.Factory, "/") != FactoryURL:
+		case strings.TrimSuffix(src.Factory, "/") != FactoryURL:
+			// A machine that does not name its factory is not taken to be
+			// the public one's.
 			return en, ReasonNotFactory
 		case src.SecureBoot:
 			return en, ReasonSecureBoot
@@ -234,7 +229,7 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 			en.inst = inst
 			continue
 		}
-		inst, why := r.verified(ctx, repo)
+		inst, why := r.verified(ctx, repo, src.Platform+"-installer/"+src.Schematic)
 		if why != "" {
 			return en, why
 		}
@@ -245,7 +240,7 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 
 // verified resolves repo at the target to a digest and checks that the
 // factory signed exactly that digest.
-func (r *run) verified(ctx context.Context, repo string) (*installer, Reason) {
+func (r *run) verified(ctx context.Context, repo, image string) (*installer, Reason) {
 	e := r.e
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.FetchTimeout)
 	digest, err := e.cfg.Registry.Resolve(rctx, repo, r.req.ToVersion)
@@ -272,7 +267,7 @@ func (r *run) verified(ctx context.Context, repo string) (*installer, Reason) {
 		if i == e.cfg.MaxBundles {
 			break
 		}
-		refused := e.cfg.Verifier.Check(b, digest)
+		refused := e.cfg.Verifier.Check(b, digest, image)
 		if refused == "" {
 			return &installer{repo: repo, digest: digest}, ""
 		}
@@ -294,6 +289,8 @@ func signatureReason(word string) Reason {
 		return ReasonOtherDigest
 	case signature.NotSignature:
 		return ReasonNotSignature
+	case signature.OtherInstaller:
+		return ReasonOtherInstaller
 	}
 	return ReasonSigInvalid
 }

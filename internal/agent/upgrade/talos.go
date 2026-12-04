@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cosi-project/runtime/pkg/safe"
+	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/siderolabs/talos/pkg/machinery/api/common"
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
@@ -17,6 +18,8 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
 	"golang.org/x/mod/semver"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 )
@@ -117,10 +120,15 @@ func (t *talos) Source(ctx context.Context, node, tag string) (Source, error) {
 	var src Source
 	if semver.Compare(semver.MajorMinor(tag), "v1.14") >= 0 {
 		s, err := safe.StateGetByID[*runtime.ImageFactorySchematic](ctx, t.c.COSI, runtime.ImageFactorySchematicID)
-		if err != nil {
+		switch {
+		case state.IsNotFoundError(err) || status.Code(err) == codes.NotFound:
+			// A machine whose image the factory did not make: no
+			// schematic, which the engine refuses.
+		case err != nil:
 			return Source{}, errors.New("upgrade: the machine's schematic cannot be read")
+		default:
+			src.Schematic, src.Factory = s.TypedSpec().SchematicID, s.TypedSpec().APIURL
 		}
-		src.Schematic, src.Factory = s.TypedSpec().SchematicID, s.TypedSpec().APIURL
 	} else {
 		list, err := safe.StateListAll[*runtime.ExtensionStatus](ctx, t.c.COSI)
 		if err != nil {
@@ -131,11 +139,7 @@ func (t *talos) Source(ctx context.Context, node, tag string) (Source, error) {
 			if md.Name != constants.ImageFactorySchematicExtensionName {
 				continue
 			}
-			src.Schematic = md.Version
-			// The author is "<flavor> (<the factory's address>)".
-			if i := strings.LastIndex(md.Author, " ("); i >= 0 {
-				src.Factory = strings.TrimSuffix(md.Author[i+2:], ")")
-			}
+			src.Schematic, src.Factory = md.Version, factoryOfAuthor(md.Author)
 			break
 		}
 	}
@@ -190,6 +194,17 @@ func configuredKubelet(raw []byte) (image string) {
 		}
 	}
 	return ""
+}
+
+// factoryOfAuthor is the factory's address in the author of the schematic
+// extension, "<flavor> (<address>)", as Talos 1.14 parses it into
+// ImageFactorySchematic; "" when it names none.
+func factoryOfAuthor(author string) string {
+	i := strings.LastIndex(author, " (")
+	if i < 0 || !strings.HasSuffix(author, ")") {
+		return ""
+	}
+	return author[i+2 : len(author)-1]
 }
 
 // BootID reads the machine's boot ID from the one file bootIDFile.

@@ -20,15 +20,17 @@ type entry struct {
 	from string
 	// inst is the machine's installer, resolved and verified.
 	inst *installer
-	// resume is where a machine the run goes on with begins: Installing
-	// for one that is installed from the start, Rebooting for one that may
-	// have rebooted already (judged by its version), "" for one the run
-	// does not take.
+	// resume is Installing for a machine the run installs, "" for one it
+	// does not.
 	resume State
-	// keepCordon says that the node was cordoned before the run cordoned
-	// it: it is not uncordoned.
-	keepCordon bool
-	// cordonedBefore says that the session taken over cordoned the node.
+	// last is the machine's state in the report of the session taken over
+	// ("" for a new run).
+	last State
+	// uncordon says that the run cordoned the node, or the session taken
+	// over said it did: it is uncordoned when the machine is done.
+	uncordon bool
+	// cordonedBefore says that the session taken over said it cordoned the
+	// node.
 	cordonedBefore bool
 	// begun says that this run began the machine.
 	begun bool
@@ -49,6 +51,9 @@ type run struct {
 	req Request
 	ctl Control
 
+	// out orders the reports: a report is made and given under it, so an
+	// older one never follows a newer one.
+	out     sync.Mutex
 	mu      sync.Mutex
 	entries []*entry
 	phase   Phase
@@ -103,6 +108,12 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	}
 	if end, ok := r.endedBefore(); ok {
 		return r.end(end, "")
+	}
+	// Machines the session taken over left in a step are judged before
+	// anything is planned: a control plane still booting is not read for
+	// the plan.
+	if !r.inflight(ctx) {
+		return r.finish()
 	}
 	if en, why := r.plan(ctx, t); why != "" {
 		return r.refuse(en, why)
@@ -233,7 +244,7 @@ func (r *run) takeover() (*entry, Reason) {
 		if !en.chosen {
 			continue
 		}
-		en.step.State, en.step.Reason = s.State, s.Reason
+		en.step.State, en.step.Reason, en.last = s.State, s.Reason, s.State
 		en.cordonedBefore = s.State == Cordoned || s.State == Draining
 		en.step.FromVersion, en.step.Started, en.step.Ended, en.step.InstalledDigest = s.FromVersion, s.Started, s.Ended, s.InstalledDigest
 	}
@@ -260,13 +271,20 @@ func (r *run) endedBefore() (End, bool) {
 	return "", false
 }
 
-// changed says whether a machine of the run was changed (in this run or by
-// the session it took over from).
+// changed says whether a machine of the run was changed, in this run or
+// by the session it took over from: its report counts as it was given,
+// also for a machine this run cannot name.
 func (r *run) changed() bool {
+	untouched := func(s State) bool { return s == Pending || s == NotChosen || s == AlreadyAt || s == Skipped }
+	for _, s := range r.req.Last {
+		if !untouched(s.State) {
+			return true
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	for _, en := range r.entries {
-		switch en.step.State {
-		case Pending, NotChosen, AlreadyAt, Skipped:
-		default:
+		if !untouched(en.step.State) {
 			return true
 		}
 	}
@@ -306,9 +324,21 @@ func (r *run) end(end End, refused Reason) Report {
 		}
 	}
 	r.phase = PhaseEnded
+	r.mu.Unlock()
+	return r.give(func(rep *Report) { rep.End, rep.Refused = end, refused })
+}
+
+// give makes a report of the run as it stands, completed by edit, and
+// gives it, in order.
+func (r *run) give(edit func(*Report)) Report {
+	r.out.Lock()
+	defer r.out.Unlock()
+	r.mu.Lock()
 	rep := r.snapshot()
 	r.mu.Unlock()
-	rep.End, rep.Refused = end, refused
+	if edit != nil {
+		edit(&rep)
+	}
 	if r.ctl.Report != nil {
 		r.ctl.Report(rep)
 	}
@@ -334,17 +364,14 @@ func (r *run) snapshot() Report {
 }
 
 // report gives the run as it stands.
-func (r *run) report() {
-	r.mu.Lock()
-	rep := r.snapshot()
-	r.mu.Unlock()
-	if r.ctl.Report != nil {
-		r.ctl.Report(rep)
-	}
-}
+func (r *run) report() { r.give(nil) }
 
-// set changes a machine's step and reports the run.
+// set changes a machine's step and reports the run. The change and its
+// report are one step under out: a report never shows a change older than
+// the one before it.
 func (r *run) set(en *entry, change func(s *MachineStep)) {
+	r.out.Lock()
+	defer r.out.Unlock()
 	r.mu.Lock()
 	change(&en.step)
 	rep := r.snapshot()

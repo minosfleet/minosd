@@ -49,6 +49,18 @@ type fm struct {
 	drainTimeout bool
 	drainFails   bool
 	sourceFails  bool
+	// More of what a machine does.
+	bootAt        time.Time // when it booted, by its clock
+	bootsTo       string    // the version it boots after its reboot, when not the target
+	bootIDFails   bool
+	cordonFails   bool
+	uncordonFails bool
+	rebootFails   int          // the reboot calls refused before one is taken
+	etcdExtra     bool         // its etcd member list holds one member more
+	etcdUnstarted bool         // its etcd member has no name yet
+	noScheduler   bool         // no scheduler static pod
+	more          []netip.Addr // its addresses besides addr
+	nodeIPFails   bool
 }
 
 // cluster is a fake cluster: its Talos API, its nodes, its registry and a
@@ -67,6 +79,8 @@ type cluster struct {
 	refuse string
 	// Nodes: unschedulable nodes, by address.
 	cordoned map[string]bool
+	// twice lists the first member twice.
+	twice bool
 }
 
 func newCluster(cps, workers int) *cluster {
@@ -79,6 +93,7 @@ func newCluster(cps, workers int) *cluster {
 	}
 	for _, m := range c.machines {
 		m.version, m.boot, m.kubelet = from, 1, kubelet
+		m.bootAt = c.clock.Add(-24 * time.Hour)
 		m.src = Source{Schematic: empty, Factory: FactoryURL, Platform: "metal"}
 		if m.cp {
 			m.apiserver = "registry.k8s.io/kube-apiserver:v1.34.2"
@@ -144,12 +159,21 @@ func (t ft) Members(context.Context) ([]observe.Member, error) {
 	defer t.c.mu.Unlock()
 	var out []observe.Member
 	for _, m := range t.c.machines {
-		out = append(out, observe.Member{ID: m.host, Hostname: m.host, Addresses: []netip.Addr{netip.MustParseAddr(m.addr)}, ControlPlane: m.cp})
+		addrs := append([]netip.Addr{netip.MustParseAddr(m.addr)}, m.more...)
+		out = append(out, observe.Member{ID: m.host, Hostname: m.host, Addresses: addrs, ControlPlane: m.cp})
+	}
+	if t.c.twice {
+		out = append(out, out[0])
 	}
 	return out, nil
 }
 
 func (t ft) NodeIP(_ context.Context, node string) ([]netip.Addr, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	if m := t.c.m(node); m != nil && m.nodeIPFails {
+		return nil, errFake
+	}
 	return []netip.Addr{netip.MustParseAddr(node)}, nil
 }
 
@@ -192,7 +216,14 @@ func (t ft) EtcdMembers(context.Context, string) ([]observe.EtcdMember, error) {
 	var out []observe.EtcdMember
 	for _, m := range t.c.machines {
 		if m.cp {
-			out = append(out, observe.EtcdMember{ID: uint64(len(out) + 1), Hostname: m.host, Learner: m.learner})
+			host := m.host
+			if m.etcdUnstarted {
+				host = ""
+			}
+			out = append(out, observe.EtcdMember{ID: uint64(len(out) + 1), Hostname: host, Learner: m.learner})
+			if m.etcdExtra {
+				out = append(out, observe.EtcdMember{ID: 99, Hostname: "extra"})
+			}
 		}
 	}
 	return out, nil
@@ -217,11 +248,14 @@ func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticP
 	}
 	cm := strings.Replace(m.apiserver, "kube-apiserver", "kube-controller-manager", 1)
 	sch := strings.Replace(m.apiserver, "kube-apiserver", "kube-scheduler", 1)
-	return []observe.StaticPodStatus{
+	pods := []observe.StaticPodStatus{
 		{ID: "kube-system/kube-apiserver-" + m.host, Ready: true, Images: []string{m.apiserver}},
 		{ID: "kube-system/kube-controller-manager-" + m.host, Ready: true, Images: []string{cm}},
-		{ID: "kube-system/kube-scheduler-" + m.host, Ready: true, Images: []string{sch}},
-	}, nil
+	}
+	if !m.noScheduler {
+		pods = append(pods, observe.StaticPodStatus{ID: "kube-system/kube-scheduler-" + m.host, Ready: true, Images: []string{sch}})
+	}
+	return pods, nil
 }
 
 func (t ft) KubeletImage(_ context.Context, node string) (string, error) {
@@ -247,10 +281,20 @@ func (t ft) BootID(_ context.Context, node string) (string, error) {
 	t.c.mu.Lock()
 	defer t.c.mu.Unlock()
 	m := t.c.m(node)
-	if !t.up(m) {
+	if !t.up(m) || m.bootIDFails {
 		return "", errFake
 	}
 	return fmt.Sprintf("boot-%s-%d", m.addr, m.boot), nil
+}
+
+func (t ft) BootTime(_ context.Context, node string) (time.Time, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	if !t.up(m) {
+		return time.Time{}, errFake
+	}
+	return m.bootAt, nil
 }
 
 func (t ft) Pull(_ context.Context, node, ref string) error {
@@ -283,11 +327,20 @@ func (t ft) Reboot(_ context.Context, node string) error {
 	defer t.c.mu.Unlock()
 	t.c.write("reboot %s", node)
 	m := t.c.m(node)
+	if m.rebootFails > 0 {
+		m.rebootFails--
+		return errFake
+	}
 	if m.ignoresBoot {
 		return nil
 	}
 	m.boot++
-	if m.installed != "" && !m.rollsBack {
+	m.bootAt = t.c.clock.Add(time.Second)
+	switch {
+	case m.installed == "" || m.rollsBack:
+	case m.bootsTo != "":
+		m.version = m.bootsTo
+	default:
 		m.version = target
 	}
 	return nil
@@ -301,6 +354,9 @@ func (n fn) Cordon(_ context.Context, m Machine) (bool, error) {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
 	n.c.write("cordon %s", m.Address)
+	if n.c.m(m.Address).cordonFails {
+		return false, errFake
+	}
 	already := n.c.cordoned[m.Address] || n.c.m(m.Address).cordonedYet
 	n.c.cordoned[m.Address] = true
 	return already, nil
@@ -323,6 +379,9 @@ func (n fn) Uncordon(_ context.Context, m Machine) error {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
 	n.c.write("uncordon %s", m.Address)
+	if n.c.m(m.Address).uncordonFails {
+		return errFake
+	}
 	n.c.cordoned[m.Address] = false
 	return nil
 }
@@ -365,11 +424,14 @@ func (r fr) Bundles(_ context.Context, repo, d string, n int) ([][]byte, error) 
 
 type fv struct{ c *cluster }
 
-func (v fv) Check(b []byte, d string) string {
+func (v fv) Check(b []byte, d, image string) string {
 	v.c.mu.Lock()
 	defer v.c.mu.Unlock()
 	if v.c.refuse != "" {
 		return v.c.refuse
+	}
+	if !strings.HasSuffix(image, "-installer/"+empty) {
+		return "otherInstaller"
 	}
 	if string(b) != "signed "+d {
 		return "otherDigest"
