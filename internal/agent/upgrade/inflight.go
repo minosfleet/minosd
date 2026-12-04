@@ -112,6 +112,9 @@ func (r *run) judge(ctx context.Context, en *entry) (ok bool) {
 // to their end whatever happens to the run.
 func (r *run) atTarget(ctx context.Context, en *entry) bool {
 	en.begun = true
+	// It has booted the target: its node is given back only when it ends
+	// done, never by the give-back of a machine that kept its old version.
+	en.rebootAsked = true
 	ctx = context.WithoutCancel(ctx)
 	r.set(en, func(s *MachineStep) { s.State = Checking })
 	return r.gates(ctx, en) && r.finishMachine(ctx, en)

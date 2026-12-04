@@ -431,10 +431,13 @@ func (r *run) giveUp(_ context.Context, en *entry, why Reason) bool {
 
 // giveBack uncordons, as the run ends, the node of every machine whose
 // cordon is the request's (this run's, or the session's it took over:
-// cordonedByRun) and that ended before it was asked to reboot, by any
-// path: an install skipped or failed, a drain blocked or failed, a cordon
-// that failed, a call-off, a stop, a refused takeover. The machine still
-// runs its old version. A node cordoned before the request stays cordoned.
+// cordonedByRun) and that ended in this run before it was asked to
+// reboot: an install skipped or failed, a drain blocked or failed, a
+// cordon that failed, a call-off, a stop, a refused takeover. Such a
+// machine still runs its old version. A run that ends at once because the
+// session it took over had ended a machine gives nothing back, and a
+// refusal before the takeover is judged gives nothing back: those nodes
+// stay cordoned (the safe side). A node cordoned before the request stays cordoned.
 // The machine keeps its reason; when the uncordon fails, the agent's log
 // says so and the node stays cordoned.
 func (r *run) giveBack() {
