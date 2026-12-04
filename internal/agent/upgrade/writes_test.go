@@ -50,6 +50,7 @@ var engineCalls = map[string]string{
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.EtcdAlarmListResponse).GetMessages":           "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.EtcdAlarm).GetMemberAlarms":                   "getter",
 	"github.com/cosi-project/runtime/pkg/safe.StateGetByID":                                                "state Get: the schematic, the platform, the security state",
+	"github.com/cosi-project/runtime/pkg/state.IsNotFoundError":                                            "the class of an error",
 	"github.com/cosi-project/runtime/pkg/safe.StateListAll":                                                "state List: the extensions (the schematic on 1.13)",
 	"(*github.com/cosi-project/runtime/pkg/safe.List[T]).All":                                              "iterates a list already read",
 	"(github.com/siderolabs/talos/pkg/machinery/api/machine.MachineServiceClient).Read":                    "MachineService/Read of bootIDFile only",

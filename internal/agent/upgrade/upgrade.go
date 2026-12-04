@@ -108,8 +108,12 @@ const (
 	ReasonSigner       Reason = "signerNotFactory"
 	ReasonOtherDigest  Reason = "otherDigest"
 	ReasonNotSignature Reason = "notSignature"
+	// The signature names another installer than the machine's own
+	// platform and schematic.
+	ReasonOtherInstaller Reason = "otherInstaller"
 	// A machine's own steps.
 	ReasonNotHealthy    Reason = "notHealthyBefore"
+	ReasonVersionChange Reason = "versionChanged"
 	ReasonEtcd          Reason = "etcdUnhealthy"
 	ReasonPull          Reason = "pullFailed"
 	ReasonInstall       Reason = "installFailed"
@@ -137,7 +141,7 @@ var Reasons = []Reason{
 	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
 	ReasonK8sNotSupported, ReasonSchematic, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry,
 	ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
-	ReasonNotHealthy, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon, ReasonDrainBlocked,
+	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon, ReasonDrainBlocked,
 	ReasonDrain, ReasonBootID, ReasonReboot, ReasonBootLost, ReasonRolledBack, ReasonOtherVersion, ReasonGates,
 	ReasonUncordon, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonResumedFailed,
 }
@@ -164,7 +168,7 @@ func endOf(r Reason) End {
 	switch r {
 	case ReasonNotNewer, ReasonPath, ReasonK8sNotSupported, ReasonTalosTooOld:
 		return EndPathRefused
-	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature:
+	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller:
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonNotFactory, ReasonSecureBoot,
@@ -323,6 +327,9 @@ type Talos interface {
 	Source(ctx context.Context, node, tag string) (Source, error)
 	// BootID is the machine's boot ID, new at every boot.
 	BootID(ctx context.Context, node string) (string, error)
+	// BootTime is when the machine booted, by its own clock, to the
+	// second.
+	BootTime(ctx context.Context, node string) (time.Time, error)
 	// Pull has Talos pull the image ref into its system containerd.
 	Pull(ctx context.Context, node, ref string) error
 	// Install has Talos install the image ref, already pulled, without a
@@ -357,10 +364,11 @@ var (
 	ErrNoSignature         = errors.New("upgrade: the registry lists no signature of the image")
 )
 
-// Verifier checks a bundle as the image factory's signature of a digest:
-// "" or one word of the signature package's installer refusals.
+// Verifier checks a bundle as the image factory's signature of a digest
+// of the installer image ("<platform>-installer/<schematic>"): "" or one
+// word of the signature package's installer refusals.
 type Verifier interface {
-	Check(bundle []byte, digest string) string
+	Check(bundle []byte, digest, image string) string
 }
 
 // Config is what an Engine needs.
@@ -403,7 +411,7 @@ const (
 	DefaultGateWait      = 15 * time.Minute
 	DefaultPoll          = 5 * time.Second
 	DefaultStable        = 3
-	DefaultMaxMachines   = 500
+	DefaultMaxMachines   = 256
 	DefaultMaxBundles    = 4
 	DefaultUncordonTries = 5
 	// MaxBatch is the most workers of one batch.
@@ -503,7 +511,15 @@ func (r Request) valid() bool {
 		seen[m] = true
 	}
 	for _, s := range r.Last {
-		if !slices.Contains(States, s.State) || (s.Reason != "" && !slices.Contains(Reasons, s.Reason)) {
+		a, err := netip.ParseAddr(s.Machine)
+		switch {
+		case err != nil || a.Zone() != "" || a.String() != s.Machine,
+			!slices.Contains(States, s.State), s.Reason != "" && !slices.Contains(Reasons, s.Reason),
+			s.FromVersion != "" && !releaseForm.MatchString(s.FromVersion),
+			s.InstalledDigest != "" && !digestForm.MatchString(s.InstalledDigest),
+			// A machine reported rebooting is judged by a boot after its
+			// step began: the step must say when it began.
+			(s.State == Rebooting || s.State == Checking) && s.Started.IsZero():
 			return false
 		}
 	}

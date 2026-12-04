@@ -35,8 +35,8 @@ the machine's schematic), and should not be the one that vouches for it.
 - **The installer from the machine's own schematic**, named as Talos names
   it: `factory.talos.dev/<platform>-installer/<schematic>:<version>`, the
   schematic from `ImageFactorySchematic` (1.14) or the `schematic` extension
-  (1.13). A machine made by another factory, one with secure boot, and one
-  without a schematic are refused.
+  (1.13). A machine made by another factory, one that does not name its
+  factory, one with secure boot, and one without a schematic are refused.
 - **The factory's signature checked in the agent, offline.** The agent
   resolves the installer's tag to a digest, reads the image's cosign
   signatures from the registry's referrers (the hub's bounded fetch, now a
@@ -44,7 +44,11 @@ the machine's schematic), and should not be the one that vouches for it.
   agent: subject exactly
   `image-factory-signing@talos-production.iam.gserviceaccount.com`, issuer
   `https://accounts.google.com`, a statement of an image signature of
-  exactly that digest. No rule of the agent update applies to an installer.
+  exactly that digest, whose subject's name ends in the machine's own
+  `/<platform>-installer/<schematic>`. The version has no signed source:
+  the factory names the image without it; the machine's version is read
+  after its boot instead. No rule of the agent update applies to an
+  installer.
   Talos then pulls and installs by that digest. A registry the agent cannot
   reach refuses the request before any machine changes.
 - **Order:** control planes one at a time, a first worker alone (and the
@@ -52,18 +56,37 @@ the machine's schematic), and should not be the one that vouches for it.
   agent's pod runs on last of all, whatever its role: draining or
   rebooting it ends the agent's pod.
 - **Per machine:** on a control plane every etcd member started, voting and
-  healthy with a leader; pull and install without a reboot (a non-zero exit
-  code is a failure); cordon and drain when asked (a drain past its time
-  leaves the node cordoned and the machine installed, not rebooted);
-  reboot; a new boot ID; the version equal to the target in full, else
-  rolled back by Talos and the run stops; the apply engine's health gates
-  and the node Ready; uncordon, unless the node was cordoned before.
+  healthy with a leader, and every control plane passing its gates, read
+  before the machine is begun and again right before its reboot (the pull,
+  install and drain between can take long; a gate that fails then leaves
+  the machine installed, not rebooted, and stops the run); the version read
+  again before the pull (at the target: passed; changed otherwise: the run
+  stops); pull and install without a reboot (a non-zero exit code is a
+  failure); cordon and drain when asked (a drain past its time leaves the
+  node cordoned and the machine installed, not rebooted); reboot (asked
+  once more when refused); a new boot ID; the version equal to the target
+  in full, else rolled back by Talos and the run stops; the apply engine's
+  health gates and the node Ready; uncordon, unless the node was cordoned
+  before the run.
 - **Reports** are a state of the contract's list and a reason of the
   engine's closed list per machine, never a text of Talos; a machine on a
   build that is not a release is reported without its from-version.
+- **Cordon ownership.** "Cordoned" is reported before the cordon is asked
+  for, so a session that ends during it leaves a report the next one reads.
+  On a takeover a node is uncordoned only when the report said the run
+  cordoned it (cordoned, draining, rebooting or checking, in a request that
+  drains); never for a machine the report left installed, nor for one that
+  turns out to run the version already.
 - **Takeover:** a run another session began goes on from each machine's
-  last reported state: done is passed, rebooting is judged by its version,
-  installed or draining is installed again by the verified digest.
+  last reported state. Machines left in a step are judged first, before
+  anything is planned: one that runs the target has its gates waited for;
+  one reported rebooting or checking on its old version is a rollback by
+  Talos when it booted after its step began (its boot time against the
+  step's start), and otherwise is waited for until it boots (none: the
+  reboot was not seen); one installed, cordoned or draining on its old
+  version is installed again by the verified digest. A refusal of a
+  takeover whose report holds a changed machine ends as a failure, never
+  as a refusal: the contract's refusals say that nothing was changed.
 
 ## Consequences
 
@@ -73,7 +96,8 @@ the machine's schematic), and should not be the one that vouches for it.
   (`-installer-secureboot`) is checked the same way.
 - A target newer than the Talos machinery the agent is built with is
   refused: the agent is updated first.
-- A node cordoned by the session a run was taken over from is uncordoned;
-  whether it was cordoned before that run is not known then.
+- A node the session taken over reported cordoned is uncordoned; whether
+  it was cordoned before that run is not known then. A node cordoned by a
+  session whose "cordoned" report never reached the hub stays cordoned.
 - Cordon, drain and the node reads are an interface here; their Kubernetes
   implementation, with the rights it needs, comes with the wiring.

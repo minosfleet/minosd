@@ -407,10 +407,11 @@ func TestATakeover(t *testing.T) {
 	c.m("10.0.0.11").version = target // rebooted into the target before the takeover
 	c.cordoned["10.0.0.11"] = true
 	c.cordoned["10.0.0.12"] = true // cordoned by the session taken over
+	began := c.clock.Add(-10 * time.Minute)
 	r := req()
 	r.Last = []MachineStep{
 		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
-		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, FromVersion: from, InstalledDigest: digest},
+		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, FromVersion: from, InstalledDigest: digest, Started: began},
 		{Machine: "10.0.0.12", ControlPlane: true, State: Draining, FromVersion: from, InstalledDigest: digest},
 	}
 	rep := engine(t, c, "10.0.1.11").Run(context.Background(), r, Control{})
@@ -427,11 +428,22 @@ func TestATakeover(t *testing.T) {
 		}
 	}
 
-	// Rebooting, and back on the old version: rolled back, nothing done.
+	// Rebooting, back on the old version, booted since the step began:
+	// rolled back, nothing done.
 	c = newCluster(3, 1)
-	r.Last = []MachineStep{{Machine: "10.0.0.10", ControlPlane: true, State: Checking, FromVersion: from}}
+	c.m("10.0.0.10").bootAt = c.clock.Add(-time.Minute)
+	r.Last = []MachineStep{{Machine: "10.0.0.10", ControlPlane: true, State: Checking, FromVersion: from, Started: c.clock.Add(-10 * time.Minute)}}
 	rep = engine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
 	if rep.End != EndRolledBack || len(c.writes) != 0 || states(rep)["10.0.0.10"] != "rolledBackByTalos/rolledBackByTalos" {
+		t.Errorf("ended %q, wrote %v, %v", rep.End, c.writes, states(rep))
+	}
+
+	// Rebooting, on the old version, and no boot since the step began: the
+	// reboot has not come; none in BootWait is a reboot not seen.
+	c = newCluster(3, 1)
+	r.Last = []MachineStep{{Machine: "10.0.0.10", ControlPlane: true, State: Rebooting, FromVersion: from, Started: c.clock.Add(-10 * time.Minute)}}
+	rep = engine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+	if rep.End != EndMachineFailed || len(c.writes) != 0 || states(rep)["10.0.0.10"] != "installedNotRebooted/rebootNotSeen" {
 		t.Errorf("ended %q, wrote %v, %v", rep.End, c.writes, states(rep))
 	}
 
