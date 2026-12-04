@@ -49,7 +49,14 @@ func (a *Access) checkKube() error {
 type runningAgent struct {
 	clusterID, hubURL, image string
 	manage                   bool
+	// toleratesCordon says that its pod tolerates a cordoned node, as the
+	// manage mode's does; otherTolerations that it tolerates anything else.
+	toleratesCordon, otherTolerations bool
 }
+
+// cordonTaint is the taint of a cordoned node, which the manage mode's pod
+// tolerates.
+const cordonTaint = "node.kubernetes.io/unschedulable"
 
 // readRunningAgent reads the agent's Deployment: it must be attach's (its
 // mark), have one container, and name one cluster id and one hub address of
@@ -72,6 +79,9 @@ func (a *Access) readRunningAgent(ctx context.Context) (*runningAgent, error) {
 						Image string   `json:"image"`
 						Args  []string `json:"args"`
 					} `json:"containers"`
+					Tolerations []struct {
+						Key, Operator, Value, Effect string
+					} `json:"tolerations"`
 				} `json:"spec"`
 			} `json:"template"`
 		} `json:"spec"`
@@ -90,6 +100,13 @@ func (a *Access) readRunningAgent(ctx context.Context) (*runningAgent, error) {
 	}
 	c := d.Spec.Template.Spec.Containers[0]
 	r := &runningAgent{image: c.Image}
+	for _, tol := range d.Spec.Template.Spec.Tolerations {
+		if tol.Key == cordonTaint && tol.Operator == "Exists" && tol.Value == "" && tol.Effect == "NoSchedule" {
+			r.toleratesCordon = true
+		} else {
+			r.otherTolerations = true
+		}
+	}
 	for _, arg := range c.Args {
 		switch {
 		case strings.HasPrefix(arg, "--cluster-id="):
@@ -316,6 +333,12 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	}
 	if now.image != image || now.manage != manage || now.clusterID != clusterID {
 		return fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back it does not say so (its image or its mode differs): look at it", mode)
+	}
+	// The manage mode's pod tolerates a cordoned node, the observe mode's
+	// nothing: one left behind would let the observe agent sit on a node
+	// someone cordoned.
+	if now.toleratesCordon != manage || now.otherTolerations {
+		return fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back its pod's tolerations are not that mode's (the manage mode tolerates only %s, the observe mode nothing): look at it", mode, cordonTaint)
 	}
 	fmt.Fprintf(w, "applied the agent's Deployment for the %s mode, with the image %s, and read it back\n", mode, image)
 	if !manage {

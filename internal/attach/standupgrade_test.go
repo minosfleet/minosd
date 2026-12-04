@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/minosfleet/minosd/internal/api/client"
 )
 
@@ -124,7 +126,7 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 		}
 		// Below the second version is enough: a rollback of such a machine
 		// may boot a newer slot an earlier run installed and did not boot.
-		if n.Talos < first || (n.Talos < second && os.Getenv("MINOSD_E2E_UPGRADE_ROLLBACK") != "all") {
+		if below(n.Talos, first) || (below(n.Talos, second) && os.Getenv("MINOSD_E2E_UPGRADE_ROLLBACK") != "all") {
 			continue
 		}
 		was := n.Talos
@@ -135,7 +137,7 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 		for deadline := time.Now().Add(15 * time.Minute); ; time.Sleep(15 * time.Second) {
 			if plan, err := a.BuildPlan(ctx); err == nil && health(a, plan.Facts, false) == nil {
 				f = facts()
-				if v := talosOf(f, n.Address); v != "" && v != was && v < second {
+				if v := talosOf(f, n.Address); v != "" && v != was && below(v, second) {
 					t.Logf("%s runs %s after its rollback, and the cluster is healthy", n.Address, v)
 					break
 				}
@@ -321,7 +323,7 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 	}
 
 	killed := ""
-	firstSteps := cp.Talos < first && worker.Talos < first
+	firstSteps := below(cp.Talos, first) && below(worker.Talos, first)
 	if !firstSteps {
 		t.Logf("the steps on %s are left out: the control plane runs %s and the worker %s after the rollbacks", first, cp.Talos, worker.Talos)
 	}
@@ -418,7 +420,7 @@ spec:
 		if v := talosOf(f, cp.Address); v != first {
 			t.Errorf("a held drain and a takeover: the control plane runs %s, want %s", v, first)
 		}
-		if v := talosOf(f, worker.Address); v != worker.Talos && v >= first {
+		if v := talosOf(f, worker.Address); v != worker.Talos && !below(v, first) {
 			t.Errorf("a held drain and a takeover: the worker runs %s, want its version before", v)
 		}
 		schedulable("after the held drain (the worker given back)")
@@ -468,7 +470,7 @@ spec:
 	}
 	for _, m := range ur.Machines {
 		if m.State != client.MachineUpgradeDone || m.InstalledDigest == nil || !strings.HasPrefix(*m.InstalledDigest, "sha256:") ||
-			m.FromVersion == nil || *m.FromVersion >= second {
+			m.FromVersion == nil || !below(*m.FromVersion, second) {
 			t.Errorf("every machine: %s ended %s without its installed digest", m.Machine, m.State)
 		}
 	}
@@ -497,4 +499,10 @@ func talosOf(f *Facts, addr string) string {
 		}
 	}
 	return ""
+}
+
+// below says whether the Talos version v is older than w, by semantic
+// versioning (v1.14.10 is newer than v1.14.9); an unreadable one is not.
+func below(v, w string) bool {
+	return semver.IsValid(v) && semver.IsValid(w) && semver.Compare(v, w) < 0
 }

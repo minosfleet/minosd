@@ -337,3 +337,62 @@ func TestMarks(t *testing.T) {
 		t.Errorf("marks finds\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// rebootChurn says whether a difference of two snapshots is what a reboot
+// of the cluster's machines remakes, and nothing more: a pod of
+// kube-system made again (added, removed), a static pod's mirror whose
+// config annotations, uid and creation time changed, kube-dns's endpoints
+// that follow its pods, and the generation of the default/kubernetes
+// EndpointSlice, which the API server writes again when it starts. Runs
+// that reboot machines (the upgrade phase) log these instead of failing.
+func rebootChurn(u string) bool {
+	switch {
+	case strings.HasPrefix(u, "added: pods kube-system/"), strings.HasPrefix(u, "removed: pods kube-system/"),
+		strings.HasPrefix(u, "changed: endpoints kube-system/kube-dns at "),
+		strings.HasPrefix(u, "changed: endpointslices.discovery.k8s.io kube-system/kube-dns-"),
+		u == "changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":
+		return true
+	}
+	rest, ok := strings.CutPrefix(u, "changed: pods kube-system/")
+	if !ok {
+		return false
+	}
+	_, at, ok := strings.Cut(rest, " at ")
+	if !ok {
+		return false
+	}
+	for _, f := range strings.Split(at, ", ") {
+		switch f {
+		case ".metadata.annotations.kubernetes.io/config.hash", ".metadata.annotations.kubernetes.io/config.mirror",
+			".metadata.annotations.kubernetes.io/config.seen", ".metadata.uid", ".metadata.creationTimestamp":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func TestRebootChurn(t *testing.T) {
+	cases := map[string]bool{
+		"added: pods kube-system/coredns-f98564579-nhr6c":                                                                   true,
+		"removed: pods kube-system/kube-proxy-srq68":                                                                        true,
+		"changed: endpoints kube-system/kube-dns at .metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time": true,
+		"changed: endpointslices.discovery.k8s.io kube-system/kube-dns-bsvnt at .endpoints[0].addresses[0]":                 true,
+		"changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":                               true,
+		"changed: pods kube-system/kube-apiserver-cp-1 at .metadata.annotations.kubernetes.io/config.hash, .metadata.annotations.kubernetes.io/config.mirror, .metadata.annotations.kubernetes.io/config.seen, .metadata.creationTimestamp, .metadata.uid": true,
+		// Anything else of a static pod, another namespace, a node, the
+		// default/kubernetes slice beyond its generation: a difference.
+		"changed: pods kube-system/kube-apiserver-cp-1 at .metadata.annotations.kubernetes.io/config.hash, .spec.containers[0].image": false,
+		"changed: pods kube-system/kube-apiserver-cp-1 at .metadata.labels.tier":                                                      false,
+		"added: pods default/web-1": false,
+		"changed: nodes /minosd-q14-worker-1 at .spec.taints, .spec.unschedulable":                    false,
+		"changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation, .ports": false,
+		"changed: endpoints kube-system/other at .subsets":                                            false,
+		"changed: configmaps kube-system/coredns at .data.Corefile":                                   false,
+	}
+	for u, want := range cases {
+		if got := rebootChurn(u); got != want {
+			t.Errorf("%q: %v, want %v", u, got, want)
+		}
+	}
+}

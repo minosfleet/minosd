@@ -106,8 +106,11 @@ Each release upgrades in place from the previous one. Every version has
   machine is rebooted only after the hub took the report that says it
   reboots. A run whose reports the hub has not taken for 90 seconds, or
   whose session or Lease is lost, changes no machine from then on and
-  reports no end: the agent's next session takes it over, as when the
-  agent's own machine reboots under it. The manage mode's Deployment
+  reports no end; after 90 seconds of silence the agent also starts a new
+  session, and the hub's takeover gives it the request, as when the
+  agent's own machine reboots under it. The only node of a cluster that
+  takes pods is neither cordoned nor drained (`notDrainedOnlyNode`); a
+  run whose rights are gone when it begins is refused (`rightsMissing`). The manage mode's Deployment
   tolerates a cordoned node (`node.kubernetes.io/unschedulable`,
   `NoSchedule`), so that the agent's pod comes back to its own machine
   after that machine's upgrade; `manage off` removes the toleration. The

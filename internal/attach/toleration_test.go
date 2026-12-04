@@ -1,7 +1,10 @@
 package attach
 
 import (
+	"bytes"
+	"context"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -64,5 +67,42 @@ func TestOnlyTheManageDeploymentToleratesACordon(t *testing.T) {
 	}
 	if got := tolerations("the served manifest", served); got != nil {
 		t.Errorf("the manifest the hub serves tolerates %v", got)
+	}
+}
+
+// The switch reads the pod's tolerations back: manage off fails when the
+// toleration of the manage mode stays on the Deployment (another field
+// manager holds it), and manage on when it is missing.
+func TestTheSwitchReadsTheTolerationBack(t *testing.T) {
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	keep := func(on bool) func(string, map[string]any) {
+		return func(key string, doc map[string]any) {
+			if key != "Deployment/"+AgentName {
+				return
+			}
+			spec := doc["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+			if on {
+				spec["tolerations"] = []any{map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}}
+			} else {
+				delete(spec, "tolerations")
+			}
+		}
+	}
+	f, a, _, _ := attached(t, "v1.14.5")
+	a.Confirm = func(*ChangePlan) error { return nil }
+	var out bytes.Buffer
+	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &out); err != nil {
+		t.Fatalf("on: %v\n%s", err, out.String())
+	}
+	if err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &out); err != nil {
+		t.Fatalf("off: %v\n%s", err, out.String())
+	}
+	f.beforeStore = keep(true)
+	if err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &out); err == nil || !strings.Contains(err.Error(), "tolerations") {
+		t.Errorf("off with the toleration left: %v", err)
+	}
+	f.beforeStore = keep(false)
+	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &out); err == nil || !strings.Contains(err.Error(), "tolerations") {
+		t.Errorf("on without the toleration: %v", err)
 	}
 }

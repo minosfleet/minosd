@@ -324,7 +324,10 @@ and the drain above. The observe image holds none of it
   tolerates a cordoned node (`node.kubernetes.io/unschedulable`,
   `NoSchedule`, as a DaemonSet pod does), so that the next pod can come
   back to that machine while the request still holds its node cordoned;
-  the observe Deployment tolerates nothing.
+  the observe Deployment tolerates nothing. The toleration lets the agent's
+  pod land on any cordoned node, also one you are draining yourself: the
+  drain of `kubectl drain` evicts it like any pod, and the scheduler may
+  place its replacement there again.
 - **The resume** of a pause after the first worker comes in the reply of
   the agent's poll, which the agent sends every 30 seconds while it runs a
   request; a resume that comes before the run reaches its pause is kept
@@ -334,19 +337,39 @@ and the drain above. The observe image holds none of it
   the session the request was given in is over, or this pod loses the
   agent's Lease or is told to end. What it was waiting for (the boot, the
   gates, an install begun) is cut there, and no call that changes a
-  machine or a node begins after it. Its end is reported only while the
-  session it was given in holds (the hub then ends the request with what
-  it says); after a lost session, Lease or pod it is not, and the hub
-  gives the request to the agent's next session once it heard nothing of
-  it for two minutes; that session goes on from the last report the hub
-  took. The 30 seconds between the two bounds are for the calls the fence
-  cuts to end on the agent's side.
+  machine or a node begins after it. A fenced run reports no end. One cut
+  by its silence ends its session: the agent says Hello again, and the
+  hub, once it heard nothing of the request for two minutes, gives it to
+  that new session, which goes on from the last report the hub took and
+  gives back the node the run cordoned. The same holds after a lost
+  session, Lease or pod. Only when no later session takes the request
+  over does it end `agentLost`, and a node the run cordoned stays
+  cordoned. The reports and the fence's clock run on their own, never
+  behind the agent's reads of the cluster. The 30 seconds between the two
+  bounds are for the calls the fence cuts to end on the agent's side.
+- **The only node that takes pods is not drained.** A machine whose node
+  is the cluster's only one that is Ready and not cordoned (a one-node
+  cluster) is neither cordoned nor drained, and reboots as in a request
+  without a drain; its step says `notDrainedOnlyNode`. A drain there would
+  leave the cluster's DNS and every workload Pending behind a cordon. A
+  control plane's taint is not read: on a cluster of one tainted control
+  plane and one worker, the worker is drained and its pods that do not
+  tolerate the control plane stay Pending until it is back. A hub that
+  runs in the cluster it upgrades (one replica) is evicted by a drain like
+  any pod and is away while its node reboots: the agent's reports wait,
+  and past 90 seconds the run is fenced and taken over when the hub is
+  back.
 - **Limits.** An install that the fence cuts may go on inside Talos: the
   next session installs the same verified digest again, which Talos may
   refuse while the first one runs (the machine then fails, and the request
   with it); nothing reboots before a report says so. The agent's pod must
   reach the image factory's registry (`factory.talos.dev`) for the
-  installer's digest and signature.
+  installer's digest and signature. A machine a stopped request left
+  `installedNotRebooted` boots the new version at its next reboot, whoever
+  reboots it: the installer made that slot the one to boot. `talosctl
+  rollback --nodes NODE` sets the running slot back and reboots the machine
+  now; `talosctl upgrade` takes it to the version you choose
+  ([the attach inventory](attach.md) says it too).
 
 **Updating the agent.** An agent in the observe mode is updated by
 running `minosctl attach` again with the new image. An agent in the manage

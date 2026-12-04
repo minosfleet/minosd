@@ -204,9 +204,15 @@ func InventoryMarkdown(line Line) string {
 const CordonLeft = "**Left by a stopped upgrade, in the manage mode only; stays after detach.** A node's cordon " +
 	"(`spec.unschedulable`), when an upgrade request with a drain stopped and the node could not be uncordoned " +
 	"(the agent's log says so), when the cordon's answer was not heard before the agent's session ended (`cordoning`: " +
-	"a takeover does not know who cordoned it, and leaves it), or when the agent lost its rights during the drain " +
-	"(`minosctl manage off`). A node cordoned before the request stays cordoned by design. Detach does not " +
-	"uncordon nodes: `kubectl uncordon NODE` does."
+	"a takeover does not know who cordoned it, and leaves it), when the agent lost its rights during the drain " +
+	"(`minosctl manage off`), or when a run lost its session or Lease and no later session took the request over " +
+	"(the request then ends `agentLost`). A node cordoned before the request stays cordoned by design. Detach does not " +
+	"uncordon nodes: `kubectl uncordon NODE` does. And the new version on a machine's other boot slot, when the " +
+	"request stopped after its install and before its reboot (`installedNotRebooted`): the installer made that slot the " +
+	"one to boot, so the machine boots the new version at its next reboot, whoever reboots it. To stay on the version " +
+	"it runs, `talosctl rollback --nodes NODE` sets the running slot back as the one to boot and reboots the machine " +
+	"now (Talos's rollback flips the boot default; read in the source of Talos v1.14.7 for GRUB, not for " +
+	"systemd-boot); or upgrade it with `talosctl upgrade` to the version you want."
 
 // How detach removes an object of the inventory, as the web interface
 // names it.

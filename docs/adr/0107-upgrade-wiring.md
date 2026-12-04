@@ -49,8 +49,25 @@ not a lock.
   the engine otherwise runs to its end (an install begun, the reboot's
   wait, the gates, the uncordon, the give-back) is cut. The 30 s left
   before the hub's two minutes are for the cut calls to end; a test holds
-  the margin. A run fenced with its session or its Lease reports no end:
-  the next session takes it over from the last report the hub took.
+  the margin. A fenced run reports no end. A run cut by its silence ends
+  the session it was given in (the agent says Hello again, a new epoch):
+  the hub refuses an end it did not ask for, and its takeover (two minutes
+  of quiet, a later epoch) gives the request to the next session with
+  every machine's last step. A run whose session or term ended is dropped
+  whether or not its fence was cut before. The reports and the fence's
+  timer run on their own, never behind the loop's reads of the cluster; a
+  poll or a report answered Fenced fences the run at once, and the engine
+  reads the fence's deadline by the clock before every change.
+- **The rights are read, not assumed.** A review the API server does not
+  answer is asked again before the Hello says anything, never taken as a
+  no; the run asks for the rights once more before any machine changes
+  (`rightsMissing`).
+- **No drain where the node has nowhere to send its pods.** A machine
+  whose node is the cluster's only one that is Ready and not cordoned is
+  neither cordoned nor drained (`notDrainedOnlyNode`): a drain there
+  leaves the cluster's DNS and every workload Pending behind a cordon. A
+  control plane's taint is not read: a cluster of one tainted control plane
+  and one worker drains the worker.
 
 - **The agent comes back to its own machine.** Its own machine goes last,
   with its node cordoned; its reboot ends the agent's pod, and the
@@ -73,9 +90,10 @@ not a lock.
   from the hub without `minosctl manage on` of this release, does not say
   that it runs upgrade requests until `manage on` is run again.
 - A hub that cannot take reports for 90 s (a restart, a network gap)
-  fences the run; when the same session holds afterwards, the run reports
-  its end (the machine it was on failed or not rebooted), and the request
-  ends with it.
+  fences the run and the agent starts a new session; the hub gives the
+  request to it after two minutes of quiet, and it goes on from the last
+  report the hub took. Only when no later session takes it over does the
+  request end `agentLost`, with a node the run cordoned left cordoned.
 - An install that the fence cuts may go on inside Talos; a takeover
   installs the same verified digest again, which Talos may refuse while
   the first runs: the machine then fails. Nothing reboots without a taken
