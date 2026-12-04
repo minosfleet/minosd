@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/run"
@@ -152,6 +153,27 @@ func TestTheRightsAreReadNotAssumed(t *testing.T) {
 	p := u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"}, run.UpgradeControl{})
 	if p.Phase != linkclient.UpgradeEnded || p.Reason != "refused" || opened {
 		t.Errorf("a run without its rights: %+v, Talos opened %v", p, opened)
+	}
+	// An unread review at the start is asked again, at most three times,
+	// then the run is refused.
+	asked := 0
+	u.allowed = func(context.Context) error { asked++; return nodes.ErrRightUnread }
+	u.rightsPause = time.Millisecond
+	p = u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"}, run.UpgradeControl{})
+	if p.Reason != "refused" || opened || asked != 3 {
+		t.Errorf("unread rights at the start: %+v, asked %d times, Talos opened %v", p, asked, opened)
+	}
+	// Answered on the second ask: the run goes on to the engine.
+	asked = 0
+	u.allowed = func(context.Context) error {
+		if asked++; asked == 1 {
+			return nodes.ErrRightUnread
+		}
+		return nil
+	}
+	_ = u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"}, run.UpgradeControl{})
+	if !opened || asked != 2 {
+		t.Errorf("rights read on the second ask: asked %d times, Talos opened %v", asked, opened)
 	}
 }
 

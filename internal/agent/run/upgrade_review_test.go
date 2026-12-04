@@ -286,7 +286,9 @@ func TestAPollAnsweredFencedFencesAtOnce(t *testing.T) {
 // session and reports no end: a hub refuses an end "canceled" nobody asked
 // for, and its takeover gives the request to the next session (D159).
 func TestASilenceFenceEndsTheSessionAndReportsNoEnd(t *testing.T) {
-	for _, name := range []string{"reports taken", "the first report taken, its answer lost"} {
+	// A fresh request fenced before any report of it was taken keeps the
+	// session (TestAFreshRequestFencedBeforeAnyReportRunsAgainInTheSession).
+	for _, name := range []string{"reports taken"} {
 		t.Run(name, func(t *testing.T) {
 			lostAnswer := name != "reports taken"
 			link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}

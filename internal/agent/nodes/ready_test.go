@@ -69,7 +69,12 @@ func TestAllowedOnlyWithEveryRight(t *testing.T) {
 			t.Errorf("without %q: %v", right, err)
 		}
 	}
-	// An answer that did not come decides nothing: no.
+	// The API server refusing the question is a settled no.
+	cs, _ = reviewing(everyRight(), apierrors.NewForbidden(schema.GroupResource{Group: "authorization.k8s.io", Resource: "selfsubjectaccessreviews"}, "", errors.New(marker)))
+	if err := Allowed(context.Background(), cs); !errors.Is(err, ErrNoRight) || strings.Contains(err.Error(), marker) {
+		t.Errorf("a refused review: %v", err)
+	}
+	// An answer that did not come decides nothing: it is unread.
 	cs, _ = reviewing(everyRight(), apierrors.NewServiceUnavailable(marker))
 	err := Allowed(context.Background(), cs)
 	if !errors.Is(err, ErrRightUnread) || strings.Contains(err.Error(), marker) {

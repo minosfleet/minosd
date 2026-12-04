@@ -49,8 +49,12 @@ not a lock.
   the engine otherwise runs to its end (an install begun, the reboot's
   wait, the gates, the uncordon, the give-back) is cut. The 30 s left
   before the hub's two minutes are for the cut calls to end; a test holds
-  the margin. A fenced run reports no end. A run cut by its silence ends
-  the session it was given in (the agent says Hello again, a new epoch):
+  the margin, which rests on the hub replicas' wall clocks (the quiet is
+  measured between times the hub's processes read from their clocks). A
+  fenced run reports no end. A fresh request fenced before the hub took
+  any report of it is dropped and run again in the same session; its fence
+  counts from when the agent received it. A run cut by its silence after a
+  report was taken, or a takeover, ends the session it was given in (the agent says Hello again, a new epoch):
   the hub refuses an end it did not ask for, and its takeover (two minutes
   of quiet, a later epoch) gives the request to the next session with
   every machine's last step. A run whose session or term ended is dropped
@@ -58,10 +62,12 @@ not a lock.
   timer run on their own, never behind the loop's reads of the cluster; a
   poll or a report answered Fenced fences the run at once, and the engine
   reads the fence's deadline by the clock before every change.
-- **The rights are read, not assumed.** A review the API server does not
-  answer is asked again before the Hello says anything, never taken as a
-  no; the run asks for the rights once more before any machine changes
-  (`rightsMissing`).
+- **The rights are read, not assumed.** A review the API server refuses
+  is a no. One it does not answer is asked again, three times ten seconds
+  apart, before the Hello goes out, then without `upgrade_requests`; the
+  next session asks again. The run asks for the rights once more, the same
+  way, before any machine changes; without them it ends refused, and the
+  agent's log says `rightsMissing`.
 - **No drain where the node has nowhere to send its pods.** A machine
   whose node is the cluster's only one that is Ready and not cordoned is
   neither cordoned nor drained (`notDrainedOnlyNode`): a drain there

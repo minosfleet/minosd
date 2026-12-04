@@ -588,8 +588,10 @@ The tests are in `internal/link/update_test.go`, the hub's in
 
 **Upgrade requests (in the code, not transitions of the model).** The
 owner asks through the API that the agent of a cluster in the manage mode
-upgrade Talos on the cluster's machines to a version. No agent of this
-release says that it runs them; this is the hub's side.
+upgrade Talos on the cluster's machines to a version. The manage agent
+says that it runs them when its own pod is named to it and its account has
+the rights of the manage mode's ClusterRole; what follows is the hub's
+side.
 
 1. `Hello` carries `upgrade_requests` from an agent that runs them. The
    hub records it at every Hello, true only in the manage mode, false when

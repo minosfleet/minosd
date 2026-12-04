@@ -57,9 +57,10 @@ var Rights = []authorizationv1.ResourceAttributes{
 
 // Allowed asks the API server, by a SelfSubjectAccessReview of each of
 // Rights, whether the agent's account has them now: nil when it has every
-// one; ErrNoRight when one is denied; ErrRightUnread when an answer did
-// not come or cannot be read. Every authenticated account may ask this of
-// itself.
+// one; ErrNoRight when one is denied or the API server refuses the
+// question (a settled no); ErrRightUnread when an answer did not come or
+// cannot be read (a timeout, a 5xx, the network), which is asked again.
+// Every authenticated account may ask this of itself.
 func Allowed(ctx context.Context, client kubernetes.Interface) error {
 	if client == nil {
 		return ErrRightUnread
@@ -70,6 +71,9 @@ func Allowed(ctx context.Context, client kubernetes.Interface) error {
 			&authorizationv1.SelfSubjectAccessReview{Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &attrs}},
 			metav1.CreateOptions{})
 		switch {
+		case err != nil && refusal(err):
+			// The API server refused the question: a settled no.
+			return ErrNoRight
 		case err != nil || review == nil:
 			return ErrRightUnread
 		case review.Status.Denied || !review.Status.Allowed:
@@ -77,6 +81,18 @@ func Allowed(ctx context.Context, client kubernetes.Interface) error {
 		}
 	}
 	return nil
+}
+
+// refusal says whether an error of the API server is its refusal of the
+// request (a status of the 4xx class but a timeout or too many requests),
+// rather than a request that got no answer (5xx, a timeout, the network).
+func refusal(err error) bool {
+	var st apierrors.APIStatus
+	if !errors.As(err, &st) {
+		return false
+	}
+	code := st.Status().Code
+	return code >= 400 && code < 500 && code != 408 && code != 429
 }
 
 // OwnAddress is the address of the node the agent's pod runs on, as the

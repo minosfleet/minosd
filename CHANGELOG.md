@@ -110,7 +110,11 @@ Each release upgrades in place from the previous one. Every version has
   session, and the hub's takeover gives it the request, as when the
   agent's own machine reboots under it. The only node of a cluster that
   takes pods is neither cordoned nor drained (`notDrainedOnlyNode`); a
-  run whose rights are gone when it begins is refused (`rightsMissing`). The manage mode's Deployment
+  run whose rights are gone when it begins is refused (the agent's log says
+  `rightsMissing`). A review of the rights the cluster does not answer is
+  asked again three times before the Hello goes out without
+  `upgrade_requests`. A fresh request fenced before the hub took any of its
+  reports keeps the session and is run again when the hub gives it again. The manage mode's Deployment
   tolerates a cordoned node (`node.kubernetes.io/unschedulable`,
   `NoSchedule`), so that the agent's pod comes back to its own machine
   after that machine's upgrade; `manage off` removes the toleration. The

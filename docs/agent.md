@@ -300,7 +300,14 @@ and the drain above. The observe image holds none of it
   may ask the cluster this about itself; no right is added for it. When
   anything is missing it says nothing of upgrade requests, the hub refuses
   them with `agentCannotUpgrade`, and the agent's log says why, once,
-  and again when the reason changes. An agent switched to the manage mode
+  and again when the reason changes. A review the cluster refuses is a
+  no; one that gets no answer (a timeout, a server error) is asked again,
+  three times ten seconds apart, and then the Hello goes out without
+  `upgrade_requests`; the next session asks again. At the start of a run
+  the rights are asked once more the same way, and a run without them is
+  refused before any machine changes (the request ends `refused`, or
+  `machineFailed` when it took over a run that had changed a machine; the
+  agent's log says `rightsMissing`). An agent switched to the manage mode
   by an earlier release needs `minosctl manage on` again.
 - **One run.** A request given in the reply of the agent's poll starts one
   run; the same request given again while it runs (an answer that was
@@ -337,8 +344,12 @@ and the drain above. The observe image holds none of it
   the session the request was given in is over, or this pod loses the
   agent's Lease or is told to end. What it was waiting for (the boot, the
   gates, an install begun) is cut there, and no call that changes a
-  machine or a node begins after it. A fenced run reports no end. One cut
-  by its silence ends its session: the agent says Hello again, and the
+  machine or a node begins after it. A fenced run reports no end. A fresh
+  request fenced before the hub took any report of it changed nothing: it
+  is dropped and run again when the hub gives it again, in the same
+  session (should the hub have taken its first report and the answer been
+  lost, the request ends `agentLost` after ten minutes). One cut by its
+  silence after a report was taken, or a takeover, ends its session: the agent says Hello again, and the
   hub, once it heard nothing of the request for two minutes, gives it to
   that new session, which goes on from the last report the hub took and
   gives back the node the run cordoned. The same holds after a lost
@@ -354,11 +365,18 @@ and the drain above. The observe image holds none of it
   leave the cluster's DNS and every workload Pending behind a cordon. A
   control plane's taint is not read: on a cluster of one tainted control
   plane and one worker, the worker is drained and its pods that do not
-  tolerate the control plane stay Pending until it is back. A hub that
-  runs in the cluster it upgrades (one replica) is evicted by a drain like
-  any pod and is away while its node reboots: the agent's reports wait,
-  and past 90 seconds the run is fenced and taken over when the hub is
-  back.
+  tolerate the control plane stay Pending until it is back. The rule
+  applies whenever every other node is cordoned or NotReady, and it skips
+  the disruption budgets of the pods on that node, as a request without a
+  drain does.
+- **A hub inside the cluster it upgrades.** A drain evicts the hub like any
+  pod. When the hub cannot start on another node (one replica, a volume
+  bound to that node, every other node tainted for it), it stays Pending
+  while its node is cordoned: the agent cannot report, its run is fenced,
+  and no session takes the request over while the hub is down, so the node
+  stays cordoned with the hub Pending until you uncordon it (`kubectl
+  uncordon NODE`). Upgrade such a machine with a request without a drain,
+  or give the hub a second replica that can run elsewhere.
 - **Limits.** An install that the fence cuts may go on inside Talos: the
   next session installs the same verified digest again, which Talos may
   refuse while the first one runs (the machine then fails, and the request

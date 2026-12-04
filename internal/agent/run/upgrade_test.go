@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -499,4 +500,104 @@ func TestTheFenceIsBelowTheHubsQuiet(t *testing.T) {
 	if applyBeat*4 > UpgradeFence {
 		t.Errorf("the report is repeated every %v: too few inside the fence %v", applyBeat, UpgradeFence)
 	}
+}
+
+// A review of the rights that gets no answer is asked again a few times,
+// then the Hello goes out without upgrade_requests; it is never held for
+// ever, and the next Hello asks again.
+func TestUnreadRightsHoldTheHelloOnlyAFewTimes(t *testing.T) {
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, hellos: []helloAnswer{{err: linkclient.ErrBusy}}}
+	f := newFixture(t, link)
+	u := &upgrader{ready: fmt.Errorf("%w: no answer", ErrNotDecided)}
+	upgrading(f, u)
+	f.agent.cfg.RightsPause = time.Millisecond
+	f.start()
+	f.eventually("two Hellos", func() bool { return link.count("hello ") >= 2 })
+	f.end()
+	u.mu.Lock()
+	asked := u.readys
+	u.mu.Unlock()
+	for _, c := range link.log() {
+		if strings.HasPrefix(c, "hello ") && strings.Contains(c, "upgrades=true") {
+			t.Errorf("a Hello said upgrades with the rights unread: %s", c)
+		}
+	}
+	if asked < 2*rightsTries || asked > 3*rightsTries {
+		t.Errorf("the rights were asked %d times for two Hellos, want %d each", asked, rightsTries)
+	}
+}
+
+// A fresh request fenced before the hub took any report of it changed
+// nothing and was never seen running: the session is kept, and the request
+// given again is run again in it.
+func TestAFreshRequestFencedBeforeAnyReportRunsAgainInTheSession(t *testing.T) {
+	var mu sync.Mutex
+	quiet := true
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}
+	link.upgradeAnswer = func(linkclient.UpgradeProgress) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if quiet {
+			return false, errors.New("the hub did not answer")
+		}
+		return false, nil
+	}
+	f := newFixture(t, link)
+	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		ctl.Report(step("pending"))
+		if err := ctl.Proceed(ctx); err != nil {
+			return linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradeEnded, Reason: "canceled"}
+		}
+		return step("done")
+	}}
+	upgrading(f, u)
+	f.agent.cfg.UpgradeFence = 200 * time.Millisecond
+	f.start()
+	f.eventually("the first run fenced", func() bool { return strings.Contains(f.logs.String(), "fenced before the hub took a report") })
+	hellos := link.count("hello ")
+	mu.Lock()
+	quiet = false
+	mu.Unlock()
+	link.set(func(s *scripted) { s.offers = append(s.offers, upOffer()) })
+	f.eventually("the request given again is run", func() bool { return u.count() == 2 })
+	f.eventually("the second run ends done", func() bool {
+		r := link.upgradeReports()
+		return len(r) > 0 && r[len(r)-1].Phase == linkclient.UpgradeEnded && r[len(r)-1].Reason == ""
+	})
+	f.end()
+	if n := link.count("hello "); n != hellos {
+		t.Errorf("the session was ended: %d Hellos, %d before", n, hellos)
+	}
+	for _, p := range link.upgradeReports() {
+		if p.Reason == "canceled" {
+			t.Errorf("the end of the fenced run was reported: %+v", p)
+		}
+	}
+}
+
+// A fresh request's fence counts from when the agent received it, not
+// from an earlier poll whose answer was not read.
+func TestAFreshRequestsFenceCountsFromItsReceipt(t *testing.T) {
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, pollErr: errors.New("the hub did not answer")}
+	f := newFixture(t, link)
+	fenced := make(chan error, 1)
+	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		select {
+		case <-ctl.Fence.Done():
+			fenced <- context.Cause(ctl.Fence)
+		case <-time.After(100 * time.Millisecond):
+			fenced <- nil
+		}
+		return step("done")
+	}}
+	upgrading(f, u)
+	f.agent.cfg.UpgradeFence = 300 * time.Millisecond
+	f.start()
+	f.eventually("polls unanswered", func() bool { return link.count("poll ") >= 3 })
+	time.Sleep(400 * time.Millisecond)
+	link.set(func(s *scripted) { s.pollErr, s.offers = nil, []linkclient.ApplyOffer{upOffer()} })
+	if cause := <-fenced; cause != nil {
+		t.Errorf("a fresh request was fenced at once, for %v: its fence counted from an earlier unanswered poll", cause)
+	}
+	f.end()
 }

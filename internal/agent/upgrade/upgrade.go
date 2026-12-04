@@ -145,7 +145,9 @@ const (
 	// was neither cordoned nor drained.
 	ReasonOnlyNode Reason = "notDrainedOnlyNode"
 	// The agent's account lacks a right of the manage mode's ClusterRole,
-	// or it could not be read, when the run began: nothing was changed.
+	// or it could not be read, when the run began: this run changed
+	// nothing (a session it takes over may have). The agent's log says it;
+	// the request ends refused, or machineFailed after a takeover.
 	ReasonRights Reason = "rightsMissing"
 )
 

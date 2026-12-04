@@ -64,6 +64,12 @@ const (
 	// upgradeRetry is the pause of the reporter after a report the hub did
 	// not answer.
 	upgradeRetry = time.Second
+	// upgradeRefusedMax bounds the pause after refused reports, which
+	// doubles from upgradeRetry.
+	upgradeRefusedMax = 30 * time.Second
+	// rightsTries is how many times a review of the rights that got no
+	// answer is asked before a Hello goes out without upgrade_requests.
+	rightsTries = 3
 )
 
 // ErrNotDecided is wrapped by an Upgrader's Ready when whether the agent
@@ -88,6 +94,9 @@ var (
 // request was given in: neither they nor the fence wait on the loop.
 type upgradeRun struct {
 	request string
+	// takeover says that the offer went on with a run of an earlier
+	// session.
+	takeover bool
 	// epoch and stream are the session the request was given in.
 	epoch  uint64
 	stream string
@@ -193,6 +202,13 @@ func (r *upgradeRun) lostSession() bool {
 	return r.sessionLost
 }
 
+// tookAny says whether the hub took any report of the run.
+func (r *upgradeRun) tookAny() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.took > 0
+}
+
 func (r *upgradeRun) tookSince(seq uint64) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -269,7 +285,15 @@ func (a *Agent) upgradesNow(ctx context.Context) (yes, decided bool) {
 			a.log.Warn("agent: the agent does not say that it runs upgrade requests, and the hub gives it none", "why", why)
 		}
 	}
-	return err == nil, !errors.Is(err, ErrNotDecided)
+	if errors.Is(err, ErrNotDecided) {
+		// Asked again a few times, then the Hello goes out without it; the
+		// next session asks again.
+		if a.rightsUnread++; a.rightsUnread < rightsTries {
+			return false, false
+		}
+	}
+	a.rightsUnread = 0
+	return err == nil, true
 }
 
 // upgradeHeld keeps the run the agent follows to its session: a run whose
@@ -290,6 +314,13 @@ func (a *Agent) upgradeHeld() {
 	case run.lostSession():
 		a.sessionOver("the hub answered a report of the upgrade request Fenced")
 		a.fenceUp(errFenceSession)
+	case errors.Is(context.Cause(run.fence), errFenceSilence) && !run.ended0 && !run.takeover && !run.tookAny():
+		// A fresh request fenced before the hub took any report of it:
+		// the hub has not seen it run (sent), it changed nothing, and the
+		// hub gives it again in this session. It is dropped, the session
+		// kept.
+		run.ended0 = true
+		a.log.Warn("agent: the upgrade request was fenced before the hub took a report of it; it is run again when the hub gives it again", "request", run.request)
 	case errors.Is(context.Cause(run.fence), errFenceSilence) && !run.ended0:
 		// The hub took no report in time: this session cannot be trusted
 		// to say the run's end (the hub would refuse an end it did not
@@ -393,9 +424,15 @@ func (a *Agent) poll(ctx context.Context) (offer linkclient.ApplyOffer, ok bool,
 // of its own, its reporter in another, fenced UpgradeFence after began, the
 // earliest the hub may have given it, until a report is taken.
 func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer, began time.Time) {
+	if !offer.Takeover {
+		// A fresh request has not run before anywhere: its fence counts
+		// from when this agent received it. A takeover's counts from the
+		// earliest ask that may have been given it.
+		began = time.Now()
+	}
 	fence, cut := context.WithCancelCause(ctx)
 	runCtx, cancel := context.WithCancel(fence)
-	run := &upgradeRun{request: offer.Request, epoch: a.epoch, stream: a.stream, cancel: cancel, fence: fence, cut: cut, done: make(chan struct{}),
+	run := &upgradeRun{request: offer.Request, takeover: offer.Takeover, epoch: a.epoch, stream: a.stream, cancel: cancel, fence: fence, cut: cut, done: make(chan struct{}),
 		reporter: make(chan struct{}), wake: make(chan struct{}, 1), resumed: make(chan struct{}), dur: a.cfg.UpgradeFence}
 	run.deadline = began.Add(run.dur)
 	run.timer = time.AfterFunc(time.Until(run.deadline), func() {
@@ -454,6 +491,8 @@ func (a *Agent) reportUpgrades(run *upgradeRun) {
 	refusals := 0
 	beat := time.NewTimer(a.cfg.ApplyBeat)
 	defer beat.Stop()
+	// refused is the pause after a refused report, doubled at each one.
+	refused := time.Duration(0)
 	for {
 		select {
 		case <-run.fence.Done():
@@ -465,16 +504,29 @@ func (a *Agent) reportUpgrades(run *upgradeRun) {
 			return
 		}
 		p, has, changed, seq := run.report()
-		if !has || (!changed && time.Since(sentAt) < a.cfg.ApplyBeat) {
+		if !has {
+			// Nothing to say yet: the first report wakes the reporter.
+			beat.Reset(a.cfg.ApplyBeat)
+			continue
+		}
+		if !changed && time.Since(sentAt) < a.cfg.ApplyBeat {
 			beat.Reset(max(a.cfg.ApplyBeat-time.Since(sentAt), time.Millisecond))
 			continue
 		}
 		end := p.Phase == linkclient.UpgradeEnded
 		sent := time.Now()
 		stop, err := a.cfg.Link.ReportUpgrade(run.fence, run.epoch, run.stream, p)
+		if errors.Is(err, linkclient.ErrRevoked) || errors.Is(err, linkclient.ErrUnknown) || errors.Is(err, linkclient.ErrCertificate) {
+			// As the loop's calls: an answer final for the certificate is
+			// asked once more on a fresh connection before it is taken.
+			a.cfg.Link.Close()
+			sent = time.Now()
+			stop, err = a.cfg.Link.ReportUpgrade(run.fence, run.epoch, run.stream, p)
+		}
 		if run.fence.Err() != nil {
 			return
 		}
+		pause := min(upgradeRetry, a.cfg.ApplyBeat)
 		switch {
 		case err == nil:
 			// A stop is acted on before the report counts as taken.
@@ -508,6 +560,8 @@ func (a *Agent) reportUpgrades(run *upgradeRun) {
 			// called off; its end is tried a few times, then dropped.
 			sentAt = sent
 			run.cancel()
+			refused = min(max(refused*2, pause), upgradeRefusedMax)
+			pause = refused
 			if end {
 				if refusals++; refusals >= applyEndRefusals {
 					a.log.Warn("agent: the hub refused the end of the upgrade request again; it is dropped", "request", run.request, "refusals", refusals)
@@ -519,7 +573,7 @@ func (a *Agent) reportUpgrades(run *upgradeRun) {
 		default:
 			a.log.Warn("agent: a report of the upgrade request was not answered; it is sent again", "request", run.request, "error", err.Error(), "hint", hint(err))
 		}
-		beat.Reset(min(upgradeRetry, a.cfg.ApplyBeat))
+		beat.Reset(pause)
 	}
 }
 

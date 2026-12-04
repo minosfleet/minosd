@@ -337,20 +337,26 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	// The manage mode's pod tolerates a cordoned node, the observe mode's
 	// nothing: one left behind would let the observe agent sit on a node
 	// someone cordoned.
+	var tolerations error
 	if now.toleratesCordon != manage || now.otherTolerations {
-		return fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back its pod's tolerations are not that mode's (the manage mode tolerates only %s, the observe mode nothing): look at it", mode, cordonTaint)
+		tolerations = fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back its pod's tolerations are not that mode's (the manage mode tolerates only %s, the observe mode nothing): look at it", mode, cordonTaint)
+		if manage {
+			return tolerations
+		}
+	} else {
+		fmt.Fprintf(w, "applied the agent's Deployment for the %s mode, with the image %s, and read it back\n", mode, image)
 	}
-	fmt.Fprintf(w, "applied the agent's Deployment for the %s mode, with the image %s, and read it back\n", mode, image)
 	if !manage {
 		// The observe agent runs now; nothing else may give its account the
 		// manage mode's rights. A grant found is said loudly, and the
-		// switch ends with an error.
+		// switch ends with an error; so is a toleration left on the
+		// Deployment, both when both are found.
 		if err := a.refuseDrainRights(ctx, "The agent runs the observe image now, and attach's Role, RoleBinding, ClusterRole and ClusterRoleBinding of the manage mode are deleted; the grant found is not attach's and was not touched"); err != nil {
-			return err
+			return errors.Join(tolerations, err)
 		}
 		fmt.Fprintln(w, "asked the cluster: the agent's account may not patch Nodes or evict Pods")
 	}
-	return nil
+	return tolerations
 }
 
 // manageOn applies the manage mode's rights of rbac: first the Role and

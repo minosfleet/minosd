@@ -211,8 +211,9 @@ const CordonLeft = "**Left by a stopped upgrade, in the manage mode only; stays 
 	"request stopped after its install and before its reboot (`installedNotRebooted`): the installer made that slot the " +
 	"one to boot, so the machine boots the new version at its next reboot, whoever reboots it. To stay on the version " +
 	"it runs, `talosctl rollback --nodes NODE` sets the running slot back as the one to boot and reboots the machine " +
-	"now (Talos's rollback flips the boot default; read in the source of Talos v1.14.7 for GRUB, not for " +
-	"systemd-boot); or upgrade it with `talosctl upgrade` to the version you want."
+	"at once (Talos's rollback flips the boot default, with GRUB and systemd-boot alike: read in the source of Talos " +
+	"1.13.12 and 1.14.6), with no cordon, no drain and no etcd check: on a control plane, pick the moment and drain " +
+	"it yourself first; or upgrade it with `talosctl upgrade` to the version you want."
 
 // How detach removes an object of the inventory, as the web interface
 // names it.

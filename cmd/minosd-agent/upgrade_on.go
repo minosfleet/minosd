@@ -80,8 +80,12 @@ func podFromEnv(getenv func(string) string) (nodes.Pod, error) {
 	return p, nil
 }
 
-// rightsRead bounds the questions of the rights at the start of a run.
-const rightsRead = 10 * time.Second
+// rightsRead bounds one question of the rights at the start of a run;
+// rightsTries is how many times one that got no answer is asked.
+const (
+	rightsRead  = 10 * time.Second
+	rightsTries = 3
+)
 
 // upgrader is the manage build's run.Upgrader.
 type upgrader struct {
@@ -94,6 +98,9 @@ type upgrader struct {
 	// allowed asks the API server whether the agent's account has the
 	// rights of the manage mode's ClusterRole (nodes.Allowed).
 	allowed func(ctx context.Context) error
+	// rightsPause is the pause between two questions of the rights that
+	// got no answer; zero for 10 s.
+	rightsPause time.Duration
 
 	// engine is made at the first request, with the address of the node
 	// the agent's pod runs on, which does not change for the pod's life:
@@ -122,12 +129,11 @@ func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, c
 	e, why := u.engineOf(ctx)
 	if why == "" {
 		// The rights are asked again: the ClusterRole may have gone since
-		// the Hello.
-		actx, cancel := context.WithTimeout(ctx, rightsRead)
-		if err := u.allowed(actx); err != nil {
+		// the Hello. A review that got no answer is asked again, at most
+		// rightsTries times; a refusal is a no at once.
+		if err := u.rightsNow(ctx); err != nil {
 			why = upgrade.ReasonRights
 		}
-		cancel()
 	}
 	if why != "" {
 		u.log.Warn("agent: upgrade: the request is refused before any machine changed", "reason", string(why))
@@ -142,6 +148,34 @@ func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, c
 		Live:    ctl.Live,
 	})
 	return upgrade.ProgressOf(offer.Request, rep)
+}
+
+// rightsNow asks for the rights, again after a pause while the review gets
+// no answer, at most rightsTries times.
+func (u *upgrader) rightsNow(ctx context.Context) error {
+	pause := u.rightsPause
+	if pause <= 0 {
+		pause = 10 * time.Second
+	}
+	var err error
+	for try := 0; try < rightsTries; try++ {
+		if try > 0 {
+			t := time.NewTimer(pause)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return ctx.Err()
+			case <-t.C:
+			}
+		}
+		actx, cancel := context.WithTimeout(ctx, rightsRead)
+		err = u.allowed(actx)
+		cancel()
+		if !errors.Is(err, nodes.ErrRightUnread) {
+			return err
+		}
+	}
+	return err
 }
 
 // engineOf is the engine, made once the address of the agent's own

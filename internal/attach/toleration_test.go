@@ -106,3 +106,25 @@ func TestTheSwitchReadsTheTolerationBack(t *testing.T) {
 		t.Errorf("on without the toleration: %v", err)
 	}
 }
+
+// Manage off with a toleration left behind still asks whether the agent's
+// account may drain, and says both.
+func TestManageOffSaysALeftTolerationAndAGrant(t *testing.T) {
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	f, a, _, _ := attached(t, "v1.14.5")
+	a.Confirm = func(*ChangePlan) error { return nil }
+	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	f.alsoMayCreate["pods/eviction"] = true
+	f.beforeStore = func(key string, doc map[string]any) {
+		if key == "Deployment/"+AgentName {
+			spec := doc["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+			spec["tolerations"] = []any{map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}}
+		}
+	}
+	err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "tolerations") || !strings.Contains(err.Error(), "a right of the manage mode only") {
+		t.Errorf("off with a toleration left and a grant: %v", err)
+	}
+}

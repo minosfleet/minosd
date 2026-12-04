@@ -171,6 +171,9 @@ type Config struct {
 	Upgrade Upgrader
 	// UpgradeFence overrides UpgradeFence; tests shorten it.
 	UpgradeFence time.Duration
+	// RightsPause overrides how long a Hello waits before the rights that
+	// got no answer are asked again (10 s); tests shorten it.
+	RightsPause time.Duration
 }
 
 // The states an agent says it is in.
@@ -274,8 +277,11 @@ type Agent struct {
 	// was not read began, zero when none.
 	upgradeRequests bool
 	upgradeWhy      string
-	up              *upgradeRun
-	unread          time.Time
+	// rightsUnread counts the reviews of the rights in a row that got no
+	// answer before this Hello.
+	rightsUnread int
+	up           *upgradeRun
+	unread       time.Time
 	// applyWaits says that the hub of the session takes ApplyWait. words
 	// receives the epoch of a word the waiter heard, at most one held;
 	// woken says that a word of this session came and the next apply step
@@ -334,6 +340,7 @@ func New(cfg Config) (*Agent, error) {
 	def(&cfg.ApplySilence, applySilence)
 	def(&cfg.ApplyLastWord, applyLastWord)
 	def(&cfg.UpgradeFence, UpgradeFence)
+	def(&cfg.RightsPause, 10*time.Second)
 	a := &Agent{cfg: cfg, log: cfg.Log, now: cfg.Now, words: make(chan uint64, 1)}
 	if allowlist.HasForm(allowlist.FormatVersion, cfg.Version) {
 		a.version = cfg.Version
@@ -783,8 +790,9 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	image := a.ownImage(ctx)
 	upgrades, decided := a.upgradesNow(ctx)
 	if !decided {
-		// Whether to say it could not be read: no Hello says no for that.
-		return a.fail()
+		// Whether to say it could not be read: asked again after a pause,
+		// at most rightsTries times, then the Hello goes out without it.
+		return max(a.fail(), a.cfg.RightsPause)
 	}
 	var sess linkclient.Session
 	err = a.call(func() (err error) {
