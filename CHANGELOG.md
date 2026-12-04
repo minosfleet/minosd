@@ -141,8 +141,33 @@ Each release upgrades in place from the previous one. Every version has
   fragment replaces a machine's fragment of the same name whole. minosd
   never removes a fragment: use `talosctl`.
 
+### Console
+
+- Talos upgrades from the console, on a cluster in the manage mode that
+  takes requests: **Upgrades** in the cluster's tree lists its upgrade
+  requests, and **Upgrade Talos…** opens a wizard at its own address
+  (`/clusters/<id>/upgrades/new`), one step per screen: what (Talos;
+  Kubernetes is not offered yet), the version (from the upgrade targets,
+  a version whose checks fail cannot be picked), the checks (the hub's
+  five, and the installer's signature and disruption budgets said as the
+  agent's), the options (machines, drain and its timeout, workers at
+  once, a pause after the first worker, two control planes only when
+  allowed) and the review (every machine in the order the agent takes
+  it), then Start. An upgrade's page (`/clusters/<id>/upgrades/<id>`)
+  follows it live: each machine's step, version and time, Stop after
+  this machine and Resume, and what a stopped upgrade left (a version
+  installed and not rebooted, one Talos rolled back, a cordon) with the
+  `talosctl` or `kubectl` command that finishes it. Stop is not a
+  rollback.
+- On a cluster that manages, the cluster's tree has ten pages: the digits
+  open the first nine, and Attachment is reached by `]` or the tree.
+
 ### Install
 
+- The chart takes the Talos versions the upgrade wizard offers:
+  `hub.talos.factoryURL` (the hub's default, `https://factory.talos.dev`;
+  empty for none) and `hub.talos.versionsConfigMap` (a list in a
+  ConfigMap, for a hub with no way to the factory).
 - A hub on one machine with systemd: `docs/install.md` gains "One
   machine" (download and verify a release, a system user, the settings,
   the unit, TLS at a proxy in front, the agent link's port beside it, the
