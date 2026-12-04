@@ -171,7 +171,8 @@ func TestTheRightsAreReadNotAssumed(t *testing.T) {
 		}
 		return nil
 	}
-	_ = u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"}, run.UpgradeControl{})
+	_ = u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"},
+		run.UpgradeControl{Report: func(linkclient.UpgradeProgress) {}})
 	if !opened || asked != 2 {
 		t.Errorf("rights read on the second ask: asked %d times, Talos opened %v", asked, opened)
 	}
