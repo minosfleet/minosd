@@ -327,6 +327,19 @@ type UpgradeRequest struct {
 	AgentEnded bool
 	// CancelAt is when a caller asked to cancel the request.
 	CancelAt sql.NullInt64
+	// FrozenMachines, for a request of every machine, is the JSON list of
+	// the addresses of the machines of the cluster's view when the request
+	// was first given to an agent: the request is offered and judged as a
+	// request of those machines. NULL for a request of chosen machines and
+	// for one not given yet.
+	FrozenMachines sql.NullString
+	// Resumed says that a caller resumed the request's pause after its
+	// first worker: a session that takes the request over is told so.
+	Resumed bool
+	// TakeoverSent says that the request was given again to the session
+	// SentEpoch names (a takeover), which has not reported it yet: its
+	// polls are given it again until it does.
+	TakeoverSent bool
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store
@@ -829,12 +842,19 @@ type Queries interface {
 	// ListOpenUpgradeRequestsOfCluster lists a cluster's upgrade requests
 	// that have not ended, the oldest first.
 	ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterID string) ([]UpgradeRequest, error)
+	// ListHeldUpgradeRequestsOfCluster lists a cluster's upgrade requests
+	// that ended at or after endedSince (microseconds) without the agent's
+	// own end, after the agent began them (started_at set).
+	ListHeldUpgradeRequestsOfCluster(ctx context.Context, clusterID string, endedSince int64) ([]UpgradeRequest, error)
 	// UpdateUpgradeRequest writes its state, reason, cancel, times and
 	// machines.
 	UpdateUpgradeRequest(ctx context.Context, r UpgradeRequest) (bool, error)
 	// DeleteUpgradeRequestsBeyond deletes the ended upgrade requests of a
 	// cluster that are not among its keep newest, and returns their ids.
-	DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
+	// A request that ended at or after heldSince (microseconds) without
+	// the agent's own end, after the agent began it, is kept: it holds the
+	// cluster's other requests until its bound.
+	DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID string, keep int, heldSince int64) ([]string, error)
 
 	InsertJoinToken(ctx context.Context, t JoinToken) error
 	GetJoinToken(ctx context.Context, id string) (JoinToken, error)

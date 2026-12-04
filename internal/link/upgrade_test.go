@@ -59,12 +59,19 @@ func (s *stand) upgradeCluster(clusterID string) {
 			return err
 		}
 		for _, a := range []string{upCP, upWorker} {
-			if err := q.UpsertMachine(ctx, store.Machine{ID: apiserver.MachineID(clusterID, a), ClusterID: clusterID, Doc: "{}"}); err != nil {
+			if err := s.upgradeMachine(ctx, q, clusterID, a); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// upgradeMachine puts a machine in the cluster's view, named by its
+// address as the hub names machines.
+func (s *stand) upgradeMachine(ctx context.Context, q store.Queries, clusterID, addr string) error {
+	id := apiserver.MachineID(clusterID, addr)
+	return q.UpsertMachine(ctx, store.Machine{ID: id, ClusterID: clusterID, Doc: `{"id":"` + id + `","addresses":["` + addr + `"]}`})
 }
 
 // upgradeRequest records an upgrade request of the cluster as the API does,
@@ -649,11 +656,13 @@ func pausedUpgrade(t *testing.T) (*stand, agent, uint64) {
 	return s, a, e
 }
 
-// The resume goes only to the session the request was given to.
+// The resume goes only to the session the request was given to: a later
+// session that takes the request over is told in the takeover that it was
+// resumed, and is given no separate resume.
 func TestTheResumeGoesOnlyToItsSession(t *testing.T) {
 	s, a, _ := pausedUpgrade(t)
 	e2 := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
-	if resp, _, err := s.poll(a.id, e2, "s1"); err != nil || resp.GetUpgradeResume() != nil || resp.GetUpgrade() != nil {
+	if resp, _, err := s.poll(a.id, e2, "s1"); err != nil || resp.GetUpgradeResume() != nil || !resp.GetUpgrade().GetResumed() {
 		t.Errorf("another session was given the resume: %v, %v", resp, err)
 	}
 }

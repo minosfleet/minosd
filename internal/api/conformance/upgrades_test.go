@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/api/memory"
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/hub/apiserver"
 )
 
 // wantUpgradeConflict holds a 409 to the rule it names.
@@ -44,6 +46,17 @@ func testUpgrades(t *testing.T, h *harness) {
 	ctx := context.Background()
 	cl := attach(t, h, "upgraded")
 	obs := observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))
+	// Every machine is read at the address that stands first in its
+	// addresses, as a real view names machines: a request of every machine
+	// is given as a request of those addresses.
+	renamed := map[string]string{"uuid-cp-1": "10.5.0.2", "uuid-cp-2": "10.5.0.3", "uuid-w-1": "10.5.0.5"}
+	for i, m := range obs.Machines {
+		a := renamed[m.UID]
+		obs.Machines[i].UID, obs.Machines[i].Machine.Addresses = a, []string{a}
+	}
+	// What named the machines by their former ids is not needed here.
+	obs.Changes, obs.Settings = nil, nil
+	obs.Health.Conditions, obs.Health.EtcdMembers = obs.Health.Conditions[:1], nil
 	// A machine read at the address that stands first in its addresses:
 	// one a request can be limited to.
 	named := obs.Machines[2]
@@ -350,6 +363,11 @@ func testUpgrades(t *testing.T, h *harness) {
 		if err := h.srv.SetAgentMode(cl.Id, true, true); err != nil {
 			t.Fatal(err)
 		}
+		// The hub ended a run the agent had begun: it holds the cluster
+		// until the agent reports its own end.
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, server.UpgradeReasonCanceled, nil); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	t.Run("listed by state; an unknown one is not found", func(t *testing.T) {
@@ -517,6 +535,85 @@ func testUpgrades(t *testing.T, h *harness) {
 		}
 	})
 
+	every := func(state server.MachineUpgradeState, addrs ...string) []server.MachineUpgradeProgress {
+		var out []server.MachineUpgradeProgress
+		for _, a := range addrs {
+			m := step(state)
+			m.Machine = a
+			out = append(out, m)
+		}
+		return out
+	}
+	frozen := []string{"10.5.0.2", "10.5.0.3", "10.5.0.5", addr}
+
+	t.Run("a request of every machine is given for the machines of the view then", func(t *testing.T) {
+		r := create(nil, plain)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		id := r.JSON201.Id
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", every(server.MachineUpgradePending, frozen...)); err != nil {
+			t.Fatal(err)
+		}
+		// A machine joins the cluster's view after the request was given.
+		joined := obs
+		joined.Machines = append(slices.Clone(obs.Machines), obs.Machines[2])
+		joined.Machines[len(joined.Machines)-1].UID = "10.5.0.9"
+		joined.Machines[len(joined.Machines)-1].Machine.Addresses = []string{"10.5.0.9"}
+		joined.Machines[len(joined.Machines)-1].Machine.Hostname = "w-joined"
+		if err := h.srv.Observe(cl.Id, joined); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", append(every(server.MachineUpgradePending, frozen...), every(server.MachineUpgradePending, "10.5.0.9")...)); err == nil {
+			t.Error("a machine that joined later, reported as part of the request, was taken")
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", append(every(server.MachineUpgradePending, frozen...), every(server.MachineUpgradeNotChosen, "10.5.0.9")...)); err != nil {
+			t.Errorf("a machine that joined later, reported notChosen: %v", err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, "", append(every(server.MachineUpgradeDone, frozen...), every(server.MachineUpgradeNotChosen, "10.5.0.9")...)); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(id); got.State != client.UpgradeDone {
+			t.Errorf("every machine of the request done: %+v", got)
+		}
+		if err := h.srv.Observe(cl.Id, obs); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("a machine's reason is the agent's; a report naming no machine keeps them", func(t *testing.T) {
+		if hub, mem := apiserver.MachineUpgradeReasons(), memory.MachineUpgradeReasons(); !slices.Equal(hub, mem) || len(hub) == 0 {
+			t.Fatalf("the hub's reasons %v are not the in-memory server's %v", hub, mem)
+		}
+		limited := plain
+		limited.MachineIds = &[]string{mc}
+		r := create(nil, limited)
+		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+		id := r.JSON201.Id
+		for _, why := range memory.MachineUpgradeReasons() {
+			m := step(server.MachineUpgradeFailed)
+			m.Reason = ptr(why)
+			if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{m}); err != nil {
+				t.Errorf("the reason %s: %v", why, err)
+			}
+		}
+		m := step(server.MachineUpgradeFailed)
+		m.Reason = ptr("melted")
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{m}); err == nil {
+			t.Error("a reason off the list was taken")
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeInstalling)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(id); len(got.Machines) != 1 || got.Machines[0].State != client.MachineUpgradeInstalling {
+			t.Errorf("a report naming no machine changed them: %+v", got.Machines)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("an agent that says it no longer runs upgrade requests ends them: notTaken, agentLost", func(t *testing.T) {
 		r := create(nil, plain)
 		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
@@ -544,6 +641,78 @@ func testUpgrades(t *testing.T, h *harness) {
 		}
 		if err := h.srv.SetAgentUpgrades(cl.Id, true); err != nil {
 			t.Fatal(err)
+		}
+	})
+
+	t.Run("a run is taken over by the agent's next session; one the hub ended holds the cluster", func(t *testing.T) {
+		// A cluster of its own: the run the hub ends holds it.
+		own := attach(t, h, "upgraded-taken-over")
+		if err := h.srv.Observe(own.Id, obs); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.SetAgentMode(own.Id, true, true); err != nil {
+			t.Fatal(err)
+		}
+		cur, err := h.c.GetClusterWithResponse(ctx, own.Id)
+		if err != nil || cur.JSON200 == nil {
+			t.Fatal(err)
+		}
+		c := *cur.JSON200
+		set, err := h.c.ReplaceClusterWithResponse(ctx, c.Id, &client.ReplaceClusterParams{IfMatch: quoted(c.Etag)},
+			client.ClusterReplace{Name: c.Name, Description: c.Description, Labels: c.Labels, Apply: ptr(client.OnRequest)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "apply onRequest", set.StatusCode(), http.StatusOK, set.Body)
+		if err := h.srv.SetAgentUpgrades(own.Id, true); err != nil {
+			t.Fatal(err)
+		}
+		createOwn := func(body client.UpgradeRequestCreate) string {
+			t.Helper()
+			r, err := h.c.CreateUpgradeRequestWithResponse(ctx, own.Id, nil, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
+			return r.JSON201.Id
+		}
+		limited := pausing
+		limited.MachineIds = &[]string{memory.MachineID(own.Id, addr)}
+		id := createOwn(limited)
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err != nil {
+			t.Fatal(err)
+		}
+		// The agent's pod restarts: its next session takes the run over,
+		// and reports running until it comes to its pause again.
+		if err := h.srv.SetAgentUpgrades(own.Id, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err != nil {
+			t.Fatalf("the session that took the run over: %v", err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readUpgrade(t, h, own.Id, id); got.State != client.UpgradePaused {
+			t.Errorf("paused again: %+v", got)
+		}
+		// A session that does not run them ends it agentLost; it holds the
+		// cluster until its drain timeout and ten minutes past its end.
+		if err := h.srv.SetAgentUpgrades(own.Id, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := readUpgrade(t, h, own.Id, id); got.State != client.UpgradeFailed || got.Reason == nil || *got.Reason != client.UpgradeReasonAgentLost {
+			t.Fatalf("lost: %+v", got)
+		}
+		if err := h.srv.SetAgentUpgrades(own.Id, true); err != nil {
+			t.Fatal(err)
+		}
+		next := createOwn(plain)
+		if err := h.srv.ReportUpgrade(next, memory.UpgradePhaseRunning, "", nil); err == nil {
+			t.Error("another upgrade request was given while a lost run holds the cluster")
+		}
+		if got := readUpgrade(t, h, own.Id, next); got.State != client.UpgradePending {
+			t.Errorf("a request given while a lost run holds the cluster: %+v", got)
 		}
 	})
 }

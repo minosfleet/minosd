@@ -377,6 +377,9 @@ type UpgradeRequest struct {
 	ResumeAsked           bool
 	AgentEnded            bool
 	CancelAt              sql.NullInt64
+	FrozenMachines        sql.NullString
+	Resumed               bool
+	TakeoverSent          bool
 }
 
 type User struct {

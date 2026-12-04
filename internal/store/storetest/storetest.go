@@ -953,6 +953,82 @@ func Run(t *testing.T, d Dialect) {
 		})
 	})
 
+	t.Run("upgrade requests keep what a takeover needs, and one that holds the cluster is not deleted", func(t *testing.T) {
+		s := d.Open(t)
+		ctx := context.Background()
+		req := func(id, state string, created int64) store.UpgradeRequest {
+			return store.UpgradeRequest{ID: id, ClusterID: "cl-1", Kind: "talos", ToVersion: "v1.14.7", Drain: true, DrainTimeoutSeconds: 600,
+				State: state, RequestedByKind: "user", RequestedByID: ns("us-1"), CreatedAt: created, UpdatedAt: created, Machines: "[]"}
+		}
+		// held: ended by the hub after the agent began it, without the
+		// agent's own end. The others hold nothing: the agent ended one,
+		// the agent never began one, one ended before the bound.
+		held, ended, never, old, open := req("up-held", "failed", 10), req("up-ended", "failed", 5), req("up-never", "canceled", 6), req("up-old", "failed", 4), req("up-open", "running", 20)
+		held.StartedAt, held.EndedAt, held.Reason = ni(11), ni(100), ns("agentLost")
+		ended.StartedAt, ended.EndedAt, ended.AgentEnded = ni(6), ni(100), true
+		never.EndedAt = ni(100)
+		old.StartedAt, old.EndedAt = ni(5), ni(49)
+		open.FrozenMachines, open.Resumed, open.TakeoverSent = ns(`["10.5.0.2","10.5.0.3"]`), true, true
+		write(t, s, func(q store.Queries) error {
+			if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
+				return err
+			}
+			for _, r := range []store.UpgradeRequest{held, ended, never, old, open} {
+				if err := q.InsertUpgradeRequest(ctx, r); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		read(t, s, func(q store.Queries) error {
+			got, err := q.GetUpgradeRequest(ctx, "up-open")
+			same(t, "a request with a frozen list, a resume and a takeover", got, open)
+			if err != nil {
+				t.Error(err)
+			}
+			list, err := q.ListHeldUpgradeRequestsOfCluster(ctx, "cl-1", 50)
+			same(t, "the requests that hold the cluster", list, []store.UpgradeRequest{held})
+			return err
+		})
+		moved := open
+		moved.FrozenMachines, moved.Resumed, moved.TakeoverSent, moved.UpdatedAt = ns(`["10.5.0.2"]`), false, false, 30
+		write(t, s, func(q store.Queries) error {
+			if ok, err := q.UpdateUpgradeRequest(ctx, moved); err != nil || !ok {
+				t.Errorf("update: %v, %v", ok, err)
+			}
+			return nil
+		})
+		read(t, s, func(q store.Queries) error {
+			got, _ := q.GetUpgradeRequest(ctx, "up-open")
+			same(t, "a request after its update", got, moved)
+			return nil
+		})
+		// Beyond the newest one, every ended request goes but the one that
+		// holds the cluster.
+		write(t, s, func(q store.Queries) error {
+			ids, err := q.DeleteUpgradeRequestsBeyond(ctx, "cl-1", 1, 50)
+			slices.Sort(ids)
+			if err == nil && !slices.Equal(ids, []string{"up-ended", "up-never", "up-old"}) {
+				t.Errorf("deleted %v beyond the newest one, want up-ended, up-never, up-old", ids)
+			}
+			return err
+		})
+		read(t, s, func(q store.Queries) error {
+			if _, err := q.GetUpgradeRequest(ctx, "up-held"); err != nil {
+				t.Errorf("the request that holds the cluster went: %v", err)
+			}
+			return nil
+		})
+		// Past its bound it goes too.
+		write(t, s, func(q store.Queries) error {
+			ids, err := q.DeleteUpgradeRequestsBeyond(ctx, "cl-1", 1, 101)
+			if err == nil && !slices.Equal(ids, []string{"up-held"}) {
+				t.Errorf("deleted %v past the bound, want up-held", ids)
+			}
+			return err
+		})
+	})
+
 	t.Run("a user takes their sessions, tokens, groups and bindings with them", func(t *testing.T) {
 		s := d.Open(t)
 		write(t, s, func(q store.Queries) error {

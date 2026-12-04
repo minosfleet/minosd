@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -122,12 +123,19 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 	return u.announce(e), nil
 }
 
+// maxOfferMachines is how many machines an offer may name: the link's
+// bound of a request's machines.
+const maxOfferMachines = 256
+
 // Offer gives the cluster's agent its open upgrade request: a pending one,
 // marked sent, or the one sent to this session before, whose answer may
 // have been lost; or the resume of the request it paused, when a caller
-// resumed it. Only to a manage agent that said in its Hello that it runs
-// upgrade requests, under the setting onRequest, and only while no apply
-// request or agent update of the cluster is open.
+// resumed it; or, as a takeover, a request that runs or waits paused from
+// an earlier session of the agent that ended. Only to a manage agent that
+// said in its Hello that it runs upgrade requests; a new request only under
+// the setting onRequest, and only while no apply request or agent update
+// of the cluster is open and no request the hub ended may still run
+// unheard (upgradeHolds).
 func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (*linkv1alpha1.UpgradeOffer, *linkv1alpha1.UpgradeResume, func(), error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
@@ -144,28 +152,49 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	}
 	r := &open[0]
 	if r.State != string(server.UpgradePending) && (!r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch) {
-		// Given to another session: the run it was given to may go on in
-		// the cluster unheard, and a second one must not begin. One that
-		// was not yet taken ends at once; one that runs ends when the agent
-		// stops speaking of it.
-		if r.State == string(server.UpgradeSent) {
+		switch server.UpgradeRequestState(r.State) {
+		case server.UpgradeSent:
+			// Not yet taken by the session it was given to: that session
+			// changed no machine (none before a report of the request was
+			// taken), and it may still run it unheard. It ends at once, and
+			// is never given to a second session.
 			if err := e.end(ctx, q, r, string(server.UpgradeFailed), string(server.UpgradeReasonAgentLost), now); err != nil {
 				return nil, nil, nil, err
+			}
+		case server.UpgradeRunning, server.UpgradePaused:
+			if r.SentEpoch.Valid && epoch > r.SentEpoch.Int64 {
+				// The session the run was given to ended, and this is the
+				// cluster's newest (its poll was held to the active session):
+				// it takes the run over, before the run's bound ran out (it
+				// would have ended above). Reports of the earlier session are
+				// refused from now on.
+				offer, err := u.takeover(ctx, q, e, r, epoch, now)
+				if err != nil {
+					return nil, nil, nil, err
+				}
+				return offer, nil, u.announce(e), nil
 			}
 		}
 		return nil, nil, u.announce(e), nil
 	}
 	switch server.UpgradeRequestState(r.State) {
-	case server.UpgradeRunning:
+	case server.UpgradeRunning, server.UpgradePaused:
+		if r.TakeoverSent {
+			// Taken over by this session, which has not reported it yet:
+			// the answer may have been lost.
+			offer, err := upgradeOfferOf(*r, true)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			return offer, nil, u.announce(e), nil
+		}
 		// The agent runs it, or waits paused: the resume a caller asked
 		// for, until the agent says that it went on.
 		// Only to the session it was given to (held above), and never once
 		// a caller asked to cancel it.
-		if r.ResumeAsked && !r.CancelRequested {
+		if r.State == string(server.UpgradeRunning) && r.ResumeAsked && !r.CancelRequested {
 			return nil, &linkv1alpha1.UpgradeResume{Request: r.ID}, u.announce(e), nil
 		}
-		return nil, nil, u.announce(e), nil
-	case server.UpgradePaused:
 		return nil, nil, u.announce(e), nil
 	case server.UpgradeSent:
 		if r.CancelRequested {
@@ -179,7 +208,14 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 			}
 			return nil, nil, u.announce(e), nil
 		}
+		// Given to this session before: the answer may have been lost.
+		offer, err := upgradeOfferOf(*r, false)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return offer, nil, u.announce(e), nil
 	}
+	// Pending.
 	if c.ApplySetting != store.ApplyOnRequest {
 		// The setting is written with the cancel of the open requests; a
 		// request that is open under report is not given.
@@ -199,9 +235,85 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	if updating, err := openAgentUpdate(ctx, q, clusterID, now, u.updateLost()); err != nil || updating {
 		return nil, nil, u.announce(e), err
 	}
-	chosen, err := upgradeChosenOf(*r)
+	// So does an upgrade request the hub ended while its run may go on
+	// unheard.
+	if held, err := upgradeHeld(ctx, q, clusterID, now, u.lost()); err != nil || held {
+		return nil, nil, u.announce(e), err
+	}
+	if !r.ChosenMachines.Valid {
+		// A request of every machine is given as a request of the machines
+		// of the cluster's view now: a machine that joins later is not
+		// part of it, and the end is judged over this list.
+		addrs, ok, err := upgradeFreeze(ctx, q, clusterID)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if !ok {
+			// It waits for a view that names every machine, or ends
+			// notTaken.
+			return nil, nil, u.announce(e), nil
+		}
+		b, err := json.Marshal(addrs)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		r.FrozenMachines = sql.NullString{String: string(b), Valid: true}
+	}
+	offer, err := upgradeOfferOf(*r, false)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	r.State, r.UpdatedAt = string(server.UpgradeSent), store.Micros(now)
+	r.SentAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	r.SentEpoch = sql.NullInt64{Int64: epoch, Valid: true}
+	if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
+		return nil, nil, nil, err
+	}
+	e.batch.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, clusterID)
+	return offer, nil, u.announce(e), nil
+}
+
+// takeover gives r, which runs or waits paused from an earlier session,
+// to the session of epoch: the request's session moves to it, and its
+// polls are given the takeover until it reports. The bound of a quiet agent
+// counts again from now, once for each session that reported the request:
+// a session given it that never reported does not give the next one more
+// time.
+func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeEnder, r *store.UpgradeRequest, epoch int64, now time.Time) (*linkv1alpha1.UpgradeOffer, error) {
+	if !r.TakeoverSent {
+		r.SentAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	}
+	r.SentEpoch = sql.NullInt64{Int64: epoch, Valid: true}
+	r.TakeoverSent, r.UpdatedAt = true, store.Micros(now)
+	// A resume a caller asked for travels in the takeover (resumed), and
+	// a pause already resumed is not waited for again: the run goes on,
+	// as the earlier session was told.
+	resumed := r.Resumed || r.ResumeAsked
+	r.Resumed, r.ResumeAsked = resumed, false
+	if r.State == string(server.UpgradePaused) {
+		// The new session's run reports running until it comes to its
+		// pause (or goes on, when resumed): the hub holds the pause by the
+		// machines the reports show (upgradePauseHeld), not by the state.
+		r.State = string(server.UpgradeRunning)
+	}
+	offer, err := upgradeOfferOf(*r, true)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
+		return nil, err
+	}
+	e.batch.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, r.ClusterID)
+	return offer, nil
+}
+
+// upgradeOfferOf is the offer of r: the request as the API recorded it,
+// with the machines it runs on (upgradeMachinesOf), and, for a takeover,
+// the last reported step of each machine and whether its pause was resumed.
+func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.UpgradeOffer, error) {
+	machines, err := upgradeMachinesOf(r)
+	if err != nil {
+		return nil, err
 	}
 	var stored *string
 	if r.WorkersAtOnce.Valid {
@@ -210,26 +322,30 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	batch, ok := parseBatch(stored)
 	if !ok {
 		// The store holds only the texts parseBatch reads.
-		return nil, nil, nil, fmt.Errorf("upgrade request %s: workersAtOnce is not one of the texts the store takes", r.ID)
+		return nil, fmt.Errorf("upgrade request %s: workersAtOnce is not one of the texts the store takes", r.ID)
 	}
 	if r.Kind != string(server.UpgradeKindTalos) {
 		// The store takes no other kind.
-		return nil, nil, nil, fmt.Errorf("upgrade request %s: a kind this hub does not offer", r.ID)
+		return nil, fmt.Errorf("upgrade request %s: a kind this hub does not offer", r.ID)
 	}
-	if r.State == string(server.UpgradePending) {
-		r.State, r.UpdatedAt = string(server.UpgradeSent), store.Micros(now)
-		r.SentAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
-		r.SentEpoch = sql.NullInt64{Int64: epoch, Valid: true}
-		if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
-			return nil, nil, nil, err
-		}
-		e.batch.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, clusterID)
-	}
-	return &linkv1alpha1.UpgradeOffer{
-		Request: r.ID, Kind: linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS, ToVersion: r.ToVersion, Machines: chosen,
+	offer := &linkv1alpha1.UpgradeOffer{
+		Request: r.ID, Kind: linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS, ToVersion: r.ToVersion, Machines: machines,
 		BatchCount: batch.count, BatchPercent: batch.percent, Drain: r.Drain, DrainTimeoutSeconds: uint32(r.DrainTimeoutSeconds),
 		PauseAfterFirstWorker: r.PauseAfterFirstWorker, AllowTwoControlPlanes: r.AllowTwoControlPlanes,
-	}, nil, u.announce(e), nil
+	}
+	if !takeover {
+		return offer, nil
+	}
+	var last []upgradeMachine
+	if err := json.Unmarshal([]byte(r.Machines), &last); err != nil {
+		return nil, fmt.Errorf("machines of upgrade request %s: %w", r.ID, err)
+	}
+	for _, m := range last {
+		offer.Last = append(offer.Last, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane, State: m.State,
+			Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: m.StartedAt, EndedMicros: m.EndedAt, InstalledDigest: m.InstalledDigest})
+	}
+	offer.Resumed = r.Resumed || r.ResumeAsked
+	return offer, nil
 }
 
 // ErrUpgradeReportRefused is wrapped, with content.ErrRefused, by every
@@ -295,6 +411,9 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 		if !server.MachineUpgradeState(m.GetState()).Valid() {
 			return nil, upgradeRefusedReport("a state that is not one of the list")
 		}
+		if r := m.GetReason(); r != "" && !machineUpgradeReasons[r] {
+			return nil, upgradeRefusedReport("a machine's reason that is not one of the agent's list")
+		}
 		if v := m.GetFromVersion(); v != "" && !talosRelease.MatchString(v) {
 			return nil, upgradeRefusedReport("a version that is not one")
 		}
@@ -308,6 +427,57 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 		return nil, upgradeRefusedReport("an end of the run that is not one of the list")
 	}
 	return out, nil
+}
+
+// machineUpgradeReasons is the agent's closed list of a machine's reasons
+// (its upgrade engine's Reasons): a report naming another word is refused.
+// A test holds the two lists equal.
+var machineUpgradeReasons = map[string]bool{
+	// Refusals of the whole request, before any machine changes.
+	"busy": true, "unreachable": true, "membersUnknown": true, "tooManyMachines": true, "chosenMachineGone": true,
+	"ownMachineUnknown": true, "twoControlPlanes": true, "requestNotValid": true, "versionUnknown": true, "notNewer": true,
+	"pathRefused": true, "talosTooOld": true, "kubernetesUnknown": true, "kubernetesNotSupported": true, "schematicUnknown": true,
+	"notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
+	// The signature check's words.
+	"signatureMissing": true, "signatureInvalid": true, "signerNotFactory": true, "otherDigest": true, "notSignature": true,
+	"otherInstaller": true,
+	// A machine's own steps.
+	"notHealthyBefore": true, "versionChanged": true, "etcdUnhealthy": true, "pullFailed": true, "installFailed": true,
+	"installNotAnswered": true, "cordonFailed": true, "drainBlocked": true, "drainFailed": true, "bootIDUnread": true,
+	"rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true, "gatesFailed": true,
+	"uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true,
+}
+
+// MachineUpgradeReasons is the agent's closed list of a machine's reasons,
+// as the hub holds a report to it, sorted.
+func MachineUpgradeReasons() []string {
+	return slices.Sorted(maps.Keys(machineUpgradeReasons))
+}
+
+// upgradeUntouched are the states of a machine the run has not changed.
+var upgradeUntouched = map[server.MachineUpgradeState]bool{
+	server.MachineUpgradePending: true, server.MachineUpgradeNotChosen: true, server.MachineUpgradeAlreadyAt: true, server.MachineUpgradeSkipped: true,
+}
+
+// upgradePauseHeld holds a report of a request that pauses after its first
+// worker, and whose pause no caller resumed, to that pause: at most one
+// worker is begun. A run taken over while paused reports running until it
+// comes to its pause again, so the hub holds the pause by the machines,
+// not only by the phase.
+func upgradePauseHeld(r store.UpgradeRequest, steps []upgradeMachine) error {
+	if !r.PauseAfterFirstWorker || r.Resumed || r.ResumeAsked {
+		return nil
+	}
+	begun := 0
+	for _, st := range steps {
+		if !st.ControlPlane && !upgradeUntouched[server.MachineUpgradeState(st.State)] {
+			begun++
+		}
+	}
+	if begun > 1 {
+		return upgradeRefusedReport("a run that went past its pause without a resume")
+	}
+	return nil
 }
 
 // upgradeChosen holds the machines of a report to the request's choice: a
@@ -330,9 +500,10 @@ func upgradeChosen(steps []upgradeMachine, chosen []string) error {
 }
 
 // upgradeOfCluster holds the machines of a report to the cluster's: each is
-// a machine of the cluster's view, or one the request's reports named
-// before (a machine that reboots may be missing from a snapshot).
-func upgradeOfCluster(r store.UpgradeRequest, ids map[string]bool, steps []upgradeMachine) error {
+// a machine of the cluster's view, one the request runs on (chosen), or one
+// the request's reports named before (a machine that reboots may be
+// missing from a snapshot).
+func upgradeOfCluster(r store.UpgradeRequest, ids map[string]bool, chosen []string, steps []upgradeMachine) error {
 	if len(steps) == 0 {
 		return nil
 	}
@@ -341,7 +512,8 @@ func upgradeOfCluster(r store.UpgradeRequest, ids map[string]bool, steps []upgra
 		return fmt.Errorf("machines of upgrade request %s: %w", r.ID, err)
 	}
 	for _, st := range steps {
-		if ids[MachineID(r.ClusterID, st.Machine)] || slices.ContainsFunc(before, func(b upgradeMachine) bool { return b.Machine == st.Machine }) {
+		if ids[MachineID(r.ClusterID, st.Machine)] || slices.Contains(chosen, st.Machine) ||
+			slices.ContainsFunc(before, func(b upgradeMachine) bool { return b.Machine == st.Machine }) {
 			continue
 		}
 		return upgradeRefusedReport("a machine that is not one of the cluster's")
@@ -426,10 +598,14 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		return false, false, nil, upgradeRefusedReport("a report of a request that was not given")
 	}
 	if r.SentEpoch.Int64 != int64(req.GetEpoch()) {
-		// Given to another session: this one does not run it.
+		// Given to another session: this one does not run it. A session
+		// whose request a later one took over is told so here, when its
+		// report reaches a hub that still holds it active.
 		return false, false, u.announce(e), nil
 	}
-	chosen, err := upgradeChosenOf(*r)
+	// The machines the request runs on: the chosen ones, or those of the
+	// view when a request of every machine was first given.
+	chosen, err := upgradeMachinesOf(*r)
 	if err != nil {
 		return false, false, nil, err
 	}
@@ -441,7 +617,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	if err != nil {
 		return false, false, nil, err
 	}
-	if err := upgradeOfCluster(*r, ids, steps); err != nil {
+	if err := upgradeOfCluster(*r, ids, chosen, steps); err != nil {
 		return false, false, nil, err
 	}
 	b, err := json.Marshal(steps)
@@ -449,7 +625,14 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		return false, false, nil, err
 	}
 	machines := string(b)
+	if len(steps) == 0 && !ended {
+		// A report of the run that names no machine says nothing of them:
+		// what the agent said of them before stays.
+		machines = r.Machines
+	}
 	heard := sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	// The session reported the request: a takeover is no longer given.
+	r.TakeoverSent = false
 	if upgradeFinal(r.State) {
 		// The request is final: the agent stops. Nothing of a final request
 		// changes, except one the hub ended without the agent (agentLost, or
@@ -461,6 +644,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 				r.Machines = machines
 			}
 			r.HeardAt, r.UpdatedAt, r.AgentEnded = heard, store.Micros(now), ended
+			r.TakeoverSent = false
 			if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 				return false, false, nil, err
 			}
@@ -486,6 +670,9 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		}
 		return true, true, u.announce(e), nil
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED:
+		if err := upgradePauseHeld(*r, steps); err != nil {
+			return false, false, nil, err
+		}
 		switch {
 		case !r.PauseAfterFirstWorker:
 			return false, false, nil, upgradeRefusedReport("a pause of a request that asked for none")
@@ -499,6 +686,9 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		if r.State == string(server.UpgradePaused) {
 			// Only the resume, which the hub gives, lets a paused run go on.
 			return false, false, nil, upgradeRefusedReport("a run that went on from its pause without a resume")
+		}
+		if err := upgradePauseHeld(*r, steps); err != nil {
+			return false, false, nil, err
 		}
 		// The agent went on: the resume is taken. A late copy of a report
 		// of before the pause clears it too; that fails toward waiting: the

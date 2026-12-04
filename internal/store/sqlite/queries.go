@@ -822,11 +822,17 @@ func (a queries) ListOpenUpgradeRequests(ctx context.Context) ([]store.UpgradeRe
 func (a queries) UpdateUpgradeRequest(ctx context.Context, r store.UpgradeRequest) (bool, error) {
 	return found(a.q.UpdateUpgradeRequest(ctx, db.UpdateUpgradeRequestParams{State: r.State, Reason: r.Reason, CancelRequested: r.CancelRequested,
 		CanceledByKind: r.CanceledByKind, CanceledByID: r.CanceledByID, UpdatedAt: r.UpdatedAt, SentAt: r.SentAt, SentEpoch: r.SentEpoch,
-		StartedAt: r.StartedAt, HeardAt: r.HeardAt, EndedAt: r.EndedAt, Machines: r.Machines, ResumeAsked: r.ResumeAsked, AgentEnded: r.AgentEnded, CancelAt: r.CancelAt, ID: r.ID}))
+		StartedAt: r.StartedAt, HeardAt: r.HeardAt, EndedAt: r.EndedAt, Machines: r.Machines, ResumeAsked: r.ResumeAsked, AgentEnded: r.AgentEnded, CancelAt: r.CancelAt,
+		FrozenMachines: r.FrozenMachines, Resumed: r.Resumed, TakeoverSent: r.TakeoverSent, ID: r.ID}))
 }
 
-func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID string, keep int) ([]string, error) {
-	ids, err := a.q.DeleteUpgradeRequestsBeyond(ctx, db.DeleteUpgradeRequestsBeyondParams{ClusterID: clusterID, Keep: int64(keep)})
+func (a queries) ListHeldUpgradeRequestsOfCluster(ctx context.Context, clusterID string, endedSince int64) ([]store.UpgradeRequest, error) {
+	r, err := a.q.ListHeldUpgradeRequestsOfCluster(ctx, db.ListHeldUpgradeRequestsOfClusterParams{ClusterID: clusterID, EndedSince: sql.NullInt64{Int64: endedSince, Valid: true}})
+	return many(r, err, func(r db.UpgradeRequest) store.UpgradeRequest { return store.UpgradeRequest(r) })
+}
+
+func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID string, keep int, heldSince int64) ([]string, error) {
+	ids, err := a.q.DeleteUpgradeRequestsBeyond(ctx, db.DeleteUpgradeRequestsBeyondParams{ClusterID: clusterID, Keep: int64(keep), HeldSince: sql.NullInt64{Int64: heldSince, Valid: true}})
 	if ids == nil {
 		ids = []string{}
 	}

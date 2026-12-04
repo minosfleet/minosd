@@ -115,6 +115,50 @@ func openUpgrade(ctx context.Context, q store.Queries, clusterID string, now tim
 	}), nil
 }
 
+// maxDrainTimeout is the longest drain a request may ask for: the bound of
+// drainTimeoutSeconds in the contract.
+const maxDrainTimeout = 3600 * time.Second
+
+// upgradeHolds says that r, a request the hub ended, still holds its
+// cluster at now: the agent began it (a report was taken), the hub ended
+// it without the agent's own end (agentLost, or a cancel past its bound),
+// and its drain timeout and the bound of a quiet agent have not passed
+// since its end. The run may still go on in the cluster unheard: nothing
+// else is given to the agent until then.
+func upgradeHolds(r store.UpgradeRequest, now time.Time, lost time.Duration) bool {
+	if !upgradeFinal(r.State) || r.AgentEnded || !r.StartedAt.Valid || !r.EndedAt.Valid {
+		return false
+	}
+	return now.Before(store.Time(r.EndedAt.Int64).Add(time.Duration(r.DrainTimeoutSeconds)*time.Second + lost))
+}
+
+// heldSince is the earliest end of a request that may still hold its
+// cluster at now (upgradeHolds), in microseconds.
+func heldSince(now time.Time, lost time.Duration) int64 {
+	return store.Micros(now.Add(-(maxDrainTimeout + lost)))
+}
+
+// upgradeHeld says that a request of the cluster the hub ended still holds
+// it at now (upgradeHolds).
+func upgradeHeld(ctx context.Context, q store.Queries, clusterID string, now time.Time, lost time.Duration) (bool, error) {
+	rows, err := q.ListHeldUpgradeRequestsOfCluster(ctx, clusterID, heldSince(now, lost))
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(rows, func(r store.UpgradeRequest) bool { return upgradeHolds(r, now, lost) }), nil
+}
+
+// upgradeBusy says that an upgrade request holds the cluster at now: one
+// that has not ended (openUpgrade), or one the hub ended that may still run
+// unheard (upgradeHeld). An offer of an apply request, an agent update or
+// another upgrade request waits while it does.
+func upgradeBusy(ctx context.Context, q store.Queries, clusterID string, now time.Time, notTaken, lost time.Duration) (bool, error) {
+	if open, err := openUpgrade(ctx, q, clusterID, now, notTaken, lost); err != nil || open {
+		return open, err
+	}
+	return upgradeHeld(ctx, q, clusterID, now, lost)
+}
+
 // expireOpenUpgrades records the end of the cluster's open upgrade requests
 // that waited too long, and returns those still open.
 func expireOpenUpgrades(ctx context.Context, q store.Queries, e *upgradeEnder, clusterID string, now time.Time, notTaken, lost time.Duration) ([]store.UpgradeRequest, error) {
@@ -287,6 +331,50 @@ func upgradeChosenOf(r store.UpgradeRequest) ([]string, error) {
 		return nil, fmt.Errorf("chosen machines of upgrade request %s: not a list of machines", r.ID)
 	}
 	return out, nil
+}
+
+// upgradeMachinesOf is the addresses a request runs on, as it was given:
+// the chosen ones, or, for a request of every machine, the machines of the
+// cluster's view when it was first given (FrozenMachines). nil only for a
+// request of every machine not given yet, or given by a hub that did not
+// freeze it.
+func upgradeMachinesOf(r store.UpgradeRequest) ([]string, error) {
+	if r.ChosenMachines.Valid {
+		return upgradeChosenOf(r)
+	}
+	if !r.FrozenMachines.Valid {
+		return nil, nil
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(r.FrozenMachines.String), &out); err != nil || len(out) == 0 {
+		return nil, fmt.Errorf("frozen machines of upgrade request %s: not a list of machines", r.ID)
+	}
+	return out, nil
+}
+
+// upgradeFreeze is the addresses of the cluster's machines, as its view
+// names them, for a request of every machine given now. ok is false when
+// the view cannot give such a list: no machine, a machine whose address
+// the hub cannot name it by, or more than an offer may carry. The request
+// then waits: given as it is, an empty list would read as every machine,
+// and a machine left out would not be upgraded.
+func upgradeFreeze(ctx context.Context, q store.Queries, clusterID string) (addrs []string, ok bool, err error) {
+	machines, err := clusterMachines(ctx, q, clusterID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(machines) == 0 || len(machines) > maxOfferMachines {
+		return nil, false, nil
+	}
+	for _, m := range machines {
+		a, ok := addressOf(clusterID, m)
+		if !ok {
+			return nil, false, nil
+		}
+		addrs = append(addrs, a)
+	}
+	slices.Sort(addrs)
+	return addrs, true, nil
 }
 
 // upgradeView renders a request as the API shows it at now: one that
@@ -555,7 +643,7 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		if err := q.InsertUpgradeRequest(ctx, row); err != nil {
 			return err
 		}
-		gone, err := q.DeleteUpgradeRequestsBeyond(ctx, req.ClusterId, store.UpgradeRequestsKept)
+		gone, err := q.DeleteUpgradeRequestsBeyond(ctx, req.ClusterId, store.UpgradeRequestsKept, heldSince(now, s.applyLostAfter()))
 		if err != nil {
 			return err
 		}
@@ -781,7 +869,7 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 		}
 		// The agent is given the resume in the reply of its next poll,
 		// until it says that it went on.
-		r.State, r.UpdatedAt, r.ResumeAsked = string(server.UpgradeRunning), store.Micros(now), true
+		r.State, r.UpdatedAt, r.ResumeAsked, r.Resumed = string(server.UpgradeRunning), store.Micros(now), true, true
 		if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 			return err
 		}
