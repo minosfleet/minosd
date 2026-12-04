@@ -32,9 +32,9 @@ Each release upgrades in place from the previous one. Every version has
   /clusters/{clusterId}/upgrade-requests`, with cancel and resume, for an
   upgrade of Talos on a cluster's machines; one of an upgrade request, an
   apply request and an agent update is open on a cluster at a time (the
-  new conflict `upgradeOpen` of the other two). No agent of this
-  release runs upgrade requests, so the hub refuses them with the conflict
-  `agentCannotUpgrade`.
+  new conflict `upgradeOpen` of the other two). The hub refuses them with
+  the conflict `agentCannotUpgrade` until the cluster's agent says that it
+  runs them.
 - Upgrade targets: `GET /clusters/{clusterId}/upgrade-targets` lists the
   stable Talos versions newer than the oldest one a machine runs, newest
   first, each with its relation and checks (the step from each machine's
@@ -68,9 +68,8 @@ Each release upgrades in place from the previous one. Every version has
   asked for it from another session before it said it runs it (at once),
   or does not report the end of a canceled one within its drain timeout and
   ten minutes. While an upgrade request is open the hub gives no apply
-  request and no agent update, also ones a hub of an earlier version made. No agent of this release says that it runs
-  upgrade requests, so for a real cluster the hub still refuses them with
-  `agentCannotUpgrade`.
+  request and no agent update, also ones a hub of an earlier version made.
+  The manage agent of this release runs them (Manage mode, below).
 - Upgrade requests are taken over by the agent's next session: a request
   that runs or is paused when its agent's session ends (its pod restarted,
   or the machine it ran on rebooted) and was not heard of for two minutes
@@ -89,14 +88,27 @@ Each release upgrades in place from the previous one. Every version has
   drain timeout and ten minutes: no apply request, agent update or other
   upgrade request is given meanwhile. A machine's reason must be a word of
   the agent's list; a report that names no machine, an end included, keeps
-  the machines. Still no agent of this release runs upgrade requests.
+  the machines.
+
 ### Manage mode
 
-- An engine for Talos upgrades, not yet run by the agent: it checks the
-  path, the Kubernetes version and the image factory's signature of each
-  machine's installer before it changes any machine, and upgrades the
-  machine the agent runs on last. Nothing changes for users in this
-  release: the agent does not take upgrade requests yet.
+- The manage agent runs Talos upgrade requests. It checks the path, the
+  Kubernetes version and the image factory's signature of each machine's
+  installer before it changes any machine, then takes the control planes
+  one at a time, a first worker alone, the workers in batches and the
+  machine it runs on last: install, cordon and drain when asked, reboot,
+  the version read in full, the gates, uncordon. It says in its Hello that
+  it runs upgrade requests only when its own pod is named to it (the
+  Downward API of this release's manage Deployment) and its account has
+  every right of the manage mode's ClusterRole, asked of the cluster by a
+  SelfSubjectAccessReview at every Hello; otherwise it says why once in
+  its log and the hub refuses requests with `agentCannotUpgrade`. A
+  machine is rebooted only after the hub took the report that says it
+  reboots. A run whose reports the hub has not taken for 90 seconds, or
+  whose session or Lease is lost, changes no machine from then on and
+  reports no end: the agent's next session takes it over, as when the
+  agent's own machine reboots under it. The observe image holds none of
+  this code.
 - `minosctl manage on` also applies the ClusterRole and
   ClusterRoleBinding `minosd-agent-manage` (of no namespace): list and
   patch of Nodes, list of Pods, create of `pods/eviction`, for upgrades
@@ -109,8 +121,7 @@ Each release upgrades in place from the previous one. Every version has
   agent's account may neither patch Nodes nor evict Pods and refuses when
   it may; `manage off` asks the same after the observe agent runs and ends
   with an error when it may; attach refuses to go on over them. They are in the attach inventory. The code
-  that uses them is in the manage build only and not yet run by the
-  agent.
+  that uses them is in the manage build only.
 
 - On Talos 1.14 the manage mode applies a CRI fragment
   (`CRICustomizationConfig`) of reviewed keys (today Spegel's
@@ -142,9 +153,11 @@ Each release upgrades in place from the previous one. Every version has
 ### Upgrade notes
 
 - A cluster switched to the manage mode by an earlier minosctl lacks the
-  manage mode's ClusterRole: run `minosctl manage on` again with this
-  release before asking it for any upgrade (every upgrade reads the
-  nodes' Ready, not only one with a drain). Detach and `manage off` of
+  manage mode's ClusterRole, and its agent's Deployment does not name the
+  agent's own pod: run `minosctl manage on` again with this release before
+  asking it for any upgrade (every upgrade reads the nodes' Ready, not
+  only one with a drain). Until then the agent does not say that it runs
+  upgrade requests, and its log says why. Detach and `manage off` of
   this release's minosctl remove the ClusterRole; an earlier minosctl
   does not know it: its `manage off` leaves the agent's account able to
   patch Nodes and evict Pods, and its detach leaves the two objects.

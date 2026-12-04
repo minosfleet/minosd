@@ -85,3 +85,5 @@ emptied the request's machines.
   every machine. An upgrade request created while a run holds the cluster
   waits, and ends `notTaken` if the hold outlasts thirty minutes.
 - Still no agent of this release says `upgrade_requests`.
+
+Later: 2026-12-04, the manage agent of this release says `upgrade_requests` and stops changing machines 90 s after its last taken report, or at once when its session or Lease is lost ([ADR-0107](0107-upgrade-wiring.md)).

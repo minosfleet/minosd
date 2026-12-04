@@ -493,7 +493,7 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	case c.Attachment.Mode != server.Manage:
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves)), nil
 	case !s.agentUpgrades[req.ClusterId]:
-		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests, and no agent of this release does: upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade)), nil
+		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade)), nil
 	case s.openUpgradeOf(req.ClusterId):
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen)), nil
 	}

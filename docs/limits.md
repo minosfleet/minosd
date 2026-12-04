@@ -16,12 +16,12 @@ built.
   manage mode on**, in the cluster. In the default observe mode the hub
   delivers no configuration and the agent changes no machine
   ([the agent](agent.md#what-it-may-do)).
-- **No upgrades of Talos or Kubernetes, and no reboots, through minosd.**
-  The manage mode changes only what Talos changes on a running machine
-  without a reboot ([the manage mode](agent.md#the-manage-mode)). The API
-  has upgrade requests, but no agent of this release runs them, so the
-  hub refuses them (`agentCannotUpgrade`)
-  ([upgrade requests](hub.md#upgrade-requests)).
+- **No upgrades of Kubernetes through minosd.** The manage mode applies
+  only what Talos changes on a running machine without a reboot
+  ([the manage mode](agent.md#the-manage-mode)). Talos upgrades, with their
+  reboots, run only as upgrade requests, which the manage agent runs one
+  machine at a time ([upgrade requests](agent.md#upgrade-requests)); its
+  pod must reach the image factory's registry.
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),
   [ADR-0011](adr/0011-sidero-link.md)).

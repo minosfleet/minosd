@@ -626,7 +626,7 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		case !runs:
 			// No agent says so yet (store.Cluster.AgentUpgrades): a request
 			// nothing runs would hold the cluster's one place for applies.
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests, and no agent of this release does: upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade))
+			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade))
 			return nil
 		case open:
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen))

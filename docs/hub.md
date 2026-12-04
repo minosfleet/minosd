@@ -1576,12 +1576,11 @@ takes them, and refuses an apply of them otherwise (`agentCannotRemove`).
 An upgrade request asks a cluster's agent to upgrade Talos on the
 cluster's machines to a version: control planes one at a time, then a
 first worker alone, then workers one at a time or in batches
-([ADR-0100](adr/0100-upgrade-requests.md)). **No agent of this
-release runs upgrade requests, so the hub refuses them** with the
-conflict `agentCannotUpgrade`: this version has the hub's side only, of
-the API and of the agent link, for the agent that will say in its Hello
-that it runs them. Upgrade Talos with `talosctl` meanwhile. What follows
-is how the resource behaves for such an agent.
+([ADR-0100](adr/0100-upgrade-requests.md)). The manage agent of this
+release runs them when it says so in its Hello: its own pod named to it
+and every right of the manage mode's ClusterRole granted
+([the agent](agent.md#upgrade-requests)). Until then the hub refuses them
+with the conflict `agentCannotUpgrade`.
 
 **Making one.** `POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests`
 with `{"kind": "talos", "toVersion": "v1.14.7"}` and an `Idempotency-Key`
@@ -1597,7 +1596,7 @@ as an apply request takes them, `drain` (`true`), `drainTimeoutSeconds`
 |---|---|
 | `applyOff` | the cluster's setting `apply` is `report` |
 | `agentObserves` | the agent said observe in its last Hello, or never said a mode |
-| `agentCannotUpgrade` | the agent has not said in its session that it runs upgrade requests; no agent of this release does |
+| `agentCannotUpgrade` | the agent has not said in its session that it runs upgrade requests: an agent of an earlier release, or a manage agent whose Deployment or rights `minosctl manage on` of this release has not written (its log says which) |
 | `requestOpen` | another upgrade request of the cluster is not finished |
 | `applyOpen` | an apply request of the cluster is not finished |
 | `agentUpdateOpen` | an agent update of the cluster is not finished |

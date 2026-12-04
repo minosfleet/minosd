@@ -108,3 +108,5 @@ the machine's schematic), and should not be the one that vouches for it.
   installed and not rebooted in the report; nothing is changed on it.
 - Cordon, drain and the node reads are an interface here; their Kubernetes
   implementation, with the rights it needs, comes with the wiring.
+
+Later: 2026-12-04, the engine is wired to the agent link ([ADR-0107](0107-upgrade-wiring.md)): the manage agent runs upgrade requests, every Reboot waits for a taken report that says the machine reboots, and a fence ends what the engine otherwise runs to its end.

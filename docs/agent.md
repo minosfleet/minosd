@@ -281,8 +281,68 @@ ClusterRole `minosd-agent-manage`:
   it changes only `spec.unschedulable` of the machine it upgrades is held
   by its code, not by the cluster. `minosctl manage off` during a drain
   takes the right away: the drain fails, and the node stays cordoned until
-  you uncordon it (`kubectl uncordon NODE`). Nothing wires this to upgrade
-  requests yet: the agent does not take upgrade requests in this version.
+  you uncordon it (`kubectl uncordon NODE`).
+
+### Upgrade requests
+
+The manage agent runs the Talos upgrade requests made through the API
+([upgrade requests](hub.md#upgrade-requests)), one at a time, with the
+engine of `internal/agent/upgrade` ([ADR-0104](adr/0104-upgrade-engine.md))
+and the drain above. The observe image holds none of it
+(`TestTheEngineIsOnlyInTheManageBuild`, `TestTheObserveBinaryLinksNoWriteCall`).
+
+- **When it says that it runs them.** In every Hello, only when it runs
+  the manage image with `--mode=manage`, its container is given its own
+  pod's name, namespace and UID (the Deployment that `minosctl manage on`
+  of this release writes), and the cluster answers, to one
+  SelfSubjectAccessReview each, that its account may list and patch Nodes,
+  list Pods and create `pods/eviction` in every namespace. Every account
+  may ask the cluster this about itself; no right is added for it. When
+  anything is missing it says nothing of upgrade requests, the hub refuses
+  them with `agentCannotUpgrade`, and the agent's log says why, once,
+  and again when the reason changes. An agent switched to the manage mode
+  by an earlier release needs `minosctl manage on` again.
+- **One run.** A request given in the reply of the agent's poll starts one
+  run; the same request given again while it runs (an answer that was
+  lost) is that run. Its own machine, the one its pod runs on, is the
+  node address of its pod (`status.hostIP`), read once.
+- **Nothing changes before the hub follows.** Before each machine (and
+  each batch of workers) the run waits until a report of it, made after
+  that moment, was taken by the hub in the session the request was given
+  in, without a stop. Every change is reported, and the last report is
+  sent again every 15 seconds while nothing changes, also while the run is
+  paused after its first worker. A report the hub answers with a stop (a
+  cancel through the API) ends the run after the machine it is on: up to
+  its reboot the machine ends where it stands, installed and not
+  rebooted, its node given back; from its reboot it runs to its end.
+- **A reboot only after its report was taken.** Every machine is reported
+  `rebooting`, and the Reboot call waits until the hub took that report;
+  a stop and the fence below are read again right before each call. On
+  the agent's own machine the pod ends with the reboot, and the next
+  agent session takes the request over from `rebooting` (judged by the
+  machine's boot time against the step's start).
+- **The resume** of a pause after the first worker comes in the reply of
+  the agent's poll, which the agent sends every 30 seconds while it runs a
+  request; a resume that comes before the run reaches its pause is kept
+  for it.
+- **The fence.** A run changes no machine from 90 seconds after the last
+  report the hub took was sent, until the hub takes another; at once when
+  the session the request was given in is over, or this pod loses the
+  agent's Lease or is told to end. What it was waiting for (the boot, the
+  gates, an install begun) is cut there, and no call that changes a
+  machine or a node begins after it. Its end is reported only while the
+  session it was given in holds (the hub then ends the request with what
+  it says); after a lost session, Lease or pod it is not, and the hub
+  gives the request to the agent's next session once it heard nothing of
+  it for two minutes; that session goes on from the last report the hub
+  took. The 30 seconds between the two bounds are for the calls the fence
+  cuts to end on the agent's side.
+- **Limits.** An install that the fence cuts may go on inside Talos: the
+  next session installs the same verified digest again, which Talos may
+  refuse while the first one runs (the machine then fails, and the request
+  with it); nothing reboots before a report says so. The agent's pod must
+  reach the image factory's registry (`factory.talos.dev`) for the
+  installer's digest and signature.
 
 **Updating the agent.** An agent in the observe mode is updated by
 running `minosctl attach` again with the new image. An agent in the manage
