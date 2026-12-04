@@ -118,6 +118,9 @@ var (
 	// asked to go did not go. It is not upgrade.ErrDrainTimeout, which says
 	// that a budget held the drain.
 	ErrDrainStalled = errors.New("nodes: the drain did not end in its time, and no disruption budget held it")
+	// ErrForbidden is a listing the API refused for want of the right:
+	// no retry gives it.
+	ErrForbidden = errors.New("nodes: the Kubernetes API refused the listing of pods: the agent's account lacks the right")
 )
 
 // New returns the Nodes of the config. It refuses a config that does not
@@ -330,6 +333,7 @@ const (
 	accepted        // the API took it; the pod is waited for
 	budget          // a disruption budget refused it (429): asked again
 	again           // 404 or 409: asked again until a listing says the pod is gone
+	cutOff          // the drain's time ended the request: no answer
 )
 
 // drain is one Drain's state: the pods it takes, by UID, from its first
@@ -361,6 +365,9 @@ func (d *drain) round(ctx context.Context) (done bool, err error) {
 	n := d.n
 	list, err := n.cfg.Client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + d.node})
 	if err != nil {
+		if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+			return false, ErrForbidden
+		}
 		return false, errListFailed
 	}
 	if d.want == nil {
@@ -407,6 +414,11 @@ func (d *drain) round(ctx context.Context) (done bool, err error) {
 		if err != nil {
 			return false, err
 		}
+		if a == cutOff {
+			// Cut off by the drain's time: the pod keeps its earlier
+			// answer (a budget's refusal stays one).
+			continue
+		}
 		d.asked[uid] = a
 	}
 	return len(d.want) == 0, nil
@@ -418,6 +430,9 @@ func (d *drain) round(ctx context.Context) (done bool, err error) {
 func (n *Nodes) ownPodIsKnown(ctx context.Context) error {
 	list, err := n.cfg.Client.CoreV1().Pods(n.cfg.Own.Namespace).List(ctx, metav1.ListOptions{FieldSelector: "metadata.name=" + n.cfg.Own.Name})
 	if err != nil {
+		if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+			return ErrForbidden
+		}
 		return errListFailed
 	}
 	for _, p := range list.Items {
@@ -495,8 +510,8 @@ func (n *Nodes) evict(ctx context.Context, p *corev1.Pod) (answer, error) {
 		// Its namespace is being deleted: the pod goes with it.
 		return accepted, nil
 	case ctx.Err() != nil:
-		// The drain's time: the next listing decides how it ends.
-		return again, nil
+		// The drain's time: no answer, the pod keeps its earlier one.
+		return cutOff, nil
 	case apierrors.IsInternalError(err), apierrors.IsServerTimeout(err), apierrors.IsTimeout(err), apierrors.IsServiceUnavailable(err):
 		// An API server in trouble: asked again within the time.
 		return again, nil
