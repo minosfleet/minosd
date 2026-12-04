@@ -149,7 +149,8 @@ Each release upgrades in place from the previous one. Every version has
   does not know it: its `manage off` leaves the agent's account able to
   patch Nodes and evict Pods, and its detach leaves the two objects.
   Delete them by hand (`kubectl delete clusterrolebinding,clusterrole
-  minosd-agent-manage -l app.kubernetes.io/managed-by=minosctl`); this
+  -l app.kubernetes.io/managed-by=minosctl
+  --field-selector metadata.name=minosd-agent-manage`); this
   release's attach refuses while the account holds those rights, and its
   `manage off` switches the agent to the observe image and then ends with
   an error that names the grant.

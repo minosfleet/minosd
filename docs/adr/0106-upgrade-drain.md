@@ -53,9 +53,12 @@ Two ways to drain were weighed, measured on the agent's manage build
   uncordons only after `cordonedByRun`; after `cordoning` it cannot tell,
   and leaves the node cordoned. When the run ends, every machine whose node
   the request cordoned (this run, or the session taken over) and that
-  ended before it was asked to reboot, by any path (an install skipped or
+  ended in that run before it was asked to reboot (an install skipped or
   failed, a cordon or a drain that failed, a call-off, a stop, a refused
   takeover), has its node uncordoned again; it still runs its old version.
+  A run that ends at once because the session it took over had ended a
+  machine, and a refusal before the takeover is judged, give nothing back:
+  those nodes stay cordoned, the safe side.
   The machine keeps its reason; an uncordon that fails is said in the
   agent's log, and the node stays cordoned. A node cordoned before stays
   cordoned.
