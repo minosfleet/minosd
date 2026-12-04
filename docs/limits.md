@@ -40,8 +40,9 @@ not switch it on in production yet.
   within the fields below, as with any management system: that is what the
   owner grants by switching it on. A compromised hub can then change the
   cluster's configuration. The cluster's secrets still never leave it.
-  `minosctl manage off`, or deleting the Role and RoleBinding
-  `minosd-agent-manage` and applying `agent.yaml` again, takes the grant
+  `minosctl manage off`, or deleting the Role, RoleBinding, ClusterRole
+  and ClusterRoleBinding `minosd-agent-manage` and applying `agent.yaml`
+  again, takes the grant
   back, also when the hub is gone. A strict mode, in which the agent
   applies only what the owner signed with a key the hub never holds, is
   planned and not built ([the manage mode](agent.md#the-manage-mode)).

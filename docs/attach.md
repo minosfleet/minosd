@@ -176,6 +176,8 @@ used at all: the cluster is then treated as one without a record.
 | `Event minosd-system/*` | Kubernetes | records about the objects above, and in the manage mode the agent's record of each step of an apply on a machine (its reason is the state, its message the machine, the state and the reason) and of each agent update (its message the image before and after); expire after the cluster's time to live for Events, an hour by default, and go with the namespace |
 | `RoleBinding.rbac.authorization.k8s.io kube-system/minosd-agent-components` | attach | gives the Role below to the agent's service account. Not in the namespace: it does not go with it, and detach deletes it by its name |
 | `Role.rbac.authorization.k8s.io kube-system/minosd-agent-components` | attach | lets the agent list the Deployments and DaemonSets of `kube-system`, and nothing else: no get, no watch, no other kind or namespace. The agent asks only for their Table form without the objects (name, ready, desired, images), so no pod template and no environment value reaches it; that is the agent's request, not a bound of the cluster: whoever holds the agent's ServiceAccount token can list them whole, environment values included. Not in the namespace: detach deletes it by its name |
+| `ClusterRoleBinding.rbac.authorization.k8s.io minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: gives the ClusterRole below to the agent's service account. It belongs to no namespace: `minosctl manage off` and detach delete it by its name |
+| `ClusterRole.rbac.authorization.k8s.io minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: lets the agent get, list and patch Nodes, list Pods in every namespace, and create evictions of Pods, nothing else, so that an upgrade request with a drain can cordon a machine's node (`spec.unschedulable`), evict its pods through the Eviction API, which every PodDisruptionBudget holds, and uncordon it. The rule covers every field of every Node; the agent's code changes only `spec.unschedulable`, of the node of the machine it upgrades, and evicts no DaemonSet pod, no mirror pod and not itself. No delete: a pod a budget protects is waited for, never removed. It belongs to no namespace: `minosctl manage off` and detach delete it by its name |
 
 **Created by Talos when the feature is on; stays after detach.**
 
@@ -226,6 +228,8 @@ used at all: the cluster is then treated as one without a record.
 | `Event minosd-system/*` | Kubernetes | records about the objects above, and in the manage mode the agent's record of each step of an apply on a machine (its reason is the state, its message the machine, the state and the reason) and of each agent update (its message the image before and after); expire after the cluster's time to live for Events, an hour by default, and go with the namespace |
 | `RoleBinding.rbac.authorization.k8s.io kube-system/minosd-agent-components` | attach | gives the Role below to the agent's service account. Not in the namespace: it does not go with it, and detach deletes it by its name |
 | `Role.rbac.authorization.k8s.io kube-system/minosd-agent-components` | attach | lets the agent list the Deployments and DaemonSets of `kube-system`, and nothing else: no get, no watch, no other kind or namespace. The agent asks only for their Table form without the objects (name, ready, desired, images), so no pod template and no environment value reaches it; that is the agent's request, not a bound of the cluster: whoever holds the agent's ServiceAccount token can list them whole, environment values included. Not in the namespace: detach deletes it by its name |
+| `ClusterRoleBinding.rbac.authorization.k8s.io minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: gives the ClusterRole below to the agent's service account. It belongs to no namespace: `minosctl manage off` and detach delete it by its name |
+| `ClusterRole.rbac.authorization.k8s.io minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: lets the agent get, list and patch Nodes, list Pods in every namespace, and create evictions of Pods, nothing else, so that an upgrade request with a drain can cordon a machine's node (`spec.unschedulable`), evict its pods through the Eviction API, which every PodDisruptionBudget holds, and uncordon it. The rule covers every field of every Node; the agent's code changes only `spec.unschedulable`, of the node of the machine it upgrades, and evicts no DaemonSet pod, no mirror pod and not itself. No delete: a pod a budget protects is waited for, never removed. It belongs to no namespace: `minosctl manage off` and detach delete it by its name |
 
 **Created by Talos when the feature is on; stays after detach.**
 
@@ -580,13 +584,20 @@ mode:
   the inventory and go with the namespace. The `patch` covers the whole
   Deployment: that the agent changes only its image, and only to a signed
   newer release of the manage agent, is held by the agent's code
-  ([the agent](agent.md#the-manage-mode)), not by the cluster. This is what
+  ([the agent](agent.md#the-manage-mode)), not by the cluster. The manage
+  mode also adds the ClusterRole `minosd-agent-manage`, of no namespace:
+  `get`, `list` and `patch` on Nodes, `list` on Pods in every namespace and
+  `create` on `pods/eviction`, nothing else, for the drain of an upgrade
+  ([the drain](agent.md#the-drain-of-an-upgrade)); it does not go with the
+  namespace, and `minosctl manage off` and detach delete it, and its
+  binding, by their names. This is what
   the cluster enforces. It bounds
   the account, not the pod: see "What bounds the agent" under "Limits".
 - **Attach again over the manage mode refuses**, and changes nothing:
   `agent.yaml` would switch the agent back to the observe mode and leave
-  the manage mode's Role behind. Delete the Role and RoleBinding
-  `minosd-agent-manage` first and attach again, which leaves the agent in
+  the manage mode's Role and ClusterRole behind. Run `minosctl manage off`
+  (or delete the Role, RoleBinding, ClusterRole and ClusterRoleBinding
+  `minosd-agent-manage`) first and attach again, which leaves the agent in
   the observe mode; to stay in the manage mode, apply `manage.yaml` again
   after that.
 - With `--kubeconfig`, `--kube-context`, `--talosconfig` and

@@ -161,12 +161,19 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
   changes only its image,
   reads them back (each must hold what `manage.yaml` says and nothing
   else) and asks the cluster that the agent's account still may not
-  create Secrets or Leases; then the agent's Deployment with the manage
+  create Secrets or Leases; then the ClusterRole and ClusterRoleBinding
+  `minosd-agent-manage`, of no namespace, which let the agent get, list and
+  patch Nodes, list Pods in every namespace and create evictions of Pods,
+  and nothing else ([the drain of an upgrade](#the-drain-of-an-upgrade)),
+  read back in the same way; then the agent's Deployment with the manage
   image and `--mode=manage`, otherwise as `agent.yaml` writes it.
-- `off` deletes that RoleBinding and that Role by their names (only with
+- `off` deletes that RoleBinding and that Role, then that
+  ClusterRoleBinding and that ClusterRole, by their names (only with
   attach's mark; one of their names without it stops the switch), waits
   until they are gone, then applies the Deployment as `agent.yaml` writes
-  it, with the observe image.
+  it, with the observe image. When a delete is refused, it stops before the
+  Deployment: the agent stays in the manage mode, and running `off` again
+  goes on.
 - Each applies server-side under the field manager `minosctl` and takes
   the fields it writes from whoever wrote them before (`--force-conflicts`),
   then reads the Deployment back: its image and mode must be the ones asked.
@@ -195,13 +202,58 @@ The way back to the observe mode:
 kubectl --kubeconfig <kubeconfig> --context <context> \
   -n minosd-system delete rolebinding,role minosd-agent-manage
 kubectl --kubeconfig <kubeconfig> --context <context> \
+  delete clusterrolebinding,clusterrole minosd-agent-manage
+kubectl --kubeconfig <kubeconfig> --context <context> \
   apply --server-side --field-manager=minosctl -f agent.yaml
 ```
 
-Both are listed in the attach inventory as "only in the manage mode", and
-detach removes them by their names and attach's label. A cluster attached
+All four are listed in the attach inventory as "only in the manage mode",
+and detach removes them by their names and attach's label, also when the
+hub and the namespace are gone. A cluster attached
 through a hub's one-time link has no `manage.yaml`: `minosctl manage`
 needs none.
+
+### The drain of an upgrade
+
+An upgrade request that asks for a drain cordons and drains the node of
+each machine before its reboot, and uncordons it after the machine's
+checks. The manage build holds this code (`internal/agent/nodes`); the
+observe build does not reach it (`TestTheObserveBuildNeverReachesTheNodes`),
+and its calls of the Kubernetes API are a reviewed list
+(`TestTheNodesUseTheListedKubernetesCalls`). What it does, on the
+ClusterRole `minosd-agent-manage`:
+
+- **The node** of a machine is the one Node whose `InternalIP` is the
+  machine's address (the node IP Talos gives the kubelet). No such node,
+  or two, refuses the step: the node is never guessed by its name.
+- **Cordon** sets `spec.unschedulable` and nothing else, as `kubectl
+  cordon` does, by a merge patch that carries the `resourceVersion` it
+  decided on: a node someone else changed meanwhile is read again. No
+  annotation is written; Talos's own cordon marks (`talos.dev/cordoned`,
+  `talos.dev/client-cordoned`) are left to Talos. A node that was
+  cordoned before the request is left cordoned after it.
+- **Drain** works as `kubectl drain --ignore-daemonsets
+  --delete-emptydir-data` without `--force`: every pod of the node is
+  evicted through the Eviction API (`policy/v1`), so every
+  PodDisruptionBudget holds; a refused eviction is asked again every five
+  seconds; no pod is ever deleted by the agent. It leaves DaemonSet pods,
+  the mirror pods of static pods, and the agent's own pod, known by its
+  namespace and name (not by its labels): on the agent's own machine the
+  pod ends with the machine's reboot, and the next agent pod takes the
+  request over. A pod that no controller would make again (no controller,
+  and not finished) stops the drain before anything is evicted, as
+  `kubectl drain` does without `--force`: delete it or run the request
+  without a drain. A drain that has not ended within the request's drain
+  timeout stops the request (`drainBlocked`) with the machine installed
+  and not rebooted and its node cordoned.
+- **Uncordon** sets `spec.unschedulable` back to false, only on a node the
+  request cordoned.
+- **Limits.** The rule lets the agent patch every field of every Node; that
+  it changes only `spec.unschedulable` of the machine it upgrades is held
+  by its code, not by the cluster. `minosctl manage off` during a drain
+  takes the right away: the drain fails, and the node stays cordoned until
+  you uncordon it (`kubectl uncordon NODE`). Nothing wires this to upgrade
+  requests yet: the agent does not take upgrade requests in this version.
 
 **Updating the agent.** An agent in the observe mode is updated by
 running `minosctl attach` again with the new image. An agent in the manage
