@@ -71,6 +71,22 @@ Each release upgrades in place from the previous one. Every version has
   request and no agent update, also ones a hub of an earlier version made. No agent of this release says that it runs
   upgrade requests, so for a real cluster the hub still refuses them with
   `agentCannotUpgrade`.
+- Upgrade requests are taken over by the agent's next session: a request
+  that runs or is paused when its agent's session ends (its pod restarted,
+  or the machine it ran on rebooted) is given to the cluster's next session
+  that runs upgrade requests, with the last step of each machine and
+  whether its pause was resumed, before its ten minutes run out; reports
+  of the earlier session are refused from then on. A request of every
+  machine is given for the machines of the cluster's view at that moment:
+  a machine that joins later is `notChosen`, and the request is `done`
+  when every machine of that list is. A request the hub ended (`agentLost`)
+  after the agent began it holds the cluster, until the agent reports its
+  end or for its drain timeout and ten minutes: no apply request, agent
+  update or other upgrade request is given meanwhile. A machine's reason
+  must be a word of the agent's list; a report that names no machine keeps
+  the machines; before a caller resumes a paused request, a report that
+  has begun a second worker is refused. Still no agent of this release
+  runs upgrade requests.
 ### Manage mode
 
 - An engine for Talos upgrades, not yet run by the agent: it checks the
