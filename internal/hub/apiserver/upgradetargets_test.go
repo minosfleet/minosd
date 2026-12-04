@@ -65,4 +65,19 @@ func TestTheOpenCheckReadsTheHubsRecords(t *testing.T) {
 	if c := openOfTargets(t, g); c.Result != server.UpgradeCheckPass {
 		t.Errorf("an apply request past its bound: %s %s", c.Result, c.Reason)
 	}
+
+	// A pending upgrade request holds the cluster until it ends notTaken.
+	u := newUpdFixture(t)
+	u.write(func(q store.Queries) error {
+		return q.InsertUpgradeRequest(u.ctx, store.UpgradeRequest{ID: "up-000000000000000000000001", ClusterID: "cl-1", Kind: string(server.UpgradeKindTalos), ToVersion: "v1.14.7",
+			Drain: true, DrainTimeoutSeconds: 600, State: string(server.UpgradePending), RequestedByKind: "anonymous",
+			CreatedAt: store.Micros(u.clock), UpdatedAt: store.Micros(u.clock), Machines: "[]"})
+	})
+	if c := openOfTargets(t, u); c.Result != server.UpgradeCheckFail || c.Reason != server.UpgradeCheckReasonUpgradeOpen {
+		t.Errorf("an upgrade request pending: %s %s", c.Result, c.Reason)
+	}
+	u.clock = u.clock.Add(UpgradeNotTaken + time.Minute)
+	if c := openOfTargets(t, u); c.Result != server.UpgradeCheckPass {
+		t.Errorf("an upgrade request past its bound: %s %s", c.Result, c.Reason)
+	}
 }
