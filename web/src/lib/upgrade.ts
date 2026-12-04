@@ -323,6 +323,8 @@ const MACHINE_REASON: Record<string, string> = {
   schematicUnknown: "its schematic is not known",
   extensionsNoSchematic: "it runs extensions but has no image factory schematic",
   schematicNotAcknowledged: "the chosen schematic is not its own, and the change was not confirmed",
+  schematicNotExtensionsOnly: "the chosen schematic holds more than official extensions",
+  stockOtherArch: "it has no schematic and no extensions and is not amd64: name its schematic",
   notFactory: "its installer does not come from the image factory",
   secureBoot: "secure boot is not supported yet",
   platformUnknown: "its platform is not known",
