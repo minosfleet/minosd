@@ -40,7 +40,7 @@ func TestTheStoresUpgradeWordsAreTheContracts(t *testing.T) {
 	for _, d := range []string{"sqlite", "postgres"} {
 		for typ, c := range map[string]struct{ file, re string }{
 			"UpgradeRequestState":  {"00027_upgrade_requests.sql", `state +TEXT NOT NULL CHECK \(state IN \(([^)]*)\)\)`},
-			"UpgradeRequestReason": {"00028_upgrade_link.sql", `CHECK \(reason IN \(([^)]*)\)\)`},
+			"UpgradeRequestReason": {"00029_upgrade_link.sql", `CHECK \(reason IN \(([^)]*)\)\)`},
 		} {
 			text, err := os.ReadFile("../../store/" + d + "/migrations/" + c.file)
 			if err != nil {
