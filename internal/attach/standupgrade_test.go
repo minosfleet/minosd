@@ -67,11 +67,33 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 	if first == "" || second == "" {
 		t.Fatal("the upgrade phase needs MINOSD_E2E_UPGRADE_FIRST and MINOSD_E2E_UPGRADE_SECOND")
 	}
+	// facts reads the machines, each with the version it runs as Talos
+	// says it now.
 	facts := func() *Facts {
 		t.Helper()
 		plan, err := a.BuildPlan(ctx)
 		if err != nil {
 			t.Fatalf("reading the machines: %v", err)
+		}
+		var all []string
+		for _, n := range plan.Facts.Nodes {
+			all = append(all, n.Address)
+		}
+		out, err := a.talosctl(ctx, all, "get", "version", "-o", "json")
+		if err != nil {
+			t.Fatalf("reading the machines' versions: %v", err)
+		}
+		versions, err := decodeResources(out)
+		if err != nil {
+			t.Fatalf("reading the machines' versions: %v", err)
+		}
+		for i := range plan.Facts.Nodes {
+			plan.Facts.Nodes[i].Talos = ""
+			for _, r := range versions {
+				if r.Node == plan.Facts.Nodes[i].Address {
+					plan.Facts.Nodes[i].Talos = r.Spec.Version
+				}
+			}
 		}
 		return plan.Facts
 	}
@@ -90,22 +112,39 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 	}
 	t.Logf("the upgrade phase begins: control plane %s on %s, worker %s on %s; first %s, second %s", cp.Address, cp.Talos, worker.Address, worker.Talos, first, second)
 
-	// A worker left on a later version is rolled back to its earlier
-	// slot.
-	if worker.Talos >= first {
-		t.Logf("the worker runs %s, not below %s: talosctl rollback", worker.Talos, first)
-		if out, err := a.talosctl(ctx, []string{worker.Address}, "rollback"); err != nil {
-			t.Fatalf("talosctl rollback of the worker: %v: %s", err, out)
+	// A machine left on the first version or later is rolled back to its
+	// earlier slot, the worker first.
+	for _, n := range []Node{worker, cp} {
+		if n.Talos == "" {
+			t.Fatalf("the version of %s was not read", n.Address)
+		}
+		if n.Talos < first {
+			continue
+		}
+		t.Logf("%s runs %s, not below %s: talosctl rollback", n.Address, n.Talos, first)
+		if out, err := a.talosctl(ctx, []string{n.Address}, "rollback"); err != nil {
+			t.Fatalf("talosctl rollback of %s: %v: %s", n.Address, err, out)
 		}
 		for deadline := time.Now().Add(15 * time.Minute); ; time.Sleep(15 * time.Second) {
-			f = facts()
-			if v := talosOf(f, worker.Address); v != "" && v < first && health(a, f, false) == nil {
-				t.Logf("the worker runs %s after its rollback, and the cluster is healthy", v)
-				break
+			if plan, err := a.BuildPlan(ctx); err == nil && health(a, plan.Facts, false) == nil {
+				f = facts()
+				if v := talosOf(f, n.Address); v != "" && v < first {
+					t.Logf("%s runs %s after its rollback, and the cluster is healthy", n.Address, v)
+					break
+				}
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("the worker does not run a version below %s 15 minutes after its rollback", first)
+				t.Fatalf("%s does not run a version below %s 15 minutes after its rollback", n.Address, first)
 			}
+		}
+	}
+	f = facts()
+	for _, n := range f.Nodes {
+		if n.Address == cp.Address {
+			cp = n
+		}
+		if n.Address == worker.Address {
+			worker = n
 		}
 	}
 
@@ -386,7 +425,8 @@ spec:
 		t.Errorf("every machine: the agent's own machine %s is not last: %s", agentNode, describe(ur))
 	}
 	for _, m := range ur.Machines {
-		if m.State != client.MachineUpgradeDone || m.InstalledDigest == nil || !strings.HasPrefix(*m.InstalledDigest, "sha256:") {
+		if m.State != client.MachineUpgradeDone || m.InstalledDigest == nil || !strings.HasPrefix(*m.InstalledDigest, "sha256:") ||
+			m.FromVersion == nil || *m.FromVersion >= second {
 			t.Errorf("every machine: %s ended %s without its installed digest", m.Machine, m.State)
 		}
 	}
