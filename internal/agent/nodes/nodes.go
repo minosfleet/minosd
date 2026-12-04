@@ -2,7 +2,7 @@
 // step: it cordons a machine's node, drains it by eviction, uncordons it,
 // and reads whether it is Ready. It implements upgrade.Nodes, in the manage
 // build of the agent only, on the rights of the manage mode's ClusterRole:
-// nodes get, list and patch; pods list; pods/eviction create. Nothing more.
+// nodes list and patch; pods list; pods/eviction create. Nothing more.
 //
 // A machine's node is the one Node whose InternalIP addresses hold the
 // machine's address (the node IP Talos gives the kubelet): no node, or more
@@ -17,15 +17,21 @@
 // The drain follows "kubectl drain --ignore-daemonsets
 // --delete-emptydir-data" without --force: it evicts through the policy/v1
 // Eviction API, so every PodDisruptionBudget holds, and never deletes a pod
-// itself. It leaves the pods a drain leaves (DaemonSet pods, mirror pods of
-// static pods) and the agent's own pod, named by its namespace and name:
-// draining the agent's machine ends the agent with the machine's reboot,
-// not before. A pod that no controller would make again (no controller and
-// not finished) refuses the drain before anything is evicted, as kubectl
-// does without --force. A refused eviction (429, a disruption budget) is
-// asked again every Retry; a pod already gone counts as gone. When the
-// drain does not end in its time, the answer is upgrade.ErrDrainTimeout and
-// the node stays cordoned.
+// itself. The pods it evicts are those of its first listing, by UID: a pod
+// that lands on the node later (a replacement that tolerates the cordon) is
+// not evicted. It leaves the pods a drain leaves (DaemonSet pods of apps,
+// mirror pods of static pods) and the agent's own pod, named by its
+// namespace, name and UID from the Downward API and found in the cluster
+// before anything is evicted: draining the agent's machine ends the agent
+// with the machine's reboot, not before. A pod that no controller would
+// make again (no controller and not finished) refuses the drain before
+// anything is evicted, as kubectl does without --force. A refused eviction
+// (429, a disruption budget) is asked again every Retry; a pod counts as
+// gone only when a later listing no longer holds its UID, whatever an
+// eviction answered. When the drain does not end in its time while an
+// eviction is refused by a budget, the answer is upgrade.ErrDrainTimeout;
+// otherwise ErrDrainStalled. A listing that fails is tried again within the
+// time.
 //
 // No error of this package carries the text of the API server, which can
 // quote an object: each names a class.
@@ -49,10 +55,19 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/upgrade"
 )
 
-// Pod names one pod: the agent's own.
+// Pod names one pod: the agent's own, as the Downward API gives it to the
+// pod (metadata.namespace, metadata.name, metadata.uid).
 type Pod struct {
-	Namespace, Name string
+	Namespace, Name, UID string
 }
+
+// The environment of the manage agent's container that carries its own pod
+// (internal/attach/templates/deployment.tmpl, from the Downward API).
+const (
+	EnvPodName      = "MINOSD_POD_NAME"
+	EnvPodNamespace = "MINOSD_POD_NAMESPACE"
+	EnvPodUID       = "MINOSD_POD_UID"
+)
 
 // Config is what New needs.
 type Config struct {
@@ -97,6 +112,12 @@ var (
 	ErrNoTimeout        = errors.New("nodes: a drain without a time bound")
 	ErrUnreplicated     = errors.New("nodes: a pod on the node has no controller that would make it again: it is not evicted, and the drain does not go on")
 	ErrEvict            = errors.New("nodes: the Kubernetes API refused an eviction for another reason than a disruption budget")
+	ErrOwnPodNotFound   = errors.New("nodes: the agent's own pod is not in the cluster under its name and UID: no drain could be sure to leave it")
+	// ErrDrainStalled is a drain that did not end in its time for another
+	// reason than a disruption budget: the API did not answer, or pods
+	// asked to go did not go. It is not upgrade.ErrDrainTimeout, which says
+	// that a budget held the drain.
+	ErrDrainStalled = errors.New("nodes: the drain did not end in its time, and no disruption budget held it")
 )
 
 // New returns the Nodes of the config. It refuses a config that does not
@@ -105,7 +126,7 @@ func New(cfg Config) (*Nodes, error) {
 	if cfg.Client == nil {
 		return nil, ErrNoClient
 	}
-	if cfg.Own.Namespace == "" || cfg.Own.Name == "" {
+	if cfg.Own.Namespace == "" || cfg.Own.Name == "" || cfg.Own.UID == "" {
 		return nil, ErrOwnPodUnknown
 	}
 	if cfg.Log == nil {
@@ -253,88 +274,158 @@ func (n *Nodes) Ready(ctx context.Context, m upgrade.Machine) (bool, error) {
 	return false, nil
 }
 
-// Drain evicts the pods of the machine's node, a round every Retry, until
-// none of those the drain takes is left, for at most timeout. The node must
-// be cordoned already.
+// Drain evicts the pods of the machine's node that its first listing
+// holds, for at most timeout, and waits until a listing no longer holds
+// them. The node must be cordoned already, and the agent's own pod must be
+// found under its name and UID.
 func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Duration) error {
 	if timeout <= 0 {
 		return ErrNoTimeout
 	}
 	dctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	end := func(err error) error {
-		switch {
-		case ctx.Err() != nil:
-			return ctx.Err()
-		case dctx.Err() != nil:
-			return upgrade.ErrDrainTimeout
-		}
-		return err
-	}
 	node, err := n.node(dctx, m)
 	if err != nil {
-		return end(err)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if dctx.Err() != nil {
+			return ErrDrainStalled
+		}
+		return err
 	}
 	if !node.Spec.Unschedulable {
 		return ErrNotCordoned
 	}
+	d := &drain{n: n, node: node.Name, asked: map[types.UID]answer{}}
 	for round := 1; ; round++ {
-		left, blocked, err := n.round(dctx, node.Name)
-		if err != nil {
-			return end(err)
-		}
-		if left == 0 {
+		done, err := d.round(dctx)
+		switch {
+		case err != nil && !errors.Is(err, errListFailed):
+			return err
+		case done:
 			n.cfg.Log.Info("nodes: the node is drained", "rounds", round)
 			return nil
 		}
-		n.cfg.Log.Info("nodes: pods still on the node", "left", left, "refusedByABudget", blocked, "round", round)
-		if err := n.cfg.Sleep(dctx, n.cfg.Retry); err != nil {
-			return end(err)
+		if err == nil {
+			n.cfg.Log.Info("nodes: pods still on the node", "left", len(d.want), "refusedByABudget", d.blocked(), "round", round)
+		}
+		if serr := n.cfg.Sleep(dctx, n.cfg.Retry); serr != nil || dctx.Err() != nil {
+			switch {
+			case ctx.Err() != nil:
+				return ctx.Err()
+			case d.blocked() > 0:
+				return upgrade.ErrDrainTimeout
+			}
+			return ErrDrainStalled
 		}
 	}
 }
 
-// round lists the node's pods, evicts those the drain takes that are not
-// being deleted yet, and returns how many it takes are still on the node
-// (being deleted, or just asked to go) and how many evictions a budget
-// refused.
-func (n *Nodes) round(ctx context.Context, node string) (left, blocked int, err error) {
-	list, err := n.cfg.Client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + node})
+// answer is what the last eviction of a pod was answered.
+type answer int
+
+const (
+	notAsked answer = iota
+	accepted        // the API took it; the pod is waited for
+	budget          // a disruption budget refused it (429): asked again
+	again           // 404 or 409: asked again until a listing says the pod is gone
+)
+
+// drain is one Drain's state: the pods it takes, by UID, from its first
+// listing, and what each was last answered.
+type drain struct {
+	n     *Nodes
+	node  string
+	want  map[types.UID]*corev1.Pod
+	asked map[types.UID]answer
+}
+
+var errListFailed = errors.New("nodes: a listing of the node's pods failed")
+
+func (d *drain) blocked() int {
+	k := 0
+	for uid := range d.want {
+		if d.asked[uid] == budget {
+			k++
+		}
+	}
+	return k
+}
+
+// round lists the node's pods: the first time it decides the pods the
+// drain takes and checks the agent's own pod; then it forgets the pods a
+// listing no longer holds, and asks again for those whose eviction was not
+// accepted. done is true when none of the pods it takes is left.
+func (d *drain) round(ctx context.Context) (done bool, err error) {
+	n := d.n
+	list, err := n.cfg.Client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + d.node})
 	if err != nil {
-		return 0, 0, readError(ctx, err)
+		return false, errListFailed
 	}
-	var take []*corev1.Pod
-	for i := range list.Items {
-		p := &list.Items[i]
-		// The field selector is the server's; the node is checked again
-		// here all the same.
-		if p.Spec.NodeName != node {
+	if d.want == nil {
+		if err := n.ownPodIsKnown(ctx); err != nil {
+			return false, err
+		}
+		want := map[types.UID]*corev1.Pod{}
+		for i := range list.Items {
+			p := &list.Items[i]
+			// The field selector is the server's; the node is checked again
+			// here all the same.
+			if p.Spec.NodeName != d.node {
+				continue
+			}
+			switch n.kind(p) {
+			case leave:
+				continue
+			case unreplicated:
+				return false, ErrUnreplicated
+			}
+			want[p.UID] = p
+		}
+		d.want = want
+	} else {
+		there := map[types.UID]*corev1.Pod{}
+		for i := range list.Items {
+			if p := &list.Items[i]; p.Spec.NodeName == d.node {
+				there[p.UID] = p
+			}
+		}
+		for uid := range d.want {
+			if p, ok := there[uid]; ok {
+				d.want[uid] = p
+			} else {
+				delete(d.want, uid)
+			}
+		}
+	}
+	for uid, p := range d.want {
+		if p.DeletionTimestamp != nil || d.asked[uid] == accepted {
 			continue
 		}
-		switch n.kind(p) {
-		case leave:
-			continue
-		case unreplicated:
-			return 0, 0, ErrUnreplicated
+		a, err := n.evict(ctx, p)
+		if err != nil {
+			return false, err
 		}
-		take = append(take, p)
+		d.asked[uid] = a
 	}
-	for _, p := range take {
-		left++
-		if p.DeletionTimestamp != nil {
-			continue
-		}
-		switch err := n.evict(ctx, p); {
-		case err == nil:
-		case errors.Is(err, errBudget):
-			blocked++
-		case errors.Is(err, errGone):
-			left--
-		default:
-			return 0, 0, err
+	return len(d.want) == 0, nil
+}
+
+// ownPodIsKnown finds the agent's own pod under its namespace and name,
+// with its UID: a name or a UID that is not the pod's would let the drain
+// evict the agent.
+func (n *Nodes) ownPodIsKnown(ctx context.Context) error {
+	list, err := n.cfg.Client.CoreV1().Pods(n.cfg.Own.Namespace).List(ctx, metav1.ListOptions{FieldSelector: "metadata.name=" + n.cfg.Own.Name})
+	if err != nil {
+		return errListFailed
+	}
+	for _, p := range list.Items {
+		if p.Namespace == n.cfg.Own.Namespace && p.Name == n.cfg.Own.Name && string(p.UID) == n.cfg.Own.UID {
+			return nil
 		}
 	}
-	return left, blocked, nil
+	return ErrOwnPodNotFound
 }
 
 type podKind int
@@ -351,9 +442,9 @@ const mirrorAnnotation = "kubernetes.io/config.mirror"
 
 // kind says what the drain does with a pod.
 func (n *Nodes) kind(p *corev1.Pod) podKind {
-	// The agent's own pod, by its namespace and name only: a label could
+	// The agent's own pod, by its namespace, name and UID: a label could
 	// be on any pod.
-	if p.Namespace == n.cfg.Own.Namespace && p.Name == n.cfg.Own.Name {
+	if p.Namespace == n.cfg.Own.Namespace && p.Name == n.cfg.Own.Name && string(p.UID) == n.cfg.Own.UID {
 		return leave
 	}
 	if _, ok := p.Annotations[mirrorAnnotation]; ok {
@@ -382,14 +473,10 @@ func groupOf(apiVersion string) string {
 	return ""
 }
 
-var (
-	errBudget = errors.New("nodes: an eviction a disruption budget refused")
-	errGone   = errors.New("nodes: the pod is gone")
-)
-
 // evict asks the API to evict the pod, by its UID: a pod made again under
 // the same name is not the one listed, and is not evicted by this request.
-func (n *Nodes) evict(ctx context.Context, p *corev1.Pod) error {
+// Its answer never says that the pod is gone: only a later listing does.
+func (n *Nodes) evict(ctx context.Context, p *corev1.Pod) (answer, error) {
 	uid := p.UID
 	err := n.cfg.Client.PolicyV1().Evictions(p.Namespace).Evict(ctx, &policyv1.Eviction{
 		ObjectMeta:    metav1.ObjectMeta{Namespace: p.Namespace, Name: p.Name},
@@ -397,18 +484,22 @@ func (n *Nodes) evict(ctx context.Context, p *corev1.Pod) error {
 	})
 	switch {
 	case err == nil:
-		return nil
+		return accepted, nil
 	case apierrors.IsTooManyRequests(err):
-		return errBudget
+		return budget, nil
 	case apierrors.IsNotFound(err), apierrors.IsConflict(err):
-		// Gone, or the name now belongs to another pod: the one listed is
-		// gone.
-		return errGone
+		// Gone, or another pod under its name, or a conflict of the
+		// budget's own status: asked again until a listing says.
+		return again, nil
 	case apierrors.IsForbidden(err) && apierrors.HasStatusCause(err, corev1.NamespaceTerminatingCause):
 		// Its namespace is being deleted: the pod goes with it.
-		return nil
+		return accepted, nil
 	case ctx.Err() != nil:
-		return ctx.Err()
+		// The drain's time: the next listing decides how it ends.
+		return again, nil
+	case apierrors.IsInternalError(err), apierrors.IsServerTimeout(err), apierrors.IsTimeout(err), apierrors.IsServiceUnavailable(err):
+		// An API server in trouble: asked again within the time.
+		return again, nil
 	}
-	return ErrEvict
+	return notAsked, ErrEvict
 }

@@ -2,12 +2,14 @@ package nodes
 
 import (
 	"go/types"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -128,5 +130,103 @@ func TestTheObserveBuildNeverReachesTheNodes(t *testing.T) {
 	}, nil)
 	if seen < 50 {
 		t.Fatalf("only %d packages reached from the agent: the check is not looking", seen)
+	}
+}
+
+// rightOf is the right of the cluster each request of kubeCalls needs, as
+// resource and verb; the calls that make no request need none.
+var rightOf = map[string]string{
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).List":        "nodes list",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).Patch":       "nodes patch",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).List":         "pods list",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict": "pods/eviction create",
+}
+
+// The manage mode's ClusterRole, as the template minosctl applies holds
+// it, grants exactly the rights of this package's requests: one verb more
+// is a right nothing uses, one fewer a request the cluster refuses.
+func TestTheClusterRoleIsTheRightsOfTheCalls(t *testing.T) {
+	want := map[string]bool{}
+	for call, right := range rightOf {
+		if _, ok := kubeCalls[call]; !ok {
+			t.Errorf("%s is not a call of the package", call)
+		}
+		want[right] = true
+	}
+	for call, what := range kubeCalls {
+		if _, ok := rightOf[call]; !ok && !strings.Contains(what, "no request") {
+			t.Errorf("%s makes a request and needs a right that rightOf does not name", call)
+		}
+	}
+	b, err := os.ReadFile("../../attach/templates/manage.yaml.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	got := map[string]bool{}
+	for _, doc := range strings.Split(string(b), "\n---\n") {
+		if !strings.Contains(doc, "\nkind: ClusterRole\n") {
+			continue
+		}
+		found++
+		var role struct {
+			Rules []struct {
+				APIGroups     []string `yaml:"apiGroups"`
+				Resources     []string `yaml:"resources"`
+				ResourceNames []string `yaml:"resourceNames"`
+				Verbs         []string `yaml:"verbs"`
+			} `yaml:"rules"`
+			AggregationRule any `yaml:"aggregationRule"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
+			t.Fatalf("the ClusterRole cannot be read: %v", err)
+		}
+		if role.AggregationRule != nil {
+			t.Error("the ClusterRole aggregates others")
+		}
+		for _, r := range role.Rules {
+			if len(r.APIGroups) != 1 || r.APIGroups[0] != "" || len(r.ResourceNames) != 0 {
+				t.Errorf("a rule of the ClusterRole outside the core group or by name: %+v", r)
+			}
+			for _, res := range r.Resources {
+				for _, v := range r.Verbs {
+					got[res+" "+v] = true
+				}
+			}
+		}
+	}
+	if found != 1 {
+		t.Fatalf("%d ClusterRoles in the template, want one", found)
+	}
+	for r := range want {
+		if !got[r] {
+			t.Errorf("the ClusterRole does not grant %q, which the package asks for", r)
+		}
+	}
+	for r := range got {
+		if !want[r] {
+			t.Errorf("the ClusterRole grants %q, which nothing of the package asks for", r)
+		}
+	}
+}
+
+// The manage agent's Deployment gives the container its own pod from the
+// Downward API, under the names this package declares; the observe
+// Deployment does not (it is behind the template's manage condition).
+func TestTheManageDeploymentCarriesTheOwnPod(t *testing.T) {
+	b, err := os.ReadFile("../../attach/templates/deployment.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	i := strings.Index(s, "          env:\n")
+	if i < 0 || !strings.Contains(s[strings.LastIndex(s[:i], "{{"):i], "{{- if .ManageMode}}") {
+		t.Fatal("the Deployment template has no env behind the manage condition")
+	}
+	for name, path := range map[string]string{EnvPodName: "metadata.name", EnvPodNamespace: "metadata.namespace", EnvPodUID: "metadata.uid"} {
+		want := "- name: " + name + "\n              valueFrom:\n                fieldRef:\n                  fieldPath: " + path + "\n"
+		if !strings.Contains(s[i:], want) {
+			t.Errorf("the manage Deployment does not give %s from %s", name, path)
+		}
 	}
 }
