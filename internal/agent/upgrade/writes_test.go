@@ -117,10 +117,12 @@ func TestTheEngineUsesTheListedTalosCalls(t *testing.T) {
 	}
 }
 
-// Nothing of the module imports the engine, in any build: it is a library
-// the agent does not hold yet. When the agent runs upgrade requests, the
-// manage build's command imports it, and this test and the agent's own
-// lists (cmd/minosd-agent) say so.
+// Nothing of the module imports the engine, in any build, but the package
+// of its Kubernetes side (internal/agent/nodes, which implements Nodes and
+// which nothing imports either): it is a library the agent does not hold
+// yet. When the agent runs upgrade requests, the manage build's command
+// imports it, and this test and the agent's own lists (cmd/minosd-agent)
+// say so.
 func TestNothingImportsTheEngine(t *testing.T) {
 	for _, tags := range []string{"", "manage"} {
 		cfg := &packages.Config{Mode: packages.NeedName | packages.NeedImports, Dir: "../../.."}
@@ -135,7 +137,7 @@ func TestNothingImportsTheEngine(t *testing.T) {
 			t.Fatalf("only %d packages loaded: the check is not looking", len(pkgs))
 		}
 		for _, p := range pkgs {
-			if _, ok := p.Imports[module+"/internal/agent/upgrade"]; ok {
+			if _, ok := p.Imports[module+"/internal/agent/upgrade"]; ok && p.PkgPath != module+"/internal/agent/nodes" {
 				t.Errorf("with tags %q, %s imports the engine", tags, p.PkgPath)
 			}
 		}

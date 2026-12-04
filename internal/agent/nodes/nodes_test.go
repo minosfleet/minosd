@@ -1,0 +1,531 @@
+package nodes
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/minosfleet/minosd/internal/agent/upgrade"
+)
+
+const (
+	agentNS  = "minosd-system"
+	agentPod = "minosd-agent-5d4f8b7c9-x2x9z"
+	// marker stands for anything the API server could say: no error of
+	// the package may carry it.
+	marker = "MARKER-api-server-text-must-never-appear"
+)
+
+var machine = upgrade.Machine{Address: "10.0.1.11", Hostname: "worker-1"}
+
+func node(name, ip string, unschedulable bool) *corev1.Node {
+	return &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: name, ResourceVersion: "7"},
+		Spec:       corev1.NodeSpec{Unschedulable: unschedulable},
+		Status: corev1.NodeStatus{
+			Addresses: []corev1.NodeAddress{
+				{Type: corev1.NodeHostName, Address: name},
+				{Type: corev1.NodeInternalIP, Address: ip},
+			},
+			Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
+		},
+	}
+}
+
+func ctrl(kind, apiVersion, name string) []metav1.OwnerReference {
+	yes := true
+	return []metav1.OwnerReference{{APIVersion: apiVersion, Kind: kind, Name: name, UID: types.UID("uid-" + name), Controller: &yes}}
+}
+
+// pod is a running pod on a node; owners empty makes a bare pod.
+func pod(ns, name, onNode string, owners []metav1.OwnerReference) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: types.UID("uid-" + ns + "-" + name), OwnerReferences: owners},
+		Spec:       corev1.PodSpec{NodeName: onNode},
+		Status:     corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+}
+
+// cluster is a fake API with an eviction that deletes the pod unless a
+// rule says otherwise, and a record of the evictions asked.
+type cluster struct {
+	*fake.Clientset
+	mu      sync.Mutex
+	evicted []string
+	// budget refuses the eviction of these pods (namespace/name) with 429.
+	budget map[string]bool
+	// lingers keeps an evicted pod, being deleted, for this many more
+	// listings.
+	lingers map[string]int
+	// evictErr, when set, answers every eviction.
+	evictErr error
+}
+
+func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
+	t.Helper()
+	c := &cluster{Clientset: fake.NewClientset(objs...), budget: map[string]bool{}, lingers: map[string]int{}}
+	c.PrependReactor("create", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.GetSubresource() != "eviction" {
+			return false, nil, nil
+		}
+		ev := a.(k8stesting.CreateAction).GetObject().(*policyv1.Eviction)
+		key := ev.Namespace + "/" + ev.Name
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.evicted = append(c.evicted, key)
+		if c.evictErr != nil {
+			return true, nil, c.evictErr
+		}
+		if c.budget[key] {
+			return true, nil, apierrors.NewTooManyRequests("Cannot evict pod as it would violate the pod's disruption budget. "+marker, 10)
+		}
+		gvr := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+		obj, err := c.Tracker().Get(gvr, ev.Namespace, ev.Name)
+		if err != nil {
+			return true, nil, apierrors.NewNotFound(gvr.GroupResource(), ev.Name)
+		}
+		p := obj.(*corev1.Pod)
+		if ev.DeleteOptions == nil || ev.DeleteOptions.Preconditions == nil || ev.DeleteOptions.Preconditions.UID == nil || *ev.DeleteOptions.Preconditions.UID != p.UID {
+			return true, nil, apierrors.NewConflict(gvr.GroupResource(), ev.Name, errors.New("the UID in the precondition does not match"))
+		}
+		if n := c.lingers[key]; n > 0 {
+			now := metav1.Now()
+			p = p.DeepCopy()
+			p.DeletionTimestamp = &now
+			return true, nil, c.Tracker().Update(gvr, p, ev.Namespace)
+		}
+		return true, nil, c.Tracker().Delete(gvr, ev.Namespace, ev.Name)
+	})
+	// A pod being deleted goes after its lingering listings.
+	c.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		gvr := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+		for key, n := range c.lingers {
+			ns, name, _ := strings.Cut(key, "/")
+			obj, err := c.Tracker().Get(gvr, ns, name)
+			if err != nil || obj.(*corev1.Pod).DeletionTimestamp == nil {
+				continue
+			}
+			if n <= 1 {
+				_ = c.Tracker().Delete(gvr, ns, name)
+				delete(c.lingers, key)
+				continue
+			}
+			c.lingers[key] = n - 1
+		}
+		return false, nil, nil
+	})
+	return c
+}
+
+func (c *cluster) evictions() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.evicted...)
+}
+
+func newNodes(t *testing.T, c *cluster) *Nodes {
+	t.Helper()
+	n, err := New(Config{Client: c, Own: Pod{Namespace: agentNS, Name: agentPod}, Retry: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (c *cluster) node(t *testing.T, name string) *corev1.Node {
+	t.Helper()
+	n, err := c.CoreV1().Nodes().Get(context.Background(), name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// patches are the patches sent to nodes.
+func (c *cluster) patches() []string {
+	var out []string
+	for _, a := range c.Actions() {
+		if p, ok := a.(k8stesting.PatchAction); ok && a.GetResource().Resource == "nodes" {
+			out = append(out, string(p.GetPatch()))
+		}
+	}
+	return out
+}
+
+// The agent's own pod must be named: without it no drain could be sure to
+// leave it.
+func TestNewRefusesWithoutTheOwnPod(t *testing.T) {
+	c := newCluster(t)
+	for _, own := range []Pod{{}, {Namespace: agentNS}, {Name: agentPod}} {
+		if _, err := New(Config{Client: c, Own: own}); !errors.Is(err, ErrOwnPodUnknown) {
+			t.Errorf("own %+v: %v", own, err)
+		}
+	}
+	if _, err := New(Config{Own: Pod{Namespace: agentNS, Name: agentPod}}); !errors.Is(err, ErrNoClient) {
+		t.Errorf("no client: %v", err)
+	}
+}
+
+// A machine's node is the one node with its address as an InternalIP:
+// none, or two, is a refusal.
+func TestTheNodeIsFoundByItsAddressOnly(t *testing.T) {
+	ctx := context.Background()
+	other := node("worker-1", "10.0.1.12", false) // the host name of the machine, another address
+	n := newNodes(t, newCluster(t, other))
+	if _, err := n.Cordon(ctx, machine); !errors.Is(err, ErrNoNode) {
+		t.Errorf("no node with the address: %v", err)
+	}
+	two := newNodes(t, newCluster(t, node("a", "10.0.1.11", false), node("b", "10.0.1.11", false)))
+	if _, err := two.Ready(ctx, machine); !errors.Is(err, ErrTwoNodes) {
+		t.Errorf("two nodes with the address: %v", err)
+	}
+	if _, err := n.Ready(ctx, upgrade.Machine{Address: "worker-1"}); !errors.Is(err, ErrBadAddress) {
+		t.Errorf("an address that is a name: %v", err)
+	}
+	// A host name address equal to the machine's address is not an
+	// InternalIP.
+	hn := node("x", "10.0.9.9", false)
+	hn.Status.Addresses = append(hn.Status.Addresses, corev1.NodeAddress{Type: corev1.NodeHostName, Address: "10.0.1.11"})
+	if _, err := newNodes(t, newCluster(t, hn)).Ready(ctx, machine); !errors.Is(err, ErrNoNode) {
+		t.Errorf("a host name address: %v", err)
+	}
+	dual := node("dual", "fd00::11", false)
+	dual.Status.Addresses = append(dual.Status.Addresses, corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "10.0.1.11"})
+	if ok, err := newNodes(t, newCluster(t, dual)).Ready(ctx, machine); err != nil || !ok {
+		t.Errorf("a dual-stack node by its second address: %v %v", ok, err)
+	}
+}
+
+// Cordon sets spec.unschedulable by a patch that carries the read's
+// resourceVersion, and nothing else: no annotation, no label.
+func TestCordonSetsUnschedulableOnly(t *testing.T) {
+	c := newCluster(t, node("worker-1", "10.0.1.11", false))
+	already, err := newNodes(t, c).Cordon(context.Background(), machine)
+	if err != nil || already {
+		t.Fatalf("cordon: %v %v", already, err)
+	}
+	got := c.node(t, "worker-1")
+	if !got.Spec.Unschedulable || len(got.Annotations) != 0 || len(got.Spec.Taints) != 0 {
+		t.Errorf("the node after the cordon: unschedulable %v, annotations %v, taints %v", got.Spec.Unschedulable, got.Annotations, got.Spec.Taints)
+	}
+	p := c.patches()
+	if len(p) != 1 {
+		t.Fatalf("patches: %q", p)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal([]byte(p[0]), &sent); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"metadata":{"resourceVersion":"7"},"spec":{"unschedulable":true}}`
+	if b, _ := json.Marshal(sent); string(b) != want {
+		t.Errorf("the patch: %s, want %s", b, want)
+	}
+}
+
+// A node cordoned before is said so and not touched: the engine then never
+// uncordons it (upgrade's TestANodeCordonedBeforeStaysCordoned).
+func TestANodeCordonedBeforeIsSaidSo(t *testing.T) {
+	c := newCluster(t, node("worker-1", "10.0.1.11", true))
+	already, err := newNodes(t, c).Cordon(context.Background(), machine)
+	if err != nil || !already {
+		t.Fatalf("cordon of a cordoned node: %v %v", already, err)
+	}
+	if p := c.patches(); len(p) != 0 {
+		t.Errorf("a cordoned node was patched: %q", p)
+	}
+}
+
+// A node someone cordons between the read and the patch is read again
+// (the patch's precondition fails) and is then said cordoned before.
+func TestACordonRacedBySomeoneElseIsTheirs(t *testing.T) {
+	c := newCluster(t, node("worker-1", "10.0.1.11", false))
+	first := true
+	c.PrependReactor("patch", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if !first {
+			t.Error("patched again after the node was found cordoned")
+			return true, nil, nil
+		}
+		first = false
+		// The tracker, not the client: a reactor runs under the client's
+		// own lock.
+		gvr := schema.GroupVersionResource{Version: "v1", Resource: "nodes"}
+		got, err := c.Tracker().Get(gvr, "", "worker-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := got.(*corev1.Node).DeepCopy()
+		n.Spec.Unschedulable = true
+		n.ResourceVersion = "8"
+		if err := c.Tracker().Update(gvr, n, ""); err != nil {
+			t.Fatal(err)
+		}
+		return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "nodes"}, "worker-1", errors.New(marker))
+	})
+	already, err := newNodes(t, c).Cordon(context.Background(), machine)
+	if err != nil || !already {
+		t.Errorf("a cordon raced by another: already %v, %v", already, err)
+	}
+}
+
+// A node that keeps changing is not cordoned blind.
+func TestACordonThatKeepsConflictingEnds(t *testing.T) {
+	c := newCluster(t, node("worker-1", "10.0.1.11", false))
+	c.PrependReactor("patch", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "nodes"}, "worker-1", errors.New(marker))
+	})
+	if _, err := newNodes(t, c).Cordon(context.Background(), machine); !errors.Is(err, ErrChangedMeanwhile) || strings.Contains(err.Error(), marker) {
+		t.Errorf("a cordon that always conflicts: %v", err)
+	}
+	if n := len(c.patches()); n != DefaultPatchTries {
+		t.Errorf("%d patches, want %d", n, DefaultPatchTries)
+	}
+}
+
+// Uncordon sets spec.unschedulable false, and leaves a schedulable node
+// alone.
+func TestUncordon(t *testing.T) {
+	c := newCluster(t, node("worker-1", "10.0.1.11", true))
+	n := newNodes(t, c)
+	if err := n.Uncordon(context.Background(), machine); err != nil {
+		t.Fatal(err)
+	}
+	if c.node(t, "worker-1").Spec.Unschedulable {
+		t.Error("still cordoned")
+	}
+	if err := n.Uncordon(context.Background(), machine); err != nil {
+		t.Fatal(err)
+	}
+	if p := c.patches(); len(p) != 1 || !strings.Contains(p[0], `"unschedulable":false`) {
+		t.Errorf("patches: %q", p)
+	}
+}
+
+func TestReady(t *testing.T) {
+	ready := node("worker-1", "10.0.1.11", false)
+	notReady := node("worker-2", "10.0.1.12", false)
+	notReady.Status.Conditions[0].Status = corev1.ConditionFalse
+	none := node("worker-3", "10.0.1.13", false)
+	none.Status.Conditions = nil
+	n := newNodes(t, newCluster(t, ready, notReady, none))
+	for addr, want := range map[string]bool{"10.0.1.11": true, "10.0.1.12": false, "10.0.1.13": false} {
+		if got, err := n.Ready(context.Background(), upgrade.Machine{Address: addr}); err != nil || got != want {
+			t.Errorf("%s: %v %v, want %v", addr, got, err, want)
+		}
+	}
+}
+
+// The drain evicts what kubectl drain --ignore-daemonsets
+// --delete-emptydir-data evicts, and leaves the agent's own pod, known by
+// its namespace and name, never by its labels.
+func TestTheDrainLeavesTheOwnPodDaemonSetsAndMirrors(t *testing.T) {
+	const on = "worker-1"
+	rs := ctrl("ReplicaSet", "apps/v1", "web-6f7")
+	own := pod(agentNS, agentPod, on, ctrl("ReplicaSet", "apps/v1", "minosd-agent-5d4f8b7c9"))
+	own.Labels = map[string]string{"app.kubernetes.io/name": "minosd-agent"}
+	// A pod with the agent's labels and another name is not the agent.
+	lookalike := pod("default", "minosd-agent-5d4f8b7c9-aaaaa", on, rs)
+	lookalike.Labels = own.Labels
+	sameName := pod("default", agentPod, on, rs) // the agent's name in another namespace
+	ds := pod("kube-system", "flannel-abcde", on, ctrl("DaemonSet", "apps/v1", "flannel"))
+	mirror := pod("kube-system", "kube-apiserver-worker-1", on, ctrl("Node", "v1", on))
+	mirror.Annotations = map[string]string{mirrorAnnotation: "abc"}
+	web := pod("default", "web-6f7-12345", on, rs)
+	scratch := pod("default", "cache-0", on, ctrl("StatefulSet", "apps/v1", "cache"))
+	scratch.Spec.Volumes = []corev1.Volume{{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
+	done := pod("default", "job-done", on, nil) // bare, finished
+	done.Status.Phase = corev1.PodSucceeded
+	elsewhere := pod("default", "web-6f7-99999", "worker-2", rs)
+	c := newCluster(t, node(on, "10.0.1.11", true), own, lookalike, sameName, ds, mirror, web, scratch, done, elsewhere)
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute); err != nil {
+		t.Fatalf("drain: %v", err)
+	}
+	got := strings.Join(sortedCopy(c.evictions()), " ")
+	want := "default/cache-0 default/job-done default/minosd-agent-5d4f8b7c9-aaaaa default/minosd-agent-5d4f8b7c9-x2x9z default/web-6f7-12345"
+	if got != want {
+		t.Errorf("evicted %s\nwant    %s", got, want)
+	}
+	for _, kept := range []*corev1.Pod{own, ds, mirror, elsewhere} {
+		if _, err := c.CoreV1().Pods(kept.Namespace).Get(context.Background(), kept.Name, metav1.GetOptions{}); err != nil {
+			t.Errorf("%s/%s is gone: %v", kept.Namespace, kept.Name, err)
+		}
+	}
+	for _, a := range c.Actions() {
+		if a.GetVerb() == "delete" {
+			t.Errorf("the drain deleted something itself: %v", a)
+		}
+	}
+}
+
+func sortedCopy(s []string) []string {
+	out := append([]string(nil), s...)
+	for i := range out {
+		for j := i + 1; j < len(out); j++ {
+			if out[j] < out[i] {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	return out
+}
+
+// A disruption budget that refuses the eviction is asked again until the
+// drain's time is out: then upgrade.ErrDrainTimeout, and the node stays
+// cordoned.
+func TestABudgetHoldsTheDrainUntilItsTime(t *testing.T) {
+	const on = "worker-1"
+	web := pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7"))
+	c := newCluster(t, node(on, "10.0.1.11", true), web)
+	c.budget["default/web-6f7-12345"] = true
+	start := time.Now()
+	err := newNodes(t, c).Drain(context.Background(), machine, 200*time.Millisecond)
+	if !errors.Is(err, upgrade.ErrDrainTimeout) {
+		t.Fatalf("a drain a budget holds: %v", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("the drain took %v, its bound was 200ms", d)
+	}
+	if n := len(c.evictions()); n < 2 {
+		t.Errorf("the eviction was asked %d times, not again after the budget's refusal", n)
+	}
+	if !c.node(t, on).Spec.Unschedulable {
+		t.Error("the node was uncordoned")
+	}
+}
+
+// A call-off of the run ends the drain with the run's own end, not as a
+// drain that ran out of time.
+func TestACallOffIsNotATimeout(t *testing.T) {
+	const on = "worker-1"
+	web := pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7"))
+	c := newCluster(t, node(on, "10.0.1.11", true), web)
+	c.budget["default/web-6f7-12345"] = true
+	ctx, cancel := context.WithCancel(context.Background())
+	n := newNodes(t, c)
+	n.cfg.Sleep = func(context.Context, time.Duration) error { cancel(); return context.Canceled }
+	if err := n.Drain(ctx, machine, time.Hour); !errors.Is(err, context.Canceled) || errors.Is(err, upgrade.ErrDrainTimeout) {
+		t.Errorf("a called-off drain: %v", err)
+	}
+}
+
+// An evicted pod that takes its time to go is waited for; a pod already
+// gone when its eviction is asked counts as gone.
+func TestTheDrainWaitsForEvictedPodsAndTakesGoneOnes(t *testing.T) {
+	const on = "worker-1"
+	rs := ctrl("ReplicaSet", "apps/v1", "web-6f7")
+	slow := pod("default", "slow", on, rs)
+	gone := pod("default", "gone", on, rs)
+	replaced := pod("default", "replaced", on, rs)
+	c := newCluster(t, node(on, "10.0.1.11", true), slow, gone, replaced)
+	c.lingers["default/slow"] = 3
+	// "gone" is deleted by someone else after the listing; "replaced" is
+	// made again under its name with another UID.
+	listed := false
+	c.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if listed {
+			return false, nil, nil
+		}
+		listed = true
+		l, err := c.Tracker().List(schema.GroupVersionResource{Version: "v1", Resource: "pods"}, schema.GroupVersionKind{Version: "v1", Kind: "Pod"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		gvr := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+		if err := c.Tracker().Delete(gvr, "default", "gone"); err != nil {
+			t.Fatal(err)
+		}
+		r := replaced.DeepCopy()
+		r.UID = "a-new-uid"
+		if err := c.Tracker().Update(gvr, r, "default"); err != nil {
+			t.Fatal(err)
+		}
+		return true, l, nil
+	})
+	var sleeps int
+	n := newNodes(t, c)
+	n.cfg.Sleep = func(context.Context, time.Duration) error { sleeps++; return nil }
+	if err := n.Drain(context.Background(), machine, time.Minute); err != nil {
+		t.Fatalf("drain: %v", err)
+	}
+	if sleeps < 2 {
+		t.Errorf("the drain waited %d rounds for a pod that lingered three listings", sleeps)
+	}
+	// The replacement under the old name was not evicted by the request
+	// for the old pod: it stays until a later round takes it as its own
+	// pod.
+	evs := c.evictions()
+	if strings.Count(strings.Join(evs, " "), "default/slow") != 1 {
+		t.Errorf("a pod being deleted was asked to go again: %v", evs)
+	}
+}
+
+// A pod no controller would make again refuses the drain before anything
+// is evicted, as kubectl drain without --force does.
+func TestABarePodRefusesTheDrain(t *testing.T) {
+	const on = "worker-1"
+	web := pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7"))
+	bare := pod("default", "debug", on, nil)
+	c := newCluster(t, node(on, "10.0.1.11", true), web, bare)
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute); !errors.Is(err, ErrUnreplicated) {
+		t.Fatalf("a drain with a bare pod: %v", err)
+	}
+	if e := c.evictions(); len(e) != 0 {
+		t.Errorf("evicted before the refusal: %v", e)
+	}
+}
+
+// A node that is not cordoned is not drained: new pods would land on it.
+func TestAnUncordonedNodeIsNotDrained(t *testing.T) {
+	c := newCluster(t, node("worker-1", "10.0.1.11", false), pod("default", "w", "worker-1", ctrl("ReplicaSet", "apps/v1", "w")))
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute); !errors.Is(err, ErrNotCordoned) {
+		t.Errorf("a drain of a schedulable node: %v", err)
+	}
+	if e := c.evictions(); len(e) != 0 {
+		t.Errorf("evicted: %v", e)
+	}
+	if err := newNodes(t, c).Drain(context.Background(), machine, 0); !errors.Is(err, ErrNoTimeout) {
+		t.Errorf("a drain without a bound: %v", err)
+	}
+}
+
+// No error carries what the API server said.
+func TestNoErrorCarriesTheAPIText(t *testing.T) {
+	const on = "worker-1"
+	ctx := context.Background()
+	web := pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7"))
+	c := newCluster(t, node(on, "10.0.1.11", true), web)
+	c.evictErr = apierrors.NewInternalError(errors.New(marker))
+	err := newNodes(t, c).Drain(ctx, machine, time.Minute)
+	if !errors.Is(err, ErrEvict) || strings.Contains(err.Error(), marker) {
+		t.Errorf("a refused eviction: %v", err)
+	}
+	fail := newCluster(t, node(on, "10.0.1.11", true))
+	fail.PrependReactor("*", "*", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "nodes"}, on, errors.New(marker))
+	})
+	n := newNodes(t, fail)
+	_, e1 := n.Cordon(ctx, machine)
+	e2 := n.Uncordon(ctx, machine)
+	_, e3 := n.Ready(ctx, machine)
+	e4 := n.Drain(ctx, machine, time.Minute)
+	for i, e := range []error{e1, e2, e3, e4} {
+		if e == nil || strings.Contains(e.Error(), marker) {
+			t.Errorf("call %d: %v", i+1, e)
+		}
+	}
+}
