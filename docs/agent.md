@@ -320,7 +320,11 @@ and the drain above. The observe image holds none of it
   a stop and the fence below are read again right before each call. On
   the agent's own machine the pod ends with the reboot, and the next
   agent session takes the request over from `rebooting` (judged by the
-  machine's boot time against the step's start).
+  machine's boot time against the step's start). The manage Deployment
+  tolerates a cordoned node (`node.kubernetes.io/unschedulable`,
+  `NoSchedule`, as a DaemonSet pod does), so that the next pod can come
+  back to that machine while the request still holds its node cordoned;
+  the observe Deployment tolerates nothing.
 - **The resume** of a pause after the first worker comes in the reply of
   the agent's poll, which the agent sends every 30 seconds while it runs a
   request; a resume that comes before the run reaches its pause is kept

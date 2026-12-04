@@ -1,0 +1,68 @@
+package attach
+
+import (
+	"reflect"
+	"testing"
+)
+
+// The manage mode's Deployment tolerates a cordoned node, and nothing
+// else: the agent's own machine goes last in an upgrade with its node
+// cordoned, and the next agent pod must come back to it to finish the
+// request. The observe Deployment, whatever writes it, tolerates nothing.
+func TestOnlyTheManageDeploymentToleratesACordon(t *testing.T) {
+	const manageImage = "registry.example/minosd/minosd-agent-manage:v1@sha256:" +
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	want := []any{map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}}
+	tolerations := func(what string, file []byte) any {
+		t.Helper()
+		found := 0
+		var out any
+		for _, d := range documents(t, file) {
+			if d["kind"] != "Deployment" {
+				continue
+			}
+			found++
+			spec := d["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+			out = spec["tolerations"]
+		}
+		if found != 1 {
+			t.Fatalf("%s holds %d Deployments", what, found)
+		}
+		return out
+	}
+	for _, line := range Lines {
+		p := testParams(t, line)
+		p.AgentManageImage = manageImage
+		m, err := render(p, testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tolerations("agent.yaml", m.file(FileAgent)); got != nil {
+			t.Errorf("%s: the observe Deployment of agent.yaml tolerates %v", line, got)
+		}
+		if got := tolerations("manage.yaml", m.file(FileManage)); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: the Deployment of manage.yaml tolerates %v, want %v", line, got, want)
+		}
+	}
+	_, observe, err := renderMode("cl-1", "https://hub.example:8443", manageImage, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tolerations("manage off", observe); got != nil {
+		t.Errorf("manage off writes a Deployment that tolerates %v", got)
+	}
+	_, manage, err := renderMode("cl-1", "https://hub.example:8443", manageImage, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tolerations("manage on", manage); !reflect.DeepEqual(got, want) {
+		t.Errorf("manage on writes a Deployment that tolerates %v, want %v", got, want)
+	}
+	served, err := renderServed(servedParams(t), testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tolerations("the served manifest", served); got != nil {
+		t.Errorf("the manifest the hub serves tolerates %v", got)
+	}
+}

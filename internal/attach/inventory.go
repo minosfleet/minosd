@@ -59,7 +59,7 @@ var TheNamespace = Object{
 // the order in which it deletes them.
 var Objects = []Object{
 	{"apps/v1", "Deployment", Namespace, AgentName, "attach",
-		"the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself"},
+		"the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself. In the manage mode its pod also tolerates a cordoned node (`node.kubernetes.io/unschedulable`, `NoSchedule`, as a DaemonSet pod does), so that after the upgrade of the machine it runs on, which goes last with its node cordoned, it comes back to that machine and the request is finished; the observe Deployment tolerates nothing"},
 	{"rbac.authorization.k8s.io/v1", "RoleBinding", Namespace, ManageRBAC, "attach",
 		"only in the manage mode, from `manage.yaml`, which the owner applies: gives the Role below to the agent's service account"},
 	{"rbac.authorization.k8s.io/v1", "Role", Namespace, ManageRBAC, "attach",

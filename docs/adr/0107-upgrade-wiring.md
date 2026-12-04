@@ -52,6 +52,21 @@ not a lock.
   the margin. A run fenced with its session or its Lease reports no end:
   the next session takes it over from the last report the hub took.
 
+- **The agent comes back to its own machine.** Its own machine goes last,
+  with its node cordoned; its reboot ends the agent's pod, and the
+  replacement pod must be scheduled somewhere for the next session to take
+  the request over. On a stand of one control plane and one worker
+  (minosd-q14, 2026-12-04) it could not be: the worker was cordoned, the
+  control plane tainted, the pod stayed Pending, and the request ended
+  `agentLost` with the node cordoned, although the machine had booted the
+  target. The manage mode's Deployment therefore tolerates
+  `node.kubernetes.io/unschedulable:NoSchedule`, as Kubernetes gives every
+  DaemonSet pod: the pod returns to its cordoned node, and the next
+  session checks the machine and gives the node back. The observe
+  Deployment tolerates nothing; `minosctl manage off` writes it back
+  without the toleration. Uncordoning the node before its reboot was
+  weighed and not taken: new pods would land on a machine about to reboot.
+
 ## Consequences
 
 - An agent switched to the manage mode by an earlier release, or updated

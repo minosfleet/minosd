@@ -28,6 +28,16 @@ spec:
       serviceAccountName: minosd-agent
       automountServiceAccountToken: true
       enableServiceLinks: false
+{{- if .ManageMode}}
+      # The manage mode upgrades the machine this pod runs on last, with
+      # its node cordoned; the reboot ends this pod, and the next one must
+      # come back to that node (as a DaemonSet pod does) to finish the
+      # upgrade and give the node back. Nothing else is tolerated.
+      tolerations:
+        - key: node.kubernetes.io/unschedulable
+          operator: Exists
+          effect: NoSchedule
+{{- end}}
       # An agent that is told to end while the hub answers its enrolment
       # carries the call to its end (30 s at most), writes the identity to
       # its Secret (20 s at most) and gives its Lease up (20 s at most).

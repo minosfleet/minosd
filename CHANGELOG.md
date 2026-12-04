@@ -107,8 +107,11 @@ Each release upgrades in place from the previous one. Every version has
   reboots. A run whose reports the hub has not taken for 90 seconds, or
   whose session or Lease is lost, changes no machine from then on and
   reports no end: the agent's next session takes it over, as when the
-  agent's own machine reboots under it. The observe image holds none of
-  this code.
+  agent's own machine reboots under it. The manage mode's Deployment
+  tolerates a cordoned node (`node.kubernetes.io/unschedulable`,
+  `NoSchedule`), so that the agent's pod comes back to its own machine
+  after that machine's upgrade; `manage off` removes the toleration. The
+  observe image holds none of this code.
 - `minosctl manage on` also applies the ClusterRole and
   ClusterRoleBinding `minosd-agent-manage` (of no namespace): list and
   patch of Nodes, list of Pods, create of `pods/eviction`, for upgrades
