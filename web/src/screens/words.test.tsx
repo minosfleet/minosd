@@ -1001,7 +1001,8 @@ describe("the word budget of upgrading", () => {
   const CAPS: Record<string, number> = {
     // The steps: the step bar (ten words) on each, then the step's own; the
     // checks name seven checks, two of them the agent's, each with its words.
-    what: 23, version: 48, checks: 118, options: 52, review: 68,
+    // Options gains the installer's schematic: its label and two choices.
+    what: 23, version: 48, checks: 118, options: 57, review: 68,
     // The list, and the page of an upgrade in each state: its header, the
     // progress line, the machines' steps, the Details card, and what a
     // stopped upgrade left with its commands.

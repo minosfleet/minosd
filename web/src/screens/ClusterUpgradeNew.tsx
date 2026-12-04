@@ -5,7 +5,9 @@
 // upgrade targets, newest first, a version whose checks fail cannot be
 // picked. Checks: the hub's five, and the two only the agent makes, said as
 // such. Options: machines, drain and its timeout, workers at once, a pause
-// after the first worker, and two control planes where the cluster has two.
+// after the first worker, two control planes where the cluster has two, and
+// the installer's schematic: each machine's own, or one the owner names and
+// confirms, since machines whose own differs change their extensions.
 // Review: every machine in the order the agent takes it, then Start, which
 // makes the request and opens its page. Everything is read from the API.
 
@@ -33,6 +35,7 @@ import {
   plan,
   type PlanStep,
   resultMark,
+  SCHEMATIC,
   upgradeBlocked,
   upgradeConflictWords,
   upgradeRuleWords,
@@ -67,9 +70,29 @@ export interface Options {
   atOnce: AtOnce;
   pause: boolean;
   twoControlPlanes: boolean;
+  /** A schematic named for every machine's installer, with its confirmation; "automatic" when named is false. */
+  named: boolean;
+  schematic: string;
+  confirmed: boolean;
 }
 
-const DEFAULTS: Options = { all: true, chosen: [], drain: true, drainMinutes: 10, atOnce: "1", pause: false, twoControlPlanes: false };
+const DEFAULTS: Options = {
+  all: true,
+  chosen: [],
+  drain: true,
+  drainMinutes: 10,
+  atOnce: "1",
+  pause: false,
+  twoControlPlanes: false,
+  named: false,
+  schematic: "",
+  confirmed: false,
+};
+
+/** The schematic the options name, trimmed; "" when automatic. */
+function namedSchematic(o: Options): string {
+  return o.named ? o.schematic.trim() : "";
+}
 
 function Wizard({ c }: { c: Cluster }) {
   const me = useQuery(meQuery());
@@ -351,10 +374,21 @@ function Checks({ t, all, c, h, again, busy, back, next }: { t: UpgradeTarget; a
 function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster; t: UpgradeTarget; machines: Machine[]; opts: Options; set(o: Options): void; back(): void; next(): void } & H) {
   const mach = useId();
   const batches = useId();
+  const sch = useId();
   const two = t.checks.etcd.reason === "twoControlPlanes";
+  const named = namedSchematic(opts);
   const chosen = machines.filter((m) => opts.chosen.includes(m.id));
   const toggle = (id: string, on: boolean) => set({ ...opts, chosen: on ? [...opts.chosen.filter((x) => x !== id), id] : opts.chosen.filter((x) => x !== id) });
-  const why = !opts.all && chosen.length === 0 ? "Choose at least one machine." : two && !opts.twoControlPlanes ? "Allow two control planes, or add a third first." : "";
+  const why =
+    !opts.all && chosen.length === 0
+      ? "Choose at least one machine."
+      : two && !opts.twoControlPlanes
+        ? "Allow two control planes, or add a third first."
+        : opts.named && !SCHEMATIC.test(named)
+          ? "The schematic is 64 lowercase hex digits."
+          : opts.named && !opts.confirmed
+            ? "Confirm that extensions may change."
+            : "";
   return (
     <>
       <h2 ref={h} tabIndex={-1}>
@@ -427,6 +461,43 @@ function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster;
             Pause after the first worker, until I resume
           </label>
         </div>
+        <div className="f">
+          <span className="lbl" id={`${sch}-l`}>
+            Installer schematic
+          </span>
+          <div className="seg2" role="radiogroup" aria-labelledby={`${sch}-l`}>
+            <label>
+              <input type="radio" name={sch} checked={!opts.named} onChange={() => set({ ...opts, named: false })} />
+              Automatic
+            </label>
+            <label>
+              <input type="radio" name={sch} checked={opts.named} onChange={() => set({ ...opts, named: true })} />
+              This one
+            </label>
+          </div>
+          {opts.named && (
+            <>
+              <input
+                className="filter plain mono"
+                aria-label="Schematic id"
+                placeholder="64 hex digits"
+                spellCheck={false}
+                autoComplete="off"
+                value={opts.schematic}
+                onChange={(e) => set({ ...opts, schematic: e.target.value, confirmed: false })}
+              />
+              <Alert tone="warn" title="Extensions may change">
+                <p>Every chosen machine installs this schematic. A machine whose own differs gets its extensions instead.</p>
+                <p>
+                  <label className="chkl">
+                    <input type="checkbox" checked={opts.confirmed} onChange={(e) => set({ ...opts, confirmed: e.target.checked })} />
+                    Use it anyway
+                  </label>
+                </p>
+              </Alert>
+            </>
+          )}
+        </div>
         {two && (
           <Alert tone="warn" title="Two control planes">
             <p>etcd loses its quorum while one of them reboots: the Kubernetes API stops until it is back.</p>
@@ -469,6 +540,7 @@ export function requestOf(to: string, o: Options) {
     drainTimeoutSeconds: o.drainMinutes * 60,
     pauseAfterFirstWorker: o.pause,
     allowTwoControlPlanes: o.twoControlPlanes,
+    ...(o.named ? { schematic: namedSchematic(o), schematicOverride: o.confirmed } : {}),
   };
 }
 
@@ -530,6 +602,11 @@ function Review({ c, h, t, machines, opts, back }: { c: Cluster; t: UpgradeTarge
         {opts.drain ? `, each drained first (up to ${opts.drainMinutes} min)` : ", without a drain"}
         {opts.pause ? ", pausing after the first worker" : ""}.
       </p>
+      {opts.named && (
+        <p className="pad">
+          Installer schematic <span className="mono">{namedSchematic(opts)}</span>, for every machine: extensions may change.
+        </p>
+      )}
       <table className="t plan" aria-label="The plan, in the order the agent takes machines">
         <thead>
           <tr>

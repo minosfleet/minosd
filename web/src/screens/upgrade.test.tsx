@@ -330,6 +330,49 @@ describe("the wizard", () => {
     expect((sent[0]?.body as { allowTwoControlPlanes: boolean }).allowTwoControlPlanes).toBe(true);
   });
 
+  it("a named schematic: automatic by default; this one holds Next until it is an id and the change is confirmed, Review says it, the body carries both", async () => {
+    hub();
+    await toOptions();
+    expect((screen.getByRole("radio", { name: "Automatic" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "This one" }));
+    expect(screen.getByText(/A machine whose own differs gets its extensions instead/)).toBeTruthy();
+    const nextButton = () => screen.getByRole("button", { name: "Next: review" }) as HTMLButtonElement;
+    expect(nextButton().disabled).toBe(true);
+    expect(screen.getByText("The schematic is 64 lowercase hex digits.")).toBeTruthy();
+    const id = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515";
+    fireEvent.change(screen.getByRole("textbox", { name: "Schematic id" }), { target: { value: id.toUpperCase() } });
+    expect(nextButton().disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Schematic id" }), { target: { value: ` ${id} ` } });
+    expect(nextButton().disabled).toBe(true);
+    expect(screen.getByText("Confirm that extensions may change.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use it anyway" }));
+    next("Next: review");
+    await screen.findByRole("table", { name: /The plan/ });
+    expect(screen.getByText(id)).toBeTruthy();
+    expect(screen.getByText(/for every machine: extensions may change/)).toBeTruthy();
+    answer = () => json(201, up({ schematic: id, schematicOverride: true }));
+    requests = [up({ schematic: id, schematicOverride: true })];
+    next(/^Upgrade Talos to v1\.14\.7/);
+    await waitFor(() => expect(sent.length).toBe(1));
+    const body = sent[0]?.body as { schematic?: string; schematicOverride?: boolean };
+    expect(body.schematic).toBe(id);
+    expect(body.schematicOverride).toBe(true);
+  });
+
+  it("automatic sends no schematic, and a 409 of an agent that cannot name one is said", async () => {
+    hub();
+    await toOptions();
+    fireEvent.click(screen.getByRole("radio", { name: "This one" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Automatic" }));
+    next("Next: review");
+    await screen.findByRole("table", { name: /The plan/ });
+    answer = () => json(409, { title: "Conflict", status: 409, conflict: "agentCannotNameSchematic" });
+    next(/^Upgrade Talos to v1\.14\.7/);
+    await screen.findByText("The agent cannot install a chosen schematic: update it, or choose Automatic.");
+    const body = sent[0]?.body as Record<string, unknown>;
+    expect("schematic" in body || "schematicOverride" in body).toBe(false);
+  });
+
   it("says why it cannot start: a viewer, a cluster that observes, requests paused", async () => {
     me = viewer;
     hub();
@@ -425,6 +468,21 @@ describe("an upgrade's page", () => {
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByText("Listed once the agent takes the request.");
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("says the schematic it names, and nothing of one it does not", async () => {
+    const id = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515";
+    requests = [up({ schematic: id, schematicOverride: true })];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    expect(await screen.findByText(id)).toBeTruthy();
+    expect(screen.getByText(/change confirmed/)).toBeTruthy();
+    cleanup();
+    requests = [up({})];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText("Details");
+    expect(screen.queryByText("Schematic")).toBeNull();
   });
 
   it("an id the hub does not have", async () => {
