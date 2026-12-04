@@ -446,7 +446,7 @@ var machineUpgradeReasons = map[string]bool{
 	"busy": true, "unreachable": true, "membersUnknown": true, "tooManyMachines": true, "chosenMachineGone": true,
 	"ownMachineUnknown": true, "twoControlPlanes": true, "requestNotValid": true, "versionUnknown": true, "notNewer": true,
 	"pathRefused": true, "talosTooOld": true, "kubernetesUnknown": true, "kubernetesNotSupported": true, "schematicUnknown": true,
-	"notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
+	"extensionsNoSchematic": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
 	// The signature check's words.
 	"signatureMissing": true, "signatureInvalid": true, "signerNotFactory": true, "otherDigest": true, "notSignature": true,
 	"otherInstaller": true,

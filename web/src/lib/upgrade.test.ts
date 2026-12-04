@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { UpgradeCheckReason, UpgradeConflict, UpgradeCreateRule, UpgradeRequestReason, MachineUpgradeState } from "../api/gen/minosd.schemas";
 import type { Machine, UpgradeTarget } from "../api/gen/minosd.schemas";
-import { checksLine, checkWords, clusterBlock, failing, leftOn, machineMark, plan, requestReasonWords, upgradeBlocked, upgradeConflictWords, upgradeRuleWords, versionMarks } from "./upgrade";
+import { checksLine, checkWords, clusterBlock, failing, leftOn, machineMark, machineReasonWords, plan, requestReasonWords, upgradeBlocked, upgradeConflictWords, upgradeRuleWords, versionMarks } from "./upgrade";
 
 const pass = { result: "pass", reason: "supported" } as const;
 const target = (over: Partial<UpgradeTarget["checks"]> = {}, rest: Partial<UpgradeTarget> = {}): UpgradeTarget => ({
@@ -46,6 +46,11 @@ describe("the words of each closed list", () => {
     }
     for (const s of Object.values(MachineUpgradeState)) {
       expect(machineMark(s)[1], s).not.toMatch(/[A-Z]{2}|[a-z][A-Z]/);
+    }
+  });
+  it("every refusal of a machine's installer has its words", () => {
+    for (const r of ["schematicUnknown", "extensionsNoSchematic", "notFactory", "secureBoot", "platformUnknown", "installerNotFound"]) {
+      expect(machineReasonWords(r), r).not.toBe(r);
     }
   });
 });

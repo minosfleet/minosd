@@ -114,7 +114,10 @@ func (t *talos) EtcdMemberHealthy(ctx context.Context, node string) (bool, error
 // later, the extension "schematic" of ExtensionStatus before (the 1.14
 // resource is made from the same extension); its platform from
 // PlatformMetadata; and whether it booted with secure boot from
-// SecurityState.
+// SecurityState. A machine with no schematic has its ExtensionStatus list
+// counted (NoSchematic): one with none at all was installed without
+// extensions, from Talos's own installer. On 1.14 a list that cannot be
+// read leaves NoSchematic unset, which the engine refuses.
 func (t *talos) Source(ctx context.Context, node, tag string) (Source, error) {
 	ctx = client.WithNode(ctx, node)
 	var src Source
@@ -123,7 +126,10 @@ func (t *talos) Source(ctx context.Context, node, tag string) (Source, error) {
 		switch {
 		case state.IsNotFoundError(err) || status.Code(err) == codes.NotFound:
 			// A machine whose image the factory did not make: no
-			// schematic, which the engine refuses.
+			// schematic; its extensions decide.
+			if list, err := safe.StateListAll[*runtime.ExtensionStatus](ctx, t.c.COSI); err == nil {
+				src.NoSchematic, src.Extensions = true, list.Len()
+			}
 		case err != nil:
 			return Source{}, errors.New("upgrade: the machine's schematic cannot be read")
 		default:
@@ -134,13 +140,17 @@ func (t *talos) Source(ctx context.Context, node, tag string) (Source, error) {
 		if err != nil {
 			return Source{}, errors.New("upgrade: the machine's extensions cannot be read")
 		}
+		found := false
 		for ext := range list.All() {
 			md := ext.TypedSpec().Metadata
 			if md.Name != constants.ImageFactorySchematicExtensionName {
 				continue
 			}
-			src.Schematic, src.Factory = md.Version, factoryOfAuthor(md.Author)
+			src.Schematic, src.Factory, found = md.Version, factoryOfAuthor(md.Author), true
 			break
+		}
+		if !found {
+			src.NoSchematic, src.Extensions = true, list.Len()
 		}
 	}
 	pm, err := safe.StateGetByID[*runtime.PlatformMetadata](ctx, t.c.COSI, runtime.PlatformMetadataID)

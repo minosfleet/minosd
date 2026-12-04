@@ -97,11 +97,14 @@ const (
 	ReasonK8sUnknown      Reason = "kubernetesUnknown"
 	ReasonK8sNotSupported Reason = "kubernetesNotSupported"
 	ReasonSchematic       Reason = "schematicUnknown"
-	ReasonNotFactory      Reason = "notFactory"
-	ReasonSecureBoot      Reason = "secureBoot"
-	ReasonPlatform        Reason = "platformUnknown"
-	ReasonRegistry        Reason = "registryUnreachable"
-	ReasonNoInstaller     Reason = "installerNotFound"
+	// The machine has no schematic and runs system extensions: its
+	// installer cannot be named.
+	ReasonExtensionsNoSchematic Reason = "extensionsNoSchematic"
+	ReasonNotFactory            Reason = "notFactory"
+	ReasonSecureBoot            Reason = "secureBoot"
+	ReasonPlatform              Reason = "platformUnknown"
+	ReasonRegistry              Reason = "registryUnreachable"
+	ReasonNoInstaller           Reason = "installerNotFound"
 	// The signature check's words (internal/agent/signature).
 	ReasonSigMissing   Reason = "signatureMissing"
 	ReasonSigInvalid   Reason = "signatureInvalid"
@@ -156,8 +159,8 @@ const (
 var Reasons = []Reason{
 	ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
-	ReasonK8sNotSupported, ReasonSchematic, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry,
-	ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
+	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform,
+	ReasonRegistry, ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
 	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon,
 	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked,
 	ReasonDrain, ReasonBootID, ReasonReboot, ReasonBootLost, ReasonRolledBack, ReasonOtherVersion, ReasonGates,
@@ -189,8 +192,8 @@ func endOf(r Reason) End {
 	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller:
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
-		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonNotFactory, ReasonSecureBoot,
-		ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights:
+		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonNotFactory,
+		ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights:
 		return EndRefused
 	case ReasonNotHealthy, ReasonEtcd, ReasonGates:
 		return EndGateFailed
@@ -342,12 +345,17 @@ type Nodes interface {
 
 // Source is where a machine's installer comes from: its schematic, the
 // factory that made it ("" when the machine does not say), its platform,
-// and whether it boots with secure boot.
+// and whether it boots with secure boot. NoSchematic says that the
+// machine was read to have no schematic, and then Extensions is the
+// number of its system extensions; the zero value says neither, and a
+// machine without a schematic is then refused.
 type Source struct {
-	Schematic  string
-	Factory    string
-	Platform   string
-	SecureBoot bool
+	Schematic   string
+	Factory     string
+	Platform    string
+	SecureBoot  bool
+	NoSchematic bool
+	Extensions  int
 }
 
 // Talos is what the engine asks of the Talos API: reads, and three calls

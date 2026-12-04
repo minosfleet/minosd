@@ -53,6 +53,7 @@ var engineCalls = map[string]string{
 	"github.com/cosi-project/runtime/pkg/state.IsNotFoundError":                                            "the class of an error",
 	"github.com/cosi-project/runtime/pkg/safe.StateListAll":                                                "state List: the extensions (the schematic on 1.13)",
 	"(*github.com/cosi-project/runtime/pkg/safe.List[T]).All":                                              "iterates a list already read",
+	"(*github.com/cosi-project/runtime/pkg/safe.List[T]).Len":                                              "counts a list already read",
 	"(github.com/siderolabs/talos/pkg/machinery/api/machine.MachineServiceClient).Read":                    "MachineService/Read of bootIDFile only",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/common.Data).GetMetadata":                             "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/common.Metadata).GetError":                            "getter",
