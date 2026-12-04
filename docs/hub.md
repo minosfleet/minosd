@@ -1653,6 +1653,33 @@ hub (`endUpgradeRequest`, actor `system`). Every change is an
 `upgradeRequest` event of the stream. The newest 100 requests of a cluster
 are kept; older ones that ended are deleted.
 
+**In the console.** On a cluster whose agent manages and whose setting
+`apply` is `onRequest`, the cluster's tree has **Upgrades**
+(`/clusters/<id>/upgrades`): the newest requests, filtered by state, and
+**Upgrade Talos…**, which an operator presses (a viewer, an observe
+cluster and paused requests get the reason beside it). The wizard
+(`/clusters/<id>/upgrades/new`, its step and version in the address) has
+five steps: what (Talos; Kubernetes is upgraded with `talosctl
+upgrade-k8s`), the version (the [upgrade targets](#upgrade-targets), newest
+first, marked patch, next minor and newest patch; a version a check fails
+cannot be picked, and a stale or shortened list is said), the checks (the
+five, and the two only the agent makes, said as the agent's: the
+installer's signature before any machine changes, and disruption budgets
+that stop the drain on their machine), the options (all machines or
+chosen ones, drain and its timeout, workers at once, a pause after the
+first worker, and two control planes only when the cluster has two and
+the box is ticked), and the review: every machine in the order the agent
+takes it (the agent's own machine goes last; the hub does not say which
+it is). Start makes the request with an `Idempotency-Key` and opens its
+page (`/clusters/<id>/upgrades/<request>`), which follows the request on
+the event stream: each machine's step, the version it ran and the time,
+**Stop after this machine** (a cancel; **Cancel** while it is pending)
+and **Resume** when it is paused, and, after an end, what a machine was
+left in with its commands: `talosctl -n <address> reboot` or `rollback`
+for a version installed and not rebooted, `talosctl -n <address> dmesg`
+for one Talos rolled back, `kubectl uncordon <node>` for a cordon that may
+remain. Stop is not a rollback: machines already upgraded stay upgraded.
+
 ## Upgrade targets
 
 `GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets`, for the
