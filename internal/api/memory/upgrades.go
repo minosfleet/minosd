@@ -263,7 +263,7 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 				return errors.New("the upgrade request was not offered")
 			}
 		}
-		run.heard = now
+		run.heard = now.Add(s.upgradeLater)
 		s.upgradeRuns[r.Id] = run
 		r.State, r.UpdatedAt = server.UpgradeSent, now
 		s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
@@ -284,6 +284,7 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 			s.endUpgrade(r, server.UpgradeFailed, server.UpgradeReasonAgentLost)
 			return errors.New("the upgrade request is not known")
 		case now.Add(s.upgradeLater).Before(run.heard.Add(upgradeTakeoverQuiet)):
+			// heard is stamped on the same moved clock.
 			// Not quiet long enough: not yet taken over.
 			return errors.New("the upgrade request is not known")
 		}
@@ -372,7 +373,7 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 	if phase == UpgradePhaseEnded {
 		run.agentEnded = true
 	}
-	run.heard = now
+	run.heard = now.Add(s.upgradeLater)
 	// A report that names no machine leaves them as they were.
 	if len(machines) > 0 {
 		r.Machines = clone(machines)
