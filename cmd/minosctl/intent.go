@@ -123,6 +123,14 @@ func runIntentFormat(ctx context.Context, cmd string, args []string, stdout, std
 	if err != nil {
 		return fail(1, fmt.Errorf("could not ask the hub at %s: %v", base, unwrapURLError(err)))
 	}
+	// This operation answers 503 also when its validation took longer than
+	// the hub allows, not only when the token could not be checked: the
+	// hub's own detail says which.
+	if resp.StatusCode() == http.StatusServiceUnavailable {
+		if d := problemDetail(resp.Body); d != "" {
+			return fail(1, fmt.Errorf("the hub answered 503%s", d))
+		}
+	}
 	if e := refusedCredential(resp.StatusCode()); e != nil {
 		return fail(1, e)
 	}

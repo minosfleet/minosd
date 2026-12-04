@@ -94,6 +94,12 @@ Each release upgrades in place from the previous one. Every version has
   installation, but it was not in that release nor in 0.2.0-alpha.5; it
   comes with the next.
 
+### Fixed
+
+- `minosctl intent format` and `minosctl intent rewrite` say the hub's
+  own reason for a 503: a validation that took longer than the hub allows
+  was reported as a token the hub could not check.
+
 ### Upgrade notes
 
 - An agent of an earlier release reads the intent with the earlier rules:
