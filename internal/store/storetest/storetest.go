@@ -1029,6 +1029,60 @@ func Run(t *testing.T, d Dialect) {
 		})
 	})
 
+	t.Run("an upgrade request's schematic is 64 lowercase hex digits or none; the agent's word for it is its session's", func(t *testing.T) {
+		s := d.Open(t)
+		ctx := context.Background()
+		const schematic = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"
+		req := func(id string, sc sql.NullString) store.UpgradeRequest {
+			return store.UpgradeRequest{ID: id, ClusterID: "cl-1", Kind: "talos", ToVersion: "v1.14.7", Drain: true, DrainTimeoutSeconds: 600,
+				State: "pending", RequestedByKind: "user", RequestedByID: ns("us-1"), CreatedAt: 1, UpdatedAt: 1, Machines: "[]", Schematic: sc, SchematicOverride: sc.Valid}
+		}
+		named := req("up-named", ns(schematic))
+		write(t, s, func(q store.Queries) error {
+			if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
+				return err
+			}
+			return q.InsertUpgradeRequest(ctx, named)
+		})
+		read(t, s, func(q store.Queries) error {
+			got, err := q.GetUpgradeRequest(ctx, "up-named")
+			same(t, "a request that names a schematic", got, named)
+			return err
+		})
+		for name, bad := range map[string]string{
+			"upper case": strings.ToUpper(schematic),
+			"short":      schematic[:63],
+			"long":       schematic + "0",
+			"empty":      "",
+			"not hex":    schematic[:63] + "g",
+			"a NUL":      schematic[:63] + "\x00",
+		} {
+			err := s.Write(ctx, func(q store.Queries) error { return q.InsertUpgradeRequest(ctx, req("up-bad", ns(bad))) })
+			if err == nil {
+				t.Errorf("a schematic %s was kept", name)
+			}
+		}
+		write(t, s, func(q store.Queries) error {
+			for _, c := range []struct {
+				epoch     int64
+				schematic bool
+				want      int64
+			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, c.schematic); err != nil {
+					return err
+				}
+				got, err := q.GetCluster(ctx, "cl-1")
+				if err != nil {
+					return err
+				}
+				if got.AgentUpgradesEpoch != c.epoch || got.AgentUpgradeSchematicEpoch != c.want {
+					t.Errorf("epoch %d, schematic %v: %d, %d", c.epoch, c.schematic, got.AgentUpgradesEpoch, got.AgentUpgradeSchematicEpoch)
+				}
+			}
+			return nil
+		})
+	})
+
 	t.Run("a user takes their sessions, tokens, groups and bindings with them", func(t *testing.T) {
 		s := d.Open(t)
 		write(t, s, func(q store.Queries) error {

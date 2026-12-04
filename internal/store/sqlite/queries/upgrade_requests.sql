@@ -1,5 +1,5 @@
 -- name: SetClusterAgentUpgrades :execrows
-UPDATE clusters SET agent_upgrades = ?, agent_upgrades_epoch = ?, agent_upgrade_schematic = ? WHERE id = ?;
+UPDATE clusters SET agent_upgrades = ?, agent_upgrades_epoch = ?, agent_upgrade_schematic_epoch = ? WHERE id = ?;
 
 -- name: InsertUpgradeRequest :exec
 INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,

@@ -100,7 +100,11 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 		said = epoch
 	}
 	schematic = upgrades && schematic
-	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades || c.AgentUpgradeSchematic != schematic {
+	saidSchematic := int64(0)
+	if schematic {
+		saidSchematic = epoch
+	}
+	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades || c.AgentUpgradeSchematicEpoch != saidSchematic {
 		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic); err != nil {
 			return nil, err
 		}
@@ -152,14 +156,12 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		return nil, nil, u.announce(e), nil
 	}
 	r := &open[0]
-	if r.Schematic.Valid && !c.AgentUpgradeSchematic {
-		// A request that names a schematic goes only to a session whose
-		// Hello said that it takes one: an agent that does not know the
-		// field would install each machine's own schematic. It stays open
-		// and ends notTaken or agentLost at its bound, as for an agent that
-		// does not run upgrade requests.
-		return nil, nil, u.announce(e), nil
-	}
+	// A request that names a schematic is given only to a session whose
+	// Hello said that it takes one: an agent that does not know the field
+	// would install each machine's own schematic. Withheld, it stays open
+	// and ends notTaken or agentLost at its bound, as for an agent that
+	// does not run upgrade requests.
+	named := !r.Schematic.Valid || c.AgentUpgradeSchematicEpoch == epoch
 	if r.State != string(server.UpgradePending) && (!r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch) {
 		switch server.UpgradeRequestState(r.State) {
 		case server.UpgradeSent:
@@ -171,7 +173,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 				return nil, nil, nil, err
 			}
 		case server.UpgradeRunning, server.UpgradePaused:
-			if r.SentEpoch.Valid && epoch > r.SentEpoch.Int64 && upgradeQuiet(*r, now) {
+			if r.SentEpoch.Valid && epoch > r.SentEpoch.Int64 && upgradeQuiet(*r, now) && named {
 				// The session the run was given to ended, and this is the
 				// cluster's newest (its poll was held to the active session):
 				// it takes the run over, once the run was not heard of for two
@@ -227,6 +229,9 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		return offer, nil, u.announce(e), nil
 	}
 	// Pending.
+	if !named {
+		return nil, nil, u.announce(e), nil
+	}
 	if c.ApplySetting != store.ApplyOnRequest {
 		// The setting is written with the cancel of the open requests; a
 		// request that is open under report is not given.
@@ -456,7 +461,7 @@ var machineUpgradeReasons = map[string]bool{
 	"busy": true, "unreachable": true, "membersUnknown": true, "tooManyMachines": true, "chosenMachineGone": true,
 	"ownMachineUnknown": true, "twoControlPlanes": true, "requestNotValid": true, "versionUnknown": true, "notNewer": true,
 	"pathRefused": true, "talosTooOld": true, "kubernetesUnknown": true, "kubernetesNotSupported": true, "schematicUnknown": true,
-	"extensionsNoSchematic": true, "schematicNotAcknowledged": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
+	"extensionsNoSchematic": true, "schematicNotAcknowledged": true, "schematicNotExtensionsOnly": true, "stockOtherArch": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
 	// The signature check's words.
 	"signatureMissing": true, "signatureInvalid": true, "signerNotFactory": true, "otherDigest": true, "notSignature": true,
 	"otherInstaller": true,

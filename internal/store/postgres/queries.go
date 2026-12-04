@@ -842,5 +842,14 @@ func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID stri
 
 func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic bool) (bool, error) {
 	return found(a.q.SetClusterAgentUpgrades(ctx, db.SetClusterAgentUpgradesParams{AgentUpgrades: epoch != 0, AgentUpgradesEpoch: epoch,
-		AgentUpgradeSchematic: epoch != 0 && schematic, ID: id}))
+		AgentUpgradeSchematicEpoch: schematicEpoch(epoch, schematic), ID: id}))
+}
+
+// schematicEpoch is the epoch the agent's word that it takes a named
+// schematic is bound to: epoch when said, 0 otherwise.
+func schematicEpoch(epoch int64, schematic bool) int64 {
+	if schematic {
+		return epoch
+	}
+	return 0
 }

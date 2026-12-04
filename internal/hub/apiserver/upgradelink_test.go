@@ -129,6 +129,8 @@ type upFixture struct {
 	woken   []string
 	epoch   int64
 	binding string
+	// path is the store's file.
+	path string
 	// noSchematic: the agent's Hello does not say that it takes a named
 	// schematic (an agent of an earlier release).
 	noSchematic bool
@@ -137,12 +139,13 @@ type upFixture struct {
 func newUpFixture(t *testing.T) *upFixture {
 	t.Helper()
 	ctx := context.Background()
-	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	db, err := sqlite.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	f := &upFixture{t: t, ctx: ctx, db: db, clock: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC), binding: string(pki.NewBinding())}
+	f := &upFixture{t: t, ctx: ctx, db: db, path: path, clock: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC), binding: string(pki.NewBinding())}
 	f.write(func(q store.Queries) error {
 		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", Etag: "e", CreatedAt: store.Micros(f.clock), AttachmentState: "connected"}); err != nil {
 			return err

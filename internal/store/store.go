@@ -195,10 +195,12 @@ type Cluster struct {
 	// last Hello through a hub that records it did not. The agent runs them
 	// only while it is the epoch of the cluster's active session.
 	AgentUpgradesEpoch int64
-	// AgentUpgradeSchematic says that the Hello of the session
-	// AgentUpgradesEpoch names said that the agent takes an upgrade
-	// request's named schematic. Written with AgentUpgradesEpoch.
-	AgentUpgradeSchematic bool
+	// AgentUpgradeSchematicEpoch is the session epoch in whose Hello the
+	// agent said, with that it runs upgrade requests, that it takes a
+	// request's named schematic; 0 when its last Hello did not. Written
+	// with AgentUpgradesEpoch; the hub takes the word only while it is the
+	// epoch of the cluster's session.
+	AgentUpgradeSchematicEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -845,7 +847,8 @@ type Queries interface {
 	// SetClusterAgentUpgrades writes the epoch of the session whose Hello
 	// said that the agent runs upgrade requests (0 for none), and
 	// Cluster.AgentUpgrades with it; schematic, whether that Hello said
-	// that the agent takes a named schematic (false with epoch 0).
+	// that the agent takes a named schematic: AgentUpgradeSchematicEpoch is
+	// then epoch, else 0.
 	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic bool) (bool, error)
 	InsertUpgradeRequest(ctx context.Context, r UpgradeRequest) error
 	GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error)

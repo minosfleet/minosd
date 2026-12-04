@@ -787,20 +787,23 @@ func TestAnUpgradeEndNamingNoMachineIsRefused(t *testing.T) {
 	}
 }
 
-// The Hello records whether the agent takes a named schematic: only with
-// upgrade_requests in the manage mode, false when the Hello does not say it.
+// The Hello records the session in which the agent said that it takes a
+// named schematic: only with upgrade_requests in the manage mode, none when
+// the Hello does not say it.
 func TestTheHelloRecordsWhetherTheAgentTakesASchematic(t *testing.T) {
 	s := newStand(t)
 	s.withUpgrades()
 	a, _ := s.joined("cl-1", "s1")
 	s.upgradeCluster("cl-1")
-	hello := func(mode linkv1alpha1.AgentMode, runs, schematic bool) {
+	hello := func(mode linkv1alpha1.AgentMode, runs, schematic bool) int64 {
 		t.Helper()
 		req := helloOf("s1")
 		req.Mode, req.UpgradeRequests, req.UpgradeSchematic = mode, runs, schematic
-		if resp, reason := helloTo(t, s.server, a.id, req); reason != "" || resp.GetSession() == nil {
+		resp, reason := helloTo(t, s.server, a.id, req)
+		if reason != "" || resp.GetSession() == nil {
 			t.Fatalf("no session: %v, refused %q", resp, reason)
 		}
+		return int64(resp.GetSession().GetEpoch())
 	}
 	for _, c := range []struct {
 		mode            linkv1alpha1.AgentMode
@@ -812,9 +815,13 @@ func TestTheHelloRecordsWhetherTheAgentTakesASchematic(t *testing.T) {
 		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, false, true, false},
 		{linkv1alpha1.AgentMode_AGENT_MODE_OBSERVE, true, true, false},
 	} {
-		hello(c.mode, c.runs, c.schematic)
-		if got := s.clusterRow("cl-1").AgentUpgradeSchematic; got != c.want {
-			t.Errorf("mode %v, upgrade_requests %v, upgrade_schematic %v: recorded %v", c.mode, c.runs, c.schematic, got)
+		epoch := hello(c.mode, c.runs, c.schematic)
+		want := int64(0)
+		if c.want {
+			want = epoch
+		}
+		if got := s.clusterRow("cl-1").AgentUpgradeSchematicEpoch; got != want {
+			t.Errorf("mode %v, upgrade_requests %v, upgrade_schematic %v: recorded epoch %d, want %d", c.mode, c.runs, c.schematic, got, want)
 		}
 	}
 }
