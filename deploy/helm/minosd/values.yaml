@@ -94,6 +94,20 @@ hub:
     # the API listener speaks TLS with it. Empty: plain HTTP, for a proxy in
     # front that terminates TLS.
     existingSecret: ""
+  # The Talos versions the console's upgrade wizard offers (docs/hub.md,
+  # "Upgrade targets"). factoryURL is the image factory whose list of
+  # versions (GET <url>/versions) the hub reads when the wizard first asks,
+  # and keeps for an hour; empty: no list from a factory. A hub with no way
+  # to the factory reads the list from versionsConfigMap instead: a
+  # ConfigMap in the release namespace whose key holds a JSON list in the
+  # factory's shape (["v1.14.7", ...]); the hub reads it again when it
+  # changes. The default egress rule (TCP 443) lets the hub reach the
+  # factory.
+  talos:
+    factoryURL: https://factory.talos.dev
+    versionsConfigMap:
+      name: ""
+      key: versions.json
   link:
     # The host and port agents reach the hub's link at from their clusters,
     # for instance minosd-link.example.com:8443. Required. The hub's link

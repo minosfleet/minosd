@@ -113,6 +113,32 @@ has 1 "value: \"$agent\""
 has 1 "value: \"$manage\""
 end
 
+# The Talos versions of the upgrade wizard: the factory as a flag (an empty
+# environment value would mean "not given"), a list from a ConfigMap as a
+# mounted directory (a subPath is never updated).
+begin "hands the hub the image factory as a flag, the hub's own default unless changed"
+render templates/deployment.yaml
+has 1 '- "--talos-factory-url=https://factory.talos.dev"'
+lacks 'MINOSD_TALOS_VERSIONS_FILE|talos-versions'
+end
+begin "an empty factoryURL is a flag with no value: no list from a factory"
+render templates/deployment.yaml --set hub.talos.factoryURL=
+has 1 '- "--talos-factory-url="'
+end
+begin "a list of versions from a ConfigMap, mounted as a directory and read as a file"
+render templates/deployment.yaml --set hub.talos.versionsConfigMap.name=talos-versions --set hub.talos.versionsConfigMap.key=list.json
+has 1 '- name: MINOSD_TALOS_VERSIONS_FILE'
+has 1 'value: /etc/minosd/talos-versions/versions.json'
+has 1 'mountPath: /etc/minosd/talos-versions'
+has 1 'name: talos-versions'
+has 1 '- key: list.json'
+has 1 'path: versions.json'
+lacks '^[[:space:]]*subPath:'
+end
+begin "refuses a factory that is not an https address"
+refused 'factoryURL' --set hub.talos.factoryURL=http://factory.example.com
+end
+
 # The pod is "restricted" and the hub gets no Kubernetes token; check.sh
 # counts the lines every values file must render, these are the rest.
 begin "runs as 65532:65532, keeps three old revisions, and every probe waits 2 s, not the default 1 s"
