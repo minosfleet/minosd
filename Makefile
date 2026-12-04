@@ -1441,6 +1441,8 @@ E2E_APPLY   :=
 E2E_UPGRADE :=
 E2E_UPGRADE_FIRST  ?= v1.14.6
 E2E_UPGRADE_SECOND ?= v1.14.7
+# E2E_UPGRADE_KILL=0 leaves the agent's pod alone in the last request.
+E2E_UPGRADE_KILL   ?=
 E2E_MINUTES := 60
 
 # The same run on a cluster made for it, for CI (build/stand/ci.sh,
@@ -1511,7 +1513,7 @@ stand-e2e: build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE),agent-manage-
 	CGO_ENABLED=0 go build -o $(E2E_WORK)/minosctl ./cmd/minosctl
 	go test -c -tags stand -o $(E2E_WORK)/attach.test ./internal/attach/
 	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_PLANT="$(STAND_PLANT)" MINOSD_E2E_FAULTS="$(E2E_FAULTS)" MINOSD_E2E_WIPE="$(E2E_WIPE)" \
-	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
+	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
 	  MINOSD_E2E_MANAGE_KO_FLAGS="$(AGENT_MANAGE_IMAGE_LABELS) $(AGENT_MANAGE_IMAGE_ANNOTATIONS)" MINOSD_E2E_MANAGE_KO_CONFIG="$(abspath build/image/manage/.ko.yaml)" \
 	  MINOSD_E2E_HUB="$(abspath $(STORE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_WORK)/minosctl)" \
 	  MINOSD_E2E_AGENT_DIGEST="$(abspath $(IMAGE_WORK)/agent-oci.digest)" MINOSD_E2E_AGENT_MAIN="$(AGENT_IMAGE_MAIN)" \

@@ -122,7 +122,9 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 		if n.Talos == "" {
 			t.Fatalf("the version of %s was not read", n.Address)
 		}
-		if n.Talos < first {
+		// Below the second version is enough: a rollback of such a machine
+		// may boot a newer slot an earlier run installed and did not boot.
+		if n.Talos < first || (n.Talos < second && os.Getenv("MINOSD_E2E_UPGRADE_ROLLBACK") != "all") {
 			continue
 		}
 		was := n.Talos
@@ -436,7 +438,7 @@ spec:
 	_, agentNode := agentPod()
 	ur := create("every machine", second, 600)
 	kill := func(ur client.UpgradeRequest) bool {
-		if killed != "" {
+		if killed != "" || os.Getenv("MINOSD_E2E_UPGRADE_KILL") == "0" {
 			return true
 		}
 		if m := machine(ur, cp.Address); m != nil && (m.State == client.MachineUpgradeInstalling || m.State == client.MachineUpgradeInstalled ||
@@ -455,7 +457,7 @@ spec:
 		return false
 	}
 	ur = watch("every machine", ur.Id, 60*time.Minute, kill)
-	if killed == "" {
+	if killed == "" && os.Getenv("MINOSD_E2E_UPGRADE_KILL") != "0" {
 		t.Error("the agent's pod was never deleted while the control plane was installed")
 	}
 	if ur.State != client.UpgradeDone {
