@@ -146,6 +146,46 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 	}
 }
 
+// A takeover carries the last step of each machine and whether the pause
+// was resumed, each in its form; a resume without steps is no takeover.
+func TestATakeoverIsReadInItsForm(t *testing.T) {
+	started := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	step := func() *linkv1alpha1.UpgradeMachineStep {
+		return &linkv1alpha1.UpgradeMachineStep{Machine: "10.5.0.3", State: "rebooting", FromVersion: "v1.13.12", StartedMicros: started.UnixMicro(),
+			InstalledDigest: "sha256:" + strings.Repeat("ab", 32)}
+	}
+	offer := func(edit func(o *linkv1alpha1.UpgradeOffer)) *linkv1alpha1.ApplyPollResponse {
+		o := &linkv1alpha1.UpgradeOffer{Request: upgA, Kind: linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS, ToVersion: "v1.14.7",
+			Machines: []string{"10.5.0.2", "10.5.0.3"}, DrainTimeoutSeconds: 600, Last: []*linkv1alpha1.UpgradeMachineStep{step()}, Resumed: true}
+		edit(o)
+		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Upgrade{Upgrade: o}}
+	}
+	got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}).Poll(context.Background(), 1, "s1", true)
+	if err != nil || !ok || got.Upgrade == nil || !got.Upgrade.Resumed || len(got.Upgrade.Last) != 1 {
+		t.Fatalf("the takeover: %+v %v %v", got.Upgrade, ok, err)
+	}
+	if l := got.Upgrade.Last[0]; l.Machine != "10.5.0.3" || l.State != "rebooting" || l.FromVersion != "v1.13.12" || !l.Started.Equal(started) || !l.Ended.IsZero() || l.InstalledDigest == "" {
+		t.Errorf("the last step: %+v", l)
+	}
+	edit := func(f func(m *linkv1alpha1.UpgradeMachineStep)) func(o *linkv1alpha1.UpgradeOffer) {
+		return func(o *linkv1alpha1.UpgradeOffer) { f(o.Last[0]) }
+	}
+	for name, e := range map[string]func(o *linkv1alpha1.UpgradeOffer){
+		"resumed without steps":    func(o *linkv1alpha1.UpgradeOffer) { o.Last = nil },
+		"a machine twice":          func(o *linkv1alpha1.UpgradeOffer) { o.Last = append(o.Last, step()) },
+		"a machine not an address": edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.Machine = "w-1" }),
+		"a state of free text":     edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.State = "two words" }),
+		"a reason of free text":    edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.Reason = "two words" }),
+		"not a version":            edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.FromVersion = "1.13.12" }),
+		"not a digest":             edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.InstalledDigest = "sha512:ab" }),
+		"a time before the epoch":  edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.StartedMicros = -1 }),
+	} {
+		if got, ok, err := clientOf(t, upgradeHub{resp: offer(e)}).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
+			t.Errorf("%s: taken: %+v %v %v", name, got.Upgrade, ok, err)
+		}
+	}
+}
+
 // A report goes in the link's form; the answer's stop, unknown and a
 // refusal that asks to stop come back to the agent.
 func TestAnUpgradeReport(t *testing.T) {

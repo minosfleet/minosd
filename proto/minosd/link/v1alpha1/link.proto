@@ -714,7 +714,10 @@ message UpgradeOffer {
   // names each machine by (its node IP), each once, at most 256; empty for
   // every machine of the cluster. The agent changes no other machine, and
   // refuses the rollout when one of them is not a member of the cluster by
-  // that name.
+  // that name. A request the owner made for every machine is given with
+  // the machines of the hub's view when it was first given (it is frozen
+  // then): a machine that joins the cluster later is not part of it, and
+  // the agent reports it notChosen.
   repeated string machines = 4;
   // How many workers go at once after the first worker: a number of
   // machines (batch_count) or a percentage of the chosen workers, rounded
@@ -732,6 +735,21 @@ message UpgradeOffer {
   // Run on a cluster of two control planes, whose etcd loses its quorum
   // while one of them reboots; refused otherwise.
   bool allow_two_control_planes = 10;
+  // A takeover: the request runs, or waits paused, from an earlier session
+  // of the agent that ended (its pod restarted, or the machine it ran on
+  // rebooted). last is the last report the hub took of each machine, in
+  // the order of that report; the agent goes on from each machine's state
+  // instead of beginning anew. Empty for a request that no session began.
+  // The hub gives a takeover only to the cluster's newest session that
+  // said upgrade_requests, before the request's bound of a quiet agent
+  // ran out; from then on it takes the request's reports from this session
+  // only. The agent's first report of a takeover is taken like the first
+  // report of a new run (stop when a caller canceled it). Until that
+  // report, every poll of this session is given the takeover again.
+  repeated UpgradeMachineStep last = 11;
+  // A caller resumed the run's pause after its first worker already: the
+  // run does not pause again. Only in a takeover.
+  bool resumed = 12;
 }
 
 // A caller resumed the upgrade request the agent paused.
