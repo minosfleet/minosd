@@ -194,7 +194,7 @@ used at all: the cluster is then treated as one without a record.
 | key `_serviceaccounts.talos.dev_apiextensions.k8s.io_CustomResourceDefinition` in ConfigMap `kube-system/talos-bootstrap-manifests-inventory` | Talos's own record that it created the kind; the ConfigMap is Talos's |
 | the stored configuration file of each control plane machine, rewritten | any change through the Talos API rewrites the file: its comments are gone, and empty lists may be added or dropped. The configuration itself is the same as before attach |
 
-**Left by a stopped upgrade, in the manage mode only; stays after detach.** A node's cordon (`spec.unschedulable`), when an upgrade request with a drain stopped and the node could not be uncordoned (`uncordonFailed`), when the cordon's answer was not heard before the agent's session ended (`cordoning`: a takeover does not know who cordoned it, and leaves it), or when the agent lost its rights during the drain (`minosctl manage off`). A node cordoned before the request stays cordoned by design. Detach does not uncordon nodes: `kubectl uncordon NODE` does.
+**Left by a stopped upgrade, in the manage mode only; stays after detach.** A node's cordon (`spec.unschedulable`), when an upgrade request with a drain stopped and the node could not be uncordoned (the agent's log says so), when the cordon's answer was not heard before the agent's session ended (`cordoning`: a takeover does not know who cordoned it, and leaves it), or when the agent lost its rights during the drain (`minosctl manage off`). A node cordoned before the request stays cordoned by design. Detach does not uncordon nodes: `kubectl uncordon NODE` does.
 
 <!-- end of the inventory of Talos 1.13 -->
 
@@ -248,7 +248,7 @@ used at all: the cluster is then treated as one without a record.
 | key `_serviceaccounts.talos.dev_apiextensions.k8s.io_CustomResourceDefinition` in ConfigMap `kube-system/talos-bootstrap-manifests-inventory` | Talos's own record that it created the kind; the ConfigMap is Talos's |
 | the stored configuration file of each control plane machine, rewritten | any change through the Talos API rewrites the file: its comments are gone, and empty lists may be added or dropped. The configuration itself is the same as before attach |
 
-**Left by a stopped upgrade, in the manage mode only; stays after detach.** A node's cordon (`spec.unschedulable`), when an upgrade request with a drain stopped and the node could not be uncordoned (`uncordonFailed`), when the cordon's answer was not heard before the agent's session ended (`cordoning`: a takeover does not know who cordoned it, and leaves it), or when the agent lost its rights during the drain (`minosctl manage off`). A node cordoned before the request stays cordoned by design. Detach does not uncordon nodes: `kubectl uncordon NODE` does.
+**Left by a stopped upgrade, in the manage mode only; stays after detach.** A node's cordon (`spec.unschedulable`), when an upgrade request with a drain stopped and the node could not be uncordoned (the agent's log says so), when the cordon's answer was not heard before the agent's session ended (`cordoning`: a takeover does not know who cordoned it, and leaves it), or when the agent lost its rights during the drain (`minosctl manage off`). A node cordoned before the request stays cordoned by design. Detach does not uncordon nodes: `kubectl uncordon NODE` does.
 
 <!-- end of the inventory of Talos 1.14 -->
 
@@ -470,7 +470,7 @@ back:
 kubectl --context KUBE_CONTEXT -n minosd-system delete deployment minosd-agent --wait
 kubectl --context KUBE_CONTEXT delete namespace minosd-system --ignore-not-found
 kubectl --context KUBE_CONTEXT --namespace kube-system delete rolebindings.v1.rbac.authorization.k8s.io,roles.v1.rbac.authorization.k8s.io minosd-agent-components --ignore-not-found
-kubectl --context KUBE_CONTEXT delete clusterrolebinding,clusterrole minosd-agent-manage --ignore-not-found
+kubectl --context KUBE_CONTEXT delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 talosctl --context TALOS_CONTEXT -n CONTROL_PLANE_IPS \
   patch machineconfig --mode=no-reboot --patch '<the detach patch of 1.13: the field>'
 talosctl --context TALOS_CONTEXT -n CONTROL_PLANE_IPS \
@@ -596,7 +596,7 @@ mode:
   newer release of the manage agent, is held by the agent's code
   ([the agent](agent.md#the-manage-mode)), not by the cluster. The manage
   mode also adds the ClusterRole `minosd-agent-manage`, of no namespace:
-  `get`, `list` and `patch` on Nodes, `list` on Pods in every namespace and
+  `list` and `patch` on Nodes, `list` on Pods in every namespace and
   `create` on `pods/eviction`, nothing else, for the drain of an upgrade
   ([the drain](agent.md#the-drain-of-an-upgrade)); it does not go with the
   namespace, and `minosctl manage off` and detach delete it, and its
@@ -1612,7 +1612,7 @@ kubectl --kubeconfig FILE --context NAME --namespace kube-system \
     delete rolebindings.v1.rbac.authorization.k8s.io,roles.v1.rbac.authorization.k8s.io minosd-agent-components \
     --ignore-not-found
 kubectl --kubeconfig FILE --context NAME \
-    delete clusterrolebinding,clusterrole minosd-agent-manage --ignore-not-found
+    delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 talosctl --talosconfig FILE -n CONTROL-PLANE-ADDRESS \
     patch machineconfig --patch @talos-detach-patch.yaml --mode=no-reboot
 ```

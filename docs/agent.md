@@ -176,11 +176,12 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
 - `off` deletes that RoleBinding and that Role, then that
   ClusterRoleBinding and that ClusterRole, by their names (only with
   attach's mark; one of their names without it stops the switch), waits
-  until they are gone, asks the cluster that the agent's account may now
-  neither patch Nodes nor evict Pods (something else granting them stops
-  it, and it says how to find it), then applies the Deployment as
-  `agent.yaml` writes it, with the observe image. When a delete is refused,
-  it stops before the Deployment: the agent stays in the manage mode, and running `off` again
+  until they are gone, applies the Deployment as `agent.yaml` writes it,
+  with the observe image, then asks the cluster that the agent's account
+  may now neither patch Nodes nor evict Pods: a grant of someone else's
+  ends the switch with an error that says how to find it (the agent
+  observes by then). When a delete is refused, it stops before the
+  Deployment: the agent stays in the manage mode, and running `off` again
   goes on.
 - Each applies server-side under the field manager `minosctl` and takes
   the fields it writes from whoever wrote them before (`--force-conflicts`),
@@ -208,9 +209,9 @@ The way back to the observe mode:
 
 ```sh
 kubectl --kubeconfig <kubeconfig> --context <context> \
-  -n minosd-system delete rolebinding,role minosd-agent-manage
+  -n minosd-system delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 kubectl --kubeconfig <kubeconfig> --context <context> \
-  delete clusterrolebinding,clusterrole minosd-agent-manage
+  delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 kubectl --kubeconfig <kubeconfig> --context <context> \
   apply --server-side --field-manager=minosctl -f agent.yaml
 ```
@@ -267,8 +268,10 @@ ClusterRole `minosd-agent-manage`:
   `drainBlocked`; one that ended for another reason (the API did not
   answer, pods did not go) with `drainFailed`. Either way the machine is
   installed and not rebooted, and the node the request cordoned is
-  uncordoned again (it still runs its old version); when that uncordon
-  fails, the word is `uncordonFailed` and the node stays cordoned.
+  uncordoned again when the run ends (it still runs its old version), as
+  for any machine that ends before its reboot; the machine keeps its
+  reason, and an uncordon that fails is said in the agent's log only, the
+  node staying cordoned.
 - **What the list of Pods reads.** Listing Pods returns whole pod objects,
   their environment values included, into the agent's memory; the agent
   uses their names, owners and phase, and nothing of them leaves it.

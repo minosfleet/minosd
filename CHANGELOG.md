@@ -104,10 +104,11 @@ Each release upgrades in place from the previous one. Every version has
   eviction through the Eviction API, uncordon; DaemonSet pods, mirror pods
   and the agent's own pod, named by the Downward API, are left). The
   roles are applied and checked before their bindings, and a switch that
-  fails deletes what it created. `manage off` and detach delete them, also
-  when the hub is gone; `manage off` and attach then ask the cluster that
-  the agent's account may neither patch Nodes nor evict Pods; attach
-  refuses to go on over them. They are in the attach inventory. The code
+  fails asks to delete what it created. `manage off` and detach delete
+  them, also when the hub is gone; attach asks the cluster that the
+  agent's account may neither patch Nodes nor evict Pods and refuses when
+  it may; `manage off` asks the same after the observe agent runs and ends
+  with an error when it may; attach refuses to go on over them. They are in the attach inventory. The code
   that uses them is in the manage build only and not yet run by the
   agent.
 
@@ -148,8 +149,10 @@ Each release upgrades in place from the previous one. Every version has
   does not know it: its `manage off` leaves the agent's account able to
   patch Nodes and evict Pods, and its detach leaves the two objects.
   Delete them by hand (`kubectl delete clusterrolebinding,clusterrole
-  minosd-agent-manage`); this release's attach and `manage off` refuse
-  while the account holds those rights.
+  minosd-agent-manage -l app.kubernetes.io/managed-by=minosctl`); this
+  release's attach refuses while the account holds those rights, and its
+  `manage off` switches the agent to the observe image and then ends with
+  an error that names the grant.
 - An agent of an earlier release reads the intent with the earlier rules:
   it compares nothing against a text that holds a field they refused until
   it is updated.
