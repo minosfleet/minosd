@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"regexp"
 	"strings"
 
 	intoto "github.com/in-toto/attestation/go/v1"
@@ -27,12 +28,18 @@ const (
 	FactorySigner = "image-factory-signing@talos-production.iam.gserviceaccount.com"
 )
 
-// SignerNotFactory: the bundle verifies, and was not made by the Talos
-// image factory. A word of the installer check only.
-const SignerNotFactory = "signerNotFactory"
+// Words of the installer check only.
+const (
+	// SignerNotFactory: the bundle verifies, and was not made by the Talos
+	// image factory.
+	SignerNotFactory = "signerNotFactory"
+	// OtherInstaller: the factory signed the digest under the name of
+	// another installer than the one asked (another platform or schematic).
+	OtherInstaller = "otherInstaller"
+)
 
 // InstallerRefusals are the words the installer check refuses with.
-var InstallerRefusals = []string{SignatureMissing, SignatureInvalid, SignerNotFactory, OtherDigest, NotSignature}
+var InstallerRefusals = []string{SignatureMissing, SignatureInvalid, SignerNotFactory, OtherDigest, NotSignature, OtherInstaller}
 
 // InstallerChecker checks the signature of a Talos installer image against
 // a trusted root, under the image factory's identity. It shares the root
@@ -67,9 +74,13 @@ func NewInstallerWithRoot(trustedRoot []byte) (*InstallerChecker, error) {
 }
 
 // Check says whether bundleJSON is the image factory's signature of the
-// image of digest ("sha256:<64 hex>"): "" when it is, or one word of
-// InstallerRefusals. Nothing of the bundle is put in a word.
-func (c *InstallerChecker) Check(bundleJSON []byte, digest string) (refused string) {
+// image of digest ("sha256:<64 hex>"), signed as the installer image
+// ("<platform>-installer/<schematic>"): "" when it is, or one word of
+// InstallerRefusals. The factory names the statement's subject by its own
+// registry's path, which ends in "/<platform>-installer/<schematic>"; the
+// version has no signed name and is read from the machine after its boot.
+// Nothing of the bundle is put in a word.
+func (c *InstallerChecker) Check(bundleJSON []byte, digest, image string) (refused string) {
 	if len(bundleJSON) == 0 {
 		return SignatureMissing
 	}
@@ -92,14 +103,18 @@ func (c *InstallerChecker) Check(bundleJSON []byte, digest string) (refused stri
 	if res.Signature == nil {
 		return SignerNotFactory
 	}
-	return judgeInstaller(res.Statement, res.Signature.Certificate, hexDigest)
+	return judgeInstaller(res.Statement, res.Signature.Certificate, hexDigest, image)
 }
+
+// installerImage is the form of an installer image as the factory names
+// it: "<platform>-installer/<schematic>".
+var installerImage = regexp.MustCompile(`^[a-z0-9]{1,24}(-[a-z0-9]{1,24}){0,2}-installer/[0-9a-f]{64}$`)
 
 // judgeInstaller holds what a verified bundle states: an in-toto Statement
 // of an image signature, of exactly the digest asked, by the factory's
 // certificate. No version is read from the statement: the version an
 // installer brings is read from the machine after it booted.
-func judgeInstaller(st *intoto.Statement, cert *certificate.Summary, hexDigest string) string {
+func judgeInstaller(st *intoto.Statement, cert *certificate.Summary, hexDigest, image string) string {
 	if st == nil || st.GetType() != statementType || st.GetPredicateType() != SignPredicate {
 		return NotSignature
 	}
@@ -109,6 +124,9 @@ func judgeInstaller(st *intoto.Statement, cert *certificate.Summary, hexDigest s
 	}
 	if cert == nil || cert.SubjectAlternativeName != FactorySigner || cert.Issuer != FactoryIssuer {
 		return SignerNotFactory
+	}
+	if !installerImage.MatchString(image) || !strings.HasSuffix(subjects[0].GetName(), "/"+image) {
+		return OtherInstaller
 	}
 	return ""
 }
