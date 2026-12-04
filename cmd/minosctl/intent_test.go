@@ -95,7 +95,21 @@ func patchesFile(t *testing.T, text string) string {
 	return path
 }
 
+// validationTimeout sets the bound the in-memory hub gives one validation,
+// for one test. No test of this package runs in parallel.
+func validationTimeout(t *testing.T, d time.Duration) {
+	was := intentview.ValidationTimeout
+	intentview.ValidationTimeout = d
+	t.Cleanup(func() { intentview.ValidationTimeout = was })
+}
+
 func TestIntentFormatAndRewrite(t *testing.T) {
+	// The first rewrite of a process generates Talos configurations for its
+	// validation. Under the race detector, beside other test processes on a
+	// runner of two cores, that took more than the 10 s the hub gives a
+	// validation, and the hub answered 503. The bound is not what this test
+	// is about; TestARewritePastTheBoundSaysSo is.
+	validationTimeout(t, time.Minute)
 	url, ca, empty, onLine := intentHub(t)
 	hub := []string{"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
 	run := func(args ...string) (int, string, string) {
@@ -168,6 +182,17 @@ func TestIntentFormatAndRewrite(t *testing.T) {
 			t.Errorf("an unknown intent command: code %d", code)
 		}
 	})
+}
+
+func TestARewritePastTheBoundSaysSo(t *testing.T) {
+	// The validation's time is over before it begins.
+	validationTimeout(t, -time.Second)
+	url, ca, _, onLine := intentHub(t)
+	code, out, errOut := minosctl("intent", "rewrite", "--cluster-id", onLine, "-f", patchesFile(t, "machine:\n  nodeLabels:\n    tier: web\n"),
+		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+	if code != 1 || out != "" || !strings.Contains(errOut, "the hub answered 503: the rewrite's validation took longer than the hub allows") || strings.Contains(errOut, "token") {
+		t.Fatalf("code %d\n%s\n%s", code, out, errOut)
+	}
 }
 
 func TestALongDiffIsNotMade(t *testing.T) {
