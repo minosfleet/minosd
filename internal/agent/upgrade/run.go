@@ -1,0 +1,362 @@
+package upgrade
+
+import (
+	"context"
+	"net/netip"
+	"slices"
+	"sort"
+	"sync"
+)
+
+// entry is one member of the cluster in a run.
+type entry struct {
+	addr     string
+	hostname string
+	cp       bool
+	chosen   bool
+	own      bool
+	// from is the version the machine ran when the run read it, as Talos
+	// said it ("" when not read).
+	from string
+	// inst is the machine's installer, resolved and verified.
+	inst *installer
+	// resume is where a machine the run goes on with begins: Installing
+	// for one that is installed from the start, Rebooting for one that may
+	// have rebooted already (judged by its version), "" for one the run
+	// does not take.
+	resume State
+	// keepCordon says that the node was cordoned before the run cordoned
+	// it: it is not uncordoned.
+	keepCordon bool
+	// cordonedBefore says that the session taken over cordoned the node.
+	cordonedBefore bool
+	// begun says that this run began the machine.
+	begun bool
+	step  MachineStep
+}
+
+// installer is an installer image, by its digest, whose signature passed.
+type installer struct {
+	repo   string
+	digest string
+}
+
+func (i *installer) ref() string { return i.repo + "@" + i.digest }
+
+// run is one request's run.
+type run struct {
+	e   *Engine
+	req Request
+	ctl Control
+
+	mu      sync.Mutex
+	entries []*entry
+	phase   Phase
+}
+
+// Run runs the request on the machines of the cluster and returns the
+// run's end: every machine as it ended, and why the run ended.
+func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report) {
+	select {
+	case e.running <- struct{}{}:
+	default:
+		e.cfg.Log.Warn("agent: upgrade: a request was asked for while another runs; refused")
+		return Report{Phase: PhaseEnded, End: EndRefused, Refused: ReasonBusy}
+	}
+	defer func() { <-e.running }()
+	r := &run{e: e, req: req, ctl: ctl, phase: PhaseRunning}
+	defer func() {
+		// A panic is contained; its value is never printed. A machine in a
+		// step is failed, every one not begun skipped.
+		if recover() != nil {
+			e.cfg.Log.Error("agent: upgrade: the run ended unexpectedly")
+			r.mu.Lock()
+			for _, en := range r.entries {
+				switch {
+				case en.step.State == Pending:
+					en.step.State, en.step.Reason = Skipped, ReasonUnexpected
+				case !en.step.State.final():
+					en.step.State, en.step.Reason, en.step.Ended = Failed, ReasonUnexpected, e.cfg.Now()
+				}
+			}
+			r.mu.Unlock()
+			rep = r.end(EndMachineFailed, "")
+		}
+	}()
+
+	if !req.valid() {
+		return r.refuse(nil, ReasonBadRequest)
+	}
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return r.refuse(nil, ReasonUnreachable)
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+
+	entries, why := e.members(ctx, t, req.Machines)
+	if why != "" {
+		return r.refuse(nil, why)
+	}
+	r.entries = entries
+	if en, why := r.takeover(); why != "" {
+		return r.refuse(en, why)
+	}
+	if end, ok := r.endedBefore(); ok {
+		return r.end(end, "")
+	}
+	if en, why := r.plan(ctx, t); why != "" {
+		return r.refuse(en, why)
+	}
+	r.report()
+	return r.execute(ctx)
+}
+
+// members reads the cluster's members, each named as the agent's snapshots
+// name it (its node IP), control planes first, then workers, by host name
+// and address; marks the chosen ones and the agent's own machine.
+func (e *Engine) members(ctx context.Context, t Talos, chosen []string) ([]*entry, Reason) {
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	members, err := t.Members(rctx)
+	cancel()
+	if err != nil || len(members) == 0 {
+		return nil, ReasonMembers
+	}
+	if len(members) > e.cfg.MaxMachines {
+		return nil, ReasonTooMany
+	}
+	ownAddr, _ := netip.ParseAddr(e.cfg.Own)
+	var out []*entry
+	seen := map[string]bool{}
+	owns := 0
+	for _, m := range members {
+		addr, decided, addrs := e.nodeAddress(ctx, t, m.Addresses)
+		if addr == "" || seen[addr] {
+			return nil, ReasonMembers
+		}
+		seen[addr] = true
+		en := &entry{addr: addr, hostname: m.Hostname, cp: m.ControlPlane, chosen: len(chosen) == 0 || slices.Contains(chosen, addr)}
+		if !decided && len(addrs) > 1 {
+			// The member is named by a guess: it may be a chosen machine,
+			// or the agent's own, under another of its addresses.
+			for _, a := range addrs {
+				if a.String() != addr && slices.Contains(chosen, a.String()) {
+					return nil, ReasonMembers
+				}
+			}
+		}
+		// The agent's machine is the member whose addresses hold the
+		// pod's node IP: the node IP names it, and so may another address.
+		if addr == e.cfg.Own || slices.Contains(addrs, ownAddr) {
+			en.own = true
+			owns++
+		}
+		en.step = MachineStep{Machine: addr, ControlPlane: en.cp, State: Pending}
+		if !en.chosen {
+			en.step.State = NotChosen
+		}
+		out = append(out, en)
+	}
+	for _, a := range chosen {
+		if !seen[a] {
+			return nil, ReasonChosenGone
+		}
+	}
+	switch {
+	case owns > 1:
+		return nil, ReasonMembers
+	case owns == 0:
+		return nil, ReasonOwnUnknown
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].cp != out[j].cp {
+			return out[i].cp
+		}
+		if out[i].hostname != out[j].hostname {
+			return out[i].hostname < out[j].hostname
+		}
+		a, _ := netip.ParseAddr(out[i].addr)
+		b, _ := netip.ParseAddr(out[j].addr)
+		return a.Less(b)
+	})
+	return out, ""
+}
+
+// memberAddresses is how many of a member's addresses can name it.
+const memberAddresses = 32
+
+// nodeAddress names a member as the agent's snapshots do: by the first
+// address of its node IP that is one of the member's own addresses; by its
+// first address when the read answers with none of them, or fails
+// (decided false).
+func (e *Engine) nodeAddress(ctx context.Context, t Talos, all []netip.Addr) (addr string, decided bool, own []netip.Addr) {
+	for _, a := range all {
+		if a.IsValid() && a.Zone() == "" {
+			own = append(own, a)
+			if len(own) == memberAddresses {
+				break
+			}
+		}
+	}
+	if len(own) == 0 {
+		return "", false, nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	ips, err := t.NodeIP(rctx, own[0].String())
+	if err != nil {
+		return own[0].String(), false, own
+	}
+	for _, ip := range ips {
+		if slices.Contains(own, ip) {
+			return ip.String(), true, own
+		}
+	}
+	return own[0].String(), true, own
+}
+
+// takeover takes the last report of a run another session began: each
+// machine goes on from its state. A machine the report names that is not
+// a member now, or whose choice differs from the request's, refuses.
+func (r *run) takeover() (*entry, Reason) {
+	for _, s := range r.req.Last {
+		i := slices.IndexFunc(r.entries, func(en *entry) bool { return en.addr == s.Machine })
+		if i < 0 {
+			if s.State == Pending || s.State == NotChosen {
+				continue
+			}
+			return nil, ReasonMembers
+		}
+		en := r.entries[i]
+		if (s.State == NotChosen) != !en.chosen {
+			return en, ReasonBadRequest
+		}
+		if !en.chosen {
+			continue
+		}
+		en.step.State, en.step.Reason = s.State, s.Reason
+		en.cordonedBefore = s.State == Cordoned || s.State == Draining
+		en.step.FromVersion, en.step.Started, en.step.Ended, en.step.InstalledDigest = s.FromVersion, s.Started, s.Ended, s.InstalledDigest
+	}
+	return nil, ""
+}
+
+// endedBefore says whether the run another session began had ended on a
+// machine already (a failure it could not report as the run's end): the run
+// ends now, as then, with nothing changed.
+func (r *run) endedBefore() (End, bool) {
+	for _, en := range r.entries {
+		switch en.step.State {
+		case RolledBackByTalos:
+			return EndRolledBack, true
+		case InstalledNotRebooted:
+			if en.step.Reason == ReasonDrainBlocked {
+				return EndDrainBlocked, true
+			}
+			return EndMachineFailed, true
+		case Failed, Skipped:
+			return EndMachineFailed, true
+		}
+	}
+	return "", false
+}
+
+// changed says whether a machine of the run was changed (in this run or by
+// the session it took over from).
+func (r *run) changed() bool {
+	for _, en := range r.entries {
+		switch en.step.State {
+		case Pending, NotChosen, AlreadyAt, Skipped:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// refuse ends the run before any machine changed in it, for why, decided
+// on en (nil for none). A run that took over machines already changed
+// ends machineFailed: the contract's refusals say that nothing was.
+func (r *run) refuse(en *entry, why Reason) Report {
+	r.e.cfg.Log.Warn("agent: upgrade: the request was refused before any machine changed", "reason", string(why))
+	r.mu.Lock()
+	if en != nil && en.step.State == Pending {
+		en.step.State, en.step.Reason = Skipped, why
+	}
+	r.mu.Unlock()
+	r.stopAll(ReasonHalted)
+	end := endOf(why)
+	if !end.refusal() {
+		end = EndRefused
+	}
+	if r.changed() {
+		end = EndMachineFailed
+	}
+	rep := r.end(end, why)
+	rep.Refused = why
+	return rep
+}
+
+// end skips every machine not begun, as halted, and gives the run's last
+// report.
+func (r *run) end(end End, refused Reason) Report {
+	r.mu.Lock()
+	for _, en := range r.entries {
+		if en.step.State == Pending {
+			en.step.State, en.step.Reason = Skipped, ReasonHalted
+		}
+	}
+	r.phase = PhaseEnded
+	rep := r.snapshot()
+	r.mu.Unlock()
+	rep.End, rep.Refused = end, refused
+	if r.ctl.Report != nil {
+		r.ctl.Report(rep)
+	}
+	return rep
+}
+
+// snapshot is the run as it stands, in the order of the run. Called with
+// mu held.
+func (r *run) snapshot() Report {
+	rep := Report{Phase: r.phase}
+	var own *entry
+	for _, en := range r.entries {
+		if en.own {
+			own = en
+			continue
+		}
+		rep.Machines = append(rep.Machines, en.step)
+	}
+	if own != nil {
+		rep.Machines = append(rep.Machines, own.step)
+	}
+	return rep
+}
+
+// report gives the run as it stands.
+func (r *run) report() {
+	r.mu.Lock()
+	rep := r.snapshot()
+	r.mu.Unlock()
+	if r.ctl.Report != nil {
+		r.ctl.Report(rep)
+	}
+}
+
+// set changes a machine's step and reports the run.
+func (r *run) set(en *entry, change func(s *MachineStep)) {
+	r.mu.Lock()
+	change(&en.step)
+	rep := r.snapshot()
+	r.mu.Unlock()
+	if r.ctl.Report != nil {
+		r.ctl.Report(rep)
+	}
+}
+
+// state reads a machine's state.
+func (r *run) state(en *entry) State {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return en.step.State
+}

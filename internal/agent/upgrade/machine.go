@@ -1,0 +1,552 @@
+package upgrade
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+)
+
+// execute takes the machines in the run's order: first those another
+// session left rebooting (judged by their version), then the control
+// planes one at a time, a first worker alone, the pause when the request
+// asks for it, the workers in batches, and the agent's own machine last.
+// The first machine that does not end done stops the run there: the ones
+// after it are skipped.
+func (r *run) execute(ctx context.Context) Report {
+	var inflight, cps, workers []*entry
+	var own *entry
+	chosenWorkers, workersDone := 0, 0
+	for _, en := range r.entries {
+		if en.chosen && !en.cp {
+			chosenWorkers++
+			if en.step.State == Done && !en.own {
+				workersDone++
+			}
+		}
+		switch {
+		case en.resume == "":
+		case en.resume == Rebooting:
+			inflight = append(inflight, en)
+		case en.own:
+			own = en
+		case en.cp:
+			cps = append(cps, en)
+		default:
+			workers = append(workers, en)
+		}
+	}
+	for _, en := range inflight {
+		if !r.begin(ctx, en) {
+			return r.finish()
+		}
+		if !r.machine(ctx, en) {
+			return r.finish()
+		}
+		if !en.cp && !en.own {
+			workersDone++
+		}
+	}
+	for _, en := range cps {
+		if !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
+			return r.finish()
+		}
+	}
+	// A first worker done already (by the session taken over, or just now
+	// above) is the pause's moment, when machines are left.
+	if workersDone > 0 && (len(workers) > 0 || own != nil) && !r.pause(ctx) {
+		return r.finish()
+	}
+	size := r.req.batchSize(chosenWorkers)
+	for at := 0; at < len(workers); {
+		n := size
+		if workersDone == 0 {
+			// The first worker goes alone.
+			n = 1
+		}
+		group := workers[at:min(at+n, len(workers))]
+		if !r.begin(ctx, group[0]) || !r.before(ctx, group[0]) {
+			return r.finish()
+		}
+		if !r.batch(ctx, group) {
+			return r.finish()
+		}
+		at += len(group)
+		first := workersDone == 0
+		workersDone += len(group)
+		if first && (at < len(workers) || own != nil) && !r.pause(ctx) {
+			return r.finish()
+		}
+	}
+	if own != nil {
+		if !r.begin(ctx, own) || !r.before(ctx, own) || !r.machine(ctx, own) {
+			return r.finish()
+		}
+	}
+	return r.finish()
+}
+
+// pause stops the run after its first worker, when the request asks for it
+// and it was not resumed already, until Resume says it may go on. false
+// stops the run.
+func (r *run) pause(ctx context.Context) bool {
+	if !r.req.PauseAfterFirstWorker || r.req.Resumed {
+		return true
+	}
+	r.mu.Lock()
+	r.phase = PhasePaused
+	r.mu.Unlock()
+	r.report()
+	r.e.cfg.Log.Info("agent: upgrade: paused after the first worker")
+	err := errors.New("no resume")
+	if r.ctl.Resume != nil {
+		err = r.ctl.Resume(ctx)
+	}
+	r.mu.Lock()
+	r.phase = PhaseRunning
+	r.mu.Unlock()
+	if err != nil || ctx.Err() != nil {
+		r.stopAll(ReasonCanceled)
+		return false
+	}
+	r.req.Resumed = true
+	r.report()
+	return true
+}
+
+// begin says whether the next machine, or batch, may begin: the run is not
+// called off and Proceed lets it. Otherwise every machine not begun is
+// skipped, canceled.
+func (r *run) begin(ctx context.Context, en *entry) bool {
+	if ctx.Err() == nil && r.ctl.Proceed != nil {
+		if err := r.ctl.Proceed(ctx); err != nil {
+			r.stopAll(ReasonCanceled)
+			return false
+		}
+	}
+	if ctx.Err() != nil {
+		r.stopAll(ReasonCanceled)
+		return false
+	}
+	return true
+}
+
+// stopAll ends every machine not begun, for why: one the run had not
+// reached is skipped; one another session left installed is installed and
+// not rebooted; one it left rebooting is failed, since nothing read it.
+func (r *run) stopAll(why Reason) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, en := range r.entries {
+		if en.begun || en.step.State.final() {
+			continue
+		}
+		switch en.step.State {
+		case Pending:
+			en.step.State, en.step.Reason = Skipped, why
+		case Installed, Cordoned, Draining:
+			en.step.State, en.step.Reason = InstalledNotRebooted, why
+		default:
+			en.step.State, en.step.Reason = Failed, why
+		}
+	}
+}
+
+// finish is the run's end: the first machine, in the run's order, that
+// did not end as it should says why; none, and the run upgraded every
+// machine.
+func (r *run) finish() Report {
+	// Machines the session taken over left in a step, and this run did not
+	// reach, end as stopAll says.
+	r.stopAll(ReasonHalted)
+	r.mu.Lock()
+	rep := r.snapshot()
+	r.mu.Unlock()
+	for _, m := range rep.Machines {
+		switch {
+		case m.State == Done, m.State == AlreadyAt, m.State == NotChosen, m.Reason == ReasonHalted:
+			continue
+		}
+		end := endOf(m.Reason)
+		if end.refusal() {
+			end = EndMachineFailed
+		}
+		return r.end(end, "")
+	}
+	return r.end("", "")
+}
+
+// before is the check before a machine, or a batch of workers, begins:
+// every control plane passes its gates, and before a control plane etcd
+// passes its own gate. Otherwise the machine is skipped and the run stops.
+func (r *run) before(ctx context.Context, en *entry) bool {
+	t, err := r.e.cfg.Open(ctx)
+	if err != nil {
+		r.skip(en, ReasonNotHealthy)
+		return false
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	cps := r.controlPlanes()
+	if en.cp && !r.e.etcdGate(ctx, t, en, cps) {
+		r.skip(en, ReasonEtcd)
+		return false
+	}
+	for _, cp := range cps {
+		if !r.e.check(ctx, t, cp, cps) {
+			r.skip(en, ReasonNotHealthy)
+			return false
+		}
+	}
+	return true
+}
+
+// skip ends a machine not begun, and stops the run.
+func (r *run) skip(en *entry, why Reason) {
+	if why != ReasonCanceled {
+		r.e.cfg.Log.Warn("agent: upgrade: a machine was not begun", "machine", en.addr, "reason", string(why))
+	}
+	r.set(en, func(s *MachineStep) { s.State, s.Reason = Skipped, why })
+}
+
+func (r *run) controlPlanes() []*entry {
+	var out []*entry
+	for _, en := range r.entries {
+		if en.cp {
+			out = append(out, en)
+		}
+	}
+	return out
+}
+
+// batch runs the machines of a batch at the same time, each on its own;
+// false when one of them did not end done.
+func (r *run) batch(ctx context.Context, group []*entry) bool {
+	if len(group) == 1 {
+		return r.machine(ctx, group[0])
+	}
+	ok := make([]bool, len(group))
+	var wg sync.WaitGroup
+	for i, en := range group {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				// machine contains its own panics; this one cannot vouch
+				// for the machine either.
+				if recover() != nil {
+					r.fail(en, Failed, ReasonUnexpected)
+				}
+			}()
+			ok[i] = r.machine(ctx, en)
+		}()
+	}
+	wg.Wait()
+	for _, o := range ok {
+		if !o {
+			return false
+		}
+	}
+	return true
+}
+
+// fail ends a machine in state s for why.
+func (r *run) fail(en *entry, s State, why Reason) bool {
+	r.e.cfg.Log.Warn("agent: upgrade: a machine's step ended", "machine", en.addr, "state", string(s), "reason", string(why))
+	r.set(en, func(st *MachineStep) {
+		st.State, st.Reason, st.Ended = s, why, r.e.cfg.Now()
+		if st.Started.IsZero() {
+			st.Started = st.Ended
+		}
+	})
+	return false
+}
+
+// machine is one machine's upgrade, from where the run takes it: true when
+// it ends done. Up to its reboot a call-off ends it where it stands; from
+// the reboot on it runs to its end, so that its node is uncordoned when the
+// machine passes its gates.
+func (r *run) machine(ctx context.Context, en *entry) (ok bool) {
+	e := r.e
+	defer func() {
+		if recover() != nil {
+			e.cfg.Log.Error("agent: upgrade: a machine's step ended unexpectedly", "machine", en.addr)
+			ok = r.fail(en, Failed, ReasonUnexpected)
+		}
+	}()
+	r.set(en, func(s *MachineStep) {
+		en.begun = true
+		if s.Started.IsZero() {
+			s.Started = e.cfg.Now()
+		}
+		s.Reason = ""
+	})
+	cordoned := r.req.Drain
+	if en.resume == Installing {
+		var reached bool
+		if reached, ok = r.install(ctx, en); !reached {
+			return ok
+		}
+		if r.req.Drain {
+			if !r.drain(ctx, en) {
+				return false
+			}
+			cordoned = !en.keepCordon
+		}
+		if ctx.Err() != nil {
+			return r.fail(en, InstalledNotRebooted, ReasonCanceled)
+		}
+		if !r.reboot(ctx, en) {
+			return false
+		}
+	}
+	// From the reboot on, the machine runs to its end.
+	ctx = context.WithoutCancel(ctx)
+	if !r.afterBoot(ctx, en) {
+		return false
+	}
+	if cordoned && !r.uncordon(ctx, en) {
+		return false
+	}
+	r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Ended = Done, "", e.cfg.Now() })
+	e.cfg.Log.Info("agent: upgrade: a machine runs the version", "machine", en.addr)
+	return true
+}
+
+// install has Talos pull the verified installer by its digest and install
+// it without a reboot. reached is true when it was installed.
+func (r *run) install(ctx context.Context, en *entry) (reached, ok bool) {
+	e := r.e
+	if ctx.Err() != nil {
+		r.skip(en, ReasonCanceled)
+		return false, false
+	}
+	if en.inst == nil {
+		// The plan verified every installer it set; none is a refusal.
+		return false, r.fail(en, Failed, ReasonUnexpected)
+	}
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		r.skip(en, ReasonUnreachable)
+		return false, false
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	r.set(en, func(s *MachineStep) { s.State = Installing })
+	e.cfg.Log.Info("agent: upgrade: installing the version on a machine", "machine", en.addr, "installer", en.inst.digest)
+	ref := en.inst.ref()
+	pctx, cancel := context.WithTimeout(ctx, e.cfg.PullTimeout)
+	err = t.Pull(pctx, en.addr, ref)
+	cancel()
+	if err != nil {
+		return false, r.fail(en, Failed, ReasonPull)
+	}
+	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cfg.InstallTime)
+	err = t.Install(ictx, en.addr, ref)
+	cancel()
+	switch {
+	case errors.Is(err, ErrInstall):
+		return false, r.fail(en, Failed, ReasonInstall)
+	case err != nil:
+		return false, r.fail(en, Failed, ReasonInstallLost)
+	}
+	r.set(en, func(s *MachineStep) { s.State, s.InstalledDigest = Installed, en.inst.digest })
+	return true, true
+}
+
+// drain cordons and drains the machine's node. The node stays cordoned
+// when the drain fails: the machine is installed and not rebooted.
+func (r *run) drain(ctx context.Context, en *entry) bool {
+	e := r.e
+	if ctx.Err() != nil {
+		return r.fail(en, InstalledNotRebooted, ReasonCanceled)
+	}
+	m := Machine{Address: en.addr, Hostname: en.hostname}
+	cctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	already, err := e.cfg.Nodes.Cordon(cctx, m)
+	cancel()
+	if err != nil {
+		return r.fail(en, InstalledNotRebooted, ReasonCordon)
+	}
+	// A node cordoned before the run is left cordoned; one the session
+	// taken over cordoned is the run's own.
+	en.keepCordon = already && !en.cordonedBefore
+	r.set(en, func(s *MachineStep) { s.State = Cordoned })
+	r.set(en, func(s *MachineStep) { s.State = Draining })
+	// The drain has its own bound; a call-off ends it, the node cordoned.
+	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout)
+	switch {
+	case errors.Is(err, ErrDrainTimeout):
+		return r.fail(en, InstalledNotRebooted, ReasonDrainBlocked)
+	case err != nil && ctx.Err() != nil:
+		return r.fail(en, InstalledNotRebooted, ReasonCanceled)
+	case err != nil:
+		return r.fail(en, InstalledNotRebooted, ReasonDrain)
+	}
+	return true
+}
+
+// reboot reboots the machine and waits for a new boot ID. The boot ID is
+// read first: a machine whose boot cannot be told apart is not rebooted.
+func (r *run) reboot(ctx context.Context, en *entry) bool {
+	e := r.e
+	before, ok := r.bootID(ctx, en)
+	if !ok || before == "" {
+		return r.fail(en, InstalledNotRebooted, ReasonBootID)
+	}
+	ctx = context.WithoutCancel(ctx)
+	r.set(en, func(s *MachineStep) { s.State = Rebooting })
+	e.cfg.Log.Info("agent: upgrade: rebooting a machine into the version", "machine", en.addr)
+	if t, err := e.cfg.Open(ctx); err == nil {
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		// Its answer is not read: the boot ID says whether it rebooted.
+		_ = t.Reboot(rctx, en.addr)
+		cancel()
+		_ = t.Close()
+	}
+	until := e.cfg.Now().Add(e.cfg.BootWait)
+	sawOld := false
+	for {
+		if id, ok := r.bootID(ctx, en); ok {
+			if id != "" && id != before {
+				return true
+			}
+			sawOld = sawOld || id == before
+		}
+		if !e.cfg.Now().Before(until) {
+			if sawOld {
+				// It answered, with the boot it had: it did not reboot.
+				return r.fail(en, InstalledNotRebooted, ReasonReboot)
+			}
+			return r.fail(en, Failed, ReasonBootLost)
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return r.fail(en, Failed, ReasonBootLost)
+		}
+	}
+}
+
+// bootID is one read of the machine's boot ID; ok is false when it was not
+// read.
+func (r *run) bootID(ctx context.Context, en *entry) (string, bool) {
+	e := r.e
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return "", false
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	id, err := t.BootID(rctx, en.addr)
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(id), true
+}
+
+// afterBoot reads the machine after its boot: its version must be the target
+// in full (the previous one is a rollback by Talos, which stops the run),
+// then every gate must pass Stable reads in a row within GateWait.
+func (r *run) afterBoot(ctx context.Context, en *entry) bool {
+	e := r.e
+	r.set(en, func(s *MachineStep) { s.State = Checking })
+	until := e.cfg.Now().Add(e.cfg.BootWait)
+	var tag string
+	for {
+		t, err := e.cfg.Open(ctx)
+		if err == nil {
+			tag, _ = e.version(ctx, t, en.addr)
+			_ = t.Close()
+		}
+		if tag != "" {
+			break
+		}
+		if !e.cfg.Now().Before(until) {
+			return r.fail(en, Failed, ReasonBootLost)
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return r.fail(en, Failed, ReasonBootLost)
+		}
+	}
+	if tag != r.req.ToVersion {
+		from := en.from
+		if from == "" {
+			from = en.step.FromVersion
+		}
+		if from != "" && tag == from {
+			e.cfg.Log.Warn("agent: upgrade: the machine booted its previous version again", "machine", en.addr)
+			return r.fail(en, RolledBackByTalos, ReasonRolledBack)
+		}
+		return r.fail(en, Failed, ReasonOtherVersion)
+	}
+	return r.gates(ctx, en)
+}
+
+// gates waits for the machine to pass every gate Stable reads in a row:
+// its own, every control plane's, its node Ready, and the Kubernetes API
+// answering the agent.
+func (r *run) gates(ctx context.Context, en *entry) bool {
+	e := r.e
+	until := e.cfg.Now().Add(e.cfg.GateWait)
+	passed := 0
+	m := Machine{Address: en.addr, Hostname: en.hostname}
+	for {
+		if r.gatesOnce(ctx, en, m) {
+			passed++
+			if passed >= e.cfg.Stable {
+				return true
+			}
+		} else {
+			passed = 0
+		}
+		if !e.cfg.Now().Add(e.cfg.Poll).Before(until) {
+			return r.fail(en, Failed, ReasonGates)
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return r.fail(en, Failed, ReasonGates)
+		}
+	}
+}
+
+func (r *run) gatesOnce(ctx context.Context, en *entry, m Machine) bool {
+	e := r.e
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return false
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	cps := r.controlPlanes()
+	if !e.check(ctx, t, en, cps) {
+		return false
+	}
+	for _, cp := range cps {
+		if cp != en && !e.check(ctx, t, cp, cps) {
+			return false
+		}
+	}
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	if ready, err := e.cfg.Nodes.Ready(rctx, m); err != nil || !ready {
+		return false
+	}
+	return e.cfg.APIAnswers(rctx) == nil
+}
+
+// uncordon makes the machine's node schedulable again, a few times when it
+// does not answer.
+func (r *run) uncordon(ctx context.Context, en *entry) bool {
+	e := r.e
+	m := Machine{Address: en.addr, Hostname: en.hostname}
+	for i := 0; ; i++ {
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		err := e.cfg.Nodes.Uncordon(rctx, m)
+		cancel()
+		if err == nil {
+			return true
+		}
+		if i+1 >= e.cfg.UncordonTries {
+			return r.fail(en, Failed, ReasonUncordon)
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return r.fail(en, Failed, ReasonUncordon)
+		}
+	}
+}

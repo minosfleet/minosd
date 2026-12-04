@@ -1,0 +1,299 @@
+package upgrade
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/siderolabs/talos/pkg/machinery/api/machine"
+	"github.com/siderolabs/talos/pkg/machinery/compatibility"
+	"golang.org/x/mod/semver"
+
+	"github.com/minosfleet/minosd/internal/agent/signature"
+)
+
+// The image factory the installers come from, and the names it gives them.
+const (
+	// FactoryRegistry is the factory's registry.
+	FactoryRegistry = "factory.talos.dev"
+	// FactoryURL is the factory as a machine names the one that made it.
+	FactoryURL = "https://factory.talos.dev"
+	// lifecycleFrom is the last version whose Talos API has no
+	// LifecycleService: the engine installs only through it.
+	lifecycleFrom = "v1.13.0-alpha.2"
+)
+
+var (
+	schematicForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	platformForm  = regexp.MustCompile(`^[a-z0-9]{1,24}(-[a-z0-9]{1,24}){0,2}$`)
+	digestForm    = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
+
+// installerRepo is the factory's installer of a machine's platform and
+// schematic, as Talos itself names it
+// (<factory>/<platform>-installer/<schematic>).
+func installerRepo(s Source) string {
+	return FactoryRegistry + "/" + s.Platform + "-installer/" + s.Schematic
+}
+
+// plan decides, for every chosen machine, before any machine changes:
+// where the run takes it (resume), its version's path to the target, the
+// Kubernetes it runs, and its installer, resolved and verified. The first
+// machine that refuses ends the plan with its reason.
+func (r *run) plan(ctx context.Context, t Talos) (*entry, Reason) {
+	e := r.e
+	target := r.req.ToVersion
+	tv, err := compatibility.ParseTalosVersion(&machine.VersionInfo{Tag: target})
+	if err != nil || !semver.IsValid(target) {
+		return nil, ReasonBadRequest
+	}
+	cps := 0
+	for _, en := range r.entries {
+		if en.cp {
+			cps++
+		}
+	}
+	// Two control planes lose etcd's quorum while one reboots.
+	if cps == 2 && !r.req.AllowTwoControlPlanes {
+		return nil, ReasonTwoCPs
+	}
+	var work []*entry
+	for _, en := range r.entries {
+		if !en.chosen {
+			continue
+		}
+		switch en.step.State {
+		case Done, AlreadyAt:
+			continue
+		case Rebooting, Checking:
+			// It may be booting still: its version is judged when it is
+			// read, before any other machine is begun.
+			en.resume = Rebooting
+			continue
+		}
+		tag, why := e.version(ctx, t, en.addr)
+		if why != "" {
+			return en, why
+		}
+		en.from = tag
+		if en.step.FromVersion == "" {
+			en.step.FromVersion = reportedVersion(tag)
+		}
+		if tag == target {
+			switch en.step.State {
+			case Installed, Cordoned, Draining:
+				// Rebooted into the version after its last report: its
+				// gates and its node are what is left.
+				en.resume = Rebooting
+			default:
+				en.step.State = AlreadyAt
+			}
+			continue
+		}
+		if why := path(tag, target, tv); why != "" {
+			return en, why
+		}
+		en.resume = Installing
+		work = append(work, en)
+	}
+	if len(work) == 0 {
+		return nil, ""
+	}
+	if en, why := r.kubernetes(ctx, t, tv, work); why != "" {
+		return en, why
+	}
+	return r.installers(ctx, t, work)
+}
+
+// path says whether a machine of version tag can go to the target: a
+// version it never goes back from, through the LifecycleService, by the
+// machinery's compatibility tables.
+func path(tag, target string, tv *compatibility.TalosVersion) Reason {
+	if !semver.IsValid(tag) {
+		return ReasonVersionUnknown
+	}
+	if semver.Compare(target, tag) <= 0 {
+		// The same version is alreadyAt; an older one is never installed.
+		return ReasonNotNewer
+	}
+	if semver.Compare(tag, lifecycleFrom) <= 0 {
+		return ReasonTalosTooOld
+	}
+	host, err := compatibility.ParseTalosVersion(&machine.VersionInfo{Tag: tag})
+	if err != nil {
+		return ReasonVersionUnknown
+	}
+	if err := tv.UpgradeableFrom(host); err != nil {
+		return ReasonPath
+	}
+	return ""
+}
+
+// version is a machine's version tag.
+func (e *Engine) version(ctx context.Context, t Talos, node string) (string, Reason) {
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	v, err := t.Version(rctx, node)
+	switch {
+	case err != nil:
+		return "", ReasonUnreachable
+	case v.Tag == "":
+		return "", ReasonVersionUnknown
+	}
+	return v.Tag, ""
+}
+
+// The control plane's static pods whose images say the Kubernetes version
+// it runs.
+var controlPlanePods = []string{"kube-system/kube-apiserver-", "kube-system/kube-controller-manager-", "kube-system/kube-scheduler-"}
+
+// kubernetes says whether the target supports the Kubernetes the cluster
+// runs: the kubelet of every machine the run installs, and the API server,
+// controller manager and scheduler of every control plane, chosen or not.
+func (r *run) kubernetes(ctx context.Context, t Talos, tv *compatibility.TalosVersion, work []*entry) (*entry, Reason) {
+	e := r.e
+	supported := func(image string) Reason {
+		kv, err := compatibility.KubernetesVersionFromImageRef(image)
+		if err != nil {
+			return ReasonK8sUnknown
+		}
+		if err := kv.SupportedWith(tv); err != nil {
+			return ReasonK8sNotSupported
+		}
+		return ""
+	}
+	for _, en := range work {
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		image, err := t.KubeletImage(rctx, en.addr)
+		cancel()
+		if err != nil {
+			return en, ReasonK8sUnknown
+		}
+		if why := supported(image); why != "" {
+			return en, why
+		}
+	}
+	for _, en := range r.entries {
+		if !en.cp {
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		pods, err := t.StaticPodStatuses(rctx, en.addr)
+		cancel()
+		if err != nil {
+			return en, ReasonK8sUnknown
+		}
+		for _, prefix := range controlPlanePods {
+			found := false
+			for _, p := range pods {
+				if !strings.HasPrefix(p.ID, prefix) {
+					continue
+				}
+				for _, image := range p.Images {
+					found = true
+					if why := supported(image); why != "" {
+						return en, why
+					}
+				}
+			}
+			if !found {
+				return en, ReasonK8sUnknown
+			}
+		}
+	}
+	return nil, ""
+}
+
+// installers names each machine's installer from its own source, resolves
+// each installer once to a digest, and checks its signature: the first of
+// up to MaxBundles of the factory's signatures that passes. A machine's
+// installer is set only when it passed.
+func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, Reason) {
+	e := r.e
+	byRepo := map[string]*installer{}
+	for _, en := range work {
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		src, err := t.Source(rctx, en.addr, en.from)
+		cancel()
+		if err != nil {
+			return en, ReasonUnreachable
+		}
+		switch {
+		case !schematicForm.MatchString(src.Schematic):
+			return en, ReasonSchematic
+		case src.Factory != "" && strings.TrimSuffix(src.Factory, "/") != FactoryURL:
+			return en, ReasonNotFactory
+		case src.SecureBoot:
+			return en, ReasonSecureBoot
+		case !platformForm.MatchString(src.Platform):
+			return en, ReasonPlatform
+		}
+		repo := installerRepo(src)
+		if inst, ok := byRepo[repo]; ok {
+			en.inst = inst
+			continue
+		}
+		inst, why := r.verified(ctx, repo)
+		if why != "" {
+			return en, why
+		}
+		byRepo[repo], en.inst = inst, inst
+	}
+	return nil, ""
+}
+
+// verified resolves repo at the target to a digest and checks that the
+// factory signed exactly that digest.
+func (r *run) verified(ctx context.Context, repo string) (*installer, Reason) {
+	e := r.e
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.FetchTimeout)
+	digest, err := e.cfg.Registry.Resolve(rctx, repo, r.req.ToVersion)
+	cancel()
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return nil, ReasonNoInstaller
+	case err != nil || !digestForm.MatchString(digest):
+		return nil, ReasonRegistry
+	}
+	rctx, cancel = context.WithTimeout(ctx, e.cfg.FetchTimeout)
+	bundles, err := e.cfg.Registry.Bundles(rctx, repo, digest, e.cfg.MaxBundles)
+	cancel()
+	switch {
+	case errors.Is(err, ErrNoSignature):
+		return nil, ReasonSigMissing
+	case err != nil && len(bundles) == 0:
+		return nil, ReasonRegistry
+	case len(bundles) == 0:
+		return nil, ReasonSigMissing
+	}
+	first := ""
+	for i, b := range bundles {
+		if i == e.cfg.MaxBundles {
+			break
+		}
+		refused := e.cfg.Verifier.Check(b, digest)
+		if refused == "" {
+			return &installer{repo: repo, digest: digest}, ""
+		}
+		if first == "" {
+			first = refused
+		}
+	}
+	return nil, signatureReason(first)
+}
+
+// signatureReason is the reason of a refusal of the signature check.
+func signatureReason(word string) Reason {
+	switch word {
+	case signature.SignatureMissing:
+		return ReasonSigMissing
+	case signature.SignerNotFactory:
+		return ReasonSigner
+	case signature.OtherDigest:
+		return ReasonOtherDigest
+	case signature.NotSignature:
+		return ReasonNotSignature
+	}
+	return ReasonSigInvalid
+}

@@ -1,0 +1,524 @@
+// Package upgrade is the agent's Talos upgrade engine: it runs one upgrade
+// request on the machines of the cluster the agent runs in, as talosctl's
+// own steps, each checked before the next.
+//
+// Before any machine changes, for the whole request (plan.go): every chosen
+// machine is a member of the cluster by its address; each machine's version
+// can go to the target by the Talos machinery's own compatibility tables,
+// and never back; the running Kubernetes is supported by the target; a
+// cluster of two control planes is refused unless the request allows it;
+// each machine's installer is named from its own schematic on the image
+// factory, resolved to a digest, and that digest's signature checked
+// offline under the factory's identity. Anything that cannot be decided
+// refuses the request, with nothing changed.
+//
+// Then control planes one at a time, a first worker alone, workers in
+// batches, and the machine the agent runs on last of all, whatever its
+// role: draining or rebooting it ends the agent's pod. Per machine
+// (machine.go): on a control plane the etcd gate; Talos pulls the installer
+// by its verified digest and installs it without a reboot; when the
+// request drains, the node is cordoned and drained; the machine reboots;
+// the engine waits for a new boot ID and reads the version, which must be
+// the target in full (else Talos rolled it back, and the request stops);
+// the health gates and the node's Ready; the node is uncordoned.
+//
+// The package changes machines through three calls of the Talos API, all in
+// talos.go (Pull, Install, Reboot), and nodes only through Nodes, whose
+// Kubernetes implementation is not part of this package. Nothing that
+// Talos, the registry or Kubernetes says leaves it as text: every state and
+// reason is one word of a closed list.
+package upgrade
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/netip"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
+)
+
+// State is where a machine is in an upgrade: the contract's closed list.
+type State string
+
+const (
+	Pending              State = "pending"
+	Installing           State = "installing"
+	Installed            State = "installed"
+	Cordoned             State = "cordoned"
+	Draining             State = "draining"
+	Rebooting            State = "rebooting"
+	Checking             State = "checking"
+	Done                 State = "done"
+	Failed               State = "failed"
+	RolledBackByTalos    State = "rolledBackByTalos"
+	InstalledNotRebooted State = "installedNotRebooted"
+	Skipped              State = "skipped"
+	NotChosen            State = "notChosen"
+	AlreadyAt            State = "alreadyAt"
+)
+
+// States are the states above.
+var States = []State{Pending, Installing, Installed, Cordoned, Draining, Rebooting, Checking, Done, Failed,
+	RolledBackByTalos, InstalledNotRebooted, Skipped, NotChosen, AlreadyAt}
+
+// final says whether a machine's state is one it ends in.
+func (s State) final() bool {
+	switch s {
+	case Done, Failed, RolledBackByTalos, InstalledNotRebooted, Skipped, NotChosen, AlreadyAt:
+		return true
+	}
+	return false
+}
+
+// Reason says why a machine is in its state: one word of Reasons, never a
+// text of Talos, of the registry or of Kubernetes.
+type Reason string
+
+// The reasons. A refusal of the whole request names the machine it was
+// decided on (its state skipped), or none.
+const (
+	// Refusals of the whole request, before any machine changes.
+	ReasonBusy            Reason = "busy"
+	ReasonUnreachable     Reason = "unreachable"
+	ReasonMembers         Reason = "membersUnknown"
+	ReasonTooMany         Reason = "tooManyMachines"
+	ReasonChosenGone      Reason = "chosenMachineGone"
+	ReasonOwnUnknown      Reason = "ownMachineUnknown"
+	ReasonTwoCPs          Reason = "twoControlPlanes"
+	ReasonBadRequest      Reason = "requestNotValid"
+	ReasonVersionUnknown  Reason = "versionUnknown"
+	ReasonNotNewer        Reason = "notNewer"
+	ReasonPath            Reason = "pathRefused"
+	ReasonTalosTooOld     Reason = "talosTooOld"
+	ReasonK8sUnknown      Reason = "kubernetesUnknown"
+	ReasonK8sNotSupported Reason = "kubernetesNotSupported"
+	ReasonSchematic       Reason = "schematicUnknown"
+	ReasonNotFactory      Reason = "notFactory"
+	ReasonSecureBoot      Reason = "secureBoot"
+	ReasonPlatform        Reason = "platformUnknown"
+	ReasonRegistry        Reason = "registryUnreachable"
+	ReasonNoInstaller     Reason = "installerNotFound"
+	// The signature check's words (internal/agent/signature).
+	ReasonSigMissing   Reason = "signatureMissing"
+	ReasonSigInvalid   Reason = "signatureInvalid"
+	ReasonSigner       Reason = "signerNotFactory"
+	ReasonOtherDigest  Reason = "otherDigest"
+	ReasonNotSignature Reason = "notSignature"
+	// A machine's own steps.
+	ReasonNotHealthy    Reason = "notHealthyBefore"
+	ReasonEtcd          Reason = "etcdUnhealthy"
+	ReasonPull          Reason = "pullFailed"
+	ReasonInstall       Reason = "installFailed"
+	ReasonInstallLost   Reason = "installNotAnswered"
+	ReasonCordon        Reason = "cordonFailed"
+	ReasonDrainBlocked  Reason = "drainBlocked"
+	ReasonDrain         Reason = "drainFailed"
+	ReasonBootID        Reason = "bootIDUnread"
+	ReasonReboot        Reason = "rebootNotSeen"
+	ReasonBootLost      Reason = "machineNotBack"
+	ReasonRolledBack    Reason = "rolledBackByTalos"
+	ReasonOtherVersion  Reason = "versionUnexpected"
+	ReasonGates         Reason = "gatesFailed"
+	ReasonUncordon      Reason = "uncordonFailed"
+	ReasonCanceled      Reason = "canceled"
+	ReasonHalted        Reason = "halted"
+	ReasonUnexpected    Reason = "unexpected"
+	ReasonResumedFailed Reason = "endedBefore"
+)
+
+// Reasons are every word a machine's reason may be: the engine's closed
+// list, in one place, for whoever holds a report to it.
+var Reasons = []Reason{
+	ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
+	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
+	ReasonK8sNotSupported, ReasonSchematic, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry,
+	ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
+	ReasonNotHealthy, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon, ReasonDrainBlocked,
+	ReasonDrain, ReasonBootID, ReasonReboot, ReasonBootLost, ReasonRolledBack, ReasonOtherVersion, ReasonGates,
+	ReasonUncordon, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonResumedFailed,
+}
+
+// End is why a run ended: the contract's closed list of the request's
+// reasons that an agent sends, "" when every machine runs the version.
+type End string
+
+const (
+	EndMachineFailed    End = "machineFailed"
+	EndRolledBack       End = "rolledBackByTalos"
+	EndDrainBlocked     End = "drainBlocked"
+	EndGateFailed       End = "gateFailed"
+	EndPathRefused      End = "pathRefused"
+	EndSignatureRefused End = "signatureRefused"
+	EndRefused          End = "refused"
+	EndCanceled         End = "canceled"
+)
+
+// endOf is the end of a run that stopped on a machine of reason r. The
+// three refusals say that no machine was changed; a run that changed one
+// before ends machineFailed instead (refusedAfterChange).
+func endOf(r Reason) End {
+	switch r {
+	case ReasonNotNewer, ReasonPath, ReasonK8sNotSupported, ReasonTalosTooOld:
+		return EndPathRefused
+	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature:
+		return EndSignatureRefused
+	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
+		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonNotFactory, ReasonSecureBoot,
+		ReasonPlatform, ReasonRegistry, ReasonNoInstaller:
+		return EndRefused
+	case ReasonNotHealthy, ReasonEtcd, ReasonGates:
+		return EndGateFailed
+	case ReasonDrainBlocked:
+		return EndDrainBlocked
+	case ReasonRolledBack:
+		return EndRolledBack
+	case ReasonCanceled:
+		return EndCanceled
+	}
+	return EndMachineFailed
+}
+
+// refusal says whether an end says that no machine was changed.
+func (e End) refusal() bool {
+	return e == EndPathRefused || e == EndSignatureRefused || e == EndRefused
+}
+
+// Phase is where a run is.
+type Phase int
+
+const (
+	PhaseRunning Phase = iota + 1
+	PhasePaused
+	PhaseEnded
+)
+
+// MachineStep is one machine of a run, in the shape of the link's report.
+type MachineStep struct {
+	// Machine is the address the machine is read at, as a snapshot names
+	// it (its node IP).
+	Machine      string
+	ControlPlane bool
+	State        State
+	Reason       Reason
+	// FromVersion is the version the machine ran before; "" when it was
+	// not read or is not a release version of the hub's form.
+	FromVersion     string
+	Started, Ended  time.Time
+	InstalledDigest string
+}
+
+// Report is a run as it stands: the machines in the order of the run
+// (control planes, then workers, the agent's own machine last), and, once
+// ended, why.
+type Report struct {
+	Phase    Phase
+	Machines []MachineStep
+	End      End
+	// Refused is the reason a request was refused with before any
+	// machine changed; also the reason of the machine it was decided on,
+	// when there is one.
+	Refused Reason
+}
+
+// Request is one upgrade request, as its offer gives it.
+type Request struct {
+	// ToVersion is the target: "v" and three numbers, with an optional
+	// pre-release.
+	ToVersion string
+	// Machines, when not empty, limits the run to the machines named by
+	// these addresses.
+	Machines []string
+	// BatchCount or BatchPercent: how many workers go at once after the
+	// first; both 0 is one at a time.
+	BatchCount, BatchPercent int
+	// Drain cordons and drains each node before its reboot, giving up
+	// after DrainTimeout.
+	Drain        bool
+	DrainTimeout time.Duration
+	// PauseAfterFirstWorker stops after the first worker until Resume.
+	PauseAfterFirstWorker bool
+	// AllowTwoControlPlanes lets the run go on two control planes.
+	AllowTwoControlPlanes bool
+	// Last is the last report of a run another session began (a takeover):
+	// the engine goes on from each machine's state. Empty for a new run.
+	Last []MachineStep
+	// Resumed says that the run's pause after the first worker was resumed
+	// already.
+	Resumed bool
+}
+
+// Control is how the run is driven from outside: each must be safe to call
+// from several goroutines.
+type Control struct {
+	// Report is given the run each time it changes; it must be quick.
+	Report func(Report)
+	// Proceed is asked before each machine of a control plane and before
+	// each batch of workers: it blocks until the next may begin, and an
+	// error stops the run there (the machines not begun are skipped,
+	// canceled). nil asks nothing.
+	Proceed func(context.Context) error
+	// Resume is asked when the run pauses after the first worker: it
+	// blocks until the run may go on (nil) or must stop (an error). nil,
+	// with a request that pauses, stops the run there.
+	Resume func(context.Context) error
+}
+
+// Machine is a machine as Nodes is told it: its address and the host name
+// it is a member by.
+type Machine struct {
+	Address  string
+	Hostname string
+}
+
+// ErrDrainTimeout is Nodes.Drain's answer when the drain did not end in its
+// time (a disruption budget, for one).
+var ErrDrainTimeout = errors.New("upgrade: the drain did not end in its time")
+
+// Nodes is what the engine does to the Kubernetes nodes of the machines:
+// cordon, drain by eviction, uncordon, and read whether a node is Ready.
+// Its errors are classes; their text never leaves the engine.
+type Nodes interface {
+	// Cordon marks the node unschedulable; already says that it was so
+	// before, and the engine then leaves it so after the upgrade.
+	Cordon(ctx context.Context, m Machine) (already bool, err error)
+	// Drain evicts the node's pods, respecting their disruption budgets,
+	// for at most timeout: ErrDrainTimeout when it did not end in it.
+	Drain(ctx context.Context, m Machine, timeout time.Duration) error
+	Uncordon(ctx context.Context, m Machine) error
+	Ready(ctx context.Context, m Machine) (bool, error)
+}
+
+// Source is where a machine's installer comes from: its schematic, the
+// factory that made it ("" when the machine does not say), its platform,
+// and whether it boots with secure boot.
+type Source struct {
+	Schematic  string
+	Factory    string
+	Platform   string
+	SecureBoot bool
+}
+
+// Talos is what the engine asks of the Talos API: reads, and three calls
+// that change a machine (Pull, Install, Reboot).
+type Talos interface {
+	Members(ctx context.Context) ([]observe.Member, error)
+	NodeIP(ctx context.Context, node string) ([]netip.Addr, error)
+	Version(ctx context.Context, node string) (observe.Version, error)
+	MachineStatus(ctx context.Context, node string) (observe.MachineStatus, error)
+	Services(ctx context.Context, node string) ([]observe.Service, error)
+	EtcdMembers(ctx context.Context, node string) ([]observe.EtcdMember, error)
+	// EtcdMemberHealthy asks a control plane's etcd member, now, for its
+	// status and the cluster's alarms: no error, a leader, no alarm, not
+	// a learner.
+	EtcdMemberHealthy(ctx context.Context, node string) (bool, error)
+	StaticPodStatuses(ctx context.Context, node string) ([]observe.StaticPodStatus, error)
+	// KubeletImage is the image of the machine's kubelet.
+	KubeletImage(ctx context.Context, node string) (string, error)
+	// Source reads where the machine's installer comes from; tag is the
+	// version the machine runs, which decides where Talos keeps it.
+	Source(ctx context.Context, node, tag string) (Source, error)
+	// BootID is the machine's boot ID, new at every boot.
+	BootID(ctx context.Context, node string) (string, error)
+	// Pull has Talos pull the image ref into its system containerd.
+	Pull(ctx context.Context, node, ref string) error
+	// Install has Talos install the image ref, already pulled, without a
+	// reboot: ErrInstall when the installer ended with a code that is not
+	// 0, ErrInstallLost when its end was not heard.
+	Install(ctx context.Context, node, ref string) error
+	// Reboot asks the machine to reboot.
+	Reboot(ctx context.Context, node string) error
+	Close() error
+}
+
+// Errors of Talos.Install: classes, without Talos's text.
+var (
+	ErrInstall     = errors.New("upgrade: the installer ended with a failure")
+	ErrInstallLost = errors.New("upgrade: the installer's end was not heard")
+)
+
+// Registry reads installer images and their signatures.
+type Registry interface {
+	// Resolve is the digest of repo:tag ("sha256:<64 hex>"):
+	// ErrRegistryUnreachable, ErrNotFound.
+	Resolve(ctx context.Context, repo, tag string) (string, error)
+	// Bundles are up to n signature bundles of repo@digest, newest first:
+	// ErrRegistryUnreachable, ErrNoSignature.
+	Bundles(ctx context.Context, repo, digest string, n int) ([][]byte, error)
+}
+
+// Errors of Registry.
+var (
+	ErrRegistryUnreachable = errors.New("upgrade: the registry could not be read")
+	ErrNotFound            = errors.New("upgrade: the registry has no such image")
+	ErrNoSignature         = errors.New("upgrade: the registry lists no signature of the image")
+)
+
+// Verifier checks a bundle as the image factory's signature of a digest:
+// "" or one word of the signature package's installer refusals.
+type Verifier interface {
+	Check(bundle []byte, digest string) string
+}
+
+// Config is what an Engine needs.
+type Config struct {
+	Open     func(ctx context.Context) (Talos, error)
+	Nodes    Nodes
+	Registry Registry
+	Verifier Verifier
+	// APIAnswers is one authenticated request to the Kubernetes API as the
+	// agent's own account: a gate.
+	APIAnswers func(ctx context.Context) error
+	// Own is the address of the machine the agent's pod runs on (its node
+	// IP, as the pod's status gives it).
+	Own string
+	Log *slog.Logger
+
+	// Seams for tests; zero means the defaults.
+	Now           func() time.Time
+	Sleep         func(ctx context.Context, d time.Duration) error
+	ReadTimeout   time.Duration // one read
+	FetchTimeout  time.Duration // one read of the registry
+	PullTimeout   time.Duration // one pull
+	InstallTime   time.Duration // one install
+	BootWait      time.Duration // from the reboot to a new boot ID and the version read
+	GateWait      time.Duration // from the version read to the gates passed
+	Poll          time.Duration // between two reads while waiting
+	Stable        int           // gates passed this many reads in a row
+	MaxMachines   int
+	MaxBundles    int // signature bundles read of one installer
+	UncordonTries int
+}
+
+// The defaults.
+const (
+	DefaultReadTimeout   = 10 * time.Second
+	DefaultFetchTimeout  = 30 * time.Second
+	DefaultPullTimeout   = 10 * time.Minute
+	DefaultInstallTime   = 15 * time.Minute
+	DefaultBootWait      = 20 * time.Minute
+	DefaultGateWait      = 15 * time.Minute
+	DefaultPoll          = 5 * time.Second
+	DefaultStable        = 3
+	DefaultMaxMachines   = 500
+	DefaultMaxBundles    = 4
+	DefaultUncordonTries = 5
+	// MaxBatch is the most workers of one batch.
+	MaxBatch = 50
+)
+
+// Engine runs upgrade requests, one at a time.
+type Engine struct {
+	cfg     Config
+	running chan struct{}
+}
+
+// New checks cfg and fills its defaults.
+func New(cfg Config) (*Engine, error) {
+	if cfg.Open == nil || cfg.Nodes == nil || cfg.Registry == nil || cfg.Verifier == nil || cfg.APIAnswers == nil || cfg.Log == nil {
+		return nil, errors.New("upgrade: an engine needs the Talos API, the nodes, the registry, the verifier, the Kubernetes API's answer and a log")
+	}
+	if a, err := netip.ParseAddr(cfg.Own); err != nil || a.Zone() != "" || a.String() != cfg.Own {
+		return nil, errors.New("upgrade: an engine needs the address of its own machine")
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Sleep == nil {
+		cfg.Sleep = sleep
+	}
+	def := func(d *time.Duration, v time.Duration) {
+		if *d <= 0 {
+			*d = v
+		}
+	}
+	def(&cfg.ReadTimeout, DefaultReadTimeout)
+	def(&cfg.FetchTimeout, DefaultFetchTimeout)
+	def(&cfg.PullTimeout, DefaultPullTimeout)
+	def(&cfg.InstallTime, DefaultInstallTime)
+	def(&cfg.BootWait, DefaultBootWait)
+	def(&cfg.GateWait, DefaultGateWait)
+	def(&cfg.Poll, DefaultPoll)
+	if cfg.Stable <= 0 {
+		cfg.Stable = DefaultStable
+	}
+	if cfg.MaxMachines <= 0 {
+		cfg.MaxMachines = DefaultMaxMachines
+	}
+	if cfg.MaxBundles <= 0 {
+		cfg.MaxBundles = DefaultMaxBundles
+	}
+	if cfg.UncordonTries <= 0 {
+		cfg.UncordonTries = DefaultUncordonTries
+	}
+	return &Engine{cfg: cfg, running: make(chan struct{}, 1)}, nil
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// targetForm is the form of a target version, as the link takes it.
+var targetForm = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+
+// releaseForm is the form of a version the hub takes as a machine's
+// from-version: "v" and three numbers of at most three digits, with an
+// optional pre-release alpha.N, beta.N or rc.N. A machine on any other
+// build (a -dirty one, a build after a tag) is reported without one.
+var releaseForm = regexp.MustCompile(`^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-(alpha|beta|rc)\.(0|[1-9][0-9]{0,2}))?$`)
+
+// reportedVersion is a version as a report carries it.
+func reportedVersion(tag string) string {
+	if releaseForm.MatchString(tag) {
+		return tag
+	}
+	return ""
+}
+
+// valid holds a request to its form: the link's bounds, checked again here.
+func (r Request) valid() bool {
+	switch {
+	case len(r.ToVersion) > 64 || !targetForm.MatchString(r.ToVersion),
+		r.BatchCount != 0 && r.BatchPercent != 0,
+		r.BatchCount < 0 || r.BatchCount > MaxBatch || r.BatchPercent < 0 || r.BatchPercent > MaxBatch,
+		r.Drain && (r.DrainTimeout < time.Minute || r.DrainTimeout > time.Hour),
+		len(r.Machines) > 256, len(r.Last) > 256:
+		return false
+	}
+	seen := map[string]bool{}
+	for _, m := range r.Machines {
+		if seen[m] {
+			return false
+		}
+		seen[m] = true
+	}
+	for _, s := range r.Last {
+		if !slices.Contains(States, s.State) || (s.Reason != "" && !slices.Contains(Reasons, s.Reason)) {
+			return false
+		}
+	}
+	return true
+}
+
+// batchSize is the number of workers of a batch after the first, of a run
+// of n chosen workers.
+func (r Request) batchSize(n int) int {
+	size := 1
+	switch {
+	case r.BatchCount > 0:
+		size = r.BatchCount
+	case r.BatchPercent > 0:
+		size = (r.BatchPercent*n + 99) / 100
+	}
+	return max(1, min(size, MaxBatch))
+}
