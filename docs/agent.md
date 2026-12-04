@@ -281,8 +281,113 @@ ClusterRole `minosd-agent-manage`:
   it changes only `spec.unschedulable` of the machine it upgrades is held
   by its code, not by the cluster. `minosctl manage off` during a drain
   takes the right away: the drain fails, and the node stays cordoned until
-  you uncordon it (`kubectl uncordon NODE`). Nothing wires this to upgrade
-  requests yet: the agent does not take upgrade requests in this version.
+  you uncordon it (`kubectl uncordon NODE`).
+
+### Upgrade requests
+
+The manage agent runs the Talos upgrade requests made through the API
+([upgrade requests](hub.md#upgrade-requests)), one at a time, with the
+engine of `internal/agent/upgrade` ([ADR-0104](adr/0104-upgrade-engine.md))
+and the drain above. The observe image holds none of it
+(`TestTheEngineIsOnlyInTheManageBuild`, `TestTheObserveBinaryLinksNoWriteCall`).
+
+- **When it says that it runs them.** In every Hello, only when it runs
+  the manage image with `--mode=manage`, its container is given its own
+  pod's name, namespace and UID (the Deployment that `minosctl manage on`
+  of this release writes), and the cluster answers, to one
+  SelfSubjectAccessReview each, that its account may list and patch Nodes,
+  list Pods and create `pods/eviction` in every namespace. Every account
+  may ask the cluster this about itself; no right is added for it. When
+  anything is missing it says nothing of upgrade requests, the hub refuses
+  them with `agentCannotUpgrade`, and the agent's log says why, once,
+  and again when the reason changes. A review the cluster refuses is a
+  no; one that gets no answer (a timeout, a server error) is asked again,
+  three times ten seconds apart, and then the Hello goes out without
+  `upgrade_requests`; the next session asks again. At the start of a run
+  the rights are asked once more the same way, and a run without them is
+  refused before any machine changes (the request ends `refused`, or
+  `machineFailed` when it took over a run that had changed a machine; the
+  agent's log says `rightsMissing`). An agent switched to the manage mode
+  by an earlier release needs `minosctl manage on` again.
+- **One run.** A request given in the reply of the agent's poll starts one
+  run; the same request given again while it runs (an answer that was
+  lost) is that run. Its own machine, the one its pod runs on, is the
+  node address of its pod (`status.hostIP`), read once.
+- **Nothing changes before the hub follows.** Before each machine (and
+  each batch of workers) the run waits until a report of it, made after
+  that moment, was taken by the hub in the session the request was given
+  in, without a stop. Every change is reported, and the last report is
+  sent again every 15 seconds while nothing changes, also while the run is
+  paused after its first worker. A report the hub answers with a stop (a
+  cancel through the API) ends the run after the machine it is on: up to
+  its reboot the machine ends where it stands, installed and not
+  rebooted, its node given back; from its reboot it runs to its end.
+- **A reboot only after its report was taken.** Every machine is reported
+  `rebooting`, and the Reboot call waits until the hub took that report;
+  a stop and the fence below are read again right before each call. On
+  the agent's own machine the pod ends with the reboot, and the next
+  agent session takes the request over from `rebooting` (judged by the
+  machine's boot time against the step's start). The manage Deployment
+  tolerates a cordoned node (`node.kubernetes.io/unschedulable`,
+  `NoSchedule`, as a DaemonSet pod does), so that the next pod can come
+  back to that machine while the request still holds its node cordoned;
+  the observe Deployment tolerates nothing. The toleration lets the agent's
+  pod land on any cordoned node, also one you are draining yourself: the
+  drain of `kubectl drain` evicts it like any pod, and the scheduler may
+  place its replacement there again.
+- **The resume** of a pause after the first worker comes in the reply of
+  the agent's poll, which the agent sends every 30 seconds while it runs a
+  request; a resume that comes before the run reaches its pause is kept
+  for it.
+- **The fence.** A run changes no machine from 90 seconds after the last
+  report the hub took was sent, until the hub takes another; at once when
+  the session the request was given in is over, or this pod loses the
+  agent's Lease or is told to end. What it was waiting for (the boot, the
+  gates, an install begun) is cut there, and no call that changes a
+  machine or a node begins after it. A fenced run reports no end. A fresh
+  request fenced before the hub took any report of it changed nothing: it
+  is dropped and run again when the hub gives it again, in the same
+  session (should the hub have taken its first report and the answer been
+  lost, the request ends `agentLost` after ten minutes). One cut by its
+  silence after a report was taken, or a takeover, ends its session: the agent says Hello again, and the
+  hub, once it heard nothing of the request for two minutes, gives it to
+  that new session, which goes on from the last report the hub took and
+  gives back the node the run cordoned. The same holds after a lost
+  session, Lease or pod. Only when no later session takes the request
+  over does it end `agentLost`, and a node the run cordoned stays
+  cordoned. The reports and the fence's clock run on their own, never
+  behind the agent's reads of the cluster. The 30 seconds between the two
+  bounds are for the calls the fence cuts to end on the agent's side.
+- **The only node that takes pods is not drained.** A machine whose node
+  is the cluster's only one that is Ready and not cordoned (a one-node
+  cluster) is neither cordoned nor drained, and reboots as in a request
+  without a drain; its step says `notDrainedOnlyNode`. A drain there would
+  leave the cluster's DNS and every workload Pending behind a cordon. A
+  control plane's taint is not read: on a cluster of one tainted control
+  plane and one worker, the worker is drained and its pods that do not
+  tolerate the control plane stay Pending until it is back. The rule
+  applies whenever every other node is cordoned or NotReady, and it skips
+  the disruption budgets of the pods on that node, as a request without a
+  drain does.
+- **A hub inside the cluster it upgrades.** A drain evicts the hub like any
+  pod. When the hub cannot start on another node (one replica, a volume
+  bound to that node, every other node tainted for it), it stays Pending
+  while its node is cordoned: the agent cannot report, its run is fenced,
+  and no session takes the request over while the hub is down, so the node
+  stays cordoned with the hub Pending until you uncordon it (`kubectl
+  uncordon NODE`). Upgrade such a machine with a request without a drain,
+  or give the hub a second replica that can run elsewhere.
+- **Limits.** An install that the fence cuts may go on inside Talos: the
+  next session installs the same verified digest again, which Talos may
+  refuse while the first one runs (the machine then fails, and the request
+  with it); nothing reboots before a report says so. The agent's pod must
+  reach the image factory's registry (`factory.talos.dev`) for the
+  installer's digest and signature. A machine a stopped request left
+  `installedNotRebooted` boots the new version at its next reboot, whoever
+  reboots it: the installer made that slot the one to boot. `talosctl
+  rollback --nodes NODE` sets the running slot back and reboots the machine
+  now; `talosctl upgrade` takes it to the version you choose
+  ([the attach inventory](attach.md) says it too).
 
 **Updating the agent.** An agent in the observe mode is updated by
 running `minosctl attach` again with the new image. An agent in the manage

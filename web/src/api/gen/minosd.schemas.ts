@@ -4306,7 +4306,7 @@ export const UpgradeRequestReason = {
  * runs at a time.
  *
  * A request is made only for a cluster whose agent said in its session that it runs upgrade
- * requests. No agent of this release says so: the hub refuses every upgrade request with
+ * requests. Until it has, the hub refuses an upgrade request with
  * agentCannotUpgrade.
  */
 export interface UpgradeRequest {
@@ -4369,7 +4369,7 @@ export interface UpgradeRequest {
   readonly endedAt?: string;
   /**
      * The machines of the rollout as the agent last reported them, in the order the agent takes them.
-     * Empty until an agent reports: no agent of this release does.
+     * Empty until the agent reports.
      * @maxItems 256
      */
   readonly machines: readonly MachineUpgradeProgress[];

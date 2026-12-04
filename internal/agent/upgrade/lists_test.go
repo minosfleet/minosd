@@ -41,7 +41,7 @@ func TestEveryReasonHasItsEnd(t *testing.T) {
 	before := []Reason{ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 		ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown, ReasonK8sNotSupported,
 		ReasonSchematic, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller,
-		ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller}
+		ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller, ReasonRights}
 	for _, r := range Reasons {
 		if got := endOf(r).refusal(); got != slices.Contains(before, r) {
 			t.Errorf("%q: a refusal %v", r, got)

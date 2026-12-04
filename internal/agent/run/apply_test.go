@@ -11,10 +11,13 @@ import (
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
-func (s *scripted) ApplyPoll(_ context.Context, epoch uint64, stream string) (linkclient.ApplyOffer, bool, error) {
+func (s *scripted) Poll(_ context.Context, epoch uint64, stream string, upgrades bool) (linkclient.ApplyOffer, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.note("poll epoch=%d stream=%s", epoch, stream)
+	if upgrades {
+		s.upgradePolls++
+	}
 	if s.pollErr != nil {
 		return linkclient.ApplyOffer{}, false, s.pollErr
 	}
@@ -23,6 +26,10 @@ func (s *scripted) ApplyPoll(_ context.Context, epoch uint64, stream string) (li
 	}
 	o := s.offers[0]
 	s.offers = s.offers[1:]
+	if !upgrades && (o.Upgrade != nil || o.Resume != nil) {
+		// As the link's client reads it for an agent that runs none.
+		return linkclient.ApplyOffer{}, false, linkclient.ErrBadAnswer
+	}
 	return o, true, nil
 }
 

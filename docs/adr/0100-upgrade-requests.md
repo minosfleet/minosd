@@ -103,3 +103,5 @@ nothing of for ten minutes ends `agentLost`. No agent of this release says
 `agentCannotUpgrade`. Whether `drain: false` or `allowTwoControlPlanes:
 true` needs more than the operator role is still open: decided with the
 agent's engine.
+
+Later: 2026-12-04, the manage agent of this release says `upgrade_requests` and runs upgrade requests ([ADR-0107](0107-upgrade-wiring.md)); the hub refuses a create with `agentCannotUpgrade` only until the agent has said it.

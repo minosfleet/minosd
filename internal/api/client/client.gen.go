@@ -5494,7 +5494,7 @@ type UpgradeRelation string
 // runs at a time.
 //
 // A request is made only for a cluster whose agent said in its session that it runs upgrade
-// requests. No agent of this release says so: the hub refuses every upgrade request with
+// requests. Until it has, the hub refuses an upgrade request with
 // agentCannotUpgrade.
 type UpgradeRequest struct {
 	// AllowPreRelease The request allows toVersion to be a pre-release (`v1.15.0-beta.1`).
@@ -5532,7 +5532,7 @@ type UpgradeRequest struct {
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Machines The machines of the rollout as the agent last reported them, in the order the agent takes them.
-	// Empty until an agent reports: no agent of this release does.
+	// Empty until the agent reports.
 	Machines []MachineUpgradeProgress `json:"machines"`
 
 	// PauseAfterFirstWorker The agent stops after the first worker (paused) until a caller resumes the request.
@@ -7504,8 +7504,8 @@ type ClientInterface interface {
 	// with the request, pending; poll it or follow the event stream until its state is final. A
 	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-	// the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
-	// them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+	// the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+	// says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
 	// ended are deleted.
 	CreateUpgradeRequestWithBody(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -7516,8 +7516,8 @@ type ClientInterface interface {
 	// with the request, pending; poll it or follow the event stream until its state is final. A
 	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-	// the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
-	// them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+	// the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+	// says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
 	// ended are deleted.
 	CreateUpgradeRequest(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, body CreateUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -8992,8 +8992,8 @@ func (c *Client) ListUpgradeRequests(ctx context.Context, clusterId string, para
 // with the request, pending; poll it or follow the event stream until its state is final. A
 // request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 // not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-// the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
-// them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+// the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+// says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
 // ended are deleted.
 func (c *Client) CreateUpgradeRequestWithBody(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateUpgradeRequestRequestWithBody(c.Server, clusterId, params, contentType, body)
@@ -9014,8 +9014,8 @@ func (c *Client) CreateUpgradeRequestWithBody(ctx context.Context, clusterId str
 // with the request, pending; poll it or follow the event stream until its state is final. A
 // request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 // not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-// the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
-// them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+// the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+// says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
 // ended are deleted.
 func (c *Client) CreateUpgradeRequest(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, body CreateUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateUpgradeRequestRequest(c.Server, clusterId, params, body)
@@ -15889,8 +15889,8 @@ type ClientWithResponsesInterface interface {
 	// with the request, pending; poll it or follow the event stream until its state is final. A
 	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-	// the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
-	// them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+	// the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+	// says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
 	// ended are deleted.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -15903,8 +15903,8 @@ type ClientWithResponsesInterface interface {
 	// with the request, pending; poll it or follow the event stream until its state is final. A
 	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-	// the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
-	// them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+	// the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+	// says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
 	// ended are deleted.
 	CreateUpgradeRequestWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, body CreateUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUpgradeRequestResponse, error)
 
@@ -24779,8 +24779,8 @@ func (c *ClientWithResponses) ListUpgradeRequestsWithResponse(ctx context.Contex
 // with the request, pending; poll it or follow the event stream until its state is final. A
 // request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 // not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-// the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
-// them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+// the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+// says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
 // ended are deleted.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -24799,8 +24799,8 @@ func (c *ClientWithResponses) CreateUpgradeRequestWithBodyWithResponse(ctx conte
 // with the request, pending; poll it or follow the event stream until its state is final. A
 // request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 // not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
-// the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
-// them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+// the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+// says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
 // ended are deleted.
 func (c *ClientWithResponses) CreateUpgradeRequestWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeRequestParams, body CreateUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUpgradeRequestResponse, error) {
 	rsp, err := c.CreateUpgradeRequest(ctx, clusterId, params, body, reqEditors...)

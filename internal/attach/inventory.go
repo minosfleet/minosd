@@ -59,7 +59,7 @@ var TheNamespace = Object{
 // the order in which it deletes them.
 var Objects = []Object{
 	{"apps/v1", "Deployment", Namespace, AgentName, "attach",
-		"the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself"},
+		"the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself. In the manage mode its pod also tolerates a cordoned node (`node.kubernetes.io/unschedulable`, `NoSchedule`, as a DaemonSet pod does), so that after the upgrade of the machine it runs on, which goes last with its node cordoned, it comes back to that machine and the request is finished; the observe Deployment tolerates nothing"},
 	{"rbac.authorization.k8s.io/v1", "RoleBinding", Namespace, ManageRBAC, "attach",
 		"only in the manage mode, from `manage.yaml`, which the owner applies: gives the Role below to the agent's service account"},
 	{"rbac.authorization.k8s.io/v1", "Role", Namespace, ManageRBAC, "attach",
@@ -204,9 +204,16 @@ func InventoryMarkdown(line Line) string {
 const CordonLeft = "**Left by a stopped upgrade, in the manage mode only; stays after detach.** A node's cordon " +
 	"(`spec.unschedulable`), when an upgrade request with a drain stopped and the node could not be uncordoned " +
 	"(the agent's log says so), when the cordon's answer was not heard before the agent's session ended (`cordoning`: " +
-	"a takeover does not know who cordoned it, and leaves it), or when the agent lost its rights during the drain " +
-	"(`minosctl manage off`). A node cordoned before the request stays cordoned by design. Detach does not " +
-	"uncordon nodes: `kubectl uncordon NODE` does."
+	"a takeover does not know who cordoned it, and leaves it), when the agent lost its rights during the drain " +
+	"(`minosctl manage off`), or when a run lost its session or Lease and no later session took the request over " +
+	"(the request then ends `agentLost`). A node cordoned before the request stays cordoned by design. Detach does not " +
+	"uncordon nodes: `kubectl uncordon NODE` does. And the new version on a machine's other boot slot, when the " +
+	"request stopped after its install and before its reboot (`installedNotRebooted`): the installer made that slot the " +
+	"one to boot, so the machine boots the new version at its next reboot, whoever reboots it. To stay on the version " +
+	"it runs, `talosctl rollback --nodes NODE` sets the running slot back as the one to boot and reboots the machine " +
+	"at once (Talos's rollback flips the boot default, with GRUB and systemd-boot alike: read in the source of Talos " +
+	"1.13.12 and 1.14.6), with no cordon, no drain and no etcd check: on a control plane, pick the moment and drain " +
+	"it yourself first; or upgrade it with `talosctl upgrade` to the version you want."
 
 // How detach removes an object of the inventory, as the web interface
 // names it.

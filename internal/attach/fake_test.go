@@ -108,6 +108,11 @@ type fakeCluster struct {
 	// returns: for shapes the model cannot hold.
 	rawConfig map[string]string
 
+	// beforeStore changes, by "Kind/name", an applied object before the
+	// API server keeps it: a field another manager holds, which an apply
+	// does not take away.
+	beforeStore func(key string, doc map[string]any)
+
 	// afterPatch changes what a machine holds after Talos took a patch: a
 	// Talos that does not give what the patch asked for.
 	afterPatch func(*nodeConf)
@@ -1319,6 +1324,9 @@ func (f *fakeCluster) apply(file string, stdin []byte, force bool) ([]byte, erro
 		}
 		f.seen = append(f.seen, content)
 		key := d.Kind + "/" + d.Metadata.Name
+		if f.beforeStore != nil {
+			f.beforeStore(key, doc)
+		}
 		if other, ok := f.otherManager[key]; ok {
 			if !force {
 				conflicts = append(conflicts, fmt.Sprintf("Apply failed with 1 conflict: conflict with %q: %s", other, key))
