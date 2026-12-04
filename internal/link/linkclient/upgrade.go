@@ -3,6 +3,7 @@ package linkclient
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"regexp"
 	"time"
 
@@ -45,6 +46,13 @@ type UpgradeOffer struct {
 	// AllowTwoControlPlanes lets the run go on a cluster of two control
 	// planes.
 	AllowTwoControlPlanes bool
+	// Last, for a takeover, is the last report the hub took of each
+	// machine from an earlier session of the agent: the run goes on from
+	// each machine's state. Empty for a run no session began.
+	Last []UpgradeMachineStep
+	// Resumed, for a takeover, says that a caller resumed the run's pause
+	// after its first worker already.
+	Resumed bool
 }
 
 // UpgradeResume is the resume of the upgrade request the agent paused.
@@ -59,7 +67,41 @@ var (
 	// upgradeWordForm is the form of a state or a reason; that it is of
 	// its closed list is the hub's to hold.
 	upgradeWordForm = regexp.MustCompile(`^[A-Za-z]{1,32}$`)
+	// releaseForm is a version a machine ran, as a report carries it.
+	releaseForm = regexp.MustCompile(`^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-(alpha|beta|rc)\.(0|[1-9][0-9]{0,2}))?$`)
 )
+
+// lastSteps reads the steps of a takeover: each machine by its address,
+// once, at most maxChosen, its words, version and digest in their forms
+// and its times not before the epoch. ok is false for any other.
+func lastSteps(in []*linkv1alpha1.UpgradeMachineStep) ([]UpgradeMachineStep, bool) {
+	if len(in) > maxChosen {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	var out []UpgradeMachineStep
+	for _, m := range in {
+		a, err := netip.ParseAddr(m.GetMachine())
+		if err != nil || a.Zone() != "" || a.String() != m.GetMachine() || seen[m.GetMachine()] ||
+			!upgradeWordForm.MatchString(m.GetState()) || (m.GetReason() != "" && !upgradeWordForm.MatchString(m.GetReason())) ||
+			(m.GetFromVersion() != "" && !releaseForm.MatchString(m.GetFromVersion())) ||
+			(m.GetInstalledDigest() != "" && !digestForm.MatchString(m.GetInstalledDigest())) ||
+			m.GetStartedMicros() < 0 || m.GetEndedMicros() < 0 {
+			return nil, false
+		}
+		seen[m.GetMachine()] = true
+		st := UpgradeMachineStep{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
+			FromVersion: m.GetFromVersion(), InstalledDigest: m.GetInstalledDigest()}
+		if us := m.GetStartedMicros(); us > 0 {
+			st.Started = time.UnixMicro(us).UTC()
+		}
+		if us := m.GetEndedMicros(); us > 0 {
+			st.Ended = time.UnixMicro(us).UTC()
+		}
+		out = append(out, st)
+	}
+	return out, true
+}
 
 // The bounds of an offer's drain timeout, in seconds: the API's.
 const (
@@ -78,12 +120,19 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer) (ApplyOffer, bool, error) {
 		len(o.GetToVersion()) > maxVersion || !versionForm.MatchString(o.GetToVersion()),
 		len(o.GetMachines()) > 0 && !chosenForm(o.GetMachines()),
 		(c != 0 && p != 0) || c > MaxBatch || p > MaxBatch,
-		o.GetDrainTimeoutSeconds() < minDrainSeconds || o.GetDrainTimeoutSeconds() > maxDrainSeconds:
+		o.GetDrainTimeoutSeconds() < minDrainSeconds || o.GetDrainTimeoutSeconds() > maxDrainSeconds,
+		// Resumed says something only of a takeover.
+		o.GetResumed() && len(o.GetLast()) == 0:
+		return ApplyOffer{}, false, ErrBadAnswer
+	}
+	last, ok := lastSteps(o.GetLast())
+	if !ok {
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
 	return ApplyOffer{Upgrade: &UpgradeOffer{Request: o.GetRequest(), ToVersion: o.GetToVersion(), Machines: append([]string(nil), o.GetMachines()...),
 		BatchCount: int(c), BatchPercent: int(p), Drain: o.GetDrain(), DrainTimeout: time.Duration(o.GetDrainTimeoutSeconds()) * time.Second,
-		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes()}}, true, nil
+		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes(),
+		Last: last, Resumed: o.GetResumed()}}, true, nil
 }
 
 func upgradeResume(r *linkv1alpha1.UpgradeResume) (ApplyOffer, bool, error) {

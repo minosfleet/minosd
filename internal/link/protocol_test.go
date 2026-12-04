@@ -95,8 +95,13 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// of the installer before it changes any machine. Its resume
 		// ("upgrade_resume") lets a run the agent paused after its first
 		// worker go on, only after a caller resumed it, and only to the
-		// session the request was given to.
-		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request upgrade.allow_two_control_planes upgrade.batch_count upgrade.batch_percent upgrade.drain upgrade.drain_timeout_seconds upgrade.kind upgrade.machines upgrade.pause_after_first_worker upgrade.request upgrade.to_version upgrade_resume.request",
+		// session the request was given to. A takeover adds what the hub
+		// took of the run from an earlier session ("upgrade.last", states
+		// and reasons of closed lists, versions, times and digests the
+		// agent reported itself) and whether the pause was resumed
+		// ("upgrade.resumed"): the agent goes on from there, it is asked
+		// nothing new.
+		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request upgrade.allow_two_control_planes upgrade.batch_count upgrade.batch_percent upgrade.drain upgrade.drain_timeout_seconds upgrade.kind upgrade.last.control_plane upgrade.last.ended_micros upgrade.last.from_version upgrade.last.installed_digest upgrade.last.machine upgrade.last.reason upgrade.last.started_micros upgrade.last.state upgrade.machines upgrade.pause_after_first_worker upgrade.request upgrade.resumed upgrade.to_version upgrade_resume.request",
 		// The receipt of a report with "stop" (the owner canceled, or the
 		// hub no longer follows the request), "fenced", or "unknown"
 		// (stop and report no more).
