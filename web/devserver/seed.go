@@ -115,6 +115,9 @@ func seed(srv *memory.Server, fleet string, now time.Time) error {
 		if err := seedApply(srv, now); err != nil {
 			return err
 		}
+		if err := seedUpgrades(srv, now); err != nil {
+			return err
+		}
 		return seedAccess(srv)
 	case "large":
 		// Enough clusters for a list that must page and keep its rows
@@ -205,7 +208,7 @@ func observation(clusterID string, c demoCluster, i int, now time.Time) memory.O
 		if j >= c.size-c.notReady {
 			ready = false
 		}
-		uids[j] = fmt.Sprintf("uuid-%s-%03d", c.name, j)
+		uids[j] = machineUID(c.name, j)
 		bootedAt := booted.Add(time.Duration(j) * time.Minute)
 		o.Machines = append(o.Machines, memory.ObservedMachine{UID: uids[j], Machine: server.Machine{
 			Hostname:   host,
@@ -213,7 +216,7 @@ func observation(clusterID string, c demoCluster, i int, now time.Time) memory.O
 			Versions:   server.MachineVersions{Talos: talos, Kernel: ptr("6.18.2-talos"), Kubelet: ptr(c.kube), Extensions: []server.MachineExtension{{Name: "siderolabs/iscsi-tools", Version: "v0.2.0"}}},
 			Stage:      stage,
 			Ready:      ready,
-			Addresses:  []string{fmt.Sprintf("10.%d.%d.%d", 20+i, j/250, 10+j%250)},
+			Addresses:  []string{machineAddress(i, j)},
 			BootedAt:   &bootedAt,
 			LastSeenAt: now.Add(-time.Duration(i%10) * time.Second),
 		}})
@@ -254,6 +257,24 @@ func observation(clusterID string, c demoCluster, i int, now time.Time) memory.O
 		})
 	}
 	return o
+}
+
+// machineAddress is the address of a machine of a demo cluster: the
+// cluster's place in its fleet, then the machine's.
+func machineAddress(i, j int) string {
+	return fmt.Sprintf("10.%d.%d.%d", 20+i, j/250, 10+j%250)
+}
+
+// machineUID is the id an agent gives a machine of a cluster of the demo
+// fleet: its address, as a real agent names a machine by the address it
+// reads it at, so that the hub's id of the machine is the one an upgrade
+// report names (memory.MachineID of the address). Clusters outside the demo
+// fleet keep an id of their own.
+func machineUID(cluster string, j int) string {
+	if i := slices.IndexFunc(demoFleet, func(d demoCluster) bool { return d.name == cluster }); i >= 0 {
+		return machineAddress(i, j)
+	}
+	return fmt.Sprintf("uuid-%s-%03d", cluster, j)
 }
 
 // components are the system components of a demo cluster: the control

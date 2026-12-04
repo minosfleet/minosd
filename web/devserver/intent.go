@@ -145,7 +145,7 @@ func seedIntents(srv *memory.Server, now time.Time) error {
 				if err != nil {
 					return err
 				}
-				mid := memory.MachineID(id, fmt.Sprintf("uuid-%s-%03d", c.name, j))
+				mid := memory.MachineID(id, machineUID(c.name, j))
 				owner := map[string]string{}
 				for _, l := range layers {
 					if l.machineID != mid && (l.role == "" || l.role != roleOf(host)) {
@@ -244,7 +244,7 @@ func seedLayers(ctx context.Context, srv *memory.Server, id string, c demoCluste
 		} else {
 			for j := range c.size {
 				if host, _ := hostAndTalos(c, j); host == l.host {
-					mid = memory.MachineID(id, fmt.Sprintf("uuid-%s-%03d", c.name, j))
+					mid = memory.MachineID(id, machineUID(c.name, j))
 				}
 			}
 			if mid == "" {

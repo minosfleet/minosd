@@ -17,6 +17,9 @@ package main
 //	POST /dev/clusters/{id}/mode/{mode}   the agent says it observes or manages (observe, manage)
 //	POST /dev/clusters/{id}/apply/{step}  the agent reports a step of the newest unfinished apply
 //	                                      request (take, run, stop, done, fail, refuse, unsure, lost, nottaken)
+//	POST /dev/clusters/{id}/runs-upgrades   the agent says, in a new session, that it runs upgrade requests
+//	POST /dev/clusters/{id}/upgrade/{step}  the agent reports a step of the newest unfinished upgrade
+//	                                        request (take, run, pause, done, rollback, stop)
 
 import (
 	"context"
@@ -61,6 +64,12 @@ func devHandler(srv *memory.Server) http.Handler {
 	})
 	mux.HandleFunc("POST /dev/clusters/{id}/apply/{step}", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, reportApply(srv, r.PathValue("id"), r.PathValue("step"), time.Now().UTC()))
+	})
+	mux.HandleFunc("POST /dev/clusters/{id}/runs-upgrades", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, srv.SetAgentUpgrades(r.PathValue("id"), true))
+	})
+	mux.HandleFunc("POST /dev/clusters/{id}/upgrade/{step}", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, reportUpgrade(srv, r.PathValue("id"), r.PathValue("step"), time.Now().UTC()))
 	})
 	return mux
 }
