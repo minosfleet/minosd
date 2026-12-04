@@ -284,7 +284,7 @@ func TestAPollAnsweredFencedFencesAtOnce(t *testing.T) {
 
 // A run cut by its silence fence in a session that still holds ends that
 // session and reports no end: a hub refuses an end "canceled" nobody asked
-// for, and its takeover gives the request to the next session (D159).
+// for, and its takeover gives the request to the next session.
 func TestASilenceFenceEndsTheSessionAndReportsNoEnd(t *testing.T) {
 	// A fresh request fenced before any report of it was taken keeps the
 	// session (TestAFreshRequestFencedBeforeAnyReportRunsAgainInTheSession).
