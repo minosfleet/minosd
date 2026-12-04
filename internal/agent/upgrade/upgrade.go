@@ -281,6 +281,22 @@ type Control struct {
 	// blocks until the run may go on (nil) or must stop (an error). nil,
 	// with a request that pauses, stops the run there.
 	Resume func(context.Context) error
+	// Taken is asked after a machine was reported rebooting and before it
+	// is asked to reboot: it blocks until a report given after the call
+	// began was taken by whoever follows the run, without a stop. An
+	// error, or a call-off meanwhile, and the machine is not rebooted: it
+	// ends installed and not rebooted. The agent's own pod ends with its
+	// machine's reboot, so the next session can take the run over only
+	// from a report that says rebooting. nil asks nothing.
+	Taken func(context.Context) error
+	// Fence, when not nil, ends when this process may change no machine
+	// any more: its Lease was lost, or whoever follows the run can no
+	// longer have heard of it in time. What the run otherwise takes to its
+	// end whatever a call-off says (an install begun, the reboot and the
+	// wait for it, the gates, the uncordon, the give-back of a cordon)
+	// ends with it, and no call that changes a machine or a node begins
+	// after it. The run's context must end with it too. nil never ends.
+	Fence context.Context
 }
 
 // Machine is a machine as Nodes is told it: its address and the host name

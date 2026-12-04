@@ -1,0 +1,58 @@
+package upgrade
+
+import (
+	"github.com/minosfleet/minosd/internal/link/linkclient"
+)
+
+// RequestOf is the request an offer of the link gives: its target, its
+// machines, its batches, its drain and pause, and, for a takeover, the last
+// step of each machine the hub kept and whether its pause was resumed.
+// A word of a step that is not of the engine's closed lists is carried as
+// it is: the run refuses the request for it (requestNotValid) before any
+// machine changes.
+func RequestOf(o linkclient.UpgradeOffer) Request {
+	r := Request{
+		ToVersion: o.ToVersion, Machines: append([]string(nil), o.Machines...),
+		BatchCount: o.BatchCount, BatchPercent: o.BatchPercent,
+		Drain: o.Drain, DrainTimeout: o.DrainTimeout,
+		PauseAfterFirstWorker: o.PauseAfterFirstWorker, AllowTwoControlPlanes: o.AllowTwoControlPlanes,
+	}
+	// Last and resumed say something only of a takeover. A takeover whose
+	// Last is empty runs as a new request: every machine pending.
+	if !o.Takeover {
+		return r
+	}
+	r.Resumed = o.Resumed
+	for _, s := range o.Last {
+		r.Last = append(r.Last, MachineStep{Machine: s.Machine, ControlPlane: s.ControlPlane, State: State(s.State), Reason: Reason(s.Reason),
+			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest})
+	}
+	return r
+}
+
+// phases are the link's phases of the engine's.
+var phases = map[Phase]linkclient.UpgradePhase{
+	PhaseRunning: linkclient.UpgradeRunning,
+	PhasePaused:  linkclient.UpgradePaused,
+	PhaseEnded:   linkclient.UpgradeEnded,
+}
+
+// ProgressOf is a report of the run in the link's form, for the request
+// named. The run's end is its reason, "" when every machine runs the
+// version.
+func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
+	p := linkclient.UpgradeProgress{Request: request, Phase: phases[rep.Phase]}
+	if p.Phase == 0 {
+		// A report has a phase; one without is a run that ended.
+		p.Phase = linkclient.UpgradeEnded
+	}
+	if p.Phase == linkclient.UpgradeEnded {
+		p.Reason = string(rep.End)
+	}
+	for _, m := range rep.Machines {
+		p.Machines = append(p.Machines, linkclient.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
+			State: string(m.State), Reason: string(m.Reason), FromVersion: m.FromVersion, Started: m.Started, Ended: m.Ended,
+			InstalledDigest: m.InstalledDigest})
+	}
+	return p
+}

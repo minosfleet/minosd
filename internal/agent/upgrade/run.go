@@ -56,6 +56,9 @@ type run struct {
 	e   *Engine
 	req Request
 	ctl Control
+	// toEnd is the context of what the run takes to its end whatever a
+	// call-off says: it ends only with the fence (Control.Fence).
+	toEnd context.Context
 
 	// out orders the reports: a report is made and given under it, so an
 	// older one never follows a newer one.
@@ -75,7 +78,14 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 		return Report{Phase: PhaseEnded, End: EndRefused, Refused: ReasonBusy}
 	}
 	defer func() { <-e.running }()
-	r := &run{e: e, req: req, ctl: ctl, phase: PhaseRunning}
+	// What runs to its end whatever a call-off says ends with the fence,
+	// and with this run.
+	toEnd, endAll := context.WithCancel(context.WithoutCancel(ctx))
+	defer endAll()
+	if ctl.Fence != nil {
+		defer context.AfterFunc(ctl.Fence, endAll)()
+	}
+	r := &run{e: e, req: req, ctl: ctl, phase: PhaseRunning, toEnd: toEnd}
 	defer func() {
 		// A panic is contained; its value is never printed. A machine in a
 		// step is failed, every one not begun skipped.
@@ -401,6 +411,17 @@ func (r *run) set(en *entry, change func(s *MachineStep)) {
 	if r.ctl.Report != nil {
 		r.ctl.Report(rep)
 	}
+}
+
+// live says whether this process may still change a machine or a node:
+// the fence has not ended. Every call that changes one is asked after it,
+// right before the call, so that none begins after the fence (the fakes of
+// the tests, like a client whose context ended, are not trusted to refuse).
+func (r *run) live() bool {
+	if r.ctl.Fence != nil && r.ctl.Fence.Err() != nil {
+		return false
+	}
+	return r.toEnd.Err() == nil
 }
 
 // state reads a machine's state.
