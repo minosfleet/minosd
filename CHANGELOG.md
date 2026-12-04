@@ -5,6 +5,24 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### API
+
+- An upgrade request may name the image factory schematic of every chosen
+  machine's installer (`schematic`) and acknowledge that machines whose own
+  schematic differs change their extensions (`schematicOverride`). The
+  installer still comes from the factory, its signature checked for that
+  schematic. Without the acknowledgement the agent refuses such a machine
+  before any machine changes (`schematicNotAcknowledged`). New words: the
+  rules `notASchematic` and `overrideWithoutSchematic`, the conflict
+  `agentCannotNameSchematic` (an agent of an earlier release, which the hub
+  never gives a named schematic).
+
+### Console
+
+- The upgrade wizard's Options choose the installer's schematic:
+  Automatic, or one named and confirmed. Review and the request's page say
+  it.
+
 ### Fixed
 
 - An upgrade request is no longer refused with `schematicUnknown` on
@@ -14,6 +32,14 @@ Each release upgrades in place from the previous one. Every version has
   by default, its signature checked as any other. A machine with
   extensions and no schematic is refused with its own reason,
   `extensionsNoSchematic`, which the console says in words.
+
+### Upgrade notes
+
+- The store's schema moves to version 31 at the hub's start (two columns of
+  upgrade requests, one of clusters).
+- A request that names a schematic needs an agent of this release: an
+  earlier agent is refused with `agentCannotNameSchematic` until it is
+  updated. Requests without a schematic work with either.
 
 ## 0.2.0-alpha.6
 

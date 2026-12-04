@@ -597,10 +597,15 @@ side.
    hub records it at every Hello, true only in the manage mode, false when
    the Hello does not say it; when it is false, the cluster's open request
    fails `notTaken` (pending) or `agentLost` (given to an agent). A
-   `Session` says `upgrade_requests` when the hub takes them.
+   `Session` says `upgrade_requests` when the hub takes them. With it the
+   agent says `upgrade_schematic` when it takes a request's named
+   schematic; the hub records it with `upgrade_requests`, and gives a
+   request that names a schematic only to a session whose `Hello` said
+   both (an agent that does not know the field would install each
+   machine's own schematic).
 2. `ApplyPoll` answers `Upgrade(request, kind, to_version, machines,
    batch, drain, drain timeout, pause after the first worker, two control
-   planes)` only to a session whose `Hello` said the manage mode and
+   planes, schematic, schematic override)` only to a session whose `Hello` said the manage mode and
    `upgrade_requests` (the word counts only while that session is the
    cluster's), under the setting `onRequest`, only when it gives no apply
    request or agent update and none of the cluster's is open; while an
