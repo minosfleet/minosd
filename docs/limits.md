@@ -504,7 +504,11 @@ In this version:
   fields the manage mode may change, and of them only values safe by type.
   Free text, lists and every other field of a machine's configuration stay
   with the owner. An intent holds at most 100 layers, so a proposal holds
-  at most 100: past it the layers of one machine are not proposed
+  at most 100: past it the layers of one machine are not proposed. The hub
+  keeps what an import needs only within bounds: 4096 settings, 32,768
+  settings set over all machines (128 a machine on 256 machines) and 1 MiB
+  of values in clear; a cluster past any of them gets 409 `tooMany`, and
+  the hub then keeps none of it
   ([the hub](hub.md#import-from-the-cluster)).
 - **The key of the hub's link CA is a file outside the store**, so a
   backup of the store holds nothing of it. When that key is lost, every

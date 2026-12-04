@@ -64,13 +64,18 @@ which the agent does not send today.
   (`notReported`) until the agent reports again.
 - The stored settings document grows with the machine of each value: it is
   bounded by 4096 settings, 32,768 machine positions and 1 MiB of values
-  in clear, past which the import says `tooMany`; the worst report inside
-  the bounds is measured by a test.
-- The console keeps the proposal it read first: after a save that fails
-  part way the page stays, says how many parts were saved, and saving again
-  sends the same requests with the same idempotency keys, so the parts
-  saved before are answered as they were. The save button names the
-  versions it will take, after the newest the cluster ever had.
+  in clear, past which the import says `tooMany` and the hub keeps none of
+  the facts; the worst report inside the bounds is measured by a test.
+- The console reads the proposal afresh at each opening of the page and
+  keeps the one it read: once shown the page stays, whatever later reads
+  do. After a save that fails part way it says how many parts were saved,
+  which part failed and the hub's words; it offers to save again only when
+  the hub did not answer or failed itself, and saving again sends the same
+  requests with the same idempotency keys, so the parts saved before are
+  answered as they were. A 409 before the page saved anything is no
+  proposal. The save button names the versions it will take, after the
+  newest the cluster ever had; when the versions cannot be read it names
+  none ("Save 2 parts").
 - Not done: the parts are not run through Talos's validation per line
   (`validateIntentText`), only the checks of a save; the texts of all
   layers together (1 MiB per cluster) are not bounded by the proposal, so

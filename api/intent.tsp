@@ -1822,7 +1822,11 @@ enum IntentImportConflict {
   /** The agent has not reported the cluster's settings to this hub since it began keeping what an import needs. */
   notReported,
 
-  /** The agent's last report read no machine's settings: each machine's Talos line has no list of settings, or its configuration could not be read. */
+  /**
+   * The agent's last report holds no machine's settings: each machine's Talos line has no list of
+   * settings, or its configuration could not be read, or the agent is older than the hub and sends
+   * none.
+   */
   noMachineRead,
 
   /** The agent's last report did not read the settings of every machine (the detail counts them). */
