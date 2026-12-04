@@ -94,16 +94,9 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		if err := h.srv.ReportAgentUpdate(au.Id, "noRight"); err != nil {
 			t.Fatal(err)
 		}
-		// An upgrade request, so that its reads, cancel and resume have
-		// one: canceled before the apply request, which is not made while
-		// one is open.
-		up := upgradeRequestOf(t, h, cl.Id)
-		if c, err := h.c.CancelUpgradeRequestWithResponse(ctx, cl.Id, up.Id); err != nil || c.StatusCode() != http.StatusOK {
-			t.Fatalf("cancel the upgrade request: %v", err)
-		}
-		ar := newApplyRequest(t, h, cl.Id, 1)
-		// A layer of the intent, made after the apply request at version 1, so that its reads, replace and delete have one.
-		layer := newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("guarded")})
+		// A join token and an attach link, made before the agent says in its
+		// session that it runs upgrade requests: a link is not made for a
+		// cluster whose agent is bound to the hub.
 		jt, err := h.c.CreateJoinTokenWithResponse(ctx, cl.Id, nil, client.JoinTokenCreate{ExpiresAt: later(time.Hour)})
 		if err != nil {
 			t.Fatal(err)
@@ -114,6 +107,16 @@ func TestNoCredentialNoAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "attach link", al.StatusCode(), http.StatusCreated, al.Body)
+		// An upgrade request, so that its reads, cancel and resume have
+		// one: canceled before the apply request, which is not made while
+		// one is open.
+		up := upgradeRequestOf(t, h, cl.Id)
+		if c, err := h.c.CancelUpgradeRequestWithResponse(ctx, cl.Id, up.Id); err != nil || c.StatusCode() != http.StatusOK {
+			t.Fatalf("cancel the upgrade request: %v", err)
+		}
+		ar := newApplyRequest(t, h, cl.Id, 1)
+		// A layer of the intent, made after the apply request at version 1, so that its reads, replace and delete have one.
+		layer := newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("guarded")})
 		user := createUser(t, h, "guarded-user")
 		binding, err := h.c.CreateRoleBindingWithResponse(ctx, nil, client.RoleBindingCreate{Subject: client.Subject{Kind: client.SubjectKindUser, Id: user.Id}, Role: client.Viewer, Scope: client.ScopeFleet, ClusterIds: []string{}})
 		if err != nil {

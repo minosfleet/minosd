@@ -111,6 +111,7 @@ type Cluster struct {
 	AgentRemovalsEpoch int64
 	AgentBatchesEpoch  int64
 	AgentUpgrades      bool
+	AgentUpgradesEpoch int64
 }
 
 type ClusterComponent struct {
@@ -374,6 +375,8 @@ type UpgradeRequest struct {
 	EndedAt               sql.NullInt64
 	Machines              string
 	ResumeAsked           bool
+	AgentEnded            bool
+	CancelAt              sql.NullInt64
 }
 
 type User struct {

@@ -1615,21 +1615,35 @@ cancels the cluster's open requests, and an agent that says it observes
 fails them (`agentObserves`).
 
 **The agent's side.** At every Hello the hub records whether the agent
-says, in the manage mode, that it runs upgrade requests; when it does not
-(an agent rolled back to an image without them), the cluster's open
-request fails: `notTaken` when the agent was not given it, `agentLost`
-when it was. The hub gives a request to the agent in the reply of its
-poll, only when no apply request or agent update of the cluster is open,
-and only to the session it gave it to first; the agent reports each
-machine (its state, a reason word, the version it ran, its start and end,
-the digest of the installer it installed), its pause after the first
-worker and its end. A `resume` reaches a paused agent in the reply of its
-next poll. A request still `pending` after thirty minutes fails `notTaken`
-before it is ever given, so that one made long ago is never run by
-surprise; one given to the agent that it says nothing of for ten minutes
-fails `agentLost`. Reads show both at once; the hub records them with
-their audit entries when it next touches the cluster, and its sweep does
-when nobody does.
+says, in the manage mode, that it runs upgrade requests, and in which
+session: the word counts only while that session is the cluster's. When a
+Hello does not say it (an agent rolled back to an image without them), the
+cluster's open request fails: `notTaken` when the agent was not given it,
+`agentLost` when it was. The hub gives a request to the agent in the reply
+of its poll, only when no apply request or agent update of the cluster is
+open (and gives neither while an upgrade request is open), and only to the
+session it gave it to first: asked for from another session, a request not
+yet taken fails `agentLost` at once. The agent changes no machine until
+the hub took a report of the request without asking it to stop; a cancel
+before that ends the request `canceled` at the agent's next poll, with
+nothing done. The agent reports each machine (its state, a reason word,
+the version it ran, its start and end, the digest of the installer it
+installed), its pause after the first worker and its end; an end is
+`done` only when the report names every machine of the request, each
+`done` or `alreadyAt`. A `resume` reaches a paused agent in the reply of
+its next poll in that session; if the session is gone nothing takes it,
+and the request fails `agentLost` ten minutes after the agent last
+reported it. A request still `pending` after thirty minutes fails
+`notTaken` before it is ever given, so that one made long ago is never run
+by surprise (an agent may be given a request up to thirty minutes after it
+was made, and begin it up to ten minutes later); one given to the agent
+that it says nothing of for ten minutes fails `agentLost`, and so does a
+canceled one whose end the agent does not report within its
+`drainTimeoutSeconds` and ten minutes. What the agent reports of a request
+the hub ended this way is still kept, until the agent's own report of its
+end. Reads show the ends at once; the hub records them with their audit
+entries when it next touches the cluster, and its sweep does when nobody
+does.
 
 **Who.** Operators of the cluster make, cancel and resume; its viewers
 read and list them (`GET .../upgrade-requests`, newest first, filtered by

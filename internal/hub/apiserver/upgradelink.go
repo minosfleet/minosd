@@ -91,8 +91,15 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 	if err != nil {
 		return nil, err
 	}
-	if c.AgentUpgrades != upgrades {
-		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, upgrades); err != nil {
+	// The word is bound to this session: a later Hello through a hub that
+	// does not record it leaves another epoch active, and the word no
+	// longer counts.
+	said := int64(0)
+	if upgrades {
+		said = epoch
+	}
+	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades {
+		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said); err != nil {
 			return nil, err
 		}
 	}
@@ -132,7 +139,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if len(open) == 0 || c.AgentMode != store.AgentManage || !c.AgentUpgrades {
+	if len(open) == 0 || c.AgentMode != store.AgentManage || c.AgentUpgradesEpoch != epoch {
 		return nil, nil, u.announce(e), nil
 	}
 	r := &open[0]
@@ -152,6 +159,8 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	case server.UpgradeRunning:
 		// The agent runs it, or waits paused: the resume a caller asked
 		// for, until the agent says that it went on.
+		// Only to the session it was given to (held above), and never once
+		// a caller asked to cancel it.
 		if r.ResumeAsked && !r.CancelRequested {
 			return nil, &linkv1alpha1.UpgradeResume{Request: r.ID}, u.announce(e), nil
 		}
@@ -161,7 +170,10 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	case server.UpgradeSent:
 		if r.CancelRequested {
 			// The agent asks in the session it was given the request in and
-			// has not said that it runs it: the cancel ends it.
+			// has not said that it runs it: the cancel ends it, and it is
+			// never given again. The agent changes no machine before a report
+			// of the request was taken without stop, so nothing was done;
+			// what it reports afterwards is kept until its own end.
 			if err := e.end(ctx, q, r, string(server.UpgradeCanceled), string(server.UpgradeReasonCanceled), now); err != nil {
 				return nil, nil, nil, err
 			}
@@ -229,6 +241,10 @@ func upgradeRefusedReport(rule string) error {
 	return fmt.Errorf("%w: %w: %s", content.ErrRefused, ErrUpgradeReportRefused, rule)
 }
 
+// talosRelease is the version a machine reports in the form Talos releases
+// it: "v" and three numbers, and only an alpha, beta or rc pre-release.
+var talosRelease = regexp.MustCompile(`^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-(alpha|beta|rc)\.(0|[1-9][0-9]{0,2}))?$`)
+
 // installerDigest is the form of the digest of an installer image.
 var installerDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
@@ -279,7 +295,7 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 		if !server.MachineUpgradeState(m.GetState()).Valid() {
 			return nil, upgradeRefusedReport("a state that is not one of the list")
 		}
-		if v := m.GetFromVersion(); v != "" && versionRule(v, true) != "" {
+		if v := m.GetFromVersion(); v != "" && !talosRelease.MatchString(v) {
 			return nil, upgradeRefusedReport("a version that is not one")
 		}
 		if d := m.GetInstalledDigest(); d != "" && !installerDigest.MatchString(d) {
@@ -297,8 +313,8 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 // upgradeChosen holds the machines of a report to the request's choice: a
 // request of every machine has no notChosen machine; one limited to chosen
 // machines names the others only as notChosen and its chosen machines never
-// so, and the report of its end without a reason names every chosen one.
-func upgradeChosen(steps []upgradeMachine, chosen []string, ended bool, reason string) error {
+// so.
+func upgradeChosen(steps []upgradeMachine, chosen []string) error {
 	for _, st := range steps {
 		notChosen := st.State == string(server.MachineUpgradeNotChosen)
 		switch {
@@ -310,26 +326,15 @@ func upgradeChosen(steps []upgradeMachine, chosen []string, ended bool, reason s
 			return upgradeRefusedReport("a machine the request does not name, reported as part of it")
 		}
 	}
-	if ended && reason == "" && chosen != nil {
-		for _, a := range chosen {
-			if !slices.ContainsFunc(steps, func(st upgradeMachine) bool { return st.Machine == a }) {
-				return upgradeRefusedReport("the end of a run that does not name every chosen machine")
-			}
-		}
-	}
 	return nil
 }
 
 // upgradeOfCluster holds the machines of a report to the cluster's: each is
 // a machine of the cluster's view, or one the request's reports named
 // before (a machine that reboots may be missing from a snapshot).
-func upgradeOfCluster(ctx context.Context, q store.Queries, r store.UpgradeRequest, steps []upgradeMachine) error {
+func upgradeOfCluster(r store.UpgradeRequest, ids map[string]bool, steps []upgradeMachine) error {
 	if len(steps) == 0 {
 		return nil
-	}
-	ids, err := machineIDs(ctx, q, r.ClusterID)
-	if err != nil {
-		return err
 	}
 	var before []upgradeMachine
 	if err := json.Unmarshal([]byte(r.Machines), &before); err != nil {
@@ -344,8 +349,11 @@ func upgradeOfCluster(ctx context.Context, q store.Queries, r store.UpgradeReque
 	return nil
 }
 
-// upgradeEndOf is the state a run the agent reported ended comes to.
-func upgradeEndOf(steps []upgradeMachine, reason string, cancelRequested bool) (state, why string, err error) {
+// upgradeEndOf is the state a run the agent reported ended comes to. An end
+// without a reason is done only when it is true: every machine it is to
+// upgrade is named, and each is done or ran the version already. Those
+// are the chosen machines, or every machine of the cluster's view (ids).
+func upgradeEndOf(clusterID string, steps []upgradeMachine, chosen []string, ids map[string]bool, reason string, cancelRequested bool) (state, why string, err error) {
 	switch {
 	case reason == "":
 		if len(steps) == 0 {
@@ -353,9 +361,29 @@ func upgradeEndOf(steps []upgradeMachine, reason string, cancelRequested bool) (
 		}
 		for _, st := range steps {
 			switch server.MachineUpgradeState(st.State) {
-			case server.MachineUpgradeDone, server.MachineUpgradeSkipped, server.MachineUpgradeNotChosen:
+			case server.MachineUpgradeDone, server.MachineUpgradeAlreadyAt, server.MachineUpgradeNotChosen:
 			default:
 				return "", "", upgradeRefusedReport("the end of a run that upgraded every machine, with a machine that is not done")
+			}
+		}
+		named := func(a string) bool {
+			return slices.ContainsFunc(steps, func(st upgradeMachine) bool { return st.Machine == a })
+		}
+		if chosen != nil {
+			for _, a := range chosen {
+				if !named(a) {
+					return "", "", upgradeRefusedReport("the end of a run that does not name every chosen machine")
+				}
+			}
+		} else {
+			reported := map[string]bool{}
+			for _, st := range steps {
+				reported[MachineID(clusterID, st.Machine)] = true
+			}
+			for id := range ids {
+				if !reported[id] {
+					return "", "", upgradeRefusedReport("the end of a run of every machine that does not name every machine of the cluster")
+				}
 			}
 		}
 		return string(server.UpgradeDone), "", nil
@@ -367,7 +395,7 @@ func upgradeEndOf(steps []upgradeMachine, reason string, cancelRequested bool) (
 	case upgradeRefusalBefore[reason]:
 		for _, st := range steps {
 			switch server.MachineUpgradeState(st.State) {
-			case server.MachineUpgradePending, server.MachineUpgradeSkipped, server.MachineUpgradeNotChosen:
+			case server.MachineUpgradePending, server.MachineUpgradeSkipped, server.MachineUpgradeNotChosen, server.MachineUpgradeAlreadyAt:
 			default:
 				return "", "", upgradeRefusedReport("a run refused before any machine, with a machine that was changed")
 			}
@@ -406,10 +434,14 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		return false, false, nil, err
 	}
 	ended := req.GetPhase() == linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED
-	if err := upgradeChosen(steps, chosen, ended, req.GetReason()); err != nil {
+	if err := upgradeChosen(steps, chosen); err != nil {
 		return false, false, nil, err
 	}
-	if err := upgradeOfCluster(ctx, q, *r, steps); err != nil {
+	ids, err := machineIDs(ctx, q, r.ClusterID)
+	if err != nil {
+		return false, false, nil, err
+	}
+	if err := upgradeOfCluster(*r, ids, steps); err != nil {
 		return false, false, nil, err
 	}
 	b, err := json.Marshal(steps)
@@ -420,11 +452,15 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	heard := sql.NullInt64{Int64: store.Micros(now), Valid: true}
 	if upgradeFinal(r.State) {
 		// The request is final: the agent stops. Nothing of a final request
-		// changes, except one the hub ended without the agent (lost): what
-		// the agent says of its machines is kept, so that the record says
-		// what was done.
-		if r.Reason.String == string(server.UpgradeReasonAgentLost) && len(steps) > 0 {
-			r.Machines, r.HeardAt, r.UpdatedAt = machines, heard, store.Micros(now)
+		// changes, except one the hub ended without the agent (agentLost, or
+		// a cancel before the agent said it runs it): what the agent says of
+		// its machines is kept until its own report of the end, so that the
+		// record says what was done.
+		if !r.AgentEnded && (len(steps) > 0 || ended) {
+			if len(steps) > 0 {
+				r.Machines = machines
+			}
+			r.HeardAt, r.UpdatedAt, r.AgentEnded = heard, store.Micros(now), ended
 			if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 				return false, false, nil, err
 			}
@@ -440,10 +476,11 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	r.Machines, r.UpdatedAt, r.HeardAt = machines, store.Micros(now), heard
 	switch req.GetPhase() {
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED:
-		state, why, err := upgradeEndOf(steps, req.GetReason(), r.CancelRequested)
+		state, why, err := upgradeEndOf(r.ClusterID, steps, chosen, ids, req.GetReason(), r.CancelRequested)
 		if err != nil {
 			return false, false, nil, err
 		}
+		r.AgentEnded = true
 		if err := e.end(ctx, q, r, state, why, now); err != nil {
 			return false, false, nil, err
 		}
@@ -463,6 +500,9 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 			// Only the resume, which the hub gives, lets a paused run go on.
 			return false, false, nil, upgradeRefusedReport("a run that went on from its pause without a resume")
 		}
+		// The agent went on: the resume is taken. A late copy of a report
+		// of before the pause clears it too; that fails toward waiting: the
+		// paused agent says paused again, and a caller resumes once more.
 		r.State, r.ResumeAsked = string(server.UpgradeRunning), false
 	}
 	if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {

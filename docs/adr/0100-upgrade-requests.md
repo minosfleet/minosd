@@ -90,8 +90,13 @@ poll, only to a manage agent that said it, only while no apply request or
 agent update is open, and to one session only; the agent reports each
 machine with `UpgradeProgress` (states and reasons of the closed lists,
 the version it ran, times, the installer's digest, shown as
-`installedDigest`), and a resume reaches a paused agent in the poll's
-reply. A request pending for thirty minutes ends `notTaken` (a new reason,
+`installedDigest`; a machine that ran the version already is
+`alreadyAt`, and a run is `done` only when every machine of the request is
+named done or `alreadyAt`), and a resume reaches a paused agent in the
+poll's reply. The agent changes no machine until a report of the request
+was taken without stop. The agent's word is bound to the session that
+said it, and no apply request or agent update is given while an upgrade
+request is open. A request pending for thirty minutes ends `notTaken` (a new reason,
 with a migration of the CHECK) before any offer; one the agent says
 nothing of for ten minutes ends `agentLost`. No agent of this release says
 `upgrade_requests` yet, so creates are still refused with

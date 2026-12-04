@@ -1970,6 +1970,7 @@ func (e MachineStage) Valid() bool {
 
 // Defines values for MachineUpgradeState.
 const (
+	MachineUpgradeAlreadyAt            MachineUpgradeState = "alreadyAt"
 	MachineUpgradeChecking             MachineUpgradeState = "checking"
 	MachineUpgradeCordoned             MachineUpgradeState = "cordoned"
 	MachineUpgradeDone                 MachineUpgradeState = "done"
@@ -1988,6 +1989,8 @@ const (
 // Valid indicates whether the value is a known member of the MachineUpgradeState enum.
 func (e MachineUpgradeState) Valid() bool {
 	switch e {
+	case MachineUpgradeAlreadyAt:
+		return true
 	case MachineUpgradeChecking:
 		return true
 	case MachineUpgradeCordoned:
@@ -7232,7 +7235,10 @@ type ClientInterface interface {
 
 	// ResumeUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
 	//
-	// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+	// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
+	// when it next asks for its requests, in the session the request was given to. If that session
+	// is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
+	// last reported it.
 	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
 	// it is.
 	ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -8747,7 +8753,10 @@ func (c *Client) CancelUpgradeRequest(ctx context.Context, clusterId string, id 
 
 // ResumeUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
 //
-// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
+// when it next asks for its requests, in the session the request was given to. If that session
+// is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
+// last reported it.
 // Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
 // it is.
 func (c *Client) ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -15553,7 +15562,10 @@ type ClientWithResponsesInterface interface {
 
 	// ResumeUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
 	//
-	// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+	// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
+	// when it next asks for its requests, in the session the request was given to. If that session
+	// is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
+	// last reported it.
 	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
 	// it is.
 	//
@@ -24362,7 +24374,10 @@ func (c *ClientWithResponses) CancelUpgradeRequestWithResponse(ctx context.Conte
 
 // ResumeUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
 //
-// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
+// when it next asks for its requests, in the session the request was given to. If that session
+// is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
+// last reported it.
 // Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
 // it is.
 //

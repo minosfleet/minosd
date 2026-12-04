@@ -79,8 +79,12 @@ enum UpgradeRequestState {
 )
 enum UpgradeRequestReason {
   /**
-   * The hub has not heard of the request from the agent for ten minutes while it was sent, running
-   * or paused, or the agent said in a new session that it no longer runs upgrade requests.
+   * The hub lost the agent that was given the request: it heard nothing of it for ten minutes while
+   * it was sent, running or paused; the agent said in a new session that it no longer runs upgrade
+   * requests; a new session of the agent asked for its requests before the one that was given it
+   * said that it runs it (the request ends at once); or a caller canceled it and the agent did not
+   * report its end within drainTimeoutSeconds and ten minutes. What the agent reports of its
+   * machines afterwards is still shown, until it reports its end.
    */
   agentLost,
 
@@ -112,8 +116,9 @@ enum UpgradeRequestReason {
   refused,
 
   /**
-   * The cluster's agent did not take the request: it stayed pending for thirty minutes, or the
-   * agent said in a new session that it no longer runs upgrade requests. Nothing was done.
+   * The cluster's agent was never given the request: it stayed pending for thirty minutes, or the
+   * agent said in a new session, before it was given the request, that it no longer runs upgrade
+   * requests. Nothing was done.
    */
   notTaken,
 }
@@ -135,7 +140,8 @@ enum UpgradeRequestReason {
     "MachineUpgradeRolledBackByTalos",
     "MachineUpgradeInstalledNotRebooted",
     "MachineUpgradeSkipped",
-    "MachineUpgradeNotChosen"
+    "MachineUpgradeNotChosen",
+    "MachineUpgradeAlreadyAt"
   ]
 )
 enum MachineUpgradeState {
@@ -172,11 +178,14 @@ enum MachineUpgradeState {
   /** The version is installed and the machine was not rebooted into it (the rollout stopped first): it boots the version at its next reboot. */
   installedNotRebooted,
 
-  /** Not touched: the rollout stopped before it, or it ran the version already. */
+  /** Not touched: the rollout stopped before it. */
   skipped,
 
   /** Not part of this request: it names other machines. Nothing was done to the machine. */
   notChosen,
+
+  /** The machine ran the version already: nothing was done to it. */
+  alreadyAt,
 }
 
 /** One machine of an upgrade, as the agent last reported it. */
@@ -558,7 +567,10 @@ interface UpgradeRequests {
     | UpgradeConflictResponse;
 
   /**
-   * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+   * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
+   * when it next asks for its requests, in the session the request was given to. If that session
+   * is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
+   * last reported it.
    * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
    * it is.
    */

@@ -1,16 +1,25 @@
 package apiserver
 
 import (
+	"context"
 	"database/sql"
+	"log/slog"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/audit"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/store/sqlite"
 )
 
 // The store takes the states and reasons of an upgrade request the
@@ -102,5 +111,255 @@ func TestAReadShowsTheEndOfARequestThatWaited(t *testing.T) {
 		case !c.ended.IsZero() && (v.EndedAt == nil || !v.EndedAt.Equal(c.ended)):
 			t.Errorf("%s: ended %v, want %v", name, v.EndedAt, c.ended)
 		}
+	}
+}
+
+// upFixture is a hub with one cluster whose agent manages, in a session of
+// the link, and the hub's upgrade hooks.
+type upFixture struct {
+	t       *testing.T
+	ctx     context.Context
+	db      store.Store
+	s       *Server
+	link    *UpgradeLink
+	clock   time.Time
+	woken   []string
+	epoch   int64
+	binding string
+}
+
+func newUpFixture(t *testing.T) *upFixture {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	f := &upFixture{t: t, ctx: ctx, db: db, clock: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC), binding: string(pki.NewBinding())}
+	f.write(func(q store.Queries) error {
+		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", Etag: "e", CreatedAt: store.Micros(f.clock), AttachmentState: "connected"}); err != nil {
+			return err
+		}
+		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
+			return err
+		}
+		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0); err != nil {
+			return err
+		}
+		if err := q.InsertLinkBinding(ctx, f.binding, "cl-1", 1); err != nil {
+			return err
+		}
+		_, err := q.ActivateLinkBinding(ctx, f.binding)
+		return err
+	})
+	f.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute,
+		GroupsMaxAge: time.Hour, ApplyWord: func(id string) { f.woken = append(f.woken, id) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.now = func() time.Time { return f.clock }
+	f.link = &UpgradeLink{Audit: audit.NewRecorder(db, nil, slog.New(slog.DiscardHandler))}
+	f.hello(true)
+	return f
+}
+
+func (f *upFixture) write(fn func(q store.Queries) error) {
+	f.t.Helper()
+	if err := f.db.Write(f.ctx, fn); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// hello opens a new session of the cluster's agent; when hooked, its Hello
+// says to the upgrade hooks whether it runs upgrade requests, as a hub
+// without them says nothing.
+func (f *upFixture) helloThrough(hooked, runs bool) {
+	f.t.Helper()
+	f.write(func(q store.Queries) (err error) {
+		if f.epoch, err = q.OpenLinkSession(f.ctx, "cl-1", f.binding, "s1"); err != nil || !hooked {
+			return err
+		}
+		_, err = f.link.Hello(f.ctx, q, "cl-1", f.epoch, runs, f.clock)
+		return err
+	})
+}
+
+func (f *upFixture) hello(runs bool) { f.helloThrough(true, runs) }
+
+func (f *upFixture) create() (server.CreateUpgradeRequestResponseObject, error) {
+	return f.s.CreateUpgradeRequest(f.ctx, server.CreateUpgradeRequestRequestObject{ClusterId: "cl-1",
+		Body: &server.UpgradeRequestCreate{Kind: server.UpgradeKindTalos, ToVersion: "v1.14.7"}})
+}
+
+func (f *upFixture) created() server.UpgradeRequest {
+	f.t.Helper()
+	resp, err := f.create()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	ok, isOK := resp.(server.CreateUpgradeRequest201JSONResponse)
+	if !isOK {
+		f.t.Fatalf("not created: %+v", resp)
+	}
+	return ok.Body
+}
+
+// A create wakes the cluster's agent, so that it asks now.
+func TestACreateWakesTheAgent(t *testing.T) {
+	f := newUpFixture(t)
+	f.created()
+	if len(f.woken) != 1 || f.woken[0] != "cl-1" {
+		t.Errorf("woken: %v", f.woken)
+	}
+}
+
+// The agent's word that it runs upgrade requests counts only in the
+// session whose Hello said it: a later Hello through a hub without the
+// upgrade hooks leaves another session active, and the hub takes no
+// request and offers none.
+func TestTheWordIsTheSessions(t *testing.T) {
+	f := newUpFixture(t)
+	f.helloThrough(false, true)
+	resp, err := f.create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := resp.(server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.UpgradeConflictAgentCannotUpgrade {
+		t.Fatalf("a create after a Hello that did not say it: %+v", resp)
+	}
+	f.hello(true)
+	r := f.created()
+	// A Hello through an older hub again: the request is not given in its
+	// session.
+	f.helloThrough(false, true)
+	f.write(func(q store.Queries) error {
+		offer, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		if offer != nil {
+			t.Errorf("offered in a session whose Hello did not say it: %v", offer)
+		}
+		return err
+	})
+	f.hello(true)
+	f.write(func(q store.Queries) error {
+		offer, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		if offer.GetRequest() != r.Id {
+			t.Errorf("not offered in a session whose Hello said it: %v", offer)
+		}
+		return err
+	})
+}
+
+// Every end the link writes, by the agent's word or by the hub's bound,
+// is in the audit log as the hub's.
+func TestTheLinksEndsAreAudited(t *testing.T) {
+	f := newUpFixture(t)
+	a := f.created()
+	f.hello(false)
+	f.hello(true)
+	b := f.created()
+	f.write(func(q store.Queries) error {
+		_, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		return err
+	})
+	f.write(func(q store.Queries) error {
+		_, _, _, err := f.link.Progress(f.ctx, q, "cl-1", &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: b.Id,
+			Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED, Reason: "pathRefused"}, f.clock)
+		return err
+	})
+	var entries []store.AuditEvent
+	f.write(func(q store.Queries) (err error) {
+		entries, err = q.ListAuditEvents(f.ctx, store.AuditFromStart(false, 10))
+		return err
+	})
+	want := map[string]string{a.Id: "failed notTaken", b.Id: "failed pathRefused"}
+	got := map[string]string{}
+	for _, e := range entries {
+		if e.Action == auditUpgradeEnd && e.ActorKind == string(audit.ActorSystem) && e.Outcome == string(audit.OutcomeFailed) {
+			got[e.ResourceID.String] = e.Reason.String
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the audit log: %v, want %v (%+v)", got, want, entries)
+	}
+}
+
+// No apply request and no agent update is given while an upgrade request of
+// the cluster is open: a hub of an earlier version on the same database
+// takes them without the rule.
+func TestNothingElseIsGivenWhileAnUpgradeIsOpen(t *testing.T) {
+	f := newUpFixture(t)
+	f.write(func(q store.Queries) error {
+		if err := q.PutClusterIntent(f.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: updText, Version: 1, Digest: intent.Digest(updText), SavedByKind: "anonymous", Etag: "e"}); err != nil {
+			return err
+		}
+		return q.SetAgentImage(f.ctx, store.AgentImage{ClusterID: "cl-1", Image: sql.NullString{String: updOld, Valid: true}, UpdatesEpoch: f.epoch, SaidAt: store.Micros(f.clock)})
+	})
+	up := f.created()
+	now := store.Micros(f.clock)
+	end := func(id string) {
+		f.write(func(q store.Queries) error {
+			r, err := q.GetUpgradeRequest(f.ctx, id)
+			if err != nil {
+				return err
+			}
+			r.State, r.EndedAt = "canceled", sql.NullInt64{Int64: now, Valid: true}
+			_, err = q.UpdateUpgradeRequest(f.ctx, r)
+			return err
+		})
+	}
+	// An apply request beside it.
+	f.write(func(q store.Queries) error {
+		return q.InsertApplyRequest(f.ctx, store.ApplyRequest{ID: "ar-000000000000000000000001", ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
+			State: "pending", RequestedByKind: "anonymous", CreatedAt: now, UpdatedAt: now, Machines: "[]"})
+	})
+	apply := &ApplyLink{}
+	applyOffer := func() bool {
+		var given bool
+		f.write(func(q store.Queries) error {
+			o, _, err := apply.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+			given = o != nil
+			return err
+		})
+		return given
+	}
+	if applyOffer() {
+		t.Error("an apply request was given while an upgrade request is open")
+	}
+	end(up.Id)
+	if !applyOffer() {
+		t.Fatal("the apply request was not given after the upgrade request ended")
+	}
+	f.write(func(q store.Queries) error {
+		r, err := q.GetApplyRequest(f.ctx, "ar-000000000000000000000001")
+		if err != nil {
+			return err
+		}
+		r.State, r.EndedAt = "canceled", sql.NullInt64{Int64: now, Valid: true}
+		_, err = q.UpdateApplyRequest(f.ctx, r)
+		return err
+	})
+	// An agent update beside a new upgrade request.
+	up = f.created()
+	f.write(func(q store.Queries) error {
+		return q.InsertAgentUpdate(f.ctx, store.AgentUpdate{ID: "au-000000000000000000000001", ClusterID: "cl-1", FromImage: updOld, ToImage: updTarget,
+			State: "requested", RequestedByKind: "anonymous", CreatedAt: now, UpdatedAt: now})
+	})
+	update := &UpdateLink{Image: updTarget, Bundle: &fakeBundle{b: []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`), known: true}}
+	updateOffer := func() bool {
+		var given bool
+		f.write(func(q store.Queries) error {
+			u, _, err := update.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+			given = u != nil
+			return err
+		})
+		return given
+	}
+	if updateOffer() {
+		t.Error("an agent update was given while an upgrade request is open")
+	}
+	end(up.Id)
+	if !updateOffer() {
+		t.Error("the agent update was not given after the upgrade request ended")
 	}
 }

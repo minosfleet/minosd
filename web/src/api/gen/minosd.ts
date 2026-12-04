@@ -5932,7 +5932,10 @@ export const getResumeUpgradeRequestUrl = (clusterId: string,
 }
 
 /**
- * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+ * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
+ * when it next asks for its requests, in the session the request was given to. If that session
+ * is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
+ * last reported it.
  * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
  * it is.
  */
@@ -5987,7 +5990,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ResumeUpgradeRequestMutationVariables = {clusterId: string;id: string}
 
     /**
- * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker.
+ * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
+ * when it next asks for its requests, in the session the request was given to. If that session
+ * is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
+ * last reported it.
  * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
  * it is.
  */

@@ -425,7 +425,11 @@ func testUpgrades(t *testing.T, h *harness) {
 	}
 
 	t.Run("the agent's reports move the request: running, paused, resumed, done", func(t *testing.T) {
-		r := create(nil, pausing)
+		// Limited to the one machine the agent names by its address: an end
+		// without a reason names every machine of the request.
+		limited := pausing
+		limited.MachineIds = &[]string{mc}
+		r := create(nil, limited)
 		wantStatus(t, "create", r.StatusCode(), http.StatusCreated, r.Body)
 		id := r.JSON201.Id
 		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeInstalling)}); err != nil {

@@ -47,11 +47,18 @@ Each release upgrades in place from the previous one. Every version has
   its Hello whether it runs them (recorded at every Hello), the hub gives
   one in the reply of the agent's poll, and the agent reports each machine
   (state, reason word, the version it ran, times, the installer's digest),
-  its pause and its end. A machine of a request shows `installedDigest`.
+  its pause and its end. A machine of a request shows `installedDigest`,
+  and the machine state `alreadyAt` (it ran the version already) joins the
+  list; `skipped` now means only that the run stopped before the machine.
   The reason `notTaken` joins the closed list: a request still pending
-  after thirty minutes, or whose agent says in a new session that it no
-  longer runs them, ends with it; one the agent says nothing of for ten
-  minutes ends `agentLost`. No agent of this release says that it runs
+  after thirty minutes, or whose agent says in a new session, before it was
+  given the request, that it no longer runs them, ends with it. A request
+  the agent was given ends `agentLost` when the agent says nothing of it
+  for ten minutes, says in a new session that it no longer runs them, is
+  asked for it from another session before it said it runs it (at once),
+  or does not report the end of a canceled one within its drain timeout and
+  ten minutes. While an upgrade request is open the hub gives no apply
+  request and no agent update, also ones a hub of an earlier version made. No agent of this release says that it runs
   upgrade requests, so for a real cluster the hub still refuses them with
   `agentCannotUpgrade`.
 ### Manage mode
