@@ -5554,11 +5554,12 @@ type UpgradeRequest struct {
 	RequestedBy Actor `json:"requestedBy"`
 
 	// Schematic The image factory schematic the request named for every chosen machine's installer, its 64
-	// lowercase hex digits. Absent: each machine's own schematic, found by the agent.
+	// lowercase hex digits; the agent takes only a schematic of official system extensions, whose
+	// content it checks. Absent: each machine's own schematic, found by the agent.
 	Schematic *string `json:"schematic,omitempty"`
 
-	// SchematicOverride The caller acknowledged that the named schematic may change the extensions of machines whose
-	// own schematic differs from it.
+	// SchematicOverride The caller acknowledged that the named schematic changes the extensions of machines whose own
+	// schematic differs from it.
 	SchematicOverride bool `json:"schematicOverride"`
 
 	// StartedAt When the agent said that it runs it.
@@ -5602,14 +5603,18 @@ type UpgradeRequestCreate struct {
 	PauseAfterFirstWorker *bool `json:"pauseAfterFirstWorker,omitempty"`
 
 	// Schematic Install every chosen machine from this image factory schematic (64 lowercase hex digits, the
-	// factory's id of a schematic) instead of each machine's own. The installer still comes from the
-	// public image factory, and the agent checks the factory's signature of it for this schematic.
-	// Absent: each machine's own schematic. A machine whose own schematic differs from it, or that
-	// runs extensions without one, has its extensions changed: the agent refuses the request before
-	// any machine changes unless schematicOverride is true.
+	// factory's id of a schematic) instead of each machine's own. The agent reads the schematic from
+	// the public image factory, checks that its content is what the id names, and takes it only when
+	// it holds official system extensions and nothing else (no kernel arguments, META, embedded
+	// configuration, overlay or bootloader): otherwise the request is refused before any machine
+	// changes. The installer still comes from the factory, its signature checked for this schematic.
+	// Absent: each machine's own schematic. A machine whose own schematic differs from it, that runs
+	// extensions without one, or that another factory made, has its extensions changed: the agent
+	// refuses the request before any machine changes unless schematicOverride is true. Machines
+	// already at toVersion are passed over and keep theirs.
 	Schematic *string `json:"schematic,omitempty"`
 
-	// SchematicOverride The caller acknowledges that schematic may change the extensions of machines whose own
+	// SchematicOverride The caller acknowledges that schematic changes the extensions of machines whose own
 	// schematic differs from it. Only with schematic.
 	SchematicOverride *bool `json:"schematicOverride,omitempty"`
 
