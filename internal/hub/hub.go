@@ -279,22 +279,13 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		}()
 	}
 
-	// The list of Talos versions the upgrade targets offer: an operator's
-	// file is read now, and refused now when it is not a list; the
-	// factory's list is read in the background, so that the first read
-	// finds it.
-	versions, err := talosVersionsOf(cfg)
+	// The list of Talos versions the upgrade targets offer, for a process
+	// that serves the API: an operator's file is read now, and refused now
+	// when it is not a list; the factory is first asked at the first read
+	// of the upgrade targets.
+	versions, err := talosVersionsOf(cfg, log)
 	if err != nil {
 		return err
-	}
-	if f, ok := versions.(*upgradetargets.Factory); ok && cfg.Has(RoleAPI) {
-		go func() {
-			if _, err := f.Versions(ctx); err != nil && ctx.Err() == nil {
-				log.WarnContext(ctx, "the list of Talos versions could not be read from the image factory: the upgrade targets answer 502 until it can be (it is read again a minute after a failure); give talos-versions-file for a hub with no way to it", "factory", cfg.TalosFactoryURL, "error", err.Error())
-				return
-			}
-			log.InfoContext(ctx, "the list of Talos versions was read from the image factory", "factory", cfg.TalosFactoryURL)
-		}()
 	}
 
 	replica := replicaID()
@@ -784,13 +775,25 @@ func applyWordOf(agents *link.Server) func(string) {
 }
 
 // talosVersionsOf returns the source of Talos versions the configuration
-// names: the file when one is given, else the factory, else none.
-func talosVersionsOf(cfg *Config) (upgradetargets.Source, error) {
+// names, for a process that serves the API: the file when one is given,
+// else the factory, else none.
+func talosVersionsOf(cfg *Config, log *slog.Logger) (upgradetargets.Source, error) {
 	switch {
+	case !cfg.Has(RoleAPI):
 	case cfg.TalosVersionsFile != "":
-		return upgradetargets.NewFile(cfg.TalosVersionsFile)
+		f, err := upgradetargets.NewFile(cfg.TalosVersionsFile)
+		if err != nil {
+			return nil, err
+		}
+		f.Log = log
+		return f, nil
 	case cfg.TalosFactoryURL != "":
-		return upgradetargets.NewFactory(cfg.TalosFactoryURL, nil)
+		f, err := upgradetargets.NewFactory(cfg.TalosFactoryURL, cfg.talosTransport)
+		if err != nil {
+			return nil, err
+		}
+		f.Log = log
+		return f, nil
 	}
 	return nil, nil
 }
