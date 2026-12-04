@@ -110,6 +110,25 @@ func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
 		}
 		return true, nil, c.Tracker().Delete(gvr, ev.Namespace, ev.Name)
 	})
+	// A patch of a node holds only with the node's resourceVersion in it,
+	// as the API server's precondition does.
+	c.PrependReactor("patch", "nodes", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		pa := a.(k8stesting.PatchAction)
+		var sent struct {
+			Metadata struct {
+				ResourceVersion string `json:"resourceVersion"`
+			} `json:"metadata"`
+		}
+		_ = json.Unmarshal(pa.GetPatch(), &sent)
+		obj, err := c.Tracker().Get(schema.GroupVersionResource{Version: "v1", Resource: "nodes"}, "", pa.GetName())
+		if err != nil {
+			return false, nil, nil
+		}
+		if sent.Metadata.ResourceVersion == "" || sent.Metadata.ResourceVersion != obj.(*corev1.Node).ResourceVersion {
+			return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "nodes"}, pa.GetName(), errors.New("the object has been modified"))
+		}
+		return false, nil, nil
+	})
 	// A pod being deleted goes after its lingering listings.
 	c.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
 		c.mu.Lock()
@@ -139,9 +158,20 @@ func (c *cluster) evictions() []string {
 	return append([]string(nil), c.evicted...)
 }
 
+// ownUID is the UID pod gives the agent's own pod.
+const ownUID = "uid-" + agentNS + "-" + agentPod
+
+// newNodes is the Nodes of the agent whose own pod is agentPod, which it
+// puts on the control plane cp-1 unless the test put it somewhere.
 func newNodes(t *testing.T, c *cluster) *Nodes {
 	t.Helper()
-	n, err := New(Config{Client: c, Own: Pod{Namespace: agentNS, Name: agentPod}, Retry: time.Millisecond})
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	if _, err := c.Tracker().Get(gvr, agentNS, agentPod); err != nil {
+		if err := c.Tracker().Add(pod(agentNS, agentPod, "cp-1", ctrl("ReplicaSet", "apps/v1", "minosd-agent-5d4f8b7c9"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := New(Config{Client: c, Own: Pod{Namespace: agentNS, Name: agentPod, UID: ownUID}, Retry: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,12 +202,12 @@ func (c *cluster) patches() []string {
 // leave it.
 func TestNewRefusesWithoutTheOwnPod(t *testing.T) {
 	c := newCluster(t)
-	for _, own := range []Pod{{}, {Namespace: agentNS}, {Name: agentPod}} {
+	for _, own := range []Pod{{}, {Namespace: agentNS}, {Name: agentPod}, {Namespace: agentNS, Name: agentPod}} {
 		if _, err := New(Config{Client: c, Own: own}); !errors.Is(err, ErrOwnPodUnknown) {
 			t.Errorf("own %+v: %v", own, err)
 		}
 	}
-	if _, err := New(Config{Own: Pod{Namespace: agentNS, Name: agentPod}}); !errors.Is(err, ErrNoClient) {
+	if _, err := New(Config{Own: Pod{Namespace: agentNS, Name: agentPod, UID: ownUID}}); !errors.Is(err, ErrNoClient) {
 		t.Errorf("no client: %v", err)
 	}
 }
@@ -465,12 +495,17 @@ func TestTheDrainWaitsForEvictedPodsAndTakesGoneOnes(t *testing.T) {
 	if sleeps < 2 {
 		t.Errorf("the drain waited %d rounds for a pod that lingered three listings", sleeps)
 	}
-	// The replacement under the old name was not evicted by the request
-	// for the old pod: it stays until a later round takes it as its own
-	// pod.
+	// The replacement under the old name is not a pod of the first
+	// listing: asked for once, under the old UID, and never again.
 	evs := c.evictions()
 	if strings.Count(strings.Join(evs, " "), "default/slow") != 1 {
 		t.Errorf("a pod being deleted was asked to go again: %v", evs)
+	}
+	if strings.Count(strings.Join(evs, " "), "default/replaced") != 1 {
+		t.Errorf("the replacement was evicted: %v", evs)
+	}
+	if _, err := c.CoreV1().Pods("default").Get(context.Background(), "replaced", metav1.GetOptions{}); err != nil {
+		t.Errorf("the replacement is gone: %v", err)
 	}
 }
 
@@ -509,10 +544,16 @@ func TestNoErrorCarriesTheAPIText(t *testing.T) {
 	ctx := context.Background()
 	web := pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7"))
 	c := newCluster(t, node(on, "10.0.1.11", true), web)
-	c.evictErr = apierrors.NewInternalError(errors.New(marker))
+	c.evictErr = apierrors.NewBadRequest(marker)
 	err := newNodes(t, c).Drain(ctx, machine, time.Minute)
 	if !errors.Is(err, ErrEvict) || strings.Contains(err.Error(), marker) {
 		t.Errorf("a refused eviction: %v", err)
+	}
+	// A server in trouble is asked again, and the drain ends stalled.
+	c.evictErr = apierrors.NewInternalError(errors.New(marker))
+	err = newNodes(t, c).Drain(ctx, machine, 50*time.Millisecond)
+	if !errors.Is(err, ErrDrainStalled) || strings.Contains(err.Error(), marker) {
+		t.Errorf("an eviction the server failed: %v", err)
 	}
 	fail := newCluster(t, node(on, "10.0.1.11", true))
 	fail.PrependReactor("*", "*", func(k8stesting.Action) (bool, runtime.Object, error) {
