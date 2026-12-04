@@ -3,6 +3,8 @@ package upgradetargets
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -247,13 +249,47 @@ func TestFactoryRedirects(t *testing.T) {
 	if _, err := read(srv.URL+"/other", nil); !errors.Is(err, ErrNoList) || other.reads.Load() != 0 {
 		t.Errorf("a redirect to another host: %v, the other asked %d times", err, other.reads.Load())
 	}
-	// https to http on the same host and port is refused.
-	tls := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "http://"+r.Host+"/list", http.StatusFound)
+	// https to http on the same host name is refused: a transport that
+	// answers both, so that only the rule refuses it.
+	var plain atomic.Int32
+	both := roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Scheme == "https" {
+			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {"http://factory.example.test/list"}}, Body: http.NoBody, Request: r}, nil
+		}
+		plain.Add(1)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`["v1.14.7"]`)), Request: r}, nil
+	})
+	if _, err := read("https://factory.example.test", both); !errors.Is(err, ErrNoList) || plain.Load() != 0 {
+		t.Errorf("a redirect from https to http: %v, http asked %d times", err, plain.Load())
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A failed read is logged once, its text cut, and not again for each
+// caller answered from it.
+func TestAFailureIsLoggedOnce(t *testing.T) {
+	long := strings.Repeat("x", 4*maxErrText)
+	src, err := NewFactory("https://factory.example.test", roundTrip(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New(long)
 	}))
-	t.Cleanup(tls.Close)
-	if _, err := read(tls.URL, tls.Client().Transport); !errors.Is(err, ErrNoList) {
-		t.Errorf("a redirect from https to http: %v, want ErrNoList", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	src.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	for range 3 {
+		if _, err := src.Versions(context.Background()); !errors.Is(err, ErrNoList) {
+			t.Fatalf("%v, want ErrNoList", err)
+		}
+	}
+	if n := strings.Count(logs.String(), "level=WARN"); n != 1 {
+		t.Errorf("%d log lines for one failure, want 1:\n%s", n, logs.String())
+	}
+	if len(logs.String()) > 2*maxErrText+400 {
+		t.Errorf("the failure's text is not cut: %d bytes logged", len(logs.String()))
 	}
 }
 

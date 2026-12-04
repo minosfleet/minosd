@@ -1,6 +1,8 @@
 package apiserver
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -79,5 +81,28 @@ func TestTheOpenCheckReadsTheHubsRecords(t *testing.T) {
 	u.clock = u.clock.Add(UpgradeNotTaken + time.Minute)
 	if c := openOfTargets(t, u); c.Result != server.UpgradeCheckPass {
 		t.Errorf("an upgrade request past its bound: %s %s", c.Result, c.Reason)
+	}
+}
+
+// gone is a source whose read the caller leaves: the caller goes away
+// after the store was read, while the list is.
+type gone struct{ cancel func() }
+
+func (g gone) Versions(ctx context.Context) (upgradetargets.List, error) {
+	g.cancel()
+	<-ctx.Done()
+	return upgradetargets.List{}, ctx.Err()
+}
+
+// A caller that goes away while the list is read is answered as one, not
+// with the 502 of a hub without a list.
+func TestACallerThatGoesAwayIsNotA502(t *testing.T) {
+	f := newUpdFixture(t)
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	f.s.versions = gone{cancel: cancel}
+	resp, err := f.s.GetUpgradeTargets(ctx, server.GetUpgradeTargetsRequestObject{ClusterId: "cl-1"})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("%#v %v, want the caller's cancellation", resp, err)
 	}
 }
