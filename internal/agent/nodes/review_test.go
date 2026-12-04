@@ -215,3 +215,45 @@ func TestADaemonSetOfAnotherGroupIsEvicted(t *testing.T) {
 		t.Errorf("evicted %v", e)
 	}
 }
+
+// An eviction the drain's time cuts off keeps the pod's earlier answer: a
+// pod a budget refused stays refused by a budget, and the drain ends
+// ErrDrainTimeout (drainBlocked), not stalled.
+func TestACutOffEvictionKeepsTheBudgetsRefusal(t *testing.T) {
+	const on = "worker-1"
+	c := newCluster(t, node(on, "10.0.1.11", true), pod("default", "w", on, ctrl("ReplicaSet", "apps/v1", "w")))
+	n := newNodes(t, c)
+	calls := 0
+	c.PrependReactor("create", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.GetSubresource() != "eviction" {
+			return false, nil, nil
+		}
+		if calls++; calls == 1 {
+			return true, nil, apierrors.NewTooManyRequests("budget "+marker, 10)
+		}
+		time.Sleep(150 * time.Millisecond) // past the drain's time
+		return true, nil, errors.New("the request was cut off")
+	})
+	if err := n.Drain(context.Background(), machine, 100*time.Millisecond); !errors.Is(err, upgrade.ErrDrainTimeout) {
+		t.Errorf("a drain whose last eviction was cut off after a budget's refusal: %v", err)
+	}
+}
+
+// A listing the API refuses for want of the right ends the drain at once:
+// no retry gives the right.
+func TestAForbiddenListingEndsTheDrain(t *testing.T) {
+	const on = "worker-1"
+	c := newCluster(t, node(on, "10.0.1.11", true), pod("default", "w", on, ctrl("ReplicaSet", "apps/v1", "w")))
+	n := newNodes(t, c)
+	c.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(podsGVR.GroupResource(), "", errors.New(marker))
+	})
+	start := time.Now()
+	err := n.Drain(context.Background(), machine, time.Hour)
+	if !errors.Is(err, ErrForbidden) || strings.Contains(err.Error(), marker) {
+		t.Errorf("a drain whose listing is forbidden: %v", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("it took %v", d)
+	}
+}
