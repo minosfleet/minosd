@@ -699,6 +699,13 @@ func testUpgrades(t *testing.T, h *harness) {
 		if got := readUpgrade(t, h, own.Id, id); got.State != client.UpgradePaused {
 			t.Errorf("taken over paused, not resumed: %+v", got)
 		}
+		// A machine the kept report did not name, reported notChosen, did
+		// not move.
+		other := step(server.MachineUpgradeNotChosen)
+		other.Machine = "10.5.0.2"
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone), other}); err != nil {
+			t.Errorf("a machine not named before, reported notChosen: %v", err)
+		}
 		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeInstalling)}); err == nil {
 			t.Error("a machine that moved while the run is paused and nobody resumed it was taken")
 		}
@@ -707,6 +714,18 @@ func testUpgrades(t *testing.T, h *harness) {
 		}
 		if got := readUpgrade(t, h, own.Id, id); got.State != client.UpgradePaused {
 			t.Errorf("paused again: %+v", got)
+		}
+		// Quiet is counted from the last report, also after the clock was
+		// moved on: a third session waits its two minutes again.
+		if err := h.srv.SetAgentUpgrades(own.Id, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err == nil {
+			t.Error("a run taken over again before it was quiet for two minutes")
+		}
+		h.srv.Advance(2 * time.Minute)
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err != nil {
+			t.Fatalf("the third session: %v", err)
 		}
 		// A session that does not run them ends it agentLost; it holds the
 		// cluster until its drain timeout and ten minutes past its end.

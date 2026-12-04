@@ -487,16 +487,18 @@ func upgradeQuiet(r store.UpgradeRequest, now time.Time) bool {
 // upgradePauseHeld holds a report of a request taken over while paused,
 // whose pause no caller resumed since (PauseHeld), to that pause: no
 // machine, control planes included, leaves the state the hub kept for it.
-// A pending machine may be found at the version already (alreadyAt) or be
-// passed over by the run's end (skipped): neither changes it.
+// A pending machine, or one the kept report did not name, may be found at
+// the version already (alreadyAt), be passed over by the run's end
+// (skipped), or, unnamed, be pending or not chosen: none of it changes it.
 func upgradePauseHeld(stored, steps []upgradeMachine) error {
 	for _, st := range steps {
-		was := string(server.MachineUpgradePending)
+		was, named := string(server.MachineUpgradePending), false
 		if i := slices.IndexFunc(stored, func(m upgradeMachine) bool { return m.Machine == st.Machine }); i >= 0 {
-			was = stored[i].State
+			was, named = stored[i].State, true
 		}
 		switch {
 		case st.State == was:
+		case !named && st.State == string(server.MachineUpgradeNotChosen):
 		case was == string(server.MachineUpgradePending) &&
 			(st.State == string(server.MachineUpgradeAlreadyAt) || st.State == string(server.MachineUpgradeSkipped)):
 		default:
