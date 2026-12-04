@@ -44,8 +44,15 @@ factory built it.
   machine changes (`schematicNotExtensionsOnly`). The installer still
   comes from the public factory, resolved to a digest, its signature
   checked under the factory's identity for `/<platform>-installer/<that
-  schematic>`. Whoever controls the hub can thereby change a machine's
-  extensions, never its kernel arguments, configuration or overlay.
+  schematic>`. Whoever controls the hub can thereby add official
+  extensions, and add no kernel argument, configuration or overlay. On a
+  machine whose own schematic the agent can read (a public factory's), it
+  cannot remove them either: an own schematic that holds anything but
+  official extensions is never replaced, also with the acknowledgement
+  (`ownSchematicNotExtensionsOnly`). On a machine with no readable
+  schematic (a stock-looking machine that is not amd64, extensions without
+  a schematic, another factory's), an acknowledged override installs
+  official extensions only and drops whatever else the image carried.
 - **Acknowledged where it changes something.** Where the named schematic
   is not a machine's own (another schematic, extensions without one, a
   stock-looking machine that is not amd64, another factory), the
@@ -69,8 +76,9 @@ factory built it.
   upgrade` would upgrade it.
 - On amd64 an image the owner built without extensions (an overlay, kernel
   arguments, an own kernel) cannot be told from a stock one: it would get
-  the plain installer. Such machines are upgraded with talosctl and their
-  own installer, or with their schematic named in the request.
+  the plain installer. A machine with an overlay, its own kernel arguments
+  or its own kernel is upgraded with talosctl and its own installer; a
+  schematic is named only for a machine without them.
 - A machine already at the target is passed over and keeps its schematic.
 - The agent's pod must reach `factory.talos.dev` for a named schematic's
   text as for the installer.
