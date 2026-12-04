@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,24 @@ func (s *Server) GetUpgradeTargets(ctx context.Context, req server.GetUpgradeTar
 		if c.RunsUpgrades, err = runsUpgrades(ctx, q, row); err != nil {
 			return err
 		}
+		// The checks judge the view only while the agent reports.
+		var lastSeen sql.NullInt64
+		o, err := q.GetClusterObserved(ctx, req.ClusterId)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+		case err != nil:
+			return err
+		default:
+			lastSeen = o.LastSeenAt
+			if o.Observed.Valid {
+				var observed server.ClusterObserved
+				if err := json.Unmarshal([]byte(o.Observed.String), &observed); err != nil {
+					return fmt.Errorf("observed state of cluster %s: %w", req.ClusterId, err)
+				}
+				c.ObservedAt = observed.ObservedAt
+			}
+		}
+		c.ViewCurrent = AttachmentState(row.AttachmentState, lastSeen, now, s.stale, s.silence) == server.AttachmentStateConnected
 		machines, err := q.ListClusterMachines(ctx, req.ClusterId)
 		if err != nil {
 			return err
@@ -81,12 +100,17 @@ func (s *Server) GetUpgradeTargets(ctx context.Context, req server.GetUpgradeTar
 	// The list is read outside the store's transaction: it may wait for the
 	// factory.
 	if s.versions == nil {
-		return server.GetUpgradeTargets502ApplicationProblemPlusJSONResponse(problem(502, "this hub has no list of Talos versions: give it talos-factory-url or talos-versions-file")), nil
+		return noVersionList("this hub has no list of Talos versions: give it talos-factory-url or talos-versions-file", server.VersionListNoSource), nil
 	}
+	// The source logs its own failures, once each.
 	list, err := s.versions.Versions(ctx)
-	if err != nil {
-		s.log.WarnContext(ctx, "the list of Talos versions could not be read", "error", err.Error())
-		return server.GetUpgradeTargets502ApplicationProblemPlusJSONResponse(problem(502, "the hub could not read its list of Talos versions and holds no earlier copy: try again later, or give the hub talos-versions-file")), nil
+	switch {
+	case err != nil && ctx.Err() != nil:
+		// The caller went away while the factory was read: the read goes
+		// on for the next caller.
+		return nil, ctx.Err()
+	case err != nil:
+		return noVersionList("the hub could not read its list of Talos versions and holds no earlier copy: try again later, or give the hub talos-versions-file", server.VersionListUnreadable), nil
 	}
 	return server.GetUpgradeTargets200JSONResponse(upgradetargets.Answer(req.ClusterId, list, c)), nil
 }
@@ -104,4 +128,10 @@ func openApply(ctx context.Context, q store.Queries, clusterID string, now time.
 		}
 	}
 	return false, nil
+}
+
+// noVersionList is the 502 of a hub without a list of Talos versions.
+func noVersionList(detail string, why server.VersionListUnavailable) server.GetUpgradeTargets502ApplicationProblemPlusJSONResponse {
+	p := problem(502, detail)
+	return server.GetUpgradeTargets502ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail, VersionList: why}
 }

@@ -1,6 +1,8 @@
 package upgradetargets
 
 import (
+	"time"
+
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/compatibility"
 
@@ -23,6 +25,13 @@ type Machine struct {
 // Cluster is what the checks read of a cluster: its view, and the hub's own
 // records.
 type Cluster struct {
+	// ViewCurrent says that the cluster's agent reports now (its
+	// attachment is connected): otherwise the view is of an earlier time,
+	// and the checks that read it answer unknown.
+	ViewCurrent bool
+	// ObservedAt is when the view was reported; zero when never.
+	ObservedAt time.Time
+
 	Machines []Machine
 	// Etcd are the cluster's etcd members as its view shows them.
 	Etcd []server.EtcdMember
@@ -41,10 +50,16 @@ var NotChecked = []server.UpgradeNotChecked{server.UpgradeNotCheckedInstaller, s
 
 // Answer is the read of a cluster's upgrade targets.
 func Answer(clusterID string, l List, c Cluster) server.UpgradeTargets {
-	return server.UpgradeTargets{
+	versions, truncated := targets(l.Versions, c)
+	a := server.UpgradeTargets{
 		ClusterId: clusterID, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
-		Versions: Targets(l.Versions, c), NotChecked: append([]server.UpgradeNotChecked(nil), NotChecked...),
+		Versions: versions, Truncated: truncated, NotChecked: append([]server.UpgradeNotChecked(nil), NotChecked...),
 	}
+	if !c.ObservedAt.IsZero() {
+		at := c.ObservedAt.UTC()
+		a.ObservedAt = &at
+	}
+	return a
 }
 
 func check(result server.UpgradeCheckResult, reason server.UpgradeCheckReason) server.UpgradeCheck {
@@ -62,6 +77,12 @@ func counted(result server.UpgradeCheckResult, reason server.UpgradeCheckReason,
 // the oldest Talos version a machine runs, every one of them when no
 // machine's version is known, each with its checks; at most MaxTargets.
 func Targets(versions []string, c Cluster) []server.UpgradeTarget {
+	out, _ := targets(versions, c)
+	return out
+}
+
+// targets is Targets, and whether versions were left out by the bound.
+func targets(versions []string, c Cluster) ([]server.UpgradeTarget, bool) {
 	oldest, known := oldestTalos(c.Machines)
 	// The newest version of each minor in the list.
 	newest := map[[2]int]string{}
@@ -86,19 +107,19 @@ func Targets(versions []string, c Cluster) []server.UpgradeTarget {
 			continue
 		}
 		if len(out) == MaxTargets {
-			break
+			return out, true
 		}
 		out = append(out, server.UpgradeTarget{
 			Version:     v,
 			Relation:    relation(p, oldest, known),
 			NewestPatch: newest[[2]int{p.major, p.minor}] == v,
 			Checks: server.UpgradeTargetChecks{
-				Path: PathCheck(v, c.Machines), Kubernetes: KubernetesCheck(v, c.Machines),
+				Path: PathCheck(v, c), Kubernetes: KubernetesCheck(v, c),
 				Etcd: etcd, Agent: agent, Open: open,
 			},
 		})
 	}
-	return out
+	return out, false
 }
 
 func mustParse(s string) version {
@@ -152,10 +173,15 @@ func KnownTarget(target string) bool {
 }
 
 // PathCheck holds the step from each machine's Talos version to target to
-// the machinery's tables: fail for any machine whose step they refuse, then
-// unknown for any machine whose version is not known; unknown for a target
-// the tables do not know.
-func PathCheck(target string, ms []Machine) server.UpgradeCheck {
+// the machinery's tables: fail for any machine that runs a newer version
+// (the target would take it back), then for any machine whose step they
+// refuse, then unknown for any machine whose version is not known; unknown
+// for a target the tables do not know, and for a view that is not current.
+func PathCheck(target string, c Cluster) server.UpgradeCheck {
+	ms := c.Machines
+	if !c.ViewCurrent {
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
+	}
 	if len(ms) == 0 {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines)
 	}
@@ -163,9 +189,11 @@ func PathCheck(target string, ms []Machine) server.UpgradeCheck {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown)
 	}
 	t, _ := talosOf(target)
-	refused, unknown := 0, 0
+	tv, _ := parse(target)
+	refused, unknown, newer := 0, 0, 0
 	for _, m := range ms {
-		if _, ok := parse(m.Talos); !ok {
+		mv, ok := parse(m.Talos)
+		if !ok {
 			unknown++
 			continue
 		}
@@ -174,11 +202,16 @@ func PathCheck(target string, ms []Machine) server.UpgradeCheck {
 			unknown++
 			continue
 		}
-		if t.UpgradeableFrom(host) != nil {
+		switch {
+		case compare(mv, tv) > 0:
+			newer++
+		case t.UpgradeableFrom(host) != nil:
 			refused++
 		}
 	}
 	switch {
+	case newer > 0:
+		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonWouldDowngrade, newer)
 	case refused > 0:
 		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, refused)
 	case unknown > 0:
@@ -190,8 +223,13 @@ func PathCheck(target string, ms []Machine) server.UpgradeCheck {
 // KubernetesCheck holds the Kubernetes each machine runs (its kubelet's
 // version) to the target's tables: fail for any machine whose Kubernetes
 // they do not support, then unknown for any machine whose Kubernetes is not
-// known; unknown for a target the tables do not know.
-func KubernetesCheck(target string, ms []Machine) server.UpgradeCheck {
+// known; unknown for a target the tables do not know, and for a view that
+// is not current.
+func KubernetesCheck(target string, c Cluster) server.UpgradeCheck {
+	ms := c.Machines
+	if !c.ViewCurrent {
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
+	}
 	if len(ms) == 0 {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines)
 	}
@@ -225,8 +263,11 @@ func KubernetesCheck(target string, ms []Machine) server.UpgradeCheck {
 
 // EtcdCheck reads the cluster's etcd as its view shows it: every member
 // healthy, voting, and one per control plane passes, with a warning on one
-// or two control planes.
+// or two control planes; unknown for a view that is not current.
 func EtcdCheck(c Cluster) server.UpgradeCheck {
+	if !c.ViewCurrent {
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
+	}
 	controlPlanes := 0
 	for _, m := range c.Machines {
 		if m.ControlPlane {
