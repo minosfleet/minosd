@@ -599,24 +599,38 @@ release says that it runs them; this is the hub's side.
 2. `ApplyPoll` answers `Upgrade(request, kind, to_version, machines,
    batch, drain, drain timeout, pause after the first worker, two control
    planes)` only to a session whose `Hello` said the manage mode and
-   `upgrade_requests`, under the setting `onRequest`, only when it gives
-   no apply request or agent update and none of the cluster's is open. The
-   request is then sent, and given again only to the same session (its
+   `upgrade_requests` (the word counts only while that session is the
+   cluster's), under the setting `onRequest`, only when it gives no apply
+   request or agent update and none of the cluster's is open; while an
+   upgrade request is open no apply request or agent update is given either.
+   The request is then sent, and given again only to the same session (its
    answer may have been lost); asked for from another session, a sent
-   request fails `agentLost`. A request pending for thirty minutes fails
-   `notTaken` before it is given. It is a reply of its own: an agent that
-   does not know it does nothing.
+   request fails `agentLost` at once. A sent request a caller canceled is
+   not given again: the poll ends it `canceled`. A request pending for
+   thirty minutes fails `notTaken` before it is given, so the agent may be
+   given it up to thirty minutes after it was made, and begin it up to ten
+   minutes after that. It is a reply of its own: an agent that does not
+   know it does nothing. **The agent changes no machine until a report of
+   the request (`running`) was taken without `stop`.**
 3. A caller's resume of a paused request is given as `UpgradeResume(request)`
    in the reply of the polls of the session the request was given to, until
-   the agent reports that it went on (`running`) or ended. Without it a
-   report that goes on from the pause is refused.
+   the agent reports that it went on (`running`) or ended, and never once a
+   caller asked to cancel it. Without it a report that goes on from the
+   pause is refused. A late copy of a `running` report from before the
+   pause also takes the resume as taken; that fails toward waiting: the
+   paused agent says `paused` again and a caller resumes once more. A
+   resume whose session is gone is taken by nobody: the request ends
+   `agentLost` ten minutes after the agent last reported it.
 4. `UpgradeProgress` reports the run: phase `running`, `paused` (only for
    a request that asked for the pause) or `ended`; per machine its address,
    role, a state of the contract's closed list, a reason word, the version
    it ran, its start and end, and the installer's digest; at the end a
-   reason word (none when every machine runs the version; `canceled` only
-   for a request a caller canceled; `pathRefused`, `signatureRefused` and
-   `refused` only when no machine was changed). The machines are the
+   reason word (none only when the report names every machine of the
+   request, the chosen ones or every machine of the cluster's view, each
+   `done` or `alreadyAt`; `canceled` only for a request a caller canceled;
+   `pathRefused`, `signatureRefused` and `refused` only when no machine was
+   changed). A `from_version` is `v` and three numbers with at most an
+   `alpha.N`, `beta.N` or `rc.N` pre-release. The machines are the
    cluster's (its view, or named by an earlier report of the request); a
    request of every machine has no `notChosen` machine, and one limited to
    chosen machines names the others only as `notChosen`. A report of
@@ -625,8 +639,11 @@ release says that it runs them; this is the hub's side.
    is refused (`request` or `report`) with `Minosd-Upgrade-Stop: 1`. A
    taken report says `stop` when a caller canceled the request or it ended.
 5. A request given to the agent that it says nothing of for ten minutes
-   fails `agentLost`; what the agent says of its machines afterwards is
-   kept, and it is told to stop.
+   fails `agentLost`, and so does a canceled request whose end the agent
+   does not report within its drain timeout and ten minutes. A request the
+   hub ended without the agent (`agentLost`, or `canceled` before the agent
+   said it runs it) keeps what the agent says of its machines until the
+   agent's own report of the end; the agent is told to stop.
 
 The tests are in `internal/link/upgrade_test.go`, the client's in
 `internal/link/linkclient/upgrade_test.go`, and the API's in

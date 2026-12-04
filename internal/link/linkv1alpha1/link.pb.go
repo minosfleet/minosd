@@ -801,8 +801,9 @@ type HelloRequest struct {
 	AgentUpdates bool `protobuf:"varint,12,opt,name=agent_updates,json=agentUpdates,proto3" json:"agent_updates,omitempty"`
 	// Only in the manage mode: the agent runs upgrade requests
 	// (ApplyPollResponse.upgrade) and reports them with UpgradeProgress. The
-	// hub records it at every Hello, false when the Hello does not say it,
-	// and offers an upgrade request only to the session whose Hello said so.
+	// hub records it at every Hello with the session's epoch, none when the
+	// Hello does not say it, and takes and offers an upgrade request only
+	// while the session whose Hello said so is the cluster's.
 	// When a Hello does not say it, the cluster's pending upgrade request ends
 	// notTaken and one the agent was given ends agentLost. An agent that does
 	// not know the field never says it. A hub that does not know the field
@@ -3347,6 +3348,12 @@ func (*ApplyPollResponse_UpgradeResume) isApplyPollResponse_Reply() {}
 // time or in batches. It reports with UpgradeProgress at least every
 // minute while it runs or is paused: a request the hub hears nothing of
 // for ten minutes ends agentLost.
+//
+// The agent changes no machine until a report of the request in this
+// session (UPGRADE_PHASE_RUNNING) was taken without stop: a caller may
+// cancel the request between the offer and that report, and the hub then
+// ends it canceled with nothing done. Each later report answered stop, or
+// refused, ends the run after the machine the agent is on.
 type UpgradeOffer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The request's id: "up-" and 24 hex digits.
@@ -4880,14 +4887,16 @@ type UpgradeMachineStep struct {
 	ControlPlane bool   `protobuf:"varint,2,opt,name=control_plane,json=controlPlane,proto3" json:"control_plane,omitempty"`
 	// One word of the closed list of states: pending, installing,
 	// installed, cordoned, draining, rebooting, checking, done, failed,
-	// rolledBackByTalos, installedNotRebooted, skipped, notChosen (a machine
-	// a request limited to chosen machines does not name; only in such a
-	// request).
+	// rolledBackByTalos, installedNotRebooted, skipped (the run stopped
+	// before it), alreadyAt (it ran the version already; nothing was done),
+	// notChosen (a machine a request limited to chosen machines does not
+	// name; only in such a request).
 	State string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
 	// One word of the agent's closed list of reasons, or empty.
 	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The Talos version the machine ran before it was upgraded: "v" and
-	// three numbers, with an optional pre-release; empty when not read.
+	// three numbers of at most three digits, with an optional pre-release of
+	// the form alpha.N, beta.N or rc.N; empty when not read.
 	FromVersion string `protobuf:"bytes,5,opt,name=from_version,json=fromVersion,proto3" json:"from_version,omitempty"`
 	// When the machine's step began and ended, in microseconds since the
 	// Unix epoch by the agent's clock; 0 for not yet.
@@ -5000,7 +5009,9 @@ type UpgradeProgressRequest struct {
 	// most 256.
 	Machines []*UpgradeMachineStep `protobuf:"bytes,5,rep,name=machines,proto3" json:"machines,omitempty"`
 	// Only with UPGRADE_PHASE_ENDED: empty when every machine runs the
-	// version (or ran it already, or is not chosen); otherwise one word of
+	// version: the report then names every machine of the request (the
+	// chosen ones, or every machine of the cluster), each done or alreadyAt,
+	// the others notChosen. Otherwise one word of
 	// the closed list: machineFailed, rolledBackByTalos, drainBlocked,
 	// gateFailed, pathRefused, signatureRefused, refused, and canceled for a
 	// run the hub asked to stop. pathRefused, signatureRefused and refused

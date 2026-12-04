@@ -913,6 +913,11 @@ func TestRunServesTheAgentLink(t *testing.T) {
 	if s := hello.Msg.GetSession(); !s.GetApplyRequests() || !s.GetApplyWait() {
 		t.Errorf("the session of a hub with the API beside the link: %v; want apply requests and waits", s)
 	}
+	// And Run gives the link the hooks of agent updates and upgrade
+	// requests: the session says it takes both.
+	if s := hello.Msg.GetSession(); !s.GetAgentUpdates() || !s.GetUpgradeRequests() {
+		t.Errorf("the session of the hub: %v; want agent updates and upgrade requests", s)
+	}
 	// It publishes a snapshot: the publication's turn reaches /metrics.
 	if resp, err := linkv1alpha1connect.NewAgentLinkClient(client(newcomer), "https://"+linkAddr).SnapshotChunk(ctx,
 		connect.NewRequest(&linkv1alpha1.SnapshotChunkRequest{Epoch: hello.Msg.GetSession().GetEpoch(), Stream: "s1", Snapshot: "snap-1",

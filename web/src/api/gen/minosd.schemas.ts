@@ -3546,6 +3546,7 @@ export const MachineUpgradeState = {
   MachineUpgradeInstalledNotRebooted: 'installedNotRebooted',
   MachineUpgradeSkipped: 'skipped',
   MachineUpgradeNotChosen: 'notChosen',
+  MachineUpgradeAlreadyAt: 'alreadyAt',
 } as const;
 
 /**

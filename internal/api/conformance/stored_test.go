@@ -543,7 +543,23 @@ func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
 		if err != nil {
 			return nil, err
 		}
-		s.upgradeEpoch++
+		// A Hello opens a session of the cluster's binding: the word is
+		// the session's.
+		b, err := q.GetCurrentLinkBinding(ctx, clusterID)
+		if errors.Is(err, store.ErrNotFound) {
+			// A cluster whose agent never enrolled here: the binding an
+			// enrolment would have made.
+			b.Binding = string(pki.NewBinding())
+			if err = q.InsertLinkBinding(ctx, b.Binding, clusterID, store.Micros(time.Now())); err == nil {
+				_, err = q.ActivateLinkBinding(ctx, b.Binding)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if s.upgradeEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
+			return nil, err
+		}
 		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, time.Now().UTC())
 	})
 }

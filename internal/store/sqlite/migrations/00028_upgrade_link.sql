@@ -9,6 +9,18 @@
 -- resume_asked: a caller resumed the paused request and the agent has not
 -- yet said that it went on; while it is true, the reply of the agent's poll
 -- carries the resume.
+--
+-- agent_ended: the agent reported the end of the run. A request the hub
+-- ended without the agent (agentLost, a cancel before the agent took it)
+-- keeps what the agent says of its machines until then.
+--
+-- cancel_at: when a caller asked to cancel the request; a canceled request
+-- the agent keeps running ends agentLost past the bound counted from it.
+--
+-- clusters.agent_upgrades_epoch: the session epoch in whose Hello the
+-- cluster's agent said that it runs upgrade requests, as
+-- agent_batches_epoch is for batches; 0 for none. The hub takes the word
+-- only while it is the epoch of the cluster's session.
 -- SQLite cannot change a CHECK in place, so the table is made again with
 -- every row; nothing refers to it.
 CREATE TABLE upgrade_requests_next (
@@ -38,7 +50,9 @@ CREATE TABLE upgrade_requests_next (
     heard_at                 INTEGER,
     ended_at                 INTEGER,
     machines                 TEXT NOT NULL DEFAULT '[]',
-    resume_asked             BOOLEAN NOT NULL DEFAULT FALSE
+    resume_asked             BOOLEAN NOT NULL DEFAULT FALSE,
+    agent_ended              BOOLEAN NOT NULL DEFAULT FALSE,
+    cancel_at                INTEGER
 );
 
 INSERT INTO upgrade_requests_next (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,
@@ -50,3 +64,6 @@ FROM upgrade_requests;
 DROP TABLE upgrade_requests;
 ALTER TABLE upgrade_requests_next RENAME TO upgrade_requests;
 CREATE INDEX upgrade_requests_cluster ON upgrade_requests (cluster_id, created_at);
+
+UPDATE table_classes SET note = 'the owner''s requests that a cluster''s agent upgrade Talos on its machines, and how each went: who asked, the version, the options, states and reasons from closed lists, and per machine its address, role, state, a reason word, the version it ran and the digest of the installer it installed; versions and digests are public' WHERE name = 'upgrade_requests';
+ALTER TABLE clusters ADD COLUMN agent_upgrades_epoch INTEGER NOT NULL DEFAULT 0;

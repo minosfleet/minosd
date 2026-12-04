@@ -87,7 +87,15 @@ func upgradeDue(r store.UpgradeRequest, now time.Time, notTaken, lost time.Durat
 		if r.SentAt.Valid && store.Time(r.SentAt.Int64).After(heard) {
 			heard = store.Time(r.SentAt.Int64)
 		}
-		if end := heard.Add(lost); !now.Before(end) {
+		end := heard.Add(lost)
+		// A canceled request the agent keeps running is followed for its
+		// drain and the bound of a quiet agent, not for ever.
+		if r.CancelRequested && r.CancelAt.Valid {
+			if c := store.Time(r.CancelAt.Int64).Add(time.Duration(r.DrainTimeoutSeconds)*time.Second + lost); c.Before(end) {
+				end = c
+			}
+		}
+		if !now.Before(end) {
 			return string(server.UpgradeFailed), string(server.UpgradeReasonAgentLost), end, true
 		}
 	}
@@ -130,6 +138,22 @@ func expireOpenUpgrades(ctx context.Context, q store.Queries, e *upgradeEnder, c
 }
 
 func (s *Server) upgradeNotTaken() time.Duration { return UpgradeNotTaken }
+
+// runsUpgrades says that the cluster's agent said, in the Hello of its
+// current session, that it runs upgrade requests.
+func runsUpgrades(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
+	if c.AgentUpgradesEpoch == 0 || c.AgentMode != store.AgentManage {
+		return false, nil
+	}
+	sess, err := q.GetLinkSession(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sess.Epoch == c.AgentUpgradesEpoch, nil
+}
 
 // upgradeEnder writes the end of upgrade requests with their audit entries
 // and events, inside a transaction of the caller.
@@ -193,6 +217,7 @@ func cancelUpgrade(ctx context.Context, q store.Queries, e *upgradeEnder, r *sto
 	kind, id := actorOf(ctx)
 	r.CanceledByKind, r.CanceledByID = sql.NullString{String: kind, Valid: true}, id
 	r.CancelRequested = true
+	r.CancelAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
 	if server.UpgradeRequestState(r.State) == server.UpgradePending {
 		return false, e.end(ctx, q, r, string(server.UpgradeCanceled), string(server.UpgradeReasonCanceled), now)
 	}
@@ -483,6 +508,10 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		if err != nil {
 			return err
 		}
+		runs, err := runsUpgrades(ctx, q, c)
+		if err != nil {
+			return err
+		}
 		switch {
 		case c.ApplySetting != store.ApplyOnRequest:
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's setting apply is report: the hub takes no upgrade request for it", server.UpgradeConflictApplyOff))
@@ -490,7 +519,7 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		case c.AgentMode != store.AgentManage:
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves))
 			return nil
-		case !c.AgentUpgrades:
+		case !runs:
 			// No agent says so yet (store.Cluster.AgentUpgrades): a request
 			// nothing runs would hold the cluster's one place for applies.
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests, and no agent of this release does: upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade))

@@ -1,10 +1,10 @@
 -- name: SetClusterAgentUpgrades :execrows
-UPDATE clusters SET agent_upgrades = ? WHERE id = ?;
+UPDATE clusters SET agent_upgrades = ?, agent_upgrades_epoch = ? WHERE id = ?;
 
 -- name: InsertUpgradeRequest :exec
 INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,
-    cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetUpgradeRequest :one
 SELECT * FROM upgrade_requests WHERE id = ?;
@@ -19,7 +19,7 @@ SELECT * FROM upgrade_requests WHERE cluster_id = ? AND state IN ('pending', 'se
 SELECT * FROM upgrade_requests WHERE state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id;
 
 -- name: UpdateUpgradeRequest :execrows
-UPDATE upgrade_requests SET state = ?, reason = ?, cancel_requested = ?, canceled_by_kind = ?, canceled_by_id = ?, updated_at = ?, sent_at = ?, sent_epoch = ?, started_at = ?, heard_at = ?, ended_at = ?, machines = ?, resume_asked = ?
+UPDATE upgrade_requests SET state = ?, reason = ?, cancel_requested = ?, canceled_by_kind = ?, canceled_by_id = ?, updated_at = ?, sent_at = ?, sent_epoch = ?, started_at = ?, heard_at = ?, ended_at = ?, machines = ?, resume_asked = ?, agent_ended = ?, cancel_at = ?
 WHERE id = ?;
 
 -- name: DeleteUpgradeRequestsBeyond :many

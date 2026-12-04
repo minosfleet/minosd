@@ -22,7 +22,10 @@ var ErrUpgradeUnknown = errors.New("linkclient: the hub has no such upgrade requ
 
 // UpgradeOffer is an upgrade request the owner made through the API:
 // upgrade Talos on the cluster's machines to ToVersion. The agent checks it
-// again before it changes anything.
+// again before it changes anything, and changes no machine until a report
+// of the request (ReportUpgrade, UpgradeRunning) was taken without stop: a
+// cancel between the offer and that report ends the request with nothing
+// done.
 type UpgradeOffer struct {
 	Request   string
 	ToVersion string

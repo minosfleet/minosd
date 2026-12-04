@@ -1183,6 +1183,12 @@ func (a *ApplyLink) Offer(ctx context.Context, q store.Queries, clusterID string
 	if updating, err := openAgentUpdate(ctx, q, clusterID, now, a.updateLost()); err != nil || updating {
 		return nil, a.announce(e), err
 	}
+	// Nor while an upgrade request of the cluster is open (the API refuses
+	// an apply then; a hub of an earlier version on the same database does
+	// not): one request of a cluster runs at a time. The apply waits.
+	if upgrading, err := openUpgrade(ctx, q, clusterID, now, UpgradeNotTaken, a.lost()); err != nil || upgrading {
+		return nil, a.announce(e), err
+	}
 	cur, found, err := readIntentSet(ctx, q, clusterID)
 	if err != nil {
 		return nil, nil, err

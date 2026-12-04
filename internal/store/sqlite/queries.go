@@ -822,7 +822,7 @@ func (a queries) ListOpenUpgradeRequests(ctx context.Context) ([]store.UpgradeRe
 func (a queries) UpdateUpgradeRequest(ctx context.Context, r store.UpgradeRequest) (bool, error) {
 	return found(a.q.UpdateUpgradeRequest(ctx, db.UpdateUpgradeRequestParams{State: r.State, Reason: r.Reason, CancelRequested: r.CancelRequested,
 		CanceledByKind: r.CanceledByKind, CanceledByID: r.CanceledByID, UpdatedAt: r.UpdatedAt, SentAt: r.SentAt, SentEpoch: r.SentEpoch,
-		StartedAt: r.StartedAt, HeardAt: r.HeardAt, EndedAt: r.EndedAt, Machines: r.Machines, ResumeAsked: r.ResumeAsked, ID: r.ID}))
+		StartedAt: r.StartedAt, HeardAt: r.HeardAt, EndedAt: r.EndedAt, Machines: r.Machines, ResumeAsked: r.ResumeAsked, AgentEnded: r.AgentEnded, CancelAt: r.CancelAt, ID: r.ID}))
 }
 
 func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID string, keep int) ([]string, error) {
@@ -833,6 +833,6 @@ func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID stri
 	return ids, wrap(err)
 }
 
-func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, upgrades bool) (bool, error) {
-	return found(a.q.SetClusterAgentUpgrades(ctx, db.SetClusterAgentUpgradesParams{AgentUpgrades: upgrades, ID: id}))
+func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64) (bool, error) {
+	return found(a.q.SetClusterAgentUpgrades(ctx, db.SetClusterAgentUpgradesParams{AgentUpgrades: epoch != 0, AgentUpgradesEpoch: epoch, ID: id}))
 }

@@ -185,11 +185,16 @@ type Cluster struct {
 	// AgentBatchesEpoch is the same for an apply request's workers in
 	// batches. Written with AgentMode.
 	AgentBatchesEpoch int64
-	// AgentUpgrades says that the agent's last Hello said, in the manage
-	// mode, that it runs upgrade requests. The hub refuses an upgrade
-	// request while it is false. Written by the link at every Hello
-	// (SetClusterAgentUpgrades), false when the Hello did not say it.
+	// AgentUpgrades says that a Hello said, in the manage mode, that the
+	// agent runs upgrade requests; AgentUpgradesEpoch (below) is the
+	// session it said it in, which is what the hub reads. Written by the
+	// link at every Hello (SetClusterAgentUpgrades).
 	AgentUpgrades bool
+	// AgentUpgradesEpoch is the session epoch in whose Hello the agent
+	// said, in the manage mode, that it runs upgrade requests; 0 when its
+	// last Hello through a hub that records it did not. The agent runs them
+	// only while it is the epoch of the cluster's active session.
+	AgentUpgradesEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -318,6 +323,10 @@ type UpgradeRequest struct {
 	// agent has not yet said that it went on: the reply of its poll
 	// carries the resume while it is true.
 	ResumeAsked bool
+	// AgentEnded says that the agent reported the end of the run.
+	AgentEnded bool
+	// CancelAt is when a caller asked to cancel the request.
+	CancelAt sql.NullInt64
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store
@@ -805,9 +814,10 @@ type Queries interface {
 	// cluster that are not among its keep newest, and returns their ids.
 	DeleteAgentUpdatesBeyond(ctx context.Context, clusterID string, keep int) ([]string, error)
 
-	// SetClusterAgentUpgrades writes Cluster.AgentUpgrades, as a Hello
-	// said it.
-	SetClusterAgentUpgrades(ctx context.Context, id string, upgrades bool) (bool, error)
+	// SetClusterAgentUpgrades writes the epoch of the session whose Hello
+	// said that the agent runs upgrade requests (0 for none), and
+	// Cluster.AgentUpgrades with it.
+	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64) (bool, error)
 	InsertUpgradeRequest(ctx context.Context, r UpgradeRequest) error
 	GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error)
 	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest

@@ -124,6 +124,10 @@ var agentUpgradeEnds = map[server.UpgradeRequestReason]bool{
 	server.UpgradeReasonSignatureRefused: true, server.UpgradeReasonRefused: true, server.UpgradeReasonCanceled: true,
 }
 
+// talosRelease is the version a machine reports, in the form Talos
+// releases it.
+var talosRelease = regexp.MustCompile(`^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-(alpha|beta|rc)\.(0|[1-9][0-9]{0,2}))?$`)
+
 // installerDigest is the form of the digest of an installer image.
 var installerDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
@@ -185,7 +189,7 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 			return errors.New("a state that is not one of the list")
 		case s.machines[id] == nil && !before[m.Machine]:
 			return errors.New("a machine that is not one of the cluster's")
-		case m.FromVersion != nil && talosVersion.FindStringSubmatch(*m.FromVersion) == nil:
+		case m.FromVersion != nil && !talosRelease.MatchString(*m.FromVersion):
 			return errors.New("a version that is not one")
 		case m.InstalledDigest != nil && !installerDigest.MatchString(*m.InstalledDigest):
 			return errors.New("a digest that is not one")
@@ -201,7 +205,7 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 	switch phase {
 	case UpgradePhaseEnded:
 		var err error
-		if next, err = upgradeEndOf(r, reason, machines); err != nil {
+		if next, err = s.upgradeEndOf(r, reason, machines); err != nil {
 			return err
 		}
 	case UpgradePhasePaused:
@@ -248,7 +252,7 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 
 // upgradeEndOf is the state a run the agent reported ended comes to, by
 // the hub's rules.
-func upgradeEndOf(r *server.UpgradeRequest, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) (server.UpgradeRequestState, error) {
+func (s *Server) upgradeEndOf(r *server.UpgradeRequest, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) (server.UpgradeRequestState, error) {
 	in := func(m server.MachineUpgradeProgress, states ...server.MachineUpgradeState) bool {
 		return slices.Contains(states, m.State)
 	}
@@ -258,15 +262,25 @@ func upgradeEndOf(r *server.UpgradeRequest, reason server.UpgradeRequestReason, 
 			return "", errors.New("the end of a run that names no machine")
 		}
 		for _, m := range machines {
-			if !in(m, server.MachineUpgradeDone, server.MachineUpgradeSkipped, server.MachineUpgradeNotChosen) {
+			if !in(m, server.MachineUpgradeDone, server.MachineUpgradeAlreadyAt, server.MachineUpgradeNotChosen) {
 				return "", errors.New("a machine that is not done")
 			}
 		}
+		// Every machine of the request is named: the chosen ones, or every
+		// machine of the cluster.
+		var want []string
 		if r.MachineIds != nil {
-			for _, id := range *r.MachineIds {
-				if !slices.ContainsFunc(machines, func(m server.MachineUpgradeProgress) bool { return MachineID(r.ClusterId, m.Machine) == id }) {
-					return "", errors.New("the end of a run that does not name every chosen machine")
+			want = *r.MachineIds
+		} else {
+			for id, m := range s.machines {
+				if m.ClusterId == r.ClusterId {
+					want = append(want, id)
 				}
+			}
+		}
+		for _, id := range want {
+			if !slices.ContainsFunc(machines, func(m server.MachineUpgradeProgress) bool { return MachineID(r.ClusterId, m.Machine) == id }) {
+				return "", errors.New("the end of a run that does not name every machine of the request")
 			}
 		}
 		return server.UpgradeDone, nil
@@ -277,7 +291,7 @@ func upgradeEndOf(r *server.UpgradeRequest, reason server.UpgradeRequestReason, 
 		return server.UpgradeCanceled, nil
 	case server.UpgradeReasonPathRefused, server.UpgradeReasonSignatureRefused, server.UpgradeReasonRefused:
 		for _, m := range machines {
-			if !in(m, server.MachineUpgradePending, server.MachineUpgradeSkipped, server.MachineUpgradeNotChosen) {
+			if !in(m, server.MachineUpgradePending, server.MachineUpgradeSkipped, server.MachineUpgradeNotChosen, server.MachineUpgradeAlreadyAt) {
 				return "", errors.New("a run refused before any machine, with a machine that was changed")
 			}
 		}

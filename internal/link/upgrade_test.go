@@ -140,8 +140,8 @@ func TestTheHelloRecordsWhetherTheAgentRunsUpgrades(t *testing.T) {
 	if !sess.GetUpgradeRequests() {
 		t.Error("the session does not say that the hub takes upgrade requests")
 	}
-	if !s.clusterRow("cl-1").AgentUpgrades {
-		t.Fatal("a manage agent that runs upgrade requests is not recorded")
+	if c := s.clusterRow("cl-1"); !c.AgentUpgrades || c.AgentUpgradesEpoch != int64(sess.GetEpoch()) {
+		t.Fatalf("a manage agent that runs upgrade requests is not recorded with its session: %+v", c)
 	}
 	s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_OBSERVE, true)
 	if s.clusterRow("cl-1").AgentUpgrades {
@@ -209,23 +209,14 @@ func TestAnUpgradeIsOfferedOnlyThroughItsGate(t *testing.T) {
 	})
 	none("the setting report", e)
 	s.upgradeCluster("cl-1")
-	// An apply request open beside it (the API refuses one; two hub
-	// processes, or a row written around the rule): the apply is given,
-	// and while it runs (no apply is given then) the upgrade waits.
+	// An apply request open beside it (the API refuses one; a hub of an
+	// earlier version on the same database, or a row written around the
+	// rule): neither is given, each waits for the other.
 	s.request("cl-1", reqA)
-	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetOffer().GetRequest() != reqA {
-		t.Errorf("with an apply request pending: %v, %v", resp, err)
+	none("with an apply request open", e)
+	if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetOffer() != nil || resp.GetChosen() != nil {
+		t.Errorf("an apply request was given while an upgrade request is open: %v", resp)
 	}
-	s.write(func(ctx context.Context, q store.Queries) error {
-		r, err := q.GetApplyRequest(ctx, reqA)
-		if err != nil {
-			return err
-		}
-		r.State, r.HeardAt = "running", sql.NullInt64{Int64: store.Micros(s.now()), Valid: true}
-		_, err = q.UpdateApplyRequest(ctx, r)
-		return err
-	})
-	none("with an apply request running", e)
 	s.write(func(ctx context.Context, q store.Queries) error {
 		r, err := q.GetApplyRequest(ctx, reqA)
 		if err != nil {
@@ -463,28 +454,29 @@ func TestUpgradeReportsAreRefusedOutsideTheirRules(t *testing.T) {
 		req  *linkv1alpha1.UpgradeProgressRequest
 		want Refusal
 	}{
-		"no epoch":                 {upgradeOf(0, "s1", upA, upRunning, ""), RefusedRequest},
-		"an apply request's id":    {upgradeOf(e, "s1", reqA, upRunning, ""), RefusedRequest},
-		"no phase":                 {upgradeOf(e, "s1", upA, 0, ""), RefusedRequest},
-		"a reason while it runs":   {upgradeOf(e, "s1", upA, upRunning, "gateFailed"), RefusedRequest},
-		"a reason of free text":    {upgradeOf(e, "s1", upA, upEnded, "gate failed"), RefusedRequest},
-		"a state of free text":     {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.State = "two words" })), RefusedRequest},
-		"a version over its bound": {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.FromVersion = "v" + strings.Repeat("1", 64) })), RefusedRequest},
-		"a digest over its bound":  {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.InstalledDigest = upDigest + "0" })), RefusedRequest},
-		"a state off the list":     {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.State = "melting" })), RefusedReport},
-		"not an address":           {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.Machine = "cp-1" })), RefusedReport},
-		"a machine twice":          {upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "pending"), upStep(upCP, true, "pending")), RefusedReport},
-		"not a version":            {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.FromVersion = "1.13.12" })), RefusedReport},
-		"not a digest":             {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.InstalledDigest = "sha512:ab" })), RefusedReport},
-		"not the cluster's":        {upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "pending"), upStep("10.9.9.9", false, "notChosen")), RefusedReport},
-		"a chosen one not chosen":  {upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "notChosen")), RefusedReport},
-		"another one as chosen":    {upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "pending"), upStep(upWorker, false, "pending")), RefusedReport},
-		"an end off the list":      {upgradeOf(e, "s1", upA, upEnded, "melted", upStep(upCP, true, "failed")), RefusedReport},
-		"done with a machine not":  {upgradeOf(e, "s1", upA, upEnded, "", upStep(upCP, true, "failed")), RefusedReport},
-		"done naming no machine":   {upgradeOf(e, "s1", upA, upEnded, "", upStep(upWorker, false, "notChosen")), RefusedReport},
-		"refused after a change":   {upgradeOf(e, "s1", upA, upEnded, "pathRefused", upStep(upCP, true, "installed")), RefusedReport},
-		"a pause not asked for":    {upgradeOf(e, "s1", upA, upPaused, "", upStep(upCP, true, "done")), RefusedReport},
-		"an end nobody canceled":   {upgradeOf(e, "s1", upA, upEnded, "canceled", upStep(upCP, true, "skipped")), RefusedReport},
+		"no epoch":                   {upgradeOf(0, "s1", upA, upRunning, ""), RefusedRequest},
+		"an apply request's id":      {upgradeOf(e, "s1", reqA, upRunning, ""), RefusedRequest},
+		"no phase":                   {upgradeOf(e, "s1", upA, 0, ""), RefusedRequest},
+		"a reason while it runs":     {upgradeOf(e, "s1", upA, upRunning, "gateFailed"), RefusedRequest},
+		"a reason of free text":      {upgradeOf(e, "s1", upA, upEnded, "gate failed"), RefusedRequest},
+		"a state of free text":       {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.State = "two words" })), RefusedRequest},
+		"a version over its bound":   {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.FromVersion = "v" + strings.Repeat("1", 64) })), RefusedRequest},
+		"a digest over its bound":    {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.InstalledDigest = upDigest + "0" })), RefusedRequest},
+		"a state off the list":       {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.State = "melting" })), RefusedReport},
+		"not an address":             {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.Machine = "cp-1" })), RefusedReport},
+		"a machine twice":            {upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "pending"), upStep(upCP, true, "pending")), RefusedReport},
+		"not a version":              {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.FromVersion = "1.13.12" })), RefusedReport},
+		"a pre-release of free text": {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.FromVersion = "v1.13.12-anything-at-all" })), RefusedReport},
+		"not a digest":               {upgradeOf(e, "s1", upA, upRunning, "", with(func(m *linkv1alpha1.UpgradeMachineStep) { m.InstalledDigest = "sha512:ab" })), RefusedReport},
+		"not the cluster's":          {upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "pending"), upStep("10.9.9.9", false, "notChosen")), RefusedReport},
+		"a chosen one not chosen":    {upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "notChosen")), RefusedReport},
+		"another one as chosen":      {upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "pending"), upStep(upWorker, false, "pending")), RefusedReport},
+		"an end off the list":        {upgradeOf(e, "s1", upA, upEnded, "melted", upStep(upCP, true, "failed")), RefusedReport},
+		"done with a machine not":    {upgradeOf(e, "s1", upA, upEnded, "", upStep(upCP, true, "failed")), RefusedReport},
+		"done naming no machine":     {upgradeOf(e, "s1", upA, upEnded, "", upStep(upWorker, false, "notChosen")), RefusedReport},
+		"refused after a change":     {upgradeOf(e, "s1", upA, upEnded, "pathRefused", upStep(upCP, true, "installed")), RefusedReport},
+		"a pause not asked for":      {upgradeOf(e, "s1", upA, upPaused, "", upStep(upCP, true, "done")), RefusedReport},
+		"an end nobody canceled":     {upgradeOf(e, "s1", upA, upEnded, "canceled", upStep(upCP, true, "skipped")), RefusedReport},
 	} {
 		_, reason, err := s.upgradeReport(a.id, c.req)
 		if reason != c.want {
@@ -579,6 +571,160 @@ func TestAQuietUpgradeEndsAgentLost(t *testing.T) {
 	if r := s.upgradeRow(upA); r.State != "failed" || !strings.Contains(r.Machines, "rebooting") {
 		t.Errorf("a lost request does not keep what the agent said: %+v", r)
 	}
+	// Until the agent's own end; nothing after it.
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upEnded, "machineFailed", upStep(upCP, true, "failed"))); err != nil {
+		t.Fatal(err)
+	}
+	ended := s.upgradeRow(upA)
+	if !ended.AgentEnded || !strings.Contains(ended.Machines, `"failed"`) || ended.Reason.String != "agentLost" {
+		t.Errorf("the agent's end of a lost request: %+v", ended)
+	}
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "checking"))); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.upgradeRow(upA); r.Machines != ended.Machines {
+		t.Errorf("a lost request changed after the agent's end: %s", r.Machines)
+	}
+}
+
+// setUpgrade changes the request's row as the API would.
+func (s *stand) setUpgrade(id string, edit func(r *store.UpgradeRequest)) {
+	s.write(func(ctx context.Context, q store.Queries) error {
+		r, err := q.GetUpgradeRequest(ctx, id)
+		if err != nil {
+			return err
+		}
+		edit(&r)
+		_, err = q.UpdateUpgradeRequest(ctx, r)
+		return err
+	})
+}
+
+func (s *stand) cancelUpgrade(id string) {
+	s.setUpgrade(id, func(r *store.UpgradeRequest) {
+		r.CancelRequested, r.CancelAt = true, sql.NullInt64{Int64: store.Micros(s.now()), Valid: true}
+	})
+}
+
+// A sent request a caller canceled is not given again: the poll ends it
+// canceled. The agent changes no machine before a report of the request was
+// taken without stop; what it says afterwards is kept until its own end.
+func TestASentUpgradeACallerCanceledIsNotGivenAgain(t *testing.T) {
+	s, a, e := givenUpgrade(t, nil)
+	s.cancelUpgrade(upA)
+	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetUpgrade() != nil {
+		t.Fatalf("a canceled sent request given again: %v, %v", resp, err)
+	}
+	if r := s.upgradeRow(upA); r.State != "canceled" || r.Reason.String != "canceled" || r.Machines != "[]" {
+		t.Fatalf("canceled at the poll: %+v", r)
+	}
+	resp, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "pending")))
+	if err != nil || !resp.GetTaken().GetStop() {
+		t.Errorf("a report of a request canceled at the poll: %v, %v", resp, err)
+	}
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upEnded, "canceled", upStep(upCP, true, "skipped"))); err != nil {
+		t.Fatal(err)
+	}
+	r := s.upgradeRow(upA)
+	if r.State != "canceled" || !r.AgentEnded || !strings.Contains(r.Machines, `"skipped"`) {
+		t.Errorf("what the agent said of a request canceled at the poll: %+v", r)
+	}
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "installing"))); err != nil {
+		t.Fatal(err)
+	}
+	if after := s.upgradeRow(upA); after.Machines != r.Machines {
+		t.Errorf("changed after the agent's end: %s", after.Machines)
+	}
+}
+
+// pausedUpgrade gives a request that pauses after its first worker, has the
+// agent pause it, and has a caller resume it.
+func pausedUpgrade(t *testing.T) (*stand, agent, uint64) {
+	t.Helper()
+	s, a, e := givenUpgrade(t, func(r *store.UpgradeRequest) { r.PauseAfterFirstWorker = true })
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upPaused, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"))); err != nil {
+		t.Fatal(err)
+	}
+	s.setUpgrade(upA, func(r *store.UpgradeRequest) { r.State, r.ResumeAsked = "running", true })
+	return s, a, e
+}
+
+// The resume goes only to the session the request was given to.
+func TestTheResumeGoesOnlyToItsSession(t *testing.T) {
+	s, a, _ := pausedUpgrade(t)
+	e2 := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
+	if resp, _, err := s.poll(a.id, e2, "s1"); err != nil || resp.GetUpgradeResume() != nil || resp.GetUpgrade() != nil {
+		t.Errorf("another session was given the resume: %v, %v", resp, err)
+	}
+}
+
+// No resume is given once a caller asked to cancel the request.
+func TestNoResumeAfterACancel(t *testing.T) {
+	s, a, e := pausedUpgrade(t)
+	if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetUpgradeResume().GetRequest() != upA {
+		t.Fatalf("no resume before the cancel: %v", resp)
+	}
+	s.cancelUpgrade(upA)
+	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetUpgradeResume() != nil {
+		t.Errorf("a resume after the cancel: %v, %v", resp, err)
+	}
+}
+
+// An end without a reason is done only when it is true: a request of every
+// machine names every machine of the cluster's view, each done or already
+// at the version; a skipped machine is not done.
+func TestAnUpgradeIsDoneOnlyWhenEveryMachineIs(t *testing.T) {
+	s, a, e := givenUpgrade(t, nil)
+	for name, ms := range map[string][]*linkv1alpha1.UpgradeMachineStep{
+		"no machine":        nil,
+		"one machine named": {upStep(upCP, true, "done")},
+		"a skipped machine": {upStep(upCP, true, "done"), upStep(upWorker, false, "skipped")},
+	} {
+		if _, reason, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upEnded, "", ms...)); reason != RefusedReport || !stopAsked(err) {
+			t.Errorf("%s: refused %q, %v", name, reason, err)
+		}
+	}
+	if r := s.upgradeRow(upA); r.State != "sent" {
+		t.Fatalf("a refused end changed the request: %+v", r)
+	}
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upEnded, "", upStep(upCP, true, "done"), upStep(upWorker, false, "alreadyAt"))); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.upgradeRow(upA); r.State != "done" {
+		t.Errorf("every machine done or already at the version: %+v", r)
+	}
+}
+
+// A canceled request the agent keeps running is followed for its drain and
+// the bound of a quiet agent from the cancel, then ends agentLost, however
+// often the agent reports it.
+func TestACanceledUpgradeIsNotFollowedForEver(t *testing.T) {
+	s, a, e := givenUpgrade(t, nil)
+	report := func() {
+		t.Helper()
+		if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "draining"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report()
+	s.cancelUpgrade(upA)
+	cancelAt := s.upgradeRow(upA).CancelAt.Int64
+	bound := 600*time.Second + apiserver.ApplyLost
+	for passed := time.Duration(0); passed+5*time.Minute < bound; passed += 5 * time.Minute {
+		s.advance(5 * time.Minute)
+		report()
+	}
+	if r := s.upgradeRow(upA); r.State != "running" {
+		t.Fatalf("ended before its bound: %+v", r)
+	}
+	s.advance(5 * time.Minute)
+	if _, _, err := s.poll(a.id, e, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	r := s.upgradeRow(upA)
+	if r.State != "failed" || r.Reason.String != "agentLost" || r.EndedAt.Int64 != cancelAt+bound.Microseconds() {
+		t.Errorf("a canceled request past its bound: %+v", r)
+	}
 }
 
 // The hub's sweep ends what waited too long also when nobody touches the
@@ -608,5 +754,25 @@ func TestTheSweepEndsUpgradesThatWaitedTooLong(t *testing.T) {
 	sweep()
 	if r := s.upgradeRow(upB); r.State != "failed" || r.Reason.String != "notTaken" || r.EndedAt.Int64 != r.CreatedAt+apiserver.UpgradeNotTaken.Microseconds() {
 		t.Errorf("an old pending request: %+v", r)
+	}
+}
+
+// An end without a reason that names no machine is refused, also when the
+// cluster's view holds none to name.
+func TestAnUpgradeEndNamingNoMachineIsRefused(t *testing.T) {
+	s, a, e := givenUpgrade(t, nil)
+	s.write(func(ctx context.Context, q store.Queries) error {
+		for _, m := range []string{upCP, upWorker} {
+			if _, err := q.DeleteMachine(ctx, apiserver.MachineID("cl-1", m)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if _, reason, _ := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upEnded, "")); reason != RefusedReport {
+		t.Errorf("an end naming no machine: refused %q", reason)
+	}
+	if r := s.upgradeRow(upA); r.State != "sent" {
+		t.Errorf("changed: %+v", r)
 	}
 }
