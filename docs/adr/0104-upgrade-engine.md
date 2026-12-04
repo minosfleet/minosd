@@ -1,4 +1,4 @@
-# 0103. The agent's Talos upgrade engine: the factory's signature checked in the agent, its own machine last
+# 0104. The agent's Talos upgrade engine: the factory's signature checked in the agent, its own machine last
 
 Date: 2026-12-04
 
