@@ -20,7 +20,9 @@ func (r *run) execute(ctx context.Context) Report {
 	for _, en := range r.entries {
 		if en.chosen && !en.cp {
 			chosenWorkers++
-			if en.step.State == Done && !en.own {
+			// A worker done counts as the first worker also when it is the
+			// agent's own machine (done by the session taken over).
+			if en.step.State == Done {
 				workersDone++
 			}
 		}
@@ -33,6 +35,14 @@ func (r *run) execute(ctx context.Context) Report {
 		default:
 			workers = append(workers, en)
 		}
+	}
+	// A run taken over after its pause was reached (a first worker done)
+	// pauses before it changes any machine, control planes included: a
+	// control plane left pending (the earlier agent's own machine, which
+	// goes last) waits for the resume as the workers do.
+	left := len(cps) > 0 || len(workers) > 0 || own != nil
+	if len(r.req.Last) > 0 && workersDone > 0 && left && !r.pause(ctx) {
+		return r.finish()
 	}
 	for _, en := range cps {
 		if !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
