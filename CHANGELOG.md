@@ -35,6 +35,13 @@ Each release upgrades in place from the previous one. Every version has
   new conflict `upgradeOpen` of the other two). No agent of this
   release runs upgrade requests, so the hub refuses them with the conflict
   `agentCannotUpgrade`.
+- Upgrade targets: `GET /clusters/{clusterId}/upgrade-targets` lists the
+  stable Talos versions newer than the oldest one a machine runs, newest
+  first, each with its relation and checks (the step from each machine's
+  version and the running Kubernetes by Talos's own tables, etcd, the
+  agent, what is open) and what only the agent checks. The hub reads the
+  list from the image factory (`--talos-factory-url`, kept an hour) or from
+  a file (`--talos-versions-file`), and answers 502 when it has none.
 - Import from the cluster: `GET /clusters/{clusterId}/intent/import-proposal`
   proposes the intent's first version from the agent's last report of the
   settings, the fields the manage mode may change (values equal on every
