@@ -4164,6 +4164,7 @@ export const UpgradeConflict = {
   UpgradeConflictEnded: 'ended',
   UpgradeConflictNotPaused: 'notPaused',
   UpgradeConflictAgentCannotUpgrade: 'agentCannotUpgrade',
+  UpgradeConflictAgentCannotNameSchematic: 'agentCannotNameSchematic',
 } as const;
 
 /**
@@ -4178,13 +4179,15 @@ export const UpgradeCreateRule = {
   UpgradeRuleUnknownMachine: 'unknownMachine',
   UpgradeRuleMachineTwice: 'machineTwice',
   UpgradeRuleNoMachine: 'noMachine',
+  UpgradeRuleNotASchematic: 'notASchematic',
+  UpgradeRuleOverrideWithoutSchematic: 'overrideWithoutSchematic',
 } as const;
 
 /**
  * Problem details of an upgrade request the hub refused for its body (422). rule is present when
- * toVersion or the machines were refused (the rules below). It is absent for the other causes: an
- * Idempotency-Key sent before with another body; a kind this hub does not know; a workersAtOnce
- * or a drainTimeoutSeconds out of its range that reached the hub.
+ * toVersion, the machines or the schematic were refused (the rules below). It is absent for the
+ * other causes: an Idempotency-Key sent before with another body; a kind this hub does not know; a
+ * workersAtOnce or a drainTimeoutSeconds out of its range that reached the hub.
  */
 export interface UpgradeCreateProblem {
   /** A URI reference that identifies the problem type. */
@@ -4348,6 +4351,17 @@ export interface UpgradeRequest {
   readonly pauseAfterFirstWorker: boolean;
   /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. */
   readonly allowTwoControlPlanes: boolean;
+  /**
+     * The image factory schematic the request named for every chosen machine's installer, its 64
+     * lowercase hex digits. Absent: each machine's own schematic, found by the agent.
+     * @pattern ^[0-9a-f]{64}$
+     */
+  readonly schematic?: string;
+  /**
+     * The caller acknowledged that the named schematic may change the extensions of machines whose
+     * own schematic differs from it.
+     */
+  readonly schematicOverride: boolean;
   readonly state: UpgradeRequestState;
   /** Present when state is failed or canceled. */
   readonly reason?: UpgradeRequestReason;
@@ -4417,6 +4431,21 @@ export interface UpgradeRequestCreate {
   pauseAfterFirstWorker?: boolean;
   /** Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots. */
   allowTwoControlPlanes?: boolean;
+  /**
+     * Install every chosen machine from this image factory schematic (64 lowercase hex digits, the
+     * factory's id of a schematic) instead of each machine's own. The installer still comes from the
+     * public image factory, and the agent checks the factory's signature of it for this schematic.
+     * Absent: each machine's own schematic. A machine whose own schematic differs from it, or that
+     * runs extensions without one, has its extensions changed: the agent refuses the request before
+     * any machine changes unless schematicOverride is true.
+     * @pattern ^[0-9a-f]{64}$
+     */
+  schematic?: string;
+  /**
+     * The caller acknowledges that schematic may change the extensions of machines whose own
+     * schematic differs from it. Only with schematic.
+     */
+  schematicOverride?: boolean;
   [key: string]: unknown;
 }
 

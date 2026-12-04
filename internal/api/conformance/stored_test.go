@@ -549,6 +549,14 @@ func (s *storedHub) upgradeNow() time.Time { return time.Now().UTC().Add(s.upgra
 func (s *storedHub) Advance(d time.Duration) { s.upgradeLater += d }
 
 func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
+	return s.setAgentUpgrades(clusterID, upgrades, true)
+}
+
+func (s *storedHub) SetAgentUpgradesNoSchematic(clusterID string) error {
+	return s.setAgentUpgrades(clusterID, true, false)
+}
+
+func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic bool) error {
 	ctx := context.Background()
 	return s.storedWrite(func(q store.Queries) (func(), error) {
 		c, err := q.GetCluster(ctx, clusterID)
@@ -572,7 +580,7 @@ func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
 		if s.upgradeEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
 			return nil, err
 		}
-		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, s.upgradeNow())
+		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, schematic, s.upgradeNow())
 	})
 }
 

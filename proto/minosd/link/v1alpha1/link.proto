@@ -229,6 +229,15 @@ message HelloRequest {
   // not know the field never says it. A hub that does not know the field
   // ignores it.
   bool upgrade_requests = 13;
+
+  // Only with upgrade_requests: the agent takes an upgrade request's named
+  // schematic (UpgradeOffer.schematic and schematic_override). The hub
+  // records it with upgrade_requests, and offers a request that names a
+  // schematic only while the session whose Hello said both is the
+  // cluster's: an agent that does not know the field would install each
+  // machine's own schematic instead. A hub that does not know the field
+  // ignores it.
+  bool upgrade_schematic = 14;
 }
 
 message HelloResponse {
@@ -758,6 +767,17 @@ message UpgradeOffer {
   // session reported no machine). An agent goes on with the run instead of
   // beginning it; it refuses last or resumed in an offer that is not one.
   bool takeover = 13;
+  // The image factory schematic the owner named for every chosen machine's
+  // installer: 64 lowercase hex digits, empty for each machine's own. Given
+  // only to a session whose Hello said upgrade_schematic. The installer
+  // still comes from the public image factory, its signature checked by
+  // the agent for this schematic.
+  string schematic = 14;
+  // The owner acknowledged that schematic may change the extensions of
+  // machines whose own schematic differs from it; without it the agent
+  // refuses such a machine (schematicNotAcknowledged) before any machine
+  // changes. Never without schematic.
+  bool schematic_override = 15;
 }
 
 // A caller resumed the upgrade request the agent paused.

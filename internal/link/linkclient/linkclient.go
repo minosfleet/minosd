@@ -696,8 +696,10 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		// The image and the agent update are said only in the manage mode.
 		AgentImage:   imageIf(h.Manage, h.Image),
 		AgentUpdates: h.Manage && h.Updates,
-		// Upgrade requests too.
-		UpgradeRequests: h.Manage && h.Upgrades,
+		// Upgrade requests too, and an agent that runs them takes a named
+		// schematic.
+		UpgradeRequests:  h.Manage && h.Upgrades,
+		UpgradeSchematic: h.Manage && h.Upgrades,
 	}))
 	if err != nil {
 		return Session{}, try.failed("hello", true, err)

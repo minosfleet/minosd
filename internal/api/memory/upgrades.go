@@ -107,7 +107,7 @@ var machineUpgradeReasons = map[string]bool{
 	"busy": true, "unreachable": true, "membersUnknown": true, "tooManyMachines": true, "chosenMachineGone": true,
 	"ownMachineUnknown": true, "twoControlPlanes": true, "requestNotValid": true, "versionUnknown": true, "notNewer": true,
 	"pathRefused": true, "talosTooOld": true, "kubernetesUnknown": true, "kubernetesNotSupported": true, "schematicUnknown": true,
-	"extensionsNoSchematic": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
+	"extensionsNoSchematic": true, "schematicNotAcknowledged": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
 	"signatureMissing": true, "signatureInvalid": true, "signerNotFactory": true, "otherDigest": true, "notSignature": true,
 	"otherInstaller": true, "notHealthyBefore": true, "versionChanged": true, "etcdUnhealthy": true, "pullFailed": true,
 	"installFailed": true, "installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true,
@@ -151,6 +151,17 @@ func (s *Server) cancelUpgrade(r *server.UpgradeRequest) {
 // is false the cluster's open request ends: notTaken when it was not given
 // to the agent, agentLost when it was.
 func (s *Server) SetAgentUpgrades(clusterID string, upgrades bool) error {
+	return s.setAgentUpgrades(clusterID, upgrades, true)
+}
+
+// SetAgentUpgradesNoSchematic is SetAgentUpgrades for an agent of an
+// earlier release, which runs upgrade requests and does not say that it
+// takes a named schematic.
+func (s *Server) SetAgentUpgradesNoSchematic(clusterID string) error {
+	return s.setAgentUpgrades(clusterID, true, false)
+}
+
+func (s *Server) setAgentUpgrades(clusterID string, upgrades, schematic bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.clusters[clusterID]
@@ -159,6 +170,7 @@ func (s *Server) SetAgentUpgrades(clusterID string, upgrades bool) error {
 	}
 	upgrades = upgrades && c.Attachment.Mode == server.Manage
 	s.agentUpgrades[clusterID] = upgrades
+	s.agentSchematic[clusterID] = upgrades && schematic
 	s.upgradeSessions[clusterID]++
 	if !upgrades {
 		for _, r := range s.upgradeRequests {
@@ -197,6 +209,9 @@ var agentUpgradeEnds = map[server.UpgradeRequestReason]bool{
 // releases it.
 var talosRelease = regexp.MustCompile(`^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-(alpha|beta|rc)\.(0|[1-9][0-9]{0,2}))?$`)
 
+// schematicForm is an image factory schematic's id as a request names it.
+var schematicForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 // installerDigest is the form of the digest of an installer image.
 var installerDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
@@ -204,7 +219,8 @@ var installerDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // to the cluster's agent now.
 func (s *Server) upgradeOfferable(r *server.UpgradeRequest) bool {
 	c := s.clusters[r.ClusterId]
-	if c == nil || c.Attachment.Mode != server.Manage || !s.agentUpgrades[r.ClusterId] || applySettingOf(c) != server.OnRequest {
+	if c == nil || c.Attachment.Mode != server.Manage || !s.agentUpgrades[r.ClusterId] || applySettingOf(c) != server.OnRequest ||
+		(r.Schematic != nil && !s.agentSchematic[r.ClusterId]) {
 		return false
 	}
 	for _, a := range s.applyRequests {
@@ -487,6 +503,13 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	if w := b.WorkersAtOnce; w != nil && !workersForm.MatchString(*w) {
 		return upgradeRefused("workersAtOnce is a number of machines from 1 to 50 or a percentage of the chosen workers from 1 to 50", ""), nil
 	}
+	override := b.SchematicOverride != nil && *b.SchematicOverride
+	switch {
+	case b.Schematic != nil && !schematicForm.MatchString(*b.Schematic):
+		return upgradeRefused("schematic is the image factory's id of a schematic: 64 lowercase hex digits", server.UpgradeRuleNotASchematic), nil
+	case b.Schematic == nil && override:
+		return upgradeRefused("schematicOverride acknowledges a named schematic: name one in schematic, or leave schematicOverride out", server.UpgradeRuleOverrideWithoutSchematic), nil
+	}
 	switch {
 	case applySettingOf(c) != server.OnRequest:
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's setting apply is report: the hub takes no upgrade request for it", server.UpgradeConflictApplyOff)), nil
@@ -494,6 +517,8 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves)), nil
 	case !s.agentUpgrades[req.ClusterId]:
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade)), nil
+	case b.Schematic != nil && !s.agentSchematic[req.ClusterId]:
+		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic)), nil
 	case s.openUpgradeOf(req.ClusterId):
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen)), nil
 	}
@@ -531,6 +556,10 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	if w := b.WorkersAtOnce; w != nil {
 		v := *w
 		r.WorkersAtOnce = &v
+	}
+	if b.Schematic != nil {
+		v := *b.Schematic
+		r.Schematic, r.SchematicOverride = &v, override
 	}
 	s.upgradeRequests[r.Id] = r
 	s.keepNewestUpgrades(r.ClusterId)

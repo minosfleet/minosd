@@ -16,6 +16,7 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 		BatchCount: o.BatchCount, BatchPercent: o.BatchPercent,
 		Drain: o.Drain, DrainTimeout: o.DrainTimeout,
 		PauseAfterFirstWorker: o.PauseAfterFirstWorker, AllowTwoControlPlanes: o.AllowTwoControlPlanes,
+		Schematic: o.Schematic, SchematicOverride: o.SchematicOverride,
 	}
 	// Last and resumed say something only of a takeover. A takeover whose
 	// Last is empty runs as a new request: every machine pending.

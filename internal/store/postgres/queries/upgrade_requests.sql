@@ -1,11 +1,11 @@
 -- name: SetClusterAgentUpgrades :execrows
-UPDATE clusters SET agent_upgrades = $1, agent_upgrades_epoch = $2 WHERE id = $3;
+UPDATE clusters SET agent_upgrades = $1, agent_upgrades_epoch = $2, agent_upgrade_schematic = $3 WHERE id = $4;
 
 -- name: InsertUpgradeRequest :exec
 INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,
     cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at,
-    frozen_machines, resumed, takeover_sent, pause_held)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33);
+    frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35);
 
 -- name: GetUpgradeRequest :one
 SELECT * FROM upgrade_requests WHERE id = $1;

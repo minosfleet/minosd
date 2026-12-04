@@ -112,6 +112,19 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 		"two batches":              {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.BatchCount = 2 }), bad: true},
 		"a drain too short":        {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.DrainTimeoutSeconds = 59 }), bad: true},
 		"a drain too long":         {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.DrainTimeoutSeconds = 3601 }), bad: true},
+		"a schematic acknowledged": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) {
+			o.Schematic, o.SchematicOverride = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515", true
+		})},
+		"a schematic not acknowledged": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) {
+			o.Schematic = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"
+		})},
+		"a schematic in upper case": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) {
+			o.Schematic = strings.ToUpper("ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515")
+		}), bad: true},
+		"a schematic too short": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) {
+			o.Schematic = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"[:63]
+		}), bad: true},
+		"an acknowledgement without a schematic": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.SchematicOverride = true }), bad: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cl := clientOf(t, upgradeHub{resp: c.resp})
@@ -131,6 +144,17 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 				t.Errorf("an agent that does not run upgrades read one: %+v %v %v", got, ok, err)
 			}
 		})
+	}
+	named := offer(func(o *linkv1alpha1.UpgradeOffer) {
+		o.Schematic, o.SchematicOverride = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515", true
+	})
+	if got, ok, err := clientOf(t, upgradeHub{resp: named}).Poll(context.Background(), 1, "s1", true); err != nil || !ok || got.Upgrade == nil ||
+		got.Upgrade.Schematic != "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515" || !got.Upgrade.SchematicOverride {
+		t.Errorf("the named schematic: %+v %v %v", got.Upgrade, ok, err)
+	}
+	if got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}).Poll(context.Background(), 1, "s1", true); err != nil || !ok ||
+		got.Upgrade == nil || got.Upgrade.Schematic != "" || got.Upgrade.SchematicOverride {
+		t.Errorf("no schematic: %+v %v %v", got.Upgrade, ok, err)
 	}
 	resume := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: upgA}}}
 	cl := clientOf(t, upgradeHub{resp: resume})
@@ -271,8 +295,8 @@ func TestUpgradesAreSaidOnlyInTheManageMode(t *testing.T) {
 		if err != nil || !sess.UpgradeRequests {
 			t.Fatalf("hello: %+v %v", sess, err)
 		}
-		if got := <-said; got.GetUpgradeRequests() != manage {
-			t.Errorf("manage %v: said upgrade_requests %v", manage, got.GetUpgradeRequests())
+		if got := <-said; got.GetUpgradeRequests() != manage || got.GetUpgradeSchematic() != manage {
+			t.Errorf("manage %v: said upgrade_requests %v, upgrade_schematic %v", manage, got.GetUpgradeRequests(), got.GetUpgradeSchematic())
 		}
 	}
 }

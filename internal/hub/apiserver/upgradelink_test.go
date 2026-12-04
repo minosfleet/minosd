@@ -129,6 +129,9 @@ type upFixture struct {
 	woken   []string
 	epoch   int64
 	binding string
+	// noSchematic: the agent's Hello does not say that it takes a named
+	// schematic (an agent of an earlier release).
+	noSchematic bool
 }
 
 func newUpFixture(t *testing.T) *upFixture {
@@ -189,7 +192,7 @@ func (f *upFixture) helloThrough(hooked, runs bool) {
 		if f.epoch, err = q.OpenLinkSession(f.ctx, "cl-1", f.binding, "s1"); err != nil || !hooked {
 			return err
 		}
-		_, err = f.link.Hello(f.ctx, q, "cl-1", f.epoch, runs, f.clock)
+		_, err = f.link.Hello(f.ctx, q, "cl-1", f.epoch, runs, runs && !f.noSchematic, f.clock)
 		return err
 	})
 }

@@ -100,11 +100,15 @@ const (
 	// The machine has no schematic and runs system extensions: its
 	// installer cannot be named.
 	ReasonExtensionsNoSchematic Reason = "extensionsNoSchematic"
-	ReasonNotFactory            Reason = "notFactory"
-	ReasonSecureBoot            Reason = "secureBoot"
-	ReasonPlatform              Reason = "platformUnknown"
-	ReasonRegistry              Reason = "registryUnreachable"
-	ReasonNoInstaller           Reason = "installerNotFound"
+	// The request names a schematic other than the machine's own (or the
+	// machine's own cannot be named) and the owner did not acknowledge
+	// that its extensions change.
+	ReasonSchematicNotAck Reason = "schematicNotAcknowledged"
+	ReasonNotFactory      Reason = "notFactory"
+	ReasonSecureBoot      Reason = "secureBoot"
+	ReasonPlatform        Reason = "platformUnknown"
+	ReasonRegistry        Reason = "registryUnreachable"
+	ReasonNoInstaller     Reason = "installerNotFound"
 	// The signature check's words (internal/agent/signature).
 	ReasonSigMissing   Reason = "signatureMissing"
 	ReasonSigInvalid   Reason = "signatureInvalid"
@@ -159,8 +163,8 @@ const (
 var Reasons = []Reason{
 	ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
-	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform,
-	ReasonRegistry, ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
+	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotFactory, ReasonSecureBoot,
+	ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
 	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon,
 	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked,
 	ReasonDrain, ReasonBootID, ReasonReboot, ReasonBootLost, ReasonRolledBack, ReasonOtherVersion, ReasonGates,
@@ -192,8 +196,8 @@ func endOf(r Reason) End {
 	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller:
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
-		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonNotFactory,
-		ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights:
+		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck,
+		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights:
 		return EndRefused
 	case ReasonNotHealthy, ReasonEtcd, ReasonGates:
 		return EndGateFailed
@@ -274,6 +278,13 @@ type Request struct {
 	// Resumed says that the run's pause after the first worker was resumed
 	// already.
 	Resumed bool
+	// Schematic, when not empty, is the image factory schematic every
+	// chosen machine is installed from instead of its own, 64 lowercase hex
+	// digits; SchematicOverride, that the owner acknowledged that it may
+	// change the extensions of a machine whose own schematic differs. A
+	// machine whose own differs is refused without it.
+	Schematic         string
+	SchematicOverride bool
 }
 
 // Control is how the run is driven from outside: each must be safe to call
@@ -552,7 +563,8 @@ func (r Request) valid() bool {
 		r.BatchCount != 0 && r.BatchPercent != 0,
 		r.BatchCount < 0 || r.BatchCount > MaxBatch || r.BatchPercent < 0 || r.BatchPercent > MaxBatch,
 		r.Drain && (r.DrainTimeout < time.Minute || r.DrainTimeout > time.Hour),
-		len(r.Machines) > 256, len(r.Last) > 256:
+		len(r.Machines) > 256, len(r.Last) > 256,
+		r.Schematic != "" && !schematicForm.MatchString(r.Schematic), r.Schematic == "" && r.SchematicOverride:
 		return false
 	}
 	seen := map[string]bool{}

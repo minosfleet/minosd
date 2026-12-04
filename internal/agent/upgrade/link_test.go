@@ -27,6 +27,11 @@ func TestTheRequestIsTheOffers(t *testing.T) {
 	if !r.valid() {
 		t.Error("the request of a valid offer is not valid")
 	}
+	o.Schematic, o.SchematicOverride = other, true
+	if r := RequestOf(o); r.Schematic != other || !r.SchematicOverride || !r.valid() {
+		t.Errorf("the named schematic: %+v", r)
+	}
+	o.Schematic, o.SchematicOverride = "", false
 	o.Takeover = false
 	if r := RequestOf(o); r.Resumed || len(r.Last) != 0 {
 		t.Errorf("a new request with a takeover's steps: %+v", r)

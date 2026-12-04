@@ -992,12 +992,12 @@ func (q queries) SetClusterAgentMode(a0 context.Context, a1 string, a2 string, a
 	return q.q.SetClusterAgentMode(a0, a1, a2, a3, a4, a5, a6)
 }
 
-func (q queries) SetClusterAgentUpgrades(a0 context.Context, a1 string, a2 int64) (bool, error) {
+func (q queries) SetClusterAgentUpgrades(a0 context.Context, a1 string, a2 int64, a3 bool) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentUpgrades"); err != nil {
 		var zero bool
 		return zero, err
 	}
-	return q.q.SetClusterAgentUpgrades(a0, a1, a2)
+	return q.q.SetClusterAgentUpgrades(a0, a1, a2, a3)
 }
 
 func (q queries) SetClusterApply(a0 context.Context, a1 string, a2 string) (bool, error) {

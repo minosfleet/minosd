@@ -56,6 +56,12 @@ type UpgradeOffer struct {
 	// Takeover says that the offer goes on with a run an earlier session
 	// began, also when Last is empty.
 	Takeover bool
+	// Schematic, when not empty, is the image factory schematic the owner
+	// named for every chosen machine's installer, 64 lowercase hex digits.
+	Schematic string
+	// SchematicOverride says that the owner acknowledged that Schematic
+	// may change the extensions of machines whose own schematic differs.
+	SchematicOverride bool
 }
 
 // UpgradeResume is the resume of the upgrade request the agent paused.
@@ -67,6 +73,8 @@ var (
 	upgradeForm = regexp.MustCompile(`^up-[0-9a-f]{24}$`)
 	// versionForm is a Talos version as an upgrade request names it.
 	versionForm = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+	// schematicForm is an image factory schematic's id as an offer names it.
+	schematicForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	// upgradeWordForm is the form of a state or a reason; that it is of
 	// its closed list is the hub's to hold.
 	upgradeWordForm = regexp.MustCompile(`^[A-Za-z]{1,32}$`)
@@ -125,7 +133,10 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer) (ApplyOffer, bool, error) {
 		(c != 0 && p != 0) || c > MaxBatch || p > MaxBatch,
 		o.GetDrainTimeoutSeconds() < minDrainSeconds || o.GetDrainTimeoutSeconds() > maxDrainSeconds,
 		// Last and resumed say something only of a takeover.
-		!o.GetTakeover() && (o.GetResumed() || len(o.GetLast()) > 0):
+		!o.GetTakeover() && (o.GetResumed() || len(o.GetLast()) > 0),
+		// A schematic is the factory's id, and acknowledged only when named.
+		o.GetSchematic() != "" && !schematicForm.MatchString(o.GetSchematic()),
+		o.GetSchematic() == "" && o.GetSchematicOverride():
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
 	last, ok := lastSteps(o.GetLast())
@@ -135,7 +146,7 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer) (ApplyOffer, bool, error) {
 	return ApplyOffer{Upgrade: &UpgradeOffer{Request: o.GetRequest(), ToVersion: o.GetToVersion(), Machines: append([]string(nil), o.GetMachines()...),
 		BatchCount: int(c), BatchPercent: int(p), Drain: o.GetDrain(), DrainTimeout: time.Duration(o.GetDrainTimeoutSeconds()) * time.Second,
 		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes(),
-		Last: last, Resumed: o.GetResumed(), Takeover: o.GetTakeover()}}, true, nil
+		Last: last, Resumed: o.GetResumed(), Takeover: o.GetTakeover(), Schematic: o.GetSchematic(), SchematicOverride: o.GetSchematicOverride()}}, true, nil
 }
 
 func upgradeResume(r *linkv1alpha1.UpgradeResume) (ApplyOffer, bool, error) {

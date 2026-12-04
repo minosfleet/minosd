@@ -11354,6 +11354,7 @@ components:
         - ended
         - notPaused
         - agentCannotUpgrade
+        - agentCannotNameSchematic
       description: Why an upgrade request was not made, canceled or resumed (409).
       x-enum-varnames:
         - UpgradeConflictApplyOff
@@ -11364,6 +11365,7 @@ components:
         - UpgradeConflictEnded
         - UpgradeConflictNotPaused
         - UpgradeConflictAgentCannotUpgrade
+        - UpgradeConflictAgentCannotNameSchematic
     UpgradeCreateProblem:
       type: object
       required:
@@ -11392,9 +11394,9 @@ components:
         not: {}
       description: |-
         Problem details of an upgrade request the hub refused for its body (422). rule is present when
-        toVersion or the machines were refused (the rules below). It is absent for the other causes: an
-        Idempotency-Key sent before with another body; a kind this hub does not know; a workersAtOnce
-        or a drainTimeoutSeconds out of its range that reached the hub.
+        toVersion, the machines or the schematic were refused (the rules below). It is absent for the
+        other causes: an Idempotency-Key sent before with another body; a kind this hub does not know; a
+        workersAtOnce or a drainTimeoutSeconds out of its range that reached the hub.
     UpgradeCreateRule:
       type: string
       enum:
@@ -11403,6 +11405,8 @@ components:
         - unknownMachine
         - machineTwice
         - noMachine
+        - notASchematic
+        - overrideWithoutSchematic
       description: Which rule refused the body of an upgrade request (422).
       x-enum-varnames:
         - UpgradeRuleNotAVersion
@@ -11410,6 +11414,8 @@ components:
         - UpgradeRuleUnknownMachine
         - UpgradeRuleMachineTwice
         - UpgradeRuleNoMachine
+        - UpgradeRuleNotASchematic
+        - UpgradeRuleOverrideWithoutSchematic
     UpgradeKind:
       type: string
       enum:
@@ -11477,6 +11483,7 @@ components:
         - drainTimeoutSeconds
         - pauseAfterFirstWorker
         - allowTwoControlPlanes
+        - schematicOverride
         - state
         - cancelRequested
         - requestedBy
@@ -11537,6 +11544,19 @@ components:
         allowTwoControlPlanes:
           type: boolean
           description: The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+          readOnly: true
+        schematic:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: |-
+            The image factory schematic the request named for every chosen machine's installer, its 64
+            lowercase hex digits. Absent: each machine's own schematic, found by the agent.
+          readOnly: true
+        schematicOverride:
+          type: boolean
+          description: |-
+            The caller acknowledged that the named schematic may change the extensions of machines whose
+            own schematic differs from it.
           readOnly: true
         state:
           $ref: '#/components/schemas/UpgradeRequestState'
@@ -11659,6 +11679,22 @@ components:
         allowTwoControlPlanes:
           type: boolean
           description: Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+          default: false
+        schematic:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: |-
+            Install every chosen machine from this image factory schematic (64 lowercase hex digits, the
+            factory's id of a schematic) instead of each machine's own. The installer still comes from the
+            public image factory, and the agent checks the factory's signature of it for this schematic.
+            Absent: each machine's own schematic. A machine whose own schematic differs from it, or that
+            runs extensions without one, has its extensions changed: the agent refuses the request before
+            any machine changes unless schematicOverride is true.
+        schematicOverride:
+          type: boolean
+          description: |-
+            The caller acknowledges that schematic may change the extensions of machines whose own
+            schematic differs from it. Only with schematic.
           default: false
       unevaluatedProperties:
         not: {}
