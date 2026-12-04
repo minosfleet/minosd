@@ -352,29 +352,45 @@ func upgradeMachinesOf(r store.UpgradeRequest) ([]string, error) {
 	return out, nil
 }
 
+// The outcomes of freezing a request of every machine (upgradeFreeze).
+type freezeOutcome int
+
+const (
+	// frozen: the list was made.
+	frozen freezeOutcome = iota
+	// freezeWait: the view names no machine yet (a hub that has not read
+	// the cluster): the request waits, and ends notTaken past its bound.
+	freezeWait
+	// freezeRefused: the view names more machines than an offer carries,
+	// or a machine by no address the agent names machines by: the request
+	// can never be given as asked, and ends at once.
+	freezeRefused
+)
+
 // upgradeFreeze is the addresses of the cluster's machines, as its view
-// names them, for a request of every machine given now. ok is false when
-// the view cannot give such a list: no machine, a machine whose address
-// the hub cannot name it by, or more than an offer may carry. The request
-// then waits: given as it is, an empty list would read as every machine,
-// and a machine left out would not be upgraded.
-func upgradeFreeze(ctx context.Context, q store.Queries, clusterID string) (addrs []string, ok bool, err error) {
+// names them, for a request of every machine given now. Given as it is, an
+// empty list would read as every machine, and a machine left out would not
+// be upgraded: when the view cannot give the list, the outcome says what
+// becomes of the request.
+func upgradeFreeze(ctx context.Context, q store.Queries, clusterID string) (addrs []string, out freezeOutcome, err error) {
 	machines, err := clusterMachines(ctx, q, clusterID)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(machines) == 0 || len(machines) > maxOfferMachines {
-		return nil, false, nil
+	switch {
+	case err != nil:
+		return nil, freezeWait, err
+	case len(machines) == 0:
+		return nil, freezeWait, nil
+	case len(machines) > maxOfferMachines:
+		return nil, freezeRefused, nil
 	}
 	for _, m := range machines {
 		a, ok := addressOf(clusterID, m)
 		if !ok {
-			return nil, false, nil
+			return nil, freezeRefused, nil
 		}
 		addrs = append(addrs, a)
 	}
 	slices.Sort(addrs)
-	return addrs, true, nil
+	return addrs, frozen, nil
 }
 
 // upgradeView renders a request as the API shows it at now: one that
@@ -869,7 +885,7 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 		}
 		// The agent is given the resume in the reply of its next poll,
 		// until it says that it went on.
-		r.State, r.UpdatedAt, r.ResumeAsked, r.Resumed = string(server.UpgradeRunning), store.Micros(now), true, true
+		r.State, r.UpdatedAt, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradeRunning), store.Micros(now), true, true, false
 		if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 			return err
 		}

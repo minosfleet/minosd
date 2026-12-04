@@ -968,7 +968,7 @@ func Run(t *testing.T, d Dialect) {
 		ended.StartedAt, ended.EndedAt, ended.AgentEnded = ni(6), ni(100), true
 		never.EndedAt = ni(100)
 		old.StartedAt, old.EndedAt = ni(5), ni(49)
-		open.FrozenMachines, open.Resumed, open.TakeoverSent = ns(`["10.5.0.2","10.5.0.3"]`), true, true
+		open.FrozenMachines, open.Resumed, open.TakeoverSent, open.PauseHeld = ns(`["10.5.0.2","10.5.0.3"]`), true, true, true
 		write(t, s, func(q store.Queries) error {
 			if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
 				return err
@@ -991,7 +991,7 @@ func Run(t *testing.T, d Dialect) {
 			return err
 		})
 		moved := open
-		moved.FrozenMachines, moved.Resumed, moved.TakeoverSent, moved.UpdatedAt = ns(`["10.5.0.2"]`), false, false, 30
+		moved.FrozenMachines, moved.Resumed, moved.TakeoverSent, moved.PauseHeld, moved.UpdatedAt = ns(`["10.5.0.2"]`), false, false, false, 30
 		write(t, s, func(q store.Queries) error {
 			if ok, err := q.UpdateUpgradeRequest(ctx, moved); err != nil || !ok {
 				t.Errorf("update: %v, %v", ok, err)

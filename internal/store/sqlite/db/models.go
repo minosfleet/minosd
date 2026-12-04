@@ -380,6 +380,7 @@ type UpgradeRequest struct {
 	FrozenMachines        sql.NullString
 	Resumed               bool
 	TakeoverSent          bool
+	PauseHeld             bool
 }
 
 type User struct {

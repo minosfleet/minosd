@@ -340,6 +340,10 @@ type UpgradeRequest struct {
 	// SentEpoch names (a takeover), which has not reported it yet: its
 	// polls are given it again until it does.
 	TakeoverSent bool
+	// PauseHeld says that the request was taken over while paused and no
+	// caller resumed it since: it stays paused, and a report that shows a
+	// machine moved is refused.
+	PauseHeld bool
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store

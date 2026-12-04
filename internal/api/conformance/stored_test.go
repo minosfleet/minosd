@@ -71,6 +71,9 @@ type storedHub struct {
 	// updateEpoch is the session of the agent's last Hello, as
 	// SayAgentImage says it.
 	updateEpoch int64
+	// upgradeLater is how far Advance moved the clock of the upgrade
+	// link's calls on.
+	upgradeLater time.Duration
 	// upgradeEpoch is the session of the agent's last Hello, as
 	// SetAgentUpgrades says it.
 	upgradeEpoch int64
@@ -539,6 +542,12 @@ func (s *storedHub) upgradeLink() *apiserver.UpgradeLink {
 
 // SetAgentUpgrades drives the hub's side of a Hello of a new session that
 // says, in the mode the agent said last, whether it runs upgrade requests.
+// upgradeNow is the clock of the upgrade link's calls.
+func (s *storedHub) upgradeNow() time.Time { return time.Now().UTC().Add(s.upgradeLater) }
+
+// Advance moves the clock of the upgrade link's calls on by d.
+func (s *storedHub) Advance(d time.Duration) { s.upgradeLater += d }
+
 func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
 	ctx := context.Background()
 	return s.storedWrite(func(q store.Queries) (func(), error) {
@@ -563,7 +572,7 @@ func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
 		if s.upgradeEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
 			return nil, err
 		}
-		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, time.Now().UTC())
+		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, s.upgradeNow())
 	})
 }
 
@@ -584,7 +593,7 @@ func (s *storedHub) ReportUpgrade(id string, phase memory.UpgradePhase, reason s
 	// later session takes over a running one.
 	offered := false
 	if err := s.storedWrite(func(q store.Queries) (func(), error) {
-		offer, _, announce, err := link.Offer(ctx, q, r.ClusterID, s.upgradeEpoch, time.Now().UTC())
+		offer, _, announce, err := link.Offer(ctx, q, r.ClusterID, s.upgradeEpoch, s.upgradeNow())
 		offered = offer.GetRequest() == id
 		return announce, err
 	}); err != nil {
@@ -624,7 +633,7 @@ func (s *storedHub) ReportUpgrade(id string, phase memory.UpgradePhase, reason s
 	}
 	known := false
 	if err := s.storedWrite(func(q store.Queries) (func(), error) {
-		k, _, announce, err := link.Progress(ctx, q, r.ClusterID, req, time.Now().UTC())
+		k, _, announce, err := link.Progress(ctx, q, r.ClusterID, req, s.upgradeNow())
 		known = k
 		return announce, err
 	}); err != nil {

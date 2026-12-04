@@ -3,11 +3,9 @@ package apiserver
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -377,15 +375,11 @@ func TestNothingElseIsGivenWhileAnUpgradeIsOpen(t *testing.T) {
 
 // The reasons a report may give a machine are the agent's: the closed list
 // of its upgrade engine (internal/agent/upgrade, Reasons), read from its
-// source so that neither package imports the other. The engine is not in
-// every tree yet: the test says so and passes without it, and fails when
-// the file is there and its list cannot be read.
+// source so that neither package imports the other. A tree without the
+// engine's file fails: the list would then be held to nothing.
 func TestTheMachineReasonsAreTheEngines(t *testing.T) {
 	const engine = "../../agent/upgrade/upgrade.go"
 	src, err := os.ReadFile(engine)
-	if errors.Is(err, fs.ErrNotExist) {
-		t.Skip("the agent's upgrade engine is not in this tree: " + engine)
-	}
 	if err != nil {
 		t.Fatal(err)
 	}

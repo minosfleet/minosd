@@ -662,6 +662,7 @@ func pausedUpgrade(t *testing.T) (*stand, agent, uint64) {
 func TestTheResumeGoesOnlyToItsSession(t *testing.T) {
 	s, a, _ := pausedUpgrade(t)
 	e2 := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
+	s.advance(apiserver.UpgradeTakeoverQuiet)
 	if resp, _, err := s.poll(a.id, e2, "s1"); err != nil || resp.GetUpgradeResume() != nil || !resp.GetUpgrade().GetResumed() {
 		t.Errorf("another session was given the resume: %v, %v", resp, err)
 	}
