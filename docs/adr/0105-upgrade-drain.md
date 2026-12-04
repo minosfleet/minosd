@@ -49,11 +49,16 @@ Two ways to drain were weighed, measured on the agent's manage build
   that fails is tried again within the time.
 - **Who cordoned is said in the report.** The machine's step carries
   `cordoning` before the call, then `cordonedByRun` or `cordonedBefore`,
-  to its end. A takeover uncordons only after `cordonedByRun`; after
-  `cordoning` it cannot tell, and leaves the node cordoned. A machine given
-  up after the cordon and before its reboot (drain blocked or failed, a
-  call-off, the etcd gate) has the node the run cordoned uncordoned again;
-  a node cordoned before stays cordoned.
+  to its end, also while a takeover begins the machine again. A takeover
+  uncordons only after `cordonedByRun`; after `cordoning` it cannot tell,
+  and leaves the node cordoned. When the run ends, every machine whose node
+  the request cordoned (this run, or the session taken over) and that
+  ended before it was asked to reboot, by any path (an install skipped or
+  failed, a cordon or a drain that failed, a call-off, a stop, a refused
+  takeover), has its node uncordoned again; it still runs its old version.
+  The machine keeps its reason; an uncordon that fails is said in the
+  agent's log, and the node stays cordoned. A node cordoned before stays
+  cordoned.
 - **The node** of a machine is the one Node whose `InternalIP` is the
   machine's address; none or two refuses.
 - **Cordon and uncordon** change `spec.unschedulable` only, by a merge patch
@@ -63,11 +68,15 @@ Two ways to drain were weighed, measured on the agent's manage build
 - **The ClusterRole `minosd-agent-manage`** and its ClusterRoleBinding to
   the agent's ServiceAccount, with attach's labels: `list` and `patch` on
   `nodes`; `list` on `pods`; `create` on `pods/eviction`. Nothing else.
-  `minosctl manage on` applies the roles, reads them back, then the
-  bindings, reads them back, and deletes what it created when a check
-  fails; `manage off` deletes them by name and asks the cluster
-  (SubjectAccessReview) that the agent's account may neither patch Nodes
-  nor evict Pods; attach asks the same; detach deletes them by name and
+  `minosctl manage on` reads them after the owner's yes, applies the roles,
+  reads them back, then the bindings, reads them back, and when a check
+  fails asks to delete only what it created and what carries attach's
+  mark; `manage off` deletes them by name, applies the observe Deployment,
+  then asks the cluster (SubjectAccessReview of no namespace and no name)
+  that the agent's account may neither patch Nodes nor evict Pods, and
+  ends with an error naming a grant it finds; attach asks the same and
+  refuses; every delete minosctl prints carries attach's mark as a label
+  selector; detach deletes them by name and
   attach's mark, also when the namespace and the hub are gone; attach
   refuses to go on over them. They exist from `manage on` to `manage off`:
   for the seconds between the bindings and the Deployment's switch, an
