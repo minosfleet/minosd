@@ -97,6 +97,15 @@ Each release upgrades in place from the previous one. Every version has
   machine's installer before it changes any machine, and upgrades the
   machine the agent runs on last. Nothing changes for users in this
   release: the agent does not take upgrade requests yet.
+- `minosctl manage on` also applies the ClusterRole and
+  ClusterRoleBinding `minosd-agent-manage` (of no namespace): get, list
+  and patch of Nodes, list of Pods, create of `pods/eviction`, for the
+  drain of an upgrade (cordon by `spec.unschedulable`, eviction through
+  the Eviction API, uncordon; DaemonSet pods, mirror pods and the agent's
+  own pod are left). `manage off` and detach delete them, also when the
+  hub is gone; attach refuses to go on over them. They are in the attach
+  inventory. The code that uses them is in the manage build only and not
+  yet run by the agent.
 
 - On Talos 1.14 the manage mode applies a CRI fragment
   (`CRICustomizationConfig`) of reviewed keys (today Spegel's
@@ -127,6 +136,12 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
+- A cluster switched to the manage mode by an earlier minosctl lacks the
+  manage mode's ClusterRole: run `minosctl manage on` again with this
+  release before asking it for an upgrade with a drain. Detach with this
+  release's minosctl removes the ClusterRole; an earlier minosctl does not
+  know it: delete it by hand (`kubectl delete
+  clusterrolebinding,clusterrole minosd-agent-manage`).
 - An agent of an earlier release reads the intent with the earlier rules:
   it compares nothing against a text that holds a field they refused until
   it is updated.
