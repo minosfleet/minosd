@@ -31,13 +31,18 @@ already links.
   the newest of its minor, and five checks, each a result (`pass`,
   `warn`, `fail`, `unknown`), a word of a closed list and, where it says
   so, a count of machines:
-  - `path`: every machine's step, by the machinery's `UpgradeableFrom`;
+  - `path`: every machine's step, by the machinery's `UpgradeableFrom`; a
+    machine on a newer version fails it (`wouldDowngrade`), since the
+    tables allow a downgrade;
   - `kubernetes`: every machine's kubelet version, by `SupportedWith`;
   - `etcd`: the members of the cluster's view, healthy, voting and one per
     control plane; one or two control planes is a warning;
   - `agent`: the setting `apply`, the manage mode and the agent's word that
     it runs upgrade requests, in the order a create refuses them;
   - `open`: an upgrade request, apply request or agent update unfinished.
+- **A view of an earlier time is not judged:** while the attachment is not
+  `connected`, `path`, `kubernetes` and `etcd` are `unknown`
+  (`viewNotCurrent`), and the answer carries the view's `observedAt`.
 - **A version newer than the machinery knows** is listed with `path` and
   `kubernetes` `unknown` (`targetUnknown`), never `pass`. The tables have no
   call that says which minors they know: a minor is known when its table
@@ -48,12 +53,17 @@ already links.
   before any machine changes, and a blocking budget stops the rollout.
 - **The list** comes from the factory (`--talos-factory-url`, by default
   `https://factory.talos.dev`), read by the hub, at most 1 MiB and 10,000
-  entries within 10 s, kept for an hour; a failed read answers the last good
-  copy, marked `stale`, and the factory is not asked again for a minute.
-  An offline hub reads a file of the same shape (`--talos-versions-file`),
-  checked at the start and read again when it changes. Pre-releases and
-  entries that are not versions are dropped. With no list and no copy the
-  read answers 502, never 500.
+  entries within 10 s, at the first read (never at the hub's start), kept
+  for an hour. One read is in flight at a time, shared by its callers, on a
+  context of its own: a caller that goes away is never counted as a
+  failure. A failed read, or a list without a stable version, answers the
+  last good copy, marked `stale`, is logged once, and the factory is not
+  asked again for a minute. A redirect is followed only to the same scheme
+  and host. An offline hub reads a file of the same shape
+  (`--talos-versions-file`), checked when a process that serves the API
+  starts and read again when it changes. Pre-releases and entries that are
+  not versions are dropped. With no list and no copy the read answers 502
+  with a problem of its own (`versionList`), never 500.
 - **Nothing is asked of the cluster and nothing is stored:** the machines,
   their versions and etcd come from the view the hub already holds.
 

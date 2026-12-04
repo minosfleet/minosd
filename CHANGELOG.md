@@ -40,8 +40,11 @@ Each release upgrades in place from the previous one. Every version has
   first, each with its relation and checks (the step from each machine's
   version and the running Kubernetes by Talos's own tables, etcd, the
   agent, what is open) and what only the agent checks. The hub reads the
-  list from the image factory (`--talos-factory-url`, kept an hour) or from
-  a file (`--talos-versions-file`), and answers 502 when it has none.
+  list from the image factory (`--talos-factory-url`, at the first read,
+  kept an hour) or from a file (`--talos-versions-file`), and answers 502
+  with `versionList` when it has none. A target older than a machine's
+  version fails its path (`wouldDowngrade`); while the agent does not
+  report, the checks of the view are `unknown` (`viewNotCurrent`).
 - Import from the cluster: `GET /clusters/{clusterId}/intent/import-proposal`
   proposes the intent's first version from the agent's last report of the
   settings, the fields the manage mode may change (values equal on every

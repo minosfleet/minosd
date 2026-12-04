@@ -73,8 +73,8 @@ No setting takes a secret. A secret is a file, and the setting is its path.
 | `--session-idle` | `MINOSD_SESSION_IDLE` | `1h` | how long a session lasts without a request |
 | `--agent-stale` | `MINOSD_AGENT_STALE` | `2m` | how long an agent may go without a report before its cluster is shown as stale, and what it reported as last known; at least `20s`, below `--agent-silence`, and above the agents' `--snapshot-period` (one minute by default) |
 | `--agent-silence` | `MINOSD_AGENT_SILENCE` | `3m` | how long an agent may go without a report before its cluster is shown as disconnected; from `30s` to `24h`, and above `--agent-stale`; when the roles run in separate processes, their clocks must agree to well within `--agent-stale` |
-| `--talos-factory-url` | `MINOSD_TALOS_FACTORY_URL` | `https://factory.talos.dev` | the https address of the image factory whose list of Talos versions (`GET <url>/versions`) the [upgrade targets](#upgrade-targets) offer; read by the hub at the start and kept for an hour; empty: no list, unless `--talos-versions-file` |
-| `--talos-versions-file` | `MINOSD_TALOS_VERSIONS_FILE` | none | the path of a file with a JSON list of Talos versions in the factory's shape (`["v1.14.7", "v1.13.13", ...]`), read instead of the factory, for a hub with no way to it; at most 1 MiB; the hub does not start when it is not such a list, and reads it again when it changes |
+| `--talos-factory-url` | `MINOSD_TALOS_FACTORY_URL` | `https://factory.talos.dev` | the https address of the image factory whose list of Talos versions (`GET <url>/versions`) the [upgrade targets](#upgrade-targets) offer; read at the first read of them and kept for an hour; empty: no list, unless `--talos-versions-file` |
+| `--talos-versions-file` | `MINOSD_TALOS_VERSIONS_FILE` | none | the path of a file with a JSON list of Talos versions in the factory's shape (`["v1.14.7", "v1.13.13", ...]`), read instead of the factory, for a hub with no way to it; at most 1 MiB, at least one stable version; a process that serves the API does not start when it is not such a list, and reads it again when it changes |
 | `--groups-max-age` | `MINOSD_GROUPS_MAX_AGE` | `12h` | for how long after they were read from the identity provider a person's groups grant access, to sessions and to tokens |
 | `--groups-refresh` | `MINOSD_GROUPS_REFRESH` | `1h` | the age at which a person's groups are read again through the provider's refresh token, at their next request; below `--groups-max-age` |
 | `--log-level` | `MINOSD_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -1665,24 +1665,34 @@ asked of the cluster and nothing is stored.
 
 **The versions** are the stable ones of the list newer than the oldest
 version a machine of the cluster runs (every one when no machine's version
-is known), newest first, at most 100. Each says its `relation` to that
+is known), newest first, at most 100 (`truncated` says when more
+qualified). Each says its `relation` to that
 oldest version (`patch`, `nextMinor`, `other`) and whether it is the
 newest of its minor (`newestPatch`). The list comes from the image
-factory (`--talos-factory-url`), read at the start and kept for an hour,
-or from a file (`--talos-versions-file`) for an offline hub; `source`
-says which and `listedAt` when it was read (the file: when it last
-changed). A failed read answers the last good copy with `stale: true`, and
-the factory is not asked again for a minute. With no list and no copy the
-read answers 502.
+factory (`--talos-factory-url`), read at the first read of the targets
+(never at the hub's start) and kept for an hour, one read at a time shared
+by every caller, on a context of its own bounded by 10 s; or from a file
+(`--talos-versions-file`) for an offline hub. `source` says which and
+`listedAt` when it was read (the file: when it last changed). A failed
+read, or a list without a stable version, answers the last good copy with
+`stale: true`, is logged once, and the factory is not asked again for a
+minute; a caller that goes away is not a failure. With no list and no copy
+the read answers 502 with `versionList` (`noSource` or `unreadable`), so
+that a client tells it from a proxy's 502.
+
+The checks of the cluster's view are judged only while its agent reports:
+when the attachment is not `connected`, `path`, `kubernetes` and `etcd`
+are `unknown` (`viewNotCurrent`). `observedAt` says when the view was
+reported.
 
 **The checks**, each `pass`, `warn`, `fail` or `unknown` with a word and,
 where the word says so, a count of machines:
 
 | Check | What the hub reads | Words |
 |---|---|---|
-| `path` | each machine's Talos version, against the step the Talos tables built into the hub allow | `supported`, `notSupported`, `machineVersionUnknown`, `targetUnknown`, `noMachines` |
-| `kubernetes` | each machine's kubelet version, against the Kubernetes the version supports | `supported`, `notSupported`, `kubernetesUnknown`, `targetUnknown`, `noMachines` |
-| `etcd` | the members of the cluster's view: healthy, voting, one per control plane; one or two control planes warn | `healthy`, `oneControlPlane`, `twoControlPlanes`, `memberUnhealthy`, `memberUnknown`, `learner`, `membersNotControlPlanes`, `notReported` |
+| `path` | each machine's Talos version, against the step the Talos tables built into the hub allow; a machine on a newer version fails it (`wouldDowngrade`) | `supported`, `notSupported`, `wouldDowngrade`, `machineVersionUnknown`, `targetUnknown`, `noMachines`, `viewNotCurrent` |
+| `kubernetes` | each machine's kubelet version, against the Kubernetes the version supports | `supported`, `notSupported`, `kubernetesUnknown`, `targetUnknown`, `noMachines`, `viewNotCurrent` |
+| `etcd` | the members of the cluster's view: healthy, voting, one per control plane; one or two control planes warn | `healthy`, `oneControlPlane`, `twoControlPlanes`, `memberUnhealthy`, `memberUnknown`, `learner`, `membersNotControlPlanes`, `notReported`, `viewNotCurrent` |
 | `agent` | the setting `apply`, the agent's mode and its word that it runs upgrade requests | `runsUpgrades`, `applyOff`, `agentObserves`, `agentCannotUpgrade` |
 | `open` | an unfinished upgrade request, apply request or agent update | `nothingOpen`, `upgradeOpen`, `applyOpen`, `agentUpdateOpen` |
 
