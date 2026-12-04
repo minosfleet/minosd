@@ -573,7 +573,13 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		return fmt.Errorf("reading the manage mode's ClusterRole and ClusterRoleBinding %s: %w. %s", ManageRBAC, err, noMachine)
 	}
 	if len(clusterWide) > 0 {
-		return fmt.Errorf("%s is in the cluster: the agent is, or was, in the manage mode. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's rights behind. Run \"minosctl manage off\" first (or, for one without attach's mark, look at it: it is not attach's), then attach again. %s", clusterWide[0].ref(), noMachine)
+		way := "Run \"minosctl manage off\" first"
+		if !ns.Exists {
+			// No namespace, no agent: manage off cannot run; detach can.
+			way = "Run \"minosctl detach\" first, which removes it also without the namespace"
+		}
+		return fmt.Errorf("%s is in the cluster: the agent is, or was, in the manage mode. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's rights behind. %s, or delete it yourself (%s); one without attach's mark is not attach's: look at it first. Then attach again. %s",
+			clusterWide[0].ref(), way, a.command("delete", "clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io", ManageRBAC, "--ignore-not-found"), noMachine)
 	}
 
 	// Everything is read: the plan is said, and nothing is changed unless
@@ -731,6 +737,10 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		}
 	}
 	fmt.Fprintf(w, "asked the cluster: the agent's account may not create Secrets or Leases in %s\n", Namespace)
+	if err := a.refuseDrainRights(ctx, "The namespace, the record and what bounds the agent were applied. "+noMachine); err != nil {
+		return err
+	}
+	fmt.Fprintln(w, "asked the cluster: the agent's account may not patch Nodes or evict Pods")
 
 	for _, d := range decisions {
 		if d.Change == nil {

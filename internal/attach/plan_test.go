@@ -159,7 +159,7 @@ func TestTheModeSwitch(t *testing.T) {
 			t.Errorf("on: %s %s does not carry attach's mark", e.Kind, e.Name)
 		}
 	}
-	if !strings.Contains(out.String(), "the ClusterRole and ClusterRoleBinding "+ManageRBAC+", and read them back") {
+	if !strings.Contains(out.String(), "and the ClusterRole "+ManageRBAC+", then their bindings, and read each back") {
 		t.Errorf("on: the output does not say the ClusterRole was read back:\n%s", out.String())
 	}
 	agent, err := a.readRunningAgent(context.Background())

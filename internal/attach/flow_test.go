@@ -65,7 +65,7 @@ func ownerSwitchesToManage(f *fakeCluster) {
 			Body: map[string]any{"roleRef": map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": ManageRBAC},
 				"subjects": []any{map[string]any{"kind": "ServiceAccount", "name": AgentName, "namespace": Namespace}}}},
 		obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", Name: ManageRBAC, PartOf: PartOf, Labels: labels, ClusterScoped: true,
-			Body: map[string]any{"rules": []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes"}, "verbs": []any{"get", "list", "patch"}}}}})
+			Body: map[string]any{"rules": []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes"}, "verbs": []any{"list", "patch"}}}}})
 }
 
 // ownersCopy gives an Access the record file "attach --apply" wrote into
@@ -135,9 +135,11 @@ func TestApply(t *testing.T) {
 				t.Errorf("changes made:\n%s\nwant:\n%s", strings.Join(f.mutations, "\n"), strings.Join(want, "\n"))
 			}
 			// The cluster was asked what the agent may do before the machine
-			// was changed, and after what bounds the agent was applied.
-			if len(f.reviewsAt) != 2 || f.reviewsAt[0] != 10 || f.reviewsAt[1] != 10 {
-				t.Errorf("the cluster was asked after %v changes; want twice, after the ten that come before the machine", f.reviewsAt)
+			// was changed, and after what bounds the agent was applied:
+			// Secrets and Leases in its namespace, and the manage mode's
+			// two rights of no namespace.
+			if len(f.reviewsAt) != 4 || f.reviewsAt[0] != 10 || f.reviewsAt[3] != 10 {
+				t.Errorf("the cluster was asked after %v changes; want four times, after the ten that come before the machine", f.reviewsAt)
 			}
 			for _, line := range []string{
 				"read them back: each holds what the file says and nothing else\n",

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -132,5 +133,146 @@ func TestManageOffStopsWhenTheClusterRoleStays(t *testing.T) {
 	}
 	if agent, rerr := a.readRunningAgent(context.Background()); rerr != nil || !agent.manage {
 		t.Errorf("the Deployment was switched although the ClusterRoleBinding stays: %+v %v", agent, rerr)
+	}
+}
+
+// The label goes while detach is at work, on a cluster in the manage mode:
+// the ClusterRole and its binding are not touched after that, and the
+// report and the way out name them.
+func TestALabelLostMidRunLeavesTheClusterRoleAndSaysSo(t *testing.T) {
+	f, a, _, _ := attached(t, "v1.14.5")
+	ownerSwitchesToManage(f)
+	plan, err := a.BuildPlan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Runner = &during{fakeCluster: f, before: "delete serviceaccounts.v1. " + AgentName + " ", do: func() { f.nsLabeled = false }}
+	var out bytes.Buffer
+	err = a.Detach(context.Background(), plan, &out)
+	if k := f.clusterKinds(); k != "ClusterRole ClusterRoleBinding" {
+		t.Errorf("the label went mid-run, and of no namespace is left %q (err %v)", k, err)
+	}
+	i := strings.Index(out.String(), "STOPPED")
+	if i < 0 {
+		t.Fatalf("detach did not stop:\n%s", out.String())
+	}
+	for _, o := range ClusterWide {
+		if !strings.Contains(out.String()[i:], "    "+o.ref()+"\n") {
+			t.Errorf("the report after the stop does not name %s:\n%s", o.ref(), out.String()[i:])
+		}
+	}
+	var kept *NamespaceLeftError
+	if !errors.As(err, &kept) || !strings.Contains(kept.WayOut(), "delete clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io "+ManageRBAC) {
+		t.Errorf("the way out does not say how to delete the ClusterRole: %v", err)
+	}
+}
+
+// Manage on applies and checks the roles before any binding: a ClusterRole
+// that holds more than manage.yaml (one that aggregates others) is never
+// bound, and what the run created is deleted again; what was there before
+// stays, and the refusal says so.
+func TestManageOnBindsNoRoleItDidNotCheck(t *testing.T) {
+	f, a, _, _ := attached(t, "v1.14.5")
+	marked := map[string]string{LabelManagedBy: ManagedBy}
+	f.clusterObjs = append(f.clusterObjs, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", Name: ManageRBAC, PartOf: PartOf, Labels: marked, ClusterScoped: true,
+		Body: map[string]any{"rules": []any{}, "aggregationRule": map[string]any{"clusterRoleSelectors": []any{map[string]any{"matchLabels": map[string]any{"rbac.example.com/aggregate-to-admin": "true"}}}}}})
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	a.Confirm = func(*ChangePlan) error { return nil }
+	err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "differs at") || !strings.Contains(err.Error(), "was there before and stays") {
+		t.Fatalf("on over an aggregating ClusterRole: %v", err)
+	}
+	if k := f.clusterKinds(); k != "ClusterRole" {
+		t.Errorf("of no namespace after the refusal: %q, want the ClusterRole that was there, unbound", k)
+	}
+	if f.has("RoleBinding", ManageRBAC) || f.has("Role", ManageRBAC) {
+		t.Error("the run's Role or RoleBinding stays after the refusal")
+	}
+	if agent, rerr := a.readRunningAgent(context.Background()); rerr != nil || agent.manage {
+		t.Errorf("the agent: %+v %v", agent, rerr)
+	}
+}
+
+// Outside the manage mode the agent's account may neither patch Nodes nor
+// evict Pods: manage off and attach ask the cluster, and refuse to end
+// when something else grants it.
+func TestNoDrainRightOutsideTheManageMode(t *testing.T) {
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	for _, right := range []string{"nodes", "pods/eviction"} {
+		t.Run("manage off, "+right, func(t *testing.T) {
+			f, a, _, _ := attached(t, "v1.14.5")
+			a.Confirm = func(*ChangePlan) error { return nil }
+			if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			f.alsoMayCreate[right] = true
+			err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "a right of the manage mode only") || !strings.Contains(err.Error(), "get clusterrolebindings.v1.rbac.authorization.k8s.io -o wide") {
+				t.Fatalf("off with a grant of someone else's: %v", err)
+			}
+			if agent, rerr := a.readRunningAgent(context.Background()); rerr != nil || !agent.manage {
+				t.Errorf("the Deployment was switched although the agent keeps the right: %+v %v", agent, rerr)
+			}
+		})
+	}
+	t.Run("attach", func(t *testing.T) {
+		f := newFakeCluster(t, "v1.14.5")
+		f.alsoMayCreate["pods/eviction"] = true
+		a := f.access1()
+		m, err := render(testParams(t, Line114), testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(t.TempDir(), "out")
+		if err := m.Write(dir); err != nil {
+			t.Fatal(err)
+		}
+		err = a.Apply(context.Background(), m, dir, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "may evict Pods") {
+			t.Fatalf("attach with the eviction right granted: %v", err)
+		}
+		for _, p := range f.patched {
+			t.Errorf("a machine was changed: %v", p)
+		}
+	})
+}
+
+// With the namespace gone (an earlier minosctl's detach) and the manage
+// mode's ClusterRole left, attach and manage off name the ways that work:
+// minosctl detach, or the kubectl delete.
+func TestTheNamespaceGoneNamesTheWayOut(t *testing.T) {
+	f, a, m, _ := attached(t, "v1.14.5")
+	ownerSwitchesToManage(f)
+	f.nsExists, f.entries, f.record = false, nil, ""
+	dir := filepath.Join(t.TempDir(), "again")
+	if err := m.Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	f.mutations = nil
+	err := a.Apply(context.Background(), m, dir, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "minosctl detach") || strings.Contains(err.Error(), "Run \"minosctl manage off\"") {
+		t.Errorf("attach: %v", err)
+	}
+	a.Confirm = func(*ChangePlan) error { return nil }
+	err = a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "minosctl detach") || !strings.Contains(err.Error(), "delete clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io "+ManageRBAC) {
+		t.Errorf("manage off: %v", err)
+	}
+	for _, mu := range f.mutations {
+		if !strings.HasPrefix(mu, "get ") {
+			t.Errorf("changed: %s", mu)
+		}
+	}
+}
+
+// One of the names without attach's mark stops manage off, and the refusal
+// gives the way back by hand.
+func TestAForeignClusterRoleStopsManageOffWithTheWayBack(t *testing.T) {
+	f, a, _, _ := attached(t, "v1.14.5")
+	f.clusterObjs = append(f.clusterObjs, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRoleBinding", Name: ManageRBAC, ClusterScoped: true})
+	a.Confirm = func(*ChangePlan) error { return nil }
+	err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "without attach's mark") || !strings.Contains(err.Error(), "The way back by hand") || !strings.Contains(err.Error(), "apply --server-side --field-manager=minosctl -f agent.yaml") {
+		t.Errorf("off over a foreign binding: %v", err)
 	}
 }

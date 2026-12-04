@@ -499,8 +499,8 @@ func TestTheManageSwitch(t *testing.T) {
 			case "ClusterRole":
 				// The drain of an upgrade, and nothing else: no delete, no
 				// update, no other kind, no Node status.
-				if fmt.Sprint(d["rules"]) != "[map[apiGroups:[] resources:[nodes] verbs:[get list patch]] map[apiGroups:[] resources:[pods] verbs:[list]] map[apiGroups:[] resources:[pods/eviction] verbs:[create]]]" {
-					t.Errorf("%s: the manage ClusterRole allows %v; only get, list and patch of Nodes, list of Pods and create of pods/eviction", line, d["rules"])
+				if fmt.Sprint(d["rules"]) != "[map[apiGroups:[] resources:[nodes] verbs:[list patch]] map[apiGroups:[] resources:[pods] verbs:[list]] map[apiGroups:[] resources:[pods/eviction] verbs:[create]]]" {
+					t.Errorf("%s: the manage ClusterRole allows %v; only list and patch of Nodes, list of Pods and create of pods/eviction", line, d["rules"])
 				}
 				if _, ok := d["aggregationRule"]; ok {
 					t.Errorf("%s: the manage ClusterRole aggregates others", line)
@@ -519,9 +519,15 @@ func TestTheManageSwitch(t *testing.T) {
 				if args[len(args)-1] != "--mode=manage" {
 					t.Errorf("%s: manage.yaml's agent runs with %v", line, args)
 				}
+				// The pod's own name, namespace and UID, from the Downward
+				// API, for the drain of an upgrade.
+				if fmt.Sprint(c["env"]) != "[map[name:MINOSD_POD_NAME valueFrom:map[fieldRef:map[fieldPath:metadata.name]]] map[name:MINOSD_POD_NAMESPACE valueFrom:map[fieldRef:map[fieldPath:metadata.namespace]]] map[name:MINOSD_POD_UID valueFrom:map[fieldRef:map[fieldPath:metadata.uid]]]]" {
+					t.Errorf("%s: manage.yaml's agent's env is %v", line, c["env"])
+				}
 				// Otherwise the Deployment of agent.yaml.
 				c["image"] = testImage
 				c["args"] = args[:len(args)-1]
+				delete(c, "env")
 				if !reflect.DeepEqual(d, agentDeployment) {
 					t.Errorf("%s: manage.yaml's Deployment differs from agent.yaml's beyond the image and the mode", line)
 				}
@@ -600,7 +606,7 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 		}
 	}
 	wantCluster := []string{
-		"groups=[] resources=[nodes] names=<nil> verbs=[get list patch]",
+		"groups=[] resources=[nodes] names=<nil> verbs=[list patch]",
 		"groups=[] resources=[pods] names=<nil> verbs=[list]",
 		"groups=[] resources=[pods/eviction] names=<nil> verbs=[create]",
 		"binding map[apiGroup:rbac.authorization.k8s.io kind:ClusterRole name:" + ManageRBAC + "] to [map[kind:ServiceAccount name:" + AgentName + " namespace:" + Namespace + "]]",

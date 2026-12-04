@@ -195,8 +195,18 @@ func InventoryMarkdown(line Line) string {
 	for _, r := range Remains {
 		fmt.Fprintf(&b, "| %s | %s |\n", r.What, r.Note)
 	}
+	b.WriteString("\n" + CordonLeft + "\n")
 	return b.String()
 }
+
+// CordonLeft is what an upgrade of the manage mode may leave on a node,
+// which detach does not undo.
+const CordonLeft = "**Left by a stopped upgrade, in the manage mode only; stays after detach.** A node's cordon " +
+	"(`spec.unschedulable`), when an upgrade request with a drain stopped and the node could not be uncordoned " +
+	"(`uncordonFailed`), when the cordon's answer was not heard before the agent's session ended (`cordoning`: " +
+	"a takeover does not know who cordoned it, and leaves it), or when the agent lost its rights during the drain " +
+	"(`minosctl manage off`). A node cordoned before the request stays cordoned by design. Detach does not " +
+	"uncordon nodes: `kubectl uncordon NODE` does."
 
 // How detach removes an object of the inventory, as the web interface
 // names it.

@@ -978,14 +978,25 @@ func (a *Access) holds(ctx context.Context, e Entry) (string, error) {
 // authorizer could not decide: that is neither, and it is an error, as is
 // an answer that says both or nothing.
 func (a *Access) agentMay(ctx context.Context, verb, group, resource string) (bool, error) {
+	return a.agentMayIn(ctx, Namespace, verb, group, resource, "")
+}
+
+// agentMayIn is agentMay for a namespace ("" for a request of no namespace,
+// which only a ClusterRoleBinding can allow) and a subresource.
+func (a *Access) agentMayIn(ctx context.Context, ns, verb, group, resource, subresource string) (bool, error) {
+	attrs := map[string]string{"verb": verb, "group": group, "resource": resource}
+	if ns != "" {
+		attrs["namespace"] = ns
+	}
+	if subresource != "" {
+		attrs["subresource"] = subresource
+	}
 	review, err := json.Marshal(map[string]any{
 		"apiVersion": "authorization.k8s.io/v1", "kind": "SubjectAccessReview",
 		"spec": map[string]any{
-			"user":   "system:serviceaccount:" + Namespace + ":" + AgentName,
-			"groups": []string{"system:serviceaccounts", "system:serviceaccounts:" + Namespace, "system:authenticated"},
-			"resourceAttributes": map[string]string{
-				"namespace": Namespace, "verb": verb, "group": group, "resource": resource,
-			},
+			"user":               "system:serviceaccount:" + Namespace + ":" + AgentName,
+			"groups":             []string{"system:serviceaccounts", "system:serviceaccounts:" + Namespace, "system:authenticated"},
+			"resourceAttributes": attrs,
 		},
 	})
 	if err != nil {

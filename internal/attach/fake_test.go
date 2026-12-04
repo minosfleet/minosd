@@ -1483,7 +1483,7 @@ func (f *fakeCluster) review(stdin []byte) ([]byte, error) {
 			User               string   `json:"user"`
 			Groups             []string `json:"groups"`
 			ResourceAttributes struct {
-				Namespace, Verb, Group, Resource string
+				Namespace, Verb, Group, Resource, Subresource string
 			} `json:"resourceAttributes"`
 		} `json:"spec"`
 	}
@@ -1492,10 +1492,15 @@ func (f *fakeCluster) review(stdin []byte) ([]byte, error) {
 	}
 	q := r.Spec.ResourceAttributes
 	wantGroups := []string{"system:serviceaccounts", "system:serviceaccounts:" + Namespace, "system:authenticated"}
-	if r.Spec.User != "system:serviceaccount:"+Namespace+":"+AgentName || strings.Join(r.Spec.Groups, " ") != strings.Join(wantGroups, " ") || q.Namespace != Namespace {
-		f.t.Fatalf("the review does not ask about the agent's account in its namespace: %s", stdin)
+	if r.Spec.User != "system:serviceaccount:"+Namespace+":"+AgentName || strings.Join(r.Spec.Groups, " ") != strings.Join(wantGroups, " ") {
+		f.t.Fatalf("the review does not ask about the agent's account: %s", stdin)
 	}
-	if map[string]string{"secrets": "", "leases": "coordination.k8s.io"}[q.Resource] != q.Group {
+	drain := q.Namespace == "" && q.Group == "" && ((q.Resource == "nodes" && q.Verb == "patch" && q.Subresource == "") ||
+		(q.Resource == "pods" && q.Verb == "create" && q.Subresource == "eviction"))
+	if !drain && q.Namespace != Namespace {
+		f.t.Fatalf("the review does not ask about the agent's namespace: %s", stdin)
+	}
+	if !drain && map[string]string{"secrets": "", "leases": "coordination.k8s.io"}[q.Resource] != q.Group {
 		f.t.Fatalf("the review asks about %q in the group %q", q.Resource, q.Group)
 	}
 	// Not a change: where it came among the changes is kept.
@@ -1508,7 +1513,23 @@ func (f *fakeCluster) review(stdin []byte) ([]byte, error) {
 	var whole map[string]any
 	_ = json.Unmarshal(stdin, &whole)
 	spec, _ = whole["spec"].(map[string]any)
-	var status any = map[string]any{"allowed": f.agentMay(q.Verb, q.Resource)}
+	allowed := f.agentMay(q.Verb, q.Resource)
+	if drain {
+		// The manage mode's ClusterRole counts while its binding is there;
+		// alsoMayCreate["nodes"] or ["pods/eviction"] stands for a grant of
+		// someone else's.
+		cr, crb := false, false
+		for _, e := range f.clusterObjs {
+			cr = cr || e.Kind == "ClusterRole"
+			crb = crb || e.Kind == "ClusterRoleBinding"
+		}
+		key := q.Resource
+		if q.Subresource != "" {
+			key += "/" + q.Subresource
+		}
+		allowed = (cr && crb) || f.alsoMayCreate[key]
+	}
+	var status any = map[string]any{"allowed": allowed}
 	if f.reviewStatus != nil {
 		status = f.reviewStatus
 		if len(f.reviewStatus) == 0 {

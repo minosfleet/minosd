@@ -300,7 +300,7 @@
       "namespace": "",
       "name": "minosd-agent-manage",
       "by": "attach",
-      "why": "only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: lets the agent get, list and patch Nodes, list Pods in every namespace, and create evictions of Pods, nothing else, so that an upgrade request with a drain can cordon a machine's node (`spec.unschedulable`), evict its pods through the Eviction API, which every PodDisruptionBudget holds, and uncordon it. The rule covers every field of every Node; the agent's code changes only `spec.unschedulable`, of the node of the machine it upgrades, and evicts no DaemonSet pod, no mirror pod and not itself. No delete: a pod a budget protects is waited for, never removed. It belongs to no namespace: `minosctl manage off` and detach delete it by its name",
+      "why": "only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: lets the agent list and patch Nodes, list Pods in every namespace, and create evictions of Pods, nothing else, so that an upgrade request with a drain can cordon a machine's node (`spec.unschedulable`), evict its pods through the Eviction API, which every PodDisruptionBudget holds, and uncordon it. The rule covers every field of every Node; the agent's code changes only `spec.unschedulable`, of the node of the machine it upgrades, and evicts no DaemonSet pod, no mirror pod and not itself. The list of Pods reads whole pod objects, their environment values included, into the agent's memory; nothing of them leaves it. No delete: a pod a budget protects is waited for, never removed. It belongs to no namespace: `minosctl manage off` and detach delete it by its name",
       "removal": "by-name"
     }
   ],

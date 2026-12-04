@@ -338,7 +338,10 @@ func (e *NamespaceLeftError) WayOut() string {
 			"what is left.\n\n  " + relabel + "\n\n" +
 			"If the namespace is to be your own from now on, \"minosctl detach --dry-run\" lists what is in it and what\n" +
 			"each control plane machine holds; nothing more is removed while the label is off. If the Talos feature is\n" +
-			"still on as attach wrote it, switch it off by hand.\n\n" + ByHandPatches
+			"still on as attach wrote it, switch it off by hand. If the cluster was in the manage mode, its ClusterRole\n" +
+			"and ClusterRoleBinding " + ManageRBAC + " are outside the namespace and still there; delete them by hand:\n\n  " +
+			a.command("delete", "clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io", ManageRBAC, "--ignore-not-found") +
+			"\n\n" + ByHandPatches
 	}
 	var b strings.Builder
 	if len(e.Dependents) > 0 {
@@ -1710,6 +1713,18 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 			if len(agentLeft(now.Entries)) > 0 {
 				fmt.Fprintf(w, "  %s\n", agentMayRunNote)
 			}
+		}
+		// Outside every namespace, not touched either: the manage mode's
+		// rights, which do not go with the namespace.
+		if cw, err := a.readClusterWide(ctx); err == nil {
+			if ours, _ := classifyClusterWide(cw); len(ours) > 0 {
+				fmt.Fprintln(w, "  of attach's, outside every namespace, still there and not touched any more (the agent's account keeps these rights):")
+				for _, e := range ours {
+					fmt.Fprintf(w, "    %s%s\n", e.ref(), held(e))
+				}
+			}
+		} else {
+			fmt.Fprintf(w, "  whether the manage mode's ClusterRole and ClusterRoleBinding %s are still there could not be read\n", ManageRBAC)
 		}
 	}
 	var errs []error
