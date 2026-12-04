@@ -4,9 +4,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"sync"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -77,6 +80,9 @@ func podFromEnv(getenv func(string) string) (nodes.Pod, error) {
 	return p, nil
 }
 
+// rightsRead bounds the questions of the rights at the start of a run.
+const rightsRead = 10 * time.Second
+
 // upgrader is the manage build's run.Upgrader.
 type upgrader struct {
 	cfg    upgrade.Config
@@ -103,12 +109,26 @@ func (u *upgrader) Ready(ctx context.Context) error {
 	if u.ownErr != nil {
 		return u.ownErr
 	}
-	return u.allowed(ctx)
+	err := u.allowed(ctx)
+	if errors.Is(err, nodes.ErrRightUnread) {
+		// Not a no: the loop asks again before its Hello says anything.
+		return fmt.Errorf("%w: %w", run.ErrNotDecided, err)
+	}
+	return err
 }
 
 // Upgrade runs the request of the offer on the one engine.
 func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, ctl run.UpgradeControl) linkclient.UpgradeProgress {
 	e, why := u.engineOf(ctx)
+	if why == "" {
+		// The rights are asked again: the ClusterRole may have gone since
+		// the Hello.
+		actx, cancel := context.WithTimeout(ctx, rightsRead)
+		if err := u.allowed(actx); err != nil {
+			why = upgrade.ReasonRights
+		}
+		cancel()
+	}
 	if why != "" {
 		u.log.Warn("agent: upgrade: the request is refused before any machine changed", "reason", string(why))
 		return upgrade.ProgressOf(offer.Request, upgrade.Report{Phase: upgrade.PhaseEnded, End: upgrade.EndRefused, Refused: why})
@@ -119,6 +139,7 @@ func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, c
 		Resume:  ctl.Resume,
 		Taken:   ctl.Taken,
 		Fence:   ctl.Fence,
+		Live:    ctl.Live,
 	})
 	return upgrade.ProgressOf(offer.Request, rep)
 }

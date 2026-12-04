@@ -781,7 +781,11 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// In the manage mode the agent says the image it runs, read from its
 	// own Deployment; one it cannot read is said as none.
 	image := a.ownImage(ctx)
-	upgrades := a.upgradesNow(ctx)
+	upgrades, decided := a.upgradesNow(ctx)
+	if !decided {
+		// Whether to say it could not be read: no Hello says no for that.
+		return a.fail()
+	}
 	var sess linkclient.Session
 	err = a.call(func() (err error) {
 		// The buffer is empty: this agent buffers nothing. An empty
@@ -965,8 +969,10 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		return 0
 	case errors.Is(err, linkclient.ErrFenced):
 		// A2: disconnect, back off, say Hello again. The snapshot is kept
-		// for the next session.
+		// for the next session. An upgrade run of the session changes
+		// nothing more, at once.
 		a.session = false
+		a.fenceUp(errFenceSession)
 		a.cfg.Link.Close()
 		a.say(slog.LevelInfo, StateConnecting, "the hub answered Fenced: the session is no longer this agent's; asking for a new one")
 		return a.fail()

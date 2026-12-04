@@ -127,3 +127,34 @@ func TestTheEngineGetsTheWholeControl(t *testing.T) {
 		t.Errorf("the engine is given %v of the control, want %v", keys, want)
 	}
 }
+
+// A review the API server did not answer is not a no: Ready says it was
+// not decided, and the loop asks again before its Hello says anything. A
+// run whose rights are gone when it begins is refused before any machine
+// changes.
+func TestTheRightsAreReadNotAssumed(t *testing.T) {
+	u := &upgrader{allowed: func(context.Context) error { return nodes.ErrRightUnread }, log: slog.New(slog.DiscardHandler)}
+	if err := u.Ready(context.Background()); !errors.Is(err, run.ErrNotDecided) {
+		t.Errorf("an unread review: %v", err)
+	}
+	u.allowed = func(context.Context) error { return nodes.ErrNoRight }
+	if err := u.Ready(context.Background()); err == nil || errors.Is(err, run.ErrNotDecided) {
+		t.Errorf("a denied right: %v", err)
+	}
+	// The rights gone at the start of a run: refused, the Talos API never
+	// opened.
+	opened := false
+	u = &upgrader{log: slog.New(slog.DiscardHandler), allowed: func(context.Context) error { return nodes.ErrNoRight },
+		address: func(context.Context) (string, error) { return "10.0.0.1", nil },
+		cfg: upgrade.Config{Open: func(context.Context) (upgrade.Talos, error) { opened = true; return nil, errors.New("no") },
+			Nodes: stubNodes{}, Registry: stubRegistry{}, Verifier: stubVerifier{}, APIAnswers: func(context.Context) error { return nil },
+			Log: slog.New(slog.DiscardHandler)}}
+	p := u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"}, run.UpgradeControl{})
+	if p.Phase != linkclient.UpgradeEnded || p.Reason != "refused" || opened {
+		t.Errorf("a run without its rights: %+v, Talos opened %v", p, opened)
+	}
+}
+
+type stubNodes struct{ upgrade.Nodes }
+type stubRegistry struct{ upgrade.Registry }
+type stubVerifier struct{ upgrade.Verifier }

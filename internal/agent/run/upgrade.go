@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -41,6 +42,9 @@ type UpgradeControl struct {
 	Resume func(context.Context) error
 	// Fence ends when this process may change no machine any more.
 	Fence context.Context
+	// Live is false once the fence's deadline has passed by the clock,
+	// also before its timer cut the fence.
+	Live func() bool
 }
 
 // How the loop follows an upgrade request.
@@ -57,7 +61,15 @@ const (
 	// upgradeReady bounds the questions asked before a Hello whether the
 	// agent may say that it runs upgrade requests.
 	upgradeReady = 10 * time.Second
+	// upgradeRetry is the pause of the reporter after a report the hub did
+	// not answer.
+	upgradeRetry = time.Second
 )
+
+// ErrNotDecided is wrapped by an Upgrader's Ready when whether the agent
+// runs upgrade requests could not be read (a review the API server did not
+// answer): the Hello waits and asks again, rather than saying no.
+var ErrNotDecided = errors.New("run: whether the agent runs upgrade requests could not be read")
 
 // Why a run is fenced: the cause of its fence.
 var (
@@ -67,20 +79,26 @@ var (
 	errFenceUnknown = errors.New("the hub no longer gives the upgrade request to this session")
 	errFenceStopped = errors.New("the agent stopped reporting")
 	errFenceDropped = errors.New("the hub no longer takes reports of upgrade requests")
+	errFenceRefused = errors.New("the hub refused the end of the upgrade request")
 )
 
 // upgradeRun is the upgrade request the agent runs, from its offer until
-// its goroutine ended and, in its session, the hub took the report of its
-// end.
+// its goroutine ended and the hub took its end, or it was fenced. Its
+// reports go out from a reporter of its own (report), in the session the
+// request was given in: neither they nor the fence wait on the loop.
 type upgradeRun struct {
 	request string
-	// epoch is the session the request was given in: its reports are sent
-	// in that session only.
+	// epoch and stream are the session the request was given in.
 	epoch  uint64
+	stream string
 	cancel context.CancelFunc
 	fence  context.Context
 	cut    context.CancelCauseFunc
 	done   chan struct{}
+	// reporter is closed when the reporter ended.
+	reporter chan struct{}
+	// wake tells the reporter that something changed.
+	wake chan struct{}
 
 	mu sync.Mutex
 	// last is the engine's last report; has says that there is one.
@@ -90,29 +108,40 @@ type upgradeRun struct {
 	// and the marks; took is the seq of the last report the hub took.
 	changed   bool
 	seq, took uint64
-	// timer cuts the fence UpgradeFence after the last report taken was
-	// sent; dur is that time.
-	timer *time.Timer
-	dur   time.Duration
+	// deadline is when the run may change machines no more without
+	// another report taken: UpgradeFence after the last one taken was
+	// sent. timer cuts the fence then; dur is UpgradeFence.
+	deadline time.Time
+	timer    *time.Timer
+	dur      time.Duration
+	// over says that the hub took the run's end.
+	over bool
+	// sessionLost says that the hub answered a report Fenced: the loop ends
+	// the session.
+	sessionLost bool
 	// resumed is closed once the hub gave the run's resume.
 	resumed    chan struct{}
 	resumeOnce sync.Once
 
-	// Used by the loop only. sentAt is when the loop last sent a report;
-	// refusals counts the refused reports of the end; dropped says that
-	// the run is reported no more; endTaken that the hub took its end.
-	sentAt   time.Time
-	refusals int
-	dropped  bool
-	endTaken bool
+	// Used by the loop only: the session was ended for this run's silence.
+	ended0 bool
 }
 
 func (r *upgradeRun) progress(p linkclient.UpgradeProgress) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	p.Machines = slices.Clone(p.Machines)
 	r.last, r.has, r.changed = p, true, true
 	r.seq++
+	r.mu.Unlock()
+	r.poke()
+}
+
+// poke wakes the reporter, without waiting.
+func (r *upgradeRun) poke() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (r *upgradeRun) report() (p linkclient.UpgradeProgress, has, changed bool, seq uint64) {
@@ -124,24 +153,44 @@ func (r *upgradeRun) report() (p linkclient.UpgradeProgress, has, changed bool, 
 }
 
 // taken records that the hub took the report made at seq, sent at sent:
-// the fence is moved to UpgradeFence after sent.
-func (r *upgradeRun) taken(seq uint64, sent time.Time) {
+// the fence moves to UpgradeFence after sent; an end taken stops it.
+func (r *upgradeRun) taken(seq uint64, sent time.Time, end bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if seq == r.seq {
 		r.changed = false
 	}
 	r.took = max(r.took, seq)
-	if r.fence.Err() == nil {
-		r.timer.Reset(r.dur - time.Since(sent))
+	if r.fence.Err() != nil {
+		return
 	}
+	if end {
+		r.over = true
+		r.timer.Stop()
+		return
+	}
+	r.deadline = sent.Add(r.dur)
+	r.timer.Reset(time.Until(r.deadline))
 }
 
-// tookAny says whether the hub took any report of the run.
-func (r *upgradeRun) tookAny() bool {
+// live says whether the run may still change machines by the clock: before
+// its deadline, and its fence not cut.
+func (r *upgradeRun) live() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.took > 0
+	return r.fence.Err() == nil && time.Now().Before(r.deadline)
+}
+
+func (r *upgradeRun) isOver() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.over
+}
+
+func (r *upgradeRun) lostSession() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sessionLost
 }
 
 func (r *upgradeRun) tookSince(seq uint64) bool {
@@ -153,10 +202,12 @@ func (r *upgradeRun) tookSince(seq uint64) bool {
 // mark makes the next report one made after it, and returns its seq.
 func (r *upgradeRun) mark() uint64 {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.seq++
 	r.changed = true
-	return r.seq
+	seq := r.seq
+	r.mu.Unlock()
+	r.poke()
+	return seq
 }
 
 // resume latches the hub's resume of the run's pause: a resume that comes
@@ -172,10 +223,15 @@ func (r *upgradeRun) waitResume(ctx context.Context) error {
 	}
 }
 
-// ended says whether the run's goroutine has ended.
+// ended says whether the run's goroutine and its reporter have ended.
 func (r *upgradeRun) ended() bool {
 	select {
 	case <-r.done:
+	default:
+		return false
+	}
+	select {
+	case <-r.reporter:
 		return true
 	default:
 		return false
@@ -189,10 +245,11 @@ func (a *Agent) upgrades() bool { return a.manage() && a.cfg.Upgrade != nil && !
 
 // upgradesNow says whether the next Hello says that the agent runs upgrade
 // requests: only when upgrades() and the Upgrader is ready now. Why it is
-// not is logged once, and again when it changes.
-func (a *Agent) upgradesNow(ctx context.Context) bool {
+// not is logged once, and again when it changes. decided is false when it
+// could not be read: the Hello waits and asks again.
+func (a *Agent) upgradesNow(ctx context.Context) (yes, decided bool) {
 	if !a.upgrades() {
-		return false
+		return false, true
 	}
 	rctx, cancel := context.WithTimeout(ctx, upgradeReady)
 	defer cancel()
@@ -203,18 +260,23 @@ func (a *Agent) upgradesNow(ctx context.Context) bool {
 	}
 	if why != a.upgradeWhy {
 		a.upgradeWhy = why
-		if why == "" {
+		switch {
+		case why == "":
 			a.log.Info("agent: the agent runs upgrade requests: its own pod is named to it and its account has the rights of the manage mode's ClusterRole")
-		} else {
+		case errors.Is(err, ErrNotDecided):
+			a.log.Warn("agent: whether the agent runs upgrade requests could not be read; the Hello waits and asks again", "why", why)
+		default:
 			a.log.Warn("agent: the agent does not say that it runs upgrade requests, and the hub gives it none", "why", why)
 		}
 	}
-	return err == nil
+	return err == nil, !errors.Is(err, ErrNotDecided)
 }
 
-// upgradeHeld fences the run the agent follows when its session is over
-// or the agent stopped reporting, and forgets a run that is over once its
-// goroutine has ended.
+// upgradeHeld keeps the run the agent follows to its session: a run whose
+// session or term is over, or whose agent stopped, is fenced; a run fenced
+// for its silence ends the session it was given in, so that the next one
+// takes the request over; a run that is over is forgotten once its
+// goroutine and its reporter have ended.
 func (a *Agent) upgradeHeld() {
 	run := a.up
 	if run == nil {
@@ -225,53 +287,57 @@ func (a *Agent) upgradeHeld() {
 		a.fenceUp(errFenceStopped)
 	case !a.session || run.epoch != a.epoch:
 		a.fenceUp(errFenceSession)
-	case run.fence.Err() != nil && !run.dropped && !run.tookAny():
-		// Fenced before the hub took any report of it: it changed nothing,
-		// and its end would end a request the hub gives again (a takeover
-		// is given until a report is taken). It is reported no more; the
-		// next offer of the request is a run of its own.
-		a.log.Warn("agent: the upgrade request was fenced before the hub took a report of it; it is reported no more", "request", run.request)
-		run.dropped = true
+	case run.lostSession():
+		a.sessionOver("the hub answered a report of the upgrade request Fenced")
+		a.fenceUp(errFenceSession)
+	case errors.Is(context.Cause(run.fence), errFenceSilence) && !run.ended0:
+		// The hub took no report in time: this session cannot be trusted
+		// to say the run's end (the hub would refuse an end it did not
+		// ask for). The next session takes the request over from the last
+		// report the hub took.
+		run.ended0 = true
+		a.sessionOver("the hub has taken no report of the upgrade request in time; the next session takes it over")
 	}
-	if (run.dropped || run.endTaken) && run.ended() {
+	if (run.fence.Err() != nil || run.isOver()) && run.ended() {
 		a.up = nil
 	}
+}
+
+// sessionOver ends the session: the next step says Hello again.
+func (a *Agent) sessionOver(why string) {
+	if !a.session {
+		return
+	}
+	a.session = false
+	a.cfg.Link.Close()
+	a.say(slog.LevelInfo, StateConnecting, why+"; asking for a new session")
 }
 
 // fenceUp fences the run the agent follows, for why: it changes no
 // machine from now on, and is reported no more.
 func (a *Agent) fenceUp(why error) {
 	run := a.up
-	if run == nil || run.fence.Err() != nil {
+	if run == nil || run.fence.Err() != nil || run.isOver() {
 		return
 	}
 	a.log.Warn("agent: the upgrade request this agent runs changes no machine any more; the next session of the agent takes it over", "request", run.request, "why", why.Error())
 	run.cut(why)
-	run.dropped = true
 }
 
 // upgradeStep follows the upgrade request the agent runs, in the session:
-// it reports the run, and asks the hub for the resume of its pause. ok is
-// false when the agent follows no upgrade request (the apply step goes on
-// with its own); wait and ended are the apply step's.
+// it asks the hub for the resume of its pause. Its reports go out on their
+// own. ok is false when the agent follows no upgrade request (the apply
+// step goes on with its own); wait and ended are the apply step's.
 func (a *Agent) upgradeStep(ctx context.Context, woken bool) (wait time.Duration, ended, ok bool) {
+	a.upgradeHeld()
 	run := a.up
 	if run == nil {
 		return 0, false, false
 	}
-	if run.epoch != a.epoch || !a.session {
-		a.fenceUp(errFenceSession)
-	}
-	if run.dropped || run.endTaken {
+	if run.fence.Err() != nil || run.isOver() {
 		// Nothing more is asked of the hub until its goroutine has ended:
 		// a takeover of the same request is not run beside it.
-		if run.ended() {
-			a.up = nil
-		}
 		return 0, false, true
-	}
-	if wait, ended := a.reportUpgrade(ctx, false); ended || a.up != run || run.dropped || run.endTaken {
-		return wait, ended, true
 	}
 	// The resume of the pause comes in the reply of a poll.
 	if !woken && a.now().Before(a.nextPoll) {
@@ -324,15 +390,16 @@ func (a *Agent) poll(ctx context.Context) (offer linkclient.ApplyOffer, ok bool,
 }
 
 // startUpgrade takes an upgrade offer: the engine runs it in a goroutine
-// of its own, fenced UpgradeFence after began, the earliest the hub may
-// have given it, until a report is taken.
+// of its own, its reporter in another, fenced UpgradeFence after began, the
+// earliest the hub may have given it, until a report is taken.
 func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer, began time.Time) {
 	fence, cut := context.WithCancelCause(ctx)
 	runCtx, cancel := context.WithCancel(fence)
-	run := &upgradeRun{request: offer.Request, epoch: a.epoch, cancel: cancel, fence: fence, cut: cut, done: make(chan struct{}),
-		resumed: make(chan struct{}), dur: a.cfg.UpgradeFence}
-	run.timer = time.AfterFunc(run.dur-time.Since(began), func() {
-		if fence.Err() == nil {
+	run := &upgradeRun{request: offer.Request, epoch: a.epoch, stream: a.stream, cancel: cancel, fence: fence, cut: cut, done: make(chan struct{}),
+		reporter: make(chan struct{}), wake: make(chan struct{}, 1), resumed: make(chan struct{}), dur: a.cfg.UpgradeFence}
+	run.deadline = began.Add(run.dur)
+	run.timer = time.AfterFunc(time.Until(run.deadline), func() {
+		if fence.Err() == nil && !run.isOver() {
 			cut(errFenceSilence)
 			a.log.Warn("agent: the hub has taken no report of the upgrade request in time; it changes no machine any more", "request", offer.Request, "fence", run.dur.String())
 		}
@@ -340,11 +407,11 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 	a.up = run
 	a.log.Info("agent: an upgrade request was taken; it changes no machine before the hub took a report of it", "request", offer.Request,
 		"toVersion", offer.ToVersion, "chosenMachines", len(offer.Machines), "drain", offer.Drain, "takeover", offer.Takeover, "lastMachines", len(offer.Last))
-	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: run.waitResume, Fence: fence}
+	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: run.waitResume, Fence: fence, Live: run.live}
+	go a.reportUpgrades(run)
 	go func() {
 		defer close(run.done)
 		defer cancel()
-		defer run.timer.Stop()
 		p := a.cfg.Upgrade.Upgrade(runCtx, offer, ctl)
 		p.Phase = linkclient.UpgradeEnded
 		run.progress(p)
@@ -366,7 +433,7 @@ func (a *Agent) upgradeTaken(run *upgradeRun) func(context.Context) error {
 			if run.tookSince(need) {
 				return ctx.Err()
 			}
-			t := time.NewTimer(min(time.Second, a.cfg.ApplyBeat))
+			t := time.NewTimer(min(100*time.Millisecond, a.cfg.ApplyBeat))
 			select {
 			case <-ctx.Done():
 				t.Stop()
@@ -377,65 +444,83 @@ func (a *Agent) upgradeTaken(run *upgradeRun) func(context.Context) error {
 	}
 }
 
-// reportUpgrade sends what is new of the run, or its last report when
-// nothing changed for ApplyBeat; now sends even then.
-func (a *Agent) reportUpgrade(ctx context.Context, now bool) (time.Duration, bool) {
-	run := a.up
-	if run.fence.Err() != nil && !run.tookAny() {
-		// Read right before the send: upgradeHeld drops it at the next step.
-		return 0, false
-	}
-	p, has, changed, seq := run.report()
-	if !has || (!now && !changed && a.now().Sub(run.sentAt) < a.cfg.ApplyBeat) {
-		return 0, false
-	}
-	sent := time.Now()
-	var stop bool
-	err := a.call(func() (err error) {
-		stop, err = a.cfg.Link.ReportUpgrade(ctx, run.epoch, a.stream, p)
-		return err
-	})
-	end := p.Phase == linkclient.UpgradeEnded
-	switch {
-	case err == nil:
-		// A stop is acted on before the report counts as taken.
-		if stop && !end {
-			a.log.Info("agent: the hub asks to stop the upgrade request: it was canceled or is no longer followed; no further machine is begun", "request", run.request)
-			run.cancel()
+// reportUpgrades is the run's reporter: it sends every change, and the
+// last report again when nothing changed for ApplyBeat, in the run's
+// session, until the hub took its end or the run is fenced. It touches
+// nothing of the loop: a lost session is said to it by the run.
+func (a *Agent) reportUpgrades(run *upgradeRun) {
+	defer close(run.reporter)
+	var sentAt time.Time
+	refusals := 0
+	beat := time.NewTimer(a.cfg.ApplyBeat)
+	defer beat.Stop()
+	for {
+		select {
+		case <-run.fence.Done():
+			return
+		case <-run.wake:
+		case <-beat.C:
 		}
-		run.sentAt = a.now()
-		run.taken(seq, sent)
-		if end {
-			run.endTaken = true
+		if run.fence.Err() != nil {
+			return
 		}
-		return 0, false
-	case errors.Is(err, linkclient.ErrUpgradeUnknown):
-		a.log.Warn("agent: the hub has no such upgrade request in this session", "request", run.request)
-		a.fenceUp(errFenceUnknown)
-		return 0, false
-	case errors.Is(err, linkclient.ErrReportRefused), errors.Is(err, linkclient.ErrBadAnswer), stop:
-		// The hub cannot follow a run whose report it refuses: it is
-		// called off; its end is tried a few times, then dropped.
-		run.sentAt = a.now()
-		run.cancel()
-		if end {
-			if run.refusals++; run.refusals >= applyEndRefusals {
-				a.log.Warn("agent: the hub refused the end of the upgrade request again; it is dropped", "request", run.request, "refusals", run.refusals)
-				run.dropped = true
-				return 0, false
+		p, has, changed, seq := run.report()
+		if !has || (!changed && time.Since(sentAt) < a.cfg.ApplyBeat) {
+			beat.Reset(max(a.cfg.ApplyBeat-time.Since(sentAt), time.Millisecond))
+			continue
+		}
+		end := p.Phase == linkclient.UpgradeEnded
+		sent := time.Now()
+		stop, err := a.cfg.Link.ReportUpgrade(run.fence, run.epoch, run.stream, p)
+		if run.fence.Err() != nil {
+			return
+		}
+		switch {
+		case err == nil:
+			// A stop is acted on before the report counts as taken.
+			if stop && !end {
+				a.log.Info("agent: the hub asks to stop the upgrade request: it was canceled or is no longer followed; no further machine is begun", "request", run.request)
+				run.cancel()
 			}
+			sentAt = sent
+			run.taken(seq, sent, end)
+			if end {
+				return
+			}
+		case errors.Is(err, linkclient.ErrUpgradeUnknown):
+			a.log.Warn("agent: the hub has no such upgrade request in this session", "request", run.request)
+			run.cut(errFenceUnknown)
+			return
+		case errors.Is(err, linkclient.ErrFenced):
+			run.mu.Lock()
+			run.sessionLost = true
+			run.mu.Unlock()
+			run.cut(errFenceSession)
+			return
+		case errors.Is(err, linkclient.ErrUnimplemented):
+			run.cut(errFenceDropped)
+			return
+		case final(err):
+			run.cut(errFenceStopped)
+			return
+		case errors.Is(err, linkclient.ErrReportRefused), errors.Is(err, linkclient.ErrBadAnswer), stop:
+			// The hub cannot follow a run whose report it refuses: it is
+			// called off; its end is tried a few times, then dropped.
+			sentAt = sent
+			run.cancel()
+			if end {
+				if refusals++; refusals >= applyEndRefusals {
+					a.log.Warn("agent: the hub refused the end of the upgrade request again; it is dropped", "request", run.request, "refusals", refusals)
+					run.cut(errFenceRefused)
+					return
+				}
+			}
+			a.log.Warn("agent: the hub refused a report of the upgrade request; the run is called off", "request", run.request)
+		default:
+			a.log.Warn("agent: a report of the upgrade request was not answered; it is sent again", "request", run.request, "error", err.Error(), "hint", hint(err))
 		}
-		a.log.Warn("agent: the hub refused a report of the upgrade request; the run is called off", "request", run.request)
-		return 0, false
+		beat.Reset(min(upgradeRetry, a.cfg.ApplyBeat))
 	}
-	done, w, ended := a.applyAnswer(ctx, "reporting an upgrade request", err)
-	if !a.session || a.stopped != "" {
-		a.fenceUp(errFenceSession)
-	}
-	if done && !ended && a.noApply {
-		a.fenceUp(errFenceDropped)
-	}
-	return w, ended
 }
 
 // endUpgrade fences the run of a term that ended (the Lease was lost, or
@@ -453,6 +538,7 @@ func (a *Agent) endUpgrade() {
 	defer t.Stop()
 	select {
 	case <-run.done:
+		<-run.reporter
 		a.up = nil
 	case <-t.C:
 		a.log.Info("agent: the upgrade request's run has not ended yet as this term ends; it changes no machine", "request", run.request)

@@ -384,6 +384,8 @@ func (a *Agent) applyAnswer(ctx context.Context, what string, err error) (done b
 		return true, 0, false
 	case errors.Is(err, linkclient.ErrFenced):
 		a.session = false
+		// An upgrade run of the session changes nothing more, at once.
+		a.fenceUp(errFenceSession)
 		a.cfg.Link.Close()
 		a.say(slog.LevelInfo, StateConnecting, "the hub answered Fenced while "+what+": the session is no longer this agent's; asking for a new one")
 		return true, a.fail(), true
