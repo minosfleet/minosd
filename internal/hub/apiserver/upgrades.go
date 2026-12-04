@@ -411,6 +411,8 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 		DrainTimeoutSeconds:   int32(r.DrainTimeoutSeconds),
 		PauseAfterFirstWorker: r.PauseAfterFirstWorker,
 		AllowTwoControlPlanes: r.AllowTwoControlPlanes,
+		Schematic:             store.StringPtr(r.Schematic),
+		SchematicOverride:     r.Schematic.Valid && r.SchematicOverride,
 		State:                 server.UpgradeRequestState(r.State),
 		CancelRequested:       r.CancelRequested,
 		RequestedBy:           server.Actor{Kind: server.ActorKind(r.RequestedByKind), Id: store.StringPtr(r.RequestedByID)},
@@ -491,6 +493,21 @@ func upgradeRefused(detail string, rule server.UpgradeCreateRule) server.CreateU
 	return out
 }
 
+// schematicForm is an image factory schematic's id as a request names it.
+var schematicForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// schematicRule is the rule a request's schematic and its acknowledgement
+// break, "" for none.
+func schematicRule(schematic *string, override bool) server.UpgradeCreateRule {
+	switch {
+	case schematic != nil && !schematicForm.MatchString(*schematic):
+		return server.UpgradeRuleNotASchematic
+	case schematic == nil && override:
+		return server.UpgradeRuleOverrideWithoutSchematic
+	}
+	return ""
+}
+
 // The machine rules of an apply request, as rules of an upgrade request.
 var upgradeMachineRules = map[server.ApplyMachinesRule]server.UpgradeCreateRule{
 	server.ApplyMachinesUnknown: server.UpgradeRuleUnknownMachine,
@@ -500,8 +517,8 @@ var upgradeMachineRules = map[server.ApplyMachinesRule]server.UpgradeCreateRule{
 
 // upgradeDefaults is the body with every default of the contract filled.
 type upgradeDefaults struct {
-	allowPreRelease, drain, pause, twoControlPlanes bool
-	drainTimeout                                    int32
+	allowPreRelease, drain, pause, twoControlPlanes, schematicOverride bool
+	drainTimeout                                                       int32
 }
 
 func defaultsOf(b server.UpgradeRequestCreate) upgradeDefaults {
@@ -512,7 +529,7 @@ func defaultsOf(b server.UpgradeRequestCreate) upgradeDefaults {
 		return *p
 	}
 	d := upgradeDefaults{allowPreRelease: or(b.AllowPreRelease, false), drain: or(b.Drain, true), pause: or(b.PauseAfterFirstWorker, false),
-		twoControlPlanes: or(b.AllowTwoControlPlanes, false), drainTimeout: 600}
+		twoControlPlanes: or(b.AllowTwoControlPlanes, false), schematicOverride: or(b.SchematicOverride, false), drainTimeout: 600}
 	if b.DrainTimeoutSeconds != nil {
 		d.drainTimeout = *b.DrainTimeoutSeconds
 	}
@@ -581,6 +598,14 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			resp = upgradeRefused("drainTimeoutSeconds is from 60 to 3600", "")
 			return nil
 		}
+		if rule := schematicRule(body.Schematic, d.schematicOverride); rule != "" {
+			detail := "schematic is the image factory's id of a schematic: 64 lowercase hex digits"
+			if rule == server.UpgradeRuleOverrideWithoutSchematic {
+				detail = "schematicOverride acknowledges a named schematic: name one in schematic, or leave schematicOverride out"
+			}
+			resp = upgradeRefused(detail, rule)
+			return nil
+		}
 		var chosen []string
 		if body.MachineIds != nil {
 			var rule server.ApplyMachinesRule
@@ -629,6 +654,11 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			// applies.
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade))
 			return nil
+		case body.Schematic != nil && !c.AgentUpgradeSchematic:
+			// An agent that does not know the field would install each
+			// machine's own schematic: the request is never given to it.
+			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic))
+			return nil
 		case open:
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen))
 			return nil
@@ -656,6 +686,9 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		}
 		if body.WorkersAtOnce != nil {
 			row.WorkersAtOnce = sql.NullString{String: *body.WorkersAtOnce, Valid: true}
+		}
+		if body.Schematic != nil {
+			row.Schematic, row.SchematicOverride = sql.NullString{String: *body.Schematic, Valid: true}, d.schematicOverride
 		}
 		if err := q.InsertUpgradeRequest(ctx, row); err != nil {
 			return err

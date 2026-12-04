@@ -251,6 +251,7 @@ func (s *Server) DeleteCluster(_ context.Context, req server.DeleteClusterReques
 		}
 	}
 	delete(s.agentUpgrades, req.Id)
+	delete(s.agentSchematic, req.Id)
 	for id, ch := range s.changes {
 		if ch.ClusterId == req.Id {
 			delete(s.changes, id)

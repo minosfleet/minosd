@@ -218,25 +218,26 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 		if err != nil {
 			return en, ReasonUnreachable
 		}
-		if src.NoSchematic {
-			switch {
-			case src.Schematic != "" || src.Factory != "":
-				return en, ReasonSchematic
-			case src.Extensions != 0:
-				return en, ReasonExtensionsNoSchematic
+		own, why := ownSchematic(src)
+		switch named := r.req.Schematic; {
+		case named == "":
+			// Each machine's own.
+			if why != "" {
+				return en, why
 			}
-			// Installed without the factory and without extensions:
-			// Talos's own installer, which is the factory's of the empty
-			// schematic (what talosctl upgrade installs by default).
-			src.Schematic, src.Factory = EmptySchematic, FactoryURL
+			src.Schematic = own
+		case why == ReasonSchematic:
+			// What the named schematic would change cannot be told.
+			return en, why
+		case (why != "" || own != named) && !r.req.SchematicOverride:
+			// The named schematic is not the machine's own (or the
+			// machine's own cannot be named): its extensions change, which
+			// the owner did not acknowledge.
+			return en, ReasonSchematicNotAck
+		default:
+			src.Schematic = named
 		}
 		switch {
-		case !schematicForm.MatchString(src.Schematic):
-			return en, ReasonSchematic
-		case strings.TrimSuffix(src.Factory, "/") != FactoryURL:
-			// A machine that does not name its factory is not taken to be
-			// the public one's.
-			return en, ReasonNotFactory
 		case src.SecureBoot:
 			return en, ReasonSecureBoot
 		case !platformForm.MatchString(src.Platform):
@@ -254,6 +255,32 @@ func (r *run) installers(ctx context.Context, t Talos, work []*entry) (*entry, R
 		byRepo[repo], en.inst = inst, inst
 	}
 	return nil, ""
+}
+
+// ownSchematic is the public factory's schematic a machine was installed
+// from: its own (ImageFactorySchematic, or the extension "schematic"), or,
+// for a machine with no schematic and no extension at all, which Talos's
+// own installer made, the empty schematic (what talosctl upgrade installs
+// by default). why says when there is none: the schematic cannot be read
+// or is not of its form (schematicUnknown), the machine runs extensions
+// without one (extensionsNoSchematic), or another factory made it, or the
+// machine does not name its factory (notFactory, with its schematic).
+func ownSchematic(src Source) (schematic string, why Reason) {
+	switch {
+	case src.NoSchematic && (src.Schematic != "" || src.Factory != ""):
+		return "", ReasonSchematic
+	case src.NoSchematic && src.Extensions != 0:
+		return "", ReasonExtensionsNoSchematic
+	case src.NoSchematic:
+		return EmptySchematic, ""
+	case !schematicForm.MatchString(src.Schematic):
+		return "", ReasonSchematic
+	case strings.TrimSuffix(src.Factory, "/") != FactoryURL:
+		// A machine that does not name its factory is not taken to be the
+		// public one's.
+		return src.Schematic, ReasonNotFactory
+	}
+	return src.Schematic, ""
 }
 
 // verified resolves repo at the target to a digest and checks that the

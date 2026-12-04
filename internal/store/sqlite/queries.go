@@ -839,6 +839,7 @@ func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID stri
 	return ids, wrap(err)
 }
 
-func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64) (bool, error) {
-	return found(a.q.SetClusterAgentUpgrades(ctx, db.SetClusterAgentUpgradesParams{AgentUpgrades: epoch != 0, AgentUpgradesEpoch: epoch, ID: id}))
+func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic bool) (bool, error) {
+	return found(a.q.SetClusterAgentUpgrades(ctx, db.SetClusterAgentUpgradesParams{AgentUpgrades: epoch != 0, AgentUpgradesEpoch: epoch,
+		AgentUpgradeSchematic: epoch != 0 && schematic, ID: id}))
 }

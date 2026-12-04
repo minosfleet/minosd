@@ -142,9 +142,41 @@ func testUpgrades(t *testing.T, h *harness) {
 			t.Errorf("a refused request was kept: %s", list.Body)
 		}
 	})
+	t.Run("no named schematic while the agent has not said that it takes one", func(t *testing.T) {
+		if err := h.srv.SetAgentUpgradesNoSchematic(cl.Id); err != nil {
+			t.Fatal(err)
+		}
+		r := create(nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7", Schematic: ptr("ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"), SchematicOverride: ptr(true)})
+		wantUpgradeConflict(t, "an agent that takes no schematic", r.StatusCode(), r.Body, client.UpgradeConflictAgentCannotNameSchematic)
+		list, err := h.c.ListUpgradeRequestsWithResponse(ctx, cl.Id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.JSON200.Items) != 0 {
+			t.Errorf("a refused request was kept: %s", list.Body)
+		}
+	})
 	if err := h.srv.SetAgentUpgrades(cl.Id, true); err != nil {
 		t.Fatal(err)
 	}
+
+	t.Run("a schematic out of its form, and an acknowledgement without one, are refused", func(t *testing.T) {
+		r := create(nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7", SchematicOverride: ptr(true)})
+		wantUpgradeRule(t, "an acknowledgement without a schematic", r.StatusCode(), r.Body, client.UpgradeRuleOverrideWithoutSchematic)
+		for _, s := range []string{strings.ToUpper("ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"), "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"[:63], ""} {
+			r := create(nil, client.UpgradeRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7", Schematic: ptr(s)})
+			if code := r.StatusCode(); code != http.StatusBadRequest && code != http.StatusUnprocessableEntity {
+				t.Errorf("the schematic %q: %d %s", s, code, r.Body)
+			}
+		}
+		list, err := h.c.ListUpgradeRequestsWithResponse(ctx, cl.Id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.JSON200.Items) != 0 {
+			t.Errorf("a refused request was kept: %s", list.Body)
+		}
+	})
 
 	t.Run("a version that is not one, and machines that are not the cluster's, are refused", func(t *testing.T) {
 		for version, rule := range map[string]client.UpgradeCreateRule{
@@ -177,6 +209,7 @@ func testUpgrades(t *testing.T, h *harness) {
 			Kind: client.UpgradeKindTalos, ToVersion: "v1.15.0-beta.1", AllowPreRelease: ptr(true), MachineIds: &[]string{mc},
 			WorkersAtOnce: ptr("5"), Drain: ptr(false), DrainTimeoutSeconds: ptr(int32(900)),
 			PauseAfterFirstWorker: ptr(true), AllowTwoControlPlanes: ptr(true),
+			Schematic: ptr("ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"), SchematicOverride: ptr(true),
 		}
 		key := "upgrade-1"
 		r := create(&key, sent)

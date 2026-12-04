@@ -195,6 +195,10 @@ type Cluster struct {
 	// last Hello through a hub that records it did not. The agent runs them
 	// only while it is the epoch of the cluster's active session.
 	AgentUpgradesEpoch int64
+	// AgentUpgradeSchematic says that the Hello of the session
+	// AgentUpgradesEpoch names said that the agent takes an upgrade
+	// request's named schematic. Written with AgentUpgradesEpoch.
+	AgentUpgradeSchematic bool
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -344,6 +348,13 @@ type UpgradeRequest struct {
 	// caller resumed it since: it stays paused, and a report that shows a
 	// machine moved is refused.
 	PauseHeld bool
+	// Schematic is the image factory schematic the request named for every
+	// chosen machine's installer, 64 lowercase hex digits; NULL for each
+	// machine's own.
+	Schematic sql.NullString
+	// SchematicOverride says that the caller acknowledged that Schematic
+	// may change the extensions of machines whose own schematic differs.
+	SchematicOverride bool
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store
@@ -833,8 +844,9 @@ type Queries interface {
 
 	// SetClusterAgentUpgrades writes the epoch of the session whose Hello
 	// said that the agent runs upgrade requests (0 for none), and
-	// Cluster.AgentUpgrades with it.
-	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64) (bool, error)
+	// Cluster.AgentUpgrades with it; schematic, whether that Hello said
+	// that the agent takes a named schematic (false with epoch 0).
+	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic bool) (bool, error)
 	InsertUpgradeRequest(ctx context.Context, r UpgradeRequest) error
 	GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error)
 	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest

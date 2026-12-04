@@ -87,7 +87,7 @@ func (u *UpgradeLink) announce(e *upgradeEnder) func() {
 // was given agentLost (the agent that had it does not run them now). An
 // agent that observes had its open requests failed agentObserves by the
 // apply hooks, in the same transaction, before this.
-func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades bool, now time.Time) (func(), error) {
+func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic bool, now time.Time) (func(), error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
 		return nil, err
@@ -99,8 +99,9 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 	if upgrades {
 		said = epoch
 	}
-	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades {
-		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said); err != nil {
+	schematic = upgrades && schematic
+	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades || c.AgentUpgradeSchematic != schematic {
+		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic); err != nil {
 			return nil, err
 		}
 	}
@@ -151,6 +152,14 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		return nil, nil, u.announce(e), nil
 	}
 	r := &open[0]
+	if r.Schematic.Valid && !c.AgentUpgradeSchematic {
+		// A request that names a schematic goes only to a session whose
+		// Hello said that it takes one: an agent that does not know the
+		// field would install each machine's own schematic. It stays open
+		// and ends notTaken or agentLost at its bound, as for an agent that
+		// does not run upgrade requests.
+		return nil, nil, u.announce(e), nil
+	}
 	if r.State != string(server.UpgradePending) && (!r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch) {
 		switch server.UpgradeRequestState(r.State) {
 		case server.UpgradeSent:
@@ -341,6 +350,7 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 		Request: r.ID, Kind: linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS, ToVersion: r.ToVersion, Machines: machines,
 		BatchCount: batch.count, BatchPercent: batch.percent, Drain: r.Drain, DrainTimeoutSeconds: uint32(r.DrainTimeoutSeconds),
 		PauseAfterFirstWorker: r.PauseAfterFirstWorker, AllowTwoControlPlanes: r.AllowTwoControlPlanes,
+		Schematic: r.Schematic.String, SchematicOverride: r.Schematic.Valid && r.SchematicOverride,
 	}
 	if !takeover {
 		return offer, nil
@@ -446,7 +456,7 @@ var machineUpgradeReasons = map[string]bool{
 	"busy": true, "unreachable": true, "membersUnknown": true, "tooManyMachines": true, "chosenMachineGone": true,
 	"ownMachineUnknown": true, "twoControlPlanes": true, "requestNotValid": true, "versionUnknown": true, "notNewer": true,
 	"pathRefused": true, "talosTooOld": true, "kubernetesUnknown": true, "kubernetesNotSupported": true, "schematicUnknown": true,
-	"extensionsNoSchematic": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
+	"extensionsNoSchematic": true, "schematicNotAcknowledged": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
 	// The signature check's words.
 	"signatureMissing": true, "signatureInvalid": true, "signerNotFactory": true, "otherDigest": true, "notSignature": true,
 	"otherInstaller": true,

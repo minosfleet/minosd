@@ -96,22 +96,23 @@ type Change struct {
 }
 
 type Cluster struct {
-	ID                 string
-	Name               string
-	Description        sql.NullString
-	Labels             sql.NullString
-	Etag               string
-	CreatedAt          int64
-	AttachmentState    string
-	AttachedAt         sql.NullInt64
-	ApplySetting       string
-	AgentMode          string
-	AgentChooses       bool
-	AgentLayersEpoch   int64
-	AgentRemovalsEpoch int64
-	AgentBatchesEpoch  int64
-	AgentUpgrades      bool
-	AgentUpgradesEpoch int64
+	ID                    string
+	Name                  string
+	Description           sql.NullString
+	Labels                sql.NullString
+	Etag                  string
+	CreatedAt             int64
+	AttachmentState       string
+	AttachedAt            sql.NullInt64
+	ApplySetting          string
+	AgentMode             string
+	AgentChooses          bool
+	AgentLayersEpoch      int64
+	AgentRemovalsEpoch    int64
+	AgentBatchesEpoch     int64
+	AgentUpgrades         bool
+	AgentUpgradesEpoch    int64
+	AgentUpgradeSchematic bool
 }
 
 type ClusterComponent struct {
@@ -381,6 +382,8 @@ type UpgradeRequest struct {
 	Resumed               bool
 	TakeoverSent          bool
 	PauseHeld             bool
+	Schematic             sql.NullString
+	SchematicOverride     bool
 }
 
 type User struct {

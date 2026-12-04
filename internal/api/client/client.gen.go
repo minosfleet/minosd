@@ -2585,19 +2585,22 @@ func (e UpgradeCheckResult) Valid() bool {
 
 // Defines values for UpgradeConflict.
 const (
-	UpgradeConflictAgentCannotUpgrade UpgradeConflict = "agentCannotUpgrade"
-	UpgradeConflictAgentObserves      UpgradeConflict = "agentObserves"
-	UpgradeConflictAgentUpdateOpen    UpgradeConflict = "agentUpdateOpen"
-	UpgradeConflictApplyOff           UpgradeConflict = "applyOff"
-	UpgradeConflictApplyOpen          UpgradeConflict = "applyOpen"
-	UpgradeConflictEnded              UpgradeConflict = "ended"
-	UpgradeConflictNotPaused          UpgradeConflict = "notPaused"
-	UpgradeConflictRequestOpen        UpgradeConflict = "requestOpen"
+	UpgradeConflictAgentCannotNameSchematic UpgradeConflict = "agentCannotNameSchematic"
+	UpgradeConflictAgentCannotUpgrade       UpgradeConflict = "agentCannotUpgrade"
+	UpgradeConflictAgentObserves            UpgradeConflict = "agentObserves"
+	UpgradeConflictAgentUpdateOpen          UpgradeConflict = "agentUpdateOpen"
+	UpgradeConflictApplyOff                 UpgradeConflict = "applyOff"
+	UpgradeConflictApplyOpen                UpgradeConflict = "applyOpen"
+	UpgradeConflictEnded                    UpgradeConflict = "ended"
+	UpgradeConflictNotPaused                UpgradeConflict = "notPaused"
+	UpgradeConflictRequestOpen              UpgradeConflict = "requestOpen"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeConflict enum.
 func (e UpgradeConflict) Valid() bool {
 	switch e {
+	case UpgradeConflictAgentCannotNameSchematic:
+		return true
 	case UpgradeConflictAgentCannotUpgrade:
 		return true
 	case UpgradeConflictAgentObserves:
@@ -2621,11 +2624,13 @@ func (e UpgradeConflict) Valid() bool {
 
 // Defines values for UpgradeCreateRule.
 const (
-	UpgradeRuleMachineTwice   UpgradeCreateRule = "machineTwice"
-	UpgradeRuleNoMachine      UpgradeCreateRule = "noMachine"
-	UpgradeRuleNotAVersion    UpgradeCreateRule = "notAVersion"
-	UpgradeRulePreRelease     UpgradeCreateRule = "preRelease"
-	UpgradeRuleUnknownMachine UpgradeCreateRule = "unknownMachine"
+	UpgradeRuleMachineTwice             UpgradeCreateRule = "machineTwice"
+	UpgradeRuleNoMachine                UpgradeCreateRule = "noMachine"
+	UpgradeRuleNotASchematic            UpgradeCreateRule = "notASchematic"
+	UpgradeRuleNotAVersion              UpgradeCreateRule = "notAVersion"
+	UpgradeRuleOverrideWithoutSchematic UpgradeCreateRule = "overrideWithoutSchematic"
+	UpgradeRulePreRelease               UpgradeCreateRule = "preRelease"
+	UpgradeRuleUnknownMachine           UpgradeCreateRule = "unknownMachine"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeCreateRule enum.
@@ -2635,7 +2640,11 @@ func (e UpgradeCreateRule) Valid() bool {
 		return true
 	case UpgradeRuleNoMachine:
 		return true
+	case UpgradeRuleNotASchematic:
+		return true
 	case UpgradeRuleNotAVersion:
+		return true
+	case UpgradeRuleOverrideWithoutSchematic:
 		return true
 	case UpgradeRulePreRelease:
 		return true
@@ -5431,9 +5440,9 @@ type UpgradeCheckResult string
 type UpgradeConflict string
 
 // UpgradeCreateProblem Problem details of an upgrade request the hub refused for its body (422). rule is present when
-// toVersion or the machines were refused (the rules below). It is absent for the other causes: an
-// Idempotency-Key sent before with another body; a kind this hub does not know; a workersAtOnce
-// or a drainTimeoutSeconds out of its range that reached the hub.
+// toVersion, the machines or the schematic were refused (the rules below). It is absent for the
+// other causes: an Idempotency-Key sent before with another body; a kind this hub does not know; a
+// workersAtOnce or a drainTimeoutSeconds out of its range that reached the hub.
 type UpgradeCreateProblem struct {
 	// Detail An explanation specific to this occurrence.
 	Detail *string `json:"detail,omitempty"`
@@ -5544,6 +5553,14 @@ type UpgradeRequest struct {
 	// RequestedBy Who made the request.
 	RequestedBy Actor `json:"requestedBy"`
 
+	// Schematic The image factory schematic the request named for every chosen machine's installer, its 64
+	// lowercase hex digits. Absent: each machine's own schematic, found by the agent.
+	Schematic *string `json:"schematic,omitempty"`
+
+	// SchematicOverride The caller acknowledged that the named schematic may change the extensions of machines whose
+	// own schematic differs from it.
+	SchematicOverride bool `json:"schematicOverride"`
+
 	// StartedAt When the agent said that it runs it.
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 
@@ -5583,6 +5600,18 @@ type UpgradeRequestCreate struct {
 
 	// PauseAfterFirstWorker Stop after the first worker until a caller resumes the request.
 	PauseAfterFirstWorker *bool `json:"pauseAfterFirstWorker,omitempty"`
+
+	// Schematic Install every chosen machine from this image factory schematic (64 lowercase hex digits, the
+	// factory's id of a schematic) instead of each machine's own. The installer still comes from the
+	// public image factory, and the agent checks the factory's signature of it for this schematic.
+	// Absent: each machine's own schematic. A machine whose own schematic differs from it, or that
+	// runs extensions without one, has its extensions changed: the agent refuses the request before
+	// any machine changes unless schematicOverride is true.
+	Schematic *string `json:"schematic,omitempty"`
+
+	// SchematicOverride The caller acknowledges that schematic may change the extensions of machines whose own
+	// schematic differs from it. Only with schematic.
+	SchematicOverride *bool `json:"schematicOverride,omitempty"`
 
 	// ToVersion The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
 	// allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422.

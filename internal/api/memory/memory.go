@@ -83,6 +83,9 @@ type Server struct {
 	// agentUpgrades are the clusters whose agent said it runs upgrade
 	// requests (SetAgentUpgrades).
 	agentUpgrades map[string]bool
+	// agentSchematic are the clusters whose agent also said that it takes
+	// a named schematic (SetAgentUpgrades; not SetAgentUpgradesNoSchematic).
+	agentSchematic map[string]bool
 	// talosVersions is the list of Talos versions the upgrade targets
 	// offer: TalosVersions, fixed.
 	talosVersions upgradetargets.Source
@@ -179,6 +182,7 @@ func New(refreshStep time.Duration) *Server {
 		agentImages:     map[string]string{},
 		upgradeRequests: map[string]*server.UpgradeRequest{},
 		agentUpgrades:   map[string]bool{},
+		agentSchematic:  map[string]bool{},
 		upgradeResumes:  map[string]bool{},
 		upgradeRuns:     map[string]*upgradeRun{},
 		upgradeSessions: map[string]int{},

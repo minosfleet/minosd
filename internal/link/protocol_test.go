@@ -100,8 +100,13 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// and reasons of closed lists, versions, times and digests the
 		// agent reported itself) and whether the pause was resumed
 		// ("upgrade.resumed"), marked "upgrade.takeover": the agent goes on from there, it is asked
-		// nothing new.
-		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request upgrade.allow_two_control_planes upgrade.batch_count upgrade.batch_percent upgrade.drain upgrade.drain_timeout_seconds upgrade.kind upgrade.last.control_plane upgrade.last.ended_micros upgrade.last.from_version upgrade.last.installed_digest upgrade.last.machine upgrade.last.reason upgrade.last.started_micros upgrade.last.state upgrade.machines upgrade.pause_after_first_worker upgrade.request upgrade.resumed upgrade.takeover upgrade.to_version upgrade_resume.request",
+		// nothing new. A schematic the owner named ("upgrade.schematic")
+		// changes which factory installer every chosen machine gets: the
+		// agent checks the factory's signature for it as for the machine's
+		// own, and refuses a machine whose own schematic differs unless
+		// the owner acknowledged it ("upgrade.schematic_override"). The
+		// hub can name a schematic, never an image or another factory.
+		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request upgrade.allow_two_control_planes upgrade.batch_count upgrade.batch_percent upgrade.drain upgrade.drain_timeout_seconds upgrade.kind upgrade.last.control_plane upgrade.last.ended_micros upgrade.last.from_version upgrade.last.installed_digest upgrade.last.machine upgrade.last.reason upgrade.last.started_micros upgrade.last.state upgrade.machines upgrade.pause_after_first_worker upgrade.request upgrade.resumed upgrade.schematic upgrade.schematic_override upgrade.takeover upgrade.to_version upgrade_resume.request",
 		// The receipt of a report with "stop" (the owner canceled, or the
 		// hub no longer follows the request), "fenced", or "unknown"
 		// (stop and report no more).

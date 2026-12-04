@@ -809,8 +809,16 @@ type HelloRequest struct {
 	// not know the field never says it. A hub that does not know the field
 	// ignores it.
 	UpgradeRequests bool `protobuf:"varint,13,opt,name=upgrade_requests,json=upgradeRequests,proto3" json:"upgrade_requests,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Only with upgrade_requests: the agent takes an upgrade request's named
+	// schematic (UpgradeOffer.schematic and schematic_override). The hub
+	// records it with upgrade_requests, and offers a request that names a
+	// schematic only while the session whose Hello said both is the
+	// cluster's: an agent that does not know the field would install each
+	// machine's own schematic instead. A hub that does not know the field
+	// ignores it.
+	UpgradeSchematic bool `protobuf:"varint,14,opt,name=upgrade_schematic,json=upgradeSchematic,proto3" json:"upgrade_schematic,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *HelloRequest) Reset() {
@@ -930,6 +938,13 @@ func (x *HelloRequest) GetAgentUpdates() bool {
 func (x *HelloRequest) GetUpgradeRequests() bool {
 	if x != nil {
 		return x.UpgradeRequests
+	}
+	return false
+}
+
+func (x *HelloRequest) GetUpgradeSchematic() bool {
+	if x != nil {
+		return x.UpgradeSchematic
 	}
 	return false
 }
@@ -3409,9 +3424,20 @@ type UpgradeOffer struct {
 	// This offer is a takeover: true also when last is empty (the earlier
 	// session reported no machine). An agent goes on with the run instead of
 	// beginning it; it refuses last or resumed in an offer that is not one.
-	Takeover      bool `protobuf:"varint,13,opt,name=takeover,proto3" json:"takeover,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Takeover bool `protobuf:"varint,13,opt,name=takeover,proto3" json:"takeover,omitempty"`
+	// The image factory schematic the owner named for every chosen machine's
+	// installer: 64 lowercase hex digits, empty for each machine's own. Given
+	// only to a session whose Hello said upgrade_schematic. The installer
+	// still comes from the public image factory, its signature checked by
+	// the agent for this schematic.
+	Schematic string `protobuf:"bytes,14,opt,name=schematic,proto3" json:"schematic,omitempty"`
+	// The owner acknowledged that schematic may change the extensions of
+	// machines whose own schematic differs from it; without it the agent
+	// refuses such a machine (schematicNotAcknowledged) before any machine
+	// changes. Never without schematic.
+	SchematicOverride bool `protobuf:"varint,15,opt,name=schematic_override,json=schematicOverride,proto3" json:"schematic_override,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *UpgradeOffer) Reset() {
@@ -3531,6 +3557,20 @@ func (x *UpgradeOffer) GetResumed() bool {
 func (x *UpgradeOffer) GetTakeover() bool {
 	if x != nil {
 		return x.Takeover
+	}
+	return false
+}
+
+func (x *UpgradeOffer) GetSchematic() string {
+	if x != nil {
+		return x.Schematic
+	}
+	return ""
+}
+
+func (x *UpgradeOffer) GetSchematicOverride() bool {
+	if x != nil {
+		return x.SchematicOverride
 	}
 	return false
 }
@@ -5338,7 +5378,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\fRenewRequest\x12/\n" +
 	"\x13certificate_request\x18\x01 \x01(\fR\x12certificateRequest\"1\n" +
 	"\rRenewResponse\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xfc\x03\n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xa9\x04\n" +
 	"\fHelloRequest\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\tR\x06stream\x12%\n" +
 	"\x0ekey_generation\x18\x02 \x01(\tR\rkeyGeneration\x12!\n" +
@@ -5354,7 +5394,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\vagent_image\x18\v \x01(\tR\n" +
 	"agentImage\x12#\n" +
 	"\ragent_updates\x18\f \x01(\bR\fagentUpdates\x12)\n" +
-	"\x10upgrade_requests\x18\r \x01(\bR\x0fupgradeRequests\"\x85\x01\n" +
+	"\x10upgrade_requests\x18\r \x01(\bR\x0fupgradeRequests\x12+\n" +
+	"\x11upgrade_schematic\x18\x0e \x01(\bR\x10upgradeSchematic\"\x85\x01\n" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
@@ -5505,7 +5546,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x06update\x18\x05 \x01(\v2&.minosd.link.v1alpha1.AgentUpdateOfferH\x00R\x06update\x12>\n" +
 	"\aupgrade\x18\x06 \x01(\v2\".minosd.link.v1alpha1.UpgradeOfferH\x00R\aupgrade\x12L\n" +
 	"\x0eupgrade_resume\x18\a \x01(\v2#.minosd.link.v1alpha1.UpgradeResumeH\x00R\rupgradeResumeB\a\n" +
-	"\x05reply\"\x90\x04\n" +
+	"\x05reply\"\xdd\x04\n" +
 	"\fUpgradeOffer\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x125\n" +
 	"\x04kind\x18\x02 \x01(\x0e2!.minosd.link.v1alpha1.UpgradeKindR\x04kind\x12\x1d\n" +
@@ -5522,7 +5563,9 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	" \x01(\bR\x15allowTwoControlPlanes\x12<\n" +
 	"\x04last\x18\v \x03(\v2(.minosd.link.v1alpha1.UpgradeMachineStepR\x04last\x12\x18\n" +
 	"\aresumed\x18\f \x01(\bR\aresumed\x12\x1a\n" +
-	"\btakeover\x18\r \x01(\bR\btakeover\")\n" +
+	"\btakeover\x18\r \x01(\bR\btakeover\x12\x1c\n" +
+	"\tschematic\x18\x0e \x01(\tR\tschematic\x12-\n" +
+	"\x12schematic_override\x18\x0f \x01(\bR\x11schematicOverride\")\n" +
 	"\rUpgradeResume\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\"Z\n" +
 	"\x10AgentUpdateOffer\x12\x18\n" +

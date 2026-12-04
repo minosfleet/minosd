@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/cosi-project/runtime/pkg/resource"
@@ -151,4 +152,113 @@ func (s listFails) List(ctx context.Context, kind resource.Kind, opts ...state.L
 		return resource.List{}, errors.New("unavailable")
 	}
 	return s.State.List(ctx, kind, opts...)
+}
+
+// other is a schematic of the factory other than the empty one.
+const other = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"
+
+// namedVerifier passes a signature of the installer of the named
+// schematic only, and records every image it was asked of.
+type namedVerifier struct {
+	c      *cluster
+	named  string
+	images *[]string
+}
+
+func (v namedVerifier) Check(b []byte, d, image string) string {
+	v.c.mu.Lock()
+	defer v.c.mu.Unlock()
+	*v.images = append(*v.images, image)
+	if !regexp.MustCompile(`^[a-z0-9-]+-installer/` + v.named + `$`).MatchString(image) {
+		return "otherInstaller"
+	}
+	if string(b) != "signed "+d {
+		return "otherDigest"
+	}
+	return ""
+}
+
+// A schematic named in the request replaces each machine's own: the
+// installer is the factory's of that schematic, verified for it. Where it
+// is not a machine's own (another schematic, extensions without one,
+// another factory), the run is refused before any machine changes unless
+// the owner acknowledged it; a machine whose own cannot be read is refused
+// whatever was acknowledged, and so is secure boot.
+func TestANamedSchematic(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		src      Source
+		named    string
+		override bool
+		why      Reason
+	}{
+		{"the machine's own, not acknowledged", Source{Schematic: other, Factory: FactoryURL, Platform: "metal"}, other, false, ""},
+		{"the empty one on a stock machine, not acknowledged", Source{NoSchematic: true, Platform: "metal"}, empty, false, ""},
+		{"another, not acknowledged", Source{Schematic: empty, Factory: FactoryURL, Platform: "metal"}, other, false, ReasonSchematicNotAck},
+		{"another, acknowledged", Source{Schematic: empty, Factory: FactoryURL, Platform: "metal"}, other, true, ""},
+		{"extensions without a schematic, not acknowledged", Source{NoSchematic: true, Extensions: 1, Platform: "metal"}, other, false, ReasonSchematicNotAck},
+		{"extensions without a schematic, acknowledged", Source{NoSchematic: true, Extensions: 1, Platform: "metal"}, other, true, ""},
+		{"another factory's, not acknowledged", Source{Schematic: other, Factory: "https://factory.example.com", Platform: "metal"}, other, false, ReasonSchematicNotAck},
+		{"another factory's, acknowledged", Source{Schematic: other, Factory: "https://factory.example.com", Platform: "metal"}, other, true, ""},
+		{"not read, acknowledged", Source{Platform: "metal"}, other, true, ReasonSchematic},
+		{"secure boot, acknowledged", Source{Schematic: empty, Factory: FactoryURL, Platform: "metal", SecureBoot: true}, other, true, ReasonSecureBoot},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCluster(1, 2)
+			for _, m := range c.machines {
+				// The others run the named schematic: only the third
+				// machine is in question.
+				m.src = Source{Schematic: tc.named, Factory: FactoryURL, Platform: "metal"}
+			}
+			c.machines[2].src = tc.src
+			var images []string
+			rq := req()
+			rq.Schematic, rq.SchematicOverride = tc.named, tc.override
+			rep := engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.Verifier = namedVerifier{c, tc.named, &images} }).Run(context.Background(), rq, Control{})
+			if tc.why != "" {
+				if rep.End != EndRefused || rep.Refused != tc.why {
+					t.Fatalf("ended %q, %q; want refused, %q", rep.End, rep.Refused, tc.why)
+				}
+				if len(c.writes) != 0 {
+					t.Errorf("written: %v", c.writes)
+				}
+				return
+			}
+			if rep.End != "" {
+				t.Fatalf("ended %q, %q: %v", rep.End, rep.Refused, states(rep))
+			}
+			for _, w := range c.writes {
+				if kindOf(w) == "pull" && !regexp.MustCompile(` factory\.talos\.dev/metal-installer/`+tc.named+`@`+regexp.QuoteMeta(digest)+`$`).MatchString(w) {
+					t.Errorf("not the named schematic's installer: %s", w)
+				}
+			}
+			for _, im := range images {
+				if im != "metal-installer/"+tc.named {
+					t.Errorf("the signature was checked for %s", im)
+				}
+			}
+		})
+	}
+}
+
+// A request whose schematic is not of its form, or that acknowledges an
+// override without naming a schematic, is not valid: refused before any
+// machine changes.
+func TestANamedSchematicOutOfItsForm(t *testing.T) {
+	for name, edit := range map[string]func(*Request){
+		"upper case":                    func(r *Request) { r.Schematic = strings.ToUpper(other) },
+		"short":                         func(r *Request) { r.Schematic, r.SchematicOverride = other[:63], true },
+		"acknowledged, none named":      func(r *Request) { r.SchematicOverride = true },
+		"a repository instead of an id": func(r *Request) { r.Schematic = "ghcr.io/x/installer" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(1, 1)
+			rq := req()
+			edit(&rq)
+			rep := engine(t, c, "10.0.0.10").Run(context.Background(), rq, Control{})
+			if rep.End != EndRefused || rep.Refused != ReasonBadRequest || len(c.writes) != 0 {
+				t.Errorf("%+v, writes %v", rep, c.writes)
+			}
+		})
+	}
 }

@@ -292,6 +292,21 @@ model UpgradeRequest {
   @visibility(Lifecycle.Read)
   allowTwoControlPlanes: boolean;
 
+  /**
+   * The image factory schematic the request named for every chosen machine's installer, its 64
+   * lowercase hex digits. Absent: each machine's own schematic, found by the agent.
+   */
+  @visibility(Lifecycle.Read)
+  @pattern("^[0-9a-f]{64}$")
+  schematic?: string;
+
+  /**
+   * The caller acknowledged that the named schematic may change the extensions of machines whose
+   * own schematic differs from it.
+   */
+  @visibility(Lifecycle.Read)
+  schematicOverride: boolean;
+
   @visibility(Lifecycle.Read)
   state: UpgradeRequestState;
 
@@ -383,6 +398,23 @@ model UpgradeRequestCreate {
 
   /** Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots. */
   allowTwoControlPlanes?: boolean = false;
+
+  /**
+   * Install every chosen machine from this image factory schematic (64 lowercase hex digits, the
+   * factory's id of a schematic) instead of each machine's own. The installer still comes from the
+   * public image factory, and the agent checks the factory's signature of it for this schematic.
+   * Absent: each machine's own schematic. A machine whose own schematic differs from it, or that
+   * runs extensions without one, has its extensions changed: the agent refuses the request before
+   * any machine changes unless schematicOverride is true.
+   */
+  @pattern("^[0-9a-f]{64}$")
+  schematic?: string;
+
+  /**
+   * The caller acknowledges that schematic may change the extensions of machines whose own
+   * schematic differs from it. Only with schematic.
+   */
+  schematicOverride?: boolean = false;
 }
 
 /** Which rule refused the body of an upgrade request (422). */
@@ -394,7 +426,9 @@ model UpgradeRequestCreate {
     "UpgradeRulePreRelease",
     "UpgradeRuleUnknownMachine",
     "UpgradeRuleMachineTwice",
-    "UpgradeRuleNoMachine"
+    "UpgradeRuleNoMachine",
+    "UpgradeRuleNotASchematic",
+    "UpgradeRuleOverrideWithoutSchematic"
   ]
 )
 enum UpgradeCreateRule {
@@ -412,13 +446,19 @@ enum UpgradeCreateRule {
 
   /** The list names no machine: leave it out for a request of every machine. */
   noMachine,
+
+  /** schematic is not 64 lowercase hex digits. */
+  notASchematic,
+
+  /** schematicOverride is true and no schematic is named. */
+  overrideWithoutSchematic,
 }
 
 /**
  * Problem details of an upgrade request the hub refused for its body (422). rule is present when
- * toVersion or the machines were refused (the rules below). It is absent for the other causes: an
- * Idempotency-Key sent before with another body; a kind this hub does not know; a workersAtOnce
- * or a drainTimeoutSeconds out of its range that reached the hub.
+ * toVersion, the machines or the schematic were refused (the rules below). It is absent for the
+ * other causes: an Idempotency-Key sent before with another body; a kind this hub does not know; a
+ * workersAtOnce or a drainTimeoutSeconds out of its range that reached the hub.
  */
 model UpgradeCreateProblem {
   ...Problem;
@@ -445,7 +485,8 @@ model UpgradeCreateRefusedResponse {
     "UpgradeConflictAgentUpdateOpen",
     "UpgradeConflictEnded",
     "UpgradeConflictNotPaused",
-    "UpgradeConflictAgentCannotUpgrade"
+    "UpgradeConflictAgentCannotUpgrade",
+    "UpgradeConflictAgentCannotNameSchematic"
   ]
 )
 enum UpgradeConflict {
@@ -475,6 +516,13 @@ enum UpgradeConflict {
    * earlier release, or a manage agent that needs minosctl manage on again: its log says which.
    */
   agentCannotUpgrade,
+
+  /**
+   * The request names a schematic and the cluster's agent has not said in its session that it
+   * installs a named schematic: an agent of an earlier release. Update the agent, or leave
+   * schematic out.
+   */
+  agentCannotNameSchematic,
 }
 
 /** Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it. */
