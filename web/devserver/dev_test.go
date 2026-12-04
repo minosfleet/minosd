@@ -146,3 +146,150 @@ func TestDevPathsWalkAnApply(t *testing.T) {
 		t.Errorf("mode after observe: %s", m)
 	}
 }
+
+// TestDevPathsWalkAnUpgrade takes an upgrade request of the demo fleet
+// through what its page shows: the seeded one Talos rolled back, a request
+// of chosen machines taken, run, paused, resumed and done, and one stopped
+// with its second machine installed and not rebooted.
+func TestDevPathsWalkAnUpgrade(t *testing.T) {
+	srv := memory.New(time.Millisecond)
+	if err := seed(srv, "demo", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHandler(srv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ids, err := clusterIDs(ctx, srv, "prod-us-gw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ids[0]
+	post := func(path string) int {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
+		return w.Code
+	}
+	newest := func() server.UpgradeRequest {
+		resp, err := srv.ListUpgradeRequests(ctx, server.ListUpgradeRequestsRequestObject{ClusterId: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := resp.(server.ListUpgradeRequests200JSONResponse).Items
+		if len(items) == 0 {
+			t.Fatal("no upgrade request")
+		}
+		return items[0]
+	}
+	seeded := newest()
+	if seeded.State != server.UpgradeFailed || seeded.Reason == nil || *seeded.Reason != server.UpgradeReasonRolledBackByTalos {
+		t.Fatalf("the demo's upgrade: %+v", seeded)
+	}
+	if n := len(seeded.Machines); n != 24 || seeded.Machines[1].State != server.MachineUpgradeRolledBackByTalos || seeded.Machines[1].MachineId == nil {
+		t.Errorf("the rolled back upgrade's machines: %+v", seeded.Machines)
+	}
+	if got := post("/dev/clusters/" + id + "/upgrade/take"); got != http.StatusNotFound {
+		t.Errorf("a step with no open request: %d, want 404", got)
+	}
+	// The console's wizard offers v1.14.7 on this cluster: no check of it fails.
+	read, err := srv.GetUpgradeTargets(ctx, server.GetUpgradeTargetsRequestObject{ClusterId: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := false
+	for _, v := range read.(server.GetUpgradeTargets200JSONResponse).Versions {
+		if v.Version != "v1.14.7" {
+			continue
+		}
+		offered = true
+		for name, c := range map[string]server.UpgradeCheck{"path": v.Checks.Path, "kubernetes": v.Checks.Kubernetes, "etcd": v.Checks.Etcd, "agent": v.Checks.Agent, "open": v.Checks.Open} {
+			if c.Result == server.UpgradeCheckFail {
+				t.Errorf("v1.14.7: %s fails (%s)", name, c.Reason)
+			}
+		}
+	}
+	if !offered {
+		t.Error("v1.14.7 is not offered")
+	}
+
+	// Three chosen machines: two control planes and a worker, with a pause after the first worker.
+	machines, err := rolloutOf(ctx, srv, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chosen := []string{memory.MachineID(id, machines[0].Machine), memory.MachineID(id, machines[1].Machine), memory.MachineID(id, machines[len(machines)-1].Machine)}
+	pause := true
+	made, err := srv.CreateUpgradeRequest(ctx, server.CreateUpgradeRequestRequestObject{ClusterId: id, Body: &server.UpgradeRequestCreate{Kind: server.UpgradeKindTalos, ToVersion: "v1.14.7", MachineIds: &chosen, PauseAfterFirstWorker: &pause}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := made.(server.CreateUpgradeRequest201JSONResponse); !ok {
+		t.Fatalf("create: %T %+v", made, made)
+	}
+	for _, step := range []string{"take", "run", "pause"} {
+		if got := post("/dev/clusters/" + id + "/upgrade/" + step); got != http.StatusNoContent {
+			t.Fatalf("%s: %d", step, got)
+		}
+	}
+	r := newest()
+	if r.State != server.UpgradePaused {
+		t.Fatalf("after pause: %s", r.State)
+	}
+	notChosen := 0
+	for _, m := range r.Machines {
+		if m.State == server.MachineUpgradeNotChosen {
+			notChosen++
+		}
+	}
+	if notChosen != 21 {
+		t.Errorf("machines not chosen: %d, want 21", notChosen)
+	}
+	if _, err := srv.ResumeUpgradeRequest(ctx, server.ResumeUpgradeRequestRequestObject{ClusterId: id, Id: r.Id}); err != nil {
+		t.Fatal(err)
+	}
+	if got := post("/dev/clusters/" + id + "/upgrade/done"); got != http.StatusNoContent {
+		t.Fatalf("done: %d", got)
+	}
+	if r := newest(); r.State != server.UpgradeDone {
+		t.Errorf("after done: %s", r.State)
+	}
+
+	// Every machine, stopped while the second was installed.
+	if _, err := srv.CreateUpgradeRequest(ctx, server.CreateUpgradeRequestRequestObject{ClusterId: id, Body: &server.UpgradeRequestCreate{Kind: server.UpgradeKindTalos, ToVersion: "v1.14.8"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := post("/dev/clusters/" + id + "/upgrade/take"); got != http.StatusNoContent {
+		t.Fatalf("take: %d", got)
+	}
+	if got := post("/dev/clusters/" + id + "/upgrade/stop"); got != http.StatusNotFound {
+		t.Errorf("a stop nobody asked for: %d, want 404", got)
+	}
+	if _, err := srv.CancelUpgradeRequest(ctx, server.CancelUpgradeRequestRequestObject{ClusterId: id, Id: newest().Id}); err != nil {
+		t.Fatal(err)
+	}
+	if got := post("/dev/clusters/" + id + "/upgrade/stop"); got != http.StatusNoContent {
+		t.Fatalf("stop: %d", got)
+	}
+	if r := newest(); r.State != server.UpgradeCanceled || r.Machines[1].State != server.MachineUpgradeInstalledNotRebooted {
+		t.Errorf("after stop: %s %+v", r.State, r.Machines[1])
+	}
+	if got := post("/dev/clusters/" + id + "/upgrade/nonsense"); got != http.StatusNotFound {
+		t.Errorf("an unknown step: %d, want 404", got)
+	}
+
+	// Another cluster's agent, switched to manage, says it runs upgrades.
+	others, err := clusterIDs(ctx, srv, "prod-us-ml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := post("/dev/clusters/" + others[0] + "/mode/manage"); got != http.StatusNoContent {
+		t.Fatalf("mode: %d", got)
+	}
+	if got := post("/dev/clusters/" + others[0] + "/runs-upgrades"); got != http.StatusNoContent {
+		t.Fatalf("runs-upgrades: %d", got)
+	}
+	if got := post("/dev/clusters/nonsense/runs-upgrades"); got != http.StatusNotFound {
+		t.Errorf("runs-upgrades of no cluster: %d, want 404", got)
+	}
+}
