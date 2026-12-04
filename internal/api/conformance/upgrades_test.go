@@ -682,13 +682,25 @@ func testUpgrades(t *testing.T, h *harness) {
 		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err != nil {
 			t.Fatal(err)
 		}
-		// The agent's pod restarts: its next session takes the run over,
-		// and reports running until it comes to its pause again.
+		// The agent's pod restarts: its next session takes the run over
+		// once the run was quiet for two minutes. Nobody resumed it: it
+		// stays paused, the new session's report that moves no machine is
+		// taken, and one that moves a machine is refused.
 		if err := h.srv.SetAgentUpgrades(own.Id, true); err != nil {
 			t.Fatal(err)
 		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err == nil {
+			t.Error("a run taken over before it was quiet for two minutes")
+		}
+		h.srv.Advance(2 * time.Minute)
 		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err != nil {
 			t.Fatalf("the session that took the run over: %v", err)
+		}
+		if got := readUpgrade(t, h, own.Id, id); got.State != client.UpgradePaused {
+			t.Errorf("taken over paused, not resumed: %+v", got)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeInstalling)}); err == nil {
+			t.Error("a machine that moved while the run is paused and nobody resumed it was taken")
 		}
 		if err := h.srv.ReportUpgrade(id, memory.UpgradePhasePaused, "", []server.MachineUpgradeProgress{step(server.MachineUpgradeDone)}); err != nil {
 			t.Fatal(err)

@@ -67,6 +67,22 @@ type upgradeRun struct {
 	resumed bool
 	// agentEnded: the agent reported the run's end.
 	agentEnded bool
+	// heard is when the run was given or last reported.
+	heard time.Time
+	// pauseHeld: taken over while paused, not resumed since.
+	pauseHeld bool
+}
+
+// upgradeTakeoverQuiet is how long a run goes unheard before a later
+// session takes it over, as the hub counts it.
+const upgradeTakeoverQuiet = 2 * time.Minute
+
+// Advance moves on by d the clock a takeover's quiet is judged by, for a
+// test of what waits; nothing else of this server is moved.
+func (s *Server) Advance(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.upgradeLater += d
 }
 
 // upgradeHolds says that the request, which the hub ended after the agent
@@ -229,16 +245,25 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 		if r.MachineIds != nil {
 			run.machines = slices.Clone(*r.MachineIds)
 		} else {
-			// A request of every machine is frozen to the view's machines.
+			// A request of every machine is frozen to the view's machines,
+			// each named by its first address; one the view names by no
+			// address, or more than an offer carries, ends it at once.
+			named := true
 			for id, m := range s.machines {
 				if m.ClusterId == r.ClusterId {
 					run.machines = append(run.machines, id)
+					named = named && len(m.Addresses) > 0 && MachineID(r.ClusterId, m.Addresses[0]) == id
 				}
 			}
-			if len(run.machines) == 0 {
+			switch {
+			case len(run.machines) == 0:
+				return errors.New("the upgrade request was not offered")
+			case !named || len(run.machines) > 256:
+				s.endUpgrade(r, server.UpgradeFailed, server.UpgradeReasonRefused)
 				return errors.New("the upgrade request was not offered")
 			}
 		}
+		run.heard = now
 		s.upgradeRuns[r.Id] = run
 		r.State, r.UpdatedAt = server.UpgradeSent, now
 		s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
@@ -258,28 +283,41 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 			// Never taken: it ends, and is not given to a second session.
 			s.endUpgrade(r, server.UpgradeFailed, server.UpgradeReasonAgentLost)
 			return errors.New("the upgrade request is not known")
+		case now.Add(s.upgradeLater).Before(run.heard.Add(upgradeTakeoverQuiet)):
+			// Not quiet long enough: not yet taken over.
+			return errors.New("the upgrade request is not known")
 		}
 		// A later session takes the run over: a resume asked for travels
-		// with it, and a paused run reports running until its pause.
+		// with it; a paused run nobody resumed stays paused.
 		run.session = s.upgradeSessions[r.ClusterId]
 		if s.upgradeResumes[r.Id] {
 			run.resumed = true
 			delete(s.upgradeResumes, r.Id)
 		}
-		r.State = server.UpgradeRunning
+		run.pauseHeld = r.State == server.UpgradePaused
 	}
 	seen := map[string]bool{}
 	var before = map[string]bool{}
 	for _, m := range r.Machines {
 		before[m.Machine] = true
 	}
-	begun := 0
+	was := map[string]server.MachineUpgradeState{}
+	for _, m := range r.Machines {
+		was[m.Machine] = m.State
+	}
 	for _, m := range machines {
 		id := MachineID(r.ClusterId, m.Machine)
 		notChosen := m.State == server.MachineUpgradeNotChosen
 		chosen := slices.Contains(run.machines, id)
-		if !m.ControlPlane && !upgradeUntouched[m.State] {
-			begun++
+		if run.pauseHeld {
+			// Taken over paused, not resumed: no machine moves.
+			w, ok := was[m.Machine]
+			if !ok {
+				w = server.MachineUpgradePending
+			}
+			if m.State != w && (w != server.MachineUpgradePending || !upgradeUntouched[m.State]) {
+				return errors.New("a machine that moved while the run is paused and nobody resumed it")
+			}
 		}
 		switch {
 		case seen[m.Machine]:
@@ -299,9 +337,6 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 		}
 		seen[m.Machine] = true
 	}
-	if phase != UpgradePhaseEnded && r.PauseAfterFirstWorker && !run.resumed && !s.upgradeResumes[r.Id] && begun > 1 {
-		return errors.New("a run that went past its pause without a resume")
-	}
 	if !agentUpgradeEnds[reason] || (reason != "" && phase != UpgradePhaseEnded) {
 		return errors.New("a reason that is not one of the list")
 	}
@@ -319,21 +354,27 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 		case r.State == server.UpgradeRunning && s.upgradeResumes[r.Id]:
 		default:
 			next = server.UpgradePaused
+			run.resumed, run.pauseHeld = false, false
 		}
 	case UpgradePhaseRunning:
-		if r.State == server.UpgradePaused {
+		switch {
+		case r.State == server.UpgradePaused && run.pauseHeld:
+			// Taken over paused: it stays paused.
+		case r.State == server.UpgradePaused:
 			return errors.New("a run that went on from its pause without a resume")
+		default:
+			next = server.UpgradeRunning
+			delete(s.upgradeResumes, r.Id)
 		}
-		next = server.UpgradeRunning
-		delete(s.upgradeResumes, r.Id)
 	default:
 		return errors.New("not a phase")
 	}
 	if phase == UpgradePhaseEnded {
 		run.agentEnded = true
 	}
-	// A report of the run that names no machine leaves them as they were.
-	if len(machines) > 0 || phase == UpgradePhaseEnded {
+	run.heard = now
+	// A report that names no machine leaves them as they were.
+	if len(machines) > 0 {
 		r.Machines = clone(machines)
 	}
 	if r.Machines == nil {
@@ -390,7 +431,8 @@ func (s *Server) upgradeEndOf(r *server.UpgradeRequest, reason server.UpgradeReq
 		}
 		return server.UpgradeCanceled, nil
 	case server.UpgradeReasonPathRefused, server.UpgradeReasonSignatureRefused, server.UpgradeReasonRefused:
-		for _, m := range machines {
+		// Over what the agent reported before too.
+		for _, m := range append(slices.Clone(machines), r.Machines...) {
 			if !in(m, server.MachineUpgradePending, server.MachineUpgradeSkipped, server.MachineUpgradeNotChosen, server.MachineUpgradeAlreadyAt) {
 				return "", errors.New("a run refused before any machine, with a machine that was changed")
 			}
@@ -594,7 +636,7 @@ func (s *Server) ResumeUpgradeRequest(_ context.Context, req server.ResumeUpgrad
 	r.State, r.UpdatedAt = server.UpgradeRunning, s.now()
 	s.upgradeResumes[r.Id] = true
 	if run := s.upgradeRuns[r.Id]; run != nil {
-		run.resumed = true
+		run.resumed, run.pauseHeld = true, false
 	}
 	s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
 	return server.ResumeUpgradeRequest200JSONResponse(clone(*r)), nil

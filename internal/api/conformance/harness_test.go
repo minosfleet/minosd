@@ -398,6 +398,9 @@ type backend interface {
 	// agent saying, in the mode it said last, whether it runs upgrade
 	// requests: no agent says so yet.
 	SetAgentUpgrades(clusterID string, upgrades bool) error
+	// Advance moves on by d the clock the agent link's upgrade calls are
+	// judged by (in memory: the server's clock).
+	Advance(d time.Duration)
 }
 
 // The implementations the contract is tested against.

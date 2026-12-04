@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -39,10 +40,18 @@ func TestARunningUpgradeIsTakenOverByTheNextSession(t *testing.T) {
 	if resp, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "checking"))); err != nil || resp.GetFenced() == nil {
 		t.Errorf("a report of the session taken over from: %v, %v", resp, err)
 	}
+	// Not before the run was quiet for two report periods: the earlier
+	// agent process may still be changing a machine. Nothing else is given
+	// meanwhile.
+	s.advance(apiserver.UpgradeTakeoverQuiet - time.Second)
+	if resp, _, err := s.poll(a.id, e2, "s1"); err != nil || resp.GetUpgrade() != nil || resp.GetOffer() != nil || resp.GetUpdate() != nil {
+		t.Errorf("given before the run was quiet: %v, %v", resp, err)
+	}
+	s.advance(time.Second)
 	for i := range 2 {
 		resp, _, err := s.poll(a.id, e2, "s1")
 		o := resp.GetUpgrade()
-		if err != nil || o.GetRequest() != upA || o.GetResumed() || len(o.GetLast()) != 2 {
+		if err != nil || o.GetRequest() != upA || o.GetResumed() || !o.GetTakeover() || len(o.GetLast()) != 2 {
 			t.Fatalf("poll %d: the takeover: %v, %v", i, resp, err)
 		}
 		if !slices.Equal(o.GetMachines(), []string{upCP, upWorker}) {
@@ -97,6 +106,7 @@ func TestATakeoverGoesOnlyToASessionThatRunsUpgrades(t *testing.T) {
 	s.request("cl-1", reqA)
 	s.updateRequest("cl-1", updA)
 	e2 := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
+	s.advance(apiserver.UpgradeTakeoverQuiet)
 	resp, _, err := s.poll(a.id, e2, "s1")
 	if err != nil || resp.GetUpgrade().GetRequest() != upA {
 		t.Fatalf("the takeover, with others waiting: %v, %v", resp, err)
@@ -302,15 +312,65 @@ func TestAnUpgradeOfEveryMachineWaitsForAViewThatNamesThem(t *testing.T) {
 		}
 		return q.UpsertMachine(ctx, store.Machine{ID: apiserver.MachineID("cl-1", upWorker), ClusterID: "cl-1", Doc: "{}"})
 	})
+	// A machine the view names by no address: the request can never be
+	// given as asked, and ends at once.
 	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetUpgrade() != nil {
 		t.Errorf("given with a machine the view names by no address: %v, %v", resp, err)
 	}
-	if r := s.upgradeRow(upA); r.State != "pending" || r.FrozenMachines.Valid {
-		t.Errorf("waiting: %+v", r)
+	if r := s.upgradeRow(upA); r.State != "failed" || r.Reason.String != "refused" || r.FrozenMachines.Valid {
+		t.Errorf("a machine named by no address: %+v", r)
 	}
 	s.write(func(ctx context.Context, q store.Queries) error { return s.upgradeMachine(ctx, q, "cl-1", upWorker) })
+	s.upgradeRequest("cl-1", upB, 0, nil)
 	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || !slices.Equal(resp.GetUpgrade().GetMachines(), []string{upCP, upWorker}) {
 		t.Errorf("given with the view's machines: %v, %v", resp, err)
+	}
+}
+
+// A view of more machines than an offer carries: a request of every
+// machine ends at once, and does not hold the cluster.
+func TestAnUpgradeOfMoreMachinesThanAnOfferCarriesEnds(t *testing.T) {
+	s := newStand(t)
+	s.withUpgrades()
+	a, _ := s.joined("cl-1", "s1")
+	s.upgradeCluster("cl-1")
+	s.write(func(ctx context.Context, q store.Queries) error {
+		for i := range 255 {
+			if err := s.upgradeMachine(ctx, q, "cl-1", fmt.Sprintf("10.6.%d.%d", i/200, 1+i%200)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	e := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
+	s.upgradeRequest("cl-1", upA, 0, nil)
+	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetUpgrade() != nil {
+		t.Errorf("given for 257 machines: %v, %v", resp, err)
+	}
+	if r := s.upgradeRow(upA); r.State != "failed" || r.Reason.String != "refused" {
+		t.Errorf("257 machines: %+v", r)
+	}
+	s.request("cl-1", reqA)
+	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetOffer() == nil && resp.GetChosen() == nil {
+		t.Errorf("an apply request after it: %v, %v", resp, err)
+	}
+	// 256 are given.
+	s.write(func(ctx context.Context, q store.Queries) error {
+		_, err := q.DeleteMachine(ctx, apiserver.MachineID("cl-1", "10.6.1.55"))
+		return err
+	})
+	s.write(func(ctx context.Context, q store.Queries) error {
+		r, err := q.GetApplyRequest(ctx, reqA)
+		if err != nil {
+			return err
+		}
+		r.State, r.EndedAt = "canceled", sql.NullInt64{Int64: store.Micros(s.now()), Valid: true}
+		_, err = q.UpdateApplyRequest(ctx, r)
+		return err
+	})
+	s.upgradeRequest("cl-1", upB, 0, nil)
+	if resp, _, err := s.poll(a.id, e, "s1"); err != nil || len(resp.GetUpgrade().GetMachines()) != 256 {
+		t.Errorf("given for 256 machines: %d machines, %v", len(resp.GetUpgrade().GetMachines()), err)
 	}
 }
 
@@ -354,24 +414,6 @@ func pausingUpgrade(t *testing.T, edit func(r *store.UpgradeRequest)) (*stand, a
 	return s, a, e
 }
 
-// A request that pauses after its first worker takes no report that has
-// begun a second worker before a caller resumed it, in whatever phase.
-func TestThePauseIsHeldByTheMachines(t *testing.T) {
-	s, a, e := pausingUpgrade(t, nil)
-	for _, phase := range []linkv1alpha1.UpgradePhase{upRunning, upPaused} {
-		if _, reason, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, phase, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "installing"))); reason != RefusedReport || !stopAsked(err) {
-			t.Errorf("%v: a second worker begun before the resume: refused %q, %v", phase, reason, err)
-		}
-	}
-	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upPaused, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "pending"))); err != nil {
-		t.Fatal(err)
-	}
-	s.setUpgrade(upA, func(r *store.UpgradeRequest) { r.State, r.ResumeAsked, r.Resumed = "running", true, true })
-	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "installing"))); err != nil {
-		t.Errorf("a second worker after the resume: %v", err)
-	}
-}
-
 // A request taken over while paused: the session that takes it is told
 // whether the pause was resumed. Not resumed, its run reports running
 // until it comes to its pause, and the hub holds the pause by the machines;
@@ -389,15 +431,22 @@ func TestAPausedUpgradeIsTakenOver(t *testing.T) {
 	t.Run("not resumed", func(t *testing.T) {
 		s, a, _ := paused(t)
 		e2 := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
+		s.advance(apiserver.UpgradeTakeoverQuiet)
 		resp, _, err := s.poll(a.id, e2, "s1")
 		if err != nil || resp.GetUpgrade().GetRequest() != upA || resp.GetUpgrade().GetResumed() || len(resp.GetUpgrade().GetLast()) != 3 {
 			t.Fatalf("the takeover: %v, %v", resp, err)
 		}
+		if r := s.upgradeRow(upA); r.State != "paused" || !r.PauseHeld {
+			t.Errorf("taken over paused, nobody resumed it: %+v", r)
+		}
 		steps := []*linkv1alpha1.UpgradeMachineStep{upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "pending")}
 		if _, _, err := s.upgradeReport(a.id, upgradeOf(e2, "s1", upA, upRunning, "", steps...)); err != nil {
-			t.Fatalf("the run reports running before its pause: %v", err)
+			t.Fatalf("the run reports before its pause: %v", err)
 		}
-		if _, reason, _ := s.upgradeReport(a.id, upgradeOf(e2, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "installing"))); reason != RefusedReport {
+		if r := s.upgradeRow(upA); r.State != "paused" {
+			t.Errorf("a report that moves no machine took it out of its pause: %+v", r)
+		}
+		if _, reason, err := s.upgradeReport(a.id, upgradeOf(e2, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "installing"))); reason != RefusedReport || !stopAsked(err) {
 			t.Errorf("a takeover that went past the pause: refused %q", reason)
 		}
 		if _, _, err := s.upgradeReport(a.id, upgradeOf(e2, "s1", upA, upPaused, "", steps...)); err != nil {
@@ -414,13 +463,14 @@ func TestAPausedUpgradeIsTakenOver(t *testing.T) {
 			t.Fatalf("no resume in the session: %v", resp)
 		}
 		e2 := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
+		s.advance(apiserver.UpgradeTakeoverQuiet)
 		for range 2 {
 			resp, _, err := s.poll(a.id, e2, "s1")
 			if err != nil || resp.GetUpgrade().GetRequest() != upA || !resp.GetUpgrade().GetResumed() || resp.GetUpgradeResume() != nil {
 				t.Errorf("the takeover of a resumed request: %v, %v", resp, err)
 			}
 		}
-		if r := s.upgradeRow(upA); r.ResumeAsked || !r.Resumed || r.State != "running" {
+		if r := s.upgradeRow(upA); r.ResumeAsked || !r.Resumed || r.State != "running" || r.PauseHeld {
 			t.Errorf("after the takeover: %+v", r)
 		}
 		if _, _, err := s.upgradeReport(a.id, upgradeOf(e2, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "installing"))); err != nil {
@@ -430,4 +480,103 @@ func TestAPausedUpgradeIsTakenOver(t *testing.T) {
 			t.Errorf("a resume after the takeover: %v", resp)
 		}
 	})
+}
+
+// A paused request taken over that nobody resumed: no machine moves,
+// control planes included (a control plane left pending, as the agent's
+// own machine goes last).
+func TestAPausedTakeoverHoldsEveryMachine(t *testing.T) {
+	const cp2 = "10.5.0.6"
+	s, a, e := pausingUpgrade(t, func(r *store.UpgradeRequest) {
+		r.ChosenMachines = sql.NullString{String: `["` + upCP + `","` + cp2 + `","` + upWorker + `","` + upWorker2 + `"]`, Valid: true}
+	})
+	s.write(func(ctx context.Context, q store.Queries) error { return s.upgradeMachine(ctx, q, "cl-1", cp2) })
+	paused := []*linkv1alpha1.UpgradeMachineStep{upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "pending"), upStep(cp2, true, "pending")}
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upPaused, "", paused...)); err != nil {
+		t.Fatal(err)
+	}
+	e2 := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
+	s.advance(apiserver.UpgradeTakeoverQuiet)
+	if resp, _, err := s.poll(a.id, e2, "s1"); err != nil || resp.GetUpgrade().GetResumed() || len(resp.GetUpgrade().GetLast()) != 4 {
+		t.Fatalf("the takeover: %v, %v", resp, err)
+	}
+	for _, st := range []string{"installing", "rebooting"} {
+		if _, reason, err := s.upgradeReport(a.id, upgradeOf(e2, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "pending"), upStep(cp2, true, st))); reason != RefusedReport || !stopAsked(err) {
+			t.Errorf("a control plane %s while paused, not resumed: refused %q", st, reason)
+		}
+	}
+	// Found at the version already, or passed over by the run's end: no
+	// machine moved.
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e2, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "pending"), upStep(cp2, true, "alreadyAt"))); err != nil {
+		t.Errorf("a control plane found at the version: %v", err)
+	}
+	// A caller resumes: the hold ends with it.
+	s.setUpgrade(upA, func(r *store.UpgradeRequest) {
+		r.State, r.ResumeAsked, r.Resumed, r.PauseHeld = "running", true, true, false
+	})
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e2, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "installing"), upStep(cp2, true, "alreadyAt"))); err != nil {
+		t.Errorf("after the resume: %v", err)
+	}
+}
+
+// A paused report taken again clears the resume: a late copy of a report
+// from before the pause, taken as the resume, cannot leave the request
+// resumed while the agent waits paused.
+func TestAPauseTakenAgainIsNotResumed(t *testing.T) {
+	s, a, e := pausingUpgrade(t, nil)
+	pausedSteps := []*linkv1alpha1.UpgradeMachineStep{upStep(upCP, true, "done"), upStep(upWorker, false, "done"), upStep(upWorker2, false, "pending")}
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upPaused, "", pausedSteps...)); err != nil {
+		t.Fatal(err)
+	}
+	s.setUpgrade(upA, func(r *store.UpgradeRequest) { r.State, r.ResumeAsked, r.Resumed = "running", true, true })
+	// A late copy of a running report from before the pause takes the
+	// resume; the agent still waits and says paused.
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "checking"), upStep(upWorker2, false, "pending"))); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upPaused, "", pausedSteps...)); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.upgradeRow(upA); r.State != "paused" || r.Resumed {
+		t.Errorf("paused again: %+v", r)
+	}
+}
+
+// A takeover says it is one, also when the earlier session reported no
+// machine.
+func TestATakeoverSaysSoWithNoStep(t *testing.T) {
+	s, a, e := givenUpgrade(t, nil)
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "")); err != nil {
+		t.Fatal(err)
+	}
+	e2 := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
+	s.advance(apiserver.UpgradeTakeoverQuiet)
+	resp, _, err := s.poll(a.id, e2, "s1")
+	if o := resp.GetUpgrade(); err != nil || o.GetRequest() != upA || !o.GetTakeover() || len(o.GetLast()) != 0 {
+		t.Errorf("a takeover with no step: %v, %v", resp, err)
+	}
+}
+
+// An end that names no machine keeps the machines the agent reported, and
+// an end "refused before any machine" is judged over them too.
+func TestAnEndNamingNoMachineKeepsThem(t *testing.T) {
+	s, a, e := givenUpgrade(t, nil)
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "installed"), upStep(upWorker, false, "pending"))); err != nil {
+		t.Fatal(err)
+	}
+	before := s.upgradeRow(upA).Machines
+	for _, why := range []string{"pathRefused", "signatureRefused", "refused"} {
+		if _, reason, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upEnded, why)); reason != RefusedReport || !stopAsked(err) {
+			t.Errorf("%s after a machine was installed, naming none: refused %q", why, reason)
+		}
+		if _, reason, _ := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upEnded, why, upStep(upWorker, false, "skipped"))); reason != RefusedReport {
+			t.Errorf("%s after a machine was installed, naming another: refused %q", why, reason)
+		}
+	}
+	if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upEnded, "machineFailed")); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.upgradeRow(upA); r.State != "failed" || r.Reason.String != "machineFailed" || r.Machines != before {
+		t.Errorf("an end naming no machine: %+v, machines were %s", r, before)
+	}
 }

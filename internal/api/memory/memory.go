@@ -94,6 +94,8 @@ type Server struct {
 	// the sessions of each cluster's agent (SetAgentUpgrades).
 	upgradeRuns     map[string]*upgradeRun
 	upgradeSessions map[string]int
+	// upgradeLater is how far Advance moved the clock of takeovers on.
+	upgradeLater time.Duration
 	// agentChooses are the clusters whose agent said it takes a request
 	// limited to chosen machines.
 	agentChooses map[string]bool
