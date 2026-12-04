@@ -454,7 +454,7 @@ var machineUpgradeReasons = map[string]bool{
 	"notHealthyBefore": true, "versionChanged": true, "etcdUnhealthy": true, "pullFailed": true, "installFailed": true,
 	"installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true, "bootIDUnread": true,
 	"rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true, "gatesFailed": true,
-	"uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true,
+	"uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true, "notDrainedOnlyNode": true, "rightsMissing": true,
 }
 
 // MachineUpgradeReasons is the agent's closed list of a machine's reasons,

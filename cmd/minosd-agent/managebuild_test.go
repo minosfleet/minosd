@@ -4,9 +4,22 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"log/slog"
+	"reflect"
+	"sort"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/nodes"
+	"github.com/minosfleet/minosd/internal/agent/run"
+	"github.com/minosfleet/minosd/internal/agent/upgrade"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
 // The manage build makes the engine only inside a pod; outside one it says
@@ -24,3 +37,147 @@ func TestTheManageBuildMakesTheEngineInAPod(t *testing.T) {
 // errNotHere stands for the observe build's refusal, which this build does
 // not have.
 var errNotHere = errors.New("not this build")
+
+// The agent's own pod is named to it only when the Downward API gave every
+// part: a Deployment of an earlier release gives none.
+func TestTheOwnPodComesWhole(t *testing.T) {
+	env := map[string]string{nodes.EnvPodName: "minosd-agent-1", nodes.EnvPodNamespace: "minosd-system", nodes.EnvPodUID: "uid-1"}
+	if p, err := podFromEnv(func(k string) string { return env[k] }); err != nil || p.Name != "minosd-agent-1" || p.Namespace != "minosd-system" || p.UID != "uid-1" {
+		t.Errorf("the whole pod: %+v, %v", p, err)
+	}
+	for k := range env {
+		part := map[string]string{}
+		for kk, v := range env {
+			if kk != k {
+				part[kk] = v
+			}
+		}
+		if _, err := podFromEnv(func(k string) string { return part[k] }); !errors.Is(err, nodes.ErrNoOwnPod) {
+			t.Errorf("without %s: %v", k, err)
+		}
+	}
+}
+
+// The agent is ready for upgrade requests only with its own pod named and
+// every right answered yes; a request it cannot place on its own machine
+// is refused before any machine changes.
+func TestTheUpgraderIsReadyOnlyWhenItCanBe(t *testing.T) {
+	no := errors.New("a right is missing")
+	u := &upgrader{ownErr: nodes.ErrNoOwnPod, allowed: func(context.Context) error { return nil }, log: slog.New(slog.DiscardHandler)}
+	if err := u.Ready(context.Background()); !errors.Is(err, nodes.ErrNoOwnPod) {
+		t.Errorf("without its pod: %v", err)
+	}
+	u = &upgrader{allowed: func(context.Context) error { return no }, log: slog.New(slog.DiscardHandler)}
+	if err := u.Ready(context.Background()); !errors.Is(err, no) {
+		t.Errorf("without a right: %v", err)
+	}
+	u.allowed = func(context.Context) error { return nil }
+	if err := u.Ready(context.Background()); err != nil {
+		t.Errorf("ready: %v", err)
+	}
+	u.address = func(context.Context) (string, error) { return "", nodes.ErrOwnAddress }
+	p := u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001"}, run.UpgradeControl{})
+	if p.Phase != linkclient.UpgradeEnded || p.Reason != "refused" || len(p.Machines) != 0 {
+		t.Errorf("a request without the own machine: %+v", p)
+	}
+}
+
+// The engine is given every part of the loop's control: a field of
+// upgrade.Control left out (Taken, the wait for the report of a reboot;
+// Fence, the end of what a stopped process may change) would leave the
+// engine without it, and no other test of the command sees that.
+func TestTheEngineGetsTheWholeControl(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "upgrade_on.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	found := 0
+	ast.Inspect(f, func(n ast.Node) bool {
+		cl, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		sel, ok := cl.Type.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Control" {
+			return true
+		}
+		if x, ok := sel.X.(*ast.Ident); !ok || x.Name != "upgrade" {
+			return true
+		}
+		found++
+		for _, e := range cl.Elts {
+			if kv, ok := e.(*ast.KeyValueExpr); ok {
+				keys = append(keys, kv.Key.(*ast.Ident).Name)
+			}
+		}
+		return true
+	})
+	if found != 1 {
+		t.Fatalf("%d upgrade.Control literals in upgrade_on.go, want one", found)
+	}
+	var want []string
+	typ := reflect.TypeOf(upgrade.Control{})
+	for i := range typ.NumField() {
+		want = append(want, typ.Field(i).Name)
+	}
+	sort.Strings(keys)
+	sort.Strings(want)
+	if strings.Join(keys, ",") != strings.Join(want, ",") {
+		t.Errorf("the engine is given %v of the control, want %v", keys, want)
+	}
+}
+
+// A review the API server did not answer is not a no: Ready says it was
+// not decided, and the loop asks again before its Hello says anything. A
+// run whose rights are gone when it begins is refused before any machine
+// changes.
+func TestTheRightsAreReadNotAssumed(t *testing.T) {
+	u := &upgrader{allowed: func(context.Context) error { return nodes.ErrRightUnread }, log: slog.New(slog.DiscardHandler)}
+	if err := u.Ready(context.Background()); !errors.Is(err, run.ErrNotDecided) {
+		t.Errorf("an unread review: %v", err)
+	}
+	u.allowed = func(context.Context) error { return nodes.ErrNoRight }
+	if err := u.Ready(context.Background()); err == nil || errors.Is(err, run.ErrNotDecided) {
+		t.Errorf("a denied right: %v", err)
+	}
+	// The rights gone at the start of a run: refused, the Talos API never
+	// opened.
+	opened := false
+	u = &upgrader{log: slog.New(slog.DiscardHandler), allowed: func(context.Context) error { return nodes.ErrNoRight },
+		address: func(context.Context) (string, error) { return "10.0.0.1", nil },
+		cfg: upgrade.Config{Open: func(context.Context) (upgrade.Talos, error) { opened = true; return nil, errors.New("no") },
+			Nodes: stubNodes{}, Registry: stubRegistry{}, Verifier: stubVerifier{}, APIAnswers: func(context.Context) error { return nil },
+			Log: slog.New(slog.DiscardHandler)}}
+	p := u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"}, run.UpgradeControl{})
+	if p.Phase != linkclient.UpgradeEnded || p.Reason != "refused" || opened {
+		t.Errorf("a run without its rights: %+v, Talos opened %v", p, opened)
+	}
+	// An unread review at the start is asked again, at most three times,
+	// then the run is refused.
+	asked := 0
+	u.allowed = func(context.Context) error { asked++; return nodes.ErrRightUnread }
+	u.rightsPause = time.Millisecond
+	p = u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"}, run.UpgradeControl{})
+	if p.Reason != "refused" || opened || asked != 3 {
+		t.Errorf("unread rights at the start: %+v, asked %d times, Talos opened %v", p, asked, opened)
+	}
+	// Answered on the second ask: the run goes on to the engine.
+	asked = 0
+	u.allowed = func(context.Context) error {
+		if asked++; asked == 1 {
+			return nodes.ErrRightUnread
+		}
+		return nil
+	}
+	_ = u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"},
+		run.UpgradeControl{Report: func(linkclient.UpgradeProgress) {}})
+	if !opened || asked != 2 {
+		t.Errorf("rights read on the second ask: asked %d times, Talos opened %v", asked, opened)
+	}
+}
+
+type stubNodes struct{ upgrade.Nodes }
+type stubRegistry struct{ upgrade.Registry }
+type stubVerifier struct{ upgrade.Verifier }

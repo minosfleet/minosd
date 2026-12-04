@@ -141,6 +141,14 @@ const (
 	ReasonHalted         Reason = "halted"
 	ReasonUnexpected     Reason = "unexpected"
 	ReasonResumedFailed  Reason = "endedBefore"
+	// The machine's node is the cluster's only Ready, schedulable node: it
+	// was neither cordoned nor drained.
+	ReasonOnlyNode Reason = "notDrainedOnlyNode"
+	// The agent's account lacks a right of the manage mode's ClusterRole,
+	// or it could not be read, when the run began: this run changed
+	// nothing (a session it takes over may have). The agent's log says it;
+	// the request ends refused, or machineFailed after a takeover.
+	ReasonRights Reason = "rightsMissing"
 )
 
 // Reasons are every word a machine's reason may be: the engine's closed
@@ -153,7 +161,7 @@ var Reasons = []Reason{
 	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon,
 	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked,
 	ReasonDrain, ReasonBootID, ReasonReboot, ReasonBootLost, ReasonRolledBack, ReasonOtherVersion, ReasonGates,
-	ReasonUncordon, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonResumedFailed,
+	ReasonUncordon, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonResumedFailed, ReasonOnlyNode, ReasonRights,
 }
 
 // End is why a run ended: the contract's closed list of the request's
@@ -182,7 +190,7 @@ func endOf(r Reason) End {
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonNotFactory, ReasonSecureBoot,
-		ReasonPlatform, ReasonRegistry, ReasonNoInstaller:
+		ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights:
 		return EndRefused
 	case ReasonNotHealthy, ReasonEtcd, ReasonGates:
 		return EndGateFailed
@@ -281,6 +289,26 @@ type Control struct {
 	// blocks until the run may go on (nil) or must stop (an error). nil,
 	// with a request that pauses, stops the run there.
 	Resume func(context.Context) error
+	// Taken is asked after a machine was reported rebooting and before it
+	// is asked to reboot: it blocks until a report given after the call
+	// began was taken by whoever follows the run, without a stop. An
+	// error, or a call-off meanwhile, and the machine is not rebooted: it
+	// ends installed and not rebooted. The agent's own pod ends with its
+	// machine's reboot, so the next session can take the run over only
+	// from a report that says rebooting. nil asks nothing.
+	Taken func(context.Context) error
+	// Fence, when not nil, ends when this process may change no machine
+	// any more: its Lease was lost, or whoever follows the run can no
+	// longer have heard of it in time. What the run otherwise takes to its
+	// end whatever a call-off says (an install begun, the reboot and the
+	// wait for it, the gates, the uncordon, the give-back of a cordon)
+	// ends with it, and no call that changes a machine or a node begins
+	// after it. The run's context must end with it too. nil never ends.
+	Fence context.Context
+	// Live, when not nil, is read with the fence before every call that
+	// changes a machine or a node: false says that the fence's deadline has
+	// passed by the clock, also before its timer cut the fence.
+	Live func() bool
 }
 
 // Machine is a machine as Nodes is told it: its address and the host name
@@ -306,6 +334,10 @@ type Nodes interface {
 	Drain(ctx context.Context, m Machine, timeout time.Duration) error
 	Uncordon(ctx context.Context, m Machine) error
 	Ready(ctx context.Context, m Machine) (bool, error)
+	// Alone says whether the machine's node is the cluster's only node
+	// that is Ready and not cordoned: a drain would have nowhere to send
+	// its pods.
+	Alone(ctx context.Context, m Machine) (bool, error)
 }
 
 // Source is where a machine's installer comes from: its schematic, the

@@ -186,6 +186,11 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// And what runs upgrade requests.
+	upgrader, err := upgraderFor(o.mode, func() (run.Upgrader, error) { return newUpgrader(log) })
+	if err != nil {
+		return err
+	}
 	// The comparison with the owner's intent reads as the collector does,
 	// with the same credential, and writes nothing.
 	comparison := &compare.Pass{Open: collector.Open, Log: log}
@@ -208,6 +213,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		Log:             log,
 		Apply:           applier,
 		Update:          updater,
+		Upgrade:         upgrader,
 	})
 	if err != nil {
 		return err
@@ -247,6 +253,16 @@ func engineFor(mode string, build func() (run.Applier, error)) (run.Applier, err
 // other: an agent that observes does not read its own image and changes
 // nothing of its Deployment.
 func updaterFor(mode string, build func() (run.Updater, error)) (run.Updater, error) {
+	if mode != modeManage {
+		return nil, nil
+	}
+	return build()
+}
+
+// upgraderFor builds what runs upgrade requests in the manage mode and
+// nothing in any other: an agent that observes reads nothing of nodes and
+// changes none.
+func upgraderFor(mode string, build func() (run.Upgrader, error)) (run.Upgrader, error) {
 	if mode != modeManage {
 		return nil, nil
 	}

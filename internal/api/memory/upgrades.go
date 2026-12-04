@@ -112,7 +112,7 @@ var machineUpgradeReasons = map[string]bool{
 	"otherInstaller": true, "notHealthyBefore": true, "versionChanged": true, "etcdUnhealthy": true, "pullFailed": true,
 	"installFailed": true, "installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true,
 	"bootIDUnread": true, "rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true,
-	"gatesFailed": true, "uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true,
+	"gatesFailed": true, "uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true, "notDrainedOnlyNode": true, "rightsMissing": true,
 }
 
 // upgradeUntouched are the states of a machine the run has not changed.
@@ -147,7 +147,7 @@ func (s *Server) cancelUpgrade(r *server.UpgradeRequest) {
 
 // SetAgentUpgrades stands in for the Hello of a new session of the
 // cluster's agent, in the mode it said last, saying whether it runs upgrade
-// requests; no agent does yet, so it is false until a test sets it. When it
+// requests; it is false until a test sets it. When it
 // is false the cluster's open request ends: notTaken when it was not given
 // to the agent, agentLost when it was.
 func (s *Server) SetAgentUpgrades(clusterID string, upgrades bool) error {
@@ -493,7 +493,7 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	case c.Attachment.Mode != server.Manage:
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves)), nil
 	case !s.agentUpgrades[req.ClusterId]:
-		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests, and no agent of this release does: upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade)), nil
+		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade)), nil
 	case s.openUpgradeOf(req.ClusterId):
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen)), nil
 	}

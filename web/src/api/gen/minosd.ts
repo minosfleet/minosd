@@ -5521,8 +5521,8 @@ export const getCreateUpgradeRequestUrl = (clusterId: string,) => {
  * with the request, pending; poll it or follow the event stream until its state is final. A
  * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
  * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
- * the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
- * them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+ * the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+ * says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
  * ended are deleted.
  */
 export const createUpgradeRequest = async (clusterId: string,
@@ -5594,8 +5594,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * with the request, pending; poll it or follow the event stream until its state is final. A
  * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
  * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
- * the agent takes the request. No agent of this release runs upgrade requests, so the hub refuses
- * them with agentCannotUpgrade. A request is never deleted; the newest 100 of a cluster are kept, older ones that
+ * the agent takes the request. The hub refuses a request with agentCannotUpgrade until the agent
+ * says that it runs them. A request is never deleted; the newest 100 of a cluster are kept, older ones that
  * ended are deleted.
  */
 export const useCreateUpgradeRequest = <TError = Problem | UpgradeProblem | UpgradeCreateProblem,

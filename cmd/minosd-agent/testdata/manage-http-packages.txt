@@ -1,8 +1,12 @@
 # Packages outside this module that import net/http in the manage build of the
 # agent and not in the observe build: what sigstore-go links (its TUF client,
-# the Rekor and CT clients, go-openapi). The signature check's verify path
-# calls none of them (internal/agent/signature, TestTheCheckMakesNoNetworkCall);
-# a change of this list is read before it is accepted (TestTheManageBuildsHTTPIsStated).
+# the Rekor and CT clients, go-openapi), and go-containerregistry's remote
+# reader, with which the upgrade engine reads an installer's digest and
+# signatures from the image factory's registry, anonymously and bounded
+# (internal/agent/upgrade/registry.go, internal/ocisig). The signature check's
+# verify path calls none of the first (internal/agent/signature,
+# TestTheCheckMakesNoNetworkCall); a change of this list is read before it is
+# accepted (TestTheManageBuildsHTTPIsStated).
 github.com/go-openapi/analysis/internal/flatten/sortref
 github.com/go-openapi/errors
 github.com/go-openapi/loads
@@ -21,6 +25,9 @@ github.com/google/certificate-transparency-go/client
 github.com/google/certificate-transparency-go/ctutil
 github.com/google/certificate-transparency-go/jsonclient
 github.com/google/certificate-transparency-go/x509util
+github.com/google/go-containerregistry/pkg/v1/remote
+github.com/google/go-containerregistry/pkg/v1/remote/internal/authchallenge
+github.com/google/go-containerregistry/pkg/v1/remote/transport
 github.com/sigstore/rekor-tiles/v2/pkg/generated/protobuf
 github.com/sigstore/rekor/pkg/generated/client/entries
 github.com/sigstore/rekor/pkg/generated/client/index

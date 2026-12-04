@@ -277,6 +277,33 @@ func (n *Nodes) Ready(ctx context.Context, m upgrade.Machine) (bool, error) {
 	return false, nil
 }
 
+// Alone says whether the machine's node is the cluster's only node that
+// is Ready and not cordoned: the only place a drain could send its pods
+// back to is the node itself. One list of the Nodes decides it; a node
+// with no Ready condition counts as not Ready.
+func (n *Nodes) Alone(ctx context.Context, m upgrade.Machine) (bool, error) {
+	own, err := n.node(ctx, m)
+	if err != nil {
+		return false, err
+	}
+	list, err := n.cfg.Client.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return false, readError(ctx, err)
+	}
+	for i := range list.Items {
+		o := &list.Items[i]
+		if o.Name == own.Name || o.Spec.Unschedulable {
+			continue
+		}
+		for _, c := range o.Status.Conditions {
+			if c.Type == corev1.NodeReady && c.Status == corev1.ConditionTrue {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
 // Drain evicts the pods of the machine's node that its first listing
 // holds, for at most timeout, and waits until a listing no longer holds
 // them. The node must be cordoned already, and the agent's own pod must be
