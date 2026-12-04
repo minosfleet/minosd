@@ -203,7 +203,7 @@ func InventoryMarkdown(line Line) string {
 // which detach does not undo.
 const CordonLeft = "**Left by a stopped upgrade, in the manage mode only; stays after detach.** A node's cordon " +
 	"(`spec.unschedulable`), when an upgrade request with a drain stopped and the node could not be uncordoned " +
-	"(`uncordonFailed`), when the cordon's answer was not heard before the agent's session ended (`cordoning`: " +
+	"(the agent's log says so), when the cordon's answer was not heard before the agent's session ended (`cordoning`: " +
 	"a takeover does not know who cordoned it, and leaves it), or when the agent lost its rights during the drain " +
 	"(`minosctl manage off`). A node cordoned before the request stays cordoned by design. Detach does not " +
 	"uncordon nodes: `kubectl uncordon NODE` does."

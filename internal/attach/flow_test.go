@@ -1535,7 +1535,8 @@ func TestAttachAgainOverTheManageModeRefuses(t *testing.T) {
 	}
 	for _, want := range []string{
 		"the agent is in the manage mode",
-		"To attach again, delete them first (\"kubectl -n " + Namespace + " delete rolebinding,role " + ManageRBAC + "\" and \"kubectl delete clusterrolebinding,clusterrole " + ManageRBAC + "\", or \"minosctl manage off\") and attach again: that leaves the agent in the observe mode.",
+		"To attach again, run \"minosctl manage off\" first, or delete them yourself (",
+		"--field-selector=metadata.name=" + ManageRBAC + ": only what carries attach's mark) and attach again: that leaves the agent in the observe mode.",
 		"To stay in the manage mode, apply manage.yaml again after it (\"kubectl apply --server-side --field-manager=minosctl -f manage.yaml\").",
 		"Nothing was changed",
 	} {
