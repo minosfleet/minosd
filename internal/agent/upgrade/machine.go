@@ -163,6 +163,7 @@ func (r *run) finish() Report {
 	// Machines the session taken over left in a step, and this run did not
 	// reach, end as stopAll says.
 	r.stopAll(ReasonHalted)
+	r.giveBack()
 	r.mu.Lock()
 	rep := r.snapshot()
 	r.mu.Unlock()
@@ -282,7 +283,12 @@ func (r *run) machine(ctx context.Context, en *entry) (ok bool) {
 		if s.Started.IsZero() {
 			s.Started = e.cfg.Now()
 		}
+		// A node the session taken over cordoned keeps its word, so that
+		// a next takeover knows it is the request's.
 		s.Reason = ""
+		if en.uncordon {
+			s.Reason = ReasonCordonedByRun
+		}
 	})
 	installed, ok := r.install(ctx, en)
 	if !installed {
@@ -377,18 +383,23 @@ func (r *run) install(ctx context.Context, en *entry) (reached, ok bool) {
 func (r *run) drain(ctx context.Context, en *entry) bool {
 	e := r.e
 	if ctx.Err() != nil {
-		return r.fail(en, InstalledNotRebooted, ReasonCanceled)
+		return r.giveUp(ctx, en, ReasonCanceled)
 	}
 	m := Machine{Address: en.addr, Hostname: en.hostname}
 	// Cordoned is said before the call, with the word cordoning: a session
 	// that ends during it leaves a report from which the next one cannot
 	// tell who cordoned the node, and leaves it cordoned.
-	r.set(en, func(s *MachineStep) { s.State, s.Reason = Cordoned, ReasonCordoning })
+	word := ReasonCordoning
+	if en.uncordon {
+		// Cordoned by the session taken over: the request's already.
+		word = ReasonCordonedByRun
+	}
+	r.set(en, func(s *MachineStep) { s.State, s.Reason = Cordoned, word })
 	cctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	already, err := e.cfg.Nodes.Cordon(cctx, m)
 	cancel()
 	if err != nil {
-		return r.fail(en, InstalledNotRebooted, ReasonCordon)
+		return r.giveUp(ctx, en, ReasonCordon)
 	}
 	// A node cordoned before the run is left cordoned; one the session
 	// taken over said it cordoned (cordonedByRun) is the run's own.
@@ -412,21 +423,37 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 }
 
 // giveUp ends a machine the run installed and did not reboot, after it
-// may have cordoned its node: the node the run cordoned is uncordoned
-// again (the machine still runs its old version), and the step ends
-// installedNotRebooted with why. A node cordoned before stays cordoned.
-// When the uncordon does not succeed, the word is uncordonFailed and the
-// node stays cordoned.
-func (r *run) giveUp(ctx context.Context, en *entry, why Reason) bool {
-	if en.uncordon {
-		if r.uncordonTries(context.WithoutCancel(ctx), en) {
-			en.uncordon = false
-			r.e.cfg.Log.Info("agent: upgrade: the machine was given up before its reboot, and its node uncordoned", "machine", en.addr)
-		} else {
-			why = ReasonUncordon
+// may have cordoned its node, installedNotRebooted with why. The node the
+// run cordoned is given back when the run ends (giveBack).
+func (r *run) giveUp(_ context.Context, en *entry, why Reason) bool {
+	return r.fail(en, InstalledNotRebooted, why)
+}
+
+// giveBack uncordons, as the run ends, the node of every machine whose
+// cordon is the request's (this run's, or the session's it took over:
+// cordonedByRun) and that ended before it was asked to reboot, by any
+// path: an install skipped or failed, a drain blocked or failed, a cordon
+// that failed, a call-off, a stop, a refused takeover. The machine still
+// runs its old version. A node cordoned before the request stays cordoned.
+// The machine keeps its reason; when the uncordon fails, the agent's log
+// says so and the node stays cordoned.
+func (r *run) giveBack() {
+	r.mu.Lock()
+	var held []*entry
+	for _, en := range r.entries {
+		if en.uncordon && !en.rebootAsked && en.step.State != Done {
+			held = append(held, en)
 		}
 	}
-	return r.fail(en, InstalledNotRebooted, why)
+	r.mu.Unlock()
+	for _, en := range held {
+		if r.uncordonTries(context.Background(), en) {
+			en.uncordon = false
+			r.e.cfg.Log.Info("agent: upgrade: the machine ended before its reboot, and its node was uncordoned", "machine", en.addr)
+		} else {
+			r.e.cfg.Log.Warn("agent: upgrade: the machine ended before its reboot, and its node could not be uncordoned: it stays cordoned", "machine", en.addr)
+		}
+	}
 }
 
 // reboot reboots the machine and waits for a new boot ID. The boot ID is
@@ -446,6 +473,7 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 		}
 	}
 	ctx = context.WithoutCancel(ctx)
+	en.rebootAsked = true
 	r.set(en, func(s *MachineStep) { s.State = Rebooting })
 	e.cfg.Log.Info("agent: upgrade: rebooting a machine into the version", "machine", en.addr)
 	// Its answer decides nothing (the boot ID does), but a refusal is asked

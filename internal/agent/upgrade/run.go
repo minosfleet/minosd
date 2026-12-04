@@ -34,6 +34,10 @@ type entry struct {
 	// the node. Any other word (cordoning, cordonedBefore, none) leaves it
 	// cordoned.
 	takenCordonedByRun bool
+	// rebootAsked says that the machine was asked to reboot, in this run or
+	// by the session taken over (rebooting, checking): from then on its
+	// node is uncordoned only when it ends done.
+	rebootAsked bool
 	// begun says that this run began the machine.
 	begun bool
 	step  MachineStep
@@ -258,6 +262,11 @@ func (r *run) takeover() (*entry, Reason) {
 		}
 		en.step.State, en.step.Reason, en.last = s.State, s.Reason, s.State
 		en.takenCordonedByRun = s.Reason == ReasonCordonedByRun
+		en.rebootAsked = s.State == Rebooting || s.State == Checking
+		// The node the session taken over cordoned is the run's: given
+		// back when the machine ends before its reboot, uncordoned when
+		// it ends done.
+		en.uncordon = r.req.Drain && en.takenCordonedByRun && !s.State.final()
 		en.step.FromVersion, en.step.Started, en.step.Ended, en.step.InstalledDigest = s.FromVersion, s.Started, s.Ended, s.InstalledDigest
 	}
 	return nil, ""
@@ -314,6 +323,7 @@ func (r *run) refuse(en *entry, why Reason) Report {
 	}
 	r.mu.Unlock()
 	r.stopAll(ReasonHalted)
+	r.giveBack()
 	end := endOf(why)
 	if !end.refusal() {
 		end = EndRefused
