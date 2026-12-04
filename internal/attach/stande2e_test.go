@@ -161,13 +161,16 @@ func TestStandEndToEnd(t *testing.T) {
 	// MINOSD_E2E_APPLY=1 (make stand-e2e-apply) adds the manage mode
 	// through the API (standapply_test.go) after the first view.
 	apply := os.Getenv("MINOSD_E2E_APPLY") == "1"
+	// MINOSD_E2E_UPGRADE=1 (make stand-e2e-upgrade) adds upgrade requests
+	// through the API (standupgrade_test.go) after the first view.
+	upgrade := os.Getenv("MINOSD_E2E_UPGRADE") == "1"
 	if plant == e2ePlantWipe && !wipe {
 		t.Fatal("STAND_PLANT=wipe is a plant of make stand-wipe")
 	}
 	for _, line := range lines {
 		t.Run(string(line), func(t *testing.T) {
 			a, _ := stand(t, line)
-			standEndToEnd(t, a, plant, faults, wipe, apply)
+			standEndToEnd(t, a, plant, faults, wipe, apply, upgrade)
 		})
 	}
 }
@@ -995,7 +998,7 @@ func runTool(timeout time.Duration, bin string, args ...string) (string, error) 
 	return out.String(), err
 }
 
-func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply bool) {
+func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, upgrade bool) {
 	ctx := context.Background()
 	hubBin, minosctl := e2eEnv(t, "MINOSD_E2E_HUB"), e2eEnv(t, "MINOSD_E2E_MINOSCTL")
 	ko, koMain := e2eEnv(t, "MINOSD_E2E_KO"), e2eEnv(t, "MINOSD_E2E_AGENT_MAIN")
@@ -1028,6 +1031,9 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply bo
 	}
 	if apply {
 		body += e2eApplyTime
+	}
+	if upgrade {
+		body += e2eUpgradeTime
 	}
 	stopGuard := cl.guard(t, body)
 	t.Cleanup(func() {
@@ -1199,7 +1205,7 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply bo
 	t.Logf("the agent's image is in the registry: %s", image)
 	// The manage mode's image, built the same way into the same registry.
 	manageImage := ""
-	if apply {
+	if apply || upgrade {
 		manageBuilt, err := os.ReadFile(e2eEnv(t, "MINOSD_E2E_MANAGE_DIGEST"))
 		if err != nil {
 			t.Fatalf("the digest of the manage image cannot be read: run make agent-manage-image-build")
@@ -1464,6 +1470,16 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply bo
 	if apply {
 		e2eApply(t, &e2eApplyRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl,
 			show: show, pods: pods, agentLog: agentLog, manageImage: manageImage})
+		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
+			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {
+			if !contains(agentNodes, n) {
+				agentNodes = append(agentNodes, n)
+			}
+		}
+	}
+	// Upgrade requests through the API (make stand-e2e-upgrade).
+	if upgrade {
+		e2eUpgrade(t, &e2eUpgradeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {
 			if !contains(agentNodes, n) {

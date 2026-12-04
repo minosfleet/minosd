@@ -1438,6 +1438,9 @@ E2E_WORK    := tmp/_e2e
 E2E_FAULTS  :=
 E2E_WIPE    :=
 E2E_APPLY   :=
+E2E_UPGRADE :=
+E2E_UPGRADE_FIRST  ?= v1.14.6
+E2E_UPGRADE_SECOND ?= v1.14.7
 E2E_MINUTES := 60
 
 # The same run on a cluster made for it, for CI (build/stand/ci.sh,
@@ -1479,7 +1482,7 @@ stand-ci-driver: $(TALOSCTL_114) $(KUBECTL_PINNED)
 stand-ci-sweep-driver:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci-driver.sh stop
 
-.PHONY: stand-e2e stand-faults stand-wipe stand-e2e-apply
+.PHONY: stand-e2e stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade
 # The manage mode through the API (internal/attach/standapply_test.go): the
 # owner's manage.yaml, the setting apply, a request of a node label that
 # must end done, and one that cuts the worker off, which must end failed
@@ -1488,18 +1491,27 @@ stand-ci-sweep-driver:
 stand-e2e-apply:
 	$(MAKE) stand-e2e E2E_APPLY=1 E2E_MINUTES=110
 
+# Upgrade requests through the API (internal/attach/standupgrade_test.go),
+# on a stand of one control plane and one worker of the 1.14 line: a stop
+# mid-run, a drain held by a disruption budget with the agent's pod deleted
+# mid-run (the next pod takes the run over), then every machine upgraded,
+# the agent's own machine last. Each machine reboots twice: the stand's
+# disks grow (environments.md). About 70 minutes more than stand-e2e.
+stand-e2e-upgrade:
+	$(MAKE) stand-e2e E2E_UPGRADE=1 E2E_MINUTES=130
+
 stand-faults:
 	$(MAKE) stand-e2e E2E_FAULTS=1 E2E_MINUTES=100
 
 stand-wipe:
 	$(MAKE) stand-e2e E2E_WIPE=1 E2E_MINUTES=80
 
-stand-e2e: build agent-image-build $(if $(E2E_APPLY),agent-manage-image-build)
+stand-e2e: build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE),agent-manage-image-build)
 	mkdir -p $(E2E_WORK)
 	CGO_ENABLED=0 go build -o $(E2E_WORK)/minosctl ./cmd/minosctl
 	go test -c -tags stand -o $(E2E_WORK)/attach.test ./internal/attach/
 	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_PLANT="$(STAND_PLANT)" MINOSD_E2E_FAULTS="$(E2E_FAULTS)" MINOSD_E2E_WIPE="$(E2E_WIPE)" \
-	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
+	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
 	  MINOSD_E2E_MANAGE_KO_FLAGS="$(AGENT_MANAGE_IMAGE_LABELS) $(AGENT_MANAGE_IMAGE_ANNOTATIONS)" MINOSD_E2E_MANAGE_KO_CONFIG="$(abspath build/image/manage/.ko.yaml)" \
 	  MINOSD_E2E_HUB="$(abspath $(STORE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_WORK)/minosctl)" \
 	  MINOSD_E2E_AGENT_DIGEST="$(abspath $(IMAGE_WORK)/agent-oci.digest)" MINOSD_E2E_AGENT_MAIN="$(AGENT_IMAGE_MAIN)" \
