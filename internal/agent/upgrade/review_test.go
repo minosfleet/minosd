@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"sync"
@@ -513,5 +514,58 @@ func TestTheStepSaysWhoCordoned(t *testing.T) {
 		if gaveBack == before {
 			t.Errorf("cordoned before %v, the drain failed: uncordoned %v", before, gaveBack)
 		}
+	}
+}
+
+// A machine taken over with its node cordoned by the request
+// (cordonedByRun) that ends before its reboot, by any path, has its node
+// given back when the run ends; the word is kept while the plan begins the
+// machine again. A node cordoned before stays cordoned.
+func TestATakenOverCordonIsGivenBack(t *testing.T) {
+	taken := func(c *cluster, why Reason) Request {
+		c.cordoned["10.0.1.10"] = true
+		r := req()
+		r.Last = []MachineStep{{Machine: "10.0.1.10", State: Draining, Reason: why, FromVersion: from, InstalledDigest: digest}}
+		return r
+	}
+	for _, tc := range []struct {
+		name  string
+		why   Reason
+		set   func(c *cluster, r *Request, ctl *Control)
+		stays bool
+	}{
+		{"the install fails", ReasonCordonedByRun, func(c *cluster, _ *Request, _ *Control) { c.m("10.0.1.10").installExit = 1 }, false},
+		{"the pull fails", ReasonCordonedByRun, func(c *cluster, _ *Request, _ *Control) { c.m("10.0.1.10").pullFails = true }, false},
+		{"the cordon fails", ReasonCordonedByRun, func(c *cluster, _ *Request, _ *Control) { c.m("10.0.1.10").cordonFails = true }, false},
+		{"the drain is blocked", ReasonCordonedByRun, func(c *cluster, _ *Request, _ *Control) { c.m("10.0.1.10").drainTimeout = true }, false},
+		{"a stop before the machine", ReasonCordonedByRun, func(_ *cluster, _ *Request, ctl *Control) {
+			ctl.Proceed = func(context.Context) error { return errors.New("stop") }
+		}, false},
+		{"a refused takeover", ReasonCordonedByRun, func(_ *cluster, r *Request, _ *Control) {
+			r.Last = append(r.Last, MachineStep{Machine: "10.9.9.9", State: Rebooting, Started: time.Now()})
+		}, false},
+		{"cordoned before, the install fails", ReasonCordonedBefore, func(c *cluster, _ *Request, _ *Control) { c.m("10.0.1.10").installExit = 1 }, true},
+		{"cordoning, the install fails", ReasonCordoning, func(c *cluster, _ *Request, _ *Control) { c.m("10.0.1.10").installExit = 1 }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCluster(1, 1)
+			c.m("10.0.0.10").version = target
+			r := taken(c, tc.why)
+			r.Last = append([]MachineStep{{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from}}, r.Last...)
+			var ctl Control
+			tc.set(c, &r, &ctl)
+			seen := map[string]bool{}
+			ctl.Report = func(rep Report) { seen[states(rep)["10.0.1.10"]] = true }
+			rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, ctl)
+			if rep.End == "" {
+				t.Fatalf("the run ended done: %v", states(rep))
+			}
+			if c.cordoned["10.0.1.10"] != tc.stays {
+				t.Errorf("ended %q, %v: cordoned %v, want %v", rep.End, states(rep), c.cordoned["10.0.1.10"], tc.stays)
+			}
+			if tc.why == ReasonCordonedByRun && (seen["installing/"] || seen["installed/"]) {
+				t.Errorf("the word was lost while the machine began again: %v", seen)
+			}
+		})
 	}
 }
