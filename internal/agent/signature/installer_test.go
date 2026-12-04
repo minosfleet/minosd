@@ -3,6 +3,7 @@ package signature
 import (
 	"bytes"
 	"slices"
+	"strings"
 	"testing"
 
 	intoto "github.com/in-toto/attestation/go/v1"
@@ -19,6 +20,8 @@ const (
 	installer1147Newer  = "testdata/factory-metal-v1.14.7-newer.sigstore.json"
 	installer1147Older  = "testdata/factory-metal-v1.14.7-older.sigstore.json"
 	installer11313      = "testdata/factory-metal-v1.13.13.sigstore.json"
+	// metal is the installer image all three are signed as.
+	metal = "metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba"
 )
 
 func installerChecker(t *testing.T) *InstallerChecker {
@@ -39,7 +42,7 @@ func TestTheFactorysInstallerSignaturesPass(t *testing.T) {
 		{installer1147Older, installer1147Digest},
 		{installer11313, installer11313Digst},
 	} {
-		if refused := c.Check(read(t, tc.file), tc.digest); refused != "" {
+		if refused := c.Check(read(t, tc.file), tc.digest, metal); refused != "" {
 			t.Errorf("%s: refused %q", tc.file, refused)
 		}
 	}
@@ -54,23 +57,33 @@ func TestTheInstallerRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name, digest, want string
 		bundle             []byte
+		image              string
 	}{
-		{"the v1.13.13 signature for the v1.14.7 digest", installer1147Digest, OtherDigest, read(t, installer11313)},
-		{"the v1.14.7 signature for the v1.13.13 digest", installer11313Digst, OtherDigest, factory},
-		{"the release workflow's signature for its own image", manageDigest, SignerNotFactory, manage},
-		{"the release workflow's signature for the installer", installer1147Digest, SignerNotFactory, manage},
+		{"the v1.13.13 signature for the v1.14.7 digest", installer1147Digest, OtherDigest, read(t, installer11313), ""},
+		{"the v1.14.7 signature for the v1.13.13 digest", installer11313Digst, OtherDigest, factory, ""},
+		{"the release workflow's signature for its own image", manageDigest, SignerNotFactory, manage, ""},
+		{"the release workflow's signature for the installer", installer1147Digest, SignerNotFactory, manage, ""},
 		{"a statement whose subject was edited", installer1147Digest, SignatureInvalid, editPayload(t, factory, func(st map[string]any) {
 			st["subject"].([]any)[0].(map[string]any)["digest"] = map[string]any{"sha256": installer11313Digst[7:]}
-		})},
-		{"no bundle", installer1147Digest, SignatureMissing, nil},
-		{"not JSON", installer1147Digest, SignatureInvalid, []byte("{")},
-		{"over the size bound", installer1147Digest, SignatureInvalid, append(bytes.Clone(factory), bytes.Repeat([]byte(" "), MaxBundle)...)},
-		{"a digest in upper case", "sha256:C2EA" + installer1147Digest[11:], OtherDigest, factory},
-		{"a digest of another form", "sha512:" + installer1147Digest[7:], OtherDigest, factory},
-		{"a tag, not a digest", "v1.14.7", OtherDigest, factory},
+		}), ""},
+		{"no bundle", installer1147Digest, SignatureMissing, nil, ""},
+		{"not JSON", installer1147Digest, SignatureInvalid, []byte("{"), ""},
+		{"over the size bound", installer1147Digest, SignatureInvalid, append(bytes.Clone(factory), bytes.Repeat([]byte(" "), MaxBundle)...), ""},
+		{"a digest in upper case", "sha256:C2EA" + installer1147Digest[11:], OtherDigest, factory, ""},
+		{"a digest of another form", "sha512:" + installer1147Digest[7:], OtherDigest, factory, ""},
+		{"a tag, not a digest", "v1.14.7", OtherDigest, factory, ""},
+		{"signed as another platform's installer", installer1147Digest, OtherInstaller, factory, "aws-installer/" + metal[len("metal-installer/"):]},
+		{"signed as another schematic's installer", installer1147Digest, OtherInstaller, factory, "metal-installer/" + strings.Repeat("0", 64)},
+		{"no installer asked", installer1147Digest, OtherInstaller, factory, "-"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if refused := c.Check(tc.bundle, tc.digest); refused != tc.want {
+			image := tc.image
+			if image == "" {
+				image = metal
+			} else if image == "-" {
+				image = ""
+			}
+			if refused := c.Check(tc.bundle, tc.digest, image); refused != tc.want {
 				t.Errorf("refused %q, want %q", refused, tc.want)
 			}
 			if !slices.Contains(InstallerRefusals, tc.want) {
@@ -93,7 +106,7 @@ func TestJudgeInstaller(t *testing.T) {
 	hexDigest := installer1147Digest[7:]
 	st := func(edit func(*intoto.Statement)) *intoto.Statement {
 		s := &intoto.Statement{Type: statementType, PredicateType: SignPredicate,
-			Subject: []*intoto.ResourceDescriptor{{Digest: map[string]string{"sha256": hexDigest}}}}
+			Subject: []*intoto.ResourceDescriptor{{Name: "public-registry.image-factory.svc/image-factory/20260914/" + metal, Digest: map[string]string{"sha256": hexDigest}}}}
 		if edit != nil {
 			edit(s)
 		}
@@ -120,8 +133,14 @@ func TestJudgeInstaller(t *testing.T) {
 		{"another signer", st(nil), cert("someone@talos-production.iam.gserviceaccount.com", FactoryIssuer), SignerNotFactory},
 		{"the signer as a prefix", st(nil), cert(FactorySigner+".evil", FactoryIssuer), SignerNotFactory},
 		{"another issuer", st(nil), cert(FactorySigner, "https://token.actions.githubusercontent.com"), SignerNotFactory},
+		{"no subject name", st(func(s *intoto.Statement) { s.Subject[0].Name = "" }), good, OtherInstaller},
+		{"the image as the whole name", st(func(s *intoto.Statement) { s.Subject[0].Name = metal }), good, OtherInstaller},
+		{"a name that ends in more", st(func(s *intoto.Statement) { s.Subject[0].Name += "x" }), good, OtherInstaller},
+		{"a name that only shares the end", st(func(s *intoto.Statement) {
+			s.Subject[0].Name = "registry/xmetal-installer/" + metal[len("metal-installer/"):]
+		}), good, OtherInstaller},
 	} {
-		if got := judgeInstaller(tc.st, tc.cert, hexDigest); got != tc.want {
+		if got := judgeInstaller(tc.st, tc.cert, hexDigest, metal); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
