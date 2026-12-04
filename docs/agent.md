@@ -396,7 +396,16 @@ and the drain above. The observe image holds none of it
   on it carries its schematic. An image you built yourself with an overlay
   (a single-board computer) and no extension cannot be told from a stock
   one: upgrade such machines with talosctl and their own installer.
-  Machines with secure boot are refused.
+  Machines with secure boot are refused. A request may instead name one
+  schematic for every chosen machine (`schematic`): its installer comes
+  from the factory and is verified the same way, for that schematic. Where
+  it is not a machine's own (another schematic, extensions without one,
+  another factory), the machine's extensions change, and the agent refuses
+  the run before any machine changes (`schematicNotAcknowledged`) unless
+  the request acknowledges it (`schematicOverride`); a machine whose own
+  cannot be read is refused whatever was acknowledged. The agent says in
+  its Hello that it takes a named schematic (`upgrade_schematic`); the hub
+  gives such a request to no other agent.
 - **Limits.** An install that the fence cuts may go on inside Talos: the
   next session installs the same verified digest again, which Talos may
   refuse while the first one runs (the machine then fails, and the request

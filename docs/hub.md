@@ -1587,16 +1587,24 @@ with `{"kind": "talos", "toVersion": "v1.14.7"}` and an `Idempotency-Key`
 to retry safely. Optional: `allowPreRelease` (a `toVersion` such as
 `v1.15.0-beta.1` is refused without it), `machineIds` and `workersAtOnce`
 as an apply request takes them, `drain` (`true`), `drainTimeoutSeconds`
-(600, from 60 to 3600), `pauseAfterFirstWorker` (`false`) and
-`allowTwoControlPlanes` (`false`). It answers 201 with the request,
-`pending`; 422 with a `rule` (`notAVersion`, `preRelease`,
-`unknownMachine`, `machineTwice`, `noMachine`); or 409 with a `conflict`:
+(600, from 60 to 3600), `pauseAfterFirstWorker` (`false`),
+`allowTwoControlPlanes` (`false`), and `schematic` with
+`schematicOverride` (`false`): the image factory schematic, 64 lowercase
+hex digits, of every chosen machine's installer instead of each machine's
+own, and the acknowledgement that machines whose own schematic differs
+change their extensions; without it the agent refuses such a machine
+before any machine changes (`schematicNotAcknowledged`,
+[which installer](agent.md#upgrade-requests)). It answers 201 with the
+request, `pending`; 422 with a `rule` (`notAVersion`, `preRelease`,
+`unknownMachine`, `machineTwice`, `noMachine`, `notASchematic`,
+`overrideWithoutSchematic`); or 409 with a `conflict`:
 
 | `conflict` | Why |
 |---|---|
 | `applyOff` | the cluster's setting `apply` is `report` |
 | `agentObserves` | the agent said observe in its last Hello, or never said a mode |
 | `agentCannotUpgrade` | the agent has not said in its session that it runs upgrade requests: an agent of an earlier release, or a manage agent whose Deployment or rights `minosctl manage on` of this release has not written (its log says which) |
+| `agentCannotNameSchematic` | the request names a schematic and the agent has not said in its session that it takes one: an agent of an earlier release, which would install each machine's own; update the agent, or leave `schematic` out |
 | `requestOpen` | another upgrade request of the cluster is not finished |
 | `applyOpen` | an apply request of the cluster is not finished |
 | `agentUpdateOpen` | an agent update of the cluster is not finished |

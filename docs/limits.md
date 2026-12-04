@@ -23,8 +23,10 @@ built.
   machine at a time ([upgrade requests](agent.md#upgrade-requests)); its
   pod must reach the image factory's registry. A machine is upgraded only
   with a factory installer: from its own schematic, or, when it has no
-  schematic and no extension, from the factory's empty schematic; one with
-  extensions and no schematic, and one with secure boot, are refused
+  schematic and no extension, from the factory's empty schematic, or from
+  a schematic the request names and the owner acknowledges where it is not
+  the machine's own; one with extensions and no schematic (unless a
+  schematic is named), and one with secure boot, are refused
   ([which installer](agent.md#upgrade-requests)).
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),
