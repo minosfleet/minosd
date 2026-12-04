@@ -113,7 +113,11 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 	t.Logf("the upgrade phase begins: control plane %s on %s, worker %s on %s; first %s, second %s", cp.Address, cp.Talos, worker.Address, worker.Talos, first, second)
 
 	// A machine left on the first version or later is rolled back to its
-	// earlier slot, the worker first.
+	// earlier slot, the worker first, once: what it booted before may be
+	// the first version itself (the stand keeps whatever the last run left
+	// in that slot). The steps on the first version run only when every
+	// machine is below it after that; the last step needs every machine
+	// below the second.
 	for _, n := range []Node{worker, cp} {
 		if n.Talos == "" {
 			t.Fatalf("the version of %s was not read", n.Address)
@@ -121,6 +125,7 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 		if n.Talos < first {
 			continue
 		}
+		was := n.Talos
 		t.Logf("%s runs %s, not below %s: talosctl rollback", n.Address, n.Talos, first)
 		if out, err := a.talosctl(ctx, []string{n.Address}, "rollback"); err != nil {
 			t.Fatalf("talosctl rollback of %s: %v: %s", n.Address, err, out)
@@ -128,13 +133,13 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 		for deadline := time.Now().Add(15 * time.Minute); ; time.Sleep(15 * time.Second) {
 			if plan, err := a.BuildPlan(ctx); err == nil && health(a, plan.Facts, false) == nil {
 				f = facts()
-				if v := talosOf(f, n.Address); v != "" && v < first {
+				if v := talosOf(f, n.Address); v != "" && v != was && v < second {
 					t.Logf("%s runs %s after its rollback, and the cluster is healthy", n.Address, v)
 					break
 				}
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("%s does not run a version below %s 15 minutes after its rollback", n.Address, first)
+				t.Fatalf("%s does not run a version below %s 15 minutes after its rollback", n.Address, second)
 			}
 		}
 	}
@@ -313,29 +318,35 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 		return f[0], f[1]
 	}
 
-	// 1. A stop mid-run.
-	ur := create("a stop mid-run", first, 600)
-	ur = watch("a stop mid-run", ur.Id, 20*time.Minute, func(ur client.UpgradeRequest) bool {
-		if m := machine(ur, cp.Address); m != nil && (m.State == client.MachineUpgradeInstalling || m.State == client.MachineUpgradeInstalled) {
-			if code := hub.call(http.MethodPost, base+"/upgrade-requests/"+ur.Id+"/cancel", nil, nil, nil); code/100 != 2 {
-				t.Errorf("a stop mid-run: the cancel: %d", code)
+	killed := ""
+	firstSteps := cp.Talos < first && worker.Talos < first
+	if !firstSteps {
+		t.Logf("the steps on %s are left out: the control plane runs %s and the worker %s after the rollbacks", first, cp.Talos, worker.Talos)
+	}
+	if firstSteps {
+		// 1. A stop mid-run.
+		ur := create("a stop mid-run", first, 600)
+		ur = watch("a stop mid-run", ur.Id, 20*time.Minute, func(ur client.UpgradeRequest) bool {
+			if m := machine(ur, cp.Address); m != nil && (m.State == client.MachineUpgradeInstalling || m.State == client.MachineUpgradeInstalled) {
+				if code := hub.call(http.MethodPost, base+"/upgrade-requests/"+ur.Id+"/cancel", nil, nil, nil); code/100 != 2 {
+					t.Errorf("a stop mid-run: the cancel: %d", code)
+				}
+				t.Logf("a stop mid-run: canceled while the control plane was %s", m.State)
+				return true
 			}
-			t.Logf("a stop mid-run: canceled while the control plane was %s", m.State)
-			return true
+			return false
+		})
+		if ur.State != client.UpgradeCanceled {
+			t.Errorf("a stop mid-run: the request ended %s, want canceled", describe(ur))
 		}
-		return false
-	})
-	if ur.State != client.UpgradeCanceled {
-		t.Errorf("a stop mid-run: the request ended %s, want canceled", describe(ur))
-	}
-	if v := talosOf(facts(), cp.Address); v != cp.Talos {
-		t.Errorf("a stop mid-run: the control plane runs %s, want %s (not rebooted)", v, cp.Talos)
-	}
-	schedulable("after the stop")
+		if v := talosOf(facts(), cp.Address); v != cp.Talos {
+			t.Errorf("a stop mid-run: the control plane runs %s, want %s (not rebooted)", v, cp.Talos)
+		}
+		schedulable("after the stop")
 
-	// 2. A budget that holds the worker's drain, and the agent's pod
-	// deleted while the control plane is installed.
-	budget := fmt.Sprintf(`apiVersion: v1
+		// 2. A budget that holds the worker's drain, and the agent's pod
+		// deleted while the control plane is installed.
+		budget := fmt.Sprintf(`apiVersion: v1
 kind: Namespace
 metadata:
   name: %[1]s
@@ -370,11 +381,64 @@ spec:
   selector:
     matchLabels: {app: minosd-e2e-held}
 `, e2eUpgradeNS, worker.Name)
-	mustKubectl(t, a, []byte(budget), "apply", "-f", "-")
-	mustKubectl(t, a, nil, "--namespace", e2eUpgradeNS, "rollout", "status", "deployment/minosd-e2e-held", "--timeout=300s")
-	killed := ""
-	ur = create("a held drain and a takeover", first, 60)
-	ur = watch("a held drain and a takeover", ur.Id, 45*time.Minute, func(ur client.UpgradeRequest) bool {
+		mustKubectl(t, a, []byte(budget), "apply", "-f", "-")
+		mustKubectl(t, a, nil, "--namespace", e2eUpgradeNS, "rollout", "status", "deployment/minosd-e2e-held", "--timeout=300s")
+		ur = create("a held drain and a takeover", first, 60)
+		ur = watch("a held drain and a takeover", ur.Id, 45*time.Minute, func(ur client.UpgradeRequest) bool {
+			if m := machine(ur, cp.Address); m != nil && (m.State == client.MachineUpgradeInstalling || m.State == client.MachineUpgradeInstalled ||
+				m.State == client.MachineUpgradeDraining || m.State == client.MachineUpgradeCordoned) {
+				pod, node := agentPod()
+				if pod == "" {
+					return false
+				}
+				if _, err := a.kubectl(ctx, nil, "--namespace", Namespace, "delete", "pod", pod, "--grace-period=0", "--force"); err != nil {
+					t.Errorf("deleting the agent's pod: %v", err)
+				}
+				killed = pod
+				t.Logf("a held drain and a takeover: the agent's pod %s on %s deleted with no grace period while the control plane was %s", pod, node, m.State)
+				return true
+			}
+			return false
+		})
+		if killed == "" {
+			t.Error("a held drain and a takeover: the agent's pod was never deleted mid-run")
+		}
+		if ur.State != client.UpgradeFailed || ur.Reason == nil || *ur.Reason != client.UpgradeReasonDrainBlocked {
+			t.Errorf("a held drain and a takeover: %s, want failed drainBlocked", describe(ur))
+		}
+		if m := machine(ur, cp.Address); m == nil || m.State != client.MachineUpgradeDone {
+			t.Errorf("a held drain and a takeover: the control plane did not end done after the takeover")
+		}
+		if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradeInstalledNotRebooted || m.Reason == nil || *m.Reason != "drainBlocked" {
+			t.Errorf("a held drain and a takeover: the worker did not end installedNotRebooted drainBlocked")
+		}
+		f = facts()
+		if v := talosOf(f, cp.Address); v != first {
+			t.Errorf("a held drain and a takeover: the control plane runs %s, want %s", v, first)
+		}
+		if v := talosOf(f, worker.Address); v != worker.Talos && v >= first {
+			t.Errorf("a held drain and a takeover: the worker runs %s, want its version before", v)
+		}
+		schedulable("after the held drain (the worker given back)")
+		if strings.Contains(r.agentLog(), "takeover") {
+			t.Log("the agent's log names the takeover")
+		}
+		removeBudget()
+	}
+
+	// 3. Every machine to the second version: the control plane, then the
+	// worker that runs the agent's pod, last. When the control plane is
+	// installed, the agent's pod is deleted with no grace period (unless
+	// step 2 did it): the next pod takes the run over. The worker's reboot
+	// ends the agent's pod; the next one comes back to the cordoned worker
+	// (the manage Deployment tolerates a cordon), takes the run over and
+	// gives the node back.
+	_, agentNode := agentPod()
+	ur := create("every machine", second, 600)
+	kill := func(ur client.UpgradeRequest) bool {
+		if killed != "" {
+			return true
+		}
 		if m := machine(ur, cp.Address); m != nil && (m.State == client.MachineUpgradeInstalling || m.State == client.MachineUpgradeInstalled ||
 			m.State == client.MachineUpgradeDraining || m.State == client.MachineUpgradeCordoned) {
 			pod, node := agentPod()
@@ -385,41 +449,15 @@ spec:
 				t.Errorf("deleting the agent's pod: %v", err)
 			}
 			killed = pod
-			t.Logf("a held drain and a takeover: the agent's pod %s on %s deleted with no grace period while the control plane was %s", pod, node, m.State)
+			t.Logf("every machine: the agent's pod %s on %s deleted with no grace period while the control plane was %s", pod, node, m.State)
 			return true
 		}
 		return false
-	})
+	}
+	ur = watch("every machine", ur.Id, 60*time.Minute, kill)
 	if killed == "" {
-		t.Error("a held drain and a takeover: the agent's pod was never deleted mid-run")
+		t.Error("the agent's pod was never deleted while the control plane was installed")
 	}
-	if ur.State != client.UpgradeFailed || ur.Reason == nil || *ur.Reason != client.UpgradeReasonDrainBlocked {
-		t.Errorf("a held drain and a takeover: %s, want failed drainBlocked", describe(ur))
-	}
-	if m := machine(ur, cp.Address); m == nil || m.State != client.MachineUpgradeDone {
-		t.Errorf("a held drain and a takeover: the control plane did not end done after the takeover")
-	}
-	if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradeInstalledNotRebooted || m.Reason == nil || *m.Reason != "drainBlocked" {
-		t.Errorf("a held drain and a takeover: the worker did not end installedNotRebooted drainBlocked")
-	}
-	f = facts()
-	if v := talosOf(f, cp.Address); v != first {
-		t.Errorf("a held drain and a takeover: the control plane runs %s, want %s", v, first)
-	}
-	if v := talosOf(f, worker.Address); v != worker.Talos && v >= first {
-		t.Errorf("a held drain and a takeover: the worker runs %s, want its version before", v)
-	}
-	schedulable("after the held drain (the worker given back)")
-	if strings.Contains(r.agentLog(), "takeover") {
-		t.Log("the agent's log names the takeover")
-	}
-	removeBudget()
-
-	// 3. Every machine to the second version: the control plane, then the
-	// worker that runs the agent's pod, last.
-	_, agentNode := agentPod()
-	ur = create("every machine", second, 600)
-	ur = watch("every machine", ur.Id, 60*time.Minute, nil)
 	if ur.State != client.UpgradeDone {
 		t.Errorf("every machine: %s, want done", describe(ur))
 	}
