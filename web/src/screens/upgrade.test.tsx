@@ -336,6 +336,7 @@ describe("the wizard", () => {
     expect((screen.getByRole("radio", { name: "Automatic" }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: "This one" }));
     expect(screen.getByText(/its extensions change to this one's\. Only official extensions are accepted/)).toBeTruthy();
+    expect(screen.getByText(/A machine without a schematic of its own loses anything else its image carried/)).toBeTruthy();
     const nextButton = () => screen.getByRole("button", { name: "Next: review" }) as HTMLButtonElement;
     expect(nextButton().disabled).toBe(true);
     expect(screen.getByText("The schematic is 64 lowercase hex digits.")).toBeTruthy();
