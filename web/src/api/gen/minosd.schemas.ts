@@ -4369,7 +4369,7 @@ export interface UpgradeRequest {
   readonly endedAt?: string;
   /**
      * The machines of the rollout as the agent last reported them, in the order the agent takes them.
-     * Empty until an agent reports: no agent of this release does.
+     * Empty until the agent reports.
      * @maxItems 256
      */
   readonly machines: readonly MachineUpgradeProgress[];

@@ -1,10 +1,9 @@
 // Upgrade requests: the owner asks the agent of a cluster in the manage mode
 // to upgrade Talos on the cluster's machines to a version, one machine at a
 // time (control planes), then a first worker alone, then workers in
-// batches. This is the hub's side only: no agent of this release runs
-// upgrade requests, so the hub refuses them (agentCannotUpgrade). What comes back,
-// when an agent does run them, is a state per machine from closed lists,
-// never a text of Talos.
+// batches. The manage agent runs them once it says so in its Hello; until
+// then the hub refuses them (agentCannotUpgrade). What comes back is a
+// state per machine from closed lists, never a text of Talos.
 
 import "@typespec/http";
 import "@typespec/openapi";
@@ -332,7 +331,7 @@ model UpgradeRequest {
 
   /**
    * The machines of the rollout as the agent last reported them, in the order the agent takes them.
-   * Empty until an agent reports: no agent of this release does.
+   * Empty until the agent reports.
    */
   @visibility(Lifecycle.Read)
   @maxItems(256)

@@ -11585,7 +11585,7 @@ components:
           maxItems: 256
           description: |-
             The machines of the rollout as the agent last reported them, in the order the agent takes them.
-            Empty until an agent reports: no agent of this release does.
+            Empty until the agent reports.
           readOnly: true
       unevaluatedProperties:
         not: {}

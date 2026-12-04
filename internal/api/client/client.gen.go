@@ -5532,7 +5532,7 @@ type UpgradeRequest struct {
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Machines The machines of the rollout as the agent last reported them, in the order the agent takes them.
-	// Empty until an agent reports: no agent of this release does.
+	// Empty until the agent reports.
 	Machines []MachineUpgradeProgress `json:"machines"`
 
 	// PauseAfterFirstWorker The agent stops after the first worker (paused) until a caller resumes the request.
