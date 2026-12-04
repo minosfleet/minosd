@@ -1005,7 +1005,8 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
 
   // Each step's heading takes the focus; the version is chosen with the arrows, as a radio group is.
   await expect(page.getByRole("heading", { name: "Version" })).toBeFocused();
-  await expect(page.getByRole("radio", { name: /^v1\.15\.1/ })).toBeDisabled();
+  // Every version of the demo list passes its checks here; one that fails is held by the unit tests.
+  await expect(page.getByRole("radio", { name: /^v1\.14\.7/ })).toBeEnabled();
   await page.getByRole("radio", { name: /^v1\.14\.7/ }).focus();
   await page.keyboard.press("Space");
   await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/upgrades/new?step=version&to=v1.14.7`);
@@ -1031,7 +1032,7 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
   await expect(page.getByRole("checkbox", { name: /Pause after the first worker/ })).toBeChecked();
   await page.goForward();
   await page.getByRole("button", { name: "Upgrade Talos to v1.14.7 on 14 machines" }).click();
-  await expect(page).toHaveURL(new RegExp(`/clusters/${cl}/upgrades/[^/]+$`));
+  await expect(page).toHaveURL(new RegExp(`/clusters/${cl}/upgrades/up-[^/?]+$`));
   const own = page.url();
   const line = page.locator("main .stline");
   await expect(line).toHaveText("Waiting for the agent to take it.");
