@@ -81,6 +81,10 @@ Each release upgrades in place from the previous one. Every version has
   of upgrade requests; the kind of an upgrade request may be `kubernetes`,
   which SQLite does by copying the table of upgrade requests; a column of
   clusters).
+- Update every hub process before an agent that runs upgrades of
+  Kubernetes exists. A hub process of an earlier release on schema 33
+  fails every apply poll of a cluster while a request of kind
+  `kubernetes` is pending there.
 - The hub reads `https://dl.k8s.io/release/stable-1.N.txt` (HTTPS) when
   someone reads the Kubernetes upgrade targets: an egress rule of your own
   must let it, or set `--kubernetes-release-url` to a mirror, or give the
