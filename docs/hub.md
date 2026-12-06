@@ -1635,18 +1635,24 @@ the word of a later agent and until then refuses every request of the
 kind with the conflict `agentCannotUpgradeKubernetes`, and never gives
 one to a session that has not said it, also as a takeover. Before it
 takes one, the hub judges the request from the cluster's view (422 with a
-`rule`): `versionsUnknown` (the view is not current, or a machine's
+`rule`): `versionsUnknown` (the view is not current, it names no control
+plane, or a machine's
 Talos or kubelet version, or the version of a control plane's
 apiserver, controller manager or scheduler, is not known or not all
-ready), `wouldDowngrade` (a machine runs a newer Kubernetes),
-`skipsMinor` (more than one minor after the lowest Kubernetes the
-cluster runs), `talosNotSupported` (the Talos of a machine the request
+ready), `wouldDowngrade` (a machine of the cluster runs a newer
+Kubernetes), `skipsMinor` (more than one minor after the lowest
+Kubernetes the cluster runs), `talosNotSupported` (the Talos of a machine the request
 reaches does not support the version, by the tables built into the hub,
 or is newer than they know), and `controlPlanesFirst` (the request names
 machines and leaves out a control plane not yet on the version, so that a
 kubelet would be newer than an apiserver). `schematic`,
 `schematicOverride` and `allowTwoControlPlanes: true` are options of kind
-`talos` and refused for it (`talosOnly`).
+`talos` and refused for it (`talosOnly`). The cluster is judged as a
+whole: `wouldDowngrade` and `skipsMinor` count every machine, reached by
+the request or not, so a request moves the cluster from its lowest
+version, and a machine more than one minor behind the others cannot be
+moved alone. Bring such machines together with `talosctl upgrade-k8s`
+first.
 
 **Making one.** `POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests`
 with `{"kind": "talos", "toVersion": "v1.14.7"}` and an `Idempotency-Key`

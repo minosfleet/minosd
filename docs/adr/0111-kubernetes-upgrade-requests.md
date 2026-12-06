@@ -46,7 +46,9 @@ answers 404.
   conflict `agentCannotUpgradeKubernetes`, and never offers a request of
   the kind to a session that has not said it, also as a takeover.
 - **The hub's rules from the view** (422): `versionsUnknown` when the view
-  is not current or a machine's Talos or kubelet version, or the version
+  is not current, names no control plane (the hub writes role worker for a
+  machine whose role it cannot tell, so the apiserver's version cannot be
+  told), or a machine's Talos or kubelet version, or the version
   of a control plane's apiserver, controller manager or scheduler (all
   ready) is not known; `wouldDowngrade`; `skipsMinor` (more than one minor
   after the lowest version the cluster runs, over every kubelet and those
@@ -82,5 +84,12 @@ answers 404.
 - The hub makes a new outbound request, to `dl.k8s.io`, at most once an
   hour per minor, only when someone reads the Kubernetes targets; an
   offline hub is given the file.
+- The cluster is judged as a whole: `wouldDowngrade` and `skipsMinor`
+  count machines a request does not reach, so a machine more than one
+  minor behind the others cannot be moved by a request; `talosctl
+  upgrade-k8s` brings them together. Judging only the reached machines
+  needs the skew rule (no kubelet newer than an apiserver) checked per
+  request against the control planes left out; it waits for the agent's
+  engine.
 - The hub does not check flags the new version removed, removed APIs, or
   the images' signatures: `notChecked` says so.

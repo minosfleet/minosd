@@ -399,10 +399,13 @@ model UpgradeRequestCreate {
    * The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
    * allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422. A version of Talos
    * for kind talos, of Kubernetes for kind kubernetes (`v1.37.2`). For kind kubernetes the hub refuses
-   * (422) a version older than one a machine runs (wouldDowngrade), one more than one minor after
-   * the lowest Kubernetes a machine runs (skipsMinor), one the Talos of a machine the request
-   * reaches does not support (talosNotSupported), and any request while it cannot read those
-   * versions from the cluster's view (versionsUnknown).
+   * (422) a version older than one any machine of the cluster runs, whether the request reaches it or
+   * not (wouldDowngrade), one more than one minor after the lowest Kubernetes any machine of the
+   * cluster runs (skipsMinor), one the Talos of a machine the request reaches does not support
+   * (talosNotSupported), and any request while it cannot read those versions from the cluster's view
+   * or the view names no control plane (versionsUnknown). A request moves the cluster from its
+   * lowest version: machines more than one minor apart are brought together with talosctl
+   * upgrade-k8s first.
    */
   @minLength(1)
   @maxLength(64)
@@ -521,10 +524,14 @@ enum UpgradeCreateRule {
    */
   controlPlanesFirst,
 
-  /** Kind kubernetes: a machine runs a Kubernetes newer than toVersion, which would take it back. */
+  /**
+   * Kind kubernetes: a machine of the cluster runs a Kubernetes newer than toVersion, whether the
+   * request reaches it or not. The hub judges the cluster as a whole: a request that would take no
+   * reached machine back is refused too.
+   */
   wouldDowngrade,
 
-  /** Kind kubernetes: toVersion is more than one minor after the lowest Kubernetes a machine runs (apiserver, controller manager, scheduler or kubelet): one minor at a time. */
+  /** Kind kubernetes: toVersion is more than one minor after the lowest Kubernetes any machine of the cluster runs (apiserver, controller manager, scheduler or kubelet), whether the request reaches it or not: one minor at a time, from the lowest. */
   skipsMinor,
 
   /** Kind kubernetes: the Talos of a machine the request reaches does not support toVersion, by the tables of the Talos machinery this hub was built with, or is newer than those tables know. */
@@ -532,8 +539,8 @@ enum UpgradeCreateRule {
 
   /**
    * Kind kubernetes: the hub cannot judge the request from the cluster's view: the agent does not
-   * report now, or the Talos or Kubernetes version of a machine, or the control plane's components,
-   * are not known. Try again when the cluster's view is current.
+   * report now, the view names no control plane, or the Talos or Kubernetes version of a machine,
+   * or the control plane's components, are not known. Try again when the cluster's view is current.
    */
   versionsUnknown,
 }
@@ -853,7 +860,8 @@ enum UpgradeCheckReason {
   /**
    * kubernetes (kind talos), path (kind kubernetes): the Kubernetes version of some machines is not
    * known (their kubelet's image says none), or, for kind kubernetes, the versions of the control
-   * plane's components are not. machines counts them.
+   * plane's components are not, or the view names no control plane (every machine is counted then:
+   * the apiserver's version cannot be told). machines counts them.
    */
   kubernetesUnknown,
 

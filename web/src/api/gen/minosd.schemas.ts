@@ -4444,10 +4444,13 @@ export interface UpgradeRequestCreate {
      * The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
      * allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422. A version of Talos
      * for kind talos, of Kubernetes for kind kubernetes (`v1.37.2`). For kind kubernetes the hub refuses
-     * (422) a version older than one a machine runs (wouldDowngrade), one more than one minor after
-     * the lowest Kubernetes a machine runs (skipsMinor), one the Talos of a machine the request
-     * reaches does not support (talosNotSupported), and any request while it cannot read those
-     * versions from the cluster's view (versionsUnknown).
+     * (422) a version older than one any machine of the cluster runs, whether the request reaches it or
+     * not (wouldDowngrade), one more than one minor after the lowest Kubernetes any machine of the
+     * cluster runs (skipsMinor), one the Talos of a machine the request reaches does not support
+     * (talosNotSupported), and any request while it cannot read those versions from the cluster's view
+     * or the view names no control plane (versionsUnknown). A request moves the cluster from its
+     * lowest version: machines more than one minor apart are brought together with talosctl
+     * upgrade-k8s first.
      * @minLength 1
      * @maxLength 64
      */
