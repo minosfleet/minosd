@@ -261,3 +261,23 @@ func testUpgradeSteps(t *testing.T, h *harness) {
 		cancel(id)
 	})
 }
+
+// The pause, the resume and the run without pauses each leave an audit
+// entry, on both servers.
+func TestTheStepActionsAreAudited(t *testing.T) {
+	for _, kind := range []string{inMemory, stored} {
+		t.Run(kind, func(t *testing.T) {
+			h := newHarnessOf(t, kind)
+			testUpgradeSteps(t, h)
+			n := map[string]int{}
+			for _, e := range auditLog(t, h) {
+				n[e.Action]++
+			}
+			for _, a := range []string{"resumeUpgradeRequest", "pauseUpgradeRequest", "runUpgradeRequestWithoutPauses"} {
+				if n[a] == 0 {
+					t.Errorf("no audit entry of %s", a)
+				}
+			}
+		})
+	}
+}
