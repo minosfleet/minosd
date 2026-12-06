@@ -53,3 +53,9 @@ configuration after detach is the one before attach also in its form, for
 example an explicit `enabled: false`; the check compares it for a
 configuration that does not mention the feature and for one that switches
 it off.
+
+Later (2026-12-06): the remains stay until the owner's next `talosctl
+upgrade-k8s` with the feature off, which deletes the CustomResourceDefinition
+and its key in Talos's record together (its manifests sync prunes what
+Talos no longer renders); seen on Talos 1.14.6. Talos's record stays
+true, unlike after a deletion by hand.
