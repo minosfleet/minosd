@@ -389,6 +389,17 @@ const upgradeTargets = {
   ],
 };
 
+const kubeUpgradeTargets = {
+  ...upgradeTargets,
+  kind: "kubernetes",
+  source: "release",
+  notChecked: ["removedApis", "disruptionBudgets", "removedFlags", "imageSignatures"],
+  versions: [
+    { version: "v1.37.2", relation: "nextMinor", newestPatch: true, checks: upgradeChecks },
+    { version: "v1.36.5", relation: "patch", newestPatch: true, checks: upgradeChecks },
+  ],
+};
+
 /** The cluster's history as the mock-up shows it: a change by hand, an apply, two versions. */
 const history = [
   { kind: "change", id: "ch-1", at: later, machineId: "mc-1", paths: [{ path: "machine.kubelet.extraArgs.max-pods", change: "changed" }], pathsLeftOut: 0, throughMinosd: false },
@@ -443,7 +454,8 @@ function hub(write?: (method: string, path: string) => Response | undefined) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const path = new URL(String(url), location.origin).pathname;
+      const at = new URL(String(url), location.origin);
+      const path = at.pathname;
       const method = init?.method ?? "GET";
       if (method !== "GET") {
         const res = write?.(method, path);
@@ -461,7 +473,7 @@ function hub(write?: (method: string, path: string) => Response | undefined) {
       if (path === `${api}/clusters/cl-a/intent/reports`) return json(200, { items: shownIntent ? intentReports : [] });
       if (path === `${api}/clusters/cl-a/apply-requests`) return json(200, { items: shownRequests });
       if (path === `${api}/clusters/cl-a/history`) return json(200, { items: history });
-      if (path === `${api}/clusters/cl-a/upgrade-targets`) return json(200, upgradeTargets);
+      if (path === `${api}/clusters/cl-a/upgrade-targets`) return json(200, at.searchParams.get("kind") === "kubernetes" ? kubeUpgradeTargets : upgradeTargets);
       if (clusterMachines && path === `${api}/clusters/cl-a/machines`) return json(200, { items: clusterMachines });
       if (path === `${api}/clusters/cl-a/upgrade-requests`) return json(200, { items: shownUpgrades });
       if (path.startsWith(`${api}/clusters/cl-a/upgrade-requests/`)) {
@@ -1001,12 +1013,19 @@ describe("the word budget of upgrading", () => {
   const CAPS: Record<string, number> = {
     // The steps: the step bar (ten words) on each, then the step's own; the
     // checks name seven checks, two of them the agent's, each with its words.
-    // Options gains the installer's schematic: its label and two choices.
-    what: 23, version: 48, checks: 118, options: 57, review: 68,
+    // Options gains the installer's schematic: its label and two choices,
+    // and the pauses: a label and three choices where a checkbox was.
+    what: 17, version: 48, checks: 118, options: 58, review: 68,
+    // Kubernetes: the checks name nine, four of them the agent's or nobody's;
+    // options and review say that control planes go first and nothing
+    // reboots, and review that the manifests are left to the owner.
+    "k-version": 36, "k-checks": 140, "k-options": 74, "k-review": 95,
     // The list, and the page of an upgrade in each state: its header, the
     // progress line, the machines' steps, the Details card, and what a
-    // stopped upgrade left with its commands.
-    list: 38, pending: 51, running: 55, paused: 68, done: 51, failed: 108, stopped: 114,
+    // stopped upgrade left with its commands. Running gains Pause after this
+    // machine; a pause between steps says the cluster is whole and what
+    // Continue runs; a Kubernetes request done, what is left to finish.
+    list: 37, pending: 51, running: 59, paused: 64, done: 51, failed: 108, stopped: 114, "step-paused": 80, "k-step-paused": 89, "k-done": 77,
   };
   const manage = { ...alpha, apply: "onRequest", attachment: { ...alpha.attachment, mode: "manage" } };
   const mu = (addr: string, id: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: addr, machineId: id, controlPlane: true, state, fromVersion: "v1.14.5", startedAt: now, ...extra });
@@ -1020,6 +1039,11 @@ describe("the word budget of upgrading", () => {
     ["checks", "/clusters/cl-a/upgrades/new?step=checks&to=v1.14.7", "Checks for Talos v1.14.7 on 3 machines"],
     ["options", "/clusters/cl-a/upgrades/new?step=options&to=v1.14.7", "Options"],
     ["review", "/clusters/cl-a/upgrades/new?step=review&to=v1.14.7", "Review"],
+    // Kubernetes: the same steps, worded for the kind.
+    ["k-version", "/clusters/cl-a/upgrades/new?kind=kubernetes&step=version&to=v1.37.2", "Version"],
+    ["k-checks", "/clusters/cl-a/upgrades/new?kind=kubernetes&step=checks&to=v1.37.2", "Checks for Kubernetes v1.37.2 on 3 machines"],
+    ["k-options", "/clusters/cl-a/upgrades/new?kind=kubernetes&step=options&to=v1.37.2", "Options"],
+    ["k-review", "/clusters/cl-a/upgrades/new?kind=kubernetes&step=review&to=v1.37.2", "Review"],
   ];
   const three = [1, 2, 3].map((i) => ({ ...machine, id: `mc-${i}`, hostname: `alpha-cp-${i}`, addresses: [`10.0.0.${6 + i}`] }));
   it.each(steps)("%s", async (name, path, heading) => {
@@ -1041,7 +1065,26 @@ describe("the word budget of upgrading", () => {
     ["done", "/clusters/cl-a/upgrades/ur-1", [u({ state: "done", endedAt: later, machines: ["10.0.0.7", "10.0.0.8", "10.0.0.9"].map((a, i) => mu(a, `mc-${i + 1}`, "done", { endedAt: later })) })]],
     ["failed", "/clusters/cl-a/upgrades/ur-1", [u({ state: "failed", reason: "rolledBackByTalos", endedAt: later, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "rolledBackByTalos", { reason: "rolledBackByTalos", endedAt: later }), mu("10.0.0.9", "mc-3", "skipped", { reason: "halted" })] })]],
     ["stopped", "/clusters/cl-a/upgrades/ur-1", [u({ state: "canceled", reason: "canceled", cancelRequested: true, canceledBy: { kind: "user", id: "us-1" }, endedAt: later, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "installedNotRebooted", { reason: "canceled", endedAt: later }), mu("10.0.0.9", "mc-3", "skipped", { reason: "canceled" })] })]],
+    // Step mode: paused between steps, with the step Continue runs.
+    ["step-paused", "/clusters/cl-a/upgrades/ur-1", [u({ state: "paused", pauseAfterEachStep: true, nextStep: { machine: "10.0.0.8", machineId: "mc-2", part: "machine" }, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "pending"), mu("10.0.0.9", "mc-3", "pending")] })]],
   ];
+  // Kubernetes: paused before a kubelet, and done with the manifests left to the owner.
+  const kubePages: [string, Record<string, unknown>[]][] = [
+    ["k-step-paused", [u({ kind: "kubernetes", toVersion: "v1.37.2", state: "paused", pauseAfterEachStep: true, nextStep: { machine: "10.0.0.7", machineId: "mc-1", part: "kubelet" }, machines: ["10.0.0.7", "10.0.0.8", "10.0.0.9"].map((a, i) => mu(a, `mc-${i + 1}`, "pending")) })]],
+    ["k-done", [u({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: later, machines: ["10.0.0.7", "10.0.0.8", "10.0.0.9"].map((a, i) => mu(a, `mc-${i + 1}`, "done", { endedAt: later })) })]],
+  ];
+  it.each(kubePages)("%s", async (name, upgrades) => {
+    shownCluster = manage;
+    clusterMachines = three;
+    shownUpgrades = upgrades;
+    hub();
+    const root = await settled("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByRole("heading", { name: "Upgrade Kubernetes to v1.37.2" });
+    const c = countWords(root, { skip: "[data-frame]" });
+    report(`upgrade: ${name}`, c);
+    expect(longSentences(c)).toEqual([]);
+    expect(c.view, name).toBeLessThanOrEqual(CAPS[name] ?? 0);
+  });
   it.each(pages)("%s", async (name, path, upgrades) => {
     shownCluster = manage;
     clusterMachines = three;

@@ -1,12 +1,15 @@
-// A cluster's Talos upgrades (the item "Upgrades" of its tree, only where its
-// agent manages): the newest requests the hub keeps, filtered by state
-// (/clusters/<id>/upgrades), and one request on its own address
-// (/clusters/<id>/upgrades/<request>): its machines in the order the agent
-// takes them, each with its step, version and time, Stop and Resume, and
-// what a stopped upgrade left on a machine with the talosctl command that
-// finishes it. Followed live through the one event stream per tab
-// (upgradeRequest events). The wizard that makes a request is its own
-// screen (ClusterUpgradeNew.tsx, /clusters/<id>/upgrades/new).
+// A cluster's upgrades of Talos and Kubernetes (the item "Upgrades" of its
+// tree, only where its agent manages): the newest requests the hub keeps,
+// filtered by state (/clusters/<id>/upgrades), and one request on its own
+// address (/clusters/<id>/upgrades/<request>): its machines in the order
+// the agent takes them, each with its step, version and time; Pause after
+// this machine, Continue (one step in step mode), Run the rest without
+// pauses and Stop; where a paused request waits and what Continue runs;
+// what a stopped upgrade left on a machine with the command that finishes
+// it, and what a Kubernetes upgrade leaves to its owner. Followed live
+// through the one event stream per tab (upgradeRequest events). The wizard
+// that makes a request is its own screen (ClusterUpgradeNew.tsx,
+// /clusters/<id>/upgrades/new).
 
 import "../styles/config.css";
 import "../styles/apply.css";
@@ -22,17 +25,38 @@ import {
   getGetUpgradeRequestQueryKey,
   getGetUpgradeRequestQueryOptions,
   getListUpgradeRequestsQueryOptions,
+  pauseUpgradeRequest,
   resumeUpgradeRequest,
+  runUpgradeRequestWithoutPauses,
 } from "../api/gen/minosd";
 import type { Cluster, MachineUpgradeProgress, UpgradeProblem, UpgradeRequest, UpgradeRequestState } from "../api/gen/minosd.schemas";
 import { clock, hms, took, underFor } from "../lib/apply";
 import { canOperate, failure } from "../lib/applyStart";
 import { ago, count, plural, utc } from "../lib/format";
-import { leftOn, machineMark, machineReasonWords, machineStep, requestMark, requestReasonWords, requestWhy, upgradeBlocked, upgradeConflictWords, upgradeOpen, upgradeProgress } from "../lib/upgrade";
+import {
+  kindName,
+  leftOn,
+  machineMark,
+  machineReasonWords,
+  machineStep,
+  manifestsLeft,
+  pausedWords,
+  pausesOf,
+  requestMark,
+  requestReasonWords,
+  requestWhy,
+  stepWords,
+  type UpgradeAction,
+  upgradeBlocked,
+  upgradeConflictWords,
+  upgradeOpen,
+  upgradeProgress,
+} from "../lib/upgrade";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
 import { meQuery } from "../shell/session";
 import { CheckWithout } from "../ui/bits";
+import { Cmds } from "../ui/cluster";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { PageHead } from "../ui/head";
@@ -62,7 +86,7 @@ function Page({ c }: { c: Cluster }) {
             <span className="apb">
               <button type="button" className="btn" disabled aria-describedby="up-why">
                 <Icon name="play" />
-                Upgrade Talos…
+                Upgrade…
               </button>
               <span id="up-why" className="fhint">
                 {why}
@@ -71,7 +95,7 @@ function Page({ c }: { c: Cluster }) {
           ) : (
             <Link className="btn primary" to={`/clusters/${c.id}/upgrades/new`}>
               <Icon name="play" />
-              Upgrade Talos…
+              Upgrade…
             </Link>
           )
         }
@@ -162,8 +186,8 @@ function History({ c, filter }: { c: Cluster; filter: string }) {
                   }}
                 >
                   <td>
-                    <Link to={path(r)} onClick={() => seed(r)} className="mono" data-row>
-                      {r.toVersion}
+                    <Link to={path(r)} onClick={() => seed(r)} data-row>
+                      {kindName(r.kind)} <span className="mono">{r.toVersion}</span>
                     </Link>
                   </td>
                   <td>
@@ -224,7 +248,7 @@ function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[
   const reached = r.machines.filter((m) => m.state !== "notChosen");
   const cps = reached.filter((m) => m.controlPlane);
   const ws = reached.filter((m) => !m.controlPlane);
-  const at = r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace(/%$/, " %")} at once` : "one at a time";
+  const at = r.pauseAfterEachStep ? "one at a time, a pause after each" : r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace(/%$/, " %")} at once` : "one at a time";
   return [
     { title: "Control planes, one at a time", ms: cps },
     { title: "First worker, alone", ms: ws.slice(0, 1) },
@@ -242,28 +266,36 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   const head = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const name = (m: MachineUpgradeProgress) => (m.machineId && hosts.get(m.machineId)) || byAddress.get(m.machine) || m.machine;
-  const act = async (what: "stop" | "resume") => {
+  const name = (m: Pick<MachineUpgradeProgress, "machine" | "machineId">) => (m.machineId && hosts.get(m.machineId)) || byAddress.get(m.machine) || m.machine;
+  const act = async (what: Exclude<UpgradeAction, "start">) => {
     if (busy) {
       return;
     }
     setBusy(true);
     setErr("");
     try {
-      const fresh = what === "stop" ? await cancelUpgradeRequest(c.id, r.id) : await resumeUpgradeRequest(c.id, r.id);
+      const call = { stop: cancelUpgradeRequest, resume: resumeUpgradeRequest, pause: pauseUpgradeRequest, rest: runUpgradeRequestWithoutPauses }[what];
+      const fresh = await call(c.id, r.id);
       client.setQueryData(getGetUpgradeRequestQueryKey(c.id, r.id), fresh);
       head.current?.focus();
     } catch (e) {
       const conflict = e instanceof ApiError && e.status === 409 ? (e.problem as UpgradeProblem | undefined)?.conflict : undefined;
-      setErr(conflict !== undefined ? upgradeConflictWords(conflict) : `Not sent: ${failure(e)}.`);
+      setErr(conflict !== undefined ? upgradeConflictWords(conflict, what) : `Not sent: ${failure(e)}.`);
     } finally {
       await client.invalidateQueries({ queryKey: getGetUpgradeRequestQueryKey(c.id, r.id) });
       setBusy(false);
     }
   };
   const pr = upgradeProgress(r.machines);
-  const canStop = operator && open && !r.cancelRequested;
-  const canResume = operator && r.state === "paused" && !r.cancelRequested;
+  const kube = r.kind === "kubernetes";
+  const paused = r.state === "paused";
+  const mayAct = operator && open && !r.cancelRequested;
+  // One way to each thing: a request not in step mode is paused with Pause;
+  // in step mode Continue runs one step and Run the rest ends the pauses.
+  const canPause = mayAct && (r.state === "sent" || r.state === "running") && !r.pauseAfterEachStep;
+  const canResume = mayAct && paused;
+  const canRest = mayAct && r.pauseAfterEachStep;
+  const next = paused && r.nextStep ? stepWords(r.nextStep, name(r.nextStep)) : undefined;
   const at = r.machines.find((m) => machineStep(m.state) !== "");
   const left = useMemo(
     () =>
@@ -273,12 +305,14 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
       }),
     [r, hosts, byAddress, open],
   );
-  const line = stateLine(r, at ? name(at) : undefined);
+  const line = stateLine(r, at ? name(at) : undefined, next);
   const chosen = r.machineIds?.length;
+  const finish = r.state === "done" ? manifestsLeft(r) : undefined;
+  const pauses = pausesOf(r);
   return (
     <div className="ap">
       <PageHead
-        title={`Upgrade ${r.kind === "kubernetes" ? "Kubernetes" : "Talos"} to ${r.toVersion}`}
+        title={`Upgrade ${kindName(r.kind)} to ${r.toVersion}`}
         trail={[{ label: r.toVersion }]}
         badge={<Badge state={r.state} />}
         facts={
@@ -292,13 +326,23 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
             {canResume && (
               <button type="button" className="btn primary" disabled={busy} onClick={() => void act("resume")}>
                 <Icon name="play" />
-                Resume
+                {next ? `Continue: ${next}` : "Continue"}
               </button>
             )}
-            {canStop && (
+            {canRest && (
+              <button type="button" className="btn" disabled={busy} onClick={() => void act("rest")}>
+                Run the rest without pauses
+              </button>
+            )}
+            {canPause && (
+              <button type="button" className="btn" disabled={busy} onClick={() => void act("pause")}>
+                {kube ? "Pause after this step" : "Pause after this machine"}
+              </button>
+            )}
+            {mayAct && (
               <button type="button" className="btn danger" disabled={busy} onClick={() => void act("stop")}>
                 <Icon name="x" />
-                {r.state === "pending" ? "Cancel" : "Stop after this machine"}
+                {r.state === "pending" || paused ? "Cancel" : "Stop after this machine"}
               </button>
             )}
           </>
@@ -367,7 +411,8 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                         const [tone, word] = machineMark(m.state);
                         const step = machineStep(m.state);
                         const live = open && step !== "";
-                        const why = step || machineReasonWords(m.reason);
+                        const isNext = paused && r.nextStep?.machine === m.machine;
+                        const why = isNext && next ? `next: ${next}` : step || machineReasonWords(m.reason);
                         const shown = name(m);
                         return (
                           <tr key={m.machine} className={live ? "now" : tone === "crit" || tone === "warn" ? "bad" : undefined}>
@@ -405,6 +450,14 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
           </section>
         </div>
         <div className="col">
+          {finish && (
+            <Card title="To finish">
+              <div className="cbody left">
+                <p>{finish.says}</p>
+                {finish.command && <Cmds commands={[finish.command]} label="The command that syncs the manifests" />}
+              </div>
+            </Card>
+          )}
           {left.length > 0 && (
             <Card title="Left to finish">
               <div className="cbody left">
@@ -427,7 +480,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                 ["Machines", chosen ? `${plural(chosen, "chosen machine")}` : "every machine"],
                 ["Drain", r.drain ? `yes, up to ${Math.round(r.drainTimeoutSeconds / 60)} min` : "no"],
                 ["Workers at once", <span data-row>{r.workersAtOnce ?? "1"}</span>],
-                ["Pause", r.pauseAfterFirstWorker ? "after the first worker" : "none"],
+                ["Pauses", pauses === "each" ? "after every step" : pauses === "first" ? "after the first worker" : r.runsWithoutPauses ? "none, run without pauses" : "none"],
                 ...(r.allowTwoControlPlanes ? [["Two control planes", "allowed"] as [ReactNode, ReactNode]] : []),
                 ...(r.schematic
                   ? [
@@ -454,8 +507,8 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   );
 }
 
-/** What the request does now, first. */
-function stateLine(r: UpgradeRequest, on: string | undefined): { tone: string; text: string } {
+/** What the request does now, first; next is the step a paused request runs on Continue, in words. */
+function stateLine(r: UpgradeRequest, on: string | undefined, next: string | undefined): { tone: string; text: string } {
   if (upgradeOpen(r) && r.cancelRequested) {
     return { tone: "warn", text: on ? `Stopping: the agent ends ${on}, then begins no other machine.` : "Stopping: the agent begins no other machine." };
   }
@@ -463,15 +516,13 @@ function stateLine(r: UpgradeRequest, on: string | undefined): { tone: string; t
     case "pending":
       return { tone: "", text: "Waiting for the agent to take it." };
     case "sent":
-      return { tone: "", text: "The agent took it: it checks the path and the installer's signature first." };
+      return { tone: "", text: r.kind === "kubernetes" ? "The agent took it: it checks the path and each machine's Talos first." : "The agent took it: it checks the path and the installer's signature first." };
     case "running":
-      return { tone: "", text: on ? `On ${on}.` : "Running." };
+      return { tone: "", text: (on ? `On ${on}.` : "Running.") + (r.pauseAfterEachStep ? " It pauses after this step." : "") };
     case "paused":
-      return { tone: "warn", text: "Paused after the first worker, as asked: resume to go on with the workers." };
+      return { tone: "warn", text: pausedWords(r, next) };
     case "done":
-      return r.kind === "kubernetes"
-        ? { tone: "ok", text: `Components and kubelets run the version. Manifests not synced: run talosctl upgrade-k8s --to ${r.toVersion}.` }
-        : { tone: "ok", text: "Every machine runs the version." };
+      return r.kind === "kubernetes" ? { tone: "ok", text: "Components and kubelets run the version." } : { tone: "ok", text: "Every machine runs the version." };
     case "canceled":
       return { tone: "", text: requestReasonWords("canceled") };
     default:

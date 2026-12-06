@@ -1,12 +1,37 @@
-// The words and rules of a Talos upgrade: every reason of the contract has
-// its words, a version that fails a check cannot be picked, the plan's
-// order, and what a stopped upgrade leaves with its commands.
+// The words and rules of an upgrade of Talos or Kubernetes: every reason of
+// the contract has its words, for each kind; a version that fails a check
+// cannot be picked; the plan's order; where a paused request waits and
+// what Continue runs; what a stopped upgrade leaves with its commands; and
+// what a Kubernetes upgrade leaves to its owner.
 
 import { describe, expect, it } from "vitest";
 
-import { UpgradeCheckReason, UpgradeConflict, UpgradeCreateRule, UpgradeRequestReason, MachineUpgradeState } from "../api/gen/minosd.schemas";
+import { UpgradeCheckReason, UpgradeConflict, UpgradeCreateRule, UpgradeNotChecked, UpgradeRequestReason, MachineUpgradeState } from "../api/gen/minosd.schemas";
 import type { Machine, UpgradeTarget } from "../api/gen/minosd.schemas";
-import { checksLine, checkWords, clusterBlock, failing, leftOn, machineMark, machineReasonWords, plan, requestReasonWords, requestWhy, upgradeBlocked, upgradeConflictWords, upgradeRuleWords, versionMarks } from "./upgrade";
+import {
+  checkSays,
+  checksLine,
+  checkWords,
+  clusterBlock,
+  controlPlanesLeftOut,
+  CHECKS,
+  failing,
+  leftOn,
+  machineMark,
+  machineReasonWords,
+  manifestsLeft,
+  notCheckedRow,
+  pausedWords,
+  pausesOf,
+  plan,
+  requestReasonWords,
+  requestWhy,
+  stepWords,
+  upgradeBlocked,
+  upgradeConflictWords,
+  upgradeRuleWords,
+  versionMarks,
+} from "./upgrade";
 
 const pass = { result: "pass", reason: "supported" } as const;
 const target = (over: Partial<UpgradeTarget["checks"]> = {}, rest: Partial<UpgradeTarget> = {}): UpgradeTarget => ({
@@ -17,8 +42,8 @@ const target = (over: Partial<UpgradeTarget["checks"]> = {}, rest: Partial<Upgra
   ...rest,
 });
 
-const machine = (id: string, host: string, role: "controlplane" | "worker", talos = "v1.14.5"): Machine => ({
-  id, clusterId: "cl-a", hostname: host, role, stage: "running", ready: true, addresses: [`10.0.0.${id.slice(3)}`], lastSeenAt: "2026-12-04T00:00:00Z", versions: { talos, extensions: [] },
+const machine = (id: string, host: string, role: "controlplane" | "worker", talos = "v1.14.5", kubelet = "v1.36.3"): Machine => ({
+  id, clusterId: "cl-a", hostname: host, role, stage: "running", ready: true, addresses: [`10.0.0.${id.slice(3)}`], lastSeenAt: "2026-12-04T00:00:00Z", versions: { talos, kubelet, extensions: [] },
 });
 
 describe("the words of each closed list", () => {
@@ -28,6 +53,29 @@ describe("the words of each closed list", () => {
       expect(w, r).not.toContain("The hub says");
       expect(w.length, r).toBeGreaterThan(10);
     }
+  });
+  it("every check reason has its own words for Kubernetes too, on every check", () => {
+    for (const k of CHECKS) {
+      for (const r of Object.values(UpgradeCheckReason)) {
+        const w = checkSays(k, { result: "pass", reason: r, machines: 2 }, "v1.37.2", "kubernetes");
+        expect(w, `${k} ${r}`).not.toContain("The hub says");
+      }
+    }
+    expect(checkSays("path", { result: "fail", reason: "wouldDowngrade", machines: 2 }, "v1.36.5", "kubernetes")).toBe("2 machines run a newer Kubernetes: this would take them back.");
+    expect(checkSays("kubernetes", { result: "fail", reason: "notSupported", machines: 1 }, "v1.38.1", "kubernetes")).toBe("The Talos of 1 machine does not support Kubernetes v1.38.1: upgrade Talos first.");
+    expect(checkSays("kubernetes", { result: "pass", reason: "supported" }, "v1.14.7", "talos", "v1.35.1")).toBe("Kubernetes v1.35.1 is supported by Talos v1.14.7.");
+    expect(checksLine(target({ kubernetes: { result: "fail", reason: "notSupported", machines: 3 } }, { version: "v1.38.1" }), "kubernetes")).toBe(
+      "Talos supports it: The Talos of 3 machines does not support Kubernetes v1.38.1: upgrade Talos first.",
+    );
+  });
+  it("what the hub does not check: each has its words and who checks it; the dry run only for a version fit for a command", () => {
+    for (const k of Object.values(UpgradeNotChecked)) {
+      expect(notCheckedRow(k, "v1.37.2").says, k).not.toBe("Not checked by the hub.");
+    }
+    expect(notCheckedRow("removedApis", "v1.37.2")).toEqual({ by: "NOT CHECKED", name: "Removed APIs", says: "A dry run shows them:", command: "talosctl upgrade-k8s --to v1.37.2 --dry-run" });
+    expect(notCheckedRow("removedFlags", "v1.37.2 && x").command).toBeUndefined();
+    expect(notCheckedRow("removedFlags", "v1.37.2 && x").says).toBe("Nobody in minosd checks them.");
+    expect(notCheckedRow("installer", "v1.14.7").by).toBe("AGENT");
   });
   it("counts the machines a reason is about", () => {
     expect(checkWords({ result: "fail", reason: "notSupported", machines: 3 }, "v1.16.0")).toBe("Talos does not support the step to v1.16.0 from the version of 3 machines.");
@@ -147,15 +195,62 @@ describe("what a stopped upgrade leaves", () => {
     const w = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "tryRolledBack" }, "v1.37.3", "w-1", true, true);
     expect(w?.says).toContain("so its node stays cordoned");
   });
-  it("a machine done whose node stays cordoned: give it back by its node's name", () => {
-    for (const reason of ["nodeReplaced", "cordonKept"]) {
-      const l = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "done", reason }, "v1.14.7", "w-1", false);
-      expect(l?.commands, reason).toEqual(["kubectl uncordon w-1"]);
-      expect(l?.says, reason).toContain("stays cordoned");
+  it("a machine done whose node is another Node at its address: it stays cordoned, give it back by its name", () => {
+    const l = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "done", reason: "nodeReplaced" }, "v1.14.7", "w-1", false);
+    expect(l?.commands).toEqual(["kubectl uncordon w-1"]);
+    expect(l?.says).toContain("stays cordoned");
+  });
+  it("a cordon the agent cannot say is its own, on any machine: a node may be left cordoned, check it, then uncordon it", () => {
+    for (const state of ["done", "alreadyAt", "failed"] as const) {
+      const l = leftOn({ machine: "10.0.0.8", controlPlane: false, state, reason: "cordonKept" }, "v1.14.7", "w-1", false);
+      expect(l?.says, state).toBe("A node may be left cordoned: check it with kubectl get node, and uncordon it if it is.");
+      expect(l?.commands, state).toEqual(["kubectl get node w-1", "kubectl uncordon w-1"]);
     }
+    expect(machineReasonWords("cordonKept")).toContain("may be left cordoned");
   });
   it("nothing for a machine done", () => {
     expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "done" }, "v1.14.7", "w-1", true)).toBeUndefined();
+  });
+});
+
+describe("Kubernetes", () => {
+  const ms = [machine("mc-1", "cp-1", "controlplane", "v1.14.5", "v1.37.2"), machine("mc-2", "cp-2", "controlplane"), machine("mc-3", "w-1", "worker"), machine("mc-4", "w-2", "worker", "v1.14.5", "1.37.2")];
+  it("the plan passes over workers whose kubelet runs the version, never a control plane", () => {
+    const p = plan(ms, "v1.37.2", "1", "kubernetes");
+    expect(p.steps.map((s) => s.machines.map((m) => m.hostname))).toEqual([["cp-1"], ["cp-2"], ["w-1"]]);
+    expect(p.already.map((m) => m.hostname)).toEqual(["w-2"]);
+  });
+  it("a request that names machines must name every control plane not on the version", () => {
+    expect(controlPlanesLeftOut(ms, ["mc-3"], "v1.37.2").map((m) => m.hostname)).toEqual(["cp-2"]);
+    expect(controlPlanesLeftOut(ms, ["mc-3", "mc-2"], "v1.37.2")).toEqual([]);
+  });
+  it("a request done leaves the manifests, with the command only for a version fit for it; nothing for Talos", () => {
+    expect(manifestsLeft({ kind: "kubernetes", toVersion: "v1.37.2" })?.command).toBe("talosctl upgrade-k8s --to v1.37.2");
+    expect(manifestsLeft({ kind: "kubernetes", toVersion: "v1.37.2\nrm" })?.command).toBeUndefined();
+    expect(manifestsLeft({ kind: "talos", toVersion: "v1.14.7" })).toBeUndefined();
+  });
+});
+
+describe("pauses and steps", () => {
+  it("a step in words", () => {
+    expect(stepWords({ part: "kubelet" }, "cp-1")).toBe("the kubelet of cp-1");
+    expect(stepWords({ part: "controlPlaneImages" }, "cp-2")).toBe("the control-plane images of cp-2");
+    expect(stepWords({ part: "machine" }, "w-1")).toBe("w-1");
+  });
+  it("a paused request says the cluster is whole and what Continue runs", () => {
+    expect(pausedWords({ pauseAfterEachStep: true, kind: "talos" }, "cp-3")).toBe("Paused between steps: no node is cordoned, no machine is being changed, nothing times out. Continue runs cp-3, then it pauses again.");
+    expect(pausedWords({ pauseAfterEachStep: true, kind: "kubernetes" }, undefined)).toContain("no change is being tried");
+    expect(pausedWords({ pauseAfterEachStep: false, kind: "talos" }, undefined)).toContain("after the first worker");
+  });
+  it("the pauses a request runs with: a run without pauses ends the first worker's", () => {
+    expect(pausesOf({ pauseAfterEachStep: true, pauseAfterFirstWorker: true, runsWithoutPauses: false })).toBe("each");
+    expect(pausesOf({ pauseAfterEachStep: false, pauseAfterFirstWorker: true, runsWithoutPauses: false })).toBe("first");
+    expect(pausesOf({ pauseAfterEachStep: false, pauseAfterFirstWorker: true, runsWithoutPauses: true })).toBe("none");
+  });
+  it("a refusal names what was asked", () => {
+    expect(upgradeConflictWords("ended", "stop")).toBe("It ended before the stop arrived: nothing to stop.");
+    expect(upgradeConflictWords("ended", "pause")).toBe("It has ended: nothing to pause or run.");
+    expect(upgradeConflictWords("agentCannotStep", "pause")).toBe("The agent does not run upgrades step by step: update the agent first.");
   });
 });
 
