@@ -65,7 +65,8 @@ rebooted.
   request not in step mode yet and a run without pauses of a request that
   is not paused need that word in the agent's current session (409 `agentCannotStep` otherwise); an agent
   without it is never offered a request in step mode. A pause after the
-  first worker works as before with every agent.
+  first worker needs no new word and is offered to every agent; an agent
+  of this release holds it to the same rule as every pause (below).
 
 ## Consequences
 
@@ -74,9 +75,13 @@ rebooted.
 - A paused request holds its cluster without an end in time: no other
   upgrade request, apply request or agent update is made on that cluster
   until it is resumed to its end or canceled.
-- A request in step mode whose agent finds a cordon it cannot give back
-  (another Node at the address, or a cordon an earlier agent did not name)
-  ends rather than pause. Uncordon the node by hand once checked and make
-  the request again.
+- A request whose agent finds a cordon it cannot give back (another Node
+  at the address, or a cordon an earlier agent did not name) ends rather
+  than pause, in step mode and at the pause after the first worker alike:
+  a first worker that ended done with its cordon kept (`cordonKept`,
+  `nodeReplaced`) now ends the request at that pause (the next machine is
+  skipped, `unexpected`), where an agent of an earlier release paused with
+  the node cordoned and went on after the resume. Uncordon the node by
+  hand once checked and make the request again.
 - A takeover pauses again, so a resume given just before the agent's
   session changed may have to be given once more.
