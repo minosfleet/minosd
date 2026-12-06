@@ -47,8 +47,10 @@ type entry struct {
 	// only a Node of that UID is uncordoned. "" for none.
 	nodeUID string
 	// kept says why a cordon the request may have made stays: nodeReplaced
-	// (the Node at the address has another UID) or cordonKept (the session
-	// taken over did not say which Node it cordoned). "" for none.
+	// (the Node at the address has another UID) or cordonKept (the cordon is
+	// not known to be the request's: the session taken over did not say
+	// which Node it cordoned, or did not hear its cordon's answer). "" for
+	// none.
 	kept Reason
 	// rebootAsked says that the machine was asked to reboot, in this run or
 	// by the session taken over (rebooting, checking), and that Talos did

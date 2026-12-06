@@ -1760,8 +1760,12 @@ when its number is higher than every one it took of the request in that
 session, so that a late copy of an older report never moves a machine
 back, and answers the older one as taken. A machine done whose node stays
 cordoned says `nodeReplaced` (the Node at its address is not the one the
-request cordoned) or `cordonKept` (an agent of an earlier release did not
-say which Node it cordoned): uncordon it with `kubectl` once checked. A `resume` reaches a paused agent in the reply of
+request cordoned) or `cordonKept` (the cordon is not known to be the
+request's: an agent of an earlier release did not say which Node it
+cordoned, or an earlier session did not hear the answer to its cordon;
+on a machine found at the version, or on the only node that takes pods,
+the node is not read and may not be cordoned at all): check it, and
+uncordon it with `kubectl` if it is. A `resume` reaches a paused agent in the reply of
 its next poll in that session; if the session is gone nothing takes it
 until a new session of the agent takes the request over. A paused request
 never fails `agentLost` by time unless a caller asked to cancel it. A request still `pending` after thirty minutes fails
