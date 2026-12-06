@@ -45,9 +45,11 @@ Each release upgrades in place from the previous one. Every version has
 
 - The store's schema moves to version 32 at the hub's start (two columns
   of upgrade requests).
-- Update the hub before the agent. A hub of an earlier release takes the
-  reports of this agent in the order they come; this hub takes those of an
-  earlier agent so too. A node an earlier agent cordoned in a run that an
+- Update the hub before the agent. A hub of an earlier release refuses a
+  report of this agent that names a machine `nodeReplaced` or `cordonKept`:
+  the agent then calls the run off and the request ends `agentLost`, with
+  nothing further changed. This hub takes the reports of an earlier agent
+  in the order they come, as before. A node an earlier agent cordoned in a run that an
   agent of this release takes over stays cordoned (`cordonKept`).
 
 ## 0.2.0-alpha.7

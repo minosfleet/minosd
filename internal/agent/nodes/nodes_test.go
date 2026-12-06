@@ -384,6 +384,19 @@ func TestUncordonOnlyTheNodeCordoned(t *testing.T) {
 	}
 }
 
+// TestUncordonAReplacedSchedulableNode: a Node registered again during the
+// reboot, so another UID and schedulable, leaves nothing to give back: no
+// error and no patch.
+func TestUncordonAReplacedSchedulableNode(t *testing.T) {
+	c := newCluster(t, node("worker-1", "10.0.1.11", false))
+	if err := newNodes(t, c).Uncordon(context.Background(), machine, uidOf("worker-1-before")); err != nil {
+		t.Errorf("a schedulable Node of another UID: %v", err)
+	}
+	if len(c.patches()) != 0 {
+		t.Errorf("patched: %q", c.patches())
+	}
+}
+
 func TestReady(t *testing.T) {
 	ready := node("worker-1", "10.0.1.11", false)
 	notReady := node("worker-2", "10.0.1.12", false)
