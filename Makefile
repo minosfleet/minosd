@@ -1628,14 +1628,15 @@ release-publish: $(GORELEASER) $(SYFT) $(COSIGN) web-build
 #                                 while the repository is public
 #   make release-refs-check       the image and chart names in the chart, the
 #                                 Makefile, the release scripts, minosctl and
-#                                 the documentation agree (part of make check)
+#                                 the documentation agree (part of check-contract,
+#                                 so of every pull request)
 RELEASE_IMAGES_ENV = HELM=$(CURDIR)/$(HELM) SYFT=$(CURDIR)/$(SYFT) KO=$(CURDIR)/$(KO) \
   MAKE="$(MAKE)" MINOSD_VERSION=$(MINOSD_VERSION)
 RELEASE_IMAGES_DEPS = $(HELM) $(SYFT) $(KO) image-build agent-image-build agent-manage-image-build
 REHEARSE_REGISTRY_IMAGE := docker.io/library/registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
 
 .PHONY: release-images-snapshot release-images-rehearse release-images-publish release-refs-check
-check: release-refs-check
+check-contract: release-refs-check
 
 release-images-snapshot: $(RELEASE_IMAGES_DEPS)
 	$(RELEASE_IMAGES_ENV) build/release/images.sh snapshot
