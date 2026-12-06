@@ -18,6 +18,9 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 		PauseAfterFirstWorker: o.PauseAfterFirstWorker, AllowTwoControlPlanes: o.AllowTwoControlPlanes,
 		Schematic: o.Schematic, SchematicOverride: o.SchematicOverride,
 	}
+	if o.Kubernetes {
+		r.Kind = KindKubernetes
+	}
 	// Last and resumed say something only of a takeover. A takeover whose
 	// Last is empty runs as a new request: every machine pending.
 	if !o.Takeover {

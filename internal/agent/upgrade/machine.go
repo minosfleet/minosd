@@ -44,6 +44,9 @@ func (r *run) execute(ctx context.Context) Report {
 	if len(r.req.Last) > 0 && workersDone > 0 && left && !r.pause(ctx) {
 		return r.finish()
 	}
+	if r.req.Kind == KindKubernetes && !r.kubeFirst(ctx) {
+		return r.finish()
+	}
 	for _, en := range cps {
 		if !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
 			return r.finish()
@@ -149,6 +152,12 @@ func (r *run) stopAll(why Reason) {
 		case Pending:
 			en.step.State, en.step.Reason = Skipped, why
 		case Installed, Cordoned, Draining:
+			if r.req.Kind == KindKubernetes {
+				// Nothing was installed: the machine keeps what its
+				// confirmed changes moved, and its node its cordon.
+				en.step.State, en.step.Reason = Failed, why
+				continue
+			}
 			en.step.State, en.step.Reason = InstalledNotRebooted, why
 		default:
 			en.step.State, en.step.Reason = Failed, why
@@ -271,6 +280,9 @@ func (r *run) fail(en *entry, s State, why Reason) bool {
 // call-off ends it where it stands; from the reboot on it runs to its end,
 // so that its node is uncordoned when the machine passes its gates.
 func (r *run) machine(ctx context.Context, en *entry) (ok bool) {
+	if r.req.Kind == KindKubernetes {
+		return r.kubeMachine(ctx, en)
+	}
 	e := r.e
 	defer func() {
 		if recover() != nil {
@@ -377,7 +389,7 @@ func (r *run) install(ctx context.Context, en *entry) (reached, ok bool) {
 	e.cfg.Log.Info("agent: upgrade: installing the version on a machine", "machine", en.addr, "installer", en.inst.digest)
 	ref := en.inst.ref()
 	pctx, cancel := context.WithTimeout(ctx, e.cfg.PullTimeout)
-	err = t.Pull(pctx, en.addr, ref)
+	err = t.Pull(pctx, en.addr, ref, false)
 	cancel()
 	if err != nil {
 		return false, r.fail(en, Failed, ReasonPull)
@@ -484,6 +496,11 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 // may have cordoned its node, installedNotRebooted with why. The node the
 // run cordoned is given back when the run ends (giveBack).
 func (r *run) giveUp(_ context.Context, en *entry, why Reason) bool {
+	if r.req.Kind == KindKubernetes {
+		// A Kubernetes upgrade installs nothing: the machine ends failed,
+		// with what its confirmed changes moved.
+		return r.fail(en, Failed, why)
+	}
 	return r.fail(en, InstalledNotRebooted, why)
 }
 
@@ -538,6 +555,32 @@ func (r *run) giveBack() {
 	r.mu.Unlock()
 	for _, en := range kept {
 		r.keptCordon(en)
+	}
+	// A Kubernetes machine whose kubelet was tried and that did not end
+	// done keeps its cordon: the kubelet Talos took back, or the one that
+	// may still run, is not known to be healthy. Said, with the command.
+	if r.req.Kind != KindKubernetes {
+		return
+	}
+	r.mu.Lock()
+	type stays struct {
+		addr, name string
+		why        Reason
+	}
+	var tried []stays
+	for _, en := range r.entries {
+		if en.uncordon && en.rebootAsked && en.step.State != Done {
+			name := en.hostname
+			if name == "" {
+				name = "<the Node at " + en.addr + ">"
+			}
+			tried = append(tried, stays{en.addr, name, en.step.Reason})
+		}
+	}
+	r.mu.Unlock()
+	for _, m := range tried {
+		r.e.cfg.Log.Warn("agent: upgrade: the machine's kubelet was tried and the machine did not end done; its node stays cordoned; uncordon it by hand once checked", "machine", m.addr,
+			"reason", string(m.why), "command", "kubectl uncordon "+m.name)
 	}
 }
 

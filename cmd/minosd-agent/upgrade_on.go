@@ -49,24 +49,35 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 			return nil, err
 		}
 	}
-	u.cfg = upgrade.Config{
+	u.cfg = upgradeConfig(n, checker, func(ctx context.Context) error {
+		// One authenticated request as the agent's account: its own Lease,
+		// which its Role lets it read.
+		_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
+		return err
+	}, log)
+	u.address = func(ctx context.Context) (string, error) { return nodes.OwnAddress(ctx, client, u.own) }
+	return u, nil
+}
+
+// upgradeConfig is the engine's configuration as the command makes it,
+// from what only a pod has: the nodes, the installer's signature checker
+// and the Kubernetes API's answer.
+func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, answers func(context.Context) error, log *slog.Logger) upgrade.Config {
+	return upgrade.Config{
 		Open: func(ctx context.Context) (upgrade.Talos, error) {
 			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "")
 		},
-		Nodes:    n,
-		Registry: upgrade.NewRegistry(nil),
-		Verifier: checker,
-		// One authenticated request as the agent's account: its own Lease,
-		// which its Role lets it read.
-		APIAnswers: func(ctx context.Context) error {
-			_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
-			return err
-		},
+		Nodes:       n,
+		Registry:    upgrade.NewRegistry(nil),
+		Verifier:    checker,
+		APIAnswers:  answers,
 		Log:         log,
 		MaxMachines: run.MaxMachines,
+		// A Kubernetes upgrade changes a machine's configuration through
+		// the apply engine's client and builder.
+		OpenConfigs: openConfigs,
+		Images:      images{},
 	}
-	u.address = func(ctx context.Context) (string, error) { return nodes.OwnAddress(ctx, client, u.own) }
-	return u, nil
 }
 
 // podFromEnv is the agent's own pod as the Downward API gives it to the

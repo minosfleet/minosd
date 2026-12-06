@@ -1,0 +1,77 @@
+//go:build manage
+
+package main
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/apply"
+	"github.com/minosfleet/minosd/internal/agent/upgrade"
+)
+
+// applyTalos is an apply.Talos that keeps what Apply was asked; any other
+// call panics.
+type applyTalos struct {
+	apply.Talos
+	mode   apply.Mode
+	window time.Duration
+	node   string
+	err    error
+}
+
+func (a *applyTalos) Apply(_ context.Context, node string, _ []byte, mode apply.Mode, window time.Duration) error {
+	a.node, a.mode, a.window = node, mode, window
+	return a.err
+}
+
+// A Kubernetes upgrade's try is Talos's try mode with the window asked,
+// and its keep is the no-reboot mode with no window: the apply engine's
+// two modes and no other. A locked configuration is the engine's word.
+func TestTheKubernetesConfigsUseTheApplyModes(t *testing.T) {
+	a := &applyTalos{}
+	c := configs{a}
+	if err := c.Apply(context.Background(), "10.0.0.2", []byte("x"), true, 7*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if a.mode != apply.ModeTry || a.window != 7*time.Minute || a.node != "10.0.0.2" {
+		t.Errorf("a try: mode %v, window %v, node %q", a.mode, a.window, a.node)
+	}
+	if err := c.Apply(context.Background(), "10.0.0.2", []byte("x"), false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if a.mode != apply.ModeNoReboot || a.window != 0 {
+		t.Errorf("a keep: mode %v, window %v", a.mode, a.window)
+	}
+	a.err = apply.ErrLocked
+	if err := c.Apply(context.Background(), "10.0.0.2", []byte("x"), true, time.Minute); !errors.Is(err, upgrade.ErrConfigLocked) {
+		t.Errorf("locked: %v", err)
+	}
+	a.err = errors.New("refused")
+	if err := c.Apply(context.Background(), "10.0.0.2", []byte("x"), true, time.Minute); err == nil || errors.Is(err, upgrade.ErrConfigLocked) {
+		t.Errorf("refused: %v", err)
+	}
+}
+
+// The engine the command makes can run a Kubernetes upgrade: its
+// configurations through the apply engine's client and its images through
+// the apply engine's builder.
+func TestTheUpgradeConfigReachesConfigurations(t *testing.T) {
+	cfg := upgradeConfig(nil, nil, nil, nil)
+	if cfg.OpenConfigs == nil {
+		t.Error("no way to a machine's configuration: a Kubernetes upgrade cannot run")
+	}
+	if _, ok := cfg.Images.(images); !ok {
+		t.Errorf("images %T, want the apply engine's builder", cfg.Images)
+	}
+}
+
+// The manage build says on the link that it runs upgrade requests of kind
+// kubernetes.
+func TestTheManageBuildSaysItUpgradesKubernetes(t *testing.T) {
+	if !linkConfig(options{}, nil, nil).UpgradesKubernetes {
+		t.Error("the manage build does not say upgrade_kubernetes")
+	}
+}

@@ -106,3 +106,11 @@ func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
 		t.Logf("the observe binary links %d symbols %q of the Talos library, which nothing of the agent calls", count(obs, lib), lib)
 	}
 }
+
+// The observe build never says on the link that it runs upgrade requests
+// of kind kubernetes.
+func TestTheObserveBuildSaysNoKubernetesUpgrade(t *testing.T) {
+	if linkConfig(options{}, nil, nil).UpgradesKubernetes {
+		t.Error("the observe build says upgrade_kubernetes")
+	}
+}

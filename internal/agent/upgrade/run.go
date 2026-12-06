@@ -52,7 +52,9 @@ type entry struct {
 	// onlyNode says that the machine's node is the cluster's only Ready,
 	// schedulable node: it was neither cordoned nor drained.
 	onlyNode bool
-	step     MachineStep
+	// kube are, for a Kubernetes upgrade, the machine's fields to move.
+	kube []kubeChange
+	step MachineStep
 }
 
 // installer is an installer image, by its digest, whose signature passed.
@@ -143,7 +145,7 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	// Machines the session taken over left in a step are judged before
 	// anything is planned: a control plane still booting is not read for
 	// the plan.
-	if !r.inflight(ctx) {
+	if r.req.Kind == KindTalos && !r.inflight(ctx) {
 		return r.finish()
 	}
 	// The plan reads through a client opened now: the wait above can be
@@ -285,6 +287,11 @@ func (r *run) takeover() (*entry, Reason) {
 		en.step.State, en.step.Reason, en.last = s.State, s.Reason, s.State
 		en.takenCordonedByRun = s.Reason == ReasonCordonedByRun
 		en.rebootAsked = s.State == Rebooting || s.State == Checking
+		if r.req.Kind == KindKubernetes {
+			// A kubelet change may have been sent: its node's cordon is
+			// given back only when the machine ends done.
+			en.rebootAsked = s.State == UpgradingKubelet
+		}
 		// The node the session taken over cordoned is the run's, when it
 		// said which Node it was: given back when the machine ends before
 		// its reboot, uncordoned when it ends done, each only while the

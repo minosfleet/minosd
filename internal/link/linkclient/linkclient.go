@@ -171,14 +171,21 @@ type Config struct {
 	// PingAfter and PingTimeout are the health check of a connection to
 	// the hub (pingAfter and pingTimeout when zero); tests shorten them.
 	PingAfter, PingTimeout time.Duration
+	// UpgradesKubernetes says that this build runs upgrade requests of
+	// kind kubernetes: its Hello says so with its upgrade requests, and it
+	// takes an offer of that kind. Only the manage build sets it.
+	UpgradesKubernetes bool
 }
 
 // Client is one agent's end of the link.
 type Client struct {
 	clusterID string
-	roots     *x509.CertPool
-	store     IdentityStore
-	now       func() time.Time
+	// kubernetes says that this build runs upgrade requests of kind
+	// kubernetes (Config.UpgradesKubernetes).
+	kubernetes bool
+	roots      *x509.CertPool
+	store      IdentityStore
+	now        func() time.Time
 
 	enrolTransport, linkTransport *http.Transport
 	enrolment                     linkv1alpha1connect.AgentEnrolmentClient
@@ -258,7 +265,7 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{clusterID: cfg.ClusterID, roots: roots, store: cfg.Store, now: cfg.Now}
+	c := &Client{clusterID: cfg.ClusterID, roots: roots, store: cfg.Store, now: cfg.Now, kubernetes: cfg.UpgradesKubernetes}
 	if c.now == nil {
 		c.now = time.Now
 	}
@@ -700,6 +707,8 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		// schematic.
 		UpgradeRequests:  h.Manage && h.Upgrades,
 		UpgradeSchematic: h.Manage && h.Upgrades,
+		// And of kind kubernetes, by a build that runs them.
+		UpgradeKubernetes: h.Manage && h.Upgrades && c.kubernetes,
 	}))
 	if err != nil {
 		return Session{}, try.failed("hello", true, err)

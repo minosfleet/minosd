@@ -191,7 +191,7 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		return updateOffer(r.Update)
 	case *linkv1alpha1.ApplyPollResponse_Upgrade:
 		if upgrades {
-			return upgradeOffer(r.Upgrade)
+			return upgradeOffer(r.Upgrade, c.kubernetes)
 		}
 	case *linkv1alpha1.ApplyPollResponse_UpgradeResume:
 		if upgrades {

@@ -1,0 +1,1107 @@
+package upgrade
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/siderolabs/talos/pkg/machinery/api/machine"
+	"github.com/siderolabs/talos/pkg/machinery/compatibility"
+	"golang.org/x/mod/semver"
+)
+
+// A Kubernetes upgrade (Request.Kind KindKubernetes) moves the image
+// fields of a machine's configuration, as talosctl upgrade-k8s patches
+// them, and never the bootstrap manifests (kube-proxy's DaemonSet and the
+// add-ons Talos renders stay as they are until the owner's
+// talosctl upgrade-k8s).
+//
+// Before any machine changes (kubePlan): every member's Talos supports the
+// target by the machinery's compatibility tables; the target is the same
+// minor as the lowest version any API server, controller manager,
+// scheduler or kubelet of the cluster runs, or the next; no chosen
+// machine runs anything newer than the target; a control plane not chosen
+// already runs the target in every component; each chosen machine's change
+// of each field is built from its own configuration. Removed APIs are not
+// checked.
+//
+// Per machine (kubeMachine), control planes one at a time, a first worker
+// alone, workers in batches and the agent's own machine last: the target
+// images are pulled; on a control plane the API server, then the
+// controller manager, then the scheduler, each one change waited on until
+// its static pod runs the target and is Ready; then the kube-proxy field;
+// then, after a check that every control plane's API server runs at least
+// the target's minor, a cordon and a drain when the request asks for
+// them, and the kubelet, waited on until Talos's kubelet service runs the
+// target healthy and the Node says the target, Ready, with a heartbeat
+// newer than the one read before the change. A minor step on a cluster of
+// several control planes, or whose agent runs on a control plane, first
+// moves the components of every chosen control plane, so that no kubelet
+// is ever newer than an API server.
+//
+// Each change keeps the image's registry and repository and changes only
+// its tag (a kubelet's -fat or -slim kept), in the field the machine holds
+// (v1alpha1, or the 1.14 Kube*Config document). It is built from the
+// machine's configuration as it runs, read again right before it is sent,
+// tried in Talos's try mode, and confirmed only after its gates passed
+// Stable reads in a row with the window's margin left; a gate that does not
+// pass leaves the try to Talos, which takes it back at the window's end,
+// and stops the request. Nothing of a configuration leaves the engine.
+
+// component is a field a Kubernetes upgrade moves.
+type component struct {
+	// name is the field's name for Images.
+	name  string
+	state State
+	// pod is the start of the id of the component's static pod; "" for
+	// one that is not a static pod.
+	pod string
+	// cri says that the image is pulled where the kubelet's pods find it.
+	cri bool
+}
+
+var (
+	compAPIServer         = component{"apiServer", UpgradingAPIServer, "kube-system/kube-apiserver-", true}
+	compControllerManager = component{"controllerManager", UpgradingControllerManager, "kube-system/kube-controller-manager-", true}
+	compScheduler         = component{"scheduler", UpgradingScheduler, "kube-system/kube-scheduler-", true}
+	compProxy             = component{"kubeProxy", SettingKubeProxy, "", false}
+	compKubelet           = component{"kubelet", UpgradingKubelet, "", false}
+)
+
+// controlPlaneComponents are a control plane's static pods, in the order
+// they are moved, as talosctl upgrade-k8s moves them.
+var controlPlaneComponents = []component{compAPIServer, compControllerManager, compScheduler}
+
+// kubeChange is one field of a machine to move: from the image it names to
+// want.
+type kubeChange struct {
+	c    component
+	from string
+	want string
+}
+
+// Configs reads a machine's configuration and changes it. Its errors are
+// classes; nothing Talos says leaves it.
+type Configs interface {
+	// Active is the configuration the machine runs, secrets included.
+	Active(ctx context.Context, node string) ([]byte, error)
+	// Stored is the configuration the machine keeps; found is false when
+	// it keeps none since its boot.
+	Stored(ctx context.Context, node string) (raw []byte, found bool, err error)
+	// ActiveVersion is the version of the active configuration's
+	// resource: 1 after a boot, before any apply.
+	ActiveVersion(ctx context.Context, node string) (uint64, error)
+	// Apply sends a whole configuration: with try, in Talos's try mode,
+	// taken back after window unless an apply without try keeps it;
+	// without, in the mode that applies without a reboot and keeps it.
+	// ErrConfigLocked when the machine was applying another.
+	Apply(ctx context.Context, node string, cfg []byte, try bool, window time.Duration) error
+	Close() error
+}
+
+// ErrConfigLocked is Configs.Apply's answer while the machine applies
+// another configuration.
+var ErrConfigLocked = errors.New("upgrade: the machine is applying another configuration")
+
+// Images reads and changes the image fields of a configuration, in memory.
+type Images interface {
+	// Image is the image the configuration names for the field, "" when
+	// the field is not set.
+	Image(raw []byte, field string) (string, error)
+	// Build is the configuration with the field set to image, and nothing
+	// else changed.
+	Build(raw []byte, field, image string) ([]byte, error)
+	// Same says whether two configurations hold the same leaves.
+	Same(a, b []byte) bool
+}
+
+// tried is a change this process tried on a machine and has not seen kept
+// or taken back: the configuration before it, the one sent, when, its
+// window, the field, and the kubelet heartbeat read before a kubelet
+// change. In memory only.
+type tried struct {
+	field     string
+	before    []byte
+	sent      []byte
+	at        time.Time
+	window    time.Duration
+	heartbeat time.Time
+}
+
+func (e *Engine) triedOn(node string) *tried {
+	e.triesMu.Lock()
+	defer e.triesMu.Unlock()
+	return e.tries[node]
+}
+
+func (e *Engine) remember(node string, t *tried) {
+	e.triesMu.Lock()
+	defer e.triesMu.Unlock()
+	e.tries[node] = t
+}
+
+func (e *Engine) forget(node string) {
+	e.triesMu.Lock()
+	defer e.triesMu.Unlock()
+	delete(e.tries, node)
+}
+
+// kubeTagForm is an image tag of a Kubernetes version a change moves: the
+// version, and for a kubelet image one of Talos's suffixes.
+var kubeTagForm = regexp.MustCompile(`^(v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-(alpha|beta|rc)\.(0|[1-9][0-9]{0,2}))?)(-fat|-slim)?$`)
+
+// splitImage is an image named by a tag of a version: its registry and
+// repository, its version, and its suffix (-fat or -slim). ok is false for
+// an image pinned by digest or whose tag is not a version.
+func splitImage(image string) (repo, version, suffix string, ok bool) {
+	if strings.Contains(image, "@") {
+		return "", "", "", false
+	}
+	i := strings.LastIndex(image, ":")
+	if i <= 0 || i < strings.LastIndex(image, "/") {
+		return "", "", "", false
+	}
+	m := kubeTagForm.FindStringSubmatch(image[i+1:])
+	if m == nil {
+		return "", "", "", false
+	}
+	return image[:i], m[1], m[8], true
+}
+
+// sameRepository says whether image is want's repository, with its
+// suffix, on a version not after target: a field the plan read, or one a
+// try of this request had moved, that Talos took back since.
+func sameRepository(image, want, target string) bool {
+	repo, v, suffix, ok := splitImage(image)
+	wrepo, _, wsuffix, wok := splitImage(want)
+	return ok && wok && repo == wrepo && suffix == wsuffix && semver.Compare(v, target) <= 0
+}
+
+// imageVersion is the Kubernetes version an image runs, also one pinned by
+// digest: the version of its tag, without a suffix; "" when its tag is not
+// a version.
+func imageVersion(image string) string {
+	i := strings.LastIndex(image, ":v")
+	if i < 0 {
+		return ""
+	}
+	tag := image[i+1:]
+	if j := strings.Index(tag, "@"); j >= 0 {
+		tag = tag[:j]
+	}
+	m := kubeTagForm.FindStringSubmatch(tag)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// kubeRunning are the Kubernetes versions a machine runs: its kubelet's,
+// as Talos runs it, and on a control plane its static pods'.
+func (r *run) kubeRunning(ctx context.Context, t Talos, en *entry) ([]string, Reason) {
+	e := r.e
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	image, err := t.KubeletImage(rctx, en.addr)
+	if err != nil || imageVersion(image) == "" {
+		return nil, ReasonK8sUnknown
+	}
+	out := []string{imageVersion(image)}
+	if !en.cp {
+		return out, ""
+	}
+	pods, err := t.StaticPodStatuses(rctx, en.addr)
+	if err != nil {
+		return nil, ReasonK8sUnknown
+	}
+	for _, c := range controlPlaneComponents {
+		found := false
+		for _, p := range pods {
+			if !strings.HasPrefix(p.ID, c.pod) {
+				continue
+			}
+			for _, image := range p.Images {
+				v := imageVersion(image)
+				if v == "" {
+					return nil, ReasonK8sUnknown
+				}
+				found = true
+				out = append(out, v)
+			}
+		}
+		if !found {
+			return nil, ReasonK8sUnknown
+		}
+	}
+	return out, ""
+}
+
+// kubePlan decides, before any machine changes, the request's path and
+// each chosen machine's changes.
+func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
+	e := r.e
+	target := r.req.ToVersion
+	if !releaseForm.MatchString(target) || e.cfg.OpenConfigs == nil || e.cfg.Images == nil {
+		return nil, ReasonBadRequest
+	}
+	kv, err := compatibility.ParseKubernetesVersion(strings.TrimPrefix(target, "v"))
+	if err != nil {
+		return nil, ReasonBadRequest
+	}
+	running := map[*entry][]string{}
+	lowest := ""
+	for _, en := range r.entries {
+		vs, why := r.kubeRunning(ctx, t, en)
+		if why != "" {
+			return en, why
+		}
+		running[en] = vs
+		for _, v := range vs {
+			if lowest == "" || semver.Compare(v, lowest) < 0 {
+				lowest = v
+			}
+		}
+		tag, why := e.version(ctx, t, en.addr)
+		if why != "" {
+			return en, why
+		}
+		tv, err := compatibility.ParseTalosVersion(&machine.VersionInfo{Tag: tag})
+		if err != nil {
+			return en, ReasonVersionUnknown
+		}
+		if kv.SupportedWith(tv) != nil {
+			return en, ReasonK8sNotSupported
+		}
+	}
+	if why := kubePath(lowest, target); why != "" {
+		return nil, why
+	}
+	for _, en := range r.entries {
+		for _, v := range running[en] {
+			switch {
+			case !en.chosen && en.cp && v != target:
+				// A kubelet moved by this request could be newer than this
+				// control plane's API server.
+				return en, ReasonCPsFirst
+			case en.chosen && semver.Compare(v, target) > 0:
+				return en, ReasonNotNewer
+			}
+		}
+	}
+	cs, err := e.openConfigs(ctx)
+	if err != nil {
+		return nil, ReasonUnreachable
+	}
+	defer cs.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	for _, en := range r.entries {
+		if !en.chosen || en.step.State == Done || en.step.State == AlreadyAt {
+			continue
+		}
+		raw, why := e.activeConfig(ctx, cs, en.addr)
+		if why != "" {
+			return en, why
+		}
+		clean, why := e.clean(ctx, cs, en.addr, raw)
+		if why != "" {
+			return en, why
+		}
+		if !clean && len(r.req.Last) == 0 {
+			// A new run begins only on machines that keep what they run.
+			// At a takeover a try may be pending, perhaps one the session
+			// taken over sent before its report said so: settled judges it
+			// at the field it changes.
+			return en, ReasonTryPending
+		}
+		changes, why := r.kubeChanges(raw, en.cp, target)
+		if why != "" {
+			return en, why
+		}
+		en.kube = changes
+		from := ""
+		at := true
+		for _, v := range running[en] {
+			if from == "" || semver.Compare(v, from) < 0 {
+				from = v
+			}
+			at = at && v == target
+		}
+		for _, ch := range changes {
+			at = at && ch.from == ch.want
+		}
+		// A machine keeps what it runs before it is already at the version:
+		// a try pending would be taken back by Talos.
+		at = at && clean
+		if en.step.FromVersion == "" {
+			en.step.FromVersion = reportedVersion(from)
+		}
+		if at && en.step.State == Pending {
+			en.step.State = AlreadyAt
+			continue
+		}
+		en.resume = PullingImages
+	}
+	return nil, ""
+}
+
+func or(why, otherwise Reason) Reason {
+	if why != "" {
+		return why
+	}
+	return otherwise
+}
+
+// kubePath says whether a cluster whose lowest version is lowest can go
+// to target: the same minor or the next, never a lower version.
+func kubePath(lowest, target string) Reason {
+	if !semver.IsValid(lowest) || !semver.IsValid(target) {
+		return ReasonK8sUnknown
+	}
+	if semver.Major(lowest) != semver.Major(target) {
+		return ReasonPath
+	}
+	lm, tm := minorOf(lowest), minorOf(target)
+	switch {
+	case semver.Compare(target, lowest) < 0:
+		return ReasonNotNewer
+	case tm != lm && tm != lm+1:
+		return ReasonPath
+	}
+	return ""
+}
+
+func minorOf(v string) int {
+	mm := strings.TrimPrefix(semver.MajorMinor(v), semver.Major(v)+".")
+	n := 0
+	for _, c := range mm {
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// kubeChanges are a machine's fields to move, in their order, each built
+// once on its configuration as a trial: a control plane's three static
+// pods and its kube-proxy field, then any machine's kubelet. A kube-proxy
+// field that is not set is left as it is (it changes nothing until the
+// manifests are synced); any other field that is not set refuses.
+func (r *run) kubeChanges(raw []byte, cp bool, target string) ([]kubeChange, Reason) {
+	e := r.e
+	comps := []component{compKubelet}
+	if cp {
+		comps = []component{compAPIServer, compControllerManager, compScheduler, compProxy, compKubelet}
+	}
+	var out []kubeChange
+	for _, c := range comps {
+		image, err := e.cfg.Images.Image(raw, c.name)
+		switch {
+		case err != nil:
+			return nil, ReasonConfigUnread
+		case image == "" && c == compProxy:
+			continue
+		case image == "":
+			return nil, ReasonImageNotSet
+		}
+		repo, version, suffix, ok := splitImage(image)
+		if !ok || (suffix != "" && c != compKubelet) {
+			return nil, ReasonImagePinned
+		}
+		if semver.Compare(version, target) > 0 {
+			return nil, ReasonNotNewer
+		}
+		ch := kubeChange{c: c, from: image, want: repo + ":" + target + suffix}
+		if ch.from != ch.want {
+			if _, err := e.cfg.Images.Build(raw, c.name, ch.want); err != nil {
+				return nil, ReasonImageNotBuilt
+			}
+		}
+		out = append(out, ch)
+	}
+	return out, ""
+}
+
+// retried runs read until it succeeds, for up to ReadRetry, a read every
+// Poll; each read is bounded by ReadTimeout.
+func (e *Engine) retried(ctx context.Context, read func(context.Context) error) error {
+	until := e.cfg.Now().Add(e.cfg.ReadRetry)
+	for {
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		err := read(rctx)
+		cancel()
+		if err == nil || ctx.Err() != nil || !e.cfg.Now().Add(e.cfg.Poll).Before(until) {
+			return err
+		}
+		if serr := e.cfg.Sleep(ctx, e.cfg.Poll); serr != nil {
+			return err
+		}
+	}
+}
+
+// activeConfig is the configuration a machine runs, read again for up to
+// ReadRetry while the read fails.
+func (e *Engine) activeConfig(ctx context.Context, cs Configs, node string) ([]byte, Reason) {
+	var raw []byte
+	err := e.retried(ctx, func(rctx context.Context) error {
+		var err error
+		raw, err = cs.Active(rctx, node)
+		if err == nil && len(raw) == 0 {
+			err = errEmptyConfig
+		}
+		return err
+	})
+	if err != nil {
+		return nil, ReasonConfigUnread
+	}
+	return raw, ""
+}
+
+var errEmptyConfig = errors.New("upgrade: an empty configuration")
+
+// storedConfig is the configuration a machine keeps, found false when it
+// keeps none since its boot, read again for up to ReadRetry while the
+// read fails.
+func (e *Engine) storedConfig(ctx context.Context, cs Configs, node string) ([]byte, bool, Reason) {
+	var stored []byte
+	var found bool
+	if err := e.retried(ctx, func(rctx context.Context) error {
+		var err error
+		stored, found, err = cs.Stored(rctx, node)
+		return err
+	}); err != nil {
+		return nil, false, ReasonConfigUnread
+	}
+	return stored, found, ""
+}
+
+// openConfigs opens the Talos API for configurations, tried again for up
+// to ReadRetry while it fails.
+func (e *Engine) openConfigs(ctx context.Context) (Configs, error) {
+	var cs Configs
+	err := e.retried(ctx, func(rctx context.Context) error {
+		var err error
+		cs, err = e.cfg.OpenConfigs(rctx)
+		return err
+	})
+	return cs, err
+}
+
+// clean says whether a machine keeps what it runs: its stored
+// configuration is the active one, or, when it keeps none since its boot,
+// nothing was applied since (the apply engine's rule).
+func (e *Engine) clean(ctx context.Context, cs Configs, node string, active []byte) (bool, Reason) {
+	stored, found, why := e.storedConfig(ctx, cs, node)
+	if why != "" {
+		return false, why
+	}
+	if found {
+		return e.cfg.Images.Same(active, stored), ""
+	}
+	var v uint64
+	if err := e.retried(ctx, func(rctx context.Context) error {
+		var err error
+		v, err = cs.ActiveVersion(rctx, node)
+		return err
+	}); err != nil {
+		return false, ReasonConfigUnread
+	}
+	return v == 1, ""
+}
+
+// kubeMachine is one machine of a Kubernetes upgrade: true when it ends
+// done.
+func (r *run) kubeMachine(ctx context.Context, en *entry) (ok bool) {
+	e := r.e
+	defer func() {
+		if recover() != nil {
+			e.cfg.Log.Error("agent: upgrade: a machine's step ended unexpectedly", "machine", en.addr)
+			ok = r.fail(en, Failed, ReasonUnexpected)
+		}
+	}()
+	r.set(en, func(s *MachineStep) {
+		en.begun = true
+		if s.Started.IsZero() {
+			s.Started = e.cfg.Now()
+		}
+		s.Reason = ""
+		switch {
+		case en.uncordon:
+			s.Reason = ReasonCordonedByRun
+		case en.kept != "":
+			s.Reason = en.kept
+		}
+	})
+	if !r.pull(ctx, en) {
+		return false
+	}
+	if !r.kubeComponents(ctx, en) {
+		return false
+	}
+	for _, ch := range en.kube {
+		if ch.c != compKubelet {
+			continue
+		}
+		if ctx.Err() != nil || !r.live() {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		if why := r.apiServersAt(ctx); why != "" {
+			return r.fail(en, Failed, r.calledOffOr(ctx, why))
+		}
+		if r.req.Drain && !r.drain(ctx, en) {
+			return false
+		}
+		if !r.change(ctx, en, ch) {
+			return false
+		}
+	}
+	return r.finishMachine(r.toEnd, en)
+}
+
+// kubeComponents moves a machine's fields other than its kubelet's, each
+// whole before the next.
+func (r *run) kubeComponents(ctx context.Context, en *entry) bool {
+	for _, ch := range en.kube {
+		if ch.c == compKubelet {
+			continue
+		}
+		if ctx.Err() != nil || !r.live() {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		if !r.change(ctx, en, ch) {
+			return false
+		}
+	}
+	return true
+}
+
+// pull has Talos pull every image the machine's changes name, before any
+// change: a registry that does not answer stops the machine with nothing
+// changed.
+func (r *run) pull(ctx context.Context, en *entry) bool {
+	e := r.e
+	r.set(en, func(s *MachineStep) { s.State = PullingImages })
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return r.fail(en, Failed, r.calledOffOr(ctx, ReasonPull))
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	for _, ch := range en.kube {
+		if ch.c == compProxy || ch.from == ch.want {
+			// kube-proxy runs from the manifests, which do not move.
+			continue
+		}
+		if ctx.Err() != nil || !r.live() {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		pctx, cancel := context.WithTimeout(ctx, e.cfg.PullTimeout)
+		err := t.Pull(pctx, en.addr, ch.want, ch.c.cri)
+		cancel()
+		if err != nil {
+			return r.fail(en, Failed, r.calledOffOr(ctx, ReasonPull))
+		}
+	}
+	return true
+}
+
+// apiServersAt says, right before a kubelet change, whether every control
+// plane's API server runs at least the target: a kubelet is never moved
+// past an API server, by a patch either.
+func (r *run) apiServersAt(ctx context.Context) Reason {
+	e := r.e
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return ReasonNotHealthy
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	for _, cp := range r.controlPlanes() {
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		pods, err := t.StaticPodStatuses(rctx, cp.addr)
+		cancel()
+		if err != nil {
+			return ReasonNotHealthy
+		}
+		found := false
+		for _, p := range pods {
+			if !strings.HasPrefix(p.ID, compAPIServer.pod) {
+				continue
+			}
+			for _, image := range p.Images {
+				v := imageVersion(image)
+				if v == "" || semver.Compare(v, r.req.ToVersion) < 0 {
+					return ReasonAPIServerBehind
+				}
+				found = true
+			}
+		}
+		if !found {
+			return ReasonNotHealthy
+		}
+	}
+	return ""
+}
+
+// windowOf is a change's try window: the long one on a control plane,
+// where a change can take the Kubernetes API away for minutes.
+func (r *run) windowOf(en *entry, c component) time.Duration {
+	switch {
+	case c == compProxy:
+		return r.e.cfg.ProxyWindow
+	case en.cp:
+		return r.e.cfg.ControlPlaneWindow
+	}
+	return r.e.cfg.WorkerWindow
+}
+
+// change moves one field of a machine: true when the machine runs and
+// keeps it.
+func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
+	e := r.e
+	r.set(en, func(s *MachineStep) { s.State = ch.c.state })
+	cs, err := e.openConfigs(ctx)
+	if err != nil {
+		return r.fail(en, Failed, r.calledOffOr(ctx, ReasonConfigUnread))
+	}
+	defer cs.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	window := r.windowOf(en, ch.c)
+	wait := e.cfg.LockBackoff
+	var rec *tried
+	for try := 0; ; try++ {
+		before, adopted, why := r.settled(ctx, cs, en, ch)
+		if why != "" {
+			return r.fail(en, Failed, r.calledOffOr(ctx, why))
+		}
+		if adopted != nil {
+			e.cfg.Log.Info("agent: upgrade: a change this process tried is still pending; its gates are read", "machine", en.addr, "field", ch.c.name)
+			rec = adopted
+			break
+		}
+		image, err := e.cfg.Images.Image(before, ch.c.name)
+		if err != nil {
+			return r.fail(en, Failed, ReasonConfigUnread)
+		}
+		if image == ch.want {
+			// Moved already (by the session taken over): read that it runs.
+			return r.verify(ctx, en, ch)
+		}
+		if !sameRepository(image, ch.want, r.req.ToVersion) {
+			// The field changed since the plan to another image.
+			return r.fail(en, Failed, ReasonConfigChanged)
+		}
+		sent, err := e.cfg.Images.Build(before, ch.c.name, ch.want)
+		if err != nil {
+			return r.fail(en, Failed, ReasonImageNotBuilt)
+		}
+		var hb time.Time
+		if ch.c == compKubelet {
+			rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+			k, err := e.cfg.Nodes.Kubelet(rctx, Machine{Address: en.addr, Hostname: en.hostname})
+			cancel()
+			if err != nil {
+				return r.fail(en, Failed, r.calledOffOr(ctx, ReasonNotHealthy))
+			}
+			hb = k.Heartbeat
+		}
+		// Read again right before the try: a configuration changed since
+		// it was read would be overwritten by it.
+		again, why := e.activeConfig(ctx, cs, en.addr)
+		if why != "" {
+			return r.fail(en, Failed, r.calledOffOr(ctx, why))
+		}
+		if !e.cfg.Images.Same(before, again) {
+			return r.fail(en, Failed, ReasonConfigChanged)
+		}
+		if ctx.Err() != nil || !r.live() {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		rec = &tried{field: ch.c.name, before: before, sent: sent, at: e.cfg.Now(), window: window, heartbeat: hb}
+		if ch.c == compKubelet {
+			// From the kubelet's try on, the node's cordon is given back
+			// only when the machine ends done.
+			en.rebootAsked = true
+		}
+		e.remember(en.addr, rec)
+		e.cfg.Log.Info("agent: upgrade: trying a field's change", "machine", en.addr, "field", ch.c.name, "window", window)
+		actx, cancel := context.WithTimeout(ctx, e.cfg.ApplyTimeout)
+		err = cs.Apply(actx, en.addr, sent, true, window)
+		cancel()
+		switch {
+		case err == nil:
+		case errors.Is(err, ErrConfigLocked) && try < e.cfg.LockRetries:
+			// Talos took nothing: the node may be given back again.
+			r.notTried(en, rec)
+			if err := e.cfg.Sleep(ctx, wait); err != nil {
+				return r.fail(en, Failed, ReasonCanceled)
+			}
+			wait *= 2
+			continue
+		case errors.Is(err, ErrConfigLocked):
+			r.notTried(en, rec)
+			return r.fail(en, Failed, ReasonConfigLocked)
+		default:
+			return r.refusedOrLost(cs, en, rec)
+		}
+		break
+	}
+	// The change runs to its end, a call-off included: its gates, and its
+	// confirmation or Talos's rollback. Only the fence ends it sooner.
+	ctx = r.toEnd
+	if !r.kubeGates(ctx, en, ch, rec.heartbeat, rec.at.Add(rec.window-e.cfg.Margin)) {
+		if !r.live() {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		e.cfg.Log.Warn("agent: upgrade: a field's change did not pass its gates; Talos takes it back", "machine", en.addr, "field", ch.c.name)
+		return r.afterWindow(cs, en, rec, ReasonTryRolledBack)
+	}
+	return r.confirm(cs, en, ch, rec)
+}
+
+// settled is a machine's configuration ready for a change: the active
+// one, when the machine keeps it. A try pending of any field this request
+// plans for the machine is judged at that field:
+//
+//   - one this process made: at its own field, adopted while its window
+//     still lets it confirm and the machine keeps nothing but what it ran
+//     before the try (its gates are then read and it is kept); too late,
+//     waited out until Talos takes it back. A field the plan moves before
+//     the pending one was moved already: its configuration is the one
+//     from before the try.
+//   - one another process made (a session of another pod, which cannot
+//     know when it was made): waited out until Talos takes it back, then
+//     the change is made again.
+//
+// Anything else pending refuses.
+func (r *run) settled(ctx context.Context, cs Configs, en *entry, ch kubeChange) ([]byte, *tried, Reason) {
+	e := r.e
+	active, why := e.activeConfig(ctx, cs, en.addr)
+	if why != "" {
+		return nil, nil, why
+	}
+	clean, why := e.clean(ctx, cs, en.addr, active)
+	if why != "" {
+		return nil, nil, why
+	}
+	rec := e.triedOn(en.addr)
+	if clean {
+		e.forget(en.addr)
+		return active, nil, ""
+	}
+	if rec != nil {
+		switch {
+		case e.cfg.Images.Same(active, rec.sent) && rec.field == ch.c.name &&
+			e.cfg.Now().Before(rec.at.Add(rec.window-e.cfg.Margin)):
+			// The machine must keep what it ran before the try, or
+			// nothing since its boot: a configuration staged or kept
+			// since is not this run's, and keeping the try would keep it.
+			stored, found, why := e.storedConfig(ctx, cs, en.addr)
+			if why != "" {
+				return nil, nil, why
+			}
+			if found && !e.cfg.Images.Same(stored, rec.before) {
+				return nil, nil, ReasonTryPending
+			}
+			return rec.before, rec, ""
+		case e.cfg.Images.Same(active, rec.sent) && rec.field != ch.c.name && r.movedBefore(rec, ch):
+			// The pending try is of a later field; this one was moved
+			// before it.
+			return rec.before, nil, ""
+		case e.cfg.Images.Same(active, rec.sent):
+			return r.awaitRollback(ctx, cs, en, rec.before, rec.at.Add(rec.window+e.cfg.RollbackWait))
+		case e.cfg.Images.Same(active, rec.before):
+			// Talos took this process's try back; the machine keeps no
+			// configuration since its boot. The change is made again.
+			e.forget(en.addr)
+			return active, nil, ""
+		}
+		return nil, nil, ReasonTryPending
+	}
+	stored, found, why := e.storedConfig(ctx, cs, en.addr)
+	if why != "" {
+		return nil, nil, why
+	}
+	if found {
+		for _, f := range en.kube {
+			if b, err := e.cfg.Images.Build(stored, f.c.name, f.want); err == nil && e.cfg.Images.Same(active, b) {
+				// This request's try of one of its fields, made by another
+				// process: no window it could have is longer than the
+				// control plane's.
+				return r.awaitRollback(ctx, cs, en, stored, e.cfg.Now().Add(e.cfg.ControlPlaneWindow+e.cfg.RollbackWait))
+			}
+		}
+	}
+	return nil, nil, ReasonTryPending
+}
+
+// movedBefore says whether ch's field was moved before rec's try: the
+// configuration from before the try names ch's target.
+func (r *run) movedBefore(rec *tried, ch kubeChange) bool {
+	image, err := r.e.cfg.Images.Image(rec.before, ch.c.name)
+	return err == nil && image == ch.want
+}
+
+// notTried forgets a try Talos did not take (it refused it, or the
+// configuration was locked): the machine runs what it ran, and a kubelet
+// that was not tried leaves its node to be given back when the machine
+// ends, as a reboot Talos refused does.
+func (r *run) notTried(en *entry, rec *tried) {
+	r.e.forget(en.addr)
+	if rec.field == compKubelet.name {
+		en.rebootAsked = false
+	}
+}
+
+// awaitRollback reads the machine until it runs before again, up to until.
+func (r *run) awaitRollback(ctx context.Context, cs Configs, en *entry, before []byte, until time.Time) ([]byte, *tried, Reason) {
+	e := r.e
+	e.cfg.Log.Info("agent: upgrade: a try of this request is pending; waiting for Talos to take it back", "machine", en.addr)
+	for {
+		if now, why := e.activeConfig(ctx, cs, en.addr); why == "" && e.cfg.Images.Same(now, before) {
+			e.forget(en.addr)
+			return now, nil, ""
+		}
+		if !e.cfg.Now().Before(until) {
+			return nil, nil, ReasonRollbackNotSeen
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return nil, nil, ReasonCanceled
+		}
+	}
+}
+
+// refusedOrLost decides a try that did not answer well: seen holding its
+// configuration from before for the whole of an apply's time, Talos
+// refused it; otherwise the answer was lost and the window decides.
+func (r *run) refusedOrLost(cs Configs, en *entry, rec *tried) bool {
+	e := r.e
+	ctx := r.toEnd
+	until := e.cfg.Now().Add(e.cfg.ApplyTimeout)
+	for {
+		now, why := e.activeConfig(ctx, cs, en.addr)
+		if why != "" || !e.cfg.Images.Same(now, rec.before) {
+			return r.afterWindow(cs, en, rec, ReasonRollbackNotSeen)
+		}
+		if !e.cfg.Now().Before(until) {
+			r.notTried(en, rec)
+			return r.fail(en, Failed, ReasonApplyRefused)
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+	}
+}
+
+// afterWindow waits, past the try's window, for the machine to run its
+// configuration from before: seen, the machine ends failed for why; not
+// seen, rollbackNotSeen. The fence ends the wait: the session that takes
+// the run over judges the machine.
+func (r *run) afterWindow(cs Configs, en *entry, rec *tried, why Reason) bool {
+	e := r.e
+	ctx := r.toEnd
+	until := rec.at.Add(rec.window + e.cfg.RollbackWait)
+	for {
+		if now, rwhy := e.activeConfig(ctx, cs, en.addr); rwhy == "" && e.cfg.Images.Same(now, rec.before) {
+			e.forget(en.addr)
+			return r.fail(en, Failed, why)
+		}
+		if !e.cfg.Now().Before(until) {
+			return r.fail(en, Failed, ReasonRollbackNotSeen)
+		}
+		if !r.live() {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+	}
+}
+
+// confirm keeps a change whose gates passed: the machine still runs
+// exactly what was tried, and the window has its margin left; then what
+// runs and what is kept are read back.
+func (r *run) confirm(cs Configs, en *entry, ch kubeChange, rec *tried) bool {
+	e := r.e
+	ctx := r.toEnd
+	wait := e.cfg.LockBackoff
+	for try := 0; ; try++ {
+		now, why := e.activeConfig(ctx, cs, en.addr)
+		switch {
+		case why != "":
+			return r.afterWindow(cs, en, rec, ReasonRollbackNotSeen)
+		case !e.cfg.Images.Same(now, rec.sent):
+			if e.cfg.Images.Same(now, rec.before) {
+				e.forget(en.addr)
+				return r.fail(en, Failed, ReasonTryRolledBack)
+			}
+			return r.fail(en, Failed, ReasonConfigChanged)
+		case !e.cfg.Now().Before(rec.at.Add(rec.window - e.cfg.Margin)):
+			return r.afterWindow(cs, en, rec, ReasonTryRolledBack)
+		case !r.live():
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		actx, cancel := context.WithTimeout(ctx, e.cfg.ApplyTimeout)
+		err := cs.Apply(actx, en.addr, rec.sent, false, 0)
+		cancel()
+		if errors.Is(err, ErrConfigLocked) && try < e.cfg.LockRetries {
+			if err := e.cfg.Sleep(ctx, wait); err != nil {
+				return r.fail(en, Failed, ReasonCanceled)
+			}
+			wait *= 2
+			continue
+		}
+		if err != nil {
+			return r.afterWindow(cs, en, rec, ReasonRollbackNotSeen)
+		}
+		break
+	}
+	back, why := e.activeConfig(ctx, cs, en.addr)
+	if why != "" {
+		return r.fail(en, Failed, why)
+	}
+	stored, found, why := e.storedConfig(ctx, cs, en.addr)
+	if why != "" {
+		return r.fail(en, Failed, why)
+	}
+	if !found || !e.cfg.Images.Same(back, rec.sent) || !e.cfg.Images.Same(stored, rec.sent) {
+		return r.fail(en, Failed, ReasonConfigChanged)
+	}
+	e.forget(en.addr)
+	e.cfg.Log.Info("agent: upgrade: a field's change is kept", "machine", en.addr, "field", ch.c.name)
+	return true
+}
+
+// verify waits for a field moved already to run: its gates within
+// GateWait.
+func (r *run) verify(ctx context.Context, en *entry, ch kubeChange) bool {
+	if !r.kubeGates(ctx, en, ch, time.Time{}, r.e.cfg.Now().Add(r.e.cfg.GateWait)) {
+		return r.fail(en, Failed, r.cutBy(ReasonGates))
+	}
+	return true
+}
+
+// kubeGates waits, up to until, for a field's change to pass its gates
+// Stable reads in a row.
+func (r *run) kubeGates(ctx context.Context, en *entry, ch kubeChange, heartbeat, until time.Time) bool {
+	e := r.e
+	passed := 0
+	for {
+		if r.kubeGateOnce(ctx, en, ch, heartbeat) {
+			passed++
+			if passed >= e.cfg.Stable {
+				return true
+			}
+		} else {
+			passed = 0
+		}
+		if !e.cfg.Now().Add(e.cfg.Poll).Before(until) || !r.live() {
+			return false
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return false
+		}
+	}
+}
+
+// kubeGateOnce is one read of a change's gates: the machine's and every
+// control plane's gates (as for a Talos upgrade), the Kubernetes API
+// answering the agent, and the field's own: a static pod that runs the
+// target and is Ready; a kubelet Talos runs on the target, whose Node says
+// the target and Ready with a heartbeat after heartbeat.
+func (r *run) kubeGateOnce(ctx context.Context, en *entry, ch kubeChange, heartbeat time.Time) bool {
+	e := r.e
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return false
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	cps := r.controlPlanes()
+	if !e.check(ctx, t, en, cps) {
+		return false
+	}
+	for _, cp := range cps {
+		if cp != en && !e.check(ctx, t, cp, cps) {
+			return false
+		}
+	}
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	defer cancel()
+	target := r.req.ToVersion
+	switch {
+	case ch.c.pod != "":
+		pods, err := t.StaticPodStatuses(rctx, en.addr)
+		if err != nil {
+			return false
+		}
+		found := false
+		for _, p := range pods {
+			if !strings.HasPrefix(p.ID, ch.c.pod) {
+				continue
+			}
+			if !p.Ready || len(p.Images) == 0 {
+				return false
+			}
+			for _, image := range p.Images {
+				if imageVersion(image) != target {
+					return false
+				}
+			}
+			found = true
+		}
+		if !found {
+			return false
+		}
+	case ch.c == compKubelet:
+		image, err := t.KubeletImage(rctx, en.addr)
+		if err != nil || imageVersion(image) != target {
+			return false
+		}
+		k, err := e.cfg.Nodes.Kubelet(rctx, Machine{Address: en.addr, Hostname: en.hostname})
+		if err != nil || k.Version != target || !k.Ready || !k.Heartbeat.After(heartbeat) {
+			return false
+		}
+	}
+	return e.cfg.APIAnswers(rctx) == nil
+}
+
+// kubeFirst moves, before any kubelet, the static pods of every chosen
+// control plane when more than one control plane is chosen or the agent's
+// own machine is one of them: each control plane is otherwise whole before
+// the next, and the agent's own last, so a kubelet moved before would be
+// newer than an API server not yet moved, a patch step included.
+func (r *run) kubeFirst(ctx context.Context) bool {
+	var cps []*entry
+	var own *entry
+	changes := false
+	for _, en := range r.entries {
+		if !en.cp || en.resume == "" {
+			continue
+		}
+		if en.own {
+			own = en
+		} else {
+			cps = append(cps, en)
+		}
+		changes = changes || len(en.kube) > 0
+	}
+	if own != nil {
+		cps = append(cps, own)
+	}
+	if !changes || (len(cps) < 2 && own == nil) {
+		return true
+	}
+	for _, en := range cps {
+		if !r.begin(ctx, en) || !r.before(ctx, en) {
+			return false
+		}
+		r.set(en, func(s *MachineStep) {
+			en.begun = true
+			if s.Started.IsZero() {
+				s.Started = r.e.cfg.Now()
+			}
+		})
+		if !r.pull(ctx, en) || !r.kubeComponents(ctx, en) {
+			return false
+		}
+		// The machine is taken again in its turn: its moved fields are read
+		// to run, its kube-proxy field and its kubelet moved.
+		en.begun = false
+	}
+	return true
+}
