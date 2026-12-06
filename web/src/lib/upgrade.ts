@@ -1,9 +1,11 @@
-// The words and rules of a Talos upgrade, without a screen: what each check
-// of an upgrade target says, the marks of a version, the plan of a rollout
-// in the order the agent takes machines, the states of a request and of its
-// machines, the rule of a refusal (409 and 422), and the commands that
-// finish what a stopped upgrade leaves on a machine. Everything comes from
-// closed lists of the contract; nothing of Talos's own text is shown.
+// The words and rules of an upgrade of Talos or of Kubernetes, without a
+// screen: what each check of an upgrade target says, the marks of a
+// version, the plan of a rollout in the order the agent takes machines, the
+// states of a request and of its machines, where a request in steps pauses
+// and what Continue runs, the rule of a refusal (409 and 422), and the
+// commands that finish what a stopped upgrade leaves on a machine.
+// Everything comes from closed lists of the contract; nothing of Talos's own
+// text is shown.
 
 import type {
   Cluster,
@@ -12,8 +14,11 @@ import type {
   UpgradeCheck,
   UpgradeConflict,
   UpgradeCreateRule,
+  UpgradeKind,
+  UpgradeNotChecked,
   UpgradeRequest,
   UpgradeRequestReason,
+  UpgradeStep,
   UpgradeTarget,
 } from "../api/gen/minosd.schemas";
 import { batchSize } from "./applyStart";
@@ -36,6 +41,93 @@ export const CHECK_NAME: Record<CheckName, string> = {
   agent: "Agent",
   open: "Nothing else running",
 };
+
+/** A check's name for a kind: for Kubernetes, the check named kubernetes holds the version to each machine's Talos. */
+export function checkName(k: CheckName, kind: UpgradeKind = "talos"): string {
+  return kind === "kubernetes" && k === "kubernetes" ? "Talos supports it" : CHECK_NAME[k];
+}
+
+/** The name of what a kind upgrades. */
+export function kindName(kind: UpgradeKind | string): string {
+  return kind === "kubernetes" ? "Kubernetes" : "Talos";
+}
+
+/**
+ * One check's reason in plain words for a kind. For Kubernetes, path holds
+ * the step from the lowest Kubernetes running and kubernetes holds the
+ * version to each machine's Talos; the other checks read as for Talos.
+ */
+export function checkSays(k: CheckName, c: UpgradeCheck, to: string, kind: UpgradeKind, kube?: string): string {
+  if (kind !== "kubernetes") {
+    return checkWords(c, to, k === "kubernetes" ? (kube ?? "") : undefined);
+  }
+  const n = c.machines ?? 0;
+  if (k === "path") {
+    switch (c.reason) {
+      case "supported":
+        return `${to} is at most one minor on from the lowest Kubernetes running.`;
+      case "wouldDowngrade":
+        return `${plural(n, "machine")} ${n === 1 ? "runs" : "run"} a newer Kubernetes: this would take ${n === 1 ? "it" : "them"} back.`;
+    }
+  }
+  if (k === "kubernetes") {
+    switch (c.reason) {
+      case "supported":
+        return `Every machine's Talos supports Kubernetes ${to}.`;
+      case "notSupported":
+        return `The Talos of ${plural(n, "machine")} does not support Kubernetes ${to}: upgrade Talos first.`;
+      case "targetUnknown":
+        return `The Talos of ${plural(n, "machine")} is newer than this hub knows: the agent checks it.`;
+    }
+  }
+  if (k === "etcd" && c.reason === "oneControlPlane") {
+    return "One control plane: the Kubernetes API is down while its API server restarts.";
+  }
+  return checkWords(c, to);
+}
+
+/** What the hub does not check, by whom it is checked, and its words; to names the version. */
+export function notCheckedRow(k: UpgradeNotChecked | string, to: string): { by: "AGENT" | "NOT CHECKED"; name: string; says: string; command?: string } {
+  switch (k) {
+    case "installer":
+      return { by: "AGENT", name: "Installer and signature", says: "Checked by the agent before any machine changes." };
+    case "disruptionBudgets":
+      return { by: "AGENT", name: "Disruption budgets", says: "A disruption budget stops the drain on its machine." };
+    case "removedApis":
+    case "removedFlags": {
+      const command = dryRun(to);
+      return { by: "NOT CHECKED", name: k === "removedApis" ? "Removed APIs" : "Removed flags", says: command ? "A dry run shows them:" : "Nobody in minosd checks them.", command };
+    }
+    case "imageSignatures":
+      return { by: "NOT CHECKED", name: "Image signatures", says: "Nobody in minosd checks the Kubernetes images' signatures." };
+    default:
+      return { by: "NOT CHECKED", name: String(k), says: "Not checked by the hub." };
+  }
+}
+
+/** A version as a command may name it: v and three numbers, with an optional pre-release; anything else is not put in a command. */
+const COMMAND_VERSION = /^v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[0-9A-Za-z.]{1,40})?$/;
+
+function dryRun(to: string): string | undefined {
+  return COMMAND_VERSION.test(to) ? `talosctl upgrade-k8s --to ${to} --dry-run` : undefined;
+}
+
+/**
+ * What a Kubernetes request that ended done leaves to its owner: the
+ * bootstrap manifests are not synced, and the command that syncs them. The
+ * one place that says it: when the agent syncs the manifests itself, this
+ * returns undefined and every screen that shows it drops it.
+ */
+export function manifestsLeft(r: Pick<UpgradeRequest, "kind" | "toVersion">): { says: string; review: string; command?: string } | undefined {
+  if (r.kind !== "kubernetes") {
+    return undefined;
+  }
+  return {
+    says: "The bootstrap manifests are not synced: kube-proxy and the add-ons Talos renders stay as they were, within the skew policy. To finish, run:",
+    review: "The bootstrap manifests are not synced: the end page gives the command.",
+    command: COMMAND_VERSION.test(r.toVersion) ? `talosctl upgrade-k8s --to ${r.toVersion}` : undefined,
+  };
+}
 
 /** One check's reason in plain words; to names the version, kube the Kubernetes the cluster runs. */
 export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
@@ -118,11 +210,11 @@ export function failing(t: UpgradeTarget): CheckName[] {
 }
 
 /** A version's checks in one short line: "all pass", "1 warn", or the first that fails. */
-export function checksLine(t: UpgradeTarget): string {
+export function checksLine(t: UpgradeTarget, kind: UpgradeKind = "talos"): string {
   const bad = failing(t);
   const first = bad[0];
   if (first) {
-    return `${CHECK_NAME[first]}: ${checkWords(t.checks[first], t.version, first === "kubernetes" ? "" : undefined)}`;
+    return `${checkName(first, kind)}: ${checkSays(first, t.checks[first], t.version, kind)}`;
   }
   const warn = CHECKS.filter((k) => t.checks[k].result === "warn").length;
   const unknown = CHECKS.filter((k) => t.checks[k].result === "unknown").length;
@@ -150,7 +242,12 @@ export function clusterBlock(ts: readonly UpgradeTarget[]): string {
 }
 
 /** Why the hub has no list of versions (502), in words. */
-export function versionListWords(why: string | undefined): string {
+export function versionListWords(why: string | undefined, kind: UpgradeKind = "talos"): string {
+  if (kind === "kubernetes") {
+    return why === "noSource"
+      ? "The hub has no list of Kubernetes versions: its operator gives it kubernetes-release-url or talos-versions-file."
+      : "The hub could not read the Kubernetes release markers and holds no earlier copy.";
+  }
   return why === "noSource"
     ? "The hub has no list of Talos versions: its operator gives it talos-factory-url or talos-versions-file."
     : "The hub could not read the list of Talos versions and holds no earlier copy.";
@@ -169,16 +266,28 @@ export interface PlanStep {
 /** Workers at once, as the options offer it; the drain timeouts offered, in minutes. */
 export const DRAIN_MINUTES = [5, 10, 20, 30, 60] as const;
 
+/** The version of what a kind upgrades that a machine runs: its Talos, or its kubelet's Kubernetes. */
+export function runs(m: Machine, kind: UpgradeKind = "talos"): string {
+  return (kind === "kubernetes" ? m.versions.kubelet : m.versions.talos) ?? "";
+}
+
+/** Two versions the same, with or without the "v". */
+export function sameVersion(a: string | undefined, b: string): boolean {
+  return Boolean(a) && a?.replace(/^v/, "") === b.replace(/^v/, "");
+}
+
 /**
  * The rollout of a request in the order the agent takes machines: control planes one at a time,
- * then the first worker alone, then the workers in batches. Machines that already run the version
- * are passed over and listed apart. Within a phase, by host name: the agent's own order may differ,
- * and its own machine goes last.
+ * then the first worker alone, then the workers in batches (one at a time in step mode). Machines
+ * that already run the version are passed over and listed apart: for Kubernetes only workers whose
+ * kubelet runs it, since a control plane's components are not read per machine. Within a phase, by
+ * host name: the agent's own order may differ, and its own machine goes last.
  */
-export function plan(machines: readonly Machine[], to: string, atOnce: string): { steps: PlanStep[]; already: Machine[] } {
+export function plan(machines: readonly Machine[], to: string, atOnce: string, kind: UpgradeKind = "talos"): { steps: PlanStep[]; already: Machine[] } {
   const by = (a: Machine, b: Machine) => a.hostname.localeCompare(b.hostname);
-  const already = machines.filter((m) => m.versions.talos === to);
-  const go = machines.filter((m) => m.versions.talos !== to);
+  const at = (m: Machine) => sameVersion(runs(m, kind), to) && (kind === "talos" || m.role !== "controlplane");
+  const already = machines.filter(at);
+  const go = machines.filter((m) => !at(m));
   const cps = go.filter((m) => m.role === "controlplane").sort(by);
   const ws = go.filter((m) => m.role !== "controlplane").sort(by);
   const steps: PlanStep[] = cps.map((m) => ({ phase: "cp", batch: 0, machines: [m] }));
@@ -193,11 +302,52 @@ export function plan(machines: readonly Machine[], to: string, atOnce: string): 
   return { steps, already: [...already].sort(by) };
 }
 
+/** Control planes not on the version that a Kubernetes request choosing machines leaves out: a kubelet is never newer than an API server. */
+export function controlPlanesLeftOut(machines: readonly Machine[], chosen: readonly string[], to: string): Machine[] {
+  return machines.filter((m) => m.role === "controlplane" && !chosen.includes(m.id) && !sameVersion(runs(m, "kubernetes"), to));
+}
+
 // ---------------------------------------------------------------- a request
 
 /** A request that is not final yet. */
 export function upgradeOpen(r: Pick<UpgradeRequest, "state">): boolean {
   return r.state === "pending" || r.state === "sent" || r.state === "running" || r.state === "paused";
+}
+
+/** The pauses a request asks for: none, after the first worker, or after every step (step mode). */
+export type Pauses = "none" | "first" | "each";
+
+/** A request's pauses, as it runs now: a run without pauses ends both. */
+export function pausesOf(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "pauseAfterFirstWorker" | "runsWithoutPauses">): Pauses {
+  if (r.pauseAfterEachStep) {
+    return "each";
+  }
+  return r.pauseAfterFirstWorker && !r.runsWithoutPauses ? "first" : "none";
+}
+
+/** What a step changes, in a few words, with the machine's name: "the kubelet of cp-1". */
+export function stepWords(s: Pick<UpgradeStep, "part">, name: string): string {
+  switch (s.part) {
+    case "kubelet":
+      return `the kubelet of ${name}`;
+    case "controlPlaneImages":
+      return `the control-plane images of ${name}`;
+    default:
+      return name;
+  }
+}
+
+/**
+ * What a paused request says: where it waits, that the cluster is whole
+ * meanwhile, and what Continue runs. next is the step the agent named,
+ * in words (stepWords); absent from an agent of an earlier release.
+ */
+export function pausedWords(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "kind">, next: string | undefined): string {
+  if (!r.pauseAfterEachStep) {
+    return "Paused after the first worker, as asked: Continue goes on with the workers.";
+  }
+  const whole = r.kind === "kubernetes" ? "no node is cordoned, no change is being tried" : "no node is cordoned, no machine is being changed";
+  return `Paused between steps: ${whole}, nothing times out. Continue runs ${next ?? "the next step"}, then it pauses again.`;
 }
 
 /** A request's state as its badge: tone and word. */
@@ -401,7 +551,7 @@ const MACHINE_REASON: Record<string, string> = {
   notDrainedOnlyNode: "its node was the only one that takes pods: not cordoned or drained",
   rightsMissing: "the agent lacks a right of the manage mode",
   nodeReplaced: "its node stays cordoned: the Node at its address is not the one this upgrade cordoned",
-  cordonKept: "its node stays cordoned: an earlier agent did not say which Node it cordoned",
+  cordonKept: "its node may be left cordoned: the agent cannot tell whether the cordon is this upgrade's",
   controlPlanesFirst: "a control plane not chosen is not on the version: choose every control plane",
   configUnread: "its configuration could not be read",
   imageNotSet: "its configuration names no image for a component",
@@ -430,8 +580,11 @@ export function upgradeProgress(ms: readonly MachineUpgradeProgress[]) {
   return { n: counted.length, done, bad, active };
 }
 
-/** Which rule refused a request, a cancel or a resume (409), in one line. */
-export function upgradeConflictWords(c: UpgradeConflict | string | undefined): string {
+/** What a caller asked of a request: the words of a refusal name it. */
+export type UpgradeAction = "start" | "stop" | "resume" | "pause" | "rest";
+
+/** Which rule refused a request, a cancel, a resume, a pause or a run without pauses (409), in one line. */
+export function upgradeConflictWords(c: UpgradeConflict | string | undefined, action: UpgradeAction = "stop"): string {
   switch (c) {
     case "applyOff":
       return "Requests are paused for this cluster: resume them on the Attachment page.";
@@ -444,7 +597,7 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined): s
     case "agentUpdateOpen":
       return "An update of the agent is not finished: upgrade after it ends.";
     case "ended":
-      return "It ended before the stop arrived: nothing to stop.";
+      return action === "stop" ? "It ended before the stop arrived: nothing to stop." : "It has ended: nothing to pause or run.";
     case "notPaused":
       return "It is not paused, or a stop was asked: nothing to resume.";
     case "agentCannotUpgrade":
@@ -534,7 +687,13 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
     return { says: `Talos booted ${m.fromVersion ?? "the previous version"} again: nothing to undo. Its kernel log says why ${to} did not stay.`, commands: [...t("version"), ...t("dmesg")] };
   }
   const n = node(hostname);
-  if (m.state === "done" && (m.reason === "nodeReplaced" || m.reason === "cordonKept")) {
+  if (m.reason === "cordonKept") {
+    // The agent cannot tell whether the cordon is the request's: an earlier
+    // session did not hear its answer, an agent of an earlier release did
+    // not name the Node, or the node was not read at all.
+    return { says: "A node may be left cordoned: check it with kubectl get node, and uncordon it if it is.", commands: n ? [`kubectl get node ${n}`, `kubectl uncordon ${n}`] : [] };
+  }
+  if ((m.state === "done" || m.state === "alreadyAt") && m.reason === "nodeReplaced") {
     return { says: "It runs the version and its node stays cordoned: check that it is the node to give back, then uncordon it.", commands: n ? [`kubectl uncordon ${n}`] : [] };
   }
   if (ended && (m.reason === "cordoning" || m.reason === "uncordonFailed") && m.state !== "done") {

@@ -1,10 +1,14 @@
-// Upgrading Talos from the console: the wizard's five steps at their
-// addresses, a version whose checks fail that cannot be picked, the checks
-// only the agent makes said as such, the options and the body they make,
-// two control planes allowed only on purpose, the plan in the order the
-// agent takes machines, Start with its key and each refusal in words; and
-// an upgrade's page in each state: the step of the machine it is on, Stop
-// and Resume, and what a stopped upgrade left with its talosctl commands.
+// Upgrading Talos and Kubernetes from the console: the wizard's five steps
+// at their addresses, the kind in the address, a version whose checks fail
+// that cannot be picked, the checks only the agent makes or nobody does
+// said as such, the options and the body they make (step mode included),
+// two control planes allowed only on purpose, a Kubernetes request that
+// leaves out a control plane held, the plan in the order the agent takes
+// machines, Start with its key and each refusal in words; and an upgrade's
+// page in each state: the step of the machine it is on, Stop, Pause after
+// this machine, Continue with the step it runs, Run the rest without
+// pauses, what a stopped upgrade left with its commands, and what a
+// Kubernetes upgrade leaves to its owner.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -29,7 +33,7 @@ const baseCluster = {
   observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 4, controlPlane: 1, worker: 3, ready: 4 } },
 };
 const machine = (id: string, host: string, role: string, addr: string) => ({
-  id, clusterId: "cl-a", hostname: host, role, stage: "running", ready: true, addresses: [addr], lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] },
+  id, clusterId: "cl-a", hostname: host, role, stage: "running", ready: true, addresses: [addr], lastSeenAt: now, versions: { talos: "v1.14.5", kubelet: "v1.36.3", extensions: [] },
 });
 const machines = [machine("mc-3", "alpha-w-2", "worker", "10.0.0.9"), machine("mc-1", "alpha-cp-1", "controlplane", "10.0.0.7"), machine("mc-2", "alpha-w-1", "worker", "10.0.0.8"), machine("mc-4", "alpha-w-3", "worker", "10.0.0.10")];
 
@@ -48,6 +52,17 @@ const baseTargets = {
     { version: "v1.15.1", relation: "nextMinor", newestPatch: true, checks: { ...checks, kubernetes: { result: "fail", reason: "notSupported", machines: 4 } } },
     { version: "v1.14.7", relation: "patch", newestPatch: true, checks },
     { version: "v1.14.6", relation: "patch", newestPatch: false, checks: { ...checks, etcd: { result: "warn", reason: "oneControlPlane" } } },
+  ],
+};
+
+const kubeTargets = {
+  ...baseTargets,
+  kind: "kubernetes",
+  source: "release",
+  notChecked: ["removedApis", "disruptionBudgets", "removedFlags", "imageSignatures"],
+  versions: [
+    { version: "v1.37.2", relation: "nextMinor", newestPatch: true, checks: { ...checks, etcd: pass("healthy") } },
+    { version: "v1.36.5", relation: "patch", newestPatch: true, checks: { ...checks, path: { result: "fail", reason: "wouldDowngrade", machines: 1 } } },
   ],
 };
 
@@ -70,6 +85,7 @@ let sent: Sent[] = [];
 let cluster: Record<string, unknown> = baseCluster;
 let me: object = operator;
 let targets: () => Response = () => json(200, baseTargets);
+let kubeAnswer: () => Response = () => json(200, kubeTargets);
 let targetReads = 0;
 let requests: Record<string, unknown>[] = [];
 let listed: URLSearchParams[] = [];
@@ -104,7 +120,7 @@ function hub() {
           return json(200, { items: machines });
         case `${api}/clusters/cl-a/upgrade-targets`:
           targetReads++;
-          return targets();
+          return u.searchParams.get("kind") === "kubernetes" ? kubeAnswer() : targets();
         case `${api}/clusters/cl-a/upgrade-requests`: {
           listed.push(u.searchParams);
           const states = u.searchParams.getAll("state").flatMap((s) => s.split(","));
@@ -148,6 +164,7 @@ afterEach(() => {
   cluster = baseCluster;
   me = operator;
   targets = () => json(200, baseTargets);
+  kubeAnswer = () => json(200, kubeTargets);
   targetReads = 0;
   requests = [];
   listed = [];
@@ -170,14 +187,22 @@ async function toOptions() {
 }
 
 describe("the wizard", () => {
-  it("What: Talos only, Kubernetes said as not yet", async () => {
+  it("What: Talos by default; Kubernetes is picked into the address and names the wizard", async () => {
     hub();
     show("/clusters/cl-a/upgrades/new");
     await screen.findByRole("heading", { name: "What to upgrade" });
     expect((screen.getByRole("radio", { name: /Talos/ }) as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByRole("radio", { name: /Kubernetes/ }) as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText(/talosctl upgrade-k8s/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Upgrade Talos" })).toBeTruthy();
     expect(screen.getByRole("list", { name: "Steps" }).querySelector("[aria-current='step']")?.textContent).toBe("1 What");
+    const kube = screen.getByRole("radio", { name: /Kubernetes/ }) as HTMLInputElement;
+    expect(kube.disabled).toBe(false);
+    expect(screen.getByText("v1.35.1 on 4 machines")).toBeTruthy();
+    fireEvent.click(kube);
+    await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?kind=kubernetes"));
+    await screen.findByRole("heading", { name: "Upgrade Kubernetes" });
+    next("Next: version");
+    await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?kind=kubernetes&step=version"));
+    await screen.findByRole("radiogroup", { name: "Kubernetes versions, newest first" });
   });
 
   it("Version: newest first with marks; a version a check fails cannot be picked and says why; the step is in the address", async () => {
@@ -260,7 +285,7 @@ describe("the wizard", () => {
     }
     fireEvent.click(screen.getByRole("checkbox", { name: "Drain each machine before its reboot" }));
     fireEvent.click(screen.getByRole("radio", { name: "5" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Pause after the first worker/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "After the first worker" }));
     next("Next: review");
     const plan = await screen.findByRole("table", { name: "The plan, in the order the agent takes machines" });
     const rows = [...plan.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((d) => d.textContent));
@@ -375,6 +400,75 @@ describe("the wizard", () => {
     expect("schematic" in body || "schematicOverride" in body).toBe(false);
   });
 
+  it("Talos in step mode: workers at once held at one, the plan pauses after every machine, the body asks for step mode and no batches", async () => {
+    hub();
+    await toOptions();
+    fireEvent.click(screen.getByRole("radio", { name: "5" }));
+    fireEvent.click(screen.getByRole("radio", { name: "After every machine" }));
+    expect(screen.getByText(/The next machine starts only when you press Continue\. While it waits, no node is cordoned and nothing is in flight\./)).toBeTruthy();
+    expect((screen.getByRole("radio", { name: "5" }) as HTMLInputElement).disabled).toBe(true);
+    next("Next: review");
+    const plan = await screen.findByRole("table", { name: /The plan/ });
+    expect([...plan.querySelectorAll("tbody tr td:last-child")].map((d) => d.textContent)).toEqual(Array(4).fill("alone, then a pause"));
+    answer = () => json(201, up({ pauseAfterEachStep: true }));
+    requests = [up({ pauseAfterEachStep: true })];
+    next(/^Upgrade Talos to v1\.14\.7 on 4 machines$/);
+    await waitFor(() => expect(sent.length).toBe(1));
+    expect(sent[0]?.body).toEqual({ kind: "talos", toVersion: "v1.14.7", drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, pauseAfterEachStep: true, allowTwoControlPlanes: false });
+  });
+
+  it("Kubernetes: versions and checks of the kind, what nobody checks with the dry run, options without the Talos ones, a left-out control plane held, the body of the kind", async () => {
+    hub();
+    show("/clusters/cl-a/upgrades/new?kind=kubernetes&step=version");
+    const group = await screen.findByRole("radiogroup", { name: "Kubernetes versions, newest first" });
+    expect(screen.getByText(/From the Kubernetes release markers/)).toBeTruthy();
+    expect(group.textContent).toContain("Upgrade path: 1 machine runs a newer Kubernetes: this would take it back.");
+    fireEvent.click(within(group).getByRole("radio", { name: /v1\.37\.2/ }));
+    next("Next: checks");
+    const table = await screen.findByRole("table", { name: "Checks" });
+    expect(screen.getByRole("heading", { name: "Checks for Kubernetes v1.37.2 on 4 machines" })).toBeTruthy();
+    const rows = [...table.querySelectorAll("tr")].map((r) => r.textContent);
+    expect(rows).toEqual([
+      "PASSUpgrade pathv1.37.2 is at most one minor on from the lowest Kubernetes running.",
+      "PASSTalos supports itEvery machine's Talos supports Kubernetes v1.37.2.",
+      "PASSetcdEvery member healthy and voting, with a leader.",
+      "PASSAgentThe agent manages and runs upgrades.",
+      "PASSNothing else runningNo apply, agent update or upgrade is running.",
+      "NOT CHECKEDRemoved APIsA dry run shows them: talosctl upgrade-k8s --to v1.37.2 --dry-run",
+      "AGENTDisruption budgetsA disruption budget stops the drain on its machine.",
+      "NOT CHECKEDRemoved flagsA dry run shows them: talosctl upgrade-k8s --to v1.37.2 --dry-run",
+      "NOT CHECKEDImage signaturesNobody in minosd checks the Kubernetes images' signatures.",
+    ]);
+    next("Next: options");
+    await screen.findByRole("heading", { name: "Options" });
+    expect(screen.queryByRole("radio", { name: "Automatic" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Drain each machine before its kubelet changes" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Chosen machines" })).getByRole("checkbox", { name: /alpha-w-1/ }));
+    expect(screen.getByText("Choose every control plane not on v1.37.2 too.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Next: review" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(screen.getByRole("group", { name: "Chosen machines" })).getByRole("checkbox", { name: /alpha-cp-1/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "After every step" }));
+    expect(screen.getByText(/A step is one control plane's images, or one machine's kubelet\./)).toBeTruthy();
+    next("Next: review");
+    const plan = await screen.findByRole("table", { name: /The plan/ });
+    expect([...plan.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[3]?.textContent)).toEqual(["v1.36.3", "v1.36.3"]);
+    expect(screen.getByText(/No machine reboots/)).toBeTruthy();
+    expect(screen.getByText("The bootstrap manifests are not synced: the end page gives the command.")).toBeTruthy();
+    answer = () => json(201, up({ kind: "kubernetes", toVersion: "v1.37.2" }));
+    requests = [up({ kind: "kubernetes", toVersion: "v1.37.2" })];
+    next(/^Upgrade Kubernetes to v1\.37\.2 on 2 machines$/);
+    await waitFor(() => expect(sent.length).toBe(1));
+    expect(sent[0]?.body).toEqual({ kind: "kubernetes", toVersion: "v1.37.2", machineIds: ["mc-2", "mc-1"], drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, pauseAfterEachStep: true });
+  });
+
+  it("Kubernetes: a hub with no list of Kubernetes versions says which settings give one", async () => {
+    kubeAnswer = () => json(502, { title: "Bad Gateway", status: 502, versionList: "noSource" });
+    hub();
+    show("/clusters/cl-a/upgrades/new?kind=kubernetes&step=version");
+    await screen.findByText(/kubernetes-release-url or talos-versions-file/);
+  });
+
   it("says why it cannot start: a viewer, a cluster that observes, requests paused", async () => {
     me = viewer;
     hub();
@@ -390,7 +484,7 @@ describe("the wizard", () => {
     cluster = { ...baseCluster, apply: "report" };
     show("/clusters/cl-a/upgrades");
     await screen.findByText(/Requests are paused/);
-    expect((screen.getByRole("button", { name: "Upgrade Talos…" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Upgrade…" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -422,21 +516,128 @@ describe("an upgrade's page", () => {
     expect(screen.queryByRole("button", { name: "Stop after this machine" })).toBeNull();
   });
 
-  it("paused: Resume sends a resume; a viewer gets neither button", async () => {
+  it("paused after the first worker: Continue sends a resume, Cancel stays, no Run the rest; a viewer gets no button", async () => {
     requests = [up({ state: "paused", pauseAfterFirstWorker: true, machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "done"), mu("10.0.0.9", "mc-3", false, "pending")] })];
     answer = () => json(409, { title: "Conflict", status: 409, conflict: "notPaused" });
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByText(/Paused after the first worker/);
-    next("Resume");
+    expect(screen.queryByRole("button", { name: "Run the rest without pauses" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Pause/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    next("Continue");
     await screen.findByText("It is not paused, or a stop was asked: nothing to resume.");
     expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`);
     cleanup();
     me = viewer;
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByText(/Paused after the first worker/);
-    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Stop|Cancel/ })).toBeNull();
+  });
+
+  it("running without pauses: Pause after this machine sends a pause and the request goes to step mode; an agent that cannot step is said", async () => {
+    requests = [up({ state: "running", startedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "installing", { startedAt: now }), mu("10.0.0.8", "mc-2", false, "pending")] })];
+    answer = (s) => {
+      if (s.path.endsWith("/pause")) {
+        requests = [{ ...requests[0], pauseAfterEachStep: true }];
+        return json(200, requests[0]);
+      }
+      return json(500, {});
+    };
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText("On alpha-cp-1.");
+    expect(screen.queryByRole("button", { name: "Run the rest without pauses" })).toBeNull();
+    next("Pause after this machine");
+    await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/pause`));
+    await screen.findByText("On alpha-cp-1. It pauses after this step.");
+    expect(screen.queryByRole("button", { name: "Pause after this machine" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Run the rest without pauses" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Details" }).textContent).toContain("after every step");
+    cleanup();
+    sent = [];
+    requests = [up({ state: "running", startedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "installing", { startedAt: now })] })];
+    answer = () => json(409, { title: "Conflict", status: 409, conflict: "agentCannotStep" });
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText("On alpha-cp-1.");
+    next("Pause after this machine");
+    await screen.findByText("The agent does not run upgrades step by step: update the agent first.");
+  });
+
+  it("paused in step mode: says the cluster is whole and what Continue runs; Continue names the step and resumes, Run the rest runs without pauses", async () => {
+    const paused = up({
+      kind: "kubernetes",
+      toVersion: "v1.37.2",
+      state: "paused",
+      startedAt: now,
+      pauseAfterEachStep: true,
+      nextStep: { machine: "10.0.0.7", machineId: "mc-1", part: "kubelet" },
+      machines: [mu("10.0.0.7", "mc-1", true, "pending", { fromVersion: "v1.36.3" }), mu("10.0.0.8", "mc-2", false, "pending", { fromVersion: "v1.36.3" })],
+    });
+    requests = [paused];
+    answer = (s) => {
+      if (s.path.endsWith("/run-without-pauses")) {
+        requests = [{ ...paused, state: "running", pauseAfterEachStep: false, runsWithoutPauses: true, nextStep: undefined }];
+        return json(200, requests[0]);
+      }
+      return json(409, { title: "Conflict", status: 409, conflict: "cancelRequested" });
+    };
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText(
+      "Paused between steps: no node is cordoned, no change is being tried, nothing times out. Continue runs the kubelet of alpha-cp-1, then it pauses again.",
+    );
+    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("next: the kubelet of alpha-cp-1");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    next("Continue: the kubelet of alpha-cp-1");
+    await screen.findByText("A stop was asked already: the request is ending.");
+    expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`);
+    next("Run the rest without pauses");
+    await waitFor(() => expect(sent[1]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/run-without-pauses`));
+    await screen.findByText("Running.");
+    expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run the rest without pauses" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Pause after this step" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Details" }).textContent).toContain("none, run without pauses");
+  });
+
+  it("paused in step mode by an agent that names no step: Continue runs the next step", async () => {
+    requests = [up({ state: "paused", pauseAfterEachStep: true, machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "pending")] })];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText(/no machine is being changed, nothing times out\. Continue runs the next step, then it pauses again\./);
+    expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy();
+  });
+
+  it("a Kubernetes request done says the manifests are left, with the command to copy", async () => {
+    requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText("Components and kubelets run the version.");
+    const card = screen.getByRole("region", { name: "To finish" });
+    expect(card.textContent).toContain("The bootstrap manifests are not synced");
+    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+    cleanup();
+    requests = [up({ kind: "kubernetes", toVersion: "v1.37.2; rm -rf /", state: "done", endedAt: now })];
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText("Components and kubelets run the version.");
+    expect(screen.getByRole("region", { name: "To finish" }).textContent).not.toContain("talosctl");
+    cleanup();
+    requests = [up({ state: "done", endedAt: now })];
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText("Every machine runs the version.");
+    expect(screen.queryByRole("region", { name: "To finish" })).toBeNull();
+  });
+
+  it("a node the agent cannot say is its own may be left cordoned: check it, then uncordon it", async () => {
+    requests = [up({ state: "done", endedAt: now, machines: [mu("10.0.0.8", "mc-2", false, "done", { reason: "cordonKept" }), mu("10.0.0.9", "mc-3", false, "alreadyAt", { reason: "cordonKept" })] })];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const left = await screen.findByRole("region", { name: "Left to finish" });
+    expect(left.textContent).toContain("A node may be left cordoned: check it with kubectl get node, and uncordon it if it is.");
+    expect(left.textContent).toContain("kubectl get node alpha-w-1");
+    expect(left.textContent).toContain("kubectl uncordon alpha-w-2");
   });
 
   it("ended: rolled back by Talos and installed, not rebooted, each with its talosctl commands", async () => {
@@ -549,7 +750,8 @@ describe("the list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Failed" }));
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades?state=failed"));
     await waitFor(() => expect(listed.at(-1)?.getAll("state")).toEqual(["failed"]));
-    expect(screen.getByRole("link", { name: "Upgrade Talos…" }).getAttribute("href")).toBe("/clusters/cl-a/upgrades/new");
+    expect(screen.getByRole("link", { name: "Upgrade…" }).getAttribute("href")).toBe("/clusters/cl-a/upgrades/new");
+    expect(table.textContent).toContain("Talos v1.14.7");
     fireEvent.click(await screen.findByText("A machine could not be drained in time: a disruption budget, for one."));
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/ur-2"));
   });

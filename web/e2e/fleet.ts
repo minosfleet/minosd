@@ -55,11 +55,12 @@ export async function screensOf(request: APIRequestContext): Promise<[string, st
     [`/clusters/${empty}/intent/import`, "Import from the cluster"],
     [`/clusters/${cl}/intent/requests`, "Apply requests"],
     [`/clusters/${cl}/intent/requests/${ar}`, /^Apply of v\d+$/],
-    // The upgrades: the list, the wizard's first step, its checks and its review, and an upgrade.
+    // The upgrades: the list, the wizard's first step, its checks and its review, the Kubernetes versions, and an upgrade.
     [`/clusters/${cl}/upgrades`, "Upgrades"],
     [`/clusters/${cl}/upgrades/new`, "Upgrade Talos"],
     [`/clusters/${cl}/upgrades/new?step=checks&to=v1.14.7`, "Upgrade Talos"],
     [`/clusters/${cl}/upgrades/new?step=review&to=v1.14.7`, "Upgrade Talos"],
+    [`/clusters/${cl}/upgrades/new?kind=kubernetes&step=version`, "Upgrade Kubernetes"],
     [`/clusters/${cl}/upgrades/${ur}`, "Upgrade Talos to v1.14.7"],
     [`/clusters/${cl}/history`, "Activity"],
     ["/machines", "Machines"],

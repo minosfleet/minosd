@@ -1,15 +1,17 @@
-// The wizard that asks a cluster's agent to upgrade Talos
-// (/clusters/<id>/upgrades/new): five steps, one per screen, the step and
-// the chosen version in the address (?step=version&to=v1.14.7), Back at any
-// time. What: Talos (Kubernetes is not offered yet). Version: the hub's
-// upgrade targets, newest first, a version whose checks fail cannot be
-// picked. Checks: the hub's five, and the two only the agent makes, said as
-// such. Options: machines, drain and its timeout, workers at once, a pause
-// after the first worker, two control planes where the cluster has two, and
-// the installer's schematic: each machine's own, or one the owner names and
-// confirms, since machines whose own differs change their extensions.
-// Review: every machine in the order the agent takes it, then Start, which
-// makes the request and opens its page. Everything is read from the API.
+// The wizard that asks a cluster's agent to upgrade Talos or Kubernetes
+// (/clusters/<id>/upgrades/new): five steps, one per screen, the kind, the
+// step and the chosen version in the address
+// (?kind=kubernetes&step=version&to=v1.37.2; no kind is Talos), Back at any
+// time. What: Talos or Kubernetes. Version: the hub's upgrade targets of
+// that kind, newest first, a version whose checks fail cannot be picked.
+// Checks: the hub's five, and what the agent checks or nobody does, said as
+// such. Options: machines, drain and its timeout, workers at once, the
+// pauses (none, after the first worker, or after every step), and for Talos
+// two control planes where the cluster has two and the installer's
+// schematic: each machine's own, or one the owner names and confirms, since
+// machines whose own differs change their extensions. Review: every machine
+// in the order the agent takes it, then Start, which makes the request and
+// opens its page. Everything is read from the API.
 
 import "../styles/config.css";
 import "../styles/apply.css";
@@ -21,20 +23,26 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { createUpgradeRequest, getGetUpgradeRequestQueryKey, getGetUpgradeTargetsQueryOptions } from "../api/gen/minosd";
-import type { Cluster, Machine, UpgradeCreateProblem, UpgradeProblem, UpgradeTarget, UpgradeTargets, UpgradeTargetsProblem } from "../api/gen/minosd.schemas";
+import type { Cluster, Machine, UpgradeCreateProblem, UpgradeKind, UpgradeProblem, UpgradeTarget, UpgradeTargets, UpgradeTargetsProblem } from "../api/gen/minosd.schemas";
 import { AT_ONCE, canOperate, failure, type AtOnce } from "../lib/applyStart";
 import { plural, utc } from "../lib/format";
 import {
-  CHECK_NAME,
   CHECKS,
+  checkName,
+  checkSays,
   checksLine,
-  checkWords,
   clusterBlock,
   DRAIN_MINUTES,
   failing,
+  kindName,
+  manifestsLeft,
+  notCheckedRow,
+  type Pauses,
   plan,
   type PlanStep,
   resultMark,
+  controlPlanesLeftOut,
+  runs,
   SCHEMATIC,
   upgradeBlocked,
   upgradeConflictWords,
@@ -68,7 +76,7 @@ export interface Options {
   drain: boolean;
   drainMinutes: number;
   atOnce: AtOnce;
-  pause: boolean;
+  pauses: Pauses;
   twoControlPlanes: boolean;
   /** A schematic named for every machine's installer, with its confirmation; "automatic" when named is false. */
   named: boolean;
@@ -82,7 +90,7 @@ const DEFAULTS: Options = {
   drain: true,
   drainMinutes: 10,
   atOnce: "1",
-  pause: false,
+  pauses: "none",
   twoControlPlanes: false,
   named: false,
   schematic: "",
@@ -94,10 +102,17 @@ function namedSchematic(o: Options): string {
   return o.named ? o.schematic.trim() : "";
 }
 
+/** The kind the address names; Talos when it names none. */
+function kindOf(search: URLSearchParams): UpgradeKind {
+  return search.get("kind") === "kubernetes" ? "kubernetes" : "talos";
+}
+
 function Wizard({ c }: { c: Cluster }) {
   const me = useQuery(meQuery());
+  const [search] = useSearchParams();
   const why = upgradeBlocked(c, canOperate(me.data, c.id));
-  const head = <PageHead title="Upgrade Talos" trail={[{ label: "Upgrade Talos" }]} />;
+  const title = `Upgrade ${kindName(kindOf(search))}`;
+  const head = <PageHead title={title} trail={[{ label: title }]} />;
   if (me.isPending) {
     return (
       <>
@@ -126,7 +141,8 @@ function Wizard({ c }: { c: Cluster }) {
 
 function Steps({ c }: { c: Cluster }) {
   const [search, setSearch] = useSearchParams();
-  const targets = useQuery({ ...getGetUpgradeTargetsQueryOptions(c.id), retry: false });
+  const kind = kindOf(search);
+  const targets = useQuery({ ...getGetUpgradeTargetsQueryOptions(c.id, kind === "kubernetes" ? { kind } : undefined), retry: false });
   const machines = useClusterMachines(c.id);
   const [opts, setOpts] = useState<Options>(DEFAULTS);
   const to = search.get("to") ?? "";
@@ -137,8 +153,11 @@ function Steps({ c }: { c: Cluster }) {
     step = "version";
   }
   const at = STEPS.findIndex((s) => s.key === step);
-  const go = (s: Step, version = to) => {
+  const go = (s: Step, version = to, k: UpgradeKind = kind) => {
     const n = new URLSearchParams();
+    if (k === "kubernetes") {
+      n.set("kind", k);
+    }
     if (s !== "what") {
       n.set("step", s);
     }
@@ -182,11 +201,11 @@ function Steps({ c }: { c: Cluster }) {
           <p className="note dim">Loading…</p>
         ) : (
           <>
-            {step === "what" && <What c={c} h={h} next={() => go("version")} />}
-            {step === "version" && <Version h={h} targets={targets} to={to} pick={(v) => go("version", v)} back={() => go("what")} next={() => go("checks")} />}
+            {step === "what" && <What c={c} h={h} kind={kind} pick={(k) => go("what", "", k)} next={() => go("version")} />}
+            {step === "version" && <Version h={h} kind={kind} targets={targets} to={to} pick={(v) => go("version", v)} back={() => go("what")} next={() => go("checks")} />}
             {step === "checks" && picked && targets.data && <Checks t={picked} all={targets.data} c={c} h={h} again={() => void targets.refetch()} busy={targets.isFetching} back={() => go("version")} next={() => go("options")} />}
-            {step === "options" && picked && <OptionsStep c={c} h={h} t={picked} machines={machines.machines} opts={opts} set={setOpts} back={() => go("checks")} next={() => go("review")} />}
-            {step === "review" && picked && <Review c={c} h={h} t={picked} machines={machines.machines} opts={opts} back={() => go("options")} />}
+            {step === "options" && picked && <OptionsStep c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} set={setOpts} back={() => go("checks")} next={() => go("review")} />}
+            {step === "review" && picked && <Review c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} back={() => go("options")} />}
           </>
         )}
       </section>
@@ -217,26 +236,26 @@ type H = { h: React.RefObject<HTMLHeadingElement | null> };
 
 // ---------------------------------------------------------------- 1. what
 
-function What({ c, h, next }: { c: Cluster; next(): void } & H) {
+function What({ c, h, kind, pick, next }: { c: Cluster; kind: UpgradeKind; pick(k: UpgradeKind): void; next(): void } & H) {
   const o = c.observed;
+  const name = useId();
+  const card = (k: UpgradeKind, says: string) => (
+    <label className={kind === k ? "tc on" : "tc"}>
+      <input type="radio" name={name} value={k} checked={kind === k} onChange={() => pick(k)} />
+      <span className="t1">{kindName(k)}</span>
+      <span className="t2" data-row>
+        {says}
+      </span>
+    </label>
+  );
   return (
     <>
       <h2 ref={h} tabIndex={-1}>
         What to upgrade
       </h2>
       <div className="wzc" role="radiogroup" aria-label="What to upgrade">
-        <label className="tc on">
-          <input type="radio" name="what" checked onChange={() => undefined} />
-          <span className="t1">Talos</span>
-          <span className="t2" data-row>
-            {o ? `${o.talosVersions.join(", ")} on ${plural(o.machines.total, "machine")}` : "versions not reported yet"}
-          </span>
-        </label>
-        <label className="tc off">
-          <input type="radio" name="what" disabled />
-          <span className="t1">Kubernetes</span>
-          <span className="t2">Not yet in minosd: talosctl upgrade-k8s.</span>
-        </label>
+        {card("talos", o ? `${o.talosVersions.join(", ")} on ${plural(o.machines.total, "machine")}` : "versions not reported yet")}
+        {card("kubernetes", o?.kubernetesVersion ? `${o.kubernetesVersion} on ${plural(o.machines.total, "machine")}` : "version not reported yet")}
       </div>
       <Foot next={next} nextLabel="Next: version" />
     </>
@@ -247,12 +266,13 @@ function What({ c, h, next }: { c: Cluster; next(): void } & H) {
 
 function Version({
   h,
+  kind,
   targets,
   to,
   pick,
   back,
   next,
-}: { targets: { data?: UpgradeTargets; isError: boolean; error: unknown }; to: string; pick(v: string): void; back(): void; next(): void } & H) {
+}: { kind: UpgradeKind; targets: { data?: UpgradeTargets; isError: boolean; error: unknown }; to: string; pick(v: string): void; back(): void; next(): void } & H) {
   const name = useId();
   const t = targets.data;
   const picked = t?.versions.find((v) => v.version === to);
@@ -262,7 +282,7 @@ function Version({
   if (targets.isError && !t) {
     const e = targets.error;
     const p = e instanceof ApiError && e.status === 502 ? (e.problem as UpgradeTargetsProblem | undefined) : undefined;
-    body = <p className="note stale">{p?.versionList ? versionListWords(p.versionList) : `The versions were not read: ${failure(e)}.`}</p>;
+    body = <p className="note stale">{p?.versionList ? versionListWords(p.versionList, kind) : `The versions were not read: ${failure(e)}.`}</p>;
   } else if (!t) {
     body = <p className="note dim">Loading…</p>;
   } else if (!t.versions.length) {
@@ -275,9 +295,9 @@ function Version({
             <p>{block}</p>
           </Alert>
         )}
-        <div className="vlist" role="radiogroup" aria-label="Talos versions, newest first">
+        <div className="vlist" role="radiogroup" aria-label={`${kindName(kind)} versions, newest first`}>
           {t.versions.map((v) => (
-            <VersionRow key={v.version} v={v} name={name} on={v.version === to} pick={pick} />
+            <VersionRow key={v.version} v={v} kind={kind} name={name} on={v.version === to} pick={pick} />
           ))}
         </div>
       </>
@@ -290,7 +310,8 @@ function Version({
       </h2>
       {t && (
         <p className="fhint pad">
-          {t.source === "file" ? "From the hub's file of versions" : "From the image factory"}, read {utc(t.listedAt)}.{t.stale && " The hub could not read it again: this is its last good copy."}
+          {t.source === "file" ? "From the hub's file of versions" : t.source === "release" ? "From the Kubernetes release markers" : "From the image factory"}, read {utc(t.listedAt)}.
+          {t.stale && " The hub could not read it again: this is its last good copy."}
           {t.truncated && " The oldest versions are left out."}
         </p>
       )}
@@ -300,7 +321,7 @@ function Version({
   );
 }
 
-function VersionRow({ v, name, on, pick }: { v: UpgradeTarget; name: string; on: boolean; pick(v: string): void }) {
+function VersionRow({ v, kind, name, on, pick }: { v: UpgradeTarget; kind: UpgradeKind; name: string; on: boolean; pick(v: string): void }) {
   const bad = failing(v).length > 0;
   return (
     <label className={["vr", on ? "on" : "", bad ? "no" : ""].join(" ").trim()}>
@@ -315,7 +336,7 @@ function VersionRow({ v, name, on, pick }: { v: UpgradeTarget; name: string; on:
           </span>
         ))}
       </span>
-      <span className={bad ? "cl crit" : "cl dim"}>{checksLine(v)}</span>
+      <span className={bad ? "cl crit" : "cl dim"}>{checksLine(v, kind)}</span>
     </label>
   );
 }
@@ -324,11 +345,12 @@ function VersionRow({ v, name, on, pick }: { v: UpgradeTarget; name: string; on:
 
 function Checks({ t, all, c, h, again, busy, back, next }: { t: UpgradeTarget; all: UpgradeTargets; c: Cluster; again(): void; busy: boolean; back(): void; next(): void } & H) {
   const kube = c.observed?.kubernetesVersion ?? "";
+  const kind = all.kind;
   const bad = failing(t).length > 0;
   return (
     <>
       <h2 ref={h} tabIndex={-1}>
-        Checks for Talos {t.version}
+        Checks for {kindName(kind)} {t.version}
         {c.observed ? ` on ${plural(c.observed.machines.total, "machine")}` : ""}
       </h2>
       <table className="t chk" aria-label="Checks">
@@ -338,21 +360,38 @@ function Checks({ t, all, c, h, again, busy, back, next }: { t: UpgradeTarget; a
             return (
               <tr key={k}>
                 <td className={`res ${tone}`}>{word}</td>
-                <th scope="row">{CHECK_NAME[k]}</th>
-                <td className="wrap">{checkWords(t.checks[k], t.version, k === "kubernetes" ? kube : undefined)}</td>
+                <th scope="row">{checkName(k, kind)}</th>
+                <td className="wrap">{checkSays(k, t.checks[k], t.version, kind, kube)}</td>
               </tr>
             );
           })}
-          {all.notChecked.map((k) => (
-            <tr key={k}>
-              <td className="res off">AGENT</td>
-              <th scope="row">{k === "installer" ? "Installer and signature" : "Disruption budgets"}</th>
-              <td className="wrap">{k === "installer" ? "Checked by the agent before any machine changes." : "A disruption budget stops the drain on its machine."}</td>
-            </tr>
-          ))}
+          {all.notChecked.map((k) => {
+            const x = notCheckedRow(k, t.version);
+            return (
+              <tr key={k}>
+                <td className="res off">{x.by}</td>
+                <th scope="row">{x.name}</th>
+                <td className="wrap">
+                  {x.says}
+                  {x.command && (
+                    <>
+                      {" "}
+                      <code className="mono" data-cmd>
+                        {x.command}
+                      </code>
+                    </>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
-      {all.observedAt && <p className="fhint pad">From the agent&apos;s report of {utc(all.observedAt)}. The agent checks path, Kubernetes and etcd again before it starts.</p>}
+      {all.observedAt && (
+        <p className="fhint pad">
+          From the agent&apos;s report of {utc(all.observedAt)}. The agent checks {kind === "kubernetes" ? "Talos support and the path" : "path, Kubernetes and etcd"} again before it starts.
+        </p>
+      )}
       <div className="wzf">
         <button type="button" className="btn sm" disabled={busy} onClick={again}>
           Run checks again
@@ -371,29 +410,36 @@ function Checks({ t, all, c, h, again, busy, back, next }: { t: UpgradeTarget; a
 
 // ---------------------------------------------------------------- 4. options
 
-function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster; t: UpgradeTarget; machines: Machine[]; opts: Options; set(o: Options): void; back(): void; next(): void } & H) {
+function OptionsStep({ c, h, kind, t, machines, opts, set, back, next }: { c: Cluster; kind: UpgradeKind; t: UpgradeTarget; machines: Machine[]; opts: Options; set(o: Options): void; back(): void; next(): void } & H) {
   const mach = useId();
   const batches = useId();
+  const pauses = useId();
   const sch = useId();
-  const two = t.checks.etcd.reason === "twoControlPlanes";
+  const kube = kind === "kubernetes";
+  const two = !kube && t.checks.etcd.reason === "twoControlPlanes";
   const named = namedSchematic(opts);
   const chosen = machines.filter((m) => opts.chosen.includes(m.id));
   const toggle = (id: string, on: boolean) => set({ ...opts, chosen: on ? [...opts.chosen.filter((x) => x !== id), id] : opts.chosen.filter((x) => x !== id) });
+  const leftOut = kube && !opts.all && chosen.length > 0 ? controlPlanesLeftOut(machines, opts.chosen, t.version) : [];
   const why =
     !opts.all && chosen.length === 0
       ? "Choose at least one machine."
-      : two && !opts.twoControlPlanes
-        ? "Allow two control planes, or add a third first."
-        : opts.named && !SCHEMATIC.test(named)
-          ? "The schematic is 64 lowercase hex digits."
-          : opts.named && !opts.confirmed
-            ? "Confirm that extensions may change."
-            : "";
+      : leftOut.length > 0
+        ? `Choose every control plane not on ${t.version} too.`
+        : two && !opts.twoControlPlanes
+          ? "Allow two control planes, or add a third first."
+          : !kube && opts.named && !SCHEMATIC.test(named)
+            ? "The schematic is 64 lowercase hex digits."
+            : !kube && opts.named && !opts.confirmed
+              ? "Confirm that extensions may change."
+              : "";
+  const steps = opts.pauses === "each";
   return (
     <>
       <h2 ref={h} tabIndex={-1}>
         Options
       </h2>
+      {kube && <p className="fhint pad">Control planes go first, one at a time; a kubelet is never newer than an API server. No machine reboots.</p>}
       <div className="wzo">
         <div className="f">
           <span className="lbl" id={`${mach}-l`}>
@@ -416,7 +462,7 @@ function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster;
                   <input type="checkbox" checked={opts.chosen.includes(x.id)} onChange={(e) => toggle(x.id, e.target.checked)} />
                   <span data-row>{x.hostname}</span> <span className="dim">{x.role === "controlplane" ? "control plane" : "worker"}</span>{" "}
                   <span className="mono dim" data-row>
-                    {x.versions.talos}
+                    {runs(x, kind)}
                   </span>
                 </label>
               ))}
@@ -426,7 +472,7 @@ function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster;
         <div className="f">
           <label className="chkl">
             <input type="checkbox" checked={opts.drain} onChange={(e) => set({ ...opts, drain: e.target.checked })} />
-            Drain each machine before its reboot
+            {kube ? "Drain each machine before its kubelet changes" : "Drain each machine before its reboot"}
           </label>
           {opts.drain && (
             <label className="sub">
@@ -440,7 +486,7 @@ function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster;
               </select>
             </label>
           )}
-          {!opts.drain && <p className="fhint">Pods stay on the machine and restart with it.</p>}
+          {!opts.drain && <p className="fhint">{kube ? "Pods stay where they are; the kubelet restarts under them." : "Pods stay on the machine and restart with it."}</p>}
         </div>
         <div className="f">
           <span className="lbl" id={`${batches}-l`}>
@@ -449,18 +495,38 @@ function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster;
           <div className="seg2" role="radiogroup" aria-labelledby={`${batches}-l`}>
             {AT_ONCE.map((v) => (
               <label key={v}>
-                <input type="radio" name={batches} checked={opts.atOnce === v} onChange={() => set({ ...opts, atOnce: v })} />
+                <input type="radio" name={batches} disabled={steps} checked={steps ? v === "1" : opts.atOnce === v} onChange={() => set({ ...opts, atOnce: v })} />
                 {v.replace(/%$/, " %")}
               </label>
             ))}
           </div>
         </div>
         <div className="f">
-          <label className="chkl">
-            <input type="checkbox" checked={opts.pause} onChange={(e) => set({ ...opts, pause: e.target.checked })} />
-            Pause after the first worker, until I resume
-          </label>
+          <span className="lbl" id={`${pauses}-l`}>
+            Pauses
+          </span>
+          <div className="seg2" role="radiogroup" aria-labelledby={`${pauses}-l`}>
+            {(
+              [
+                ["none", "None"],
+                ["first", "After the first worker"],
+                ["each", kube ? "After every step" : "After every machine"],
+              ] as const
+            ).map(([v, label]) => (
+              <label key={v}>
+                <input type="radio" name={pauses} checked={opts.pauses === v} onChange={() => set({ ...opts, pauses: v })} />
+                {label}
+              </label>
+            ))}
+          </div>
+          {steps && (
+            <p className="fhint">
+              {kube ? "A step is one control plane's images, or one machine's kubelet. " : ""}The next {kube ? "step" : "machine"} starts only when you press Continue. While it waits, no node is cordoned and nothing is
+              in flight. Workers go one at a time.
+            </p>
+          )}
         </div>
+        {!kube && (
         <div className="f">
           <span className="lbl" id={`${sch}-l`}>
             Installer schematic
@@ -501,6 +567,7 @@ function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster;
             </>
           )}
         </div>
+        )}
         {two && (
           <Alert tone="warn" title="Two control planes">
             <p>etcd loses its quorum while one of them reboots: the Kubernetes API stops until it is back.</p>
@@ -521,42 +588,53 @@ function OptionsStep({ c, h, t, machines, opts, set, back, next }: { c: Cluster;
 // ---------------------------------------------------------------- 5. review
 
 /** When a step of the plan goes, in a few words. */
-function goes(s: PlanStep, pause: boolean): string {
+function goes(s: PlanStep, pauses: Pauses): string {
+  if (pauses === "each") {
+    return "alone, then a pause";
+  }
   switch (s.phase) {
     case "cp":
       return "alone";
     case "first":
-      return pause ? "alone, then a pause" : "alone, first worker";
+      return pauses === "first" ? "alone, then a pause" : "alone, first worker";
     default:
       return s.machines.length > 1 ? `batch ${s.batch}, ${s.machines.length} together` : `batch ${s.batch}`;
   }
 }
 
-/** The body of the request the options make. */
-export function requestOf(to: string, o: Options) {
+/**
+ * The body of the request the options make. Step mode is sent only when
+ * asked, so that a request without it reaches an agent of an earlier
+ * release; its workers go one at a time whatever the batches said.
+ */
+export function requestOf(to: string, o: Options, kind: UpgradeKind = "talos") {
+  const steps = o.pauses === "each";
   return {
-    kind: "talos" as const,
+    kind,
     toVersion: to,
     ...(o.all ? {} : { machineIds: o.chosen }),
-    ...(o.atOnce === "1" ? {} : { workersAtOnce: o.atOnce }),
+    ...(o.atOnce === "1" || steps ? {} : { workersAtOnce: o.atOnce }),
     drain: o.drain,
     drainTimeoutSeconds: o.drainMinutes * 60,
-    pauseAfterFirstWorker: o.pause,
-    allowTwoControlPlanes: o.twoControlPlanes,
-    ...(o.named ? { schematic: namedSchematic(o), schematicOverride: o.confirmed } : {}),
+    pauseAfterFirstWorker: o.pauses === "first",
+    ...(steps ? { pauseAfterEachStep: true } : {}),
+    ...(kind === "talos" ? { allowTwoControlPlanes: o.twoControlPlanes } : {}),
+    ...(kind === "talos" && o.named ? { schematic: namedSchematic(o), schematicOverride: o.confirmed } : {}),
   };
 }
 
-function Review({ c, h, t, machines, opts, back }: { c: Cluster; t: UpgradeTarget; machines: Machine[]; opts: Options; back(): void } & H) {
+function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: UpgradeKind; t: UpgradeTarget; machines: Machine[]; opts: Options; back(): void } & H) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const keys = useRef(new Map<string, string>());
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
   const shown = opts.all ? machines : machines.filter((m) => opts.chosen.includes(m.id));
-  const p = plan(shown, t.version, opts.atOnce);
+  const kube = kind === "kubernetes";
+  const p = plan(shown, t.version, opts.pauses === "each" ? "1" : opts.atOnce, kind);
   const n = p.steps.reduce((sum, s) => sum + s.machines.length, 0);
-  const body = requestOf(t.version, opts);
+  const body = requestOf(t.version, opts, kind);
+  const left = manifestsLeft(body);
   const start = async () => {
     if (busy) {
       return;
@@ -601,11 +679,13 @@ function Review({ c, h, t, machines, opts, back }: { c: Cluster; t: UpgradeTarge
         </div>
       )}
       <p className="pad">
-        Talos <span className="mono">{t.version}</span> on {plural(n, "machine")}
+        {kindName(kind)} <span className="mono">{t.version}</span> on {plural(n, "machine")}
         {opts.drain ? `, each drained first (up to ${opts.drainMinutes} min)` : ", without a drain"}
-        {opts.pause ? ", pausing after the first worker" : ""}.
+        {opts.pauses === "first" ? ", pausing after the first worker" : opts.pauses === "each" ? ", pausing after every step until you press Continue" : ""}.
+        {kube && " No machine reboots: each change is an image tag, tried and kept after its gates."}
       </p>
-      {opts.named && (
+      {left && <p className="pad">{left.review}</p>}
+      {!kube && opts.named && (
         <p className="pad">
           Installer schematic <span className="mono">{namedSchematic(opts)}</span>, for every machine: extensions may change.
         </p>
@@ -629,9 +709,9 @@ function Review({ c, h, t, machines, opts, back }: { c: Cluster; t: UpgradeTarge
               </td>
               <td>{m.role === "controlplane" ? "control plane" : "worker"}</td>
               <td className="mono">
-                <span data-row>{m.versions.talos}</span>
+                <span data-row>{runs(m, kind)}</span>
               </td>
-              <td className="dim">{goes(s, opts.pause)}</td>
+              <td className="dim">{goes(s, opts.pauses)}</td>
             </tr>
           ))}
           {p.already.map((m) => (
@@ -642,7 +722,7 @@ function Review({ c, h, t, machines, opts, back }: { c: Cluster; t: UpgradeTarge
               </td>
               <td>{m.role === "controlplane" ? "control plane" : "worker"}</td>
               <td className="mono">
-                <span data-row>{m.versions.talos}</span>
+                <span data-row>{runs(m, kind)}</span>
               </td>
               <td className="dim">already at it, passed over</td>
             </tr>
@@ -653,7 +733,7 @@ function Review({ c, h, t, machines, opts, back }: { c: Cluster; t: UpgradeTarge
       <Foot
         back={back}
         next={() => void start()}
-        nextLabel={`Upgrade Talos to ${t.version} on ${plural(n, "machine")}`}
+        nextLabel={`Upgrade ${kindName(kind)} to ${t.version} on ${plural(n, "machine")}`}
         disabled={busy || n === 0}
         hint={n === 0 ? "Every chosen machine runs it already." : "Stop is not a rollback."}
       />
