@@ -206,7 +206,10 @@ const CordonLeft = "**Left by a stopped upgrade, in the manage mode only; stays 
 	"(the agent's log says so), when the cordon's answer was not heard before the agent's session ended (`cordoning`: " +
 	"a takeover does not know who cordoned it, and leaves it), when the agent lost its rights during the drain " +
 	"(`minosctl manage off`), or when a run lost its session or Lease and no later session took the request over " +
-	"(the request then ends `agentLost`). A node cordoned before the request stays cordoned by design. Detach does not " +
+	"(the request then ends `agentLost`). A node an agent of an earlier release cordoned in a run that an agent of " +
+	"this release took over also stays cordoned, whatever the request's end: the step says `cordonKept` when the " +
+	"machine went on, otherwise only the agent's log says so. A node cordoned before the request stays cordoned by " +
+	"design. Detach does not " +
 	"uncordon nodes: `kubectl uncordon NODE` does. And the new version on a machine's other boot slot, when the " +
 	"request stopped after its install and before its reboot (`installedNotRebooted`): the installer made that slot the " +
 	"one to boot, so the machine boots the new version at its next reboot, whoever reboots it. To stay on the version " +
