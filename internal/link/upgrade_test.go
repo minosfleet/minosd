@@ -825,3 +825,37 @@ func TestTheHelloRecordsWhetherTheAgentTakesASchematic(t *testing.T) {
 		}
 	}
 }
+
+// The Hello records the session in which the agent said that it runs
+// upgrade requests of kind kubernetes: only with upgrade_requests in the
+// manage mode, none when the Hello does not say it.
+func TestTheHelloRecordsWhetherTheAgentRunsKubernetes(t *testing.T) {
+	s := newStand(t)
+	s.withUpgrades()
+	a, _ := s.joined("cl-1", "s1")
+	s.upgradeCluster("cl-1")
+	for _, c := range []struct {
+		mode             linkv1alpha1.AgentMode
+		runs, kubernetes bool
+		want             bool
+	}{
+		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true, true, true},
+		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true, false, false},
+		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, false, true, false},
+		{linkv1alpha1.AgentMode_AGENT_MODE_OBSERVE, true, true, false},
+	} {
+		req := helloOf("s1")
+		req.Mode, req.UpgradeRequests, req.UpgradeSchematic, req.UpgradeKubernetes = c.mode, c.runs, true, c.kubernetes
+		resp, reason := helloTo(t, s.server, a.id, req)
+		if reason != "" || resp.GetSession() == nil {
+			t.Fatalf("no session: %v, refused %q", resp, reason)
+		}
+		want := int64(0)
+		if c.want {
+			want = int64(resp.GetSession().GetEpoch())
+		}
+		if got := s.clusterRow("cl-1").AgentUpgradeKubernetesEpoch; got != want {
+			t.Errorf("mode %v, upgrade_requests %v, upgrade_kubernetes %v: recorded epoch %d, want %d", c.mode, c.runs, c.kubernetes, got, want)
+		}
+	}
+}
