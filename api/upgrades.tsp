@@ -111,7 +111,7 @@ enum UpgradeRequestReason {
   /** The agent refused the rollout before it changed any machine: the signature of the installer image did not verify. */
   signatureRefused,
 
-  /** The agent refused the rollout for another reason it does not send. */
+  /** The agent refused the rollout for another reason, named in `refusedBecause` when the agent sends it. */
   refused,
 
   /**

@@ -207,7 +207,8 @@ var nodeUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 // setUnschedulable sets the node's spec.unschedulable to to, unless it is
 // so already: was is what it was when the change was decided, uid the UID
 // of the Node it read. With want, only a Node of that UID is changed:
-// upgrade.ErrNodeReplaced for another. A Node whose UID is not of the form
+// upgrade.ErrNodeReplaced for another, unless the call uncordons and
+// that other Node is schedulable already. A Node whose UID is not of the form
 // Kubernetes gives is not changed (ErrNodeUID): nothing could tell it
 // apart later. The patch carries the resourceVersion and the UID of that
 // read: a node changed in between is read again.
@@ -221,6 +222,9 @@ func (n *Nodes) setUnschedulable(ctx context.Context, m upgrade.Machine, to bool
 		switch {
 		case !nodeUID.MatchString(uid):
 			return false, "", ErrNodeUID
+		case want != "" && uid != want && !to && !node.Spec.Unschedulable:
+			// A Node registered again and schedulable: nothing to give back.
+			return false, uid, nil
 		case want != "" && uid != want:
 			return false, "", upgrade.ErrNodeReplaced
 		}

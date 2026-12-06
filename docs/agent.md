@@ -257,7 +257,8 @@ ClusterRole `minosd-agent-manage`:
   a Node of the UID the request cordoned. When the Node at the machine's
   address has another UID (it was deleted and made again, and someone
   cordoned the new one), its cordon stays and the machine says
-  `nodeReplaced`. A step that says `cordonedByRun` without a UID (written
+  `nodeReplaced`; a new Node that is schedulable is left as it is, with
+  nothing to say. A step that says `cordonedByRun` without a UID (written
   by an agent of an earlier release) keeps its cordon too, and the
   machine says `cordonKept`. Either word is on the machine when it ends
   done; a machine that ends before its reboot keeps its own reason, and

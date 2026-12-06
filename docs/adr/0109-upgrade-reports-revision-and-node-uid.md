@@ -78,4 +78,6 @@ whose timer had fired after `Reset`, so a run just renewed could be cut.
 - One store migration (two columns of `upgrade_requests`), three fields of
   the link, one optional read-only field of the API. A hub of an earlier
   release ignores the new link fields and takes reports in the order they
-  come.
+  come, except a report naming a machine `nodeReplaced` or `cordonKept`:
+  its closed list of machine reasons refuses it, the agent calls the run
+  off and the request ends `agentLost`. Hence the hub is updated first.
