@@ -32,7 +32,7 @@ that leaves is shown as left, not failed (ADR-0047).
   stream, under the lock of the cluster's session. Any other is `Fenced`
   and changes nothing, so a late hand-over of an older session never ends
   a newer one. Taken, the session timer forgets that epoch and the
-  assembly of a snapshot is dropped, as when the timeout passes. Nothing is
+  assembly of a snapshot is dropped, as a goodbye drops it. Nothing is
   written: the attachment, the epoch, the binding and the view stay, and
   nothing is announced.
 - A call of its own, not a field of `Leave`: a hub of an earlier release

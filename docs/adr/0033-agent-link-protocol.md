@@ -201,3 +201,5 @@ agent ([ADR-0038](0038-enrolment-and-sessions.md),
 Later (2026-11-25): the agent numbers its whole snapshots for a hub that
 says so in `Session`, with a new declared reason, a whole re-read, which
 writes no gap marker ([ADR-0056](0056-numbered-snapshots.md)).
+
+Later (2026-12-06): a pod that gives up the agent's Lease without a goodbye hands its hub session over with a call of its own, `HandOver`, so the next pod is granted a session at once ([ADR-0112](0112-the-session-goes-with-the-lease.md)).

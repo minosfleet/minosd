@@ -162,7 +162,7 @@ func (ss *sessions) end(clusterID string, epoch int64) {
 // of the active binding may end itself, and any other is Fenced and
 // changes nothing (S1, S16), so a late hand-over of an older session never
 // ends a newer one. Taken, the session timer forgets the session (only
-// that epoch) and its assembly is dropped, as when its timeout passes.
+// that epoch) and its assembly is dropped, as a goodbye does.
 
 // handOver answers a HandOver of the verified identity.
 func (s *Server) handOver(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.HandOverRequest, remote string) (*linkv1alpha1.HandOverResponse, error) {
@@ -201,7 +201,7 @@ func (s *Server) handOver(ctx context.Context, id pki.AgentIdentity, req *linkv1
 		s.log.InfoContext(ctx, "link: a hand-over was answered Fenced: it is not of the active session", "reason", string(RefusedFenced), "cluster", id.ClusterID, "remote", remote)
 		return &linkv1alpha1.HandOverResponse{Reply: &linkv1alpha1.HandOverResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
-	// The session ends now, as when its timeout passes. Nothing is
+	// The session ends now, as a goodbye ends it. Nothing is
 	// written: the attachment, the epoch, the binding, the marks and the
 	// view stay as they are.
 	s.sessions.end(id.ClusterID, int64(req.GetEpoch()))

@@ -1210,15 +1210,14 @@ cluster's other unused tokens. It rests on tokens being single use.
 - **Full snapshots only.** No deltas and no heartbeats: the hub's view is
   as old as the period, and a change that came and went between two
   passes is not seen.
-- **The first report after a restart can take about two minutes**: up to
-  30 seconds for the Lease of a pod that did not give it up, up to 90 for
-  the hub's session of the stream before, and the waits between tries.
-  The first report of a Lease term does not wait for the period. A pod
-  that ended in order gives the Lease up at once, but the hub keeps the
-  session of its stream for 90 seconds after it last heard of it, and the
-  new pod is answered `Busy` until then, pausing up to 30 seconds between
-  tries: after a pod that reported just before it ended, the new one
-  reports 90 to 120 seconds after it took the Lease.
+- **The first report after a restart can take about two minutes** when
+  the pod before did not end in order (it stopped dead, or its machine
+  did), when its hand-over was lost, or against a hub of an earlier
+  release: up to 30 seconds for its Lease, up to 90 for the hub's session
+  of its stream, and the waits between tries (up to 30 seconds). A pod
+  that ends in order gives the Lease up and hands its session over, and
+  the next pod reports within seconds. The first report of a Lease term
+  does not wait for the period.
 - **After the hub was away**, the agent tries again on its own, but the
   pause after failures has grown meanwhile, up to 5 minutes: the first
   report can come up to 5 minutes after the hub is back.

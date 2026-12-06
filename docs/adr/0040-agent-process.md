@@ -142,3 +142,5 @@ sent in it, also after Fenced ([ADR-0056](0056-numbered-snapshots.md)).
 Later: 2026-11-25. The agent compares each machine against the owner's intent
 on a redacted copy and reports a state per path; see
 [ADR-0057](0057-cluster-intent.md).
+
+Later (2026-12-06): a pod that gives up the agent's Lease without a goodbye hands its hub session over with a call of its own, `HandOver`, so the next pod is granted a session at once ([ADR-0112](0112-the-session-goes-with-the-lease.md)).

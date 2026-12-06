@@ -128,11 +128,13 @@ agent's pod on a stand and sees a new pod report without enrolling again
   agent keeps its key and certificate for the hub in the Secret
   `minosd-system/minosd-agent-link` and reads them from there at every
   start; it spends no join token again.
-- **The first report after a restart can take about two minutes.** A
-  process that starts numbers a new stream, and the hub keeps the session
-  of the stream before it for 90 seconds after it last heard of it; a pod
-  that ended without giving its Lease up is waited for, up to 30 seconds
-  more. The agent waits and says so in its log.
+- **The first report after a restart can take about two minutes** when
+  the pod before stopped dead (or its machine did), when its hand-over was
+  lost, or against a hub of an earlier release: the hub keeps the session
+  of the stream before for 90 seconds after it last heard of it, and a pod
+  that did not give its Lease up is waited for, up to 30 seconds more. A
+  pod that ends in order hands its session over, and the next one reports
+  within seconds. The agent waits and says so in its log.
 
 Either way:
 
