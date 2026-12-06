@@ -1018,3 +1018,31 @@ func TestATakeoverAfterAStepFoundAtTheVersionPausesFirst(t *testing.T) {
 		})
 	}
 }
+
+// A takeover whose first worker was left in its step, with a control
+// plane (the earlier agent's own) not begun: the worker ends first, it is
+// counted done, and the pause after the first worker comes once, before
+// the control plane.
+func TestAFirstWorkerInAStepAtATakeoverPausesBeforeTheControlPlane(t *testing.T) {
+	c := newCluster(3, 2)
+	c.m("10.0.0.11").version = target
+	c.m("10.0.0.12").version = target
+	c.cordoned["10.0.1.10"] = true
+	r := req()
+	r.PauseAfterFirstWorker = true
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.11", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Draining, Reason: ReasonCordonedByRun, NodeUID: c.m("10.0.1.10").uid(), FromVersion: from, Started: c.now()},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.0.10", ControlPlane: true, State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesAsAsked, c: c}
+	rep := engine(t, c, "10.0.0.11").Run(context.Background(), r, w.control())
+	if got := stepsOf(w.at); len(got) != 1 || got[0] != "machine 10.0.0.10" {
+		t.Errorf("paused before %v, want once, before the control plane 10.0.0.10", got)
+	}
+	if rep.End != "" {
+		t.Errorf("ended %q: %v", rep.End, states(rep))
+	}
+}
