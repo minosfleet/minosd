@@ -531,13 +531,29 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 	if ctx.Err() != nil || !r.live() {
 		return r.giveUp(ctx, en, ReasonCanceled)
 	}
+	// The wait for the hub to take the report can be long: the gates are
+	// read again after it, right before the call. A machine given up here
+	// was reported rebooting and was asked nothing: it ends
+	// installedNotRebooted, and a session that takes the run over from the
+	// rebooting report sees no boot since the step began and ends it the
+	// same way.
+	if en.cp {
+		if why := r.beforeReboot(ctx, en); why != "" {
+			return r.giveUp(ctx, en, why)
+		}
+		if ctx.Err() != nil || !r.live() {
+			return r.giveUp(ctx, en, ReasonCanceled)
+		}
+	}
 	e.cfg.Log.Info("agent: upgrade: rebooting a machine into the version", "machine", en.addr)
 	whole := r.toEnd
-	// Its answer decides nothing (the boot ID does), but a refusal is asked
-	// once more before the wait. Right before each call the call-off and
-	// the fence are read: a machine asked nothing is given up, one asked
-	// once is waited for.
-	called := 0
+	// Its answer decides nothing (the boot ID does). A call Talos refused
+	// (ErrRebootRefused), or one that could not be made, is made once more
+	// before the wait; a call whose answer was not heard is never made
+	// again: the machine may have taken it, and the boot ID says. Right
+	// before each call the call-off and the fence are read: a machine
+	// asked nothing is given up, one asked once is waited for.
+	called, taken := 0, false
 	for try := 0; try < 2; try++ {
 		t, err := e.cfg.Open(whole)
 		if err != nil {
@@ -558,9 +574,19 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 		err = t.Reboot(rctx, en.addr)
 		cancel()
 		_ = t.Close()
-		if err == nil {
+		if err == nil || !errors.Is(err, ErrRebootRefused) {
+			taken = true
 			break
 		}
+	}
+	if called > 0 && !taken {
+		// Talos refused every call: the machine was asked nothing it took,
+		// and its node may be given back.
+		en.rebootAsked = false
+		if ctx.Err() != nil || !r.live() {
+			return r.giveUp(ctx, en, ReasonCanceled)
+		}
+		return r.giveUp(ctx, en, ReasonReboot)
 	}
 	if called == 0 {
 		// The Talos API could not be opened for the call: nothing was

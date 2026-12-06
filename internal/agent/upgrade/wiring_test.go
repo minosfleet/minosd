@@ -281,7 +281,9 @@ func TestLiveIsReadBeforeEveryChange(t *testing.T) {
 }
 
 // A reboot that could not be asked (the Talos API did not open) leaves the
-// machine as it was: its node is given back.
+// machine as it was: its node is given back. The first opening after the
+// report was taken is the control plane's gates, read again; the two
+// after it are the reboot's.
 func TestARebootNeverAskedGivesTheNodeBack(t *testing.T) {
 	c := newCluster(1, 1)
 	opens := 0
@@ -296,7 +298,9 @@ func TestARebootNeverAskedGivesTheNodeBack(t *testing.T) {
 			c.mu.Unlock()
 			if rebooting {
 				opens++
-				return nil, errFake
+				if opens > 1 {
+					return nil, errFake
+				}
 			}
 			return open(ctx)
 		}
@@ -306,7 +310,7 @@ func TestARebootNeverAskedGivesTheNodeBack(t *testing.T) {
 		t.Errorf("the control plane: %s", got)
 	}
 	eq(t, "uncordoned", c.written("uncordon"), []string{"10.0.0.10"})
-	if opens != 2 {
-		t.Errorf("the Talos API was asked %d times for the reboot, want 2", opens)
+	if opens != 3 {
+		t.Errorf("the Talos API was opened %d times after the report was taken, want 3 (the gates, two reboot tries)", opens)
 	}
 }
