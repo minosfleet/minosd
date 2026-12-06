@@ -65,11 +65,14 @@ func (r *run) execute(ctx context.Context) Report {
 		r.kubeTaken()
 	}
 	// A takeover: a machine the session taken over left in a step (a
-	// worker, a control plane other than this agent's own, or a control
-	// plane in its kubelet's step) runs to its end first, whatever its
-	// place in the order, so that the pause comes after it and never
-	// holds it. The session taken over had begun it in its own order.
-	// A control plane in its static pods' step goes first in kubeFirst.
+	// worker, a control plane, or a control plane in its kubelet's step)
+	// runs to its end first, whatever its place in the order, so that the
+	// pause comes after it and never holds it. The session taken over had
+	// begun it in its own order. A control plane in its static pods' step
+	// goes first in kubeFirst. This agent's own machine is not among them
+	// (it is in neither list): it stays last, and when it is the one left
+	// in a step, the first pause finds it there and ends the request
+	// (unexpected).
 	if len(r.req.Last) > 0 {
 		var ok bool
 		if cps, ok = r.inFlightFirst(ctx, cps); !ok {
