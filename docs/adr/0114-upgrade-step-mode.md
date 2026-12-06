@@ -83,9 +83,11 @@ rebooted.
 - A request whose agent finds a cordon it cannot give back (another Node
   at the address, a cordon an earlier agent did not name, or a node found
   cordoned after a cordon whose answer the earlier session did not hear,
-  which is left cordoned as before and reported `cordonedBefore`) ends
-  rather than pause, in step mode and at the pause after the first worker alike:
-  a first worker that ended done with its cordon kept (`cordonKept`,
+  which is left cordoned and now reported `cordonKept`, so that a later
+  takeover reads it too; also when the node is not read, on a machine
+  found at the version or on the only node that takes pods) ends rather
+  than pause, in step mode and at the pause after the first worker alike:
+  a machine that ended done with its cordon kept (`cordonKept`,
   `nodeReplaced`) now ends the request at that pause (the next machine is
   skipped, `unexpected`), where an agent of an earlier release paused with
   the node cordoned and went on after the resume. Uncordon the node by

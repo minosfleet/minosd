@@ -62,8 +62,12 @@ func (r *run) judge(ctx context.Context, en *entry) (ok bool) {
 		return r.fail(en, Failed, ReasonBootLost)
 	case tag == r.req.ToVersion:
 		// Its node may be cordoned by a cordon whose answer was not heard:
-		// it is not read, and no pause holds it.
-		en.unknownCordon = en.takenCordoning
+		// it is not read, and the machine says the cordon kept, so that no
+		// pause holds it, also after another takeover.
+		if en.takenCordoning {
+			en.kept, en.unknownCordon = ReasonCordonKept, true
+			e.cfg.Log.Warn("agent: upgrade: a machine at the version was taken over from a cordon whose answer was not heard; its node is said kept cordoned and is not uncordoned", "machine", en.addr)
+		}
 		return r.atTarget(ctx, en)
 	case en.last == Installed || en.last == Cordoned || en.last == Draining:
 		// Not rebooted: installed again by the plan's verified digest.
