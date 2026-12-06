@@ -19,6 +19,19 @@ Each release upgrades in place from the previous one. Every version has
   no longer fails `agentLost` ten minutes after its agent went quiet; a
   new session of the agent takes it over, still paused. Step mode needs an
   agent of this release (409 `agentCannotStep` otherwise).
+- The console upgrades Kubernetes as well as Talos: the upgrade wizard
+  asks what to upgrade first, offers the Kubernetes versions the hub
+  gives, says what nobody in minosd checks (removed APIs and flags, with
+  the `talosctl upgrade-k8s --dry-run` command, and the images'
+  signatures), and leaves out the options of a Talos upgrade. Its Options
+  step chooses the pauses: none, after the first worker, or after every
+  step. An upgrade's page has Pause after this machine (after this step
+  for Kubernetes), Continue, which names the step it runs, and Run the
+  rest without pauses; a request paused between steps says that no node is
+  cordoned and nothing is under way. A Kubernetes request that ended done
+  shows the `talosctl upgrade-k8s --to` command that syncs the manifests.
+  A machine that says `cordonKept` is shown as a node that may be left
+  cordoned, with `kubectl get node` and `kubectl uncordon`.
 - Changed: a request that pauses after its first worker now ends there
   (the next machine skipped, `unexpected`) when any machine of the
   request keeps a cordon the agent could not give back (`cordonKept`,
