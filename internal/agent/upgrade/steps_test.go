@@ -350,3 +350,60 @@ func TestWhatAPauseMustNotHold(t *testing.T) {
 	}
 	e.forget("10.0.1.10")
 }
+
+// A Kubernetes run in the step mode taken over while paused between a
+// control plane's static pods and the kubelets: the control planes keep
+// what they run, so they are not in a step. The run pauses before it
+// reports any machine in another state (the hub holds a pause nobody
+// resumed to the states it kept), and its next step is the first kubelet.
+func TestAKubernetesTakeoverBetweenTheImagesAndTheKubeletsPausesFirst(t *testing.T) {
+	c := newKubeCluster(2, 1, k8sFrom)
+	for _, a := range []string{"10.0.0.10", "10.0.0.11"} {
+		m := c.m(a)
+		for f, img := range map[string]string{"apiServer": "registry.k8s.io/kube-apiserver:", "controllerManager": "registry.k8s.io/kube-controller-manager:",
+			"scheduler": "registry.k8s.io/kube-scheduler:", "kubeProxy": "registry.k8s.io/kube-proxy:"} {
+			m.kc.active[f] = img + k8sTo
+			m.kc.stored[f] = img + k8sTo
+		}
+		m.kc.run(m, c.clock)
+	}
+	r := kreq(k8sTo)
+	r.Drain, r.DrainTimeout = true, 10*time.Minute
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: SettingKubeProxy, FromVersion: k8sFrom, Started: c.now()},
+		{Machine: "10.0.0.11", ControlPlane: true, State: SettingKubeProxy, FromVersion: k8sFrom, Started: c.now()},
+		{Machine: "10.0.1.10", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	var moved []string
+	first := true
+	w.onResume = func(int) {
+		if !first {
+			return
+		}
+		first = false
+		w.reps.mu.Lock()
+		defer w.reps.mu.Unlock()
+		for _, rep := range w.reps.all {
+			for _, m := range rep.Machines {
+				if m.Machine != "10.0.1.10" && m.State != SettingKubeProxy {
+					moved = append(moved, m.Machine+" "+string(m.State))
+				}
+			}
+		}
+	}
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, w.control())
+	if rep.End != "" {
+		t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	if len(moved) > 0 {
+		t.Errorf("machines reported in another state before the first resume: %v", moved)
+	}
+	if len(w.at) == 0 || stepsOf(w.at)[0] != "kubelet 10.0.0.10" {
+		t.Errorf("paused before %v, want the kubelet of 10.0.0.10 first", stepsOf(w.at))
+	}
+	if len(w.held) > 0 {
+		t.Errorf("a pause held: %v", w.held)
+	}
+}

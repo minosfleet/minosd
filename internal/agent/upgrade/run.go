@@ -58,6 +58,9 @@ type entry struct {
 	// and kube-proxy before any kubelet (kubeFirst), each kept: its
 	// kubelet is the machine's next step.
 	imagesDone bool
+	// clean says, for a Kubernetes upgrade, that the plan read the
+	// machine keeping what it runs: no try pending.
+	clean bool
 	step       MachineStep
 }
 

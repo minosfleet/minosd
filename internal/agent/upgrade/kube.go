@@ -319,6 +319,7 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 			return en, why
 		}
 		en.kube = changes
+		en.clean = clean
 		from := ""
 		at := true
 		for _, v := range running[en] {
@@ -1100,7 +1101,20 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 	if !changes || (len(cps) < 2 && own == nil) {
 		return true
 	}
+	// A control plane the session taken over left between its static pods
+	// and its kubelet, keeping what it runs with every field but its
+	// kubelet at the target, had its static pods' step: it waits for its
+	// kubelet's. Taking the step again would report it moving, which a
+	// pause the hub holds refuses.
 	for _, en := range cps {
+		if len(r.req.Last) > 0 && en.clean && between(en.step.State) && imagesAt(en) {
+			en.imagesDone = true
+		}
+	}
+	for _, en := range cps {
+		if en.imagesDone {
+			continue
+		}
 		if !r.holdPart(ctx, en, PartImages) || !r.begin(ctx, en) || !r.before(ctx, en) {
 			return false
 		}
@@ -1117,6 +1131,17 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 		// moved fields are read to run, its kubelet moved.
 		en.begun = false
 		en.imagesDone = true
+	}
+	return true
+}
+
+// imagesAt says whether every field of the machine but its kubelet's names
+// the target already.
+func imagesAt(en *entry) bool {
+	for _, ch := range en.kube {
+		if ch.c != compKubelet && ch.from != ch.want {
+			return false
+		}
 	}
 	return true
 }
