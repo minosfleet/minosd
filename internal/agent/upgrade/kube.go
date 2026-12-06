@@ -1104,9 +1104,14 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 	// kubelet's, also when no static pod is left to move first. Taking it
 	// as a step in flight would move its kubelet before a pause the hub
 	// holds, and taking the static pods' step again would report it
-	// moving, which that pause refuses.
+	// moving, which that pause refuses. One the session taken over left in
+	// its kubelet's step had its static pods' step too: that step is in
+	// flight and goes on to its end before any pause.
 	for _, en := range cps {
-		if len(r.req.Last) > 0 && en.clean && between(en.step.State) && imagesAt(en) {
+		if len(r.req.Last) == 0 || !imagesAt(en) {
+			continue
+		}
+		if s := en.step.State; en.clean && between(s) || kubeletStep(s) {
 			en.imagesDone = true
 		}
 	}
@@ -1135,6 +1140,13 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 		en.imagesDone = true
 	}
 	return true
+}
+
+// kubeletStep says whether a control plane's state is one of its kubelet's
+// step, after its static pods and kube-proxy: begun, not ended and not
+// between the two steps.
+func kubeletStep(s State) bool {
+	return s != Pending && !s.final() && !between(s)
 }
 
 // imagesAt says whether every field of the machine but its kubelet's names

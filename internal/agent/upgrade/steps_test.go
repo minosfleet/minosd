@@ -521,3 +521,50 @@ func TestAKubernetesTakeoverAfterTheFirstWorkerMovesNothingBeforeTheResume(t *te
 		})
 	}
 }
+
+// A Kubernetes request on two control planes whose static pods were moved
+// first, taken over while the first control plane is in its kubelet's step
+// with its node cordoned by the run: that step goes on to its end and its
+// node is given back, and in the step mode the run pauses after it, before
+// the second control plane's kubelet.
+func TestAKubernetesTakeoverInAKubeletStepEndsItBeforeAPause(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		state  State
+		pauses Pauses
+	}{
+		{"draining, in steps", Draining, PausesEachStep},
+		{"draining, without steps", Draining, PausesAsAsked},
+		{"upgradingKubelet, in steps", UpgradingKubelet, PausesEachStep},
+		{"upgradingKubelet, without steps", UpgradingKubelet, PausesAsAsked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKubeCluster(2, 1, k8sFrom)
+			atVersion(c, "10.0.0.10", k8sTo, true, false)
+			atVersion(c, "10.0.0.11", k8sTo, true, false)
+			c.cordoned["10.0.0.10"] = true
+			r := kreq(k8sTo)
+			r.Drain, r.DrainTimeout = true, 10*time.Minute
+			r.Pauses = tc.pauses
+			r.Last = []MachineStep{
+				{Machine: "10.0.0.10", ControlPlane: true, State: tc.state, Reason: ReasonCordonedByRun, NodeUID: c.m("10.0.0.10").uid(), FromVersion: k8sFrom, Started: c.now()},
+				{Machine: "10.0.0.11", ControlPlane: true, State: SettingKubeProxy, FromVersion: k8sFrom, Started: c.now()},
+				{Machine: "10.0.1.10", State: Pending},
+			}
+			w := &pauseWatch{pauses: tc.pauses, c: c}
+			rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, w.control())
+			if rep.End != "" {
+				t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
+			}
+			if c.cordoned["10.0.0.10"] {
+				t.Errorf("the node of 10.0.0.10 stays cordoned")
+			}
+			if len(w.held) > 0 {
+				t.Errorf("a pause held: %v", w.held)
+			}
+			if tc.pauses == PausesEachStep && (len(w.at) == 0 || stepsOf(w.at)[0] != "kubelet 10.0.0.11") {
+				t.Errorf("paused before %v, want the kubelet of 10.0.0.11 first", stepsOf(w.at))
+			}
+		})
+	}
+}
