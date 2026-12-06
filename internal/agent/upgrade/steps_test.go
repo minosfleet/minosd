@@ -807,15 +807,18 @@ func TestAKubernetesTakeoverRunsAStaticPodStepBeforeAControlPlaneNotBegun(t *tes
 	}
 }
 
-// The mark of a cordon whose answer was not heard crosses a second
-// takeover: the session that found the node cordoned says it kept
-// (cordonKept) on the worker's step, while it drains and once done, and a
-// third session taken over from either report does not pause with the
-// node cordoned.
+// A takeover from cordoning: the step says so at every report up to the
+// drain and its cordon (cordoning) and from the drain on (cordonKept), so that a second takeover
+// made at any report of the step, also before the drain, never pauses with
+// the node cordoned.
 func TestAnUnknownCordonIsSaidKeptAcrossASecondTakeover(t *testing.T) {
-	c := newCluster(1, 3)
-	c.m("10.0.0.10").version = target
-	c.cordoned["10.0.1.10"] = true
+	mk := func() *cluster {
+		c := newCluster(1, 3)
+		c.m("10.0.0.10").version = target
+		c.cordoned["10.0.1.10"] = true
+		return c
+	}
+	c := mk()
 	r := req()
 	r.Pauses = PausesEachStep
 	r.Last = []MachineStep{
@@ -826,35 +829,31 @@ func TestAnUnknownCordonIsSaidKeptAcrossASecondTakeover(t *testing.T) {
 	}
 	w := &pauseWatch{pauses: PausesEachStep, c: c}
 	engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
-	var draining, done []MachineStep
+	caught := map[State][]MachineStep{}
 	for _, rep := range w.reps.all {
 		for _, m := range rep.Machines {
-			if m.Machine != "10.0.1.10" {
+			if m.Machine != "10.0.1.10" || caught[m.State] != nil {
 				continue
 			}
-			if m.State == Draining && draining == nil {
-				draining = append([]MachineStep(nil), rep.Machines...)
-				if m.Reason != ReasonCordonKept {
-					t.Errorf("draining said %q, want %q", m.Reason, ReasonCordonKept)
-				}
+			caught[m.State] = append([]MachineStep(nil), rep.Machines...)
+			want := ReasonCordonKept
+			if m.State == Installing || m.State == Installed || m.State == Cordoned {
+				want = ReasonCordoning
 			}
-			if m.State == Done && done == nil {
-				done = append([]MachineStep(nil), rep.Machines...)
-				if m.Reason != ReasonCordonKept {
-					t.Errorf("done said %q, want %q", m.Reason, ReasonCordonKept)
-				}
+			if m.Reason != want {
+				t.Errorf("%s said %q, want %q", m.State, m.Reason, want)
 			}
 		}
 	}
-	if draining == nil || done == nil {
-		t.Fatalf("no draining or done report of the worker")
+	for _, st := range []State{Installing, Installed, Draining, Done} {
+		if caught[st] == nil {
+			t.Fatalf("no %s report of the worker", st)
+		}
 	}
-	for name, last := range map[string][]MachineStep{"taken over while draining": draining, "taken over once done": done} {
-		t.Run(name, func(t *testing.T) {
-			c := newCluster(1, 3)
-			c.m("10.0.0.10").version = target
-			c.cordoned["10.0.1.10"] = true
-			if name == "taken over once done" {
+	for st, last := range caught {
+		t.Run("taken over at "+string(st), func(t *testing.T) {
+			c := mk()
+			if st == Done {
 				c.m("10.0.1.10").version = target
 			}
 			r := req()
@@ -869,6 +868,56 @@ func TestAnUnknownCordonIsSaidKeptAcrossASecondTakeover(t *testing.T) {
 				t.Errorf("the run went on: %v", states(rep))
 			}
 		})
+	}
+}
+
+// The same for a Kubernetes worker: up to its drain the step says
+// cordoning (pulling its images), so that a takeover there never pauses
+// with the node cordoned.
+func TestAnUnknownCordonIsSaidBeforeTheDrainOfAKubernetesWorker(t *testing.T) {
+	mk := func() *cluster {
+		c := newKubeCluster(1, 3, k8sFrom)
+		atVersion(c, "10.0.0.10", k8sTo, true, true)
+		c.cordoned["10.0.1.10"] = true
+		return c
+	}
+	kr := func() Request {
+		r := kreq(k8sTo)
+		r.Drain, r.DrainTimeout = true, 10*time.Minute
+		r.Pauses = PausesEachStep
+		return r
+	}
+	c := mk()
+	r := kr()
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: k8sFrom},
+		{Machine: "10.0.1.10", State: Cordoned, Reason: ReasonCordoning, FromVersion: k8sFrom, Started: c.now()},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.1.12", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	kubeEngine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	var pulling []MachineStep
+	for _, rep := range w.reps.all {
+		for _, m := range rep.Machines {
+			if m.Machine == "10.0.1.10" && m.State == PullingImages && pulling == nil {
+				pulling = append([]MachineStep(nil), rep.Machines...)
+				if m.Reason != ReasonCordoning {
+					t.Errorf("pullingImages said %q, want %q", m.Reason, ReasonCordoning)
+				}
+			}
+		}
+	}
+	if pulling == nil {
+		t.Fatal("no pullingImages report of the worker")
+	}
+	c = mk()
+	r = kr()
+	r.Last = pulling
+	w = &pauseWatch{pauses: PausesEachStep, c: c}
+	rep := kubeEngine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	if len(w.at) > 0 || !c.cordoned["10.0.1.10"] {
+		t.Errorf("paused before %v; cordoned %v; states %v", stepsOf(w.at), c.cordoned, states(rep))
 	}
 }
 

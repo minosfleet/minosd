@@ -490,14 +490,19 @@ func (r *run) machine(ctx context.Context, en *entry) (ok bool) {
 		if s.Started.IsZero() {
 			s.Started = e.cfg.Now()
 		}
-		// A node the session taken over cordoned keeps its word, so that
-		// a next takeover knows it is the request's.
+		// A node the session taken over cordoned, or may have, keeps its
+		// word, so that a next takeover knows it.
 		s.Reason = ""
 		switch {
 		case en.uncordon:
 			s.Reason = ReasonCordonedByRun
 		case en.kept != "":
 			s.Reason = en.kept
+		case en.takenCordoning:
+			// A cordon whose answer the session taken over did not hear
+			// keeps its word up to the drain, which says it kept, so that
+			// a takeover before the drain knows it too.
+			s.Reason = ReasonCordoning
 		}
 	})
 	installed, ok := r.install(ctx, en)

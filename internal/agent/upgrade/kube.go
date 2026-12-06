@@ -531,6 +531,11 @@ func (r *run) kubeMachine(ctx context.Context, en *entry) (ok bool) {
 			s.Reason = ReasonCordonedByRun
 		case en.kept != "":
 			s.Reason = en.kept
+		case en.takenCordoning:
+			// A cordon whose answer the session taken over did not hear
+			// keeps its word up to the drain, which says it kept, so that
+			// a takeover before the drain knows it too.
+			s.Reason = ReasonCordoning
 		}
 	})
 	if !r.pull(ctx, en) {
