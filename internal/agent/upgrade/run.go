@@ -61,7 +61,7 @@ type entry struct {
 	// clean says, for a Kubernetes upgrade, that the plan read the
 	// machine keeping what it runs: no try pending.
 	clean bool
-	step       MachineStep
+	step  MachineStep
 }
 
 // installer is an installer image, by its digest, whose signature passed.
