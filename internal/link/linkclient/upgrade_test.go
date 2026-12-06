@@ -102,10 +102,15 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 		resp *linkv1alpha1.ApplyPollResponse
 		bad  bool
 	}{
-		"an upgrade":               {resp: offer(func(*linkv1alpha1.UpgradeOffer) {})},
-		"an apply request's id":    {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Request = "ar-000000000000000000000001" }), bad: true},
-		"no kind":                  {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 0 }), bad: true},
-		"a kind not known":         {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 7 }), bad: true},
+		"an upgrade":            {resp: offer(func(*linkv1alpha1.UpgradeOffer) {})},
+		"an apply request's id": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Request = "ar-000000000000000000000001" }), bad: true},
+		"no kind":               {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 0 }), bad: true},
+		"a kind not known":      {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 7 }), bad: true},
+		// This agent runs no upgrade of Kubernetes: an offer of that kind,
+		// taken, would run as a Talos upgrade to a Kubernetes version.
+		"kind kubernetes": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) {
+			o.Kind, o.ToVersion = linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES, "v1.37.3"
+		}), bad: true},
 		"not a version":            {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.ToVersion = "1.14.7" }), bad: true},
 		"a machine twice":          {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Machines = []string{"10.5.0.2", "10.5.0.2"} }), bad: true},
 		"a machine not an address": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Machines = []string{"cp-1"} }), bad: true},
