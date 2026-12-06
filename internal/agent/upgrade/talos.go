@@ -299,10 +299,13 @@ func (t *talos) Install(ctx context.Context, node, ref string) error {
 	}
 }
 
-// Reboot asks the machine to reboot, in Talos's default mode. A status
-// that only an answering server gives, before it acts, is a refusal: the
-// machine does not reboot for it. Every other error (the connection cut,
-// a deadline, Unavailable, Unknown, Internal) may follow a call Talos took.
+// Reboot asks the machine to reboot, in Talos's default mode. The four
+// statuses Talos gives for Reboot before it acts are a refusal: machined's
+// FailedPrecondition (a mode without reboots), authorization's
+// PermissionDenied, apid's InvalidArgument and PermissionDenied before it
+// forwards, Unimplemented. Every other error (the connection cut, a
+// deadline, Unavailable, Unknown, Internal, a stream reset read as
+// ResourceExhausted) may follow a call Talos took.
 func (t *talos) Reboot(ctx context.Context, node string) error {
 	err := t.c.Reboot(client.WithNode(ctx, node))
 	if err == nil {
@@ -318,8 +321,7 @@ func (t *talos) Reboot(ctx context.Context, node string) error {
 // Talos answered without taking the call.
 func rebootRefusal(c codes.Code) bool {
 	switch c {
-	case codes.InvalidArgument, codes.FailedPrecondition, codes.PermissionDenied, codes.Unauthenticated,
-		codes.Unimplemented, codes.NotFound, codes.AlreadyExists, codes.OutOfRange, codes.ResourceExhausted:
+	case codes.InvalidArgument, codes.FailedPrecondition, codes.PermissionDenied, codes.Unimplemented:
 		return true
 	}
 	return false
