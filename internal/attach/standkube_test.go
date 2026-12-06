@@ -297,9 +297,12 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		}
 	}
 
-	create := func(what string, drain bool) client.UpgradeRequest {
+	create := func(what string, drain, steps bool) client.UpgradeRequest {
 		t.Helper()
 		body := client.UpgradeRequestCreate{Kind: client.UpgradeKindKubernetes, ToVersion: to, Drain: ptrTo(drain), DrainTimeoutSeconds: ptrTo(int32(300))}
+		if steps {
+			body.PauseAfterEachStep = ptrTo(true)
+		}
 		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
 			var raw json.RawMessage
 			code := hub.callWith(http.MethodPost, base+"/upgrade-requests", body, &raw)
@@ -398,7 +401,7 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	mustKubectl(t, a, nil, "--namespace", Namespace, "patch", "deployment", AgentName, "--type=json", "-p", e2eKubeAgentOnCP())
 	placed("a gate that fails", cp.Address)
 	var cutAt, restoredAt time.Time
-	ur := create("a gate that fails", false)
+	ur := create("a gate that fails", false, false)
 	ur = watch("a gate that fails", ur.Id, 40*time.Minute, func(ur client.UpgradeRequest) {
 		m := machine(ur, worker.Address)
 		switch {
@@ -460,10 +463,64 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	}
 	placed("every machine", worker.Address)
 
-	// 2. Every machine, with the drain; the worker, the agent's own machine,
-	// last.
-	ur = create("every machine", true)
-	ur = watch("every machine", ur.Id, 40*time.Minute, nil)
+	// 2. Every machine, with the drain, in steps; the worker, the agent's
+	// own machine, last. The request pauses after the control plane, before
+	// the worker's kubelet. During a long pause, with the agent's pod
+	// deleted, no node is cordoned and the request stays paused; a new pod
+	// takes it over, still paused, and a resume lets the worker run.
+	ur = create("every machine", true, true)
+	var pausedAt, deletedAt time.Time
+	resumes := 0
+	const longPause = 5 * time.Minute
+	ur = watch("every machine", ur.Id, 50*time.Minute, func(ur client.UpgradeRequest) {
+		if ur.State != client.UpgradePaused {
+			if !pausedAt.IsZero() && time.Since(pausedAt) < longPause && resumes == 0 {
+				t.Fatalf("every machine: the pause ended by itself %s after it began: %s", time.Since(pausedAt).Round(time.Second), describe(ur))
+			}
+			return
+		}
+		if ur.NextStep == nil || ur.NextStep.Machine != worker.Address || ur.NextStep.Part != client.UpgradeStepKubelet {
+			t.Fatalf("every machine: paused before %+v, want the kubelet of %s", ur.NextStep, worker.Address)
+		}
+		for name, n := range kubelets() {
+			if n.unschedulable == "true" {
+				t.Fatalf("every machine: node %s is cordoned while the request is paused: %s", name, describe(ur))
+			}
+		}
+		if m := machine(ur, cp.Address); m == nil || m.State != client.MachineUpgradeDone {
+			t.Fatalf("every machine: paused before the control plane ended done: %s", describe(ur))
+		}
+		switch {
+		case pausedAt.IsZero():
+			pausedAt = time.Now()
+			t.Logf("every machine: paused before the worker's kubelet")
+		case deletedAt.IsZero() && time.Since(pausedAt) > 30*time.Second:
+			pod, _ := agentPod()
+			if pod == "" {
+				return
+			}
+			mustKubectl(t, a, nil, "--namespace", Namespace, "delete", "pod", pod, "--wait=false")
+			deletedAt = time.Now()
+			t.Logf("every machine: the agent's pod %s deleted during the pause", pod)
+		case !deletedAt.IsZero() && time.Since(pausedAt) > longPause && time.Since(deletedAt) > 3*time.Minute:
+			// The resume; a takeover after it pauses again, and is resumed
+			// once more.
+			if resumes > 3 {
+				t.Fatalf("every machine: still paused after %d resumes: %s", resumes, describe(ur))
+			}
+			var raw json.RawMessage
+			if code := hub.callWith(http.MethodPost, base+"/upgrade-requests/"+ur.Id+"/resume", nil, &raw); code != http.StatusOK {
+				t.Logf("every machine: the resume answered %d: %s", code, raw)
+				return
+			}
+			resumes++
+			t.Logf("every machine: resumed (%d) %s after the pause began", resumes, time.Since(pausedAt).Round(time.Second))
+			time.Sleep(20 * time.Second)
+		}
+	})
+	if pausedAt.IsZero() || deletedAt.IsZero() || resumes == 0 {
+		t.Errorf("every machine: paused %v, the pod deleted %v, resumed %d times", !pausedAt.IsZero(), !deletedAt.IsZero(), resumes)
+	}
 	if ur.State != client.UpgradeDone {
 		t.Errorf("every machine: %s, want done", describe(ur))
 	}

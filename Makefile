@@ -1511,10 +1511,11 @@ stand-e2e-upgrade:
 # one worker of the 1.14 line that run a lower patch of E2E_KUBE_TO's minor:
 # a gate that fails (the worker's link cut through E2E_KUBE_CUT, its QEMU
 # monitor socket, while its kubelet is tried; Talos takes the try back),
-# then every machine with the drain, then talosctl upgrade-k8s. No machine
-# reboots. About 60 minutes more than stand-e2e.
+# then every machine with the drain in steps (a five-minute pause before the
+# worker, the agent's pod deleted during it, then a resume), then talosctl
+# upgrade-k8s. No machine reboots. About 70 minutes more than stand-e2e.
 stand-e2e-kube:
-	$(MAKE) stand-e2e E2E_KUBE=1 E2E_MINUTES=120
+	$(MAKE) stand-e2e E2E_KUBE=1 E2E_MINUTES=135
 
 stand-faults:
 	$(MAKE) stand-e2e E2E_FAULTS=1 E2E_MINUTES=100
