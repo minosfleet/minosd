@@ -9,6 +9,9 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/run"
 )
 
+// upgradesKubernetes: the observe build runs no upgrade request.
+const upgradesKubernetes = false
+
 // buildKind names this build in the start line.
 const buildKind = "observe"
 

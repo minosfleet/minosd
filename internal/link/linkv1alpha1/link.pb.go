@@ -828,8 +828,8 @@ type HelloRequest struct {
 	// it with upgrade_requests, takes a request of that kind only while the
 	// session whose Hello said both is the cluster's, and offers one to no
 	// other session: an agent that does not know the kind refuses the offer.
-	// No agent of this release says it. A hub that does not know the field
-	// ignores it.
+	// The manage agent of this release says it; the observe agent never
+	// does. A hub that does not know the field ignores it.
 	UpgradeKubernetes bool `protobuf:"varint,15,opt,name=upgrade_kubernetes,json=upgradeKubernetes,proto3" json:"upgrade_kubernetes,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache

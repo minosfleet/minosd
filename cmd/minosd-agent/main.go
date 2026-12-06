@@ -153,6 +153,14 @@ func start(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// linkConfig is the link's configuration: the hub, its CA, the cluster,
+// where the identity is kept, and whether this build says that it runs
+// upgrade requests of kind kubernetes.
+func linkConfig(o options, pin []byte, store linkclient.IdentityStore) linkclient.Config {
+	return linkclient.Config{HubURL: o.hubURL, HubCAPEM: pin, ClusterID: o.clusterID, Store: store,
+		UpgradesKubernetes: upgradesKubernetes}
+}
+
 // serve puts the agent together and runs it until ctx ends.
 func serve(ctx context.Context, o options, log *slog.Logger) error {
 	pin, err := readPin(o.hubCAFile)
@@ -165,7 +173,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	}
 	secrets, leases := clients.Secrets, clients.Leases
 	store := &kube.IdentityStore{Client: secrets, Name: kube.LinkSecret}
-	client, err := linkclient.New(linkclient.Config{HubURL: o.hubURL, HubCAPEM: pin, ClusterID: o.clusterID, Store: store})
+	client, err := linkclient.New(linkConfig(o, pin, store))
 	if err != nil {
 		return err
 	}

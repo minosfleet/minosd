@@ -66,6 +66,12 @@ type fm struct {
 	noScheduler   bool         // no scheduler static pod
 	more          []netip.Addr // its addresses besides addr
 	nodeIPFails   bool
+	// A Kubernetes upgrade's machine (kubefake_test.go).
+	kc *kfake
+	// cm and sched are its controller manager's and scheduler's images
+	// when set; otherwise made of the API server's.
+	cm, sched   string
+	podNotReady map[string]bool
 }
 
 // cluster is a fake cluster: its Talos API, its nodes, its registry and a
@@ -263,12 +269,15 @@ func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticP
 	}
 	cm := strings.Replace(m.apiserver, "kube-apiserver", "kube-controller-manager", 1)
 	sch := strings.Replace(m.apiserver, "kube-apiserver", "kube-scheduler", 1)
+	if m.cm != "" {
+		cm, sch = m.cm, m.sched
+	}
 	pods := []observe.StaticPodStatus{
-		{ID: "kube-system/kube-apiserver-" + m.host, Ready: true, Images: []string{m.apiserver}},
-		{ID: "kube-system/kube-controller-manager-" + m.host, Ready: true, Images: []string{cm}},
+		{ID: "kube-system/kube-apiserver-" + m.host, Ready: !m.podNotReady["apiServer"], Images: []string{m.apiserver}},
+		{ID: "kube-system/kube-controller-manager-" + m.host, Ready: !m.podNotReady["controllerManager"], Images: []string{cm}},
 	}
 	if !m.noScheduler {
-		pods = append(pods, observe.StaticPodStatus{ID: "kube-system/kube-scheduler-" + m.host, Ready: true, Images: []string{sch}})
+		pods = append(pods, observe.StaticPodStatus{ID: "kube-system/kube-scheduler-" + m.host, Ready: !m.podNotReady["scheduler"], Images: []string{sch}})
 	}
 	return pods, nil
 }
@@ -312,10 +321,14 @@ func (t ft) BootTime(_ context.Context, node string) (time.Time, error) {
 	return m.bootAt, nil
 }
 
-func (t ft) Pull(_ context.Context, node, ref string) error {
+func (t ft) Pull(_ context.Context, node, ref string, cri bool) error {
 	t.c.mu.Lock()
 	defer t.c.mu.Unlock()
-	t.c.write("pull %s %s", node, ref)
+	if cri {
+		t.c.write("pullcri %s %s", node, ref)
+	} else {
+		t.c.write("pull %s %s", node, ref)
+	}
 	if t.c.m(node).pullFails {
 		return errFake
 	}
@@ -425,6 +438,23 @@ func (n fn) Alone(_ context.Context, m Machine) (bool, error) {
 		return false, errFake
 	}
 	return n.c.alone[m.Address], nil
+}
+
+func (n fn) Kubelet(_ context.Context, m Machine) (KubeletState, error) {
+	n.c.mu.Lock()
+	defer n.c.mu.Unlock()
+	fm := n.c.m(m.Address)
+	k := KubeletState{Version: imageVersion(fm.kubelet), Ready: !fm.sick, Heartbeat: n.c.clock.Add(-time.Minute)}
+	if fm.kc != nil {
+		k.Heartbeat = fm.kc.heartbeat
+		if fm.kc.staleNode {
+			k.Version = fm.kc.nodeVersion
+		}
+		if fm.kc.notReadyOn != "" && imageVersion(fm.kubelet) == fm.kc.notReadyOn {
+			k.Ready = false
+		}
+	}
+	return k, nil
 }
 
 func (n fn) Ready(_ context.Context, m Machine) (bool, error) {

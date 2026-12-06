@@ -14,6 +14,10 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/run"
 )
 
+// upgradesKubernetes: the manage build runs upgrade requests of kind
+// kubernetes (package upgrade, kube.go).
+const upgradesKubernetes = true
+
 // buildKind names this build in the start line.
 const buildKind = "manage"
 

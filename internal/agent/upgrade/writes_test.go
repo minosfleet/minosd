@@ -32,7 +32,10 @@ func talosAPI(path string) bool {
 }
 
 // engineCalls are this package's uses of the Talos API: the client made
-// from the mounted credential, its reads, and the three writes.
+// from the mounted credential, its reads, and the three writes. A
+// Kubernetes upgrade's fourth write, Configs.Apply, is not a call of the
+// Talos API in this package: the command implements it with the apply
+// engine's client.
 var engineCalls = map[string]string{
 	"github.com/siderolabs/talos/pkg/machinery/client/config.FromBytes":                                    "parses the credential",
 	"github.com/siderolabs/talos/pkg/machinery/client.WithConfig":                                          "an option",
@@ -58,7 +61,7 @@ var engineCalls = map[string]string{
 	"(*github.com/siderolabs/talos/pkg/machinery/api/common.Data).GetMetadata":                             "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/common.Metadata).GetError":                            "getter",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/common.Data).GetBytes":                                "getter",
-	"(github.com/siderolabs/talos/pkg/machinery/api/machine.ImageServiceClient).Pull":                      "WRITE: pulls the verified installer",
+	"(github.com/siderolabs/talos/pkg/machinery/api/machine.ImageServiceClient).Pull":                      "WRITE: pulls the verified installer, or a Kubernetes image by its tag",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.ImageServicePullResponse).GetName":            "getter",
 	"(github.com/siderolabs/talos/pkg/machinery/api/machine.LifecycleServiceClient).Upgrade":               "WRITE: installs it without a reboot",
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.LifecycleServiceUpgradeResponse).GetProgress": "getter",

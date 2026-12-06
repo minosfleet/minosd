@@ -51,7 +51,7 @@ func (h upgradeHub) UpgradeProgress(_ context.Context, req *connect.Request[link
 
 // clientOf starts a hub that serves h and returns a client of it with an
 // identity loaded.
-func clientOf(t *testing.T, h upgradeHub) *Client {
+func clientOf(t *testing.T, h upgradeHub, edit ...func(*Config)) *Client {
 	t.Helper()
 	ca := newCA(t)
 	chain, key, err := ca.IssueServer(nil, []net.IP{net.ParseIP("127.0.0.1")})
@@ -67,7 +67,11 @@ func clientOf(t *testing.T, h upgradeHub) *Client {
 	hub.StartTLS()
 	t.Cleanup(hub.Close)
 	mem := &MemoryStore{}
-	cl, err := New(Config{HubURL: hub.URL, HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem})
+	cfg := Config{HubURL: hub.URL, HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem}
+	for _, f := range edit {
+		f(&cfg)
+	}
+	cl, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,8 +110,9 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 		"an apply request's id": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Request = "ar-000000000000000000000001" }), bad: true},
 		"no kind":               {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 0 }), bad: true},
 		"a kind not known":      {resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 7 }), bad: true},
-		// This agent runs no upgrade of Kubernetes: an offer of that kind,
-		// taken, would run as a Talos upgrade to a Kubernetes version.
+		// An agent whose build runs no upgrade of Kubernetes: an offer of
+		// that kind, taken, would run as a Talos upgrade to a Kubernetes
+		// version.
 		"kind kubernetes": {resp: offer(func(o *linkv1alpha1.UpgradeOffer) {
 			o.Kind, o.ToVersion = linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES, "v1.37.3"
 		}), bad: true},
@@ -275,6 +280,36 @@ func TestAnUpgradeReport(t *testing.T) {
 	}
 }
 
+// A build that runs upgrades of Kubernetes takes an offer of that kind,
+// as such, and one that names an installer of none.
+func TestAKubernetesOfferIsTakenByABuildThatRunsThem(t *testing.T) {
+	kube := func(cfg *Config) { cfg.UpgradesKubernetes = true }
+	offer := func(edit func(o *linkv1alpha1.UpgradeOffer)) *linkv1alpha1.ApplyPollResponse {
+		o := &linkv1alpha1.UpgradeOffer{Request: upgA, Kind: linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES, ToVersion: "v1.37.3", DrainTimeoutSeconds: 600}
+		edit(o)
+		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Upgrade{Upgrade: o}}
+	}
+	got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}, kube).Poll(context.Background(), 1, "s1", true)
+	if err != nil || !ok || got.Upgrade == nil || !got.Upgrade.Kubernetes || got.Upgrade.ToVersion != "v1.37.3" {
+		t.Errorf("kind kubernetes: %+v %v %v", got.Upgrade, ok, err)
+	}
+	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS })}, kube).Poll(context.Background(), 1, "s1", true)
+	if err != nil || !ok || got.Upgrade == nil || got.Upgrade.Kubernetes {
+		t.Errorf("kind talos: %+v %v %v", got.Upgrade, ok, err)
+	}
+	for name, edit := range map[string]func(o *linkv1alpha1.UpgradeOffer){
+		"a schematic": func(o *linkv1alpha1.UpgradeOffer) {
+			o.Schematic = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"
+		},
+		"an acknowledgement": func(o *linkv1alpha1.UpgradeOffer) { o.SchematicOverride = true },
+		"a kind not known":   func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 7 },
+	} {
+		if got, ok, err := clientOf(t, upgradeHub{resp: offer(edit)}, kube).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
+			t.Errorf("%s: taken %+v %v %v", name, got.Upgrade, ok, err)
+		}
+	}
+}
+
 // The Hello says upgrade_requests only in the manage mode.
 func TestUpgradesAreSaidOnlyInTheManageMode(t *testing.T) {
 	said := make(chan *linkv1alpha1.HelloRequest, 2)
@@ -293,7 +328,7 @@ func TestUpgradesAreSaidOnlyInTheManageMode(t *testing.T) {
 	hub.StartTLS()
 	defer hub.Close()
 	mem := &MemoryStore{}
-	cl, err := New(Config{HubURL: hub.URL, HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem})
+	cl, err := New(Config{HubURL: hub.URL, HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem, UpgradesKubernetes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,9 +348,19 @@ func TestUpgradesAreSaidOnlyInTheManageMode(t *testing.T) {
 		if err != nil || !sess.UpgradeRequests {
 			t.Fatalf("hello: %+v %v", sess, err)
 		}
-		if got := <-said; got.GetUpgradeRequests() != manage || got.GetUpgradeSchematic() != manage {
-			t.Errorf("manage %v: said upgrade_requests %v, upgrade_schematic %v", manage, got.GetUpgradeRequests(), got.GetUpgradeSchematic())
+		if got := <-said; got.GetUpgradeRequests() != manage || got.GetUpgradeSchematic() != manage || got.GetUpgradeKubernetes() != manage {
+			t.Errorf("manage %v: said upgrade_requests %v, upgrade_schematic %v, upgrade_kubernetes %v", manage, got.GetUpgradeRequests(), got.GetUpgradeSchematic(), got.GetUpgradeKubernetes())
 		}
+	}
+	// A build that does not run them never says upgrade_kubernetes.
+	cl.kubernetes = false
+	hh := base
+	hh.Manage = true
+	if _, err := cl.Hello(context.Background(), hh); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-said; !got.GetUpgradeRequests() || got.GetUpgradeKubernetes() {
+		t.Errorf("a build without them said upgrade_kubernetes %v", got.GetUpgradeKubernetes())
 	}
 }
 

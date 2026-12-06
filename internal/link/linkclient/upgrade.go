@@ -29,8 +29,11 @@ var ErrUpgradeUnknown = errors.New("linkclient: the hub has no such upgrade requ
 // cancel between the offer and that report ends the request with nothing
 // done.
 type UpgradeOffer struct {
-	Request   string
-	ToVersion string
+	Request string
+	// Kubernetes says that the request is of kind kubernetes: ToVersion is
+	// a Kubernetes version. Only a client whose build runs them takes one.
+	Kubernetes bool
+	ToVersion  string
 	// Machines, when not empty, limits the request to the machines named
 	// by these addresses: every other machine is left as it is.
 	Machines []string
@@ -126,12 +129,17 @@ const (
 )
 
 // upgradeOffer reads the upgrade reply of ApplyPoll: an offer of another
-// form, or of a kind this agent does not know, is not an answer of the
-// protocol and is not run.
-func upgradeOffer(o *linkv1alpha1.UpgradeOffer) (ApplyOffer, bool, error) {
+// form, or of a kind this agent does not run (kubernetes only when
+// kubernetes says this build runs them), is not an answer of the protocol
+// and is not run.
+func upgradeOffer(o *linkv1alpha1.UpgradeOffer, kubernetes bool) (ApplyOffer, bool, error) {
 	c, p := o.GetBatchCount(), o.GetBatchPercent()
+	kind := o.GetKind()
 	switch {
-	case !upgradeForm.MatchString(o.GetRequest()), o.GetKind() != linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS,
+	case !upgradeForm.MatchString(o.GetRequest()),
+		kind != linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS && !(kubernetes && kind == linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES),
+		// A Kubernetes request names no installer.
+		kind == linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES && (o.GetSchematic() != "" || o.GetSchematicOverride()),
 		len(o.GetToVersion()) > maxVersion || !versionForm.MatchString(o.GetToVersion()),
 		len(o.GetMachines()) > 0 && !chosenForm(o.GetMachines()),
 		(c != 0 && p != 0) || c > MaxBatch || p > MaxBatch,
@@ -147,7 +155,7 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer) (ApplyOffer, bool, error) {
 	if !ok {
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
-	return ApplyOffer{Upgrade: &UpgradeOffer{Request: o.GetRequest(), ToVersion: o.GetToVersion(), Machines: append([]string(nil), o.GetMachines()...),
+	return ApplyOffer{Upgrade: &UpgradeOffer{Request: o.GetRequest(), Kubernetes: kind == linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES, ToVersion: o.GetToVersion(), Machines: append([]string(nil), o.GetMachines()...),
 		BatchCount: int(c), BatchPercent: int(p), Drain: o.GetDrain(), DrainTimeout: time.Duration(o.GetDrainTimeoutSeconds()) * time.Second,
 		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes(),
 		Last: last, Resumed: o.GetResumed(), Takeover: o.GetTakeover(), Schematic: o.GetSchematic(), SchematicOverride: o.GetSchematicOverride()}}, true, nil

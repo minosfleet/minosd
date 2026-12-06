@@ -23,8 +23,11 @@
 // the health gates and the node's Ready; the node is uncordoned.
 //
 // The package changes machines through three calls of the Talos API, all in
-// talos.go (Pull, Install, Reboot), and nodes only through Nodes, whose
-// Kubernetes implementation is not part of this package. Nothing that
+// talos.go (Pull, Install, Reboot), through Configs.Apply for a Kubernetes
+// upgrade (a field of a machine's configuration tried, then kept; its
+// implementation is the apply engine's client, in the command), and nodes
+// only through Nodes, whose Kubernetes implementation is not part of this
+// package. Nothing that
 // Talos, the registry or Kubernetes says leaves it as text: every state and
 // reason is one word of a closed list.
 package upgrade
@@ -36,6 +39,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
@@ -59,11 +63,19 @@ const (
 	Skipped              State = "skipped"
 	NotChosen            State = "notChosen"
 	AlreadyAt            State = "alreadyAt"
+	// The steps of a Kubernetes upgrade (kube.go).
+	PullingImages              State = "pullingImages"
+	UpgradingAPIServer         State = "upgradingApiServer"
+	UpgradingControllerManager State = "upgradingControllerManager"
+	UpgradingScheduler         State = "upgradingScheduler"
+	SettingKubeProxy           State = "settingKubeProxy"
+	UpgradingKubelet           State = "upgradingKubelet"
 )
 
 // States are the states above.
 var States = []State{Pending, Installing, Installed, Cordoned, Draining, Rebooting, Checking, Done, Failed,
-	RolledBackByTalos, InstalledNotRebooted, Skipped, NotChosen, AlreadyAt}
+	RolledBackByTalos, InstalledNotRebooted, Skipped, NotChosen, AlreadyAt,
+	PullingImages, UpgradingAPIServer, UpgradingControllerManager, UpgradingScheduler, SettingKubeProxy, UpgradingKubelet}
 
 // final says whether a machine's state is one it ends in.
 func (s State) final() bool {
@@ -178,6 +190,41 @@ const (
 	// (an agent of an earlier release), so the run cannot tell it is the
 	// same Node and leaves it cordoned.
 	ReasonCordonKept Reason = "cordonKept"
+
+	// A Kubernetes upgrade's words (kube.go).
+	//
+	// The request names machines and leaves out a control plane not on
+	// the target: a kubelet could become newer than its API server.
+	ReasonCPsFirst Reason = "controlPlanesFirst"
+	// The machine's configuration cannot be read.
+	ReasonConfigUnread Reason = "configUnread"
+	// The machine's configuration does not set the component's image
+	// (Talos then runs its own default, which the engine does not move).
+	ReasonImageNotSet Reason = "imageNotSet"
+	// The component's image is pinned by digest, or its tag is not a
+	// Kubernetes version: the engine changes only a version tag.
+	ReasonImagePinned Reason = "imagePinned"
+	// The change could not be built from the machine's configuration, or
+	// would change more than the one image field.
+	ReasonImageNotBuilt Reason = "imageNotBuilt"
+	// The machine holds a configuration it does not keep (a try pending,
+	// or a staged change) that is not this agent's own.
+	ReasonTryPending Reason = "tryPending"
+	// The configuration changed between the engine's reads.
+	ReasonConfigChanged Reason = "configChanged"
+	// The machine was applying another configuration at every try.
+	ReasonConfigLocked Reason = "configLocked"
+	// Talos refused the change: the machine kept its configuration.
+	ReasonApplyRefused Reason = "applyRefused"
+	// A gate did not pass and Talos took the change back at the end of its
+	// try.
+	ReasonTryRolledBack Reason = "tryRolledBack"
+	// A gate did not pass, or the confirmation was not heard, and the
+	// machine was not seen holding its configuration from before.
+	ReasonRollbackNotSeen Reason = "rollbackNotSeen"
+	// Right before a kubelet change, a control plane's API server runs an
+	// older minor than the target.
+	ReasonAPIServerBehind Reason = "apiServerBehind"
 )
 
 // Reasons are every word a machine's reason may be: the engine's closed
@@ -192,6 +239,8 @@ var Reasons = []Reason{
 	ReasonDrain, ReasonBootID, ReasonReboot, ReasonBootLost, ReasonRolledBack, ReasonOtherVersion, ReasonGates,
 	ReasonUncordon, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonResumedFailed, ReasonOnlyNode, ReasonRights,
 	ReasonNodeReplaced, ReasonCordonKept,
+	ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
+	ReasonConfigChanged, ReasonConfigLocked, ReasonApplyRefused, ReasonTryRolledBack, ReasonRollbackNotSeen, ReasonAPIServerBehind,
 }
 
 // End is why a run ended: the contract's closed list of the request's
@@ -220,9 +269,10 @@ func endOf(r Reason) End {
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch,
-		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights:
+		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights,
+		ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending:
 		return EndRefused
-	case ReasonNotHealthy, ReasonEtcd, ReasonGates:
+	case ReasonNotHealthy, ReasonEtcd, ReasonGates, ReasonTryRolledBack:
 		return EndGateFailed
 	case ReasonDrainBlocked:
 		return EndDrainBlocked
@@ -281,8 +331,22 @@ type Report struct {
 	Refused Reason
 }
 
+// Kind is what a request upgrades.
+type Kind int
+
+const (
+	// KindTalos installs a Talos version and reboots each machine.
+	KindTalos Kind = iota
+	// KindKubernetes moves the image fields of the Kubernetes components
+	// and the kubelet, machine by machine, in Talos's try mode (kube.go).
+	KindKubernetes
+)
+
 // Request is one upgrade request, as its offer gives it.
 type Request struct {
+	// Kind is what the request upgrades; ToVersion is a Talos version for
+	// KindTalos, a Kubernetes version for KindKubernetes.
+	Kind Kind
 	// ToVersion is the target: "v" and three numbers, with an optional
 	// pre-release.
 	ToVersion string
@@ -394,6 +458,17 @@ type Nodes interface {
 	// that is Ready and not cordoned: a drain would have nowhere to send
 	// its pods.
 	Alone(ctx context.Context, m Machine) (bool, error)
+	// Kubelet reads the machine's Node as its kubelet last said it: its
+	// kubeletVersion, whether Ready is true, and the Ready condition's
+	// last heartbeat.
+	Kubelet(ctx context.Context, m Machine) (KubeletState, error)
+}
+
+// KubeletState is a Node's kubelet, as Kubernetes holds it.
+type KubeletState struct {
+	Version   string
+	Ready     bool
+	Heartbeat time.Time
 }
 
 // Source is where a machine's installer comes from: its schematic, the
@@ -440,8 +515,10 @@ type Talos interface {
 	// BootTime is when the machine booted, by its own clock, to the
 	// second.
 	BootTime(ctx context.Context, node string) (time.Time, error)
-	// Pull has Talos pull the image ref into its system containerd.
-	Pull(ctx context.Context, node, ref string) error
+	// Pull has Talos pull the image ref into its system containerd, or,
+	// with cri, into the containerd namespace of the CRI, where the
+	// kubelet's pods find their images.
+	Pull(ctx context.Context, node, ref string, cri bool) error
 	// Install has Talos install the image ref, already pulled, without a
 	// reboot: ErrInstall when the installer ended with a code that is not
 	// 0, ErrInstallLost when its end was not heard.
@@ -504,6 +581,11 @@ type Config struct {
 	// IP, as the pod's status gives it).
 	Own string
 	Log *slog.Logger
+	// OpenConfigs and Images are what a Kubernetes upgrade changes a
+	// machine's configuration with (kube.go); a request of that kind is
+	// refused without them.
+	OpenConfigs func(ctx context.Context) (Configs, error)
+	Images      Images
 
 	// Seams for tests; zero means the defaults.
 	Now           func() time.Time
@@ -519,6 +601,23 @@ type Config struct {
 	MaxMachines   int
 	MaxBundles    int // signature bundles read of one installer
 	UncordonTries int
+	// A Kubernetes upgrade's tries: the window of a change on a control
+	// plane, of a kubelet change on a worker, of the kube-proxy field; the
+	// margin a confirmation keeps before the window's end; how long after
+	// the window the engine waits to see the rollback; one apply's bound.
+	ControlPlaneWindow time.Duration
+	WorkerWindow       time.Duration
+	ProxyWindow        time.Duration
+	Margin             time.Duration
+	RollbackWait       time.Duration
+	ApplyTimeout       time.Duration
+	// ReadRetry is how long a read of a machine's configuration that
+	// fails is tried again before the machine ends configUnread: a drain
+	// of a control plane can take the cluster's DNS, through which the
+	// agent reaches Talos, away for seconds.
+	ReadRetry   time.Duration
+	LockRetries int
+	LockBackoff time.Duration
 }
 
 // The defaults.
@@ -534,6 +633,19 @@ const (
 	DefaultMaxMachines   = 256
 	DefaultMaxBundles    = 4
 	DefaultUncordonTries = 5
+	// A Kubernetes upgrade's tries. A change on a control plane can take
+	// the Kubernetes API away for minutes (a single API server restarts):
+	// the agent may lose its Lease, and the session that takes the run over
+	// must still find the try pending to confirm it.
+	DefaultControlPlaneWindow = 10 * time.Minute
+	DefaultWorkerWindow       = 5 * time.Minute
+	DefaultProxyWindow        = 150 * time.Second
+	DefaultMargin             = 60 * time.Second
+	DefaultRollbackWait       = 90 * time.Second
+	DefaultApplyTimeout       = 30 * time.Second
+	DefaultReadRetry          = 60 * time.Second
+	DefaultLockRetries        = 3
+	DefaultLockBackoff        = 2 * time.Second
 	// MaxBatch is the most workers of one batch.
 	MaxBatch = 50
 )
@@ -542,6 +654,12 @@ const (
 type Engine struct {
 	cfg     Config
 	running chan struct{}
+	// tries are the Kubernetes changes this process tried and has not seen
+	// kept or taken back, by machine: a session that takes a run over in
+	// the same process (the Lease lost while the API server restarted)
+	// confirms its own try from them (kube.go). Held in memory only.
+	triesMu sync.Mutex
+	tries   map[string]*tried
 }
 
 // New checks cfg and fills its defaults.
@@ -582,7 +700,18 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.UncordonTries <= 0 {
 		cfg.UncordonTries = DefaultUncordonTries
 	}
-	return &Engine{cfg: cfg, running: make(chan struct{}, 1)}, nil
+	def(&cfg.ControlPlaneWindow, DefaultControlPlaneWindow)
+	def(&cfg.WorkerWindow, DefaultWorkerWindow)
+	def(&cfg.ProxyWindow, DefaultProxyWindow)
+	def(&cfg.Margin, DefaultMargin)
+	def(&cfg.RollbackWait, DefaultRollbackWait)
+	def(&cfg.ApplyTimeout, DefaultApplyTimeout)
+	def(&cfg.ReadRetry, DefaultReadRetry)
+	def(&cfg.LockBackoff, DefaultLockBackoff)
+	if cfg.LockRetries <= 0 {
+		cfg.LockRetries = DefaultLockRetries
+	}
+	return &Engine{cfg: cfg, running: make(chan struct{}, 1), tries: map[string]*tried{}}, nil
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -621,7 +750,9 @@ func (r Request) valid() bool {
 		r.BatchCount < 0 || r.BatchCount > MaxBatch || r.BatchPercent < 0 || r.BatchPercent > MaxBatch,
 		r.Drain && (r.DrainTimeout < time.Minute || r.DrainTimeout > time.Hour),
 		len(r.Machines) > 256, len(r.Last) > 256,
-		r.Schematic != "" && !schematicForm.MatchString(r.Schematic), r.Schematic == "" && r.SchematicOverride:
+		r.Schematic != "" && !schematicForm.MatchString(r.Schematic), r.Schematic == "" && r.SchematicOverride,
+		r.Kind != KindTalos && r.Kind != KindKubernetes,
+		r.Kind == KindKubernetes && r.Schematic != "":
 		return false
 	}
 	seen := map[string]bool{}

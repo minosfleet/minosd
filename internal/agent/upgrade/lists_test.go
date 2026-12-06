@@ -17,8 +17,8 @@ func TestTheWordsAreTheContracts(t *testing.T) {
 			t.Errorf("the state %q is not the contract's", s)
 		}
 	}
-	if len(States) != 14 {
-		t.Errorf("%d states, the contract has 14", len(States))
+	if len(States) != 20 {
+		t.Errorf("%d states, the contract has 20", len(States))
 	}
 	for _, e := range []End{EndMachineFailed, EndRolledBack, EndDrainBlocked, EndGateFailed, EndPathRefused, EndSignatureRefused, EndRefused, EndCanceled} {
 		if !server.UpgradeRequestReason(e).Valid() {
@@ -41,7 +41,8 @@ func TestEveryReasonHasItsEnd(t *testing.T) {
 	before := []Reason{ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 		ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown, ReasonK8sNotSupported,
 		ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller,
-		ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller, ReasonRights}
+		ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller, ReasonRights,
+		ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending}
 	for _, r := range Reasons {
 		if got := endOf(r).refusal(); got != slices.Contains(before, r) {
 			t.Errorf("%q: a refusal %v", r, got)

@@ -230,8 +230,8 @@ type pullCuts struct {
 	cut func()
 }
 
-func (p pullCuts) Pull(ctx context.Context, node, ref string) error {
-	err := p.ft.Pull(ctx, node, ref)
+func (p pullCuts) Pull(ctx context.Context, node, ref string, cri bool) error {
+	err := p.ft.Pull(ctx, node, ref, cri)
 	p.cut()
 	return err
 }

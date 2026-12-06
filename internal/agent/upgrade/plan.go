@@ -48,6 +48,9 @@ func installerRepo(s Source) string {
 // Kubernetes it runs, and its installer, resolved and verified. The first
 // machine that refuses ends the plan with its reason.
 func (r *run) plan(ctx context.Context, t Talos) (*entry, Reason) {
+	if r.req.Kind == KindKubernetes {
+		return r.kubePlan(ctx, t)
+	}
 	e := r.e
 	target := r.req.ToVersion
 	tv, err := compatibility.ParseTalosVersion(&machine.VersionInfo{Tag: target})

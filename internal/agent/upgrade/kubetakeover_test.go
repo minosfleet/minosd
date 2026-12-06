@@ -1,0 +1,475 @@
+package upgrade
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"maps"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// cutAt is a Talos API that ends the fence right after a try that changes
+// field on node: the Lease lost while that change runs.
+type cutAt struct {
+	fc
+	node, field string
+	cut         func()
+}
+
+func (cc cutAt) Apply(ctx context.Context, node string, cfg []byte, try bool, window time.Duration) error {
+	cc.c.mu.Lock()
+	was := cc.c.m(node).kc.active[cc.field]
+	cc.c.mu.Unlock()
+	err := cc.fc.Apply(ctx, node, cfg, try, window)
+	if try && node == cc.node && decodeCfg(cfg)[cc.field] != was {
+		cc.cut()
+	}
+	return err
+}
+
+// fencedAt runs a first session whose fence ends right after the try of
+// field on node, and returns its engine and the last report the hub took.
+func fencedAt(t *testing.T, c *cluster, own, node, field string) (*Engine, Report) {
+	t.Helper()
+	fence, cut := context.WithCancel(context.Background())
+	var once sync.Once
+	e := kubeEngine(t, c, own, func(cfg *Config) {
+		cfg.OpenConfigs = func(context.Context) (Configs, error) {
+			return cutAt{fc{c}, node, field, func() { once.Do(cut) }}, nil
+		}
+	})
+	var mu sync.Mutex
+	var last Report
+	e.Run(fence, kreq(k8sTo), Control{Fence: fence, Report: func(r Report) {
+		mu.Lock()
+		defer mu.Unlock()
+		if fence.Err() == nil {
+			last = r
+		}
+	}})
+	if c.m(node).kc.prev == nil {
+		t.Fatalf("the try of %s is not pending after the fence: %v", field, c.tries())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return e, last
+}
+
+func (c *cluster) triedTimes(node, field string) int {
+	n := 0
+	for _, tr := range c.tries() {
+		if tr == node+" "+field {
+			n++
+		}
+	}
+	return n
+}
+
+// A try left pending by a lost Lease, of any field of a control plane, is
+// judged at its own field: the session of the same process adopts it,
+// reads that field's gates and keeps it (one try); a session of another
+// process waits until Talos takes it back and makes the change again (two
+// tries). The fields the plan moved before it are not tried again.
+func TestKubernetesTakeoverOfEveryField(t *testing.T) {
+	for _, field := range []string{"apiServer", "controllerManager", "scheduler", "kubeProxy", "kubelet"} {
+		for _, same := range []bool{true, false} {
+			name := field + " other process"
+			if same {
+				name = field + " same process"
+			}
+			t.Run(name, func(t *testing.T) {
+				c := newKubeCluster(1, 1, k8sFrom)
+				e, last := fencedAt(t, c, "10.0.1.10", "10.0.0.10", field)
+				if !same {
+					e = kubeEngine(t, c, "10.0.1.10")
+				}
+				r := kreq(k8sTo)
+				r.Last = last.Machines
+				rep := e.Run(context.Background(), r, Control{})
+				if rep.End != "" {
+					t.Fatalf("takeover: end %q (%q), %v", rep.End, rep.Refused, states(rep))
+				}
+				want := 2
+				if same {
+					want = 1
+				}
+				if n := c.triedTimes("10.0.0.10", field); n != want {
+					t.Errorf("%s tried %d times, want %d: %v", field, n, want, c.tries())
+				}
+				cp := c.m("10.0.0.10")
+				for f, image := range cp.kc.stored {
+					if f != "other" && imageVersion(image) != k8sTo {
+						t.Errorf("%s keeps %q", f, image)
+					}
+					if f != "other" && f != field && c.triedTimes("10.0.0.10", f) != 1 {
+						t.Errorf("%s tried %d times: %v", f, c.triedTimes("10.0.0.10", f), c.tries())
+					}
+				}
+				if cp.kc.prev != nil {
+					t.Error("a try is still pending")
+				}
+			})
+		}
+	}
+}
+
+// A try pending of the controller manager, whose pod does not move to the
+// target, is not kept by the session that adopts it at the API server's
+// field: the API server's gates say nothing of the controller manager.
+func TestKubernetesTakeoverAdoptsOnlyAtItsField(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	c.m("10.0.0.10").kc.stuck = map[string]bool{"controllerManager": true}
+	e, last := fencedAt(t, c, "10.0.1.10", "10.0.0.10", "controllerManager")
+	r := kreq(k8sTo)
+	r.Last = last.Machines
+	rep := e.Run(context.Background(), r, Control{})
+	if got := states(rep)["10.0.0.10"]; got != "failed/tryRolledBack" {
+		t.Errorf("control plane %s (end %q)", got, rep.End)
+	}
+	if got := c.m("10.0.0.10").kc.stored["controllerManager"]; imageVersion(got) != k8sFrom {
+		t.Errorf("the controller manager's try was kept: %q", got)
+	}
+}
+
+// A machine kept a configuration (staged by someone else) after the try a
+// session of this process left pending: the try is not adopted, since
+// keeping it would keep that configuration; the machine is refused.
+func TestKubernetesTakeoverRefusesAStagedConfiguration(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	e, last := fencedAt(t, c, "10.0.1.10", "10.0.0.10", "apiServer")
+	c.mu.Lock()
+	c.m("10.0.0.10").kc.stored["other"] = "staged"
+	c.mu.Unlock()
+	r := kreq(k8sTo)
+	r.Last = last.Machines
+	rep := e.Run(context.Background(), r, Control{})
+	if got := states(rep)["10.0.0.10"]; got != "failed/tryPending" {
+		t.Errorf("control plane %s (end %q)", got, rep.End)
+	}
+	if len(c.written("keep")) != 0 {
+		t.Errorf("kept %v", c.written("keep"))
+	}
+}
+
+// The session taken over sent a worker's kubelet try before its report
+// said so: the report the hub holds says the worker is pending, and the
+// worker runs the target under a try. The worker is not already at the
+// version: the try is waited out and the change made again and kept, and
+// its node given back.
+func TestKubernetesTakeoverOfAnUnreportedTry(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	setK8s(c, "10.0.0.10", k8sTo)
+	w := c.m("10.0.1.10")
+	w.kc.prev = maps.Clone(w.kc.active)
+	w.kc.active["kubelet"] = "ghcr.io/siderolabs/kubelet:" + k8sTo
+	w.kc.rollbackAt = c.clock.Add(DefaultWorkerWindow)
+	w.kc.version++
+	w.kc.run(w, c.clock)
+	r := kreq(k8sTo)
+	r.Drain, r.DrainTimeout = true, 10*time.Minute
+	r.Last = []MachineStep{{Machine: "10.0.0.10", ControlPlane: true, State: AlreadyAt}, {Machine: "10.0.1.10", State: Pending}}
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+	if rep.End != "" || states(rep)["10.0.1.10"] != "done/" {
+		t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	if got := w.kc.stored["kubelet"]; imageVersion(got) != k8sTo || w.kc.prev != nil {
+		t.Errorf("the worker keeps %q, pending %v", got, w.kc.prev != nil)
+	}
+	if c.cordoned["10.0.1.10"] {
+		t.Error("the worker's node stays cordoned")
+	}
+}
+
+// A report that says a control plane is done while its API server runs the
+// old version does not let a kubelet past it: the API servers are read
+// right before every kubelet's change.
+func TestKubernetesKubeletWaitsForTheAPIServerItReads(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	r := kreq(k8sTo)
+	r.Last = []MachineStep{{Machine: "10.0.0.10", ControlPlane: true, State: Done}, {Machine: "10.0.1.10", State: Pending}}
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+	if got := states(rep)["10.0.1.10"]; got != "failed/apiServerBehind" {
+		t.Errorf("worker %s (end %q)", got, rep.End)
+	}
+	if n := c.triedTimes("10.0.1.10", "kubelet"); n != 0 {
+		t.Errorf("the kubelet was tried: %v", c.tries())
+	}
+}
+
+// onRead is a Talos API that does something at the nth read of a node's
+// active configuration.
+type onRead struct {
+	fc
+	node string
+	at   int
+	n    *int
+	do   func()
+}
+
+func (o onRead) Active(ctx context.Context, node string) ([]byte, error) {
+	if node == o.node {
+		*o.n++
+		if *o.n == o.at {
+			o.do()
+		}
+	}
+	return o.fc.Active(ctx, node)
+}
+
+// cutAfterTry is a Talos API that ends the fence at the first read of the
+// active configuration after a try: the read before the confirmation.
+type cutAfterTry struct {
+	fc
+	armed *bool
+	cut   func()
+}
+
+func (cc cutAfterTry) Apply(ctx context.Context, node string, cfg []byte, try bool, window time.Duration) error {
+	err := cc.fc.Apply(ctx, node, cfg, try, window)
+	if try {
+		*cc.armed = true
+	}
+	return err
+}
+
+func (cc cutAfterTry) Active(ctx context.Context, node string) ([]byte, error) {
+	if *cc.armed {
+		*cc.armed = false
+		cc.cut()
+	}
+	return cc.fc.Active(ctx, node)
+}
+
+// Nothing is kept after the fence: a try whose gates passed is left to
+// Talos when the fence ends before its confirmation.
+func TestKubernetesNothingIsKeptAfterTheFence(t *testing.T) {
+	c := newKubeCluster(1, 0, k8sFrom)
+	fence, cut := context.WithCancel(context.Background())
+	armed := false
+	e := kubeEngine(t, c, "10.0.0.10", func(cfg *Config) {
+		cfg.OpenConfigs = func(context.Context) (Configs, error) { return cutAfterTry{fc{c}, &armed, cut}, nil }
+	})
+	rep := e.Run(fence, kreq(k8sTo), Control{Fence: fence})
+	if fence.Err() == nil {
+		t.Fatal("the fence was never cut: the test is not looking")
+	}
+	if len(c.written("keep")) != 0 {
+		t.Errorf("kept after the fence: %v (%v)", c.written("keep"), states(rep))
+	}
+}
+
+// Nothing is tried once the fence ended, also when it ends between the
+// read of the configuration and the try.
+func TestKubernetesNothingIsTriedAfterTheFence(t *testing.T) {
+	c := newKubeCluster(1, 0, k8sFrom)
+	fence, cut := context.WithCancel(context.Background())
+	n := 0
+	// The plan reads the configuration once, settled once, and the read
+	// again right before the try is the third.
+	e := kubeEngine(t, c, "10.0.0.10", func(cfg *Config) {
+		cfg.OpenConfigs = func(context.Context) (Configs, error) { return onRead{fc{c}, "10.0.0.10", 3, &n, cut}, nil }
+	})
+	rep := e.Run(fence, kreq(k8sTo), Control{Fence: fence})
+	if fence.Err() == nil {
+		t.Fatal("the fence was never cut: the test is not looking")
+	}
+	if len(c.tries()) != 0 {
+		t.Errorf("tried after the fence: %v (%v)", c.tries(), states(rep))
+	}
+}
+
+// A configuration changed between the read the change is built on and the
+// try is not overwritten: the machine ends configChanged with nothing
+// tried.
+func TestKubernetesAChangeBetweenTheReadsIsNotOverwritten(t *testing.T) {
+	c := newKubeCluster(1, 0, k8sFrom)
+	n := 0
+	e := kubeEngine(t, c, "10.0.0.10", func(cfg *Config) {
+		cfg.OpenConfigs = func(context.Context) (Configs, error) {
+			return onRead{fc{c}, "10.0.0.10", 3, &n, func() {
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				k := c.m("10.0.0.10").kc
+				k.active["other"], k.stored["other"] = "owner", "owner"
+			}}, nil
+		}
+	})
+	rep := e.Run(context.Background(), kreq(k8sTo), Control{})
+	if got := states(rep)["10.0.0.10"]; got != "failed/configChanged" {
+		t.Errorf("control plane %s", got)
+	}
+	if len(c.tries()) != 0 || c.m("10.0.0.10").kc.active["other"] != "owner" {
+		t.Errorf("tried %v; the machine runs other=%q", c.tries(), c.m("10.0.0.10").kc.active["other"])
+	}
+}
+
+// A kubelet's try Talos did not take (refused, or the configuration stayed
+// locked) leaves the machine as it was: its node is given back.
+func TestKubernetesAKubeletNotTriedGivesItsNodeBack(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		set        func(k *kfake)
+	}{
+		{"refused", "failed/applyRefused", func(k *kfake) { k.applyRefused = true }},
+		{"locked", "failed/configLocked", func(k *kfake) { k.locked = 100 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKubeCluster(1, 1, k8sFrom)
+			tc.set(c.m("10.0.1.10").kc)
+			r := kreq(k8sTo)
+			r.Drain, r.DrainTimeout = true, 10*time.Minute
+			rep := kubeEngine(t, c, "10.0.0.10").Run(context.Background(), r, Control{})
+			if got := states(rep)["10.0.1.10"]; got != tc.want {
+				t.Fatalf("worker %s (end %q)", got, rep.End)
+			}
+			if c.cordoned["10.0.1.10"] {
+				t.Error("the worker's node stays cordoned")
+			}
+		})
+	}
+}
+
+// A kubelet that Talos took back after its gates did not pass keeps its
+// node cordoned (it is not known to be healthy), and the agent's log says
+// so with the command that gives it back.
+func TestKubernetesARolledBackKubeletKeepsItsCordonAndSaysIt(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	w := c.m("10.0.1.10")
+	w.kc.staleNode, w.kc.nodeVersion = true, k8sFrom
+	var log bytes.Buffer
+	r := kreq(k8sTo)
+	r.Drain, r.DrainTimeout = true, 10*time.Minute
+	rep := kubeEngine(t, c, "10.0.0.10", func(cfg *Config) {
+		cfg.Log = slog.New(slog.NewTextHandler(&log, nil))
+	}).Run(context.Background(), r, Control{})
+	if got := states(rep)["10.0.1.10"]; got != "failed/tryRolledBack" {
+		t.Fatalf("worker %s (end %q)", got, rep.End)
+	}
+	if !c.cordoned["10.0.1.10"] {
+		t.Error("the node of a kubelet taken back was given back")
+	}
+	if !strings.Contains(log.String(), "kubectl uncordon") || !strings.Contains(log.String(), "stays cordoned") {
+		t.Errorf("the log does not say the cordon stays:\n%s", log.String())
+	}
+}
+
+const kubePlant = "PLANTED-0wner-value-7f3a"
+
+// leakyConfigs is a Talos API whose every failure quotes the planted
+// value, as a Talos refusal may quote a configuration.
+type leakyConfigs struct{ Configs }
+
+func (l leakyConfigs) Apply(ctx context.Context, node string, cfg []byte, try bool, window time.Duration) error {
+	if err := l.Configs.Apply(ctx, node, cfg, try, window); err != nil {
+		return fmt.Errorf("%w: talos said %s in %s", err, kubePlant, cfg)
+	}
+	return nil
+}
+
+// Nothing of a machine's configuration and no image leaves the Kubernetes
+// engine: not its log lines, not its reports. The machines hold a planted
+// value and images of a planted repository; Talos's refusals quote them;
+// the engine's paths are walked.
+func TestNothingOfAConfigurationOrOfAnImageLeavesTheKubeEngine(t *testing.T) {
+	type scenario struct {
+		name string
+		set  func(c *cluster)
+	}
+	worker := func(c *cluster) *kfake { return c.m("10.0.1.10").kc }
+	scenarios := []scenario{
+		{"kept", func(*cluster) {}},
+		{"gates fail", func(c *cluster) { k := worker(c); k.staleNode, k.nodeVersion = true, k8sFrom }},
+		{"refused", func(c *cluster) { worker(c).applyRefused = true }},
+		{"locked", func(c *cluster) { worker(c).locked = 100 }},
+		{"try answer lost", func(c *cluster) { worker(c).tryLost = true }},
+		{"confirmation lost", func(c *cluster) { worker(c).confirmLost = true }},
+		{"static pod stuck", func(c *cluster) { c.m("10.0.0.10").kc.stuck = map[string]bool{"scheduler": true} }},
+		{"not built", func(c *cluster) {
+			k := c.m("10.0.0.10").kc
+			k.active["noBuild"], k.stored["noBuild"] = "controllerManager", "controllerManager"
+		}},
+		{"pending", func(c *cluster) {
+			k := worker(c)
+			k.prev, k.rollbackAt = maps.Clone(k.active), c.clock.Add(time.Hour)
+			k.active["other"] = "owner-" + kubePlant
+		}},
+		{"too new", func(c *cluster) { setK8s(c, "10.0.1.10", "v1.37.9") }},
+	}
+	for _, sc := range scenarios {
+		t.Run(sc.name, func(t *testing.T) {
+			c := newKubeCluster(1, 1, k8sFrom)
+			for _, m := range c.machines {
+				k := m.kc
+				for f, image := range k.active {
+					if repo, v, suffix, ok := splitImage(image); ok {
+						k.active[f] = strings.Replace(repo, "/", "/planted-7f3a-", 1) + ":" + v + suffix
+					}
+				}
+				k.active["other"] = kubePlant
+				k.stored = maps.Clone(k.active)
+				k.run(m, c.clock)
+			}
+			sc.set(c)
+			var log bytes.Buffer
+			var mu sync.Mutex
+			var all []Report
+			r := kreq(k8sTo)
+			r.Drain, r.DrainTimeout = true, 10*time.Minute
+			rep := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
+				cfg.Log = slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+				cfg.OpenConfigs = func(context.Context) (Configs, error) { return leakyConfigs{fc{c}}, nil }
+			}).Run(context.Background(), r, Control{Report: func(r Report) {
+				mu.Lock()
+				defer mu.Unlock()
+				all = append(all, r)
+			}})
+			mu.Lock()
+			reports, err := json.Marshal(append(all, rep))
+			mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if log.Len() == 0 || len(all) == 0 {
+				t.Fatal("no log or no report: the test is not looking")
+			}
+			for _, where := range []struct{ name, text string }{{"log", log.String()}, {"reports", string(reports)}} {
+				for _, bad := range []string{kubePlant, "planted-7f3a", "registry.k8s.io", "ghcr.io", "owner-"} {
+					if strings.Contains(where.text, bad) {
+						t.Errorf("%q reached the %s (%v):\n%s", bad, where.name, states(rep), where.text)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A machine that keeps no configuration since its boot runs a kubelet try
+// the session taken over sent before its report said so: what it runs is
+// all there is to read, and it names the target. It is not already at the
+// version while the try is pending: the same process adopts its try, reads
+// its gates and keeps it.
+func TestKubernetesAPendingTryIsNotAlreadyAt(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	w := c.m("10.0.1.10")
+	w.kc.stored, w.kc.version = nil, 1
+	e, last := fencedAt(t, c, "10.0.1.10", "10.0.1.10", "kubelet")
+	r := kreq(k8sTo)
+	for _, m := range last.Machines {
+		if m.Machine == "10.0.1.10" {
+			m.State, m.Reason = Pending, ""
+		}
+		r.Last = append(r.Last, m)
+	}
+	rep := e.Run(context.Background(), r, Control{})
+	if rep.End != "" || states(rep)["10.0.1.10"] != "done/" {
+		t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	if got := w.kc.stored["kubelet"]; imageVersion(got) != k8sTo || w.kc.prev != nil {
+		t.Errorf("the worker keeps %q, pending %v", got, w.kc.prev != nil)
+	}
+}

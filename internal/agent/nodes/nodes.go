@@ -305,6 +305,24 @@ func (n *Nodes) Ready(ctx context.Context, m upgrade.Machine) (bool, error) {
 	return false, nil
 }
 
+// Kubelet reads the machine's Node as its kubelet last said it: its
+// kubeletVersion, whether its Ready condition is true, and that
+// condition's last heartbeat. The one Nodes list of node() is the read.
+func (n *Nodes) Kubelet(ctx context.Context, m upgrade.Machine) (upgrade.KubeletState, error) {
+	node, err := n.node(ctx, m)
+	if err != nil {
+		return upgrade.KubeletState{}, err
+	}
+	k := upgrade.KubeletState{Version: node.Status.NodeInfo.KubeletVersion}
+	for _, c := range node.Status.Conditions {
+		if c.Type == corev1.NodeReady {
+			k.Ready = c.Status == corev1.ConditionTrue
+			k.Heartbeat = c.LastHeartbeatTime.Time
+		}
+	}
+	return k, nil
+}
+
 // Alone says whether the machine's node is the cluster's only node that
 // is Ready and not cordoned: the only place a drain could send its pods
 // back to is the node itself. One list of the Nodes decides it; a node

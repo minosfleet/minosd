@@ -244,12 +244,18 @@ func (t *talos) BootID(ctx context.Context, node string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// Pull has Talos pull ref into its system containerd, and waits for the
-// pull's end: the image's name. Nothing Talos says is kept.
-func (t *talos) Pull(ctx context.Context, node, ref string) error {
+// Pull has Talos pull ref into its system containerd, or with cri into the
+// CRI's (where the static pods of a control plane find their images, as
+// talosctl upgrade-k8s pulls them), and waits for the pull's end: the
+// image's name. Nothing Talos says is kept.
+func (t *talos) Pull(ctx context.Context, node, ref string, cri bool) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := t.c.ImageClient.Pull(client.WithNode(ctx, node), &machineapi.ImageServicePullRequest{Containerd: systemContainerd(), ImageRef: ref})
+	into := systemContainerd()
+	if cri {
+		into = &common.ContainerdInstance{Driver: common.ContainerDriver_CRI, Namespace: common.ContainerdNamespace_NS_CRI}
+	}
+	stream, err := t.c.ImageClient.Pull(client.WithNode(ctx, node), &machineapi.ImageServicePullRequest{Containerd: into, ImageRef: ref})
 	if err != nil {
 		return errors.New("upgrade: the pull was refused")
 	}
