@@ -903,3 +903,39 @@ func TestTheHelloRecordsWhetherTheAgentRunsSteps(t *testing.T) {
 		}
 	}
 }
+
+// The answer to a report taken says where the run pauses: as asked, after
+// each step, or none.
+func TestTheTakenReportSaysThePauses(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(r *store.UpgradeRequest)
+		want linkv1alpha1.UpgradePauses
+	}{
+		{"as asked", func(r *store.UpgradeRequest) { r.PauseAfterFirstWorker = true }, linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_AS_ASKED},
+		{"each step", func(r *store.UpgradeRequest) { r.PauseAfterEachStep = true }, linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_EACH_STEP},
+		{"none", func(r *store.UpgradeRequest) { r.WithoutPauses = true }, linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_NONE},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStand(t)
+			s.withUpgrades()
+			a, _ := s.joined("cl-1", "s1")
+			s.upgradeCluster("cl-1")
+			req := helloOf("s1")
+			req.Mode, req.UpgradeRequests, req.UpgradeSteps = linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true, true
+			hello, reason := helloTo(t, s.server, a.id, req)
+			if reason != "" || hello.GetSession() == nil {
+				t.Fatalf("no session: %v, refused %q", hello, reason)
+			}
+			e := hello.GetSession().GetEpoch()
+			s.upgradeRequest("cl-1", upA, 0, c.edit)
+			if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetUpgrade().GetRequest() != upA || resp.GetUpgrade().GetPauses() != c.want {
+				t.Fatalf("the offer: %v, %v", resp, err)
+			}
+			resp, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "pending"), upStep(upWorker, false, "pending")))
+			if err != nil || resp.GetTaken() == nil || resp.GetTaken().GetPauses() != c.want {
+				t.Errorf("taken: %v, %v; want %v", resp, err, c.want)
+			}
+		})
+	}
+}
