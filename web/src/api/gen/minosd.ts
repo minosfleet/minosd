@@ -6,8 +6,11 @@
  * their machines, versions, health and changes, and manages who may see them. It changes a cluster
  * only where the cluster's owner switched its agent to the manage mode in the cluster, and then
  * only through a request the agent runs: an apply request (configuration Talos changes without a
- * reboot), an upgrade request (Talos upgrades: machines drained and rebooted one at a time) or an
- * agent update (the agent's own image, signed by this project's release).
+ * reboot), an upgrade request (Talos upgrades: machines drained and rebooted one at a time; or, of
+ * kind kubernetes, the control planes' static pods, the kube-proxy field and every kubelet moved to
+ * a newer Kubernetes version of the same or the next minor, restarting them and draining nodes,
+ * with the images' signatures not checked) or an agent update (the agent's own image, signed by
+ * this project's release).
  *
  * Every path starts with the API version, /api/v1alpha1. An alpha version may still change in ways
  * that break clients.

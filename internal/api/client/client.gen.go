@@ -1970,20 +1970,26 @@ func (e MachineStage) Valid() bool {
 
 // Defines values for MachineUpgradeState.
 const (
-	MachineUpgradeAlreadyAt            MachineUpgradeState = "alreadyAt"
-	MachineUpgradeChecking             MachineUpgradeState = "checking"
-	MachineUpgradeCordoned             MachineUpgradeState = "cordoned"
-	MachineUpgradeDone                 MachineUpgradeState = "done"
-	MachineUpgradeDraining             MachineUpgradeState = "draining"
-	MachineUpgradeFailed               MachineUpgradeState = "failed"
-	MachineUpgradeInstalled            MachineUpgradeState = "installed"
-	MachineUpgradeInstalledNotRebooted MachineUpgradeState = "installedNotRebooted"
-	MachineUpgradeInstalling           MachineUpgradeState = "installing"
-	MachineUpgradeNotChosen            MachineUpgradeState = "notChosen"
-	MachineUpgradePending              MachineUpgradeState = "pending"
-	MachineUpgradeRebooting            MachineUpgradeState = "rebooting"
-	MachineUpgradeRolledBackByTalos    MachineUpgradeState = "rolledBackByTalos"
-	MachineUpgradeSkipped              MachineUpgradeState = "skipped"
+	MachineUpgradeAlreadyAt                  MachineUpgradeState = "alreadyAt"
+	MachineUpgradeChecking                   MachineUpgradeState = "checking"
+	MachineUpgradeCordoned                   MachineUpgradeState = "cordoned"
+	MachineUpgradeDone                       MachineUpgradeState = "done"
+	MachineUpgradeDraining                   MachineUpgradeState = "draining"
+	MachineUpgradeFailed                     MachineUpgradeState = "failed"
+	MachineUpgradeInstalled                  MachineUpgradeState = "installed"
+	MachineUpgradeInstalledNotRebooted       MachineUpgradeState = "installedNotRebooted"
+	MachineUpgradeInstalling                 MachineUpgradeState = "installing"
+	MachineUpgradeNotChosen                  MachineUpgradeState = "notChosen"
+	MachineUpgradePending                    MachineUpgradeState = "pending"
+	MachineUpgradePullingImages              MachineUpgradeState = "pullingImages"
+	MachineUpgradeRebooting                  MachineUpgradeState = "rebooting"
+	MachineUpgradeRolledBackByTalos          MachineUpgradeState = "rolledBackByTalos"
+	MachineUpgradeSettingKubeProxy           MachineUpgradeState = "settingKubeProxy"
+	MachineUpgradeSkipped                    MachineUpgradeState = "skipped"
+	MachineUpgradeUpgradingApiServer         MachineUpgradeState = "upgradingApiServer"
+	MachineUpgradeUpgradingControllerManager MachineUpgradeState = "upgradingControllerManager"
+	MachineUpgradeUpgradingKubelet           MachineUpgradeState = "upgradingKubelet"
+	MachineUpgradeUpgradingScheduler         MachineUpgradeState = "upgradingScheduler"
 )
 
 // Valid indicates whether the value is a known member of the MachineUpgradeState enum.
@@ -2011,11 +2017,23 @@ func (e MachineUpgradeState) Valid() bool {
 		return true
 	case MachineUpgradePending:
 		return true
+	case MachineUpgradePullingImages:
+		return true
 	case MachineUpgradeRebooting:
 		return true
 	case MachineUpgradeRolledBackByTalos:
 		return true
+	case MachineUpgradeSettingKubeProxy:
+		return true
 	case MachineUpgradeSkipped:
+		return true
+	case MachineUpgradeUpgradingApiServer:
+		return true
+	case MachineUpgradeUpgradingControllerManager:
+		return true
+	case MachineUpgradeUpgradingKubelet:
+		return true
+	case MachineUpgradeUpgradingScheduler:
 		return true
 	default:
 		return false
@@ -5006,7 +5024,9 @@ type MachineUpgradeProgress struct {
 	// EndedAt When the machine ended, by the agent's clock.
 	EndedAt *time.Time `json:"endedAt,omitempty"`
 
-	// FromVersion The Talos version the machine ran before it was upgraded.
+	// FromVersion The version the machine ran before it was upgraded: Talos's for a Talos upgrade; for a
+	// Kubernetes upgrade, the lowest of its API server's, controller manager's, scheduler's and
+	// kubelet's.
 	FromVersion *string `json:"fromVersion,omitempty"`
 
 	// InstalledDigest The digest of the installer image the agent installed on the machine, after it checked its

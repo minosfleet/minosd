@@ -92,7 +92,7 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
     case "skipsMinor":
       return "More than one minor on: upgrade one minor at a time.";
     case "agentCannotUpgradeKubernetes":
-      return "The agent does not upgrade Kubernetes: use talosctl upgrade-k8s.";
+      return "The agent does not upgrade Kubernetes: update the agent, or use talosctl upgrade-k8s.";
     default:
       return `The hub says ${String(c.reason)}.`;
   }
@@ -293,6 +293,18 @@ export function machineMark(state: string): [string, string] {
       return ["off", "not chosen"];
     case "alreadyAt":
       return ["ok", "already at it"];
+    case "pullingImages":
+      return ["acc", "pulling images"];
+    case "upgradingApiServer":
+      return ["acc", "apiserver"];
+    case "upgradingControllerManager":
+      return ["acc", "controller manager"];
+    case "upgradingScheduler":
+      return ["acc", "scheduler"];
+    case "settingKubeProxy":
+      return ["acc", "kube-proxy field"];
+    case "upgradingKubelet":
+      return ["acc", "kubelet"];
     default:
       return ["off", state];
   }
@@ -313,6 +325,18 @@ export function machineStep(state: string): string {
       return "reboot, waiting for the new boot";
     case "checking":
       return "booted, reading its version and health";
+    case "pullingImages":
+      return "pulling the version's images";
+    case "upgradingApiServer":
+      return "API server tried, waiting for it";
+    case "upgradingControllerManager":
+      return "controller manager tried, waiting for it";
+    case "upgradingScheduler":
+      return "scheduler tried, waiting for it";
+    case "settingKubeProxy":
+      return "kube-proxy image field";
+    case "upgradingKubelet":
+      return "kubelet tried, waiting for its node";
     default:
       return "";
   }
@@ -378,6 +402,18 @@ const MACHINE_REASON: Record<string, string> = {
   rightsMissing: "the agent lacks a right of the manage mode",
   nodeReplaced: "its node stays cordoned: the Node at its address is not the one this upgrade cordoned",
   cordonKept: "its node stays cordoned: an earlier agent did not say which Node it cordoned",
+  controlPlanesFirst: "a control plane not chosen is not on the version: choose every control plane",
+  configUnread: "its configuration could not be read",
+  imageNotSet: "its configuration names no image for a component",
+  imagePinned: "an image is pinned by digest or its tag is not a version",
+  imageNotBuilt: "the change could not be made on its configuration",
+  tryPending: "it holds a configuration it does not keep",
+  configChanged: "its configuration changed while it was upgraded",
+  configLocked: "it was applying another configuration",
+  applyRefused: "Talos refused the change",
+  tryRolledBack: "a health gate did not pass, and Talos took the change back",
+  rollbackNotSeen: "the change was not seen kept or taken back",
+  apiServerBehind: "a control plane's API server is older than the version",
 };
 
 /** A machine's reason in words; an unknown word is said as it is. */
@@ -416,7 +452,7 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined): s
     case "agentCannotNameSchematic":
       return "The agent cannot install a chosen schematic: update it, or choose Automatic.";
     case "agentCannotUpgradeKubernetes":
-      return "The agent does not upgrade Kubernetes: use talosctl upgrade-k8s.";
+      return "The agent does not upgrade Kubernetes: update the agent, or use talosctl upgrade-k8s.";
     default:
       return c ? `The hub refused it (${c}).` : "The hub refused it.";
   }
@@ -480,8 +516,8 @@ function node(s: string | undefined): string | undefined {
   return s && (isIPv4(s) || isIPv6(s) || isHostName(s)) ? s : undefined;
 }
 
-/** What a stopped upgrade left on a machine that the owner finishes, with the commands; undefined when nothing. */
-export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string | undefined, ended: boolean): { says: string; commands: string[] } | undefined {
+/** What a stopped upgrade left on a machine that the owner finishes, with the commands; undefined when nothing. drained: the request cordons and drains. */
+export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string | undefined, ended: boolean, drained = false): { says: string; commands: string[] } | undefined {
   const addr = node(m.machine);
   const t = (cmd: string) => (addr ? [`talosctl -n ${addr} ${cmd}`] : []);
   if (m.state === "installedNotRebooted") {
@@ -499,6 +535,9 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
   }
   if (ended && (m.reason === "cordoning" || m.reason === "uncordonFailed") && m.state !== "done") {
     return { says: "Its node may still be cordoned. Give it back once you have checked it.", commands: n ? [`kubectl uncordon ${n}`] : [] };
+  }
+  if (ended && drained && m.state === "failed" && (m.reason === "tryRolledBack" || m.reason === "rollbackNotSeen")) {
+    return { says: "Its kubelet was tried and did not stay, so its node stays cordoned. Check the machine, then uncordon it.", commands: n ? [`kubectl uncordon ${n}`] : [] };
   }
   return undefined;
 }

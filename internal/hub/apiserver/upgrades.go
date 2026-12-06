@@ -681,8 +681,8 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		case kube && c.AgentUpgradeKubernetesEpoch != c.AgentUpgradesEpoch:
 			// As for a named schematic: the word counts only when it was
 			// said in the session that said it runs upgrade requests. An
-			// agent that does not know the kind would refuse the offer;
-			// no agent of this release says it.
+			// agent that does not know the kind would refuse the offer.
+			// The manage agent of this release says it.
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrades of Kubernetes (an agent of an earlier release): update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes))
 			return nil
 		case open:

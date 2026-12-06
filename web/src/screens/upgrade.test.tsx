@@ -464,6 +464,29 @@ describe("an upgrade's page", () => {
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
   });
 
+  it("a Kubernetes request is titled by its kind, and a kubelet that did not stay leaves its node cordoned with the command", async () => {
+    requests = [
+      up({
+        kind: "kubernetes",
+        toVersion: "v1.37.3",
+        drain: true,
+        state: "failed",
+        reason: "gateFailed",
+        endedAt: now,
+        machines: [
+          mu("10.0.0.7", "mc-1", true, "failed", { reason: "halted" }),
+          mu("10.0.0.8", "mc-2", false, "failed", { reason: "tryRolledBack" }),
+        ],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByRole("heading", { name: "Upgrade Kubernetes to v1.37.3" });
+    const left = screen.getByRole("region", { name: "Left to finish" });
+    expect(left.textContent).toContain("kubectl uncordon");
+    expect(left.textContent).not.toContain("10.0.0.7");
+  });
+
   it("pending: Cancel; before any report the machines are said to come", async () => {
     requests = [up({})];
     hub();

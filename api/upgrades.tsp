@@ -159,7 +159,13 @@ enum UpgradeRequestReason {
     "MachineUpgradeInstalledNotRebooted",
     "MachineUpgradeSkipped",
     "MachineUpgradeNotChosen",
-    "MachineUpgradeAlreadyAt"
+    "MachineUpgradeAlreadyAt",
+    "MachineUpgradePullingImages",
+    "MachineUpgradeUpgradingApiServer",
+    "MachineUpgradeUpgradingControllerManager",
+    "MachineUpgradeUpgradingScheduler",
+    "MachineUpgradeSettingKubeProxy",
+    "MachineUpgradeUpgradingKubelet"
   ]
 )
 enum MachineUpgradeState {
@@ -204,6 +210,24 @@ enum MachineUpgradeState {
 
   /** The machine ran the version already: nothing was done to it. */
   alreadyAt,
+
+  /** Kubernetes only: the target's images are being pulled onto the machine. */
+  pullingImages,
+
+  /** Kubernetes only: the API server's image is being tried, waited on and kept. */
+  upgradingApiServer,
+
+  /** Kubernetes only: the controller manager's image is being tried, waited on and kept. */
+  upgradingControllerManager,
+
+  /** Kubernetes only: the scheduler's image is being tried, waited on and kept. */
+  upgradingScheduler,
+
+  /** Kubernetes only: the kube-proxy image field is being moved; the DaemonSet moves only with the owner's `talosctl upgrade-k8s`. */
+  settingKubeProxy,
+
+  /** Kubernetes only: the kubelet's image is being tried, waited on and kept. */
+  upgradingKubelet,
 }
 
 /** One machine of an upgrade, as the agent last reported it. */
@@ -223,7 +247,11 @@ model MachineUpgradeProgress {
   @pattern("^[a-zA-Z]{1,64}$")
   reason?: string;
 
-  /** The Talos version the machine ran before it was upgraded. */
+  /**
+   * The version the machine ran before it was upgraded: Talos's for a Talos upgrade; for a
+   * Kubernetes upgrade, the lowest of its API server's, controller manager's, scheduler's and
+   * kubelet's.
+   */
   @maxLength(64)
   fromVersion?: string;
 
@@ -1016,8 +1044,9 @@ enum UpgradeNotChecked {
   disruptionBudgets,
 
   /**
-   * Kind kubernetes: APIs the cluster serves that the version removes. The agent reads Kubernetes
-   * discovery for them before it changes any machine, and refuses the request when one is served.
+   * Kind kubernetes: objects of APIs that the version removes. Checked by nobody in minosd: the
+   * agent has no right to list every kind of object; `talosctl upgrade-k8s --to <version> --dry-run`
+   * shows them.
    */
   removedApis,
 
