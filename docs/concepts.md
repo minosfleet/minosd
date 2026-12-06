@@ -238,7 +238,10 @@ Detach has two sides, and only one of them changes the cluster.
   APIService, the Service `default/talos` with its EndpointSlices and
   IPAddress, and a key in the ConfigMap
   `kube-system/talos-bootstrap-manifests-inventory`. Switching the feature off
-  removes none of them in Talos. These remains are listed by name in
+  removes none of them in Talos; a later `talosctl upgrade-k8s` with the
+  feature off deletes the CustomResourceDefinition together with its key in
+  Talos's record (seen on Talos 1.14.6), so that record stays true. These
+  remains are listed by name in
   [the attach inventory](attach.md). Do not delete the
   CustomResourceDefinition by hand: Talos would not create it again, and
   the feature would be unusable ([why](attach.md#what-stays-and-why)).

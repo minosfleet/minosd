@@ -433,6 +433,10 @@ In this version:
   key in the ConfigMap `kube-system/talos-bootstrap-manifests-inventory`.
   Nothing uses them once the feature is off
   ([ADR-0013](adr/0013-what-detach-leaves.md), [the inventory](attach.md)).
+  `talosctl upgrade-k8s` run while the feature is off deletes the
+  CustomResourceDefinition together with its key in Talos's record (seen
+  on Talos 1.14.6 with Kubernetes 1.37.2), so Talos's record stays true,
+  unlike after a deletion by hand.
 - **Do not delete the CustomResourceDefinition `serviceaccounts.talos.dev`
   by hand.** Talos records that it created it and never creates it again
   while that record is there, so switching the feature on afterwards does
