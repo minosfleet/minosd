@@ -505,3 +505,31 @@ func TestAResumeAfterATakeoverNeverReportedIsNotLost(t *testing.T) {
 		t.Errorf("the request failed %s a minute after the resume", r.Reason.String)
 	}
 }
+
+// A paused request taken over by a session that never reported, then
+// taken over again an hour later: the quiet bound of a cancel asked then
+// counts from the second takeover, not from the first, so the request is
+// not ended agentLost while the session that holds it now has had no time
+// to report.
+func TestACancelAfterTwoTakeoversOfAPauseIsNotLost(t *testing.T) {
+	f := newStepFixture(t)
+	f.paused()
+	f.clock = f.clock.Add(3 * time.Minute)
+	f.hello(true)
+	if o, _ := f.poll(); o == nil || !o.GetTakeover() {
+		t.Fatalf("the second session was not given the takeover: %v", o)
+	}
+	f.clock = f.clock.Add(time.Hour)
+	f.hello(true)
+	if o, _ := f.poll(); o == nil || !o.GetTakeover() {
+		t.Fatalf("the third session was not given the takeover: %v", o)
+	}
+	if _, err := f.s.CancelUpgradeRequest(f.ctx, server.CancelUpgradeRequestRequestObject{ClusterId: "cl-1", Id: f.id}); err != nil {
+		t.Fatal(err)
+	}
+	f.clock = f.clock.Add(time.Minute)
+	f.sweep()
+	if r := f.row(); r.State == string(server.UpgradeFailed) {
+		t.Errorf("the request failed %s a minute after the third session took it over", r.Reason.String)
+	}
+}
