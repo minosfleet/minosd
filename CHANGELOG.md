@@ -14,6 +14,10 @@ Each release upgrades in place from the previous one. Every version has
   most six hours; it now also says that in that time it can make
   credentials that last much longer, and to treat the cluster as
   compromised.
+- Fixes for code scanning: `minosctl attach` writes the join token's
+  Secret with the JSON encoder (the bytes are the same for every name it
+  is given); a line number in an intent's refusal is bounded; the
+  console writes every "%" of a batch size with its space.
 
 ## 0.2.0-alpha.7
 
