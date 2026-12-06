@@ -422,7 +422,8 @@ func (k *kubectlCmd) secretFromFile() ([]byte, error) {
 	return body, nil
 }
 
-// tokenSecret is the Secret of secretFromFile, in kubectl's field order.
+// tokenSecret is the Secret of secretFromFile, its fields in the order the
+// former literal wrote them (applyDocs parses and writes it again).
 type tokenSecret struct {
 	APIVersion string            `json:"apiVersion"`
 	Kind       string            `json:"kind"`

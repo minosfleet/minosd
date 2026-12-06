@@ -140,12 +140,11 @@ func apiValue(v *linkv1alpha1.ObservedValue) *server.ObservedValue {
 		if err != nil {
 			return nil
 		}
-		doc = append(append(append(make([]byte, 0, len(text)+24), `{"kind":"clear","text":`...), text...), '}')
+		// Plain appends, no size arithmetic: the link bounds a clear value
+		// (allowlist.MaxClear) and append grows the slice itself.
+		doc = append([]byte(`{"kind":"clear","text":`), text...)
+		doc = append(doc, '}')
 	case *linkv1alpha1.ObservedValue_Digest:
-		// HMAC-SHA256: 32 bytes, as the link takes it.
-		if len(f.Digest) != 32 {
-			return nil
-		}
 		doc = make([]byte, 0, 64+2*len(f.Digest))
 		doc = append(doc, `{"digest":{"algorithm":"hmac-sha256","hex":"`...)
 		doc = hex.AppendEncode(doc, f.Digest)
