@@ -42,9 +42,13 @@ built.
   ([which installer](agent.md#upgrade-requests)).
 - **A node an upgrade request cordoned is uncordoned only when it is the
   same Kubernetes Node, by its UID.** A Node made again at the machine's
-  address keeps its cordon (`nodeReplaced`), and so does a node an agent
-  of an earlier release cordoned in a run this release takes over
-  (`cordonKept`): uncordon it with `kubectl uncordon` once checked
+  address keeps its cordon (`nodeReplaced`), and so does a cordon the
+  request cannot prove its own (`cordonKept`): one an agent of an earlier
+  release made in a run this release takes over, or one whose answer an
+  earlier session did not hear. Where the node is not read (a machine
+  found at the version, the only node that takes pods) `cordonKept` may
+  name a node that is not cordoned. Check it, and uncordon it with
+  `kubectl uncordon` if it is
   ([upgrade requests](agent.md#upgrade-requests)). In a Kubernetes
   upgrade with the drain, a machine whose kubelet was tried and did not
   end done (`tryRolledBack`, `rollbackNotSeen`) keeps its node cordoned

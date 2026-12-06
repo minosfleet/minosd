@@ -815,7 +815,7 @@ func (r *run) keptCordon(en *entry) {
 	if name == "" {
 		name = "<the Node at " + en.addr + ">"
 	}
-	why := "the session this run took over did not say which Node it cordoned"
+	why := "the cordon is not known to be this request's (an earlier session did not say which Node it cordoned, or did not hear its cordon's answer); it is not uncordoned"
 	switch {
 	case en.unknownCordon:
 		why = "the session this run took over did not hear the answer to its cordon, so the run cannot tell who cordoned the node; it is not uncordoned"
