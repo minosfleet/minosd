@@ -93,3 +93,7 @@ answers 404.
   engine.
 - The hub does not check flags the new version removed, removed APIs, or
   the images' signatures: `notChecked` says so.
+
+Later: the agent's engine for the kind is built
+([ADR-0113](0113-kubernetes-upgrade-engine.md)); objects of removed APIs
+are checked by nobody in minosd, as removed flags.

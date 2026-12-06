@@ -58,9 +58,10 @@ Each release upgrades in place from the previous one. Every version has
   fields of each machine (the kubelet, and on a control plane the
   apiserver, controller manager and scheduler), installs nothing and
   reboots nothing, and leaves the bootstrap manifests to `talosctl
-  upgrade-k8s --to <version>`. No agent of this release runs it: the hub
-  refuses such a request with the conflict `agentCannotUpgradeKubernetes`
-  and never gives one to an agent that has not said it runs them. The hub
+  upgrade-k8s --to <version>`. The manage agent of this release runs it;
+  the hub refuses such a request with the conflict
+  `agentCannotUpgradeKubernetes` for an agent that has not said it runs
+  them, and never gives one to it. The hub
   judges one from the cluster's view first, with the new rules
   `versionsUnknown`, `wouldDowngrade`, `skipsMinor`, `talosNotSupported`
   and `controlPlanesFirst`, and refuses the options of kind talos for it
@@ -72,8 +73,38 @@ Each release upgrades in place from the previous one. Every version has
   says its `kind`. New words in open enums: `talosOnly` and the rules
   above, `agentCannotUpgradeKubernetes`, `skipsMinor`, `release`,
   `removedApis`, `removedFlags`, `imageSignatures`.
-- The link's Hello has a new field, `upgrade_kubernetes`, which no agent
-  of this release sets.
+- The link's Hello has a new field, `upgrade_kubernetes`, which the
+  manage agent of this release sets.
+- The manage agent runs upgrade requests of kind `kubernetes`. It checks
+  the whole request first (every machine's Talos supports the version,
+  one minor at most from the lowest version any component or kubelet
+  runs, no machine runs a newer one, a control plane left out of the
+  request already runs it, each image named by a version tag). Then, per
+  machine, control planes first and the agent's own machine last, it
+  pulls the images and moves the API server, the controller manager, the
+  scheduler, the kube-proxy field and the kubelet, each as one change of
+  the machine's configuration in the field it holds, keeping the image's
+  registry and repository and a kubelet's `-fat` or `-slim`. Each change
+  is tried in Talos's try mode and kept only after its static pod, or the
+  kubelet and its Node, run the version and every health gate passed; a
+  gate that does not pass leaves the change to Talos, which takes it back,
+  and the request ends `gateFailed`. New machine states: `pullingImages`,
+  `upgradingApiServer`, `upgradingControllerManager`,
+  `upgradingScheduler`, `settingKubeProxy`, `upgradingKubelet`; new
+  reasons: `controlPlanesFirst`, `configUnread`, `imageNotSet`,
+  `imagePinned`, `imageNotBuilt`, `tryPending`, `configChanged`,
+  `configLocked`, `applyRefused`, `tryRolledBack`, `rollbackNotSeen`,
+  `apiServerBehind`. A machine's `fromVersion` in such a request is its
+  lowest Kubernetes version. Objects of APIs the version removes are not
+  checked (the upgrade targets' `notChecked` said the agent would), nor
+  are the images' signatures: in the manage mode whoever controls the hub
+  can now also move a cluster's control-plane static pods, kube-proxy
+  field and kubelets to a newer Kubernetes version of the same or the next
+  minor, restarting them and draining nodes. A try left pending by a lost
+  Lease is judged at its own field: kept by the same pod, waited out and
+  made again by another. With the drain, a node whose kubelet was tried
+  and did not stay stays cordoned, and the agent's log names the
+  `kubectl uncordon` command.
 - A restart, rollout or drain of the agent's pod no longer leaves the
   cluster without reports for about 90 seconds: a pod that gives up the
   agent's Lease without a goodbye ends its session at the hub with a new
@@ -86,8 +117,9 @@ Each release upgrades in place from the previous one. Every version has
   of upgrade requests; the kind of an upgrade request may be `kubernetes`,
   which SQLite does by copying the table of upgrade requests; a column of
   clusters).
-- Update every hub process before an agent that runs upgrades of
-  Kubernetes exists. A hub process of an earlier release on schema 33
+- Update every hub process before the agent: this release's manage agent
+  runs upgrades of Kubernetes, and a hub of an earlier release refuses its
+  reports that name the new states and reasons. A hub process of an earlier release on schema 33
   fails every apply poll of a cluster while a request of kind
   `kubernetes` is pending or sent there.
 - The hub reads `https://dl.k8s.io/release/stable-1.N.txt` (HTTPS) when

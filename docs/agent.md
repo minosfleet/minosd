@@ -971,6 +971,100 @@ secrets, walks every path of the engine that ends a machine or a rollout,
 and searches the log, the Events and the report for them
 (`TestNothingOfAConfigurationOrOfTalosLeavesTheEngine`).
 
+### Upgrades of Kubernetes
+
+An upgrade request of kind `kubernetes` is run by the same engine
+(`internal/agent/upgrade/kube.go`, [ADR-0113](adr/0113-kubernetes-upgrade-engine.md)),
+with the reports, the fence and the takeover above. It installs nothing and
+reboots nothing: it moves the image fields of each machine's configuration,
+as `talosctl upgrade-k8s` patches them, and leaves the bootstrap manifests
+(kube-proxy's DaemonSet, CoreDNS, the network) as they are. The manage
+agent says `upgrade_kubernetes` in its Hello with `upgrade_requests`; the
+observe image says neither and takes no offer of either kind.
+
+- **Before any machine changes**, for the whole request: every member's
+  Talos supports the target, by the Talos machinery's tables; the target
+  is the same minor as the lowest version that any API server, controller
+  manager, scheduler or kubelet of the cluster runs (Talos's
+  `StaticPodStatus` and kubelet image), or the next; no chosen machine
+  runs a newer one (`notNewer`); a control plane the request leaves out
+  runs the target in every component (`controlPlanesFirst`); each field
+  of each chosen machine names its image by a version tag, not a digest
+  (`imagePinned`), and is set (`imageNotSet`; a kube-proxy field that is
+  not set is left alone); the change of each field is built once on the
+  machine's configuration (`imageNotBuilt`); and the machine keeps what it
+  runs: no try or staged change pending (`tryPending`). Objects of APIs the
+  version removes, and flags it removes, are not checked: `talosctl
+  upgrade-k8s --to <version> --dry-run` shows them.
+- **Per machine**, control planes one at a time and each whole, a first
+  worker alone, workers in batches, the agent's own machine last: the
+  target's images are pulled (`pullingImages`; a control plane's into the
+  CRI's namespace, the kubelet's into Talos's); on a control plane the API
+  server, then the controller manager, then the scheduler
+  (`upgradingApiServer`, `upgradingControllerManager`,
+  `upgradingScheduler`), each waited on until its static pod runs the
+  target and is Ready; then the kube-proxy field (`settingKubeProxy`; it
+  changes nothing in the cluster until the manifests are synced); then,
+  after a check that every control plane's API server runs at least the
+  target, its patch included (`apiServerBehind`), a cordon and a drain when the request
+  asks for them, and the kubelet (`upgradingKubelet`), waited on until
+  Talos runs it on the target healthy and the Node says the target and
+  Ready with a heartbeat newer than the one read before the change. Every
+  change also waits for the machine's and every control plane's gates and
+  the Kubernetes API's answer, three reads in a row. A request on
+  several control planes, or on a cluster whose agent runs on a control
+  plane, first moves the static pods of every chosen control plane, so
+  that no kubelet is newer than an API server at any step.
+- **Each change** keeps the image's registry and repository and changes
+  only its tag (a kubelet's `-fat` or `-slim` suffix kept), in the field
+  the machine holds: the v1alpha1 field, or the Talos 1.14 `Kube*Config`
+  document when the configuration has one (the machinery's own standard
+  patches decide which). It is built by the apply engine's builder from the
+  configuration the machine runs, which must change in that one field and
+  nothing else; read again right before it is sent (`configChanged`);
+  tried in Talos's try mode for ten minutes on a control plane, five on a
+  worker's kubelet and 150 seconds for the kube-proxy field; and kept
+  (no-reboot mode) only after its gates passed with a minute of the try
+  left. A gate that does not pass leaves the try to Talos, which takes it
+  back at its end: the machine ends `failed` with `tryRolledBack`, and the
+  request `gateFailed`. A machine applying another configuration is tried
+  again three times (`configLocked`); a try Talos refuses ends
+  `applyRefused`; a lost answer whose outcome is not seen ends
+  `rollbackNotSeen`. A read of a machine's configuration that fails is
+  read again for up to a minute (a drain of a control plane can take the
+  cluster's DNS, and with it the agent's way to Talos, away for seconds)
+  before the machine ends `configUnread`.
+- **The Lease during a change.** A control plane's change can take the
+  Kubernetes API away for minutes (a single API server restarts), and the
+  agent may lose its Lease: the run is fenced, the pod hands its session
+  over, and the try stays pending. A machine with a try pending is never
+  taken as already at the version, whatever the last report said. The try
+  is judged at its own field, whichever it is (the API server, the
+  controller manager, the scheduler, the kube-proxy field or the
+  kubelet): the session that takes the run over in the same pod finds the
+  try it made and, while its window has a minute left and the machine
+  keeps nothing but what it ran before the try, reads that field's gates
+  and keeps it; the fields moved before it are only read. A session of
+  another pod, which cannot know when the try was made, waits until Talos
+  takes it back and makes the change again. Any other configuration
+  pending refuses the machine (`tryPending`).
+- **Cordons.** With the drain, a machine's node is cordoned before its
+  kubelet's change and uncordoned when the machine ends done. It is given
+  back too when Talos did not take the try (`applyRefused`,
+  `configLocked`). After a try Talos took back (`tryRolledBack`), or one
+  whose end is not seen (`rollbackNotSeen`), the node stays cordoned: the
+  kubelet is not known to be healthy. The agent's log says so, with the
+  command: `kubectl uncordon <node>` once you checked it.
+- **The end.** A request that moved every machine ends `done`: the
+  components and kubelets run the version, and the bootstrap manifests are
+  not synced until the owner runs `talosctl upgrade-k8s --to <version>`.
+  The signatures of the Kubernetes images are not checked.
+- **Nothing of a configuration leaves the agent**, as for an apply: the
+  engine keeps the configurations it tried in memory only, and its log and
+  reports carry the machine, the field and a word of the closed list. It
+  reads no `Manifest` or `StaticPod` resource and asks Talos for no
+  kubeconfig.
+
 ### Removals
 
 A version made by the revert of an apply can hold removals: fields the

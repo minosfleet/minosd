@@ -25,9 +25,14 @@ accepted decision in [docs/adr](adr/README.md) that is not built yet).
   a cluster whose owner switched the agent to the manage mode in the
   cluster, and only when asked through the API. In that mode it also
   upgrades Talos when asked (an upgrade request: machines drained and
-  rebooted one at a time) and updates its agent to an image this
-  project's release signed. It upgrades no Kubernetes and creates no
-  cluster. *Built* ([the agent](agent.md#the-manage-mode),
+  rebooted one at a time), upgrades Kubernetes when asked (an upgrade
+  request of kind kubernetes: the control planes' static pods, the
+  kube-proxy field and every kubelet moved to a newer version of the same
+  or the next minor, never a lower one, restarting them and draining
+  nodes; the signatures of these Kubernetes images are not checked) and
+  updates its agent to an image this project's release signed. Whoever
+  controls the hub can then do all of this. It creates no cluster.
+  *Built* ([the agent](agent.md#the-manage-mode),
   [ADR-0066](adr/0066-agent-apply-engine.md),
   [ADR-0067](adr/0067-apply-requests.md)); the manage mode is
   experimental ([limits](limits.md#the-manage-mode-experimental)).
