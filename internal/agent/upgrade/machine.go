@@ -467,8 +467,9 @@ func (r *run) giveUp(_ context.Context, en *entry, why Reason) bool {
 
 // giveBack uncordons, as the run ends, the node of every machine whose
 // cordon is the request's (this run's, or the session's it took over:
-// cordonedByRun) and for which no Reboot call was made, in this run or by
-// the session taken over (a step reported rebooting or checking): an
+// cordonedByRun) and for which no Reboot call was made, or every call was
+// refused by Talos, in this run or by the session taken over (a step
+// reported rebooting or checking): an
 // install skipped or failed, a drain blocked or failed, a cordon that
 // failed, a call-off, a stop, a reboot whose report was not taken, and a
 // refusal of the request after the cluster's members were read (of the
@@ -519,7 +520,7 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 	// and drain, which can take long.
 	if en.cp {
 		if why := r.beforeReboot(ctx, en); why != "" {
-			return r.giveUp(ctx, en, why)
+			return r.giveUp(ctx, en, r.calledOffOr(ctx, why))
 		}
 	}
 	r.set(en, func(s *MachineStep) { s.State = Rebooting })
@@ -535,11 +536,12 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 	// read again after it, right before the call. A machine given up here
 	// was reported rebooting and was asked nothing: it ends
 	// installedNotRebooted, and a session that takes the run over from the
-	// rebooting report sees no boot since the step began and ends it the
-	// same way.
+	// rebooting report sees no boot since the step began and ends it
+	// installedNotRebooted too (rebootNotSeen, after BootWait, its node
+	// kept cordoned).
 	if en.cp {
 		if why := r.beforeReboot(ctx, en); why != "" {
-			return r.giveUp(ctx, en, why)
+			return r.giveUp(ctx, en, r.calledOffOr(ctx, why))
 		}
 		if ctx.Err() != nil || !r.live() {
 			return r.giveUp(ctx, en, ReasonCanceled)
@@ -552,7 +554,8 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 	// before the wait; a call whose answer was not heard is never made
 	// again: the machine may have taken it, and the boot ID says. Right
 	// before each call the call-off and the fence are read: a machine
-	// asked nothing is given up, one asked once is waited for.
+	// asked nothing, or only refused, is given up with its node given
+	// back; one whose call was not refused is waited for.
 	called, taken := 0, false
 	for try := 0; try < 2; try++ {
 		t, err := e.cfg.Open(whole)
@@ -567,7 +570,8 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 			break
 		}
 		// From the first call on, the machine may reboot: its node is then
-		// uncordoned only when it ends done.
+		// uncordoned only when it ends done, or when Talos refused every
+		// call (below).
 		en.rebootAsked = true
 		called++
 		rctx, cancel := context.WithTimeout(whole, e.cfg.ReadTimeout)
@@ -615,6 +619,15 @@ func (r *run) reboot(ctx context.Context, en *entry) bool {
 			return r.fail(en, Failed, ReasonCanceled)
 		}
 	}
+}
+
+// calledOffOr is canceled when the run was called off or the fence ended
+// (a gate read on an ended context fails for that), else why.
+func (r *run) calledOffOr(ctx context.Context, why Reason) Reason {
+	if ctx.Err() != nil || !r.live() {
+		return ReasonCanceled
+	}
+	return why
 }
 
 // beforeReboot is the etcd gate of a control plane and the gates of the

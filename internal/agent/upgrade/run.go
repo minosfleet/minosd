@@ -35,8 +35,9 @@ type entry struct {
 	// cordoned.
 	takenCordonedByRun bool
 	// rebootAsked says that the machine was asked to reboot, in this run or
-	// by the session taken over (rebooting, checking): from then on its
-	// node is uncordoned only when it ends done.
+	// by the session taken over (rebooting, checking), and that Talos did
+	// not refuse every call: from then on its node is uncordoned only when
+	// it ends done.
 	rebootAsked bool
 	// begun says that this run began the machine.
 	begun bool
