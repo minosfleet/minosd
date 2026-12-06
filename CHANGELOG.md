@@ -14,6 +14,13 @@ Each release upgrades in place from the previous one. Every version has
   most six hours; it now also says that in that time it can make
   credentials that last much longer, and to treat the cluster as
   compromised.
+- The manage agent reads a control plane's etcd and the other control
+  planes again right before it reboots it, after the hub took the report
+  that it is rebooting: a member that fell ill during that wait stops the
+  machine installed and not rebooted.
+- A reboot whose answer was lost is never asked again: the agent waits for
+  the machine's new boot. A reboot Talos refused is asked once more, and a
+  machine whose every reboot was refused gets its node back.
 
 ## 0.2.0-alpha.7
 
