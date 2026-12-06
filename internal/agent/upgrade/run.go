@@ -34,6 +34,14 @@ type entry struct {
 	// the node. Any other word (cordoning, cordonedBefore, none) leaves it
 	// cordoned.
 	takenCordonedByRun bool
+	// takenCordoning says that the session taken over said cordoning on
+	// the machine's step: the answer to its cordon was not heard, so a
+	// node found cordoned may be the request's or someone else's.
+	takenCordoning bool
+	// unknownCordon says that the run found the node cordoned after such
+	// a step: it leaves it cordoned (cordonedBefore), and the run pauses
+	// with it at no step's boundary.
+	unknownCordon bool
 	// nodeUID is the UID of the Node the request cordoned (this run's
 	// cordon, or the one the session taken over said with cordonedByRun):
 	// only a Node of that UID is uncordoned. "" for none.
@@ -306,6 +314,7 @@ func (r *run) takeover() (*entry, Reason) {
 		}
 		en.step.State, en.step.Reason, en.last = s.State, s.Reason, s.State
 		en.takenCordonedByRun = s.Reason == ReasonCordonedByRun
+		en.takenCordoning = s.Reason == ReasonCordoning
 		en.rebootAsked = s.State == Rebooting || s.State == Checking
 		if r.req.Kind == KindKubernetes {
 			// A kubelet change may have been sent: its node's cordon is

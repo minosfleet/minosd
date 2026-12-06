@@ -644,3 +644,42 @@ func TestThePauseAfterTheFirstWorkerHoldsNoKeptCordon(t *testing.T) {
 		t.Errorf("%d installs", n)
 	}
 }
+
+// A request in steps taken over from a report that says a worker was
+// being cordoned (cordoning: the cordon's answer was not heard), with its
+// node cordoned: the run cannot tell who cordoned it and leaves it so, and
+// it never pauses with that node cordoned: the request ends at the next
+// boundary instead, the next machine skipped. The same when the worker
+// already runs the target.
+func TestATakeoverFromCordoningNeverPausesWithTheNodeCordoned(t *testing.T) {
+	for _, atTarget := range []bool{false, true} {
+		t.Run(fmt.Sprintf("at the target %v", atTarget), func(t *testing.T) {
+			c := newCluster(1, 3)
+			c.m("10.0.0.10").version = target
+			if atTarget {
+				c.m("10.0.1.10").version = target
+			}
+			c.cordoned["10.0.1.10"] = true
+			r := req()
+			r.Pauses = PausesEachStep
+			r.Last = []MachineStep{
+				{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+				{Machine: "10.0.1.10", State: Cordoned, Reason: ReasonCordoning, FromVersion: from, Started: c.now()},
+				{Machine: "10.0.1.11", State: Pending},
+				{Machine: "10.0.1.12", State: Pending},
+			}
+			w := &pauseWatch{pauses: PausesEachStep, c: c}
+			rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+			if len(w.at) != 0 || len(w.held) != 0 {
+				t.Errorf("paused before %v, holding %v", stepsOf(w.at), w.held)
+			}
+			got := states(rep)
+			if rep.End == "" || got["10.0.1.11"] != "skipped/unexpected" {
+				t.Errorf("ended %q, %v", rep.End, got)
+			}
+			if !c.cordoned["10.0.1.10"] {
+				t.Errorf("the node of 10.0.1.10 was uncordoned")
+			}
+		})
+	}
+}

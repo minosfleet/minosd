@@ -219,7 +219,8 @@ func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
 
 // holding is a machine that keeps something of the run a pause must not
 // hold: a try of its configuration not seen kept or taken back; a node the
-// run cordoned and has not ended done, or a cordon it keeps; a step begun
+// run cordoned and has not ended done, a cordon it keeps, or a node found
+// cordoned after a cordon whose answer was not heard; a step begun
 // and not ended (a control plane whose static pods were moved before the
 // kubelets waits between two steps). nil for none.
 func (r *run) holding() *entry {
@@ -231,6 +232,7 @@ func (r *run) holding() *entry {
 		case r.e.triedOn(en.addr) != nil,
 			en.uncordon && s != Done,
 			en.kept != "",
+			en.unknownCordon,
 			s != Pending && !s.final() && !(en.imagesDone && between(s)):
 			return en
 		}
@@ -599,6 +601,13 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 		en.uncordon, en.kept, who = false, ReasonNodeReplaced, ReasonNodeReplaced
 	default:
 		en.uncordon = false
+		if en.takenCordoning {
+			// Cordoned, maybe by the session taken over whose cordon's
+			// answer was not heard, maybe by someone before it: left
+			// cordoned, and no pause holds it.
+			en.unknownCordon = true
+			e.cfg.Log.Warn("agent: upgrade: the node was found cordoned after a cordon whose answer the earlier session did not hear; it is left cordoned (kubectl uncordon NODE once checked), and the run does not pause with it", "machine", en.addr)
+		}
 	}
 	r.set(en, func(s *MachineStep) {
 		s.State, s.Reason = Draining, who

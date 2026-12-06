@@ -61,6 +61,9 @@ func (r *run) judge(ctx context.Context, en *entry) (ok bool) {
 		en.begun = true
 		return r.fail(en, Failed, ReasonBootLost)
 	case tag == r.req.ToVersion:
+		// Its node may be cordoned by a cordon whose answer was not heard:
+		// it is not read, and no pause holds it.
+		en.unknownCordon = en.takenCordoning
 		return r.atTarget(ctx, en)
 	case en.last == Installed || en.last == Cordoned || en.last == Draining:
 		// Not rebooted: installed again by the plan's verified digest.
