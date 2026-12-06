@@ -30,8 +30,14 @@ type running struct {
 	low   version
 	known bool
 	// unknown counts machines whose kubelet's version is not known, and
-	// the control planes when the components are not.
+	// the control planes when the components are not; every machine when
+	// the view names no control plane.
 	unknown int
+	// noControlPlane says that the view names no control plane: the
+	// version of the apiserver cannot be told from it (the hub writes
+	// role worker for a machine whose role it cannot tell), so nothing is
+	// judged from it.
+	noControlPlane bool
 	// versions are every version known: each kubelet's and the
 	// components'.
 	versions []version
@@ -58,19 +64,25 @@ func runningOf(c Cluster) running {
 		}
 		add(v)
 	}
-	if r.controlPlanes > 0 {
-		if !c.ComponentsKnown {
-			r.unknown += r.controlPlanes
-		} else {
-			for _, s := range c.ControlPlaneVersions {
-				v, ok := parse(s)
-				if !ok {
-					r.unknown += r.controlPlanes
-					break
-				}
-				add(v)
+	// The components count whenever they are known, whatever the roles
+	// of the view say.
+	componentsUnknown := !c.ComponentsKnown
+	if c.ComponentsKnown {
+		for _, s := range c.ControlPlaneVersions {
+			v, ok := parse(s)
+			if !ok {
+				componentsUnknown = true
+				break
 			}
+			add(v)
 		}
+	}
+	switch {
+	case r.controlPlanes == 0:
+		r.noControlPlane = true
+		r.unknown = len(c.Machines)
+	case componentsUnknown:
+		r.unknown += r.controlPlanes
 	}
 	return r
 }
@@ -148,7 +160,8 @@ func KubernetesTargets(versions []string, c Cluster) []server.UpgradeTarget {
 // target: fail when a machine or the control plane runs a newer version
 // (wouldDowngrade), then when target is not of the minor of the lowest
 // version or the next (skipsMinor); unknown when a version is not known,
-// when the view is not current, or when it has no machine.
+// when the view names no control plane (every machine counted), when the
+// view is not current, or when it has no machine.
 func KubernetesPathCheck(target string, c Cluster) server.UpgradeCheck {
 	if !c.ViewCurrent {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
@@ -285,9 +298,12 @@ func sameVersion(a, b string) bool {
 // KubernetesRule is the rule of the contract a request of kind kubernetes
 // to target breaks against what the hub holds of the cluster, "" for none.
 // chosen are the ids of the machines the request names; nil for every
-// machine. The hub refuses what it cannot judge (versionsUnknown), then a
-// target older than what some machine runs (wouldDowngrade), more than a
-// minor on (skipsMinor), not supported by the Talos of a machine it reaches
+// machine. The hub refuses what it cannot judge (versionsUnknown, also for
+// a view that names no control plane), then a target older than what some
+// machine of the cluster runs, reached or not (wouldDowngrade), more than a
+// minor after the cluster's lowest version (skipsMinor): the cluster is
+// judged as a whole, so no request moves a machine far behind the others
+// alone; not supported by the Talos of a machine it reaches
 // or newer than the tables know (talosNotSupported), and a list of
 // machines that leaves out a control plane not on target yet
 // (controlPlanesFirst), so that no kubelet is made newer than an apiserver.
@@ -308,7 +324,7 @@ func KubernetesRule(target string, c Cluster, chosen []string) server.UpgradeCre
 		}
 	}
 	switch s := TalosSupportsCheck(target, c, reach); {
-	case r.unknown > 0 || !r.known:
+	case r.unknown > 0 || !r.known || r.noControlPlane:
 		return server.UpgradeRuleVersionsUnknown
 	case s.Reason == server.UpgradeCheckReasonMachineVersionUnknown || s.Reason == server.UpgradeCheckReasonNoMachines:
 		return server.UpgradeRuleVersionsUnknown
@@ -373,9 +389,9 @@ func ControlPlaneVersionsOf(cc server.ClusterComponents) (versions []string, kno
 // KubernetesRuleDetail says each rule of KubernetesRule in the words of a
 // refusal: the hub and the in-memory server answer with the same text.
 var KubernetesRuleDetail = map[server.UpgradeCreateRule]string{
-	server.UpgradeRuleVersionsUnknown:    "the hub cannot judge the request from the cluster's view: the agent does not report now, or the Talos or Kubernetes version of a machine, or the versions of the control plane's components, are not known; try again when the view is current",
-	server.UpgradeRuleWouldDowngrade:     "a machine runs a Kubernetes newer than toVersion: it would be taken back",
-	server.UpgradeRuleSkipsMinor:         "toVersion is more than one minor after the lowest Kubernetes a machine runs: upgrade one minor at a time",
+	server.UpgradeRuleVersionsUnknown:    "the hub cannot judge the request from the cluster's view: the agent does not report now, the view names no control plane, or the Talos or Kubernetes version of a machine, or the versions of the control plane's components, are not known; try again when the view is current",
+	server.UpgradeRuleWouldDowngrade:     "a machine of the cluster runs a Kubernetes newer than toVersion, whether the request reaches it or not: the hub moves the cluster from its lowest version; bring machines more than one minor apart together with talosctl upgrade-k8s",
+	server.UpgradeRuleSkipsMinor:         "toVersion is more than one minor after the lowest Kubernetes a machine of the cluster runs, whether the request reaches it or not: upgrade one minor at a time, from the lowest",
 	server.UpgradeRuleTalosNotSupported:  "the Talos of a machine the request reaches does not support toVersion, or is newer than the tables of this hub know: upgrade Talos first, or read the upgrade targets of kind kubernetes",
 	server.UpgradeRuleControlPlanesFirst: "the request names machines and leaves out a control plane that is not on toVersion yet: a kubelet is never made newer than an apiserver; name every such control plane too, or leave the list out",
 }
