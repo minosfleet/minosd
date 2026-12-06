@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/attach"
+	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
@@ -89,19 +90,24 @@ type Config struct {
 	// PublicURL is the https address people reach the hub at.
 	PublicURL string
 
-	// AgentImage is the agent's image, pinned by digest, that the manifest
-	// behind an attach link runs. Without it the hub makes no attach link.
+	// AgentImage overrides the agent's image, pinned by digest, that the
+	// manifest behind an attach link runs. Empty: the hub's own, the image
+	// of its release (internal/hub/agentimages).
 	AgentImage string
 
-	// AgentManageImage is the agent's image of the manage mode, pinned by
-	// digest, that the console names in the owner's command to switch an
-	// agent to that mode, and that an agent update moves a manage agent to.
-	// Optional.
+	// AgentManageImage overrides the agent's image of the manage mode,
+	// pinned by digest, that the console names in the owner's command to
+	// switch an agent to that mode, and that an agent update moves a manage
+	// agent to. Empty: the hub's own.
 	AgentManageImage string
 
-	// AgentManageImageBundleFile is the path of the Sigstore bundle of
-	// AgentManageImage's signature, for a registry that serves no referrers
-	// or a hub with no way to it; empty: the hub reads the bundle from the
+	// AgentRegistry is where the hub looks for the images of its release,
+	// a mirror of the release's registry; empty: the release's.
+	AgentRegistry string
+
+	// AgentManageImageBundleFile is the path of the Sigstore bundle of the
+	// manage image's signature, for a registry that serves no referrers or
+	// a hub with no way to it; empty: the hub reads the bundle from the
 	// image's registry.
 	AgentManageImageBundleFile string
 
@@ -244,9 +250,10 @@ var settings = []setting{
 	{"store-password-file", "", "path of a file with only the password of the PostgreSQL user, read once at the start; with store-dsn-file only, whose string then gives no password", str(func(c *Config) *string { return &c.StorePasswordFile })},
 	{"store-user-file", "", "path of a file with only the PostgreSQL user name, read once at the start; with store-dsn-file only, and it counts over a user in that string", str(func(c *Config) *string { return &c.StoreUserFile })},
 	{"public-url", "", "https address people reach the hub at, without a path", str(func(c *Config) *string { return &c.PublicURL })},
-	{"agent-image", "", "the agent's image, pinned by digest (registry/name[:tag]@sha256:<64 hex>), that attach links serve; empty: the hub makes no attach link", str(func(c *Config) *string { return &c.AgentImage })},
-	{"agent-manage-image", "", "the agent's image of the manage mode, pinned by digest (registry/name[:tag]@sha256:<64 hex>), that the console names in the owner's command to switch an agent to manage; empty: the console asks the owner for it", str(func(c *Config) *string { return &c.AgentManageImage })},
-	{"agent-manage-image-bundle-file", "", "path of the Sigstore bundle of agent-manage-image's cosign signature (the .sigstore.json of its referrer), relayed to an agent in an agent update instead of the bundle read from the image's registry; for registries without OCI referrers and hubs without a way to the registry", str(func(c *Config) *string { return &c.AgentManageImageBundleFile })},
+	{"agent-image", "", "overrides the agent's image that attach links serve, pinned by digest (registry/name[:tag]@sha256:<64 hex>); empty: the image of the hub's own release, whose signature the hub checks", str(func(c *Config) *string { return &c.AgentImage })},
+	{"agent-manage-image", "", "overrides the agent's image of the manage mode, pinned by digest (registry/name[:tag]@sha256:<64 hex>), that the console names in the owner's command to switch an agent to manage and agent updates move an agent to; empty: the image of the hub's own release, whose signature the hub checks", str(func(c *Config) *string { return &c.AgentManageImage })},
+	{"agent-registry", "", "registry and path of a mirror that holds the release's agent images under their names (minosd-agent, minosd-agent-manage) and tags; empty: " + agentimages.DefaultRegistry, str(func(c *Config) *string { return &c.AgentRegistry })},
+	{"agent-manage-image-bundle-file", "", "path of the Sigstore bundle of the manage image's cosign signature (the .sigstore.json of its referrer), read instead of the bundle in the image's registry; for registries without OCI referrers and hubs without a way to the registry", str(func(c *Config) *string { return &c.AgentManageImageBundleFile })},
 	{"public-tls-pin", "", "sha256//<base64> of the public key of the certificate at public-url, when TLS ends in front of the hub; a fetch of an attach link checks it; counts over the pin of tls-cert-file", str(func(c *Config) *string { return &c.PublicTLSPin })},
 	{"public-tls-trusted", "false", "true when the certificate at public-url is trusted by the default authorities of the systems that fetch attach links", boolean(func(c *Config) *bool { return &c.PublicTLSTrusted })},
 	{"oidc-issuer", "", "issuer URL of the identity provider", str(func(c *Config) *string { return &c.OIDCIssuer })},
@@ -405,8 +412,14 @@ func (c *Config) validate() error {
 			return errors.New("agent-manage-image is the same as agent-image: give the image of the manage mode")
 		}
 	}
-	if c.AgentManageImageBundleFile != "" && c.AgentManageImage == "" {
-		return errors.New("agent-manage-image-bundle-file needs agent-manage-image")
+	if err := agentimages.CheckRegistry(c.AgentRegistry); err != nil {
+		return err
+	}
+	if c.AgentRegistry != "" && c.AgentImage != "" && c.AgentManageImage != "" {
+		return errors.New("agent-registry is not used when agent-image and agent-manage-image are both given: leave it out, or one of them")
+	}
+	if c.AgentManageImageBundleFile != "" && c.AgentManageImage == "" && c.AgentRegistry == "" {
+		return errors.New("agent-manage-image-bundle-file needs agent-manage-image or agent-registry: the release's own registry serves the signature")
 	}
 	if c.TalosFactoryURL != "" && c.TalosVersionsFile == "" {
 		if !strings.HasPrefix(c.TalosFactoryURL, "https://") {

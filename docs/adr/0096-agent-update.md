@@ -142,3 +142,7 @@ manage agent from those.
 - An agent of an earlier version says no image and is offered nothing: it
   is updated once by the owner's `minosctl manage on`, which also writes the
   new rule.
+
+Later: [ADR-0110](0110-agent-images-from-the-hubs-version.md): the hub's
+manage image is that of its own release, resolved and its signature
+checked by the hub, unless `agent-manage-image` overrides it.

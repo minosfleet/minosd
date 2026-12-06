@@ -173,6 +173,10 @@ spec:
             - name: MINOSD_AGENT_MANAGE_IMAGE
               value: {{ . | quote }}
             {{- end }}
+            {{- with $root.Values.hub.agentRegistry }}
+            - name: MINOSD_AGENT_REGISTRY
+              value: {{ . | quote }}
+            {{- end }}
             {{- with $root.Values.hub.publicTLSPin }}
             - name: MINOSD_PUBLIC_TLS_PIN
               value: {{ . | quote }}

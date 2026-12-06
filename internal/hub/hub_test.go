@@ -136,16 +136,26 @@ func TestConfigRefusals(t *testing.T) {
 		"a manage image without a digest":      append([]string{"--agent-manage-image", "registry.example/minosd/minosd-agent-manage:v0.1.0"}, api...),
 		"one image for both modes":             append([]string{"--agent-image", "registry.example/minosd/minosd-agent:v0.1.0@sha256:" + strings.Repeat("ab", 32) + "", "--agent-manage-image", "registry.example/minosd/minosd-agent:v0.1.0@sha256:" + strings.Repeat("ab", 32) + ""}, api...),
 		"a bundle file without a manage image": append([]string{"--agent-manage-image-bundle-file", "/x/bundle.json"}, api...),
-		"a pin that is not a SHA-256":          append([]string{"--public-tls-pin", "sha256//abc="}, api...),
-		"a pin in hexadecimal":                 append([]string{"--public-tls-pin", "sha256//" + strings.Repeat("ab", 32)}, api...),
-		"trust that is not a boolean":          append([]string{"--public-tls-trusted", "yes"}, api...),
-		"a factory over http":                  append([]string{"--talos-factory-url", "http://factory.example.test"}, api...),
-		"a factory with a query":               append([]string{"--talos-factory-url", "https://factory.example.test/?x=1"}, api...),
-		"a factory with a user":                append([]string{"--talos-factory-url", "https://u@factory.example.test"}, api...),
+		"a registry with a scheme":             append([]string{"--agent-registry", "https://mirror.example/minosfleet"}, api...),
+		"a registry with a tag":                append([]string{"--agent-registry", "mirror.example/minosfleet:v1"}, api...),
+		"a registry beside both images": append([]string{"--agent-registry", "mirror.example/minosfleet",
+			"--agent-image", "registry.example/minosd/minosd-agent:v0.1.0@sha256:" + strings.Repeat("ab", 32),
+			"--agent-manage-image", "registry.example/minosd/minosd-agent-manage:v0.1.0@sha256:" + strings.Repeat("cd", 32)}, api...),
+		"a pin that is not a SHA-256": append([]string{"--public-tls-pin", "sha256//abc="}, api...),
+		"a pin in hexadecimal":        append([]string{"--public-tls-pin", "sha256//" + strings.Repeat("ab", 32)}, api...),
+		"trust that is not a boolean": append([]string{"--public-tls-trusted", "yes"}, api...),
+		"a factory over http":         append([]string{"--talos-factory-url", "http://factory.example.test"}, api...),
+		"a factory with a query":      append([]string{"--talos-factory-url", "https://factory.example.test/?x=1"}, api...),
+		"a factory with a user":       append([]string{"--talos-factory-url", "https://u@factory.example.test"}, api...),
 	} {
 		if _, err := LoadConfig(args, noEnv, io.Discard); err == nil {
 			t.Errorf("%s is accepted", name)
 		}
+	}
+	// A mirror of the release's registry takes the bundle file of the
+	// manage image: the hub's own manage image is read from the mirror.
+	if c, err := LoadConfig(append([]string{"--agent-registry", "mirror.example:5000/minosfleet", "--agent-manage-image-bundle-file", "/x/bundle.json"}, api...), noEnv, io.Discard); err != nil || c.AgentRegistry != "mirror.example:5000/minosfleet" {
+		t.Errorf("a mirror with a bundle file: %+v %v", c, err)
 	}
 	// The factory is the default; a versions file stands in for it, and an
 	// empty factory leaves the hub without a list.

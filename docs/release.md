@@ -38,10 +38,12 @@ to ghcr.io, under the owner of the repository (`minosfleet`):
 | the chart | `oci://ghcr.io/minosfleet/charts/minosd`, version `X.Y.Z` | `deploy/helm/minosd` with `version: X.Y.Z` and `appVersion: vX.Y.Z` |
 
 Each image is an index for `linux/amd64` and `linux/arm64`. The chart's
-defaults name the three images of the same release by digest: `image.digest`
-for the hub, `hub.agentImage` and `hub.agentManageImage` for the agent's
-two modes. A chart that names an image of another release, or no image,
-is not what the release packages.
+default names the hub's image of the same release by digest
+(`image.digest`); it names no agent image. The hub hands out the agent
+images of its own version, resolving the tag and checking the signature
+itself ([the hub](hub.md#the-agents-images)). A chart that names an image
+of another release, or any agent image, is not what the release
+packages.
 
 How they are made (`build/release/images.sh`, `make release-images-publish`):
 
@@ -54,13 +56,15 @@ How they are made (`build/release/images.sh`, `make release-images-publish`):
    (`<image>_X.Y.Z_linux_<arch>.image.sbom.json`), which must list the
    module `github.com/minosfleet/minosd`.
 3. The chart is packaged with the version and appVersion of the tag and
-   with its defaults set to the three digests. `deploy/helm/minosd/Chart.yaml`
+   with its default set to the hub's digest (the hub binds the agent
+   images by their signatures). `deploy/helm/minosd/Chart.yaml`
    in the tree holds `0.0.0-dev`; any other version there that is not the
    tag's stops the release. Its `artifacthub.io/prerelease` annotation is
    set to `"true"` when the version has a hyphen (`1.0.0-alpha.1`) and to
    `"false"` otherwise. The package is read back: its version, its
-   appVersion, that annotation, and the hub's image and the two agent
-   images it renders must be the ones just built, or the release stops.
+   appVersion, that annotation, and the hub's image it renders must be
+   the one just built, and it must render no agent image, or the release
+   stops.
 4. Before anything is pushed, the registry is read: a release tag
    `vX.Y.Z` or a chart version `X.Y.Z` that already exists must be this
    build (a re-run), and is then left as it is; one that names other
@@ -130,8 +134,9 @@ into `.tools/` on the first run and checked against pinned checksums.
 
 ## Making a release
 
-A release starts when a tag `vX.Y.Z` (or `vX.Y.Z-suffix`, which is marked as
-a pre-release) is pushed. The workflow `.github/workflows/release.yml` runs
+A release starts when a tag `vX.Y.Z` (or `vX.Y.Z-alpha.N`, `-beta.N` or
+`-rc.N`, which is marked as a pre-release) is pushed; any other tag is
+refused before anything is built. The workflow `.github/workflows/release.yml` runs
 on that and on nothing else. It:
 
 1. refuses, before anything is built, a tag that is not a version; then a
@@ -189,8 +194,9 @@ cosign verify "ghcr.io/minosfleet/charts/minosd@$chart" \
   --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
 gh attestation verify "oci://ghcr.io/minosfleet/charts/minosd@$chart" "${att[@]}"
 
-# the digests the verified chart names
-helm show values ./minosd-X.Y.Z.tgz | grep -E 'digest:|agentImage:|agentManageImage:'
+# the hub's digest the verified chart names (the agent images' digests:
+# the tags of this release, which the hub checks itself)
+helm show values ./minosd-X.Y.Z.tgz | grep -E 'digest:'
 
 # each image by that digest
 for i in minosd@sha256:<hub> minosd-agent@sha256:<agent> minosd-agent-manage@sha256:<manage>; do

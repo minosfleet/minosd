@@ -169,8 +169,9 @@ release:
     | the manage agent | `{{ .Env.MINOSD_IMAGES_REGISTRY }}/minosd-agent-manage:{{ .Tag }}` | `{{ .Env.MINOSD_IMAGE_MANAGE }}` |
     | the chart | `oci://{{ .Env.MINOSD_IMAGES_REGISTRY }}/charts/minosd`, version `{{ .Version }}` | `{{ .Env.MINOSD_CHART_DIGEST }}` |
 
-    The chart names the three images by these digests: the chart is what
-    binds the images to this release. Install it from the file you verified,
+    The chart names the hub's image by its digest; the hub hands out the
+    agent images of its own version only after their release signatures
+    verify. Install it from the file you verified,
     never from the tag a second time.
 
     ## Verifying

@@ -73,8 +73,12 @@ Sign-in
 {{- end }}
 
 Agent images the hub hands to clusters, by digest
-  attach      {{ $hub.agentImage | default "none" }}
-  manage      {{ $hub.agentManageImage | default "none: the owner names the image in `minosctl manage on`" }}
+  attach      {{ $hub.agentImage | default (printf "the hub's own: %s/minosd-agent at the hub's version, its signature checked by the hub" ($hub.agentRegistry | default "ghcr.io/minosfleet")) }}
+  manage      {{ $hub.agentManageImage | default (printf "the hub's own: %s/minosd-agent-manage at the hub's version, its signature checked by the hub" ($hub.agentRegistry | default "ghcr.io/minosfleet")) }}
+{{- if or $hub.agentImage $hub.agentManageImage }}
+  An image set here is handed out instead of the hub's own; the hub warns when it is of an older
+  release. Clear hub.agentImage and hub.agentManageImage to hand out the images of this release.
+{{- end }}
 
 Verify a release before you install or upgrade it: the chart by its digest, then
 each image it names (docs/release.md, "Verifying a release",
@@ -100,11 +104,7 @@ and the store then refuses the new one. For tests only.
 WARNING: store.postgres.sslMode is {{ dig "sslMode" "verify-full" $pg }}: the hub does not check the database server's
 certificate, so whoever is on the path can stand in for it and read the password. Use verify-full.
 {{- end }}
-{{- if not $hub.agentImage }}
-
-WARNING: hub.agentImage is empty: the hub makes no attach link, and the console offers
-`minosctl attach` only. Set it to the agent's image pinned by digest.
-{{- else if not (or $hub.tls.existingSecret $hub.publicTLSPin $hub.publicTLSTrusted) }}
+{{- if not (or $hub.tls.existingSecret $hub.publicTLSPin $hub.publicTLSTrusted) }}
 
 WARNING: attach links need a way for a machine to trust the certificate at {{ $hub.publicURL }}:
 set hub.publicTLSPin (the pin of your proxy's certificate), hub.publicTLSTrusted: true (a publicly

@@ -68,3 +68,7 @@ let a hub hand out an image of another release.
 
 Later: [ADR-0090](0090-chart-installs-by-digest-only.md) makes the chart
 refuse to render without a digest for the hub's image.
+
+Later: [ADR-0110](0110-agent-images-from-the-hubs-version.md): the chart
+names no agent image; the hub resolves and checks those of its own
+version.

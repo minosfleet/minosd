@@ -65,13 +65,25 @@ export interface Actor {
 }
 
 /**
- * The images of the agent this hub was given, each pinned by digest; a field is absent when the hub was not given it.
+ * The images of the agent this hub hands out, each pinned by digest: its settings, or the images of its own release once their signatures are checked; a field is absent when the hub has no such image.
  */
 export interface AgentImages {
-  /** The agent's image of the observe mode, the hub's `agent-image`: what attach links serve. */
+  /**
+     * The agent's image of the observe mode, what attach links serve: the hub's `agent-image` when it
+     * is set, otherwise the image of the hub's own release once the hub has checked its signature.
+     */
   agentImage?: string;
-  /** The agent's image of the manage mode, the hub's `agent-manage-image`. */
+  /**
+     * The agent's image of the manage mode: the hub's `agent-manage-image` when it is set, otherwise
+     * the image of the hub's own release once the hub has checked its signature.
+     */
   agentManageImage?: string;
+  /**
+     * The hub's settings (`agent-image`, `agent-manage-image`) whose image is signed as an older
+     * release than the hub: the hub hands it out as set, and clearing the setting lets it hand out
+     * its own. Absent when there is none.
+     */
+  readonly olderSettings?: readonly string[];
   [key: string]: unknown;
 }
 
@@ -165,7 +177,7 @@ export interface AgentUpdate {
      */
   readonly fromImage: string;
   /**
-     * The hub's manage image (`agent-manage-image`) when the update was asked for.
+     * The manage image the hub handed out when the update was asked for: its `agent-manage-image`, or the image of its own release.
      * @maxLength 512
      */
   readonly toImage: string;

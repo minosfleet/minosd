@@ -81,6 +81,11 @@ not switch it on in production yet.
   the manage mode's Role grants covers the whole Deployment `minosd-agent`;
   that only its image changes is held by the agent's code, not by the
   cluster ([the agent](agent.md#the-manage-mode)).
+- **A hub of a release needs its registry (or a mirror) at its start.**
+  It hands out the agent images of its own version only once it has
+  resolved their tags and checked their signatures; until then it makes
+  no attach link and offers no agent update, and says why. A hub with no
+  way to the registry or a mirror is given both images as settings.
 - **An agent update fails closed in several ways that need the owner.**
   The agent's built-in Sigstore root refuses a signature made with a key
   Sigstore adds later; a registry without OCI referrers needs the bundle

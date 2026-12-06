@@ -40,6 +40,20 @@ Each release upgrades in place from the previous one. Every version has
   to run once checked.
 - A late call of the fence's timer no longer cuts an upgrade run that a
   report taken had just renewed.
+- The hub brings its own agent images: a hub of a release hands out
+  `ghcr.io/minosfleet/minosd-agent` and `minosd-agent-manage` of its own
+  version, by digest, once it has resolved their tags and checked their
+  signatures itself with the agent's checks (this project's release
+  workflow at that tag, the signed name and version). Until then it makes
+  no attach link and offers no agent update, and says why. The settings
+  `agent-image` and `agent-manage-image` now override; a new
+  `agent-registry` names a mirror. An override of an older release than
+  the hub is handed out and warned about in the log and on the console's
+  Agent card.
+- The chart of a release no longer names the agent images; the new value
+  `hub.agentRegistry` names a mirror.
+- `GET /api/v1alpha1/agent-images` has a new read-only field,
+  `olderSettings`.
 
 ### Upgrade notes
 
@@ -51,6 +65,15 @@ Each release upgrades in place from the previous one. Every version has
   request ends `agentLost`. This hub takes the reports of an earlier agent
   in the order they come, as before. A node an earlier agent cordoned in a run that an
   agent of this release takes over stays cordoned (`cordonKept`).
+- Leave `hub.agentImage` and `hub.agentManageImage` (or `agent-image` and
+  `agent-manage-image`) empty to hand out the images of the hub's release.
+  An upgrade with `--reuse-values` keeps the values of an earlier chart,
+  which named the agent images of its own release: the hub then hands out
+  those older images and warns. Upgrade with `--reset-then-reuse-values`,
+  and clear the two values if you set them yourself.
+- The hub now reads `ghcr.io` at its start (HTTPS): an egress rule of
+  your own must let it, or name a mirror with `hub.agentRegistry`, or set
+  the two images.
 
 ## 0.2.0-alpha.7
 

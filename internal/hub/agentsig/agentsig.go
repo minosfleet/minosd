@@ -93,8 +93,12 @@ func New(image, file string, transport http.RoundTripper) (Source, error) {
 	return NewRegistry(image, transport), nil
 }
 
-// fixed is a bundle the operator gave.
+// fixed is a bundle the operator gave, or one the hub already holds.
 type fixed []byte
+
+// Given is the source of a bundle the hub already holds: the one it read
+// and checked when it resolved its own manage image.
+func Given(b []byte) Source { return fixed(bytes.Clone(b)) }
 
 func (f fixed) Bundle(context.Context) ([]byte, error) { return bytes.Clone(f), nil }
 

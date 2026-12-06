@@ -27,7 +27,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
-	"github.com/minosfleet/minosd/internal/hub/agentsig"
+	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/intent/intentview"
@@ -260,23 +260,20 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 	defer st.Close()
 	st.Observe(metrics)
 
-	// The signature bundle of the manage image, which agent updates relay:
-	// an operator's file is read now, and refused now when it is not one.
-	signatures, err := agentsig.New(cfg.AgentManageImage, cfg.AgentManageImageBundleFile, nil)
+	// The agent's images the hub hands out: those of its own release,
+	// resolved and their signatures checked in the background, or the
+	// settings' overrides. An operator's bundle file is read now, and
+	// refused now when it is not one.
+	images, err := agentimages.New(agentimages.Config{
+		Version: version, Registry: cfg.AgentRegistry,
+		Observe: cfg.AgentImage, Manage: cfg.AgentManageImage, ManageBundleFile: cfg.AgentManageImageBundleFile,
+		Log: log,
+	})
 	if err != nil {
 		return err
 	}
-
-	if signatures != nil {
-		// Read at once, in the background, so that the first agent update
-		// finds it; what went wrong is said now, not at the first request.
-		go func() {
-			if _, err := signatures.Bundle(ctx); err != nil && ctx.Err() == nil {
-				log.WarnContext(ctx, "the signature of the manage image could not be read: agent updates are refused until it can be (it is read again a minute after a failure)", "image", cfg.AgentManageImage, "error", err.Error())
-				return
-			}
-			log.InfoContext(ctx, "the signature of the manage image was read; agent updates relay it", "image", cfg.AgentManageImage)
-		}()
+	if cfg.Has(RoleAPI) || cfg.Has(RoleGateway) {
+		go images.Run(ctx)
 	}
 
 	// The list of Talos versions the upgrade targets offer, for a process
@@ -370,8 +367,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			Update: &apiserver.UpdateLink{
 				Audit:  audit.NewRecorder(st, lazyEvents(func() events.Publisher { return linkEvents }), log),
 				Events: func() events.Publisher { return linkEvents },
-				Image:  cfg.AgentManageImage,
-				Bundle: signatures,
+				Images: images,
 			},
 			// Whether the agent says in its Hello that it runs upgrade
 			// requests, and the upgrade requests the API recorded.
@@ -448,7 +444,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 		if err != nil {
 			return err
 		}
-		links.AgentManageBundle = signatures
+		links.Images = images
 		if linkCAPEM == nil {
 			// No agent link in this process: the link CA certificate is
 			// read from the store at each use, or from a file checked
@@ -465,7 +461,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 				log.InfoContext(ctx, "the store records no link CA certificate yet: attach links and the read of the link CA wait until the process that runs the agent link records it")
 			}
 		}
-		if why := links.Missing(); why != "" {
+		if why := links.MissingSettings(); why != "" {
 			log.WarnContext(ctx, "attach links are off: "+why)
 		}
 		api, err := NewAPI(APIOptions{
@@ -604,7 +600,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 // and Run sets LoadLinkCA from apiLinkCA. The pin is read from the hub's own
 // certificate when it serves TLS itself and was given none.
 func attachLinksOf(cfg *Config, caPEM []byte) (apiserver.AttachLinks, error) {
-	a := apiserver.AttachLinks{PublicURL: strings.TrimSuffix(cfg.PublicURL, "/"), AgentImage: cfg.AgentImage, AgentManageImage: cfg.AgentManageImage,
+	a := apiserver.AttachLinks{PublicURL: strings.TrimSuffix(cfg.PublicURL, "/"),
 		PubliclyTrusted: cfg.PublicTLSTrusted, Pin: cfg.PublicTLSPin, LinkCAPEM: caPEM}
 	if cfg.LinkPublicAddress != "" {
 		a.LinkURL = "https://" + cfg.LinkPublicAddress

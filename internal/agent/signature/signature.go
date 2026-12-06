@@ -11,8 +11,11 @@
 // client and the Rekor client); the verify path used here makes no network
 // call (TestTheCheckMakesNoNetworkCall).
 //
-// Only the manage build links this package (cmd/minosd-agent,
-// TestTheObserveBinaryLinksNoWriteCall).
+// Of the agent's two builds only the manage build links this package
+// (cmd/minosd-agent, TestTheObserveBinaryLinksNoWriteCall). The hub links
+// it too (internal/hub/agentimages): before it hands out an agent image of
+// its own release it checks the image's signature with Release, the same
+// checks against the same built-in root.
 //
 // Each refusal is one word of a closed list (Refusals), which the hub
 // shows. Nothing of the bundle is ever put in a word.
@@ -51,8 +54,9 @@ const (
 	// NotSignature: the bundle is another kind of statement than an image
 	// signature (an SBOM attestation by the same workflow, for one).
 	NotSignature = "notSignature"
-	// OtherAgentImage: the signed image is not the manage agent's (the
-	// observe agent's, or the hub's, signed by the same workflow).
+	// OtherAgentImage: the signed image is not the one asked for: for an
+	// update, not the manage agent's (the observe agent's, or the hub's,
+	// signed by the same workflow).
 	OtherAgentImage = "otherAgentImage"
 	// VersionNotSigned: the signed version is missing, or is not the tag of
 	// the workflow that signed it.
@@ -92,6 +96,8 @@ const (
 	// ManageImage is the short name the release signs the manage agent's
 	// image under (cosign's -a image=...): a name, not a registry path.
 	ManageImage = "minosd-agent-manage"
+	// ObserveImage is the short name of the observe agent's image.
+	ObserveImage = "minosd-agent"
 )
 
 // MaxBundle is the largest bundle read. A cosign signature bundle is about
@@ -175,6 +181,26 @@ func (c *Checker) withIdentity(re string) error {
 // image of digest ("sha256:<64 hex>") signed by bundleJSON. It returns the
 // signed version, or refused, one word of Refusals.
 func (c *Checker) Check(bundleJSON []byte, digest, own string) (version, refused string) {
+	return c.verified(bundleJSON, digest, func(st *intoto.Statement, cert *certificate.Summary, hexDigest string) (string, string) {
+		return judge(st, cert, hexDigest, own)
+	})
+}
+
+// Release says whether bundleJSON is this project's release workflow's
+// signature, at a release tag, of the image of digest ("sha256:<64 hex>"),
+// signed under the short name image (ObserveImage or ManageImage) and the
+// version of that tag. It returns the signed version, or refused, one word
+// of Refusals. It compares the version with nothing: the hub, which asks
+// it of the images it hands out, holds the version to its own.
+func (c *Checker) Release(bundleJSON []byte, digest, image string) (version, refused string) {
+	return c.verified(bundleJSON, digest, func(st *intoto.Statement, cert *certificate.Summary, hexDigest string) (string, string) {
+		return signed(st, cert, hexDigest, image)
+	})
+}
+
+// verified verifies bundleJSON against the root, for the artifact digest
+// and the release identity, and hands what it states to rules.
+func (c *Checker) verified(bundleJSON []byte, digest string, rules func(*intoto.Statement, *certificate.Summary, string) (string, string)) (version, refused string) {
 	if len(bundleJSON) == 0 {
 		return "", SignatureMissing
 	}
@@ -197,7 +223,7 @@ func (c *Checker) Check(bundleJSON []byte, digest, own string) (version, refused
 	if res.Signature == nil {
 		return "", SignerNotRelease
 	}
-	return judge(res.Statement, res.Signature.Certificate, hexDigest, own)
+	return rules(res.Statement, res.Signature.Certificate, hexDigest)
 }
 
 // judge holds what a verified bundle states to the rules of the update: an
@@ -205,6 +231,30 @@ func (c *Checker) Check(bundleJSON []byte, digest, own string) (version, refused
 // signed by the release workflow at a release tag, for the manage agent's
 // image at that tag's version, higher than the agent's own.
 func judge(st *intoto.Statement, cert *certificate.Summary, hexDigest, own string) (version, refused string) {
+	tag, refused := signed(st, cert, hexDigest, ManageImage)
+	if refused != "" {
+		return "", refused
+	}
+	if !IsRelease(own) {
+		return "", OwnVersionUnknown
+	}
+	if semver.Compare(tag, own) <= 0 {
+		return tag, NotNewer
+	}
+	return tag, ""
+}
+
+// IsRelease says whether v is a release version: the form of a release
+// tag, and a valid semantic version (an invalid one sorts below every valid
+// one, which would let any release pass as newer; a pre-release number with
+// a leading zero passes the form).
+func IsRelease(v string) bool { return releaseRE.MatchString(v) && semver.IsValid(v) }
+
+// signed holds what a verified bundle states to what a release signature
+// is: an in-toto Statement of an image signature, of exactly hexDigest,
+// signed by the release workflow at a release tag, for the image named
+// image at that tag's version. It returns the tag.
+func signed(st *intoto.Statement, cert *certificate.Summary, hexDigest, image string) (version, refused string) {
 	if st == nil || st.GetType() != statementType || st.GetPredicateType() != SignPredicate {
 		return "", NotSignature
 	}
@@ -213,7 +263,7 @@ func judge(st *intoto.Statement, cert *certificate.Summary, hexDigest, own strin
 		return "", OtherDigest
 	}
 	notes := subjects[0].GetAnnotations().GetFields()
-	if notes["image"].GetStringValue() != ManageImage {
+	if notes["image"].GetStringValue() != image {
 		return "", OtherAgentImage
 	}
 	// The tag of the workflow that signed: the certificate's identity
@@ -230,17 +280,8 @@ func judge(st *intoto.Statement, cert *certificate.Summary, hexDigest, own strin
 	if notes["version"].GetStringValue() != tag {
 		return "", VersionNotSigned
 	}
-	// Both must be valid semantic versions for the comparison: an invalid
-	// one sorts below every valid one, which would let any release pass as
-	// newer (a pre-release number with a leading zero passes releaseRE).
 	if !semver.IsValid(tag) {
 		return "", SignerNotRelease
-	}
-	if !releaseRE.MatchString(own) || !semver.IsValid(own) {
-		return "", OwnVersionUnknown
-	}
-	if semver.Compare(tag, own) <= 0 {
-		return tag, NotNewer
 	}
 	return tag, ""
 }

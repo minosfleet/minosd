@@ -191,7 +191,7 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
   given: a kube context of another cluster is refused. The image is never
   guessed: it is pinned by digest, and one mode's digest cannot be told from
   the other's, so `on` needs `--agent-manage-image` and `off` needs
-  `--agent-image`. The console shows both images of the hub's release.
+  `--agent-image`. The console shows both images the hub hands out.
 - It prints its plan (per object `create`, `update` or `delete`, with kind,
   namespace and name) and asks `Apply these changes? [y/N]` before it
   changes anything; `--yes` skips the question, `--dry-run` only prints it.
@@ -483,8 +483,10 @@ running `minosctl attach` again with the new image. An agent in the manage
 mode can also be updated from the console or the API
 ([ADR-0096](adr/0096-agent-update.md)):
 `POST /api/v1alpha1/clusters/{id}/agent-updates`, with no body, asks the
-agent to change the image of its own container to the hub's
-`agent-manage-image`. The agent takes it only when the image is a release
+agent to change the image of its own container to the hub's manage
+image: that of the hub's own release, which the hub resolved and whose
+signature it checked, or `agent-manage-image` when it is set
+([the hub](hub.md#the-agents-images)). The agent takes it only when the image is a release
 of this project's manage agent, newer than the one it runs, which it checks
 itself:
 

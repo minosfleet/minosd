@@ -9,7 +9,8 @@ Deployments and more replicas of the API and the jobs. It needs Kubernetes
 [docs/install.md](https://github.com/minosfleet/minosd/blob/main/docs/install.md); this page is the short form.
 
 The chart installs images only by digest. The chart of a release names the
-hub's image and both agent images of that release by digest; the chart in
+hub's image of that release by digest (the hub hands out the agent images
+of its own release itself); the chart in
 the source tree names none and refuses to render until `image.digest` is
 set.
 
@@ -31,8 +32,9 @@ cosign verify "ghcr.io/minosfleet/charts/minosd@$chart" \
   -a image=charts/minosd -a version=vX.Y.Z \
   --certificate-identity "$id" --certificate-oidc-issuer "$issuer"
 
-# the images the verified chart names, each verified by its digest:
-helm show values ./minosd-X.Y.Z.tgz | grep -E 'digest:|agentImage:|agentManageImage:'
+# the hub's image the verified chart names, verified by its digest (the
+# hub checks the signatures of the agent images of its release itself):
+helm show values ./minosd-X.Y.Z.tgz | grep -E 'digest:'
 # docs/release.md, "Verifying a release", has the loop over the three images:
 # https://github.com/minosfleet/minosd/blob/main/docs/release.md#verifying-a-release
 
@@ -62,7 +64,8 @@ clusters, and a warning for each setting that real use still needs.
 
 To install the chart of the source tree, set `image.digest` to the digest
 of an image you built or verified, and set `hub.agentImage` and
-`hub.agentManageImage` yourself. `image.allowTagOnly: true` runs
+`hub.agentManageImage` yourself: a hub built from the tree is of no
+release, and has no agent images of its own. `image.allowTagOnly: true` runs
 `image.repository:image.tag` without a digest, in the chart of the source
 tree only: the chart of a release refuses it. It is for local development
 only, never for production: a tag can be moved to another image.
@@ -83,8 +86,9 @@ from Secrets you create, by name.
 | `hub.oidc.issuer`, `hub.oidc.clientID` | none | The identity provider and the hub's client there. Required |
 | `hub.oidc.clientSecret.existingSecret` | empty: a public client | The Secret with the client secret, mounted as a file |
 | `hub.bootstrapAdminSubject` | empty | One person who is admin without a role binding; remove it once role bindings exist |
-| `hub.agentImage` | the release's; empty in the tree | The agent's image, `registry/name[:tag]@sha256:<64 hex>`, that attach links hand to clusters; empty: no attach links |
-| `hub.agentManageImage` | the release's; empty in the tree | The manage mode's agent image, pinned the same way |
+| `hub.agentImage` | empty: the hub's own | Overrides the agent's image, `registry/name[:tag]@sha256:<64 hex>`, that attach links hand to clusters. Empty: the image of the hub's release, whose signature the hub checks |
+| `hub.agentManageImage` | empty: the hub's own | Overrides the manage mode's agent image, pinned the same way |
+| `hub.agentRegistry` | empty: `ghcr.io/minosfleet` | A mirror that holds the release's agent images under their names and tags |
 | `hub.publicTLSPin`, `hub.publicTLSTrusted` | empty, `false` | How a machine fetching an attach link trusts the certificate at `hub.publicURL` |
 | `hub.talos.factoryURL` | `https://factory.talos.dev` | The image factory whose list of Talos versions the console's upgrade wizard offers, read when the wizard first asks; empty: none |
 | `hub.talos.versionsConfigMap.name`, `.key` | empty, `versions.json` | A ConfigMap whose key holds a JSON list of Talos versions (`["v1.14.7", ...]`), read instead of the factory by a hub with no way to it |

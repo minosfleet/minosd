@@ -188,7 +188,7 @@ func TestTheLinkCAReadOfAProcessWithoutTheLinkTakesItFromTheLoader(t *testing.T)
 		}
 		return w.Code, w.Body.Bytes()
 	}
-	if why := s.attach.missing(); why == noLinkCA {
+	if why := s.attach.MissingSettings(); why == noLinkCA {
 		t.Errorf("a hub with a loader is said to have no link CA at all")
 	}
 	if code, body := answer(); code != 404 || !strings.Contains(string(body), "reads it from the store") {

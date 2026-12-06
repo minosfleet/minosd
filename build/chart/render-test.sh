@@ -107,10 +107,24 @@ elif ! grep -qF 'minosd: image.allowTagOnly is true and image.digest is empty, b
   bad "refused, but not as a release's chart: $(head -1 <<<"$out")"
 fi
 end
-begin "hands the agent images to the hub as they are, by digest"
+begin "names no agent image by default: the hub hands out its own release's"
 render templates/deployment.yaml
+lacks 'MINOSD_AGENT_IMAGE'
+lacks 'MINOSD_AGENT_MANAGE_IMAGE'
+lacks 'MINOSD_AGENT_REGISTRY'
+end
+begin "hands the agent images that override to the hub as they are, by digest"
+render templates/deployment.yaml --set hub.agentImage="$agent" --set hub.agentManageImage="$manage"
 has 1 "value: \"$agent\""
 has 1 "value: \"$manage\""
+end
+begin "hands a mirror of the release's registry to the hub"
+render templates/deployment.yaml --set hub.agentRegistry=mirror.example:5000/minosfleet
+has 1 '- name: MINOSD_AGENT_REGISTRY'
+has 1 'value: "mirror.example:5000/minosfleet"'
+end
+begin "refuses a mirror that is not a registry and a path"
+refused 'minosd: hub\.agentRegistry "https://mirror\.example/x" is not a registry and a path' --set hub.agentRegistry=https://mirror.example/x --skip-schema-validation
 end
 
 # The Talos versions of the upgrade wizard: the factory as a flag (an empty
@@ -226,8 +240,9 @@ has 1 'Make the role bindings, then remove hub.bootstrapAdminSubject (docs/insta
 end
 begin "notes: the agent images handed to clusters, how to verify a release, how to upgrade"
 notes
-has 1 "attach      $agent"
-has 1 "manage      $manage"
+has 1 "attach      the hub's own: ghcr.io/minosfleet/minosd-agent at the hub's version, its signature checked by the hub"
+has 1 "manage      the hub's own: ghcr.io/minosfleet/minosd-agent-manage at the hub's version, its signature checked by the hub"
+lacks 'Clear hub\.agentImage'
 matches 'https://github\.com/minosfleet/minosd/blob/main/docs/release\.md#verifying-a-release'
 matches '^Upgrade with --reset-then-reuse-values'
 end
@@ -245,11 +260,15 @@ notes --set persistence.enabled=false
 has 1 'store       SQLite on an emptyDir, lost with the pod'
 matches '^WARNING: persistence\.enabled is false'
 end
-begin "notes: a warning that no attach link is made without an agent image"
-notes --set hub.agentImage= --set hub.agentManageImage=
-has 1 'attach      none'
-matches '^  manage      none: the owner names the image'
-matches '^WARNING: hub\.agentImage is empty: the hub makes no attach link'
+begin "notes: the images that override, and how to go back to the release's own"
+notes --set hub.agentImage="$agent" --set hub.agentManageImage="$manage"
+has 1 "attach      $agent"
+has 1 "manage      $manage"
+matches 'Clear hub\.agentImage and hub\.agentManageImage to hand out the images of this release\.$'
+end
+begin "notes: a mirror of the release's registry"
+notes --set hub.agentRegistry=mirror.example/minosfleet
+has 1 "attach      the hub's own: mirror.example/minosfleet/minosd-agent at the hub's version, its signature checked by the hub"
 end
 begin "notes: a warning that attach links need a way to trust the hub's certificate"
 notes --set hub.publicTLSTrusted=false
