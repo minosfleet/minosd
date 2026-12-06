@@ -278,6 +278,26 @@ func TestDevPathsWalkAnUpgrade(t *testing.T) {
 		t.Errorf("an unknown step: %d, want 404", got)
 	}
 
+	// In step mode: paused after the first machine, before the second whole;
+	// the demo's agent runs upgrades in steps.
+	steps := true
+	if made, err := srv.CreateUpgradeRequest(ctx, server.CreateUpgradeRequestRequestObject{ClusterId: id, Body: &server.UpgradeRequestCreate{Kind: server.UpgradeKindTalos, ToVersion: "v1.14.8", PauseAfterEachStep: &steps}}); err != nil {
+		t.Fatal(err)
+	} else if _, ok := made.(server.CreateUpgradeRequest201JSONResponse); !ok {
+		t.Fatalf("create in step mode: %T %+v", made, made)
+	}
+	for _, step := range []string{"take", "step"} {
+		if got := post("/dev/clusters/" + id + "/upgrade/" + step); got != http.StatusNoContent {
+			t.Fatalf("%s: %d", step, got)
+		}
+	}
+	if r := newest(); r.State != server.UpgradePaused || r.NextStep == nil || r.NextStep.Machine != r.Machines[1].Machine || r.NextStep.Part != server.UpgradeStepMachine {
+		t.Errorf("after a step: %s %+v", r.State, r.NextStep)
+	}
+	if _, err := srv.CancelUpgradeRequest(ctx, server.CancelUpgradeRequestRequestObject{ClusterId: id, Id: newest().Id}); err != nil {
+		t.Fatal(err)
+	}
+
 	// Another cluster's agent, switched to manage, says it runs upgrades.
 	others, err := clusterIDs(ctx, srv, "prod-us-ml")
 	if err != nil {

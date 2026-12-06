@@ -21,7 +21,7 @@ import (
 
 // upgradeSteps are what an agent can report of an upgrade request, by the
 // name a test asks for.
-var upgradeSteps = []string{"take", "run", "pause", "done", "rollback", "stop"}
+var upgradeSteps = []string{"take", "run", "pause", "step", "done", "rollback", "stop"}
 
 // reportUpgrade reports one step of the cluster's newest unfinished
 // upgrade request over its machines, control planes first.
@@ -95,6 +95,19 @@ func reportUpgrade(srv *memory.Server, clusterID, step string, now time.Time) er
 			}
 		}
 		return srv.ReportUpgrade(r.Id, memory.UpgradePhasePaused, "", out())
+	case "step":
+		// Step mode: the first machine done, paused before the next one;
+		// for Kubernetes before a worker's kubelet or a control plane
+		// whole.
+		set(0, server.MachineUpgradeDone, "", -400, -160)
+		if len(ms) < 2 {
+			return devError("a pause between steps needs two machines")
+		}
+		next := server.UpgradeStep{Machine: ms[1].Machine, Part: server.UpgradeStepMachine}
+		if r.Kind == server.UpgradeKindKubernetes && !ms[1].ControlPlane {
+			next.Part = server.UpgradeStepKubelet
+		}
+		return srv.ReportUpgradeStep(r.Id, memory.UpgradePhasePaused, "", out(), &next)
 	case "done":
 		for i := range ms {
 			set(i, server.MachineUpgradeDone, "", -900+i*200, -720+i*200)
@@ -152,6 +165,7 @@ func versionsOf(ctx context.Context, srv *memory.Server, clusterID string) (map[
 }
 
 // seedUpgrades has prod-us-gw's agent say that it runs upgrade requests,
+// of Kubernetes too and in steps, as the manage agent of this release does,
 // and gives the cluster one upgrade that Talos rolled back on its second
 // control plane: its machines still run the version they ran.
 func seedUpgrades(srv *memory.Server, now time.Time) error {
@@ -161,7 +175,7 @@ func seedUpgrades(srv *memory.Server, now time.Time) error {
 		return err
 	}
 	id := ids[0]
-	if err := srv.SetAgentUpgrades(id, true); err != nil {
+	if err := srv.SetAgentUpgradesSteps(id); err != nil {
 		return err
 	}
 	resp, err := srv.CreateUpgradeRequest(ctx, server.CreateUpgradeRequestRequestObject{ClusterId: id, Body: &server.UpgradeRequestCreate{Kind: server.UpgradeKindTalos, ToVersion: "v1.14.7"}})

@@ -88,7 +88,7 @@ for (const scheme of ["light", "dark"] as const) {
       found.push(...result.violations.map((v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`));
     }
     expect(found).toEqual([]);
-    expect(checked).toBe(30);
+    expect(checked).toBe(31);
   });
 }
 
@@ -998,9 +998,10 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
   await page.goto(`${WRITE}/clusters/${cl}/upgrades`);
   await settled(page, "Upgrades");
   await expect(page.locator("main")).toContainText("No upgrade yet.");
-  await page.getByRole("link", { name: "Upgrade Talos…" }).click();
+  await page.getByRole("link", { name: "Upgrade…" }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/upgrades/new`);
-  await expect(page.getByRole("radio", { name: /Kubernetes/ })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: /Talos/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /Kubernetes/ })).toBeEnabled();
   await page.getByRole("button", { name: "Next: version" }).click();
 
   // Each step's heading takes the focus; the version is chosen with the arrows, as a radio group is.
@@ -1020,7 +1021,7 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
   expect(axe.violations.map((v) => v.id)).toEqual([]);
   await page.getByRole("button", { name: "Next: options" }).click();
   await expect(page.getByRole("heading", { name: "Options" })).toBeFocused();
-  await page.getByRole("checkbox", { name: /Pause after the first worker/ }).check();
+  await page.getByRole("radio", { name: "After the first worker" }).check();
   await page.getByRole("button", { name: "Next: review" }).click();
   await expect(page.getByRole("heading", { name: "Review" })).toBeFocused();
   const plan = page.getByRole("table", { name: "The plan, in the order the agent takes machines" });
@@ -1029,7 +1030,7 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
 
   // Back keeps the choices; the address of a step opens it again.
   await page.goBack();
-  await expect(page.getByRole("checkbox", { name: /Pause after the first worker/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "After the first worker" })).toBeChecked();
   await page.goForward();
   await page.getByRole("button", { name: "Upgrade Talos to v1.14.7 on 14 machines" }).click();
   await expect(page).toHaveURL(new RegExp(`/clusters/${cl}/upgrades/up-[^/?]+$`));
@@ -1056,6 +1057,52 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
   expect(page.url()).toBe(own);
   await page.goto(`${WRITE}/clusters/${cl}/upgrades`);
   await expect(page.getByRole("table", { name: "Upgrades, newest first" }).locator("tbody tr").first()).toContainText("stopped");
+  expect(w.problems).toEqual([]);
+});
+
+test("upgrading in steps: the option from the keyboard, a pause that names the next machine, Continue, then the rest without pauses", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const w = watch(page, WRITE);
+  // A cluster of its own on the server of writes, whose agent runs upgrades in steps.
+  const cl = await clusterId(request, WRITE, "dev-us-core");
+  expect((await request.post(`${WRITE}/dev/clusters/${cl}/mode/manage`)).status()).toBe(204);
+  const c = await json<{ name: string; description?: string; labels: Record<string, string>; etag: string }>(request, `${WRITE}${api}/clusters/${cl}`);
+  const put = await request.put(`${WRITE}${api}/clusters/${cl}`, { headers: { "If-Match": `"${c.etag}"` }, data: { name: c.name, description: c.description, labels: c.labels, apply: "onRequest" } });
+  expect(put.status()).toBe(200);
+  expect((await request.post(`${WRITE}/dev/clusters/${cl}/runs-upgrades`)).status()).toBe(204);
+  const step = async (s: string) => expect((await request.post(`${WRITE}/dev/clusters/${cl}/upgrade/${s}`)).status()).toBe(204);
+
+  await page.goto(`${WRITE}/clusters/${cl}/upgrades/new?step=options&to=v1.14.7`);
+  await expect(page.getByRole("heading", { name: "Options" })).toBeVisible();
+  await page.getByRole("radio", { name: "After every machine" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("radio", { name: "After every machine" })).toBeChecked();
+  await expect(page.locator("main")).toContainText("While it waits, no node is cordoned and nothing is in flight.");
+  await page.getByRole("button", { name: "Next: review" }).click();
+  await expect(page.getByRole("heading", { name: "Review" })).toBeFocused();
+  await page.getByRole("button", { name: /^Upgrade Talos to v1\.14\.7 on \d+ machines$/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/clusters/${cl}/upgrades/up-[^/?]+$`));
+  const line = page.locator("main .stline");
+  await step("take");
+  await expect(line).toHaveText(/It pauses after this step\.$/);
+  await expect(page.getByRole("button", { name: /^Pause/ })).toHaveCount(0);
+
+  // The agent pauses before the next machine: the cluster is whole, and Continue names what it runs.
+  await step("step");
+  await expect(line).toContainText("Paused between steps: no node is cordoned, no machine is being changed, nothing times out.");
+  const go = page.getByRole("button", { name: /^Continue: dev-us-core-/ });
+  await expect(go).toBeVisible();
+  const host = (await go.textContent())?.replace(/^Continue: /, "") ?? "";
+  await expect(line).toContainText(`Continue runs ${host}, then it pauses again.`);
+  await expect(page.getByRole("table", { name: "Machines, in the order the agent takes them" })).toContainText(`next: ${host}`);
+  await go.click();
+  await expect(page.getByRole("button", { name: /^Continue/ })).toHaveCount(0);
+  await expect(line).not.toContainText("Paused");
+  await page.getByRole("button", { name: "Run the rest without pauses" }).click();
+  await expect(page.getByRole("button", { name: "Run the rest without pauses" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Pause after this machine" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("none, run without pauses");
+  await page.getByRole("button", { name: "Stop after this machine" }).click();
   expect(w.problems).toEqual([]);
 });
 
