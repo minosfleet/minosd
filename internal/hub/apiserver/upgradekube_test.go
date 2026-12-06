@@ -8,12 +8,17 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // kubeView gives the fixture's cluster a current view in which Kubernetes
 // k runs everywhere: the machine is a control plane on Talos v1.14.5 and
 // the three static pods of the control plane are ready on k.
-func (f *upFixture) kubeView(k string) {
+func (f *upFixture) kubeView(k string) { f.t.Helper(); f.kubeViewOf(k, "controlplane", true) }
+
+// kubeViewOf is kubeView with the machine's role as the view says it, and
+// the control plane's pods reported or not.
+func (f *upFixture) kubeViewOf(k, role string, components bool) {
 	f.t.Helper()
 	f.write(func(q store.Queries) error {
 		if err := q.UpsertClusterObserved(f.ctx, store.ClusterObserved{ClusterID: "cl-1", LastSeenAt: sql.NullInt64{Int64: store.Micros(f.clock), Valid: true},
@@ -22,8 +27,11 @@ func (f *upFixture) kubeView(k string) {
 		}
 		id := MachineID("cl-1", "10.5.0.2")
 		if err := q.UpsertMachine(f.ctx, store.Machine{ID: id, ClusterID: "cl-1",
-			Doc: `{"id":"` + id + `","role":"controlplane","addresses":["10.5.0.2"],"versions":{"talos":"v1.14.5","kubelet":"` + k + `"}}`}); err != nil {
+			Doc: `{"id":"` + id + `","role":"` + role + `","addresses":["10.5.0.2"],"versions":{"talos":"v1.14.5","kubelet":"` + k + `"}}`}); err != nil {
 			return err
+		}
+		if !components {
+			return nil
 		}
 		pod := func(name string) string {
 			return `{"name":"` + name + `","kind":"staticPod","source":"talos","versions":["` + k + `"],"images":[],"ready":1,"desired":1,"state":"healthy"}`
@@ -138,4 +146,42 @@ func TestTheKubernetesRulesOfTheCreate(t *testing.T) {
 	if _, ok := f.createWith(func(b *server.UpgradeRequestCreate) { kubeRequest("v1.37.4")(b); b.AllowTwoControlPlanes = ptr(false) }).(server.CreateUpgradeRequest201JSONResponse); !ok {
 		t.Error("a patch of the running minor was not made")
 	}
+}
+
+// A view that names no control plane (the hub writes worker for a role it
+// cannot tell) judges nothing: the targets say the path unknown and the
+// create is refused versionsUnknown, so nothing is offered.
+func TestAViewWithoutAControlPlaneJudgesNothing(t *testing.T) {
+	f := newUpFixture(t)
+	f.kubernetes = true
+	f.hello(true)
+	f.s.kubeVersions = upgradetargets.FixedKube{List: upgradetargets.List{Versions: []string{"v1.37.3", "v1.36.7"}, Source: server.TalosVersionSourceFile, ListedAt: f.clock}}
+	kind := server.UpgradeKindKubernetes
+	for _, components := range []bool{false, true} {
+		f.kubeViewOf("v1.36.7", "worker", components)
+		resp, err := f.s.GetUpgradeTargets(f.ctx, server.GetUpgradeTargetsRequestObject{ClusterId: "cl-1", Params: server.GetUpgradeTargetsParams{Kind: &kind}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := resp.(server.GetUpgradeTargets200JSONResponse)
+		if !ok || len(got.Versions) == 0 {
+			t.Fatalf("components %v: the read: %+v", components, resp)
+		}
+		for _, v := range got.Versions {
+			if p := v.Checks.Path; p.Result != server.UpgradeCheckUnknown || p.Reason != server.UpgradeCheckReasonKubernetesUnknown {
+				t.Errorf("components %v, %s: path %s %s, want unknown kubernetesUnknown", components, v.Version, p.Result, p.Reason)
+			}
+		}
+		r, ok := f.createWith(kubeRequest("v1.37.3")).(server.CreateUpgradeRequest422ApplicationProblemPlusJSONResponse)
+		if !ok || r.Rule == nil || *r.Rule != server.UpgradeRuleVersionsUnknown {
+			t.Errorf("components %v: the create: %+v, want the rule versionsUnknown", components, r)
+		}
+	}
+	f.write(func(q store.Queries) error {
+		offer, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		if offer != nil {
+			t.Errorf("offered: %v", offer)
+		}
+		return err
+	})
 }

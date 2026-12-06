@@ -93,6 +93,22 @@ func TestKubernetesPathCheck(t *testing.T) {
 	c = kube("v1.35.2")
 	c.ComponentsKnown = false
 	wantCheck(t, "the pods not known", KubernetesPathCheck("v1.36.7", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 2)
+	// No machine is a control plane (the hub writes worker for a role it
+	// cannot tell): the apiserver's version cannot be told, with or
+	// without the components.
+	c = kube("v1.36.7")
+	c.Machines = []Machine{{ID: "w-1", Talos: "v1.14.5", Kubelet: "v1.36.7"}}
+	c.ComponentsKnown, c.ControlPlaneVersions = false, nil
+	wantCheck(t, "no control plane, no components", KubernetesPathCheck("v1.37.3", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 1)
+	c = kube("v1.36.7")
+	c.Machines = []Machine{{ID: "w-1", Talos: "v1.14.5", Kubelet: "v1.36.7"}}
+	wantCheck(t, "no control plane, components known", KubernetesPathCheck("v1.37.3", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 1)
+	// The components count whenever they are known: one older than every
+	// kubelet sets the lowest version.
+	c = kube("v1.36.7")
+	c.Machines = []Machine{{ID: "w-1", Talos: "v1.14.5", Kubelet: "v1.36.7"}}
+	c.ControlPlaneVersions = []string{"v1.35.2"}
+	wantCheck(t, "no control plane, an older component", KubernetesPathCheck("v1.37.3", c), server.UpgradeCheckFail, server.UpgradeCheckReasonSkipsMinor, -1)
 	c = kube("v1.35.2")
 	c.ViewCurrent = false
 	wantCheck(t, "a view not current", KubernetesPathCheck("v1.36.7", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent, -1)
@@ -175,6 +191,17 @@ func TestKubernetesRule(t *testing.T) {
 			return c
 		}, []string{"w-1"}, server.UpgradeRuleControlPlanesFirst},
 		{"a view not current", "v1.36.7", func() Cluster { c := kube("v1.35.2"); c.ViewCurrent = false; return c }, nil, server.UpgradeRuleVersionsUnknown},
+		{"no control plane, no components", "v1.37.3", func() Cluster {
+			c := kube("v1.36.7")
+			c.Machines = []Machine{{ID: "w-1", Talos: "v1.14.5", Kubelet: "v1.36.7"}}
+			c.ComponentsKnown, c.ControlPlaneVersions = false, nil
+			return c
+		}, nil, server.UpgradeRuleVersionsUnknown},
+		{"no control plane, components known", "v1.37.3", func() Cluster {
+			c := kube("v1.36.7")
+			c.Machines = []Machine{{ID: "w-1", Talos: "v1.14.5", Kubelet: "v1.36.7"}}
+			return c
+		}, []string{"w-1"}, server.UpgradeRuleVersionsUnknown},
 		{"no machine", "v1.36.7", func() Cluster { c := kube("v1.35.2"); c.Machines = nil; return c }, nil, server.UpgradeRuleVersionsUnknown},
 		{"a kubelet not known", "v1.36.7", func() Cluster { c := kube("v1.35.2"); c.Machines[2].Kubelet = ""; return c }, nil, server.UpgradeRuleVersionsUnknown},
 		{"the pods not known", "v1.36.7", func() Cluster { c := kube("v1.35.2"); c.ComponentsKnown = false; return c }, nil, server.UpgradeRuleVersionsUnknown},
