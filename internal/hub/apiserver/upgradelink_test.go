@@ -137,7 +137,7 @@ type upFixture struct {
 	// schematic (an agent of an earlier release).
 	noSchematic bool
 	// kubernetes: the agent's Hello says that it runs requests of kind
-	// kubernetes (no agent of this release does).
+	// kubernetes (the manage agent of this release does).
 	kubernetes bool
 }
 

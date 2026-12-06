@@ -17,8 +17,9 @@ import (
 // Talos of every machine it reaches (the Talos machinery's tables).
 
 // KubeNotChecked is what the hub does not check of a Kubernetes target,
-// said in every answer of kind kubernetes: the agent checks the first two
-// before it changes any machine; nobody in minosd checks the last two.
+// said in every answer of kind kubernetes: disruption budgets hold the
+// agent's drain when the request drains; nobody in minosd checks removed
+// APIs, removed flags or the images' signatures.
 var KubeNotChecked = []server.UpgradeNotChecked{
 	server.UpgradeNotCheckedRemovedApis, server.UpgradeNotCheckedDisruptionBudgets,
 	server.UpgradeNotCheckedRemovedFlags, server.UpgradeNotCheckedImageSignatures,

@@ -130,6 +130,12 @@ describe("what a stopped upgrade leaves", () => {
   it("puts no reported text that is not an address or a host name into a command", () => {
     expect(leftOn({ machine: "10.0.0.8; rm -rf /", controlPlane: false, state: "installedNotRebooted" }, "v1.14.7", undefined, true)?.commands).toEqual([]);
     expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "cordoning" }, "v1.14.7", "w 1", true)?.commands).toEqual([]);
+    // A Kubernetes machine whose kubelet was tried and did not stay keeps its cordon when the request drained.
+    for (const reason of ["tryRolledBack", "rollbackNotSeen"] as const) {
+      expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason }, "v1.37.3", "w-1", true, true)?.commands).toEqual(["kubectl uncordon w-1"]);
+      expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason }, "v1.37.3", "w-1", true, false)).toBeUndefined();
+      expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason }, "v1.37.3", "w-1", false, true)).toBeUndefined();
+    }
   });
   it("a machine done whose node stays cordoned: give it back by its node's name", () => {
     for (const reason of ["nodeReplaced", "cordonKept"]) {

@@ -268,7 +268,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   const left = useMemo(
     () =>
       r.machines.flatMap((m) => {
-        const l = leftOn(m, r.toVersion, (m.machineId && hosts.get(m.machineId)) || byAddress.get(m.machine), !open);
+        const l = leftOn(m, r.toVersion, (m.machineId && hosts.get(m.machineId)) || byAddress.get(m.machine), !open, r.drain);
         return l ? [{ m, ...l }] : [];
       }),
     [r, hosts, byAddress, open],
@@ -278,7 +278,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   return (
     <div className="ap">
       <PageHead
-        title={`Upgrade Talos to ${r.toVersion}`}
+        title={`Upgrade ${r.kind === "kubernetes" ? "Kubernetes" : "Talos"} to ${r.toVersion}`}
         trail={[{ label: r.toVersion }]}
         badge={<Badge state={r.state} />}
         facts={
@@ -469,7 +469,9 @@ function stateLine(r: UpgradeRequest, on: string | undefined): { tone: string; t
     case "paused":
       return { tone: "warn", text: "Paused after the first worker, as asked: resume to go on with the workers." };
     case "done":
-      return { tone: "ok", text: "Every machine runs the version." };
+      return r.kind === "kubernetes"
+        ? { tone: "ok", text: `Components and kubelets run the version. Manifests not synced: run talosctl upgrade-k8s --to ${r.toVersion}.` }
+        : { tone: "ok", text: "Every machine runs the version." };
     case "canceled":
       return { tone: "", text: requestReasonWords("canceled") };
     default:

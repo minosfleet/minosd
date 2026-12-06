@@ -396,7 +396,7 @@ type backend interface {
 	ReportUpgrade(id string, phase memory.UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) error
 	// SetAgentUpgrades stands in for the Hello of a new session of the
 	// agent saying, in the mode it said last, whether it runs upgrade
-	// requests: no agent says so yet.
+	// requests.
 	SetAgentUpgrades(clusterID string, upgrades bool) error
 	// SetAgentUpgradesNoSchematic is SetAgentUpgrades(clusterID, true)
 	// for an agent of an earlier release: it runs upgrade requests and
@@ -404,7 +404,7 @@ type backend interface {
 	SetAgentUpgradesNoSchematic(clusterID string) error
 	// SetAgentUpgradesKubernetes is SetAgentUpgrades(clusterID, true)
 	// for an agent that also says it runs upgrades of Kubernetes, as the
-	// engine of a later release will.
+	// manage agent of this release does.
 	SetAgentUpgradesKubernetes(clusterID string) error
 	// Advance moves on by d the clock the agent link's upgrade calls are
 	// judged by (in memory: the server's clock).

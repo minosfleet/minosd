@@ -500,6 +500,9 @@ var upgradeRefusalWords = map[string]string{
 	"kubernetesUnknown": "refused", "schematicUnknown": "refused", "extensionsNoSchematic": "refused", "schematicNotAcknowledged": "refused",
 	"schematicNotExtensionsOnly": "refused", "ownSchematicNotExtensionsOnly": "refused", "stockOtherArch": "refused", "notFactory": "refused",
 	"secureBoot": "refused", "platformUnknown": "refused", "registryUnreachable": "refused", "installerNotFound": "refused", "rightsMissing": "refused",
+	// A Kubernetes request's.
+	"controlPlanesFirst": "refused", "configUnread": "refused", "imageNotSet": "refused", "imagePinned": "refused",
+	"imageNotBuilt": "refused", "tryPending": "refused",
 }
 
 // machineUpgradeReasons is the agent's closed list of a machine's reasons
@@ -520,6 +523,10 @@ var machineUpgradeReasons = map[string]bool{
 	"rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true, "gatesFailed": true,
 	"uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true, "notDrainedOnlyNode": true, "rightsMissing": true,
 	"nodeReplaced": true, "cordonKept": true,
+	// A Kubernetes request's.
+	"controlPlanesFirst": true, "configUnread": true, "imageNotSet": true, "imagePinned": true, "imageNotBuilt": true,
+	"tryPending": true, "configChanged": true, "configLocked": true, "applyRefused": true, "tryRolledBack": true,
+	"rollbackNotSeen": true, "apiServerBehind": true,
 }
 
 // MachineUpgradeReasons is the agent's closed list of a machine's reasons,
