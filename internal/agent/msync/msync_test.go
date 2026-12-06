@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
 	"log"
 	"log/slog"
 	"strings"
@@ -228,6 +229,11 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 	klog.SetOutput(&kl)
 	silence()
 	t.Cleanup(func() { log.SetOutput(&bytes.Buffer{}) })
+	// Silenced means discarded, not sent elsewhere: a standard logger
+	// pointed at stderr would print what the buffer below never sees.
+	if log.Writer() != io.Discard {
+		t.Errorf("the standard logger writes to %T after silence, want io.Discard", log.Writer())
+	}
 	klog.Info("a client-go line naming /api/v1/namespaces/kube-system/secrets/" + tokenSecret)
 
 	h := newHarness(t, "v1.37.2")
