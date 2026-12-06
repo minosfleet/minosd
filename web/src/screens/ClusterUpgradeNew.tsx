@@ -35,7 +35,6 @@ import {
   DRAIN_MINUTES,
   failing,
   kindName,
-  manifestsLeft,
   notCheckedRow,
   type Pauses,
   plan,
@@ -366,22 +365,12 @@ function Checks({ t, all, c, h, again, busy, back, next }: { t: UpgradeTarget; a
             );
           })}
           {all.notChecked.map((k) => {
-            const x = notCheckedRow(k, t.version);
+            const x = notCheckedRow(k);
             return (
               <tr key={k}>
                 <td className="res off">{x.by}</td>
                 <th scope="row">{x.name}</th>
-                <td className="wrap">
-                  {x.says}
-                  {x.command && (
-                    <>
-                      {" "}
-                      <code className="mono" data-cmd>
-                        {x.command}
-                      </code>
-                    </>
-                  )}
-                </td>
+                <td className="wrap">{x.says}</td>
               </tr>
             );
           })}
@@ -634,7 +623,6 @@ function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: Upg
   const p = plan(shown, t.version, opts.pauses === "each" ? "1" : opts.atOnce, kind);
   const n = p.steps.reduce((sum, s) => sum + s.machines.length, 0);
   const body = requestOf(t.version, opts, kind);
-  const left = manifestsLeft(body);
   const start = async () => {
     if (busy) {
       return;
@@ -684,7 +672,7 @@ function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: Upg
         {opts.pauses === "first" ? ", pausing after the first worker" : opts.pauses === "each" ? ", pausing after every step until you press Continue" : ""}.
         {kube && " No machine reboots: each change is an image tag, tried and kept after its gates."}
       </p>
-      {left && <p className="pad">{left.review}</p>}
+      {kube && <p className="pad">The last step syncs the bootstrap manifests, as talosctl upgrade-k8s does.</p>}
       {!kube && opts.named && (
         <p className="pad">
           Installer schematic <span className="mono">{namedSchematic(opts)}</span>, for every machine: extensions may change.
