@@ -1046,3 +1046,53 @@ func TestAFirstWorkerInAStepAtATakeoverPausesBeforeTheControlPlane(t *testing.T)
 		t.Errorf("ended %q: %v", rep.End, states(rep))
 	}
 }
+
+// The only node that takes pods, taken over from cordoning, then taken
+// over again while it reboots: the second takeover reads cordonKept and
+// does not pause with the node cordoned.
+func TestAnUnknownCordonOnTheOnlyNodeCrossesASecondTakeover(t *testing.T) {
+	mk := func() *cluster {
+		c := newCluster(1, 3)
+		c.m("10.0.0.10").version = target
+		c.cordoned["10.0.1.10"] = true
+		c.alone = map[string]bool{"10.0.1.10": true}
+		return c
+	}
+	c := mk()
+	r := req()
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Cordoned, Reason: ReasonCordoning, FromVersion: from, Started: c.now()},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.1.12", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	var last []MachineStep
+	for _, rep := range w.reps.all {
+		for _, m := range rep.Machines {
+			if m.Machine == "10.0.1.10" && m.State == Rebooting && last == nil {
+				last = append([]MachineStep(nil), rep.Machines...)
+				if m.Reason != ReasonCordonKept {
+					t.Errorf("rebooting said %q, want %q", m.Reason, ReasonCordonKept)
+				}
+			}
+		}
+	}
+	if last == nil {
+		t.Fatal("no rebooting report of the worker")
+	}
+	c = mk()
+	c.m("10.0.1.10").version = target
+	c.m("10.0.1.10").boot = 2
+	c.m("10.0.1.10").bootAt = c.now().Add(time.Second)
+	r = req()
+	r.Pauses = PausesEachStep
+	r.Last = last
+	w = &pauseWatch{pauses: PausesEachStep, c: c}
+	rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	if len(w.at) > 0 || !c.cordoned["10.0.1.10"] {
+		t.Errorf("paused before %v; cordoned %v; states %v", stepsOf(w.at), c.cordoned, states(rep))
+	}
+}
