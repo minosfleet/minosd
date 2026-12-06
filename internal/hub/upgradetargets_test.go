@@ -77,8 +77,8 @@ func TestRunServesUpgradeTargetsFromTheFactory(t *testing.T) {
 	ended := make(chan error, 1)
 	go func() { ended <- Run(runCtx, cfg, "v0.0.0-test", logs) }()
 
-	read := func() (int, []byte, error) {
-		r, err := http.NewRequest(http.MethodGet, "http://"+public+"/api/v1alpha1/clusters/cl-1/upgrade-targets", nil)
+	readQuery := func(query string) (int, []byte, error) {
+		r, err := http.NewRequest(http.MethodGet, "http://"+public+"/api/v1alpha1/clusters/cl-1/upgrade-targets"+query, nil)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -91,6 +91,7 @@ func TestRunServesUpgradeTargetsFromTheFactory(t *testing.T) {
 		b, err := io.ReadAll(resp.Body)
 		return resp.StatusCode, b, err
 	}
+	read := func() (int, []byte, error) { return readQuery("") }
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if resp, err := http.Get("http://" + public + "/api/v1alpha1/clusters"); err == nil {
@@ -118,6 +119,15 @@ func TestRunServesUpgradeTargetsFromTheFactory(t *testing.T) {
 	}
 	if code, _, _ := read(); code != http.StatusOK || asked.Load() != 1 {
 		t.Errorf("a second read: %d, the factory asked %d times, want once within the hour", code, asked.Load())
+	}
+	// The read of kind kubernetes comes from the release markers, the
+	// default source; a cluster with no version known asks for no minor,
+	// so nothing is asked.
+	code, body, err = readQuery("?kind=kubernetes")
+	var kube server.UpgradeTargets
+	if err != nil || code != http.StatusOK || json.Unmarshal(body, &kube) != nil || kube.Kind != server.UpgradeKindKubernetes ||
+		kube.Source != server.TalosVersionSourceRelease || len(kube.Versions) != 0 || asked.Load() != 1 {
+		t.Errorf("the read of kind kubernetes: %d %s %v, asked %d times", code, body, err, asked.Load())
 	}
 
 	stop()
