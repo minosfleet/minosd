@@ -280,8 +280,8 @@ func (n *Nodes) Cordon(ctx context.Context, m upgrade.Machine) (already bool, ui
 }
 
 // Uncordon makes the machine's node schedulable again, only when it is the
-// Node of uid: upgrade.ErrNodeReplaced, and nothing changed, for a Node of
-// another UID at the machine's address. The engine asks it only of a node
+// Node of uid: upgrade.ErrNodeReplaced, and nothing changed, for a cordoned
+// Node of another UID at the machine's address; nil for a schedulable one. The engine asks it only of a node
 // its run cordoned.
 func (n *Nodes) Uncordon(ctx context.Context, m upgrade.Machine, uid string) error {
 	if uid == "" {

@@ -47,8 +47,8 @@ Each release upgrades in place from the previous one. Every version has
   of upgrade requests).
 - Update the hub before the agent. A hub of an earlier release refuses a
   report of this agent that names a machine `nodeReplaced` or `cordonKept`:
-  the agent then calls the run off and the request ends `agentLost`, with
-  nothing further changed. This hub takes the reports of an earlier agent
+  the agent then calls the run off, no further machine is begun, and the
+  request ends `agentLost`. This hub takes the reports of an earlier agent
   in the order they come, as before. A node an earlier agent cordoned in a run that an
   agent of this release takes over stays cordoned (`cordonKept`).
 
