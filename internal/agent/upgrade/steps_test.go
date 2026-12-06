@@ -1096,3 +1096,35 @@ func TestAnUnknownCordonOnTheOnlyNodeCrossesASecondTakeover(t *testing.T) {
 		t.Errorf("paused before %v; cordoned %v; states %v", stepsOf(w.at), c.cordoned, states(rep))
 	}
 }
+
+// The one exception to "a step in flight goes first": the new session's
+// own machine left in a step stays last, and the first pause finds it in
+// its step: the request ends there (the next machine skipped, unexpected),
+// nothing installed or rebooted, the node the request cordoned given back.
+func TestATakeoverOfTheOwnMachineInAStepEndsAtThePause(t *testing.T) {
+	c := newCluster(3, 1)
+	c.cordoned["10.0.0.11"] = true
+	r := req()
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.11", ControlPlane: true, State: Draining, Reason: ReasonCordonedByRun, NodeUID: c.m("10.0.0.11").uid(), FromVersion: from, Started: c.now()},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Pending},
+		{Machine: "10.0.1.10", State: Pending},
+		{Machine: "10.0.0.10", ControlPlane: true, State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	rep := engine(t, c, "10.0.0.11").Run(context.Background(), r, w.control())
+	if len(w.at) > 0 || len(c.written("install")) > 0 || len(c.written("reboot")) > 0 {
+		t.Errorf("paused before %v; installs %v; reboots %v", stepsOf(w.at), c.written("install"), c.written("reboot"))
+	}
+	if rep.End != EndMachineFailed {
+		t.Errorf("ended %q, want %q", rep.End, EndMachineFailed)
+	}
+	got := states(rep)
+	if got["10.0.0.10"] != "skipped/"+string(ReasonUnexpected) || got["10.0.0.11"] != string(InstalledNotRebooted)+"/"+string(ReasonHalted) {
+		t.Errorf("states %v", got)
+	}
+	if c.cordoned["10.0.0.11"] {
+		t.Errorf("the own machine's node, cordoned by the request, was not given back")
+	}
+}

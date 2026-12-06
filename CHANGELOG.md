@@ -28,7 +28,15 @@ Each release upgrades in place from the previous one. Every version has
 - Changed: a node an agent finds cordoned after a takeover from a report
   that said `cordoning` (the answer to the earlier cordon was not heard)
   is said `cordonKept`, not `cordonedBefore`, so that a later takeover
-  leaves it cordoned and pauses with it nowhere.
+  leaves it cordoned and pauses with it nowhere. On a machine found at
+  the version and on the only node that takes pods the node is not read,
+  and `cordonKept` may name a node that is not cordoned.
+- Changed: a new session of the agent that takes a request over now runs
+  every machine the earlier session left in a step to its end first,
+  before any machine not begun, whatever its place in the order; also in
+  requests without pauses. The agent's own machine stays last: when it is
+  the one left in a step, a request with pauses ends at its next pause
+  (`unexpected`).
 - The README, the concepts page, the FAQ, SECURITY.md and the API's own
   description said that minosd runs no Talos upgrade and changes a cluster
   only through an apply. In the manage mode the agent also runs Talos
