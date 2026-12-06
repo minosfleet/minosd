@@ -1,0 +1,360 @@
+package msync
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"log"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+
+	fluxobj "github.com/fluxcd/cli-utils/pkg/object"
+	fluxssa "github.com/fluxcd/pkg/ssa"
+	fluxutils "github.com/fluxcd/pkg/ssa/utils"
+	"github.com/siderolabs/go-kubernetes/kubernetes/ssa"
+	"github.com/siderolabs/go-kubernetes/kubernetes/upgrade"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/klog/v2"
+
+	agentupgrade "github.com/minosfleet/minosd/internal/agent/upgrade"
+)
+
+// The value of the test's bootstrap token, and its Secret's name, which
+// holds the token's id: neither may leave the sync.
+const (
+	tokenValue  = "q8wz3k1v9m2xr7tn"
+	tokenSecret = "bootstrap-token-d4f1a2"
+	oldSecret   = "bootstrap-token-0ld0ld"
+	oldValue    = "z9y8x7w6v5u4t3s2"
+)
+
+func obj(apiVersion, kind, ns, name string, more map[string]any) *unstructured.Unstructured {
+	o := map[string]any{"apiVersion": apiVersion, "kind": kind, "metadata": map[string]any{"name": name}}
+	if ns != "" {
+		o["metadata"].(map[string]any)["namespace"] = ns
+	}
+	for k, v := range more {
+		o[k] = v
+	}
+	return &unstructured.Unstructured{Object: o}
+}
+
+func secret(name, value string) *unstructured.Unstructured {
+	return obj("v1", "Secret", "kube-system", name, map[string]any{"type": "bootstrap.kubernetes.io/token",
+		"stringData": map[string]any{"token-id": strings.TrimPrefix(name, "bootstrap-token-"), "token-secret": value}})
+}
+
+func proxy(tag string) *unstructured.Unstructured {
+	return obj("apps/v1", "DaemonSet", "kube-system", "kube-proxy", map[string]any{"spec": map[string]any{"template": map[string]any{
+		"spec": map[string]any{"containers": []any{map[string]any{"name": "kube-proxy", "image": "registry.k8s.io/kube-proxy:" + tag}}}}}})
+}
+
+// rendered is what a stock control plane renders, at the tag.
+func rendered(tag string) []*unstructured.Unstructured {
+	return []*unstructured.Unstructured{
+		secret(tokenSecret, tokenValue),
+		obj("v1", "ConfigMap", "kube-system", "coredns", map[string]any{"data": map[string]any{"Corefile": ".:53 {}"}}),
+		obj("v1", "ServiceAccount", "kube-system", "kube-proxy", nil),
+		proxy(tag),
+		obj("rbac.authorization.k8s.io/v1", "ClusterRole", "", "system:flannel", map[string]any{"rules": []any{}}),
+		obj("apiextensions.k8s.io/v1", "CustomResourceDefinition", "", "serviceaccounts.talos.dev", nil),
+	}
+}
+
+// fakeRM is the server-side apply's resource manager, as the library's
+// Manager drives it: each answer that may quote an object quotes the
+// token's value.
+type fakeRM struct {
+	mu sync.Mutex
+	// diffRetry answers the first dry run of the token's Secret with a
+	// retryable error quoting its value.
+	diffRetry bool
+	diffErr   error
+	waitErr   error
+	applied   []string
+	deleted   []string
+	waited    int
+}
+
+func (f *fakeRM) Apply(context.Context, *unstructured.Unstructured, fluxssa.ApplyOptions) (*fluxssa.ChangeSetEntry, error) {
+	return nil, errors.New("not used")
+}
+
+func (f *fakeRM) ApplyAllStaged(_ context.Context, objs []*unstructured.Unstructured, _ fluxssa.ApplyOptions) (*fluxssa.ChangeSet, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cs := fluxssa.NewChangeSet()
+	for i, o := range objs {
+		f.applied = append(f.applied, fluxutils.FmtUnstructured(o))
+		a := fluxssa.ConfiguredAction
+		if i%2 == 0 {
+			a = fluxssa.CreatedAction
+		}
+		cs.Add(fluxssa.ChangeSetEntry{ObjMetadata: fluxobj.UnstructuredToObjMetadata(o), GroupVersion: o.GetAPIVersion(),
+			Subject: fluxutils.FmtUnstructured(o), Action: a})
+	}
+	return cs, nil
+}
+
+func (f *fakeRM) Delete(_ context.Context, o *unstructured.Unstructured, _ fluxssa.DeleteOptions) (*fluxssa.ChangeSetEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleted = append(f.deleted, fluxutils.FmtUnstructured(o))
+	return &fluxssa.ChangeSetEntry{ObjMetadata: fluxobj.UnstructuredToObjMetadata(o), Subject: fluxutils.FmtUnstructured(o), Action: fluxssa.DeletedAction}, nil
+}
+
+func (f *fakeRM) Diff(_ context.Context, o *unstructured.Unstructured, _ fluxssa.DiffOptions) (*fluxssa.ChangeSetEntry, *unstructured.Unstructured, *unstructured.Unstructured, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if o.GetKind() == "Secret" {
+		if f.diffRetry {
+			f.diffRetry = false
+			return nil, nil, nil, apierrors.NewInternalError(errors.New("etcd said no to token-secret " + tokenValue))
+		}
+		if f.diffErr != nil {
+			return nil, nil, nil, f.diffErr
+		}
+	}
+	live := o.DeepCopy()
+	if o.GetKind() == "Secret" {
+		live.Object["stringData"] = map[string]any{"token-secret": "an older " + tokenValue}
+	}
+	return &fluxssa.ChangeSetEntry{ObjMetadata: fluxobj.UnstructuredToObjMetadata(o), GroupVersion: o.GetAPIVersion(),
+		Subject: fluxutils.FmtUnstructured(o), Action: fluxssa.ConfiguredAction}, live, o.DeepCopy(), nil
+}
+
+func (f *fakeRM) WaitForSetWithContext(context.Context, fluxobj.ObjMetadataSet, fluxssa.WaitOptions) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.waited++
+	return f.waitErr
+}
+
+func (f *fakeRM) Get(_ context.Context, m fluxobj.ObjMetadata) (*unstructured.Unstructured, error) {
+	if m.Name == oldSecret {
+		return secret(oldSecret, oldValue), nil
+	}
+	return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "x"}, m.Name)
+}
+
+func (f *fakeRM) SetConcurrency(int) {}
+
+// fakeInv is Talos's inventory: it holds an older token's Secret, which
+// the sync prunes.
+type fakeInv struct {
+	set     fluxobj.ObjMetadataSet
+	written int
+}
+
+func (i *fakeInv) ID() string                      { return InventoryName }
+func (i *fakeInv) Get() fluxobj.ObjMetadataSet     { return i.set }
+func (i *fakeInv) Update(s fluxobj.ObjMetadataSet) { i.set = s }
+func (i *fakeInv) Write(context.Context) error     { i.written++; return nil }
+func (i *fakeInv) Delete(context.Context) error    { return nil }
+
+type fakeMapper struct{}
+
+func (fakeMapper) Reset() {}
+
+// mgr is the library's Manager on the fakes.
+type mgr struct{ *ssa.Manager }
+
+func (m mgr) Close() {}
+
+// harness is a Syncer on the fakes, its log in a buffer.
+type harness struct {
+	s    *Syncer
+	rm   *fakeRM
+	inv  *fakeInv
+	logs bytes.Buffer
+	objs []*unstructured.Unstructured
+	// checkErr is what the pre-checks end with; checked counts them.
+	checkErr error
+	checked  int
+}
+
+func newHarness(t *testing.T, tag string) *harness {
+	t.Helper()
+	h := &harness{rm: &fakeRM{}, objs: rendered(tag)}
+	h.inv = &fakeInv{set: fluxobj.ObjMetadataSet{fluxobj.UnstructuredToObjMetadata(secret(oldSecret, oldValue))}}
+	h.s = &Syncer{log: slog.New(slog.NewJSONHandler(&h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	h.s.read = func(context.Context, string) ([]*unstructured.Unstructured, error) {
+		out := make([]*unstructured.Unstructured, 0, len(h.objs))
+		for _, o := range h.objs {
+			out = append(out, o.DeepCopy())
+		}
+		return out, nil
+	}
+	h.s.inventory = func(context.Context) ([]fluxobj.ObjMetadata, error) { return h.inv.set, nil }
+	h.s.manager = func(context.Context) (Manager, error) {
+		return mgr{ssa.NewCustomManager(h.rm, func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
+	}
+	h.s.checks = func(context.Context, *upgrade.Path, []string, []string) error { h.checked++; return h.checkErr }
+	return h
+}
+
+// noSecretIn fails when the token's value, the old token's, or either
+// Secret's name (or the token's id) is in text.
+func noSecretIn(t *testing.T, what, text string) {
+	t.Helper()
+	for _, s := range []string{tokenValue, oldValue, tokenSecret, oldSecret, "d4f1a2", "0ld0ld"} {
+		if strings.Contains(text, s) {
+			t.Errorf("%s holds %q: %s", what, s, text)
+		}
+	}
+}
+
+// The sync applies what the control plane renders and prunes what the
+// inventory holds and it does not, through the library's own apply, prune
+// and wait; and nothing of a Secret reaches the agent's log, the standard
+// logger, klog or the word the engine hears: not the value of the
+// bootstrap token, not its Secret's name, though every answer of the
+// fakes quotes them and the library's retry writes one of them to the
+// standard logger.
+func TestNothingOfASecretLeavesTheSync(t *testing.T) {
+	var std, kl bytes.Buffer
+	log.SetOutput(&std)
+	klog.LogToStderr(false)
+	fs := flag.NewFlagSet("klog", flag.ContinueOnError)
+	klog.InitFlags(fs)
+	_ = fs.Set("logtostderr", "false")
+	_ = fs.Set("alsologtostderr", "false")
+	_ = fs.Set("stderrthreshold", "FATAL")
+	klog.SetOutput(&kl)
+	silence()
+	t.Cleanup(func() { log.SetOutput(&bytes.Buffer{}) })
+	klog.Info("a client-go line naming /api/v1/namespaces/kube-system/secrets/" + tokenSecret)
+
+	h := newHarness(t, "v1.37.2")
+	h.rm.diffRetry = true
+	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2"); why != "" {
+		t.Fatalf("the sync: %q\n%s", why, h.logs.String())
+	}
+	if len(h.rm.applied) != len(h.objs) || len(h.rm.deleted) != 1 || h.rm.waited == 0 || h.inv.written == 0 {
+		t.Fatalf("applied %d, deleted %v, waited %d, inventory written %d", len(h.rm.applied), h.rm.deleted, h.rm.waited, h.inv.written)
+	}
+	if !strings.Contains(h.rm.deleted[0], oldSecret) {
+		t.Errorf("pruned %v, want the older token's Secret", h.rm.deleted)
+	}
+	logs := h.logs.String()
+	if !strings.Contains(logs, `"name":"coredns"`) || !strings.Contains(logs, `"kind":"Secret"`) || !strings.Contains(logs, "actions") {
+		t.Errorf("the log does not say what was applied: %s", logs)
+	}
+	noSecretIn(t, "the agent's log", logs)
+	noSecretIn(t, "the standard logger", std.String())
+	klog.Flush()
+	noSecretIn(t, "klog", kl.String())
+
+	// Each way it fails says one word, and the log says only a class.
+	for name, c := range map[string]struct {
+		edit func(h *harness)
+		want agentupgrade.Reason
+	}{
+		"an apply refused": {func(h *harness) {
+			h.rm.diffErr = apierrors.NewInvalid(schema.GroupKind{Kind: "Secret"}, tokenSecret, nil)
+		}, agentupgrade.ReasonManifestsNotApplied},
+		"not ready": {func(h *harness) {
+			h.rm.waitErr = errors.New("Secret/kube-system/" + tokenSecret + " " + tokenValue + " failed")
+		}, agentupgrade.ReasonManifestsNotReady},
+		"another namespace": {func(h *harness) {
+			h.objs = append(h.objs, obj("v1", "Secret", "default", "x", nil))
+		}, agentupgrade.ReasonManifestsOutside},
+		"another kind": {func(h *harness) {
+			h.objs = append(h.objs, obj("v1", "Namespace", "", "cilium", nil))
+		}, agentupgrade.ReasonManifestsOutside},
+		"a cluster kind in a namespace": {func(h *harness) {
+			h.objs = append(h.objs, obj("rbac.authorization.k8s.io/v1", "ClusterRole", "kube-system", "x", nil))
+		}, agentupgrade.ReasonManifestsOutside},
+		"kube-proxy behind": {func(h *harness) {
+			h.objs[3] = proxy("v1.37.1")
+		}, agentupgrade.ReasonProxyNotOnTarget},
+		"nothing rendered": {func(h *harness) { h.objs = nil }, agentupgrade.ReasonManifestsUnread},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, "v1.37.2")
+			c.edit(h)
+			if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2"); why != c.want {
+				t.Errorf("the word %q, want %q", why, c.want)
+			}
+			if c.want == agentupgrade.ReasonManifestsOutside || c.want == agentupgrade.ReasonProxyNotOnTarget || c.want == agentupgrade.ReasonManifestsUnread {
+				if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
+					t.Errorf("applied %v, deleted %v", h.rm.applied, h.rm.deleted)
+				}
+			}
+			noSecretIn(t, "the agent's log", h.logs.String())
+		})
+	}
+	noSecretIn(t, "the standard logger", std.String())
+}
+
+// The check before any machine changes holds the rendered manifests and
+// the inventory to the sync's kinds, and runs the pre-checks only on a
+// minor step that the library knows.
+func TestTheCheckBeforeAnyMachine(t *testing.T) {
+	cps := []string{"10.0.0.10"}
+	h := newHarness(t, "v1.37.1")
+	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != "" || h.checked != 0 {
+		t.Errorf("a patch step: %q, checks run %d times", why, h.checked)
+	}
+	if why := h.s.Check(context.Background(), "v1.36.5", "v1.37.2", cps, nil); why != "" || h.checked != 1 {
+		t.Errorf("a minor step: %q, checks run %d times", why, h.checked)
+	}
+	if why := h.s.Check(context.Background(), "v1.37.2", "v1.38.0", cps, nil); why != agentupgrade.ReasonPath || h.checked != 1 {
+		t.Errorf("a step the library does not know: %q, checks run %d times", why, h.checked)
+	}
+	for name, c := range map[string]struct {
+		err  error
+		want agentupgrade.Reason
+	}{
+		"a kubelet flag": {upgrade.ComponentRemovedItemsError{CLIFlags: []upgrade.ComponentItem{{Node: "10.0.1.10", Component: "kubelet", Value: "x"}}},
+			agentupgrade.ReasonRemovedKubeletFlags},
+		"an API server flag": {upgrade.ComponentRemovedItemsError{CLIFlags: []upgrade.ComponentItem{{Node: "10.0.0.10", Component: "kube-apiserver", Value: "x"}},
+			APIResources: map[string]int{"a.v1.b": 1}}, agentupgrade.ReasonRemovedFlags},
+		"a feature gate":      {upgrade.ComponentRemovedItemsError{FeatureGates: []upgrade.ComponentItem{{Component: "kube-scheduler"}}}, agentupgrade.ReasonRemovedFlags},
+		"an admission plugin": {upgrade.ComponentRemovedItemsError{AdmissionFlags: []upgrade.ComponentItem{{Component: "kube-apiserver"}}}, agentupgrade.ReasonRemovedFlags},
+		"an API version":      {upgrade.ComponentRemovedItemsError{APIResources: map[string]int{"workloads.v1alpha2.scheduling.k8s.io": 3}}, agentupgrade.ReasonRemovedAPIs},
+		"no answer":           {errors.New("rpc error"), agentupgrade.ReasonPreCheckUnread},
+	} {
+		h := newHarness(t, "v1.36.5")
+		h.checkErr = c.err
+		if why := h.s.Check(context.Background(), "v1.36.5", "v1.37.2", cps, nil); why != c.want {
+			t.Errorf("%s: %q, want %q", name, why, c.want)
+		}
+	}
+	// The inventory holds an object the sync could not prune: refused
+	// before any machine, as is a rendered object of another kind.
+	h = newHarness(t, "v1.37.1")
+	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(obj("v1", "Namespace", "", "cilium", nil)))
+	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsOutside {
+		t.Errorf("an inventory of another kind: %q", why)
+	}
+	h = newHarness(t, "v1.37.1")
+	h.objs = append(h.objs, obj("apps/v1", "Deployment", "cilium", "x", nil))
+	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsOutside {
+		t.Errorf("a rendered object of another namespace: %q", why)
+	}
+	h = newHarness(t, "v1.37.1")
+	h.objs = nil
+	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsUnread {
+		t.Errorf("nothing rendered: %q", why)
+	}
+}
+
+func TestTagOf(t *testing.T) {
+	for ref, want := range map[string]string{
+		"registry.k8s.io/kube-proxy:v1.37.2":            "v1.37.2",
+		"registry.k8s.io/kube-proxy:v1.37.2@sha256:abc": "v1.37.2",
+		"localhost:5000/kube-proxy":                     "",
+		"localhost:5000/kube-proxy:v1.37.2":             "v1.37.2",
+		"registry.k8s.io/kube-proxy@sha256:abc":         "",
+	} {
+		if got := tagOf(ref); got != want {
+			t.Errorf("%s: %q, want %q", ref, got, want)
+		}
+	}
+}

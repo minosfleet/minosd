@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -208,6 +209,7 @@ func kubeEngine(t *testing.T, c *cluster, own string, edit ...func(*Config)) *En
 	return engine(t, c, own, append([]func(*Config){func(cfg *Config) {
 		cfg.OpenConfigs = func(context.Context) (Configs, error) { return fc{c}, nil }
 		cfg.Images = fi{}
+		cfg.Manifests = fms{c}
 	}}, edit...)...)
 }
 
@@ -226,4 +228,28 @@ func (c *cluster) tries() []string {
 		}
 	}
 	return out
+}
+
+// fms is the fake Manifests: it records each pre-check and sync, and
+// answers the cluster's words.
+type fms struct{ c *cluster }
+
+func (f fms) Check(_ context.Context, from, to string, cps, workers []string) Reason {
+	f.c.mu.Lock()
+	defer f.c.mu.Unlock()
+	f.c.checks = append(f.c.checks, fmt.Sprintf("%s->%s %d+%d", from, to, len(cps), len(workers)))
+	return f.c.checkWord
+}
+
+func (f fms) Sync(ctx context.Context, node, target string) Reason {
+	f.c.mu.Lock()
+	defer f.c.mu.Unlock()
+	f.c.syncs = append(f.c.syncs, node+" "+target)
+	if w, ok := f.c.syncWords[node]; ok {
+		return w
+	}
+	if ctx.Err() != nil {
+		return ReasonManifestsNotApplied
+	}
+	return f.c.syncWord
 }

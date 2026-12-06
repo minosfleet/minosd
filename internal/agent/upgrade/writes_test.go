@@ -122,7 +122,10 @@ func TestTheEngineUsesTheListedTalosCalls(t *testing.T) {
 }
 
 // Nothing of the module imports the engine but the package of its
-// Kubernetes side (internal/agent/nodes, which implements Nodes) and, in
+// Kubernetes side (internal/agent/nodes, which implements Nodes), the
+// manifests sync (internal/agent/msync, which implements Manifests; the
+// command imports it only in the build with the tag manage, which
+// cmd/minosd-agent's TestTheEngineIsOnlyInTheManageBuild holds) and, in
 // the build with the tag manage only, the agent's command, which runs
 // upgrade requests in the manage mode (cmd/minosd-agent, upgrade_on.go):
 // the observe build never holds it.
@@ -145,7 +148,7 @@ func TestNothingImportsTheEngine(t *testing.T) {
 				continue
 			}
 			switch {
-			case p.PkgPath == module+"/internal/agent/nodes":
+			case p.PkgPath == module+"/internal/agent/nodes", p.PkgPath == module+"/internal/agent/msync":
 			case p.PkgPath == module+"/cmd/minosd-agent" && tags == "manage":
 				command = true
 			default:

@@ -210,3 +210,26 @@ func TestTheEngineHearsThePausesAndSaysTheStep(t *testing.T) {
 		t.Error("no word of the loop is a word")
 	}
 }
+
+// The rights of the manifests sync are asked at the start of a Kubernetes
+// upgrade, not of a Talos one: a Kubernetes request whose account lacks
+// them is refused before the Talos API is opened, and a Talos request goes
+// on without them.
+func TestTheSyncRightsAreAskedForKubernetesOnly(t *testing.T) {
+	opened := false
+	u := &upgrader{log: slog.New(slog.DiscardHandler), allowed: func(context.Context) error { return nil },
+		syncAllowed: func(context.Context) error { return nodes.ErrNoRight },
+		address:     func(context.Context) (string, error) { return "10.0.0.1", nil },
+		cfg: upgrade.Config{Open: func(context.Context) (upgrade.Talos, error) { opened = true; return nil, errors.New("no") },
+			Nodes: stubNodes{}, Registry: stubRegistry{}, Verifier: stubVerifier{}, APIAnswers: func(context.Context) error { return nil },
+			Log: slog.New(slog.DiscardHandler)}}
+	p := u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", Kubernetes: true, ToVersion: "v1.37.2"}, run.UpgradeControl{})
+	if p.Phase != linkclient.UpgradeEnded || p.Reason != "refused" || p.Refused != string(upgrade.ReasonRights) || opened {
+		t.Errorf("a Kubernetes run without the sync's rights: %+v, Talos opened %v", p, opened)
+	}
+	_ = u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"},
+		run.UpgradeControl{Report: func(linkclient.UpgradeProgress) {}})
+	if !opened {
+		t.Error("a Talos run was refused for the sync's rights")
+	}
+}

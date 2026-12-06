@@ -2040,6 +2040,33 @@ func (e MachineUpgradeState) Valid() bool {
 	}
 }
 
+// Defines values for ManifestsSyncState.
+const (
+	ManifestsSyncDone    ManifestsSyncState = "done"
+	ManifestsSyncFailed  ManifestsSyncState = "failed"
+	ManifestsSyncPending ManifestsSyncState = "pending"
+	ManifestsSyncSkipped ManifestsSyncState = "skipped"
+	ManifestsSyncSyncing ManifestsSyncState = "syncingManifests"
+)
+
+// Valid indicates whether the value is a known member of the ManifestsSyncState enum.
+func (e ManifestsSyncState) Valid() bool {
+	switch e {
+	case ManifestsSyncDone:
+		return true
+	case ManifestsSyncFailed:
+		return true
+	case ManifestsSyncPending:
+		return true
+	case ManifestsSyncSkipped:
+		return true
+	case ManifestsSyncSyncing:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotificationKind.
 const (
 	NotificationApplyEnded   NotificationKind = "applyEnded"
@@ -2777,17 +2804,18 @@ func (e UpgradeRelation) Valid() bool {
 
 // Defines values for UpgradeRequestReason.
 const (
-	UpgradeReasonAgentLost         UpgradeRequestReason = "agentLost"
-	UpgradeReasonAgentObserves     UpgradeRequestReason = "agentObserves"
-	UpgradeReasonCanceled          UpgradeRequestReason = "canceled"
-	UpgradeReasonDrainBlocked      UpgradeRequestReason = "drainBlocked"
-	UpgradeReasonGateFailed        UpgradeRequestReason = "gateFailed"
-	UpgradeReasonMachineFailed     UpgradeRequestReason = "machineFailed"
-	UpgradeReasonNotTaken          UpgradeRequestReason = "notTaken"
-	UpgradeReasonPathRefused       UpgradeRequestReason = "pathRefused"
-	UpgradeReasonRefused           UpgradeRequestReason = "refused"
-	UpgradeReasonRolledBackByTalos UpgradeRequestReason = "rolledBackByTalos"
-	UpgradeReasonSignatureRefused  UpgradeRequestReason = "signatureRefused"
+	UpgradeReasonAgentLost           UpgradeRequestReason = "agentLost"
+	UpgradeReasonAgentObserves       UpgradeRequestReason = "agentObserves"
+	UpgradeReasonCanceled            UpgradeRequestReason = "canceled"
+	UpgradeReasonDrainBlocked        UpgradeRequestReason = "drainBlocked"
+	UpgradeReasonGateFailed          UpgradeRequestReason = "gateFailed"
+	UpgradeReasonMachineFailed       UpgradeRequestReason = "machineFailed"
+	UpgradeReasonManifestsSyncFailed UpgradeRequestReason = "manifestsSyncFailed"
+	UpgradeReasonNotTaken            UpgradeRequestReason = "notTaken"
+	UpgradeReasonPathRefused         UpgradeRequestReason = "pathRefused"
+	UpgradeReasonRefused             UpgradeRequestReason = "refused"
+	UpgradeReasonRolledBackByTalos   UpgradeRequestReason = "rolledBackByTalos"
+	UpgradeReasonSignatureRefused    UpgradeRequestReason = "signatureRefused"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeRequestReason enum.
@@ -2804,6 +2832,8 @@ func (e UpgradeRequestReason) Valid() bool {
 	case UpgradeReasonGateFailed:
 		return true
 	case UpgradeReasonMachineFailed:
+		return true
+	case UpgradeReasonManifestsSyncFailed:
 		return true
 	case UpgradeReasonNotTaken:
 		return true
@@ -2876,6 +2906,7 @@ const (
 	UpgradeStepControlPlaneImages UpgradeStepPart = "controlPlaneImages"
 	UpgradeStepKubelet            UpgradeStepPart = "kubelet"
 	UpgradeStepMachine            UpgradeStepPart = "machine"
+	UpgradeStepManifests          UpgradeStepPart = "manifests"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeStepPart enum.
@@ -2886,6 +2917,8 @@ func (e UpgradeStepPart) Valid() bool {
 	case UpgradeStepKubelet:
 		return true
 	case UpgradeStepMachine:
+		return true
+	case UpgradeStepManifests:
 		return true
 	default:
 		return false
@@ -5087,6 +5120,9 @@ type MachineVersions struct {
 	Talos      string             `json:"talos"`
 }
 
+// ManifestsSyncState Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says.
+type ManifestsSyncState string
+
 // Notification One notification of the bell. Kept by the hub, the newest 100 of each cluster and the newest
 // 1,000 of the fleet; gone with its cluster. It is shown to whoever may read its cluster, decided at each read.
 type Notification struct {
@@ -5562,6 +5598,31 @@ type UpgradeCreateRule string
 // UpgradeKind What an upgrade request upgrades.
 type UpgradeKind string
 
+// UpgradeManifestsStep The last step of a Kubernetes upgrade request: the agent reads the bootstrap manifests Talos renders
+// for toVersion (kube-proxy, CoreDNS, the network plugin, RBAC and the bootstrap Secrets) from a
+// control plane that runs toVersion, and applies them as `talosctl upgrade-k8s` does: server-side,
+// with Talos's field manager and inventory, pruning what Talos no longer renders, then waits for them
+// to be ready. Nothing of a manifest leaves the cluster.
+type UpgradeManifestsStep struct {
+	// EndedAt When the sync ended, by the agent's clock.
+	EndedAt *time.Time `json:"endedAt,omitempty"`
+
+	// Machine The address of the control plane the agent read the manifests from, as the agent names it.
+	Machine *string `json:"machine,omitempty"`
+
+	// MachineId The hub's id of that machine, when the cluster's view has a machine at that address.
+	MachineId *string `json:"machineId,omitempty"`
+
+	// Reason Why the step is in its state, as one word of the agent's closed list; never a text of Kubernetes or Talos.
+	Reason *string `json:"reason,omitempty"`
+
+	// StartedAt When the agent began the sync, by the agent's clock.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+
+	// State Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says.
+	State ManifestsSyncState `json:"state"`
+}
+
 // UpgradeNotChecked What the hub does not check before a request, and the agent checks when it runs one.
 type UpgradeNotChecked string
 
@@ -5605,9 +5666,11 @@ type UpgradeRelation string
 // agentCannotUpgradeKubernetes.
 //
 // Of kind kubernetes, each machine changes only image fields of its configuration and none
-// reboots; drain applies before a machine's kubelet changes. A request that ends done leaves the
-// bootstrap manifests unsynced: the owner runs `talosctl upgrade-k8s --to <toVersion>`. The state
-// and the kind say it; the request carries no other field for it.
+// reboots; drain applies before a machine's kubelet changes. Once every machine is done, the agent
+// syncs the cluster's bootstrap manifests (manifests), as `talosctl upgrade-k8s` does; the request
+// ends done only when that sync is done. An agent of an earlier release does not sync them and says
+// no manifests step: there, a request that ends done leaves the manifests to the owner's
+// `talosctl upgrade-k8s --to <toVersion>`.
 type UpgradeRequest struct {
 	// AllowPreRelease The request allows toVersion to be a pre-release (`v1.15.0-beta.1`).
 	AllowPreRelease bool `json:"allowPreRelease"`
@@ -5647,13 +5710,18 @@ type UpgradeRequest struct {
 	// Empty until the agent reports.
 	Machines []MachineUpgradeProgress `json:"machines"`
 
+	// Manifests Kind kubernetes: the sync of the bootstrap manifests that ends the request, as the agent last
+	// reported it. Absent for kind talos, before the agent reported it, and from an agent of an
+	// earlier release, which does not sync them.
+	Manifests *UpgradeManifestsStep `json:"manifests,omitempty"`
+
 	// NextStep Present while the request is paused and the agent named the step that runs next, which a
 	// resume lets run. Absent from an agent of an earlier release.
 	NextStep *UpgradeStep `json:"nextStep,omitempty"`
 
 	// PauseAfterEachStep The request runs in step mode: the agent pauses after each step (one machine taken whole; for
-	// kind kubernetes also one control plane's images, or one machine's kubelet), and a resume lets
-	// exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
+	// kind kubernetes also one control plane's images, one machine's kubelet, or the sync of the
+	// bootstrap manifests), and a resume lets exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
 	// request was made so, or by a pause of a running request; cleared by a run without pauses.
 	PauseAfterEachStep bool `json:"pauseAfterEachStep"`
 
@@ -5863,8 +5931,9 @@ type UpgradeTargets struct {
 	ListedAt time.Time `json:"listedAt"`
 
 	// NotChecked What the hub does not check, so that a client says so instead of showing them as passed: for
-	// kind talos installer and disruptionBudgets; for kind kubernetes removedApis and disruptionBudgets
-	// (the agent checks them), removedFlags and imageSignatures (nobody does).
+	// kind talos installer and disruptionBudgets; for kind kubernetes removedApis, removedFlags and
+	// disruptionBudgets (the agent checks them; removed APIs and flags on a minor step) and
+	// imageSignatures (nobody does).
 	NotChecked []UpgradeNotChecked `json:"notChecked"`
 
 	// ObservedAt When the cluster's view the checks read was reported by its agent; absent when it never reported.

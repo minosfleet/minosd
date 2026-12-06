@@ -25,6 +25,21 @@
 # changes only spec.unschedulable, and evicts no DaemonSet pod, no mirror
 # pod and not itself. It deletes no pod.
 #
+# The same ClusterRole lets the agent end a Kubernetes upgrade request as
+# talosctl upgrade-k8s ends: it applies the bootstrap manifests Talos
+# renders (kube-proxy, CoreDNS, flannel, their RBAC, the kubelet bootstrap
+# token) and deletes those Talos no longer renders. For that it may read,
+# create, change and delete ConfigMaps, Secrets, ServiceAccounts, Services,
+# Deployments, DaemonSets, ClusterRoles, ClusterRoleBindings and
+# CustomResourceDefinitions in every namespace, and escalate and bind
+# ClusterRoles. THESE RIGHTS ARE CLOSE TO CLUSTER-ADMIN: an account that may
+# write ClusterRoles and their bindings can grant itself any right, and one
+# that may read Secrets reads every Secret. The agent's code applies only
+# what Talos renders, of those kinds, in kube-system or of no namespace, and
+# reads no Secret but those Talos renders or its inventory names; whoever
+# controls minosd in the manage mode can change this cluster, as with any
+# management system.
+#
 # The agent of agent.yaml observes, holds no code that changes a machine,
 # and has no right to create anything. The way back:
 #
@@ -89,6 +104,33 @@ rules:
   - apiGroups: [""]
     resources: ["pods/eviction"]
     verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets", "serviceaccounts", "services"]
+    verbs: ["get", "list", "create", "patch", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "daemonsets"]
+    verbs: ["get", "list", "create", "patch", "update", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["list"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles", "clusterrolebindings"]
+    verbs: ["get", "list", "create", "patch", "update", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["escalate", "bind"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "create", "patch", "update", "delete"]
+  - apiGroups: ["resource.k8s.io"]
+    resources: ["podschedulingcontexts"]
+    verbs: ["list"]
+  - apiGroups: ["scheduling.k8s.io"]
+    resources: ["workloads", "podgroups"]
+    verbs: ["list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

@@ -16,18 +16,19 @@ import (
 
 // A Kubernetes upgrade (Request.Kind KindKubernetes) moves the image
 // fields of a machine's configuration, as talosctl upgrade-k8s patches
-// them, and never the bootstrap manifests (kube-proxy's DaemonSet and the
-// add-ons Talos renders stay as they are until the owner's
-// talosctl upgrade-k8s).
+// them, and ends with the bootstrap manifests sync (msync.go).
 //
-// Before any machine changes (kubePlan): every member's Talos supports the
+// Before any machine changes (kubePlan): every member runs Talos 1.13 or
+// later (the sync's server-side apply) and its Talos supports the
 // target by the machinery's compatibility tables; the target is the same
 // minor as the lowest version any API server, controller manager,
 // scheduler or kubelet of the cluster runs, or the next; no chosen
 // machine runs anything newer than the target; a control plane not chosen
-// already runs the target in every component; each chosen machine's change
-// of each field is built from its own configuration. Removed APIs are not
-// checked.
+// already runs the target in every component; the bootstrap manifests a
+// control plane renders are of the kinds and the namespace the sync
+// applies, and on a minor step the pre-checks of talosctl upgrade-k8s pass
+// (Manifests.Check); each chosen
+// machine's change of each field is built from its own configuration.
 //
 // Per machine (kubeMachine), control planes one at a time, a first worker
 // alone, workers in batches and the agent's own machine last: the target
@@ -150,6 +151,9 @@ func (e *Engine) forget(node string) {
 	delete(e.tries, node)
 }
 
+// minSyncTalos is the oldest Talos line the manifests sync runs on.
+const minSyncTalos = "v1.13"
+
 // kubeTagForm is an image tag of a Kubernetes version a change moves: the
 // version, and for a kubelet image one of Talos's suffixes.
 var kubeTagForm = regexp.MustCompile(`^(v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-(alpha|beta|rc)\.(0|[1-9][0-9]{0,2}))?)(-fat|-slim)?$`)
@@ -245,7 +249,7 @@ func (r *run) kubeRunning(ctx context.Context, t Talos, en *entry) ([]string, Re
 func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 	e := r.e
 	target := r.req.ToVersion
-	if !releaseForm.MatchString(target) || e.cfg.OpenConfigs == nil || e.cfg.Images == nil {
+	if !releaseForm.MatchString(target) || e.cfg.OpenConfigs == nil || e.cfg.Images == nil || e.cfg.Manifests == nil {
 		return nil, ReasonBadRequest
 	}
 	kv, err := compatibility.ParseKubernetesVersion(strings.TrimPrefix(target, "v"))
@@ -273,11 +277,31 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 		if err != nil {
 			return en, ReasonVersionUnknown
 		}
+		if semver.Compare(semver.MajorMinor(tag), minSyncTalos) < 0 {
+			// The manifests sync applies server-side, as talosctl does
+			// from Talos 1.13 on; earlier lines are not supported.
+			return en, ReasonTalosTooOld
+		}
 		if kv.SupportedWith(tv) != nil {
 			return en, ReasonK8sNotSupported
 		}
 	}
 	if why := kubePath(lowest, target); why != "" {
+		return nil, why
+	}
+	// The manifests the sync will apply fit it, and, on a minor step,
+	// talosctl upgrade-k8s's pre-checks pass on every member: before any
+	// machine changes. A patch step runs no pre-check.
+	var cps, workers []string
+	for _, en := range r.entries {
+		if en.cp {
+			cps = append(cps, en.addr)
+		} else {
+			workers = append(workers, en.addr)
+		}
+	}
+	if why := e.cfg.Manifests.Check(ctx, lowest, target, cps, workers); why != "" {
+		e.cfg.Log.Warn("agent: upgrade: a check before the Kubernetes upgrade refused the request", "reason", string(why))
 		return nil, why
 	}
 	for _, en := range r.entries {

@@ -173,7 +173,7 @@ func TestKubernetesRefusals(t *testing.T) {
 		{"two minors", func(c *cluster, r *Request) { r.ToVersion = "v1.37.3"; setK8s(c, "10.0.1.10", "v1.35.9") }, ReasonPath, EndPathRefused},
 		{"back", func(c *cluster, r *Request) { r.ToVersion = "v1.37.1" }, ReasonNotNewer, EndPathRefused},
 		{"a machine newer", func(c *cluster, r *Request) { setK8s(c, "10.0.1.10", "v1.37.4") }, ReasonNotNewer, EndPathRefused},
-		{"Talos does not support it", func(c *cluster, r *Request) { c.m("10.0.1.10").version = "v1.10.9" }, ReasonK8sNotSupported, EndPathRefused},
+		{"Talos does not support it", func(c *cluster, r *Request) { c.m("10.0.1.10").version = "v1.13.9" }, ReasonK8sNotSupported, EndPathRefused},
 		{"pinned by digest", func(c *cluster, r *Request) {
 			setField(c, "10.0.0.10", "scheduler", "registry.k8s.io/kube-scheduler:"+k8sFrom+"@sha256:"+repeat64)
 		}, ReasonImagePinned, EndRefused},
@@ -539,7 +539,7 @@ func TestKubernetesConfigReadsAreTriedAgain(t *testing.T) {
 		end   bool
 	}{{"three failed reads", 3, true}, {"reads that keep failing", 1 << 20, false}} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := newKubeCluster(0, 1, k8sFrom)
+			c := newKubeCluster(1, 1, k8sFrom)
 			left := tc.fails
 			e := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
 				cfg.OpenConfigs = func(context.Context) (Configs, error) { return failingConfigs{fc{c}, "10.0.1.10", &left}, nil }

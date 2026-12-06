@@ -354,16 +354,22 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		if err := a.refuseDrainRights(ctx, "The agent runs the observe image now, and attach's Role, RoleBinding, ClusterRole and ClusterRoleBinding of the manage mode are deleted; the grant found is not attach's and was not touched"); err != nil {
 			return errors.Join(tolerations, err)
 		}
-		fmt.Fprintln(w, "asked the cluster: the agent's account may not patch Nodes or evict Pods")
+		fmt.Fprintln(w, "asked the cluster: the agent's account may not patch Nodes, evict Pods or create ClusterRoleBindings")
 	}
 	return tolerations
 }
+
+// manageCreateRefused are the kinds of createRefused the agent's account
+// must still not be able to create in its namespace in the manage mode:
+// Leases. Secrets it may: the manage mode's ClusterRole lets it create
+// them in every namespace, for the sync of the bootstrap manifests.
+var manageCreateRefused = []struct{ group, resource string }{{"coordination.k8s.io", "leases"}}
 
 // manageOn applies the manage mode's rights of rbac: first the Role and
 // the ClusterRole, read back and checked, then the bindings, read back and
 // checked, so that no binding ever names a role that holds more than
 // manage.yaml says; then it asks the cluster that the agent's account still
-// may not create Secrets or Leases. The four objects are read once more
+// may not create Leases (Secrets it may, through the ClusterRole). The four objects are read once more
 // right before the first apply, after the owner's yes: when anything
 // fails, only what this run created (absent then, and carrying attach's
 // mark now) is asked to be deleted, the bindings first; what was there
@@ -470,7 +476,7 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 			return undo(err)
 		}
 	}
-	for _, q := range createRefused {
+	for _, q := range manageCreateRefused {
 		may, err := a.agentMay(ctx, "create", q.group, q.resource)
 		if err != nil {
 			return undo(fmt.Errorf("asking the cluster whether the agent's account may create %s in %s: %w", q.resource, Namespace, err))

@@ -91,3 +91,8 @@ the end of their window.
   and the machine is refused (`tryPending`) at once, also after Talos
   took the try back, until a reboot or an apply that keeps. It fails
   closed: the request is asked again.
+
+Later: 2026-12-07, the engine ends with the sync of the bootstrap
+manifests, needs Talos 1.13 on every member, and runs `talosctl
+upgrade-k8s`'s pre-checks before a minor step
+([ADR-0115](0115-kubernetes-manifests-sync.md)).

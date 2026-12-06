@@ -3612,6 +3612,20 @@ export interface MachineUpgradeProgress {
 }
 
 /**
+ * Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says.
+ */
+export type ManifestsSyncState = typeof ManifestsSyncState[keyof typeof ManifestsSyncState];
+
+
+export const ManifestsSyncState = {
+  ManifestsSyncPending: 'pending',
+  ManifestsSyncSyncing: 'syncingManifests',
+  ManifestsSyncDone: 'done',
+  ManifestsSyncFailed: 'failed',
+  ManifestsSyncSkipped: 'skipped',
+} as const;
+
+/**
  * What a notification is about. A later version may add a kind.
  */
 export type NotificationKind = typeof NotificationKind[keyof typeof NotificationKind];
@@ -4255,6 +4269,35 @@ export const UpgradeKind = {
 } as const;
 
 /**
+ * The last step of a Kubernetes upgrade request: the agent reads the bootstrap manifests Talos renders
+ * for toVersion (kube-proxy, CoreDNS, the network plugin, RBAC and the bootstrap Secrets) from a
+ * control plane that runs toVersion, and applies them as `talosctl upgrade-k8s` does: server-side,
+ * with Talos's field manager and inventory, pruning what Talos no longer renders, then waits for them
+ * to be ready. Nothing of a manifest leaves the cluster.
+ */
+export interface UpgradeManifestsStep {
+  state: ManifestsSyncState;
+  /**
+     * Why the step is in its state, as one word of the agent's closed list; never a text of Kubernetes or Talos.
+     * @pattern ^[a-zA-Z]{1,64}$
+     */
+  reason?: string;
+  /**
+     * The address of the control plane the agent read the manifests from, as the agent names it.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine?: string;
+  /** The hub's id of that machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+  /** When the agent began the sync, by the agent's clock. */
+  startedAt?: string;
+  /** When the sync ended, by the agent's clock. */
+  endedAt?: string;
+  [key: string]: unknown;
+}
+
+/**
  * What the hub does not check before a request, and the agent checks when it runs one.
  */
 export type UpgradeNotChecked = typeof UpgradeNotChecked[keyof typeof UpgradeNotChecked];
@@ -4310,6 +4353,7 @@ export const UpgradeStepPart = {
   UpgradeStepMachine: 'machine',
   UpgradeStepControlPlaneImages: 'controlPlaneImages',
   UpgradeStepKubelet: 'kubelet',
+  UpgradeStepManifests: 'manifests',
 } as const;
 
 /**
@@ -4362,6 +4406,7 @@ export const UpgradeRequestReason = {
   UpgradeReasonSignatureRefused: 'signatureRefused',
   UpgradeReasonRefused: 'refused',
   UpgradeReasonNotTaken: 'notTaken',
+  UpgradeReasonManifestsSyncFailed: 'manifestsSyncFailed',
 } as const;
 
 /**
@@ -4384,9 +4429,11 @@ export const UpgradeRequestReason = {
  * agentCannotUpgradeKubernetes.
  *
  * Of kind kubernetes, each machine changes only image fields of its configuration and none
- * reboots; drain applies before a machine's kubelet changes. A request that ends done leaves the
- * bootstrap manifests unsynced: the owner runs `talosctl upgrade-k8s --to <toVersion>`. The state
- * and the kind say it; the request carries no other field for it.
+ * reboots; drain applies before a machine's kubelet changes. Once every machine is done, the agent
+ * syncs the cluster's bootstrap manifests (manifests), as `talosctl upgrade-k8s` does; the request
+ * ends done only when that sync is done. An agent of an earlier release does not sync them and says
+ * no manifests step: there, a request that ends done leaves the manifests to the owner's
+ * `talosctl upgrade-k8s --to <toVersion>`.
  */
 export interface UpgradeRequest {
   /**
@@ -4427,8 +4474,8 @@ export interface UpgradeRequest {
   readonly pauseAfterFirstWorker: boolean;
   /**
      * The request runs in step mode: the agent pauses after each step (one machine taken whole; for
-     * kind kubernetes also one control plane's images, or one machine's kubelet), and a resume lets
-     * exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
+     * kind kubernetes also one control plane's images, one machine's kubelet, or the sync of the
+     * bootstrap manifests), and a resume lets exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
      * request was made so, or by a pause of a running request; cleared by a run without pauses.
      */
   readonly pauseAfterEachStep: boolean;
@@ -4442,6 +4489,12 @@ export interface UpgradeRequest {
      * resume lets run. Absent from an agent of an earlier release.
      */
   readonly nextStep?: UpgradeStep;
+  /**
+     * Kind kubernetes: the sync of the bootstrap manifests that ends the request, as the agent last
+     * reported it. Absent for kind talos, before the agent reported it, and from an agent of an
+     * earlier release, which does not sync them.
+     */
+  readonly manifests?: UpgradeManifestsStep;
   /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes. */
   readonly allowTwoControlPlanes: boolean;
   /**
@@ -4674,8 +4727,9 @@ export interface UpgradeTargets {
   versions: UpgradeTarget[];
   /**
      * What the hub does not check, so that a client says so instead of showing them as passed: for
-     * kind talos installer and disruptionBudgets; for kind kubernetes removedApis and disruptionBudgets
-     * (the agent checks them), removedFlags and imageSignatures (nobody does).
+     * kind talos installer and disruptionBudgets; for kind kubernetes removedApis, removedFlags and
+     * disruptionBudgets (the agent checks them; removed APIs and flags on a minor step) and
+     * imageSignatures (nobody does).
      */
   notChecked: UpgradeNotChecked[];
   [key: string]: unknown;

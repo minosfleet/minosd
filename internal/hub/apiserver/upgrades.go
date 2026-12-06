@@ -340,6 +340,18 @@ type upgradeMachine struct {
 	NodeUID string `json:"nodeUid,omitempty"`
 }
 
+// upgradeManifests is the sync of the bootstrap manifests of a request of
+// kind kubernetes, as the store keeps it (its manifests column): words of
+// closed lists, a control plane's address and times. Nothing of a
+// manifest.
+type upgradeManifests struct {
+	State     string `json:"state"`
+	Reason    string `json:"reason,omitempty"`
+	Machine   string `json:"machine,omitempty"`
+	StartedAt int64  `json:"startedAt,omitempty"`
+	EndedAt   int64  `json:"endedAt,omitempty"`
+}
+
 // upgradeChosenOf is the addresses a request is limited to, in the order
 // they were named; nil for every machine of the cluster.
 func upgradeChosenOf(r store.UpgradeRequest) ([]string, error) {
@@ -498,6 +510,29 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 			v.InstalledDigest = ptr(m.InstalledDigest)
 		}
 		out.Machines = append(out.Machines, v)
+	}
+	if r.Manifests.Valid {
+		var mf upgradeManifests
+		if err := json.Unmarshal([]byte(r.Manifests.String), &mf); err != nil {
+			return out, fmt.Errorf("manifests of upgrade request %s: %w", r.ID, err)
+		}
+		v := &server.UpgradeManifestsStep{State: server.ManifestsSyncState(mf.State)}
+		if mf.Reason != "" {
+			v.Reason = ptr(mf.Reason)
+		}
+		if mf.Machine != "" {
+			v.Machine = ptr(mf.Machine)
+			if id := MachineID(r.ClusterID, mf.Machine); machines[id] {
+				v.MachineId = ptr(id)
+			}
+		}
+		if mf.StartedAt > 0 {
+			v.StartedAt = ptr(store.Time(mf.StartedAt))
+		}
+		if mf.EndedAt > 0 {
+			v.EndedAt = ptr(store.Time(mf.EndedAt))
+		}
+		out.Manifests = v
 	}
 	return out, nil
 }

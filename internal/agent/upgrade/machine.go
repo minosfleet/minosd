@@ -142,6 +142,9 @@ func (r *run) execute(ctx context.Context) Report {
 			return r.finish()
 		}
 	}
+	if r.manifestsDue() {
+		r.syncManifests(ctx)
+	}
 	return r.finish()
 }
 
@@ -217,6 +220,20 @@ func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
 		// went first, alone (inFlightFirst), so word is not read here.
 		return true
 	}
+	return r.pauseBefore(ctx, Step{Machine: en.addr, Part: part}, true, func() {
+		if r.state(en) == Pending {
+			r.skip(en, ReasonUnexpected)
+		} else {
+			r.fail(en, Failed, ReasonUnexpected)
+		}
+	})
+}
+
+// pauseBefore pauses the run before the step next when a pause is due
+// there (hold); first says whether the pause after the first worker may
+// be it. held ends the step next when the run cannot pause. false stops
+// the run.
+func (r *run) pauseBefore(ctx context.Context, next Step, first bool, held func()) bool {
 	if ctx.Err() == nil && r.ctl.Proceed != nil {
 		if err := r.ctl.Proceed(ctx); err != nil {
 			r.stopAll(ReasonCanceled)
@@ -224,13 +241,16 @@ func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
 		}
 		r.heard = true
 	}
-	first, stepped := r.firstDue, r.stepped
-	r.firstDue, r.stepped = false, true
+	firstDue, stepped := r.firstDue && first, r.stepped
+	r.stepped = true
+	if first {
+		r.firstDue = false
+	}
 	p := r.pauses()
 	r.word = p
 	switch {
 	case p == PausesEachStep && stepped:
-	case first && p == PausesAsAsked && r.req.PauseAfterFirstWorker && !r.req.Resumed:
+	case firstDue && p == PausesAsAsked && r.req.PauseAfterFirstWorker && !r.req.Resumed:
 	default:
 		return true
 	}
@@ -238,22 +258,19 @@ func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
 	// is pending and no machine is in a step: otherwise it does not pause.
 	if who := r.holding(); who != nil {
 		r.e.cfg.Log.Error("agent: upgrade: the run cannot pause: a machine is still in a step or keeps the run's cordon", "machine", who.addr)
-		if r.state(en) == Pending {
-			r.skip(en, ReasonUnexpected)
-		} else {
-			r.fail(en, Failed, ReasonUnexpected)
-		}
+		held()
 		return false
 	}
 	r.mu.Lock()
 	r.phase = PhasePaused
-	r.next = &Step{Machine: en.addr, Part: part}
+	n := next
+	r.next = &n
 	r.mu.Unlock()
 	r.report()
 	if p == PausesEachStep {
-		r.e.cfg.Log.Info("agent: upgrade: paused before the next step", "machine", en.addr, "part", string(part))
+		r.e.cfg.Log.Info("agent: upgrade: paused before the next step", "machine", next.Machine, "part", string(next.Part))
 	} else {
-		r.e.cfg.Log.Info("agent: upgrade: paused after the first worker", "machine", en.addr, "part", string(part))
+		r.e.cfg.Log.Info("agent: upgrade: paused after the first worker", "machine", next.Machine, "part", string(next.Part))
 	}
 	err := errors.New("no resume")
 	if r.ctl.Resume != nil {
@@ -342,6 +359,11 @@ func (r *run) begin(ctx context.Context, en *entry) bool {
 func (r *run) stopAll(why Reason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.manifests.State == Pending && r.req.Kind == KindKubernetes {
+		// The sync is never begun after a machine that did not end done,
+		// nor after a stop: it is skipped with the machines.
+		r.manifests.State, r.manifests.Reason = Skipped, why
+	}
 	for _, en := range r.entries {
 		if en.begun || en.step.State.final() {
 			continue
@@ -384,6 +406,18 @@ func (r *run) finish() Report {
 			end = EndMachineFailed
 		}
 		return r.end(end, "")
+	}
+	// Every machine runs the version: a Kubernetes upgrade is done once its
+	// manifests are synced.
+	r.mu.Lock()
+	m := r.manifests
+	r.mu.Unlock()
+	switch {
+	case r.req.Kind != KindKubernetes, m.State == Done:
+	case m.Reason == ReasonCanceled:
+		return r.end(EndCanceled, "")
+	default:
+		return r.end(EndManifests, "")
 	}
 	return r.end("", "")
 }

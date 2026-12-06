@@ -740,7 +740,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if err := a.refuseDrainRights(ctx, "The namespace, the record and what bounds the agent were applied. "+noMachine); err != nil {
 		return err
 	}
-	fmt.Fprintln(w, "asked the cluster: the agent's account may not patch Nodes or evict Pods")
+	fmt.Fprintln(w, "asked the cluster: the agent's account may not patch Nodes, evict Pods or create ClusterRoleBindings")
 
 	for _, d := range decisions {
 		if d.Change == nil {

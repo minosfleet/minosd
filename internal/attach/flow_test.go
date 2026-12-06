@@ -137,9 +137,9 @@ func TestApply(t *testing.T) {
 			// The cluster was asked what the agent may do before the machine
 			// was changed, and after what bounds the agent was applied:
 			// Secrets and Leases in its namespace, and the manage mode's
-			// two rights of no namespace.
-			if len(f.reviewsAt) != 4 || f.reviewsAt[0] != 10 || f.reviewsAt[3] != 10 {
-				t.Errorf("the cluster was asked after %v changes; want four times, after the ten that come before the machine", f.reviewsAt)
+			// three rights of no namespace.
+			if len(f.reviewsAt) != 5 || f.reviewsAt[0] != 10 || f.reviewsAt[4] != 10 {
+				t.Errorf("the cluster was asked after %v changes; want five times, after the ten that come before the machine", f.reviewsAt)
 			}
 			for _, line := range []string{
 				"read them back: each holds what the file says and nothing else\n",

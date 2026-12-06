@@ -16,15 +16,20 @@ built.
   manage mode on**, in the cluster. In the default observe mode the hub
   delivers no configuration and the agent changes no machine
   ([the agent](agent.md#what-it-may-do)).
-- **Kubernetes upgrades move the image fields only.** The manage agent
-  moves the components' and kubelets' images
-  ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)); the
-  bootstrap manifests (kube-proxy's DaemonSet, CoreDNS, the network) stay
-  as they are until you run `talosctl upgrade-k8s --to <version>`. Objects
-  of APIs the version removes, flags it removes and the images'
-  signatures are not checked. A component's image pinned by digest, or
-  not set in the configuration, refuses the request. A control plane's
-  change waits on its static pod; workloads are not read.
+- **Kubernetes upgrades sync only what Talos renders.** The manage agent
+  moves the components' and kubelets' images, then syncs the bootstrap
+  manifests as `talosctl upgrade-k8s` does
+  ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)). A cluster
+  whose inline or extra manifests hold another kind, or a namespaced
+  object outside `kube-system` (a CNI installed that way, a Namespace), is
+  refused before any machine changes: upgrade it with `talosctl
+  upgrade-k8s`. Talos 1.12 and older are refused. A step from 1.37 to
+  1.38 is refused until the library the agent uses knows it. Objects of
+  APIs the version removes and flags it removes are checked on a minor
+  step only; the images' signatures are not checked. A component's image
+  pinned by digest, or not set in the configuration, refuses the request.
+  A control plane's change waits on its static pod; workloads are not
+  read; the sync waits for what it changed to be ready.
 - **Upgrades through the manage mode only.** The manage mode applies
   only what Talos changes on a running machine without a reboot
   ([the manage mode](agent.md#the-manage-mode)). Talos upgrades, with their
@@ -84,7 +89,12 @@ not switch it on in production yet.
   kubernetes it can move the control planes' static pods (API server,
   controller manager, scheduler), the kube-proxy field and every kubelet
   to another Kubernetes version, of the same or the next minor and never a
-  lower one, restarting them and draining nodes. The signatures of these
+  lower one, restarting them and draining nodes, and apply the bootstrap
+  manifests Talos renders. **For that sync the manage mode's ClusterRole
+  holds rights close to cluster-admin** (it may write ClusterRoles and
+  their bindings, and read and write Secrets in every namespace). That the
+  agent uses them only to apply what Talos renders is held by its code
+  (and by the signature check of any update), not by the cluster. The signatures of these
   Kubernetes images are not checked: the agent keeps each image's registry
   and repository as the machine's configuration names them and takes only
   the version from the hub. The cluster's secrets still never leave it.

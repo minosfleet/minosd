@@ -199,12 +199,13 @@ func TestManageOnBindsNoRoleItDidNotCheck(t *testing.T) {
 	}
 }
 
-// Outside the manage mode the agent's account may neither patch Nodes nor
-// evict Pods: manage off and attach ask the cluster, and refuse to end
+// Outside the manage mode the agent's account may not patch Nodes,
+// evict Pods or create ClusterRoleBindings: manage off and attach ask the
+// cluster, and refuse to end
 // when something else grants it.
 func TestNoDrainRightOutsideTheManageMode(t *testing.T) {
 	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
-	for _, right := range []string{"nodes", "pods/eviction"} {
+	for _, right := range []string{"nodes", "pods/eviction", "clusterrolebindings"} {
 		t.Run("manage off, "+right, func(t *testing.T) {
 			f, a, _, _ := attached(t, "v1.14.5")
 			a.Confirm = func(*ChangePlan) error { return nil }
@@ -304,7 +305,7 @@ func TestManageOnUndoesOnlyItsOwn(t *testing.T) {
 	}
 	// The run fails at its last question; just before it, the RoleBinding
 	// it created loses attach's mark.
-	f.alsoMayCreate["secrets"] = true
+	f.alsoMayCreate["leases"] = true
 	a.Runner = &during{fakeCluster: f, before: "create -f -", do: func() {
 		for i := range f.entries {
 			if f.entries[i].Kind == "RoleBinding" && f.entries[i].Name == ManageRBAC {
@@ -336,7 +337,7 @@ func TestAFailedManageOnSaysTheModeItStaysIn(t *testing.T) {
 	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	f.alsoMayCreate["secrets"] = true
+	f.alsoMayCreate["leases"] = true
 	err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "the agent stays in the manage mode") || strings.Contains(err.Error(), "observe mode") {
 		t.Errorf("on again, failing: %v", err)

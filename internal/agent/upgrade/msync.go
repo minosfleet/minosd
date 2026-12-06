@@ -1,0 +1,180 @@
+package upgrade
+
+import (
+	"context"
+	"time"
+)
+
+// The last step of a Kubernetes upgrade, as talosctl upgrade-k8s ends: the
+// bootstrap manifests sync. Talos renders the cluster's bootstrap objects
+// (kube-proxy, CoreDNS, flannel, their RBAC, the kubelet bootstrap token)
+// as Manifest resources on each control plane from its own configuration,
+// and applies an object only when it is absent: a change, such as a new
+// kube-proxy image, reaches the cluster only by a sync. Once every machine
+// ended done or at the version, the engine reads the Manifest resources of
+// a control plane it has just read to run the target in every component,
+// and has them applied by server-side apply as Talos's field manager, with
+// Talos's inventory and its prune (Manifests.Sync, in the command). A later
+// talosctl upgrade-k8s then finds nothing to apply.
+//
+// Before any machine changes (Manifests.Check): the manifests a control
+// plane renders now are read and held to the kinds and the namespace the
+// sync may apply, so that a cluster whose manifests the agent cannot sync
+// (an inline manifest of another kind or namespace) is refused before it
+// changes; and on a minor step the pre-checks talosctl upgrade-k8s runs:
+// flags and admission plugins the target removes, on the control planes'
+// static pods and the kubelets, and objects of API versions it removes. A
+// patch step runs no pre-check.
+//
+// What the sync reads holds the cluster's kubelet bootstrap token and
+// whatever the owner's inline manifests hold: it stays in the command's
+// memory. The engine hears one word of ManifestsReasons, never a text of
+// Talos or of Kubernetes.
+
+// Manifests runs a Kubernetes upgrade's pre-checks and its manifests sync.
+// Its words are closed lists; nothing Talos or Kubernetes says leaves it.
+type Manifests interface {
+	// Check holds the manifests of the first control plane that answers to
+	// what the sync applies, and runs the pre-checks of a minor step from
+	// the version from to the version to, on the machines named by their
+	// addresses: "" when all pass; ReasonManifestsOutside,
+	// ReasonManifestsUnread, ReasonRemovedFlags, ReasonRemovedKubeletFlags,
+	// ReasonRemovedAPIs, ReasonPath (a step the checks do not know) or
+	// ReasonPreCheckUnread.
+	Check(ctx context.Context, from, to string, controlPlanes, workers []string) Reason
+	// Sync reads the Manifest resources of the control plane at node and
+	// applies them, prunes what Talos's inventory holds and they do not,
+	// and waits for what changed to be ready: "" when it did; otherwise
+	// one word of ManifestsReasons. ReasonManifestsUnread,
+	// ReasonManifestsOutside and ReasonProxyNotOnTarget say that nothing
+	// was applied. kube-proxy is applied only as the target version.
+	Sync(ctx context.Context, node, target string) Reason
+}
+
+// setManifests changes the manifests step and reports the run, as set does
+// a machine's.
+func (r *run) setManifests(change func(m *ManifestsStep)) {
+	r.out.Lock()
+	defer r.out.Unlock()
+	r.mu.Lock()
+	change(&r.manifests)
+	rep := r.snapshot()
+	r.mu.Unlock()
+	if r.ctl.Report != nil {
+		r.ctl.Report(rep)
+	}
+}
+
+// endManifests ends the manifests step in state s for why.
+func (r *run) endManifests(s State, why Reason) {
+	if why != ReasonCanceled {
+		r.e.cfg.Log.Warn("agent: upgrade: the manifests sync ended", "state", string(s), "reason", string(why))
+	}
+	r.setManifests(func(m *ManifestsStep) {
+		m.State, m.Reason, m.Ended = s, why, r.e.cfg.Now()
+		if m.Started.IsZero() {
+			m.Started = m.Ended
+		}
+	})
+}
+
+// manifestsDue says whether the run ends with the manifests sync: a
+// Kubernetes upgrade whose machines all ended done or at the version.
+func (r *run) manifestsDue() bool {
+	if r.req.Kind != KindKubernetes {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, en := range r.entries {
+		switch en.step.State {
+		case Done, AlreadyAt, NotChosen:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// syncManifests is the run's last step. The step mode pauses before it as
+// before a machine; the pause after the first worker does not. A call-off
+// before it begins skips it; once begun it runs to its end, bounded by
+// SyncTimeout, unless the fence ends first. Each control plane is read
+// again to run the target in every component before its Manifest
+// resources are read; one that renders kube-proxy at another version, or
+// whose resources cannot be read, is passed over for the next, since
+// nothing was applied from it.
+func (r *run) syncManifests(ctx context.Context) {
+	if r.e.cfg.Manifests == nil {
+		r.endManifests(Skipped, ReasonBadRequest)
+		return
+	}
+	cps := r.controlPlanes()
+	if len(cps) == 0 {
+		r.endManifests(Failed, ReasonNoCPOnTarget)
+		return
+	}
+	next := Step{Machine: cps[0].addr, Part: PartManifests}
+	if !r.pauseBefore(ctx, next, false, func() { r.endManifests(Skipped, ReasonUnexpected) }) {
+		return
+	}
+	if !r.begin(ctx, nil) {
+		return
+	}
+	if !r.live() {
+		r.endManifests(Skipped, ReasonHalted)
+		return
+	}
+	r.setManifests(func(m *ManifestsStep) { m.State, m.Started = SyncingManifests, r.e.cfg.Now() })
+	why := ReasonNoCPOnTarget
+	for _, cp := range cps {
+		if !r.onTarget(cp) {
+			continue
+		}
+		if !r.live() {
+			why = ReasonHalted
+			break
+		}
+		r.setManifests(func(m *ManifestsStep) { m.Machine = cp.addr })
+		r.e.cfg.Log.Info("agent: upgrade: syncing the bootstrap manifests", "machine", cp.addr)
+		// What is begun runs to its end whatever a call-off says, and
+		// ends with the fence.
+		sctx, cancel := context.WithTimeout(r.toEnd, r.e.cfg.SyncTimeout)
+		why = r.e.cfg.Manifests.Sync(sctx, cp.addr, r.req.ToVersion)
+		cancel()
+		if why != ReasonProxyNotOnTarget && why != ReasonManifestsUnread {
+			break
+		}
+	}
+	switch {
+	case why == "":
+		r.e.cfg.Log.Info("agent: upgrade: the bootstrap manifests are synced")
+		r.setManifests(func(m *ManifestsStep) { m.State, m.Ended = Done, r.e.cfg.Now() })
+	case why == ReasonHalted:
+		r.endManifests(Failed, ReasonHalted)
+	default:
+		r.endManifests(Failed, why)
+	}
+}
+
+// onTarget reads a control plane, now, to run the target in its static
+// pods and its kubelet.
+func (r *run) onTarget(en *entry) bool {
+	ctx, cancel := context.WithTimeout(r.toEnd, 2*r.e.cfg.ReadTimeout+time.Second)
+	defer cancel()
+	t, err := r.e.cfg.Open(ctx)
+	if err != nil {
+		return false
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	vs, why := r.kubeRunning(ctx, t, en)
+	if why != "" || len(vs) == 0 {
+		return false
+	}
+	for _, v := range vs {
+		if v != r.req.ToVersion {
+			return false
+		}
+	}
+	return true
+}

@@ -70,7 +70,14 @@ const (
 	UpgradingScheduler         State = "upgradingScheduler"
 	SettingKubeProxy           State = "settingKubeProxy"
 	UpgradingKubelet           State = "upgradingKubelet"
+	// The manifests sync of a Kubernetes upgrade (ManifestsStep): its state
+	// while it runs. Its other states are pending, done, failed and
+	// skipped.
+	SyncingManifests State = "syncingManifests"
 )
+
+// ManifestsStates are the states of a Kubernetes upgrade's manifests sync.
+var ManifestsStates = []State{Pending, SyncingManifests, Done, Failed, Skipped}
 
 // States are the states above.
 var States = []State{Pending, Installing, Installed, Cordoned, Draining, Rebooting, Checking, Done, Failed,
@@ -227,6 +234,43 @@ const (
 	// Right before a kubelet change, a control plane's API server runs an
 	// older minor than the target.
 	ReasonAPIServerBehind Reason = "apiServerBehind"
+
+	// The pre-checks of a Kubernetes minor step (Manifests.Check), each a
+	// refusal of the whole request before any machine changes, named by
+	// the kind of the check that failed.
+	//
+	// A control plane's API server, controller manager or scheduler runs
+	// with a flag, a feature gate or an admission plugin the target
+	// removes.
+	ReasonRemovedFlags Reason = "removedFlagsInUse"
+	// A machine's kubelet runs with a flag the target removes.
+	ReasonRemovedKubeletFlags Reason = "removedKubeletFlagsInUse"
+	// The cluster holds objects of an API version the target removes.
+	ReasonRemovedAPIs Reason = "removedApisInUse"
+	// A pre-check could not be decided: a read failed or was refused.
+	ReasonPreCheckUnread Reason = "preCheckUnread"
+
+	// The manifests sync's words (ManifestsStep.Reason).
+	//
+	// No control plane was read to run the target in every component, or
+	// to render kube-proxy at the target.
+	ReasonNoCPOnTarget Reason = "noControlPlaneOnTarget"
+	// The Manifest resources of the control plane could not be read.
+	ReasonManifestsUnread Reason = "manifestsUnread"
+	// A rendered object is of a kind, or in a namespace, the sync does not
+	// take (an inline or extra manifest of the owner's): nothing was
+	// applied.
+	ReasonManifestsOutside Reason = "manifestsOutsideSync"
+	// The rendered kube-proxy runs another version than the target: its
+	// image is not set in the control plane's configuration, or not to the
+	// target. Nothing was applied.
+	ReasonProxyNotOnTarget Reason = "proxyNotOnTarget"
+	// Kubernetes refused the apply, or it did not end: objects may have
+	// been applied, nothing was pruned.
+	ReasonManifestsNotApplied Reason = "manifestsNotApplied"
+	// The objects were applied and pruned and did not become ready in
+	// time.
+	ReasonManifestsNotReady Reason = "manifestsNotReady"
 )
 
 // Reasons are every word a machine's reason may be: the engine's closed
@@ -243,6 +287,13 @@ var Reasons = []Reason{
 	ReasonNodeReplaced, ReasonCordonKept,
 	ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
 	ReasonConfigChanged, ReasonConfigLocked, ReasonApplyRefused, ReasonTryRolledBack, ReasonRollbackNotSeen, ReasonAPIServerBehind,
+	ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread,
+}
+
+// ManifestsReasons are every word the manifests sync's reason may be.
+var ManifestsReasons = []Reason{
+	ReasonNoCPOnTarget, ReasonManifestsUnread, ReasonManifestsOutside, ReasonProxyNotOnTarget, ReasonManifestsNotApplied,
+	ReasonManifestsNotReady, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonRights, ReasonBadRequest,
 }
 
 // End is why a run ended: the contract's closed list of the request's
@@ -258,6 +309,9 @@ const (
 	EndSignatureRefused End = "signatureRefused"
 	EndRefused          End = "refused"
 	EndCanceled         End = "canceled"
+	// Every machine of a Kubernetes upgrade ended done or at the version,
+	// and the manifests sync did not end done: its reason says why.
+	EndManifests End = "manifestsSyncFailed"
 )
 
 // endOf is the end of a run that stopped on a machine of reason r. The
@@ -272,7 +326,8 @@ func endOf(r Reason) End {
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch,
 		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights,
-		ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending:
+		ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
+		ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread:
 		return EndRefused
 	case ReasonNotHealthy, ReasonEtcd, ReasonGates, ReasonTryRolledBack:
 		return EndGateFailed
@@ -320,12 +375,28 @@ type MachineStep struct {
 	NodeUID string
 }
 
+// ManifestsStep is the last step of a Kubernetes upgrade: the bootstrap
+// manifests sync, as talosctl upgrade-k8s ends.
+type ManifestsStep struct {
+	// State is one of ManifestsStates; Reason one of ManifestsReasons, or
+	// "".
+	State  State
+	Reason Reason
+	// Machine is the control plane whose Manifest resources were read, ""
+	// before one was.
+	Machine        string
+	Started, Ended time.Time
+}
+
 // Report is a run as it stands: the machines in the order of the run
 // (control planes, then workers, the agent's own machine last), and, once
 // ended, why.
 type Report struct {
 	Phase    Phase
 	Machines []MachineStep
+	// Manifests is, for a Kubernetes upgrade, its manifests sync; nil for
+	// a Talos upgrade.
+	Manifests *ManifestsStep
 	End      End
 	// Refused is the reason a request was refused with before any
 	// machine changed; also the reason of the machine it was decided on,
@@ -363,6 +434,9 @@ const (
 	PartImages Part = "controlPlaneImages"
 	// PartKubelet is one machine's kubelet, with its drain and uncordon.
 	PartKubelet Part = "kubelet"
+	// PartManifests is a Kubernetes upgrade's last step: the bootstrap
+	// manifests sync, read from the control plane the step names.
+	PartManifests Part = "manifests"
 )
 
 // Step is one step of a run: the machine and what of it changes.
@@ -636,6 +710,10 @@ type Config struct {
 	// refused without them.
 	OpenConfigs func(ctx context.Context) (Configs, error)
 	Images      Images
+	// Manifests runs a Kubernetes upgrade's pre-checks and its last step,
+	// the bootstrap manifests sync (msync.go); a request of that kind is
+	// refused without it.
+	Manifests Manifests
 
 	// Seams for tests; zero means the defaults.
 	Now           func() time.Time
@@ -668,6 +746,9 @@ type Config struct {
 	ReadRetry   time.Duration
 	LockRetries int
 	LockBackoff time.Duration
+	// SyncTimeout bounds one manifests sync: the apply with its retries,
+	// the prune and the wait for the objects to be ready.
+	SyncTimeout time.Duration
 }
 
 // The defaults.
@@ -696,6 +777,9 @@ const (
 	DefaultReadRetry          = 60 * time.Second
 	DefaultLockRetries        = 3
 	DefaultLockBackoff        = 2 * time.Second
+	// The apply retries for up to three minutes and the wait for the
+	// objects is bounded by five, as talosctl upgrade-k8s does.
+	DefaultSyncTimeout = 10 * time.Minute
 	// MaxBatch is the most workers of one batch.
 	MaxBatch = 50
 )
@@ -758,6 +842,7 @@ func New(cfg Config) (*Engine, error) {
 	def(&cfg.ApplyTimeout, DefaultApplyTimeout)
 	def(&cfg.ReadRetry, DefaultReadRetry)
 	def(&cfg.LockBackoff, DefaultLockBackoff)
+	def(&cfg.SyncTimeout, DefaultSyncTimeout)
 	if cfg.LockRetries <= 0 {
 		cfg.LockRetries = DefaultLockRetries
 	}

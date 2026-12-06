@@ -7,6 +7,14 @@
 # verify path calls none of the first (internal/agent/signature,
 # TestTheCheckMakesNoNetworkCall); a change of this list is read before it is
 # accepted (TestTheManageBuildsHTTPIsStated).
+# The sync of the bootstrap manifests (internal/agent/msync) adds
+# go-kubernetes's client and ssa packages, client-go's dynamic, metadata and
+# cached discovery clients, controller-runtime's client and cli-runtime's
+# resource builder: each speaks only to the Kubernetes API, through the
+# agent's in-cluster configuration. clientcmd (kubeconfig files) and
+# kustomize's loader (which can fetch a kustomization by URL) are linked
+# through kubectl's packages and never called: the sync builds its client
+# from the in-cluster configuration and loads no kustomization.
 github.com/go-openapi/analysis/internal/flatten/sortref
 github.com/go-openapi/errors
 github.com/go-openapi/loads
@@ -28,6 +36,8 @@ github.com/google/certificate-transparency-go/x509util
 github.com/google/go-containerregistry/pkg/v1/remote
 github.com/google/go-containerregistry/pkg/v1/remote/internal/authchallenge
 github.com/google/go-containerregistry/pkg/v1/remote/transport
+github.com/siderolabs/go-kubernetes/kubernetes
+github.com/siderolabs/go-kubernetes/kubernetes/ssa
 github.com/sigstore/rekor-tiles/v2/pkg/generated/protobuf
 github.com/sigstore/rekor/pkg/generated/client/entries
 github.com/sigstore/rekor/pkg/generated/client/index
@@ -39,3 +49,13 @@ github.com/theupdateframework/go-tuf/v2/metadata/config
 github.com/theupdateframework/go-tuf/v2/metadata/fetcher
 github.com/theupdateframework/go-tuf/v2/metadata/updater
 go.opentelemetry.io/otel/propagation
+k8s.io/cli-runtime/pkg/genericclioptions
+k8s.io/cli-runtime/pkg/resource
+k8s.io/client-go/discovery/cached/disk
+k8s.io/client-go/dynamic
+k8s.io/client-go/metadata
+k8s.io/client-go/third_party/forked/httpcache
+k8s.io/client-go/tools/clientcmd
+sigs.k8s.io/controller-runtime/pkg/client
+sigs.k8s.io/controller-runtime/pkg/client/apiutil
+sigs.k8s.io/kustomize/api/internal/loader

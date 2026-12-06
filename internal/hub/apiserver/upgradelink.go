@@ -422,6 +422,7 @@ var upgradeStepParts = map[server.UpgradeStepPart]linkv1alpha1.UpgradeStepPart{
 	server.UpgradeStepMachine:            linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE,
 	server.UpgradeStepControlPlaneImages: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES,
 	server.UpgradeStepKubelet:            linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET,
+	server.UpgradeStepManifests:          linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MANIFESTS,
 }
 
 // upgradeNextOf is the step r's pause waits before, as the agent named it;
@@ -471,6 +472,15 @@ func upgradeNextStep(r store.UpgradeRequest, n *linkv1alpha1.UpgradeStep, steps,
 		return machine, part, upgradeRefusedReport("a step of a Talos upgrade that is not a whole machine")
 	case kube && p != server.UpgradeStepKubelet && !cp:
 		return machine, part, upgradeRefusedReport("a step of a worker that is not its kubelet")
+	case p == server.UpgradeStepManifests && slices.ContainsFunc(of, func(m upgradeMachine) bool {
+		switch server.MachineUpgradeState(m.State) {
+		case server.MachineUpgradeDone, server.MachineUpgradeAlreadyAt, server.MachineUpgradeNotChosen:
+			return false
+		}
+		return true
+	}):
+		// The sync runs only once every machine is done.
+		return machine, part, upgradeRefusedReport("a pause before the manifests while a machine is not done")
 	}
 	return sql.NullString{String: n.GetMachine(), Valid: true}, sql.NullString{String: string(p), Valid: true}, nil
 }
@@ -498,14 +508,15 @@ var nodeUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 // is a run that upgraded every machine it was to.
 var agentUpgradeEnds = map[string]bool{
 	"": true,
-	string(server.UpgradeReasonMachineFailed):     true,
-	string(server.UpgradeReasonRolledBackByTalos): true,
-	string(server.UpgradeReasonDrainBlocked):      true,
-	string(server.UpgradeReasonGateFailed):        true,
-	string(server.UpgradeReasonPathRefused):       true,
-	string(server.UpgradeReasonSignatureRefused):  true,
-	string(server.UpgradeReasonRefused):           true,
-	string(server.UpgradeReasonCanceled):          true,
+	string(server.UpgradeReasonMachineFailed):       true,
+	string(server.UpgradeReasonRolledBackByTalos):   true,
+	string(server.UpgradeReasonDrainBlocked):        true,
+	string(server.UpgradeReasonGateFailed):          true,
+	string(server.UpgradeReasonPathRefused):         true,
+	string(server.UpgradeReasonSignatureRefused):    true,
+	string(server.UpgradeReasonRefused):             true,
+	string(server.UpgradeReasonCanceled):            true,
+	string(server.UpgradeReasonManifestsSyncFailed): true,
 }
 
 // upgradeRefusalBefore are the ends of a run that changed no machine.
@@ -570,6 +581,58 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 	return out, nil
 }
 
+// manifestsReasons is the agent's closed list of the reasons of the sync of
+// the bootstrap manifests (its upgrade engine's ManifestsReasons): a
+// report naming another word is refused. A test holds the two lists equal.
+var manifestsReasons = map[string]bool{
+	"canceled": true, "halted": true, "unexpected": true, "rightsMissing": true, "requestNotValid": true,
+	"noControlPlaneOnTarget": true, "manifestsUnread": true, "manifestsOutsideSync": true, "proxyNotOnTarget": true,
+	"manifestsNotApplied": true, "manifestsNotReady": true,
+}
+
+// ManifestsReasons is the agent's closed list of the reasons of the sync
+// of the bootstrap manifests, as the hub holds a report to it, sorted.
+func ManifestsReasons() []string {
+	return slices.Sorted(maps.Keys(manifestsReasons))
+}
+
+// upgradeManifestsOf holds the sync step of a report to its closed lists
+// and forms: only a request of kind kubernetes has one. It returns the step
+// as the store keeps it; nil when the report says none.
+func upgradeManifestsOf(r store.UpgradeRequest, req *linkv1alpha1.UpgradeProgressRequest, now time.Time) (*upgradeManifests, error) {
+	m := req.GetManifests()
+	if m == nil {
+		return nil, nil
+	}
+	if r.Kind != string(server.UpgradeKindKubernetes) {
+		return nil, upgradeRefusedReport("a manifests step of a request that is not of kind kubernetes")
+	}
+	if !server.ManifestsSyncState(m.GetState()).Valid() {
+		return nil, upgradeRefusedReport("a manifests state that is not one of the list")
+	}
+	if w := m.GetReason(); w != "" && !manifestsReasons[w] {
+		return nil, upgradeRefusedReport("a manifests reason that is not one of the agent's list")
+	}
+	if a := m.GetMachine(); a != "" {
+		addr, err := netip.ParseAddr(a)
+		if err != nil || addr.Zone() != "" || addr.String() != a {
+			return nil, upgradeRefusedReport("a manifests machine that is not an address")
+		}
+	}
+	keep := func(us int64) int64 {
+		if us <= 0 {
+			return 0
+		}
+		t := store.Time(us)
+		if t.Before(now.Add(-timeBound)) || t.After(now.Add(timeBound)) {
+			return 0
+		}
+		return us
+	}
+	return &upgradeManifests{State: m.GetState(), Reason: m.GetReason(), Machine: m.GetMachine(),
+		StartedAt: keep(m.GetStartedMicros()), EndedAt: keep(m.GetEndedMicros())}, nil
+}
+
 // upgradeRefusalWords is the agent's closed list of the reasons that refuse
 // a whole request before any machine changes, each with the end of the run
 // it gives (its upgrade engine's endOf): a report's refusal word is one of
@@ -586,6 +649,9 @@ var upgradeRefusalWords = map[string]string{
 	// A Kubernetes request's.
 	"controlPlanesFirst": "refused", "configUnread": "refused", "imageNotSet": "refused", "imagePinned": "refused",
 	"imageNotBuilt": "refused", "tryPending": "refused",
+	// The checks of a Kubernetes minor step, before any machine.
+	"removedFlagsInUse": "refused", "removedKubeletFlagsInUse": "refused", "removedApisInUse": "refused", "preCheckUnread": "refused",
+	"manifestsOutsideSync": "refused", "manifestsUnread": "refused",
 }
 
 // machineUpgradeReasons is the agent's closed list of a machine's reasons
@@ -610,6 +676,8 @@ var machineUpgradeReasons = map[string]bool{
 	"controlPlanesFirst": true, "configUnread": true, "imageNotSet": true, "imagePinned": true, "imageNotBuilt": true,
 	"tryPending": true, "configChanged": true, "configLocked": true, "applyRefused": true, "tryRolledBack": true,
 	"rollbackNotSeen": true, "apiServerBehind": true,
+	"removedFlagsInUse": true, "removedKubeletFlagsInUse": true, "removedApisInUse": true, "preCheckUnread": true,
+	"manifestsOutsideSync": true, "manifestsUnread": true,
 }
 
 // MachineUpgradeReasons is the agent's closed list of a machine's reasons,
@@ -710,7 +778,7 @@ func upgradeOfCluster(r store.UpgradeRequest, ids map[string]bool, chosen []stri
 // are the chosen machines, or every machine of the cluster's view (ids).
 func upgradeEndOf(clusterID string, steps, stored []upgradeMachine, chosen []string, ids map[string]bool, reason string, cancelRequested bool) (state, why string, err error) {
 	switch {
-	case reason == "":
+	case reason == "" || reason == string(server.UpgradeReasonManifestsSyncFailed):
 		if len(steps) == 0 {
 			return "", "", upgradeRefusedReport("the end of a run that names no machine")
 		}
@@ -741,6 +809,11 @@ func upgradeEndOf(clusterID string, steps, stored []upgradeMachine, chosen []str
 				}
 			}
 		}
+		if reason != "" {
+			// Every machine was upgraded, and the sync that ends the run
+			// was not.
+			return string(server.UpgradeFailed), reason, nil
+		}
 		return string(server.UpgradeDone), "", nil
 	case reason == string(server.UpgradeReasonCanceled):
 		if !cancelRequested {
@@ -761,6 +834,26 @@ func upgradeEndOf(clusterID string, steps, stored []upgradeMachine, chosen []str
 	return string(server.UpgradeFailed), reason, nil
 }
 
+// upgradeManifestsEnd holds the end of a run of kind kubernetes to its sync
+// of the bootstrap manifests: an end with the sync failed is a run of kind
+// kubernetes that said its sync step, and an end that upgraded every
+// machine never names a sync that did not end done. An agent of an earlier
+// release says no sync step, and ends done without one. mf is the step this
+// report says; nil when it says none.
+func upgradeManifestsEnd(r store.UpgradeRequest, why string, mf *upgradeManifests) error {
+	switch why {
+	case string(server.UpgradeReasonManifestsSyncFailed):
+		if r.Kind != string(server.UpgradeKindKubernetes) || (mf == nil && !r.Manifests.Valid) {
+			return upgradeRefusedReport("a run that ended with the manifests sync failed, which said no sync")
+		}
+	case "":
+		if mf != nil && mf.State != string(server.ManifestsSyncDone) {
+			return upgradeRefusedReport("the end of a run that upgraded every machine, with a manifests sync that is not done")
+		}
+	}
+	return nil
+}
+
 // upgradeNewer says whether a report of revision rev, from the session the
 // request was given to, is newer than every report the hub took of it in
 // that session (r.Revision): a higher number, or 0 from an agent that does
@@ -779,6 +872,10 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	steps, err := upgradeSteps(req, now)
 	if err != nil {
 		return false, false, unsaid, nil, err
+	}
+	if m := req.GetManifests(); m != nil && req.GetReason() == string(server.UpgradeReasonManifestsSyncFailed) &&
+		m.GetState() != string(server.ManifestsSyncFailed) && m.GetState() != string(server.ManifestsSyncSkipped) {
+		return false, false, unsaid, nil, upgradeRefusedReport("a run that ended with the manifests sync failed, whose sync did not fail")
 	}
 	e := u.ender()
 	if _, err := expireOpenUpgrades(ctx, q, e, clusterID, now, u.notTaken(), u.lost()); err != nil {
@@ -828,6 +925,18 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	if err := json.Unmarshal([]byte(r.Machines), &stored); err != nil {
 		return false, false, unsaid, nil, fmt.Errorf("machines of upgrade request %s: %w", r.ID, err)
 	}
+	mf, err := upgradeManifestsOf(*r, req, now)
+	if err != nil {
+		return false, false, unsaid, nil, err
+	}
+	manifests := r.Manifests
+	if mf != nil {
+		b, err := json.Marshal(mf)
+		if err != nil {
+			return false, false, unsaid, nil, err
+		}
+		manifests = sql.NullString{String: string(b), Valid: true}
+	}
 	if r.PauseHeld && !upgradeFinal(r.State) {
 		if err := upgradePauseHeld(stored, steps); err != nil {
 			return false, false, unsaid, nil, err
@@ -857,6 +966,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 			if len(steps) > 0 {
 				r.Machines = machines
 			}
+			r.Manifests = manifests
 			r.HeardAt, r.UpdatedAt, r.AgentEnded = heard, store.Micros(now), ended
 			r.TakeoverSent, r.Revision = false, int64(req.GetRevision())
 			if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
@@ -871,11 +981,14 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	}
 	// The agent speaks of the request: it is heard, also after a cancel,
 	// since the machine it is on may take as long as its drain.
-	r.Machines, r.UpdatedAt, r.HeardAt = machines, store.Micros(now), heard
+	r.Machines, r.UpdatedAt, r.HeardAt, r.Manifests = machines, store.Micros(now), heard, manifests
 	r.Revision = int64(req.GetRevision())
 	switch req.GetPhase() {
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED:
 		state, why, err := upgradeEndOf(r.ClusterID, steps, stored, chosen, ids, req.GetReason(), r.CancelRequested)
+		if err == nil {
+			err = upgradeManifestsEnd(*r, why, mf)
+		}
 		if err != nil {
 			return false, false, unsaid, nil, err
 		}

@@ -168,8 +168,11 @@ var rightOf = map[string]string{
 }
 
 // The manage mode's ClusterRole, as the template minosctl applies holds
-// it, grants exactly the rights of this package's requests: one verb more
-// is a right nothing uses, one fewer a request the cluster refuses.
+// it, grants every right of this package's requests, and on Nodes, Pods
+// and their eviction nothing more: one verb more is a right nothing uses,
+// one fewer a request the cluster refuses. Its other rules are the
+// manifests sync's (internal/agent/msync), whose test holds the whole
+// ClusterRole to the two packages' rights.
 func TestTheClusterRoleIsTheRightsOfTheCalls(t *testing.T) {
 	want := map[string]bool{}
 	for call, right := range rightOf {
@@ -210,10 +213,17 @@ func TestTheClusterRoleIsTheRightsOfTheCalls(t *testing.T) {
 			t.Error("the ClusterRole aggregates others")
 		}
 		for _, r := range role.Rules {
-			if len(r.APIGroups) != 1 || r.APIGroups[0] != "" || len(r.ResourceNames) != 0 {
-				t.Errorf("a rule of the ClusterRole outside the core group or by name: %+v", r)
+			if len(r.APIGroups) != 1 || len(r.ResourceNames) != 0 {
+				t.Errorf("a rule of the ClusterRole of several groups or by name: %+v", r)
+				continue
+			}
+			if r.APIGroups[0] != "" {
+				continue
 			}
 			for _, res := range r.Resources {
+				if res != "nodes" && res != "pods" && res != "pods/eviction" {
+					continue
+				}
 				for _, v := range r.Verbs {
 					got[res+" "+v] = true
 				}

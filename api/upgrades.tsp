@@ -97,7 +97,8 @@ enum UpgradeRequestState {
     "UpgradeReasonPathRefused",
     "UpgradeReasonSignatureRefused",
     "UpgradeReasonRefused",
-    "UpgradeReasonNotTaken"
+    "UpgradeReasonNotTaken",
+    "UpgradeReasonManifestsSyncFailed"
   ]
 )
 enum UpgradeRequestReason {
@@ -133,7 +134,7 @@ enum UpgradeRequestReason {
    * The agent refused the rollout before it changed any machine: Talos does not support the step from
    * a machine's version to toVersion (kind talos), or the step from the lowest Kubernetes a machine
    * runs to toVersion is not to the same or the next minor, or a machine's Talos does not support
-   * toVersion (kind kubernetes).
+   * toVersion or is older than v1.13 (kind kubernetes).
    */
   pathRefused,
 
@@ -149,6 +150,13 @@ enum UpgradeRequestReason {
    * requests. Nothing was done.
    */
   notTaken,
+
+  /**
+   * Kind kubernetes: every machine was upgraded, and the sync of the cluster's bootstrap manifests
+   * that ends the request did not end done (see manifests). The machines stay upgraded;
+   * `talosctl upgrade-k8s --to <toVersion>` finishes the sync.
+   */
+  manifestsSyncFailed,
 }
 
 /** Where a machine is in an upgrade, as the agent says. */
@@ -233,7 +241,7 @@ enum MachineUpgradeState {
   /** Kubernetes only: the scheduler's image is being tried, waited on and kept. */
   upgradingScheduler,
 
-  /** Kubernetes only: the kube-proxy image field is being moved; the DaemonSet moves only with the owner's `talosctl upgrade-k8s`. */
+  /** Kubernetes only: the kube-proxy image field is being moved; the DaemonSet moves with the sync of the bootstrap manifests that ends the request. */
   settingKubeProxy,
 
   /** Kubernetes only: the kubelet's image is being tried, waited on and kept. */
@@ -281,7 +289,10 @@ model MachineUpgradeProgress {
 
 /** What a step of an upgrade request changes. */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["UpgradeStepMachine", "UpgradeStepControlPlaneImages", "UpgradeStepKubelet"])
+@extension(
+  "x-enum-varnames",
+  #["UpgradeStepMachine", "UpgradeStepControlPlaneImages", "UpgradeStepKubelet", "UpgradeStepManifests"]
+)
 enum UpgradeStepPart {
   /**
    * The machine whole: for kind talos its install, cordon, drain, reboot, checks and uncordon; for
@@ -299,6 +310,64 @@ enum UpgradeStepPart {
 
   /** Kind kubernetes: the machine's kubelet, with its drain and uncordon. */
   kubelet,
+
+  /**
+   * Kind kubernetes: the sync of the cluster's bootstrap manifests, after every machine; the machine
+   * is the control plane the agent reads them from first.
+   */
+  manifests,
+}
+
+/** Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says. */
+// The Go names say whose values they are.
+@extension(
+  "x-enum-varnames",
+  #["ManifestsSyncPending", "ManifestsSyncSyncing", "ManifestsSyncDone", "ManifestsSyncFailed", "ManifestsSyncSkipped"]
+)
+enum ManifestsSyncState {
+  /** Not begun: it runs once every machine of the request is done. */
+  pending,
+
+  /** The agent is applying the manifests and waiting for them to be ready. */
+  syncingManifests,
+
+  /** Every manifest was applied and is ready. */
+  done,
+
+  /** The sync did not end done; reason says why. Machines stay upgraded. */
+  failed,
+
+  /** Not run: the rollout stopped before it, or it was canceled; reason says why. */
+  skipped,
+}
+
+/**
+ * The last step of a Kubernetes upgrade request: the agent reads the bootstrap manifests Talos renders
+ * for toVersion (kube-proxy, CoreDNS, the network plugin, RBAC and the bootstrap Secrets) from a
+ * control plane that runs toVersion, and applies them as `talosctl upgrade-k8s` does: server-side,
+ * with Talos's field manager and inventory, pruning what Talos no longer renders, then waits for them
+ * to be ready. Nothing of a manifest leaves the cluster.
+ */
+model UpgradeManifestsStep {
+  state: ManifestsSyncState;
+
+  /** Why the step is in its state, as one word of the agent's closed list; never a text of Kubernetes or Talos. */
+  @pattern("^[a-zA-Z]{1,64}$")
+  reason?: string;
+
+  /** The address of the control plane the agent read the manifests from, as the agent names it. */
+  @minLength(1)
+  @maxLength(64)
+  machine?: string;
+
+  /** The hub's id of that machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+
+  /** When the agent began the sync, by the agent's clock. */
+  startedAt?: utcDateTime;
+
+  /** When the sync ended, by the agent's clock. */
+  endedAt?: utcDateTime;
 }
 
 /** One step of an upgrade request: the machine it changes and what it changes there. */
@@ -334,9 +403,11 @@ model UpgradeStep {
  * agentCannotUpgradeKubernetes.
  *
  * Of kind kubernetes, each machine changes only image fields of its configuration and none
- * reboots; drain applies before a machine's kubelet changes. A request that ends done leaves the
- * bootstrap manifests unsynced: the owner runs `talosctl upgrade-k8s --to <toVersion>`. The state
- * and the kind say it; the request carries no other field for it.
+ * reboots; drain applies before a machine's kubelet changes. Once every machine is done, the agent
+ * syncs the cluster's bootstrap manifests (manifests), as `talosctl upgrade-k8s` does; the request
+ * ends done only when that sync is done. An agent of an earlier release does not sync them and says
+ * no manifests step: there, a request that ends done leaves the manifests to the owner's
+ * `talosctl upgrade-k8s --to <toVersion>`.
  */
 model UpgradeRequest {
   /** Identifier assigned by the server; never given to another object. */
@@ -389,8 +460,8 @@ model UpgradeRequest {
 
   /**
    * The request runs in step mode: the agent pauses after each step (one machine taken whole; for
-   * kind kubernetes also one control plane's images, or one machine's kubelet), and a resume lets
-   * exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
+   * kind kubernetes also one control plane's images, one machine's kubelet, or the sync of the
+   * bootstrap manifests), and a resume lets exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
    * request was made so, or by a pause of a running request; cleared by a run without pauses.
    */
   @visibility(Lifecycle.Read)
@@ -409,6 +480,14 @@ model UpgradeRequest {
    */
   @visibility(Lifecycle.Read)
   nextStep?: UpgradeStep;
+
+  /**
+   * Kind kubernetes: the sync of the bootstrap manifests that ends the request, as the agent last
+   * reported it. Absent for kind talos, before the agent reported it, and from an agent of an
+   * earlier release, which does not sync them.
+   */
+  @visibility(Lifecycle.Read)
+  manifests?: UpgradeManifestsStep;
 
   /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes. */
   @visibility(Lifecycle.Read)
@@ -1178,16 +1257,19 @@ enum UpgradeNotChecked {
   disruptionBudgets,
 
   /**
-   * Kind kubernetes: objects of APIs that the version removes. Checked by nobody in minosd: the
-   * agent has no right to list every kind of object; `talosctl upgrade-k8s --to <version> --dry-run`
-   * shows them.
+   * Kind kubernetes: objects of API versions that a minor step removes. The agent counts them before
+   * it changes any machine, with the checks of `talosctl upgrade-k8s`, and refuses the request
+   * (refused, `refusedBecause` removedApisInUse) when one exists. A patch step removes none. An
+   * agent of an earlier release does not check them.
    */
   removedApis,
 
   /**
-   * Kind kubernetes: flags of the control plane's components, in the machines' configuration, that
-   * the version removes. Checked by nobody in minosd: `talosctl upgrade-k8s --to <version> --dry-run`
-   * shows them.
+   * Kind kubernetes: flags, feature gates and admission plugins of the control plane's components,
+   * and flags of the kubelets, that a minor step removes. The agent reads them from every machine
+   * before it changes any, with the checks of `talosctl upgrade-k8s`, and refuses the request
+   * (refused, `refusedBecause` removedFlagsInUse or removedKubeletFlagsInUse) when one is used. A
+   * patch step removes none. An agent of an earlier release does not check them.
    */
   removedFlags,
 
@@ -1234,8 +1316,9 @@ model UpgradeTargets {
 
   /**
    * What the hub does not check, so that a client says so instead of showing them as passed: for
-   * kind talos installer and disruptionBudgets; for kind kubernetes removedApis and disruptionBudgets
-   * (the agent checks them), removedFlags and imageSignatures (nobody does).
+   * kind talos installer and disruptionBudgets; for kind kubernetes removedApis, removedFlags and
+   * disruptionBudgets (the agent checks them; removed APIs and flags on a minor step) and
+   * imageSignatures (nobody does).
    */
   notChecked: UpgradeNotChecked[];
 }

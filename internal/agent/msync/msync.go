@@ -1,0 +1,374 @@
+// Package msync is the manage agent's sync of a cluster's bootstrap
+// manifests, the last step of a Kubernetes upgrade request, and the checks
+// before one: what talosctl upgrade-k8s does after it moved the images,
+// done the same way, with the same library (go-kubernetes, MPL-2.0, of
+// Sidero Labs): the Manifest resources a control plane renders, applied
+// server-side as Talos's field manager with Talos's inventory, adopting
+// objects no inventory holds and pruning what the inventory holds and
+// Talos no longer renders, ConfigMaps and Secrets before the workloads
+// that read them, then waited on until ready.
+//
+// It is linked only into the manage build (cmd/minosd-agent, upgrade_on.go):
+// the observe agent reads no Manifest and holds no code that applies
+// anything.
+//
+// What it reads holds the cluster's kubelet bootstrap token (a Secret) and
+// whatever the owner's inline manifests hold. Nothing of an object leaves
+// this package but its kind, its namespace and, for every kind but a
+// Secret, its name: no value, no diff, no text of Kubernetes or of Talos
+// (which may quote an object), no Secret's name (it holds the token's
+// id). The library's own logging and printing are never used: its retry
+// loop writes errors to the standard logger, which Quiet silences.
+package msync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	fluxobj "github.com/fluxcd/cli-utils/pkg/object"
+	"github.com/siderolabs/go-kubernetes/kubernetes/ssa"
+	"github.com/siderolabs/go-kubernetes/kubernetes/upgrade"
+	"golang.org/x/mod/semver"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	agentupgrade "github.com/minosfleet/minosd/internal/agent/upgrade"
+)
+
+// Talos's names for the sync, as talosctl upgrade-k8s uses them (the
+// machinery's constants KubernetesFieldManagerName,
+// KubernetesInventoryNamespace, KubernetesBootstrapManifestsInventoryName):
+// a later talosctl upgrade-k8s finds the objects its own.
+const (
+	FieldManager       = "talos"
+	InventoryNamespace = "kube-system"
+	InventoryName      = "talos-bootstrap-manifests-inventory"
+)
+
+// The bounds of the sync, as talosctl upgrade-k8s's defaults: a stage of
+// the apply waits for its objects (CRDs, ClusterRoles) at most applyWait;
+// the readiness of what was created or changed is waited on at most
+// readyWait, read every readyEvery, and a failed object ends it at once.
+const (
+	applyWait  = 5 * time.Minute
+	readyWait  = 5 * time.Minute
+	readyEvery = 2 * time.Second
+)
+
+// A kind the sync applies: its group and kind, and whether it is of a
+// namespace (then only of InventoryNamespace) or of none.
+type kind struct {
+	gk         schema.GroupKind
+	namespaced bool
+}
+
+// Kinds are the only kinds of object the sync applies or prunes: the kinds
+// of what Talos renders for a stock cluster (kube-proxy, CoreDNS, flannel,
+// their RBAC, the kubelet bootstrap token and its RBAC, Talos's
+// ServiceAccount CRD). An object of another kind, or of another namespace,
+// rendered (an owner's inline or extra manifest) or held by the inventory,
+// refuses the sync before any machine changes: the owner's talosctl
+// upgrade-k8s syncs such a cluster. The manage mode's ClusterRole grants
+// the rights of exactly these (Rights).
+var Kinds = []kind{
+	{schema.GroupKind{Kind: "ConfigMap"}, true},
+	{schema.GroupKind{Kind: "Secret"}, true},
+	{schema.GroupKind{Kind: "ServiceAccount"}, true},
+	{schema.GroupKind{Kind: "Service"}, true},
+	{schema.GroupKind{Group: "apps", Kind: "Deployment"}, true},
+	{schema.GroupKind{Group: "apps", Kind: "DaemonSet"}, true},
+	{schema.GroupKind{Group: "rbac.authorization.k8s.io", Kind: "ClusterRole"}, false},
+	{schema.GroupKind{Group: "rbac.authorization.k8s.io", Kind: "ClusterRoleBinding"}, false},
+	{schema.GroupKind{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition"}, false},
+}
+
+// fits says whether an object of gk in namespace ns is one the sync may
+// apply or prune.
+func fits(gk schema.GroupKind, ns string) bool {
+	for _, k := range Kinds {
+		if k.gk == gk {
+			if k.namespaced {
+				return ns == InventoryNamespace
+			}
+			return ns == ""
+		}
+	}
+	return false
+}
+
+// Manager is what the sync needs of go-kubernetes's ssa.Manager.
+type Manager interface {
+	Apply(ctx context.Context, objects []*unstructured.Unstructured, ops ssa.ApplyOptions) ([]ssa.Change, error)
+	Wait(ctx context.Context, set fluxobj.ObjMetadataSet, ops ssa.WaitOptions) error
+	Close()
+}
+
+// Syncer is the engine's agentupgrade.Manifests in the manage build.
+type Syncer struct {
+	log *slog.Logger
+	// read reads the Manifest resources of the control plane at node.
+	read func(ctx context.Context, node string) ([]*unstructured.Unstructured, error)
+	// inventory reads the entries of Talos's inventory: none when it does
+	// not exist yet.
+	inventory func(ctx context.Context) ([]fluxobj.ObjMetadata, error)
+	// manager makes the server-side apply's manager.
+	manager func(ctx context.Context) (Manager, error)
+	// checks runs talosctl upgrade-k8s's pre-checks of path.
+	checks func(ctx context.Context, path *upgrade.Path, controlPlanes, workers []string) error
+}
+
+var _ agentupgrade.Manifests = (*Syncer)(nil)
+
+// Check holds what the sync will apply and prune to Kinds, read now from
+// the first control plane that answers and from the inventory, and runs the
+// pre-checks of a minor step from from to to.
+func (s *Syncer) Check(ctx context.Context, from, to string, controlPlanes, workers []string) agentupgrade.Reason {
+	objs, why := s.readAny(ctx, controlPlanes)
+	if why != "" {
+		return why
+	}
+	if why := s.fit(objs); why != "" {
+		return why
+	}
+	inv, err := s.inventory(ctx)
+	if err != nil {
+		s.log.Warn("agent: upgrade: the inventory of the bootstrap manifests cannot be read", "class", classOf(err))
+		return agentupgrade.ReasonManifestsUnread
+	}
+	for _, m := range inv {
+		if !fits(m.GroupKind, m.Namespace) {
+			s.log.Warn("agent: upgrade: the inventory of the bootstrap manifests holds an object the sync does not prune",
+				"kind", m.GroupKind.String(), "namespace", m.Namespace)
+			return agentupgrade.ReasonManifestsOutside
+		}
+	}
+	if semver.MajorMinor(from) == semver.MajorMinor(to) {
+		return ""
+	}
+	path, err := upgrade.NewPath(from, to)
+	if err != nil || !path.IsSupported() {
+		return agentupgrade.ReasonPath
+	}
+	return checkReason(s.checks(ctx, path, controlPlanes, workers), s.log)
+}
+
+// checkReason is the word of the pre-checks' end.
+func checkReason(err error, log *slog.Logger) agentupgrade.Reason {
+	if err == nil {
+		return ""
+	}
+	var removed upgrade.ComponentRemovedItemsError
+	if !errors.As(err, &removed) {
+		log.Warn("agent: upgrade: the pre-checks of the minor step could not be run", "class", classOf(err))
+		return agentupgrade.ReasonPreCheckUnread
+	}
+	// What is removed is named by the library (a flag, a feature gate, an
+	// API version, the machine): counts only.
+	kubelet := 0
+	for _, f := range removed.CLIFlags {
+		if f.Component == "kubelet" {
+			kubelet++
+		}
+	}
+	log.Warn("agent: upgrade: the minor step removes what the cluster uses",
+		"admissionPlugins", len(removed.AdmissionFlags), "featureGates", len(removed.FeatureGates),
+		"flags", len(removed.CLIFlags)-kubelet, "kubeletFlags", kubelet, "apiVersions", len(removed.APIResources))
+	switch {
+	case len(removed.AdmissionFlags) > 0 || len(removed.FeatureGates) > 0 || len(removed.CLIFlags) > kubelet:
+		return agentupgrade.ReasonRemovedFlags
+	case kubelet > 0:
+		return agentupgrade.ReasonRemovedKubeletFlags
+	case len(removed.APIResources) > 0:
+		return agentupgrade.ReasonRemovedAPIs
+	}
+	return agentupgrade.ReasonPreCheckUnread
+}
+
+// readAny reads the manifests of the first control plane that answers.
+func (s *Syncer) readAny(ctx context.Context, controlPlanes []string) ([]*unstructured.Unstructured, agentupgrade.Reason) {
+	for _, n := range controlPlanes {
+		objs, err := s.read(ctx, n)
+		if err == nil && len(objs) > 0 {
+			return objs, ""
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	s.log.Warn("agent: upgrade: no control plane gave its bootstrap manifests")
+	return nil, agentupgrade.ReasonManifestsUnread
+}
+
+// fit holds every object to Kinds.
+func (s *Syncer) fit(objs []*unstructured.Unstructured) agentupgrade.Reason {
+	for _, o := range objs {
+		gk := o.GroupVersionKind().GroupKind()
+		if !fits(gk, o.GetNamespace()) {
+			s.log.Warn("agent: upgrade: a bootstrap manifest is of a kind or a namespace the sync does not apply",
+				"kind", gk.String(), "namespace", o.GetNamespace())
+			return agentupgrade.ReasonManifestsOutside
+		}
+	}
+	return ""
+}
+
+// Sync reads the manifests of the control plane at node, which runs
+// target, and applies them.
+func (s *Syncer) Sync(ctx context.Context, node, target string) agentupgrade.Reason {
+	objs, err := s.read(ctx, node)
+	if err != nil || len(objs) == 0 {
+		s.log.Warn("agent: upgrade: the control plane did not give its bootstrap manifests", "machine", node, "class", classOf(err))
+		return agentupgrade.ReasonManifestsUnread
+	}
+	if why := s.fit(objs); why != "" {
+		return why
+	}
+	if !proxyOn(objs, target) {
+		// The control plane's configuration does not render kube-proxy at
+		// the target yet: syncing it would move kube-proxy back.
+		s.log.Warn("agent: upgrade: the control plane renders kube-proxy at another version", "machine", node)
+		return agentupgrade.ReasonProxyNotOnTarget
+	}
+	s.log.Info("agent: upgrade: syncing the bootstrap manifests", "machine", node, "objects", len(objs), "kinds", kindsOf(objs))
+	m, err := s.manager(ctx)
+	if err != nil {
+		s.log.Warn("agent: upgrade: the server-side apply cannot be made", "class", classOf(err))
+		return agentupgrade.ReasonManifestsNotApplied
+	}
+	defer m.Close()
+	changes, err := m.Apply(ctx, objs, ssa.ApplyOptions{
+		InventoryPolicy: ssa.InventoryPolicyAdoptIfNoInventory,
+		WaitTimeout:     applyWait,
+		// ConfigMaps and Secrets before the workloads that read them, as
+		// talosctl upgrade-k8s stages them.
+		CustomStageKinds: map[schema.GroupKind]struct{}{{Kind: "ConfigMap"}: {}, {Kind: "Secret"}: {}},
+	})
+	s.logChanges(changes)
+	if err != nil {
+		s.log.Warn("agent: upgrade: the bootstrap manifests were not all applied", "class", classOf(err))
+		return agentupgrade.ReasonManifestsNotApplied
+	}
+	wait := fluxobj.ObjMetadataSet{}
+	for _, c := range changes {
+		if c.Action == ssa.CreatedAction || c.Action == ssa.ConfiguredAction {
+			wait = append(wait, c.ObjMetadata)
+		}
+	}
+	if err := m.Wait(ctx, wait, ssa.WaitOptions{Interval: readyEvery, Timeout: readyWait, FailFast: true}); err != nil {
+		s.log.Warn("agent: upgrade: the bootstrap manifests did not become ready", "objects", len(wait), "class", classOf(err))
+		return agentupgrade.ReasonManifestsNotReady
+	}
+	s.log.Info("agent: upgrade: the bootstrap manifests are synced and ready", "machine", node, "waited", len(wait))
+	return ""
+}
+
+// logChanges logs what the apply did: counts by action, and each object
+// created, changed or deleted by its kind, namespace and name; a Secret's
+// name is withheld.
+func (s *Syncer) logChanges(changes []ssa.Change) {
+	count := map[string]int{}
+	for _, c := range changes {
+		count[string(c.Action)]++
+		switch c.Action {
+		case ssa.CreatedAction, ssa.ConfiguredAction, ssa.DeletedAction:
+			name := c.ObjMetadata.Name
+			if c.ObjMetadata.GroupKind == (schema.GroupKind{Kind: "Secret"}) {
+				name = "-"
+			}
+			s.log.Info("agent: upgrade: a bootstrap manifest", "action", string(c.Action),
+				"kind", c.ObjMetadata.GroupKind.String(), "namespace", c.ObjMetadata.Namespace, "name", name)
+		}
+	}
+	keys := make([]string, 0, len(count))
+	for k := range count {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%d", k, count[k]))
+	}
+	s.log.Info("agent: upgrade: the bootstrap manifests applied", "actions", strings.Join(parts, ","))
+}
+
+// kindsOf counts objects by kind.
+func kindsOf(objs []*unstructured.Unstructured) string {
+	count := map[string]int{}
+	for _, o := range objs {
+		count[o.GroupVersionKind().GroupKind().String()]++
+	}
+	keys := make([]string, 0, len(count))
+	for k := range count {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%d", k, count[k]))
+	}
+	return strings.Join(parts, ",")
+}
+
+// proxyOn says that the kube-proxy DaemonSet the manifests hold, if any,
+// runs the image of target: what a control plane renders follows its own
+// configuration, whose kube-proxy field the engine moved with its images.
+// A cluster without kube-proxy (the owner switched it off) has none.
+func proxyOn(objs []*unstructured.Unstructured, target string) bool {
+	for _, o := range objs {
+		if o.GroupVersionKind().GroupKind() != (schema.GroupKind{Group: "apps", Kind: "DaemonSet"}) ||
+			o.GetNamespace() != InventoryNamespace || o.GetName() != "kube-proxy" {
+			continue
+		}
+		cs, found, err := unstructured.NestedSlice(o.Object, "spec", "template", "spec", "containers")
+		if err != nil || !found || len(cs) == 0 {
+			return false
+		}
+		for _, c := range cs {
+			m, ok := c.(map[string]any)
+			if !ok {
+				return false
+			}
+			image, _ := m["image"].(string)
+			if tagOf(image) != target {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// tagOf is the tag of an image reference, without its digest.
+func tagOf(ref string) string {
+	if i := strings.IndexByte(ref, '@'); i >= 0 {
+		ref = ref[:i]
+	}
+	i := strings.LastIndexByte(ref, ':')
+	if i < 0 || strings.ContainsRune(ref[i:], '/') {
+		return ""
+	}
+	return ref[i+1:]
+}
+
+// classOf is a word for an error that says nothing of what it is about:
+// the reason of a Kubernetes API status, a timeout, or "other". The text
+// of an error of Kubernetes or of the library may quote an object.
+func classOf(err error) string {
+	switch {
+	case err == nil:
+		return "none"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	}
+	if r := apierrors.ReasonForError(err); r != "" {
+		return string(r)
+	}
+	return "other"
+}
