@@ -191,8 +191,8 @@ type Client struct {
 	// (Config.UpgradeSteps).
 	steps bool
 	roots *x509.CertPool
-	store      IdentityStore
-	now        func() time.Time
+	store IdentityStore
+	now   func() time.Time
 
 	enrolTransport, linkTransport *http.Transport
 	enrolment                     linkv1alpha1connect.AgentEnrolmentClient
