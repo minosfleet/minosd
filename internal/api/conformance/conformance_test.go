@@ -65,6 +65,7 @@ func TestContract(t *testing.T) {
 		t.Run("upgrade requests", func(t *testing.T) { testUpgrades(t, h) })
 		t.Run("upgrade targets", func(t *testing.T) { testUpgradeTargets(t, h) })
 		t.Run("upgrades of Kubernetes", func(t *testing.T) { testKubernetesUpgrades(t, h) })
+		t.Run("upgrades in steps", func(t *testing.T) { testUpgradeSteps(t, h) })
 		t.Run("history", func(t *testing.T) { testHistory(t, h) })
 		t.Run("revert", func(t *testing.T) { testRevert(t, h) })
 		t.Run("notifications", func(t *testing.T) { testNotifications(t, h) })

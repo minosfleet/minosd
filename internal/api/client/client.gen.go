@@ -2613,12 +2613,14 @@ func (e UpgradeCheckResult) Valid() bool {
 // Defines values for UpgradeConflict.
 const (
 	UpgradeConflictAgentCannotNameSchematic     UpgradeConflict = "agentCannotNameSchematic"
+	UpgradeConflictAgentCannotStep              UpgradeConflict = "agentCannotStep"
 	UpgradeConflictAgentCannotUpgrade           UpgradeConflict = "agentCannotUpgrade"
 	UpgradeConflictAgentCannotUpgradeKubernetes UpgradeConflict = "agentCannotUpgradeKubernetes"
 	UpgradeConflictAgentObserves                UpgradeConflict = "agentObserves"
 	UpgradeConflictAgentUpdateOpen              UpgradeConflict = "agentUpdateOpen"
 	UpgradeConflictApplyOff                     UpgradeConflict = "applyOff"
 	UpgradeConflictApplyOpen                    UpgradeConflict = "applyOpen"
+	UpgradeConflictCancelRequested              UpgradeConflict = "cancelRequested"
 	UpgradeConflictEnded                        UpgradeConflict = "ended"
 	UpgradeConflictNotPaused                    UpgradeConflict = "notPaused"
 	UpgradeConflictRequestOpen                  UpgradeConflict = "requestOpen"
@@ -2628,6 +2630,8 @@ const (
 func (e UpgradeConflict) Valid() bool {
 	switch e {
 	case UpgradeConflictAgentCannotNameSchematic:
+		return true
+	case UpgradeConflictAgentCannotStep:
 		return true
 	case UpgradeConflictAgentCannotUpgrade:
 		return true
@@ -2640,6 +2644,8 @@ func (e UpgradeConflict) Valid() bool {
 	case UpgradeConflictApplyOff:
 		return true
 	case UpgradeConflictApplyOpen:
+		return true
+	case UpgradeConflictCancelRequested:
 		return true
 	case UpgradeConflictEnded:
 		return true
@@ -2859,6 +2865,27 @@ func (e UpgradeRequestState) Valid() bool {
 	case UpgradeRunning:
 		return true
 	case UpgradeSent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeStepPart.
+const (
+	UpgradeStepControlPlaneImages UpgradeStepPart = "controlPlaneImages"
+	UpgradeStepKubelet            UpgradeStepPart = "kubelet"
+	UpgradeStepMachine            UpgradeStepPart = "machine"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeStepPart enum.
+func (e UpgradeStepPart) Valid() bool {
+	switch e {
+	case UpgradeStepControlPlaneImages:
+		return true
+	case UpgradeStepKubelet:
+		return true
+	case UpgradeStepMachine:
 		return true
 	default:
 		return false
@@ -5538,7 +5565,7 @@ type UpgradeKind string
 // UpgradeNotChecked What the hub does not check before a request, and the agent checks when it runs one.
 type UpgradeNotChecked string
 
-// UpgradeProblem Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it.
+// UpgradeProblem Problem details of a refused upgrade request, cancel, resume, pause or run without pauses (409): conflict says which rule refused it.
 type UpgradeProblem struct {
 	// Conflict Why an upgrade request was not made, canceled or resumed (409).
 	Conflict UpgradeConflict `json:"conflict"`
@@ -5620,6 +5647,16 @@ type UpgradeRequest struct {
 	// Empty until the agent reports.
 	Machines []MachineUpgradeProgress `json:"machines"`
 
+	// NextStep Present while the request is paused and the agent named the step that runs next, which a
+	// resume lets run. Absent from an agent of an earlier release.
+	NextStep *UpgradeStep `json:"nextStep,omitempty"`
+
+	// PauseAfterEachStep The request runs in step mode: the agent pauses after each step (one machine taken whole; for
+	// kind kubernetes also one control plane's images, or one machine's kubelet), and a resume lets
+	// exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
+	// request was made so, or by a pause of a running request; cleared by a run without pauses.
+	PauseAfterEachStep bool `json:"pauseAfterEachStep"`
+
 	// PauseAfterFirstWorker The agent stops after the first worker (paused) until a caller resumes the request.
 	PauseAfterFirstWorker bool `json:"pauseAfterFirstWorker"`
 
@@ -5634,6 +5671,10 @@ type UpgradeRequest struct {
 
 	// RequestedBy Who made the request.
 	RequestedBy Actor `json:"requestedBy"`
+
+	// RunsWithoutPauses A caller asked to run the rest of the request without pauses: the agent pauses no more, after
+	// the first worker included, until a caller pauses the request again.
+	RunsWithoutPauses bool `json:"runsWithoutPauses"`
 
 	// Schematic The image factory schematic the request named for every chosen machine's installer, its 64
 	// lowercase hex digits; the agent takes only a schematic of official system extensions, whose
@@ -5682,6 +5723,16 @@ type UpgradeRequestCreate struct {
 	// MachineIds Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
 	// read it); each once, each a machine of the cluster now. Absent: every machine of the cluster.
 	MachineIds *[]string `json:"machineIds,omitempty"`
+
+	// PauseAfterEachStep Run in step mode: pause after each step until a caller resumes the request, which lets exactly
+	// one next step run. A step is one machine taken whole (kind talos: install, cordon, drain,
+	// reboot, checks, uncordon); for kind kubernetes, one machine's kubelet with its drain and
+	// uncordon, and, on a cluster of several control planes or whose agent runs on a control plane,
+	// first one step per control plane for its API server, controller manager, scheduler and
+	// kube-proxy field. Workers go one at a time; the agent's own machine stays last. The first step
+	// runs at once. Needs an agent that said in its session that it runs upgrades in steps
+	// (agentCannotStep otherwise).
+	PauseAfterEachStep *bool `json:"pauseAfterEachStep,omitempty"`
 
 	// PauseAfterFirstWorker Stop after the first worker until a caller resumes the request.
 	PauseAfterFirstWorker *bool `json:"pauseAfterFirstWorker,omitempty"`
@@ -5739,6 +5790,21 @@ type UpgradeRequestSort string
 
 // UpgradeRequestState Where an upgrade request is.
 type UpgradeRequestState string
+
+// UpgradeStep One step of an upgrade request: the machine it changes and what it changes there.
+type UpgradeStep struct {
+	// Machine The machine's address as the agent names it.
+	Machine string `json:"machine"`
+
+	// MachineId The hub's id of the machine, when the cluster's view has a machine at that address.
+	MachineId *string `json:"machineId,omitempty"`
+
+	// Part What a step of an upgrade request changes.
+	Part UpgradeStepPart `json:"part"`
+}
+
+// UpgradeStepPart What a step of an upgrade request changes.
+type UpgradeStepPart string
 
 // UpgradeTarget A version an upgrade request may name for the cluster: of Talos or of Kubernetes, as the read's kind says.
 type UpgradeTarget struct {
@@ -7682,15 +7748,37 @@ type ClientInterface interface {
 	// one that ended otherwise gets 409. A Terraform provider models its destroy as a cancel.
 	CancelUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PauseUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause (the `PauseUpgradeRequest` operationId) request.
+	//
+	// Pause an upgrade request after its current step: the request goes to step mode
+	// (pauseAfterEachStep). A step the agent is on, or begins before the pause reaches it, ends
+	// whole, its node given back, and then the request pauses; a request no agent runs yet pauses
+	// after its first step. From then on it pauses after each step until a caller runs it without
+	// pauses. A request in step mode already is returned as it is. A request that ended gets 409
+	// ended; one a caller asked to cancel, 409 cancelRequested; one whose agent has not said in its
+	// session that it runs upgrades in steps, 409 agentCannotStep.
+	PauseUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ResumeUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
 	//
 	// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
-	// when it next asks for its requests, in the session the request was given to. If that session
-	// is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
-	// last reported it.
+	// (after the first worker's pause) or the next step (in step mode: exactly one, then it pauses
+	// again) when it next asks for its requests, in the session the request was given to. If that
+	// session is gone, a later session of the agent takes the request over, finishes a step it finds
+	// begun and pauses again before the next one, so that the resume may have to be given again.
 	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
 	// it is.
 	ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RunUpgradeRequestWithoutPauses performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/run-without-pauses (the `RunUpgradeRequestWithoutPauses` operationId) request.
+	//
+	// Run the rest of an upgrade request without pauses: step mode ends (pauseAfterEachStep false),
+	// the pause after the first worker no longer comes (runsWithoutPauses), and a paused request goes
+	// back to running as a resume takes it. A request that runs without pauses already is returned as
+	// it is. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+	// one that is not paused and whose agent has not said in its session that it runs upgrades in
+	// steps, 409 agentCannotStep.
+	RunUpgradeRequestWithoutPauses(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetUpgradeTargets performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
 	//
@@ -9211,16 +9299,58 @@ func (c *Client) CancelUpgradeRequest(ctx context.Context, clusterId string, id 
 	return c.Client.Do(req)
 }
 
+// PauseUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause (the `PauseUpgradeRequest` operationId) request.
+//
+// Pause an upgrade request after its current step: the request goes to step mode
+// (pauseAfterEachStep). A step the agent is on, or begins before the pause reaches it, ends
+// whole, its node given back, and then the request pauses; a request no agent runs yet pauses
+// after its first step. From then on it pauses after each step until a caller runs it without
+// pauses. A request in step mode already is returned as it is. A request that ended gets 409
+// ended; one a caller asked to cancel, 409 cancelRequested; one whose agent has not said in its
+// session that it runs upgrades in steps, 409 agentCannotStep.
+func (c *Client) PauseUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPauseUpgradeRequestRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ResumeUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
 //
 // Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
-// when it next asks for its requests, in the session the request was given to. If that session
-// is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
-// last reported it.
+// (after the first worker's pause) or the next step (in step mode: exactly one, then it pauses
+// again) when it next asks for its requests, in the session the request was given to. If that
+// session is gone, a later session of the agent takes the request over, finishes a step it finds
+// begun and pauses again before the next one, so that the resume may have to be given again.
 // Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
 // it is.
 func (c *Client) ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewResumeUpgradeRequestRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RunUpgradeRequestWithoutPauses performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/run-without-pauses (the `RunUpgradeRequestWithoutPauses` operationId) request.
+//
+// Run the rest of an upgrade request without pauses: step mode ends (pauseAfterEachStep false),
+// the pause after the first worker no longer comes (runsWithoutPauses), and a paused request goes
+// back to running as a resume takes it. A request that runs without pauses already is returned as
+// it is. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+// one that is not paused and whose agent has not said in its session that it runs upgrades in
+// steps, 409 agentCannotStep.
+func (c *Client) RunUpgradeRequestWithoutPauses(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRunUpgradeRequestWithoutPausesRequest(c.Server, clusterId, id)
 	if err != nil {
 		return nil, err
 	}
@@ -13471,6 +13601,47 @@ func NewCancelUpgradeRequestRequest(server string, clusterId string, id string) 
 	return req, nil
 }
 
+// NewPauseUpgradeRequestRequest constructs an http.Request for the PauseUpgradeRequest method
+func NewPauseUpgradeRequestRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-requests/%s/pause", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewResumeUpgradeRequestRequest constructs an http.Request for the ResumeUpgradeRequest method
 func NewResumeUpgradeRequestRequest(server string, clusterId string, id string) (*http.Request, error) {
 	var err error
@@ -13495,6 +13666,47 @@ func NewResumeUpgradeRequestRequest(server string, clusterId string, id string) 
 	}
 
 	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-requests/%s/resume", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRunUpgradeRequestWithoutPausesRequest constructs an http.Request for the RunUpgradeRequestWithoutPauses method
+func NewRunUpgradeRequestWithoutPausesRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-requests/%s/run-without-pauses", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -16102,17 +16314,43 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	CancelUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*CancelUpgradeRequestResponse, error)
 
+	// PauseUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause (the `PauseUpgradeRequest` operationId) request.
+	//
+	// Pause an upgrade request after its current step: the request goes to step mode
+	// (pauseAfterEachStep). A step the agent is on, or begins before the pause reaches it, ends
+	// whole, its node given back, and then the request pauses; a request no agent runs yet pauses
+	// after its first step. From then on it pauses after each step until a caller runs it without
+	// pauses. A request in step mode already is returned as it is. A request that ended gets 409
+	// ended; one a caller asked to cancel, 409 cancelRequested; one whose agent has not said in its
+	// session that it runs upgrades in steps, 409 agentCannotStep.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PauseUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*PauseUpgradeRequestResponse, error)
+
 	// ResumeUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
 	//
 	// Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
-	// when it next asks for its requests, in the session the request was given to. If that session
-	// is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
-	// last reported it.
+	// (after the first worker's pause) or the next step (in step mode: exactly one, then it pauses
+	// again) when it next asks for its requests, in the session the request was given to. If that
+	// session is gone, a later session of the agent takes the request over, finishes a step it finds
+	// begun and pauses again before the next one, so that the resume may have to be given again.
 	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
 	// it is.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ResumeUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*ResumeUpgradeRequestResponse, error)
+
+	// RunUpgradeRequestWithoutPausesWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/run-without-pauses (the `RunUpgradeRequestWithoutPauses` operationId) request.
+	//
+	// Run the rest of an upgrade request without pauses: step mode ends (pauseAfterEachStep false),
+	// the pause after the first worker no longer comes (runsWithoutPauses), and a paused request goes
+	// back to running as a resume takes it. A request that runs without pauses already is returned as
+	// it is. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+	// one that is not paused and whose agent has not said in its session that it runs upgrades in
+	// steps, 409 agentCannotStep.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RunUpgradeRequestWithoutPausesWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*RunUpgradeRequestWithoutPausesResponse, error)
 
 	// GetUpgradeTargetsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
 	//
@@ -21150,6 +21388,96 @@ func (r CancelUpgradeRequestResponse) ContentType() string {
 	return ""
 }
 
+type PauseUpgradeRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeRequest
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *UpgradeProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PauseUpgradeRequestResponse) GetJSON200() *UpgradeRequest {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r PauseUpgradeRequestResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r PauseUpgradeRequestResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r PauseUpgradeRequestResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r PauseUpgradeRequestResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r PauseUpgradeRequestResponse) GetApplicationproblemJSON409() *UpgradeProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r PauseUpgradeRequestResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r PauseUpgradeRequestResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PauseUpgradeRequestResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PauseUpgradeRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PauseUpgradeRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PauseUpgradeRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ResumeUpgradeRequestResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -21234,6 +21562,96 @@ func (r ResumeUpgradeRequestResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ResumeUpgradeRequestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RunUpgradeRequestWithoutPausesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeRequest
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *UpgradeProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RunUpgradeRequestWithoutPausesResponse) GetJSON200() *UpgradeRequest {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RunUpgradeRequestWithoutPausesResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RunUpgradeRequestWithoutPausesResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RunUpgradeRequestWithoutPausesResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RunUpgradeRequestWithoutPausesResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RunUpgradeRequestWithoutPausesResponse) GetApplicationproblemJSON409() *UpgradeProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RunUpgradeRequestWithoutPausesResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r RunUpgradeRequestWithoutPausesResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r RunUpgradeRequestWithoutPausesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RunUpgradeRequestWithoutPausesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RunUpgradeRequestWithoutPausesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RunUpgradeRequestWithoutPausesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -25017,12 +25435,32 @@ func (c *ClientWithResponses) CancelUpgradeRequestWithResponse(ctx context.Conte
 	return ParseCancelUpgradeRequestResponse(rsp)
 }
 
+// PauseUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause (the `PauseUpgradeRequest` operationId) request.
+//
+// Pause an upgrade request after its current step: the request goes to step mode
+// (pauseAfterEachStep). A step the agent is on, or begins before the pause reaches it, ends
+// whole, its node given back, and then the request pauses; a request no agent runs yet pauses
+// after its first step. From then on it pauses after each step until a caller runs it without
+// pauses. A request in step mode already is returned as it is. A request that ended gets 409
+// ended; one a caller asked to cancel, 409 cancelRequested; one whose agent has not said in its
+// session that it runs upgrades in steps, 409 agentCannotStep.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PauseUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*PauseUpgradeRequestResponse, error) {
+	rsp, err := c.PauseUpgradeRequest(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePauseUpgradeRequestResponse(rsp)
+}
+
 // ResumeUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/resume (the `ResumeUpgradeRequest` operationId) request.
 //
 // Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
-// when it next asks for its requests, in the session the request was given to. If that session
-// is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
-// last reported it.
+// (after the first worker's pause) or the next step (in step mode: exactly one, then it pauses
+// again) when it next asks for its requests, in the session the request was given to. If that
+// session is gone, a later session of the agent takes the request over, finishes a step it finds
+// begun and pauses again before the next one, so that the resume may have to be given again.
 // Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
 // it is.
 //
@@ -25033,6 +25471,24 @@ func (c *ClientWithResponses) ResumeUpgradeRequestWithResponse(ctx context.Conte
 		return nil, err
 	}
 	return ParseResumeUpgradeRequestResponse(rsp)
+}
+
+// RunUpgradeRequestWithoutPausesWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/run-without-pauses (the `RunUpgradeRequestWithoutPauses` operationId) request.
+//
+// Run the rest of an upgrade request without pauses: step mode ends (pauseAfterEachStep false),
+// the pause after the first worker no longer comes (runsWithoutPauses), and a paused request goes
+// back to running as a resume takes it. A request that runs without pauses already is returned as
+// it is. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+// one that is not paused and whose agent has not said in its session that it runs upgrades in
+// steps, 409 agentCannotStep.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RunUpgradeRequestWithoutPausesWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*RunUpgradeRequestWithoutPausesResponse, error) {
+	rsp, err := c.RunUpgradeRequestWithoutPauses(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRunUpgradeRequestWithoutPausesResponse(rsp)
 }
 
 // GetUpgradeTargetsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
@@ -29653,6 +30109,81 @@ func ParseCancelUpgradeRequestResponse(rsp *http.Response) (*CancelUpgradeReques
 	return response, nil
 }
 
+// ParsePauseUpgradeRequestResponse parses an HTTP response from a PauseUpgradeRequestWithResponse call
+func ParsePauseUpgradeRequestResponse(rsp *http.Response) (*PauseUpgradeRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PauseUpgradeRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest UpgradeProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseResumeUpgradeRequestResponse parses an HTTP response from a ResumeUpgradeRequestWithResponse call
 func ParseResumeUpgradeRequestResponse(rsp *http.Response) (*ResumeUpgradeRequestResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -29662,6 +30193,81 @@ func ParseResumeUpgradeRequestResponse(rsp *http.Response) (*ResumeUpgradeReques
 	}
 
 	response := &ResumeUpgradeRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest UpgradeProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRunUpgradeRequestWithoutPausesResponse parses an HTTP response from a RunUpgradeRequestWithoutPausesWithResponse call
+func ParseRunUpgradeRequestWithoutPausesResponse(rsp *http.Response) (*RunUpgradeRequestWithoutPausesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RunUpgradeRequestWithoutPausesResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

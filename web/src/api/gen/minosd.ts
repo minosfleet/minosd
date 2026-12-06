@@ -5930,6 +5930,94 @@ export const useCancelUpgradeRequest = <TError = Problem | UpgradeProblem,
       return useMutation(getCancelUpgradeRequestMutationOptions(options), queryClient);
     }
 
+export const getPauseUpgradeRequestUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-requests/${id}/pause`
+}
+
+/**
+ * Pause an upgrade request after its current step: the request goes to step mode
+ * (pauseAfterEachStep). A step the agent is on, or begins before the pause reaches it, ends
+ * whole, its node given back, and then the request pauses; a request no agent runs yet pauses
+ * after its first step. From then on it pauses after each step until a caller runs it without
+ * pauses. A request in step mode already is returned as it is. A request that ended gets 409
+ * ended; one a caller asked to cancel, 409 cancelRequested; one whose agent has not said in its
+ * session that it runs upgrades in steps, 409 agentCannotStep.
+ */
+export const pauseUpgradeRequest = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequest> => {
+
+  return apiFetch<UpgradeRequest>(getPauseUpgradeRequestUrl(clusterId,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPauseUpgradeRequestMutationKey = () => ['pauseUpgradeRequest'] as const;
+
+export const getPauseUpgradeRequestMutationOptions = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseUpgradeRequest>>, TError,PauseUpgradeRequestMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof pauseUpgradeRequest>>, TError,PauseUpgradeRequestMutationVariables, TContext> => {
+
+const mutationKey = getPauseUpgradeRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof pauseUpgradeRequest>>, PauseUpgradeRequestMutationVariables> = (props) => {
+          const {clusterId,id} = props ?? {};
+
+          return  pauseUpgradeRequest(clusterId,id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PauseUpgradeRequestMutationResult = NonNullable<Awaited<ReturnType<typeof pauseUpgradeRequest>>>
+
+    export type PauseUpgradeRequestMutationError = Problem | UpgradeProblem
+    export type PauseUpgradeRequestMutationVariables = {clusterId: string;id: string}
+
+    /**
+ * Pause an upgrade request after its current step: the request goes to step mode
+ * (pauseAfterEachStep). A step the agent is on, or begins before the pause reaches it, ends
+ * whole, its node given back, and then the request pauses; a request no agent runs yet pauses
+ * after its first step. From then on it pauses after each step until a caller runs it without
+ * pauses. A request in step mode already is returned as it is. A request that ended gets 409
+ * ended; one a caller asked to cancel, 409 cancelRequested; one whose agent has not said in its
+ * session that it runs upgrades in steps, 409 agentCannotStep.
+ */
+export const usePauseUpgradeRequest = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseUpgradeRequest>>, TError,PauseUpgradeRequestMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof pauseUpgradeRequest>>,
+        TError,
+        PauseUpgradeRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPauseUpgradeRequestMutationOptions(options), queryClient);
+    }
+
 export const getResumeUpgradeRequestUrl = (clusterId: string,
     id: string,) => {
 
@@ -5941,9 +6029,10 @@ export const getResumeUpgradeRequestUrl = (clusterId: string,
 
 /**
  * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
- * when it next asks for its requests, in the session the request was given to. If that session
- * is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
- * last reported it.
+ * (after the first worker's pause) or the next step (in step mode: exactly one, then it pauses
+ * again) when it next asks for its requests, in the session the request was given to. If that
+ * session is gone, a later session of the agent takes the request over, finishes a step it finds
+ * begun and pauses again before the next one, so that the resume may have to be given again.
  * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
  * it is.
  */
@@ -5999,9 +6088,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
- * when it next asks for its requests, in the session the request was given to. If that session
- * is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
- * last reported it.
+ * (after the first worker's pause) or the next step (in step mode: exactly one, then it pauses
+ * again) when it next asks for its requests, in the session the request was given to. If that
+ * session is gone, a later session of the agent takes the request over, finishes a step it finds
+ * begun and pauses again before the next one, so that the resume may have to be given again.
  * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
  * it is.
  */
@@ -6014,6 +6104,92 @@ export const useResumeUpgradeRequest = <TError = Problem | UpgradeProblem,
         TContext
       > => {
       return useMutation(getResumeUpgradeRequestMutationOptions(options), queryClient);
+    }
+
+export const getRunUpgradeRequestWithoutPausesUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-requests/${id}/run-without-pauses`
+}
+
+/**
+ * Run the rest of an upgrade request without pauses: step mode ends (pauseAfterEachStep false),
+ * the pause after the first worker no longer comes (runsWithoutPauses), and a paused request goes
+ * back to running as a resume takes it. A request that runs without pauses already is returned as
+ * it is. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+ * one that is not paused and whose agent has not said in its session that it runs upgrades in
+ * steps, 409 agentCannotStep.
+ */
+export const runUpgradeRequestWithoutPauses = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequest> => {
+
+  return apiFetch<UpgradeRequest>(getRunUpgradeRequestWithoutPausesUrl(clusterId,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRunUpgradeRequestWithoutPausesMutationKey = () => ['runUpgradeRequestWithoutPauses'] as const;
+
+export const getRunUpgradeRequestWithoutPausesMutationOptions = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runUpgradeRequestWithoutPauses>>, TError,RunUpgradeRequestWithoutPausesMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof runUpgradeRequestWithoutPauses>>, TError,RunUpgradeRequestWithoutPausesMutationVariables, TContext> => {
+
+const mutationKey = getRunUpgradeRequestWithoutPausesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runUpgradeRequestWithoutPauses>>, RunUpgradeRequestWithoutPausesMutationVariables> = (props) => {
+          const {clusterId,id} = props ?? {};
+
+          return  runUpgradeRequestWithoutPauses(clusterId,id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RunUpgradeRequestWithoutPausesMutationResult = NonNullable<Awaited<ReturnType<typeof runUpgradeRequestWithoutPauses>>>
+
+    export type RunUpgradeRequestWithoutPausesMutationError = Problem | UpgradeProblem
+    export type RunUpgradeRequestWithoutPausesMutationVariables = {clusterId: string;id: string}
+
+    /**
+ * Run the rest of an upgrade request without pauses: step mode ends (pauseAfterEachStep false),
+ * the pause after the first worker no longer comes (runsWithoutPauses), and a paused request goes
+ * back to running as a resume takes it. A request that runs without pauses already is returned as
+ * it is. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+ * one that is not paused and whose agent has not said in its session that it runs upgrades in
+ * steps, 409 agentCannotStep.
+ */
+export const useRunUpgradeRequestWithoutPauses = <TError = Problem | UpgradeProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runUpgradeRequestWithoutPauses>>, TError,RunUpgradeRequestWithoutPausesMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof runUpgradeRequestWithoutPauses>>,
+        TError,
+        RunUpgradeRequestWithoutPausesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRunUpgradeRequestWithoutPausesMutationOptions(options), queryClient);
     }
 
 export const getGetUpgradeTargetsUrl = (clusterId: string,

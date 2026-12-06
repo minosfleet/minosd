@@ -394,6 +394,9 @@ type backend interface {
 	// at the end) is held to the hub's rules. An error says the request
 	// was not given, or the report was refused or not known.
 	ReportUpgrade(id string, phase memory.UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) error
+	// ReportUpgradeStep is ReportUpgrade with the step a pause waits
+	// before, which the agent names only with a pause.
+	ReportUpgradeStep(id string, phase memory.UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress, next *server.UpgradeStep) error
 	// SetAgentUpgrades stands in for the Hello of a new session of the
 	// agent saying, in the mode it said last, whether it runs upgrade
 	// requests.
@@ -406,6 +409,10 @@ type backend interface {
 	// for an agent that also says it runs upgrades of Kubernetes, as the
 	// manage agent of this release does.
 	SetAgentUpgradesKubernetes(clusterID string) error
+	// SetAgentUpgradesSteps is SetAgentUpgradesKubernetes for an agent
+	// that also says it runs upgrade requests in steps, as the manage agent
+	// of this release does.
+	SetAgentUpgradesSteps(clusterID string) error
 	// Advance moves on by d the clock the agent link's upgrade calls are
 	// judged by (in memory: the server's clock).
 	Advance(d time.Duration)

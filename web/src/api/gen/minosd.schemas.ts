@@ -4194,6 +4194,8 @@ export const UpgradeConflict = {
   UpgradeConflictAgentCannotUpgrade: 'agentCannotUpgrade',
   UpgradeConflictAgentCannotNameSchematic: 'agentCannotNameSchematic',
   UpgradeConflictAgentCannotUpgradeKubernetes: 'agentCannotUpgradeKubernetes',
+  UpgradeConflictAgentCannotStep: 'agentCannotStep',
+  UpgradeConflictCancelRequested: 'cancelRequested',
 } as const;
 
 /**
@@ -4267,7 +4269,7 @@ export const UpgradeNotChecked = {
 } as const;
 
 /**
- * Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it.
+ * Problem details of a refused upgrade request, cancel, resume, pause or run without pauses (409): conflict says which rule refused it.
  */
 export interface UpgradeProblem {
   /** A URI reference that identifies the problem type. */
@@ -4297,6 +4299,34 @@ export const UpgradeRelation = {
   UpgradeRelationNextMinor: 'nextMinor',
   UpgradeRelationOther: 'other',
 } as const;
+
+/**
+ * What a step of an upgrade request changes.
+ */
+export type UpgradeStepPart = typeof UpgradeStepPart[keyof typeof UpgradeStepPart];
+
+
+export const UpgradeStepPart = {
+  UpgradeStepMachine: 'machine',
+  UpgradeStepControlPlaneImages: 'controlPlaneImages',
+  UpgradeStepKubelet: 'kubelet',
+} as const;
+
+/**
+ * One step of an upgrade request: the machine it changes and what it changes there.
+ */
+export interface UpgradeStep {
+  /**
+     * The machine's address as the agent names it.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine: string;
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+  part: UpgradeStepPart;
+  [key: string]: unknown;
+}
 
 /**
  * Where an upgrade request is.
@@ -4395,6 +4425,23 @@ export interface UpgradeRequest {
   readonly drainTimeoutSeconds: number;
   /** The agent stops after the first worker (paused) until a caller resumes the request. */
   readonly pauseAfterFirstWorker: boolean;
+  /**
+     * The request runs in step mode: the agent pauses after each step (one machine taken whole; for
+     * kind kubernetes also one control plane's images, or one machine's kubelet), and a resume lets
+     * exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
+     * request was made so, or by a pause of a running request; cleared by a run without pauses.
+     */
+  readonly pauseAfterEachStep: boolean;
+  /**
+     * A caller asked to run the rest of the request without pauses: the agent pauses no more, after
+     * the first worker included, until a caller pauses the request again.
+     */
+  readonly runsWithoutPauses: boolean;
+  /**
+     * Present while the request is paused and the agent named the step that runs next, which a
+     * resume lets run. Absent from an agent of an earlier release.
+     */
+  readonly nextStep?: UpgradeStep;
   /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes. */
   readonly allowTwoControlPlanes: boolean;
   /**
@@ -4493,6 +4540,17 @@ export interface UpgradeRequestCreate {
   drainTimeoutSeconds?: number;
   /** Stop after the first worker until a caller resumes the request. */
   pauseAfterFirstWorker?: boolean;
+  /**
+     * Run in step mode: pause after each step until a caller resumes the request, which lets exactly
+     * one next step run. A step is one machine taken whole (kind talos: install, cordon, drain,
+     * reboot, checks, uncordon); for kind kubernetes, one machine's kubelet with its drain and
+     * uncordon, and, on a cluster of several control planes or whose agent runs on a control plane,
+     * first one step per control plane for its API server, controller manager, scheduler and
+     * kube-proxy field. Workers go one at a time; the agent's own machine stays last. The first step
+     * runs at once. Needs an agent that said in its session that it runs upgrades in steps
+     * (agentCannotStep otherwise).
+     */
+  pauseAfterEachStep?: boolean;
   /**
      * Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
      * Kind talos only: true with kind kubernetes, which reboots no machine, is refused (talosOnly).

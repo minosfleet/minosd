@@ -3682,7 +3682,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: A refused upgrade request, cancel or resume.
+          description: A refused upgrade request, cancel, resume, pause or run without pauses.
           content:
             application/problem+json:
               schema:
@@ -3894,7 +3894,80 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: A refused upgrade request, cancel or resume.
+          description: A refused upgrade request, cancel, resume, pause or run without pauses.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/UpgradeProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade requests
+  /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/pause:
+    post:
+      operationId: pauseUpgradeRequest
+      description: |-
+        Pause an upgrade request after its current step: the request goes to step mode
+        (pauseAfterEachStep). A step the agent is on, or begins before the pause reaches it, ends
+        whole, its node given back, and then the request pauses; a request no agent runs yet pauses
+        after its first step. From then on it pauses after each step until a caller runs it without
+        pauses. A request in step mode already is returned as it is. A request that ended gets 409
+        ended; one a caller asked to cancel, 409 cancelRequested; one whose agent has not said in its
+        session that it runs upgrades in steps, 409 agentCannotStep.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeRequest'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: A refused upgrade request, cancel, resume, pause or run without pauses.
           content:
             application/problem+json:
               schema:
@@ -3918,9 +3991,10 @@ paths:
       operationId: resumeUpgradeRequest
       description: |-
         Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
-        when it next asks for its requests, in the session the request was given to. If that session
-        is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
-        last reported it.
+        (after the first worker's pause) or the next step (in step mode: exactly one, then it pauses
+        again) when it next asks for its requests, in the session the request was given to. If that
+        session is gone, a later session of the agent takes the request over, finishes a step it finds
+        begun and pauses again before the next one, so that the resume may have to be given again.
         Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
         it is.
       parameters:
@@ -3966,7 +4040,79 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: A refused upgrade request, cancel or resume.
+          description: A refused upgrade request, cancel, resume, pause or run without pauses.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/UpgradeProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade requests
+  /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/run-without-pauses:
+    post:
+      operationId: runUpgradeRequestWithoutPauses
+      description: |-
+        Run the rest of an upgrade request without pauses: step mode ends (pauseAfterEachStep false),
+        the pause after the first worker no longer comes (runsWithoutPauses), and a paused request goes
+        back to running as a resume takes it. A request that runs without pauses already is returned as
+        it is. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+        one that is not paused and whose agent has not said in its session that it runs upgrades in
+        steps, 409 agentCannotStep.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeRequest'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: A refused upgrade request, cancel, resume, pause or run without pauses.
           content:
             application/problem+json:
               schema:
@@ -11404,6 +11550,8 @@ components:
         - agentCannotUpgrade
         - agentCannotNameSchematic
         - agentCannotUpgradeKubernetes
+        - agentCannotStep
+        - cancelRequested
       description: Why an upgrade request was not made, canceled or resumed (409).
       x-enum-varnames:
         - UpgradeConflictApplyOff
@@ -11416,6 +11564,8 @@ components:
         - UpgradeConflictAgentCannotUpgrade
         - UpgradeConflictAgentCannotNameSchematic
         - UpgradeConflictAgentCannotUpgradeKubernetes
+        - UpgradeConflictAgentCannotStep
+        - UpgradeConflictCancelRequested
     UpgradeCreateProblem:
       type: object
       required:
@@ -11529,7 +11679,7 @@ components:
           $ref: '#/components/schemas/UpgradeConflict'
       unevaluatedProperties:
         not: {}
-      description: 'Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it.'
+      description: 'Problem details of a refused upgrade request, cancel, resume, pause or run without pauses (409): conflict says which rule refused it.'
     UpgradeRelation:
       type: string
       enum:
@@ -11552,6 +11702,8 @@ components:
         - drain
         - drainTimeoutSeconds
         - pauseAfterFirstWorker
+        - pauseAfterEachStep
+        - runsWithoutPauses
         - allowTwoControlPlanes
         - schematicOverride
         - state
@@ -11610,6 +11762,26 @@ components:
         pauseAfterFirstWorker:
           type: boolean
           description: The agent stops after the first worker (paused) until a caller resumes the request.
+          readOnly: true
+        pauseAfterEachStep:
+          type: boolean
+          description: |-
+            The request runs in step mode: the agent pauses after each step (one machine taken whole; for
+            kind kubernetes also one control plane's images, or one machine's kubelet), and a resume lets
+            exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
+            request was made so, or by a pause of a running request; cleared by a run without pauses.
+          readOnly: true
+        runsWithoutPauses:
+          type: boolean
+          description: |-
+            A caller asked to run the rest of the request without pauses: the agent pauses no more, after
+            the first worker included, until a caller pauses the request again.
+          readOnly: true
+        nextStep:
+          $ref: '#/components/schemas/UpgradeStep'
+          description: |-
+            Present while the request is paused and the agent named the step that runs next, which a
+            resume lets run. Absent from an agent of an earlier release.
           readOnly: true
         allowTwoControlPlanes:
           type: boolean
@@ -11772,6 +11944,18 @@ components:
           type: boolean
           description: Stop after the first worker until a caller resumes the request.
           default: false
+        pauseAfterEachStep:
+          type: boolean
+          description: |-
+            Run in step mode: pause after each step until a caller resumes the request, which lets exactly
+            one next step run. A step is one machine taken whole (kind talos: install, cordon, drain,
+            reboot, checks, uncordon); for kind kubernetes, one machine's kubelet with its drain and
+            uncordon, and, on a cluster of several control planes or whose agent runs on a control plane,
+            first one step per control plane for its API server, controller manager, scheduler and
+            kube-proxy field. Workers go one at a time; the agent's own machine stays last. The first step
+            runs at once. Needs an agent that said in its session that it runs upgrades in steps
+            (agentCannotStep otherwise).
+          default: false
         allowTwoControlPlanes:
           type: boolean
           description: |-
@@ -11869,6 +12053,36 @@ components:
         - UpgradeDone
         - UpgradeFailed
         - UpgradeCanceled
+    UpgradeStep:
+      type: object
+      required:
+        - machine
+        - part
+      properties:
+        machine:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The machine's address as the agent names it.
+        machineId:
+          type: string
+          description: The hub's id of the machine, when the cluster's view has a machine at that address.
+        part:
+          $ref: '#/components/schemas/UpgradeStepPart'
+      unevaluatedProperties:
+        not: {}
+      description: 'One step of an upgrade request: the machine it changes and what it changes there.'
+    UpgradeStepPart:
+      type: string
+      enum:
+        - machine
+        - controlPlaneImages
+        - kubelet
+      description: What a step of an upgrade request changes.
+      x-enum-varnames:
+        - UpgradeStepMachine
+        - UpgradeStepControlPlaneImages
+        - UpgradeStepKubelet
     UpgradeTarget:
       type: object
       required:

@@ -1068,7 +1068,7 @@ func Run(t *testing.T, d Dialect) {
 				schematic bool
 				want      int64
 			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
-				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, c.schematic, false); err != nil {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, c.schematic, false, false); err != nil {
 					return err
 				}
 				got, err := q.GetCluster(ctx, "cl-1")
@@ -1126,7 +1126,7 @@ func Run(t *testing.T, d Dialect) {
 				kubernetes bool
 				want       int64
 			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
-				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, c.kubernetes); err != nil {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, c.kubernetes, false); err != nil {
 					return err
 				}
 				got, err := q.GetCluster(ctx, "cl-1")
@@ -1135,6 +1135,67 @@ func Run(t *testing.T, d Dialect) {
 				}
 				if got.AgentUpgradesEpoch != c.epoch || got.AgentUpgradeKubernetesEpoch != c.want || got.AgentUpgradeSchematicEpoch != 0 {
 					t.Errorf("epoch %d, kubernetes %v: %d, %d, schematic %d", c.epoch, c.kubernetes, got.AgentUpgradesEpoch, got.AgentUpgradeKubernetesEpoch, got.AgentUpgradeSchematicEpoch)
+				}
+			}
+			return nil
+		})
+	})
+
+	t.Run("an upgrade request keeps its step mode and the step a pause waits before; the agent's word for steps is its session's", func(t *testing.T) {
+		s := d.Open(t)
+		ctx := context.Background()
+		req := func(id string) store.UpgradeRequest {
+			return store.UpgradeRequest{ID: id, ClusterID: "cl-1", Kind: "kubernetes", ToVersion: "v1.37.2", Drain: true, DrainTimeoutSeconds: 600,
+				State: "pending", RequestedByKind: "user", RequestedByID: ns("us-1"), CreatedAt: 1, UpdatedAt: 1, Machines: "[]"}
+		}
+		stepped := req("up-steps")
+		stepped.PauseAfterEachStep = true
+		write(t, s, func(q store.Queries) error {
+			if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
+				return err
+			}
+			return q.InsertUpgradeRequest(ctx, stepped)
+		})
+		stepped.State, stepped.WithoutPauses, stepped.NextMachine, stepped.NextPart = "paused", true, ns("10.5.0.3"), ns("controlPlaneImages")
+		write(t, s, func(q store.Queries) error {
+			ok, err := q.UpdateUpgradeRequest(ctx, stepped)
+			if !ok && err == nil {
+				t.Error("the request was not found")
+			}
+			return err
+		})
+		read(t, s, func(q store.Queries) error {
+			got, err := q.GetUpgradeRequest(ctx, "up-steps")
+			same(t, "a request in steps, paused before a step", got, stepped)
+			return err
+		})
+		for name, bad := range map[string]func(r *store.UpgradeRequest){
+			"another part":   func(r *store.UpgradeRequest) { r.NextPart = ns("etcd") },
+			"an empty part":  func(r *store.UpgradeRequest) { r.NextPart = ns("") },
+			"an empty step":  func(r *store.UpgradeRequest) { r.NextMachine = ns("") },
+			"a long machine": func(r *store.UpgradeRequest) { r.NextMachine = ns(strings.Repeat("a", 65)) },
+		} {
+			r := req("up-bad")
+			bad(&r)
+			if err := s.Write(ctx, func(q store.Queries) error { return q.InsertUpgradeRequest(ctx, r) }); err == nil {
+				t.Errorf("a request with %s was kept", name)
+			}
+		}
+		write(t, s, func(q store.Queries) error {
+			for _, c := range []struct {
+				epoch int64
+				steps bool
+				want  int64
+			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, false, c.steps); err != nil {
+					return err
+				}
+				got, err := q.GetCluster(ctx, "cl-1")
+				if err != nil {
+					return err
+				}
+				if got.AgentUpgradesEpoch != c.epoch || got.AgentUpgradeStepsEpoch != c.want || got.AgentUpgradeKubernetesEpoch != 0 || got.AgentUpgradeSchematicEpoch != 0 {
+					t.Errorf("epoch %d, steps %v: %d, %d", c.epoch, c.steps, got.AgentUpgradesEpoch, got.AgentUpgradeStepsEpoch)
 				}
 			}
 			return nil
@@ -2362,10 +2423,20 @@ func KindMigration(t *testing.T, before func(t *testing.T) (store.Store, func(st
 		if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
 			return err
 		}
-		return q.InsertUpgradeRequest(ctx, talos)
+		return nil
 	})
-	// The store's own query names the new column: the words of an agent of
-	// the earlier schema are written as that schema has them.
+	// The store's own queries name the later columns: the request and the
+	// words of an agent of the earlier schema are written as that schema
+	// has them.
+	if err := exec(`INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain,
+		drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id,
+		canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked,
+		agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because)
+		VALUES ('up-old', 'cl-1', 'talos', 'v1.14.7', TRUE, '["10.0.0.2"]', '10%', TRUE, 900, TRUE, TRUE, 'failed', 'refused', TRUE, 'user', 'us-1',
+		'token', 'tk-1', 1, 9, 2, 3, 4, 5, 6, '[{"machine":"10.0.0.2","controlPlane":true,"state":"failed"}]', TRUE, TRUE, 7, '["10.0.0.2"]',
+		TRUE, TRUE, TRUE, '` + schematic + `', TRUE, 4, 'signatureMissing')`); err != nil {
+		t.Fatal(err)
+	}
 	if err := exec(`UPDATE clusters SET agent_upgrades = TRUE, agent_upgrades_epoch = 5, agent_upgrade_schematic_epoch = 5 WHERE id = 'cl-1'`); err != nil {
 		t.Fatal(err)
 	}
@@ -2377,8 +2448,8 @@ func KindMigration(t *testing.T, before func(t *testing.T) (store.Store, func(st
 		got, err := q.GetUpgradeRequest(ctx, "up-old")
 		same(t, "a request of kind talos kept across the migration", got, talos)
 		c, cerr := q.GetCluster(ctx, "cl-1")
-		if c.AgentUpgradesEpoch != 5 || c.AgentUpgradeSchematicEpoch != 5 || c.AgentUpgradeKubernetesEpoch != 0 {
-			t.Errorf("the cluster's words after the migration: %d, %d, %d", c.AgentUpgradesEpoch, c.AgentUpgradeSchematicEpoch, c.AgentUpgradeKubernetesEpoch)
+		if c.AgentUpgradesEpoch != 5 || c.AgentUpgradeSchematicEpoch != 5 || c.AgentUpgradeKubernetesEpoch != 0 || c.AgentUpgradeStepsEpoch != 0 {
+			t.Errorf("the cluster's words after the migration: %d, %d, %d, %d", c.AgentUpgradesEpoch, c.AgentUpgradeSchematicEpoch, c.AgentUpgradeKubernetesEpoch, c.AgentUpgradeStepsEpoch)
 		}
 		return errors.Join(err, cerr)
 	})

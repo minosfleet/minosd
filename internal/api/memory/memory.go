@@ -89,6 +89,9 @@ type Server struct {
 	// agentKubernetes are the clusters whose agent also said that it runs
 	// upgrades of Kubernetes (SetAgentUpgradesKubernetes only).
 	agentKubernetes map[string]bool
+	// agentSteps are the clusters whose agent also said that it runs
+	// upgrade requests in steps.
+	agentSteps map[string]bool
 	// talosVersions is the list of Talos versions the upgrade targets
 	// offer: TalosVersions, fixed.
 	talosVersions upgradetargets.Source
@@ -190,6 +193,7 @@ func New(refreshStep time.Duration) *Server {
 		agentUpgrades:   map[string]bool{},
 		agentSchematic:  map[string]bool{},
 		agentKubernetes: map[string]bool{},
+		agentSteps:      map[string]bool{},
 		upgradeResumes:  map[string]bool{},
 		upgradeRuns:     map[string]*upgradeRun{},
 		upgradeSessions: map[string]int{},

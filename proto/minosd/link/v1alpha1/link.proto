@@ -255,6 +255,18 @@ message HelloRequest {
   // The manage agent of this release says it; the observe agent never
   // does. A hub that does not know the field ignores it.
   bool upgrade_kubernetes = 15;
+
+  // Only with upgrade_requests: the agent runs upgrade requests in steps
+  // (UpgradeOffer.pauses and UpgradeProgressTaken.pauses UPGRADE_PAUSES_EACH_STEP):
+  // it pauses between two steps, names the next one (UpgradeProgressRequest.next)
+  // and lets only the step a resume names run. The hub records it with
+  // upgrade_requests, takes a request in step mode, a pause or a run without
+  // pauses only while the session whose Hello said both is the cluster's, and
+  // offers a request in step mode to no other session: an agent that does not
+  // know the field would run it without its pauses. The manage agent of this
+  // release says it; the observe agent never does. A hub that does not know
+  // the field ignores it.
+  bool upgrade_steps = 16;
 }
 
 message HelloResponse {
@@ -716,10 +728,11 @@ message ApplyPollResponse {
     // upgrade_requests, while no apply request or agent update of the
     // cluster is open.
     UpgradeOffer upgrade = 6;
-    // The upgrade request the agent paused after its first worker was
-    // resumed by a caller: go on with the next workers. Given only to the
-    // session the request was offered in, until the agent reports that it
-    // goes on (UPGRADE_PHASE_RUNNING) or that the run ended.
+    // The upgrade request the agent paused was resumed by a caller: go on
+    // with the next workers, or, in step mode, with the one step the resume
+    // names. Given only to the session the request was offered in, until the
+    // agent reports that it goes on (UPGRADE_PHASE_RUNNING) or that the run
+    // ended.
     UpgradeResume upgrade_resume = 7;
   }
 }
@@ -818,12 +831,60 @@ message UpgradeOffer {
   // refuses such a machine (schematicNotAcknowledged) before any machine
   // changes. Never without schematic.
   bool schematic_override = 15;
+  // The request's pauses as they stand: UPGRADE_PAUSES_EACH_STEP for a
+  // request in step mode, UPGRADE_PAUSES_NONE for one a caller runs without
+  // pauses (the pause after the first worker no more), UPGRADE_PAUSES_AS_ASKED
+  // otherwise. UNSPECIFIED, from a hub that does not know the field, is
+  // as asked. Each step only to a session whose Hello said upgrade_steps.
+  // In a takeover of a request in step mode the agent ends a step it finds
+  // begun and pauses before the next one.
+  UpgradePauses pauses = 16;
+}
+
+// How an upgrade request pauses, as a caller last set it.
+enum UpgradePauses {
+  // Not said: a hub that does not know the field. The request's pauses
+  // stay as the offer gave them.
+  UPGRADE_PAUSES_UNSPECIFIED = 0;
+  // As the request asked when it was made: after the first worker when
+  // pause_after_first_worker says so, and not between steps.
+  UPGRADE_PAUSES_AS_ASKED = 1;
+  // Step mode: a pause before each step after the first, the pause after
+  // the first worker included in it.
+  UPGRADE_PAUSES_EACH_STEP = 2;
+  // A caller ran the rest without pauses: no pause of any kind.
+  UPGRADE_PAUSES_NONE = 3;
+}
+
+// What a step of an upgrade request changes.
+enum UpgradeStepPart {
+  UPGRADE_STEP_PART_UNSPECIFIED = 0;
+  // The machine whole.
+  UPGRADE_STEP_PART_MACHINE = 1;
+  // A Kubernetes request: a control plane's API server, controller
+  // manager, scheduler and kube-proxy field, without its kubelet.
+  UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES = 2;
+  // A Kubernetes request: a machine's kubelet, with its drain and uncordon.
+  UPGRADE_STEP_PART_KUBELET = 3;
+}
+
+// One step of an upgrade run: the machine, by the address a snapshot names
+// it by, and what the step changes there.
+message UpgradeStep {
+  string machine = 1;
+  UpgradeStepPart part = 2;
 }
 
 // A caller resumed the upgrade request the agent paused.
 message UpgradeResume {
   // The request, as its offer named it.
   string request = 1;
+  // The step the resume lets run: the one the agent named when it paused
+  // (UpgradeProgressRequest.next). An agent goes on only for a resume that
+  // names the step it paused before, or names none (a hub of an earlier
+  // release, whose only pause is the one after the first worker): a resume
+  // given for an earlier pause never lets a later step run.
+  UpgradeStep next = 2;
 }
 
 // An agent update the owner asked for through the API: the agent changes
@@ -1061,8 +1122,11 @@ enum UpgradePhase {
   UPGRADE_PHASE_UNSPECIFIED = 0;
   // The agent runs the request: the machines so far.
   UPGRADE_PHASE_RUNNING = 1;
-  // The agent stopped after the first worker, as the request asked, and
-  // waits for the resume (ApplyPollResponse.upgrade_resume) or a stop.
+  // The agent stopped after the first worker, as the request asked, or
+  // between two steps (step mode), and waits for the resume
+  // (ApplyPollResponse.upgrade_resume) or a stop. While it is paused no node
+  // is cordoned by the run, no drain runs and no change of a machine is
+  // being tried.
   UPGRADE_PHASE_PAUSED = 2;
   // The run ended: every machine as it ended, and why it ended.
   UPGRADE_PHASE_ENDED = 3;
@@ -1142,6 +1206,10 @@ message UpgradeProgressRequest {
   // order they come, as before; once the hub took a revision in the
   // session, a report of 0 is not higher.
   uint64 revision = 8;
+  // Only with UPGRADE_PHASE_PAUSED: the step that runs next, which a resume
+  // lets run; its machine is one of the report's. Empty from an agent of an
+  // earlier release. The hub keeps it and names it in the resume.
+  UpgradeStep next = 9;
 }
 
 message UpgradeProgressResponse {
@@ -1160,6 +1228,10 @@ message UpgradeProgressTaken {
   // The request was canceled, or the hub no longer follows it: the agent
   // begins no further machine, ends the one it is on, and reports its end.
   bool stop = 1;
+  // The request's pauses as they stand now (UpgradeOffer.pauses): a caller
+  // may pause a running request or run it without pauses. The agent reads
+  // them before each step; UNSPECIFIED keeps what it knows.
+  UpgradePauses pauses = 2;
 }
 
 message UpgradeUnknown {}

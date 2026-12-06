@@ -48,7 +48,7 @@ func (q *Queries) DeleteUpgradeRequestsBeyond(ctx context.Context, arg DeleteUpg
 }
 
 const getUpgradeRequest = `-- name: GetUpgradeRequest :one
-SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because FROM upgrade_requests WHERE id = $1
+SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because, pause_after_each_step, without_pauses, next_machine, next_part FROM upgrade_requests WHERE id = $1
 `
 
 func (q *Queries) GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error) {
@@ -92,6 +92,10 @@ func (q *Queries) GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequ
 		&i.SchematicOverride,
 		&i.Revision,
 		&i.RefusedBecause,
+		&i.PauseAfterEachStep,
+		&i.WithoutPauses,
+		&i.NextMachine,
+		&i.NextPart,
 	)
 	return i, err
 }
@@ -99,8 +103,9 @@ func (q *Queries) GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequ
 const insertUpgradeRequest = `-- name: InsertUpgradeRequest :exec
 INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,
     cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at,
-    frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37)
+    frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because,
+    pause_after_each_step, without_pauses, next_machine, next_part)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41)
 `
 
 type InsertUpgradeRequestParams struct {
@@ -141,6 +146,10 @@ type InsertUpgradeRequestParams struct {
 	SchematicOverride     bool
 	Revision              int64
 	RefusedBecause        sql.NullString
+	PauseAfterEachStep    bool
+	WithoutPauses         bool
+	NextMachine           sql.NullString
+	NextPart              sql.NullString
 }
 
 func (q *Queries) InsertUpgradeRequest(ctx context.Context, arg InsertUpgradeRequestParams) error {
@@ -182,12 +191,16 @@ func (q *Queries) InsertUpgradeRequest(ctx context.Context, arg InsertUpgradeReq
 		arg.SchematicOverride,
 		arg.Revision,
 		arg.RefusedBecause,
+		arg.PauseAfterEachStep,
+		arg.WithoutPauses,
+		arg.NextMachine,
+		arg.NextPart,
 	)
 	return err
 }
 
 const listHeldUpgradeRequestsOfCluster = `-- name: ListHeldUpgradeRequestsOfCluster :many
-SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because FROM upgrade_requests
+SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because, pause_after_each_step, without_pauses, next_machine, next_part FROM upgrade_requests
 WHERE cluster_id = $1 AND state IN ('done', 'failed', 'canceled') AND agent_ended = FALSE AND started_at IS NOT NULL
     AND ended_at >= $2
 ORDER BY created_at, id
@@ -245,6 +258,10 @@ func (q *Queries) ListHeldUpgradeRequestsOfCluster(ctx context.Context, arg List
 			&i.SchematicOverride,
 			&i.Revision,
 			&i.RefusedBecause,
+			&i.PauseAfterEachStep,
+			&i.WithoutPauses,
+			&i.NextMachine,
+			&i.NextPart,
 		); err != nil {
 			return nil, err
 		}
@@ -260,7 +277,7 @@ func (q *Queries) ListHeldUpgradeRequestsOfCluster(ctx context.Context, arg List
 }
 
 const listOpenUpgradeRequests = `-- name: ListOpenUpgradeRequests :many
-SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because FROM upgrade_requests WHERE state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id
+SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because, pause_after_each_step, without_pauses, next_machine, next_part FROM upgrade_requests WHERE state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id
 `
 
 func (q *Queries) ListOpenUpgradeRequests(ctx context.Context) ([]UpgradeRequest, error) {
@@ -310,6 +327,10 @@ func (q *Queries) ListOpenUpgradeRequests(ctx context.Context) ([]UpgradeRequest
 			&i.SchematicOverride,
 			&i.Revision,
 			&i.RefusedBecause,
+			&i.PauseAfterEachStep,
+			&i.WithoutPauses,
+			&i.NextMachine,
+			&i.NextPart,
 		); err != nil {
 			return nil, err
 		}
@@ -325,7 +346,7 @@ func (q *Queries) ListOpenUpgradeRequests(ctx context.Context) ([]UpgradeRequest
 }
 
 const listOpenUpgradeRequestsOfCluster = `-- name: ListOpenUpgradeRequestsOfCluster :many
-SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because FROM upgrade_requests WHERE cluster_id = $1 AND state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id
+SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because, pause_after_each_step, without_pauses, next_machine, next_part FROM upgrade_requests WHERE cluster_id = $1 AND state IN ('pending', 'sent', 'running', 'paused') ORDER BY created_at, id
 `
 
 func (q *Queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterID string) ([]UpgradeRequest, error) {
@@ -375,6 +396,10 @@ func (q *Queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterI
 			&i.SchematicOverride,
 			&i.Revision,
 			&i.RefusedBecause,
+			&i.PauseAfterEachStep,
+			&i.WithoutPauses,
+			&i.NextMachine,
+			&i.NextPart,
 		); err != nil {
 			return nil, err
 		}
@@ -390,7 +415,7 @@ func (q *Queries) ListOpenUpgradeRequestsOfCluster(ctx context.Context, clusterI
 }
 
 const listUpgradeRequests = `-- name: ListUpgradeRequests :many
-SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because FROM upgrade_requests WHERE cluster_id = $1 ORDER BY created_at, id
+SELECT id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at, frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because, pause_after_each_step, without_pauses, next_machine, next_part FROM upgrade_requests WHERE cluster_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]UpgradeRequest, error) {
@@ -440,6 +465,10 @@ func (q *Queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]
 			&i.SchematicOverride,
 			&i.Revision,
 			&i.RefusedBecause,
+			&i.PauseAfterEachStep,
+			&i.WithoutPauses,
+			&i.NextMachine,
+			&i.NextPart,
 		); err != nil {
 			return nil, err
 		}
@@ -455,7 +484,7 @@ func (q *Queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]
 }
 
 const setClusterAgentUpgrades = `-- name: SetClusterAgentUpgrades :execrows
-UPDATE clusters SET agent_upgrades = $1, agent_upgrades_epoch = $2, agent_upgrade_schematic_epoch = $3, agent_upgrade_kubernetes_epoch = $4 WHERE id = $5
+UPDATE clusters SET agent_upgrades = $1, agent_upgrades_epoch = $2, agent_upgrade_schematic_epoch = $3, agent_upgrade_kubernetes_epoch = $4, agent_upgrade_steps_epoch = $5 WHERE id = $6
 `
 
 type SetClusterAgentUpgradesParams struct {
@@ -463,6 +492,7 @@ type SetClusterAgentUpgradesParams struct {
 	AgentUpgradesEpoch          int64
 	AgentUpgradeSchematicEpoch  int64
 	AgentUpgradeKubernetesEpoch int64
+	AgentUpgradeStepsEpoch      int64
 	ID                          string
 }
 
@@ -472,6 +502,7 @@ func (q *Queries) SetClusterAgentUpgrades(ctx context.Context, arg SetClusterAge
 		arg.AgentUpgradesEpoch,
 		arg.AgentUpgradeSchematicEpoch,
 		arg.AgentUpgradeKubernetesEpoch,
+		arg.AgentUpgradeStepsEpoch,
 		arg.ID,
 	)
 	if err != nil {
@@ -482,33 +513,38 @@ func (q *Queries) SetClusterAgentUpgrades(ctx context.Context, arg SetClusterAge
 
 const updateUpgradeRequest = `-- name: UpdateUpgradeRequest :execrows
 UPDATE upgrade_requests SET state = $1, reason = $2, cancel_requested = $3, canceled_by_kind = $4, canceled_by_id = $5, updated_at = $6, sent_at = $7, sent_epoch = $8, started_at = $9, heard_at = $10, ended_at = $11, machines = $12, resume_asked = $13, agent_ended = $14, cancel_at = $15,
-    frozen_machines = $16, resumed = $17, takeover_sent = $18, pause_held = $19, revision = $20, refused_because = $21
-WHERE id = $22
+    frozen_machines = $16, resumed = $17, takeover_sent = $18, pause_held = $19, revision = $20, refused_because = $21,
+    pause_after_each_step = $22, without_pauses = $23, next_machine = $24, next_part = $25
+WHERE id = $26
 `
 
 type UpdateUpgradeRequestParams struct {
-	State           string
-	Reason          sql.NullString
-	CancelRequested bool
-	CanceledByKind  sql.NullString
-	CanceledByID    sql.NullString
-	UpdatedAt       int64
-	SentAt          sql.NullInt64
-	SentEpoch       sql.NullInt64
-	StartedAt       sql.NullInt64
-	HeardAt         sql.NullInt64
-	EndedAt         sql.NullInt64
-	Machines        string
-	ResumeAsked     bool
-	AgentEnded      bool
-	CancelAt        sql.NullInt64
-	FrozenMachines  sql.NullString
-	Resumed         bool
-	TakeoverSent    bool
-	PauseHeld       bool
-	Revision        int64
-	RefusedBecause  sql.NullString
-	ID              string
+	State              string
+	Reason             sql.NullString
+	CancelRequested    bool
+	CanceledByKind     sql.NullString
+	CanceledByID       sql.NullString
+	UpdatedAt          int64
+	SentAt             sql.NullInt64
+	SentEpoch          sql.NullInt64
+	StartedAt          sql.NullInt64
+	HeardAt            sql.NullInt64
+	EndedAt            sql.NullInt64
+	Machines           string
+	ResumeAsked        bool
+	AgentEnded         bool
+	CancelAt           sql.NullInt64
+	FrozenMachines     sql.NullString
+	Resumed            bool
+	TakeoverSent       bool
+	PauseHeld          bool
+	Revision           int64
+	RefusedBecause     sql.NullString
+	PauseAfterEachStep bool
+	WithoutPauses      bool
+	NextMachine        sql.NullString
+	NextPart           sql.NullString
+	ID                 string
 }
 
 func (q *Queries) UpdateUpgradeRequest(ctx context.Context, arg UpdateUpgradeRequestParams) (int64, error) {
@@ -534,6 +570,10 @@ func (q *Queries) UpdateUpgradeRequest(ctx context.Context, arg UpdateUpgradeReq
 		arg.PauseHeld,
 		arg.Revision,
 		arg.RefusedBecause,
+		arg.PauseAfterEachStep,
+		arg.WithoutPauses,
+		arg.NextMachine,
+		arg.NextPart,
 		arg.ID,
 	)
 	if err != nil {

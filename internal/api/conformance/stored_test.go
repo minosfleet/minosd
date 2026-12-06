@@ -551,18 +551,22 @@ func (s *storedHub) upgradeNow() time.Time { return time.Now().UTC().Add(s.upgra
 func (s *storedHub) Advance(d time.Duration) { s.upgradeLater += d }
 
 func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
-	return s.setAgentUpgrades(clusterID, upgrades, true, false)
+	return s.setAgentUpgrades(clusterID, upgrades, true, false, false)
 }
 
 func (s *storedHub) SetAgentUpgradesNoSchematic(clusterID string) error {
-	return s.setAgentUpgrades(clusterID, true, false, false)
+	return s.setAgentUpgrades(clusterID, true, false, false, false)
 }
 
 func (s *storedHub) SetAgentUpgradesKubernetes(clusterID string) error {
-	return s.setAgentUpgrades(clusterID, true, true, true)
+	return s.setAgentUpgrades(clusterID, true, true, true, false)
 }
 
-func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic, kubernetes bool) error {
+func (s *storedHub) SetAgentUpgradesSteps(clusterID string) error {
+	return s.setAgentUpgrades(clusterID, true, true, true, true)
+}
+
+func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic, kubernetes, steps bool) error {
 	ctx := context.Background()
 	return s.storedWrite(func(q store.Queries) (func(), error) {
 		c, err := q.GetCluster(ctx, clusterID)
@@ -586,7 +590,7 @@ func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic, kube
 		if s.upgradeEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
 			return nil, err
 		}
-		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, schematic, kubernetes, s.upgradeNow())
+		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, schematic, kubernetes, steps, s.upgradeNow())
 	})
 }
 
@@ -594,6 +598,11 @@ func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic, kube
 // pending request is offered in the poll of the agent's session, and the
 // machines are reported in phase, with reason at the end.
 func (s *storedHub) ReportUpgrade(id string, phase memory.UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) error {
+	return s.ReportUpgradeStep(id, phase, reason, machines, nil)
+}
+
+// ReportUpgradeStep is ReportUpgrade with the step a pause waits before.
+func (s *storedHub) ReportUpgradeStep(id string, phase memory.UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress, next *server.UpgradeStep) error {
 	ctx := context.Background()
 	var r store.UpgradeRequest
 	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
@@ -617,6 +626,14 @@ func (s *storedHub) ReportUpgrade(id string, phase memory.UpgradePhase, reason s
 		return errors.New("the upgrade request was not offered")
 	}
 	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(s.upgradeEpoch), Stream: "s", Request: id, Reason: string(reason)}
+	if next != nil {
+		parts := map[server.UpgradeStepPart]linkv1alpha1.UpgradeStepPart{
+			server.UpgradeStepMachine:            linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE,
+			server.UpgradeStepControlPlaneImages: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES,
+			server.UpgradeStepKubelet:            linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET,
+		}
+		req.Next = &linkv1alpha1.UpgradeStep{Machine: next.Machine, Part: parts[next.Part]}
+	}
 	switch phase {
 	case memory.UpgradePhaseRunning:
 		req.Phase = linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING
@@ -647,7 +664,7 @@ func (s *storedHub) ReportUpgrade(id string, phase memory.UpgradePhase, reason s
 	}
 	known := false
 	if err := s.storedWrite(func(q store.Queries) (func(), error) {
-		k, _, announce, err := link.Progress(ctx, q, r.ClusterID, req, s.upgradeNow())
+		k, _, _, announce, err := link.Progress(ctx, q, r.ClusterID, req, s.upgradeNow())
 		known = k
 		return announce, err
 	}); err != nil {

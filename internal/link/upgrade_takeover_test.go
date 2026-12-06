@@ -84,7 +84,7 @@ func TestARunningUpgradeIsTakenOverByTheNextSession(t *testing.T) {
 	link := &apiserver.UpgradeLink{}
 	var known bool
 	s.write(func(ctx context.Context, q store.Queries) (err error) {
-		known, _, _, err = link.Progress(ctx, q, "cl-1", upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done")), s.now())
+		known, _, _, _, err = link.Progress(ctx, q, "cl-1", upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "done"), upStep(upWorker, false, "done")), s.now())
 		return err
 	})
 	if r := s.upgradeRow(upA); known || r.Machines != kept.Machines || r.UpdatedAt != kept.UpdatedAt {
@@ -239,7 +239,7 @@ func TestAnUpgradeTheHubEndedHoldsTheCluster(t *testing.T) {
 		// the active one on the link).
 		link := &apiserver.UpgradeLink{}
 		s.write(func(ctx context.Context, q store.Queries) error {
-			_, _, _, err := link.Progress(ctx, q, "cl-1", upgradeOf(e, "s1", upA, upEnded, "canceled", upStep(upCP, true, "done"), upStep(upWorker, false, "skipped")), s.now())
+			_, _, _, _, err := link.Progress(ctx, q, "cl-1", upgradeOf(e, "s1", upA, upEnded, "canceled", upStep(upCP, true, "done"), upStep(upWorker, false, "skipped")), s.now())
 			return err
 		})
 		if r := s.upgradeRow(upA); !r.AgentEnded {

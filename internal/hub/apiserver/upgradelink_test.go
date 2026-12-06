@@ -73,8 +73,9 @@ func TestTheStoresUpgradeWordsAreTheContracts(t *testing.T) {
 }
 
 // A read shows at once the end a request came to by waiting: pending past
-// its bound, notTaken; given and unheard past its bound, agentLost; each
-// at the moment its bound ran out. Before the bound, as it is.
+// its bound, notTaken; given and unheard past its bound, agentLost, except a
+// pause nobody canceled; each at the moment its bound ran out. Before the
+// bound, as it is.
 func TestAReadShowsTheEndOfARequestThatWaited(t *testing.T) {
 	created := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	row := func(state string, heard time.Time) store.UpgradeRequest {
@@ -87,6 +88,10 @@ func TestAReadShowsTheEndOfARequestThatWaited(t *testing.T) {
 		return r
 	}
 	heard := created.Add(5 * time.Minute)
+	canceled := func(r store.UpgradeRequest) store.UpgradeRequest {
+		r.CancelRequested, r.CancelAt, r.DrainTimeoutSeconds = true, sql.NullInt64{Int64: store.Micros(heard), Valid: true}, 600
+		return r
+	}
 	for name, c := range map[string]struct {
 		r      store.UpgradeRequest
 		at     time.Time
@@ -94,11 +99,15 @@ func TestAReadShowsTheEndOfARequestThatWaited(t *testing.T) {
 		reason server.UpgradeRequestReason
 		ended  time.Time
 	}{
-		"pending, before":  {row("pending", time.Time{}), created.Add(UpgradeNotTaken - time.Microsecond), server.UpgradePending, "", time.Time{}},
-		"pending, after":   {row("pending", time.Time{}), created.Add(time.Hour), server.UpgradeFailed, server.UpgradeReasonNotTaken, created.Add(UpgradeNotTaken)},
-		"running, before":  {row("running", heard), heard.Add(ApplyLost - time.Microsecond), server.UpgradeRunning, "", time.Time{}},
-		"running, after":   {row("running", heard), heard.Add(time.Hour), server.UpgradeFailed, server.UpgradeReasonAgentLost, heard.Add(ApplyLost)},
-		"paused, after":    {row("paused", heard), heard.Add(ApplyLost), server.UpgradeFailed, server.UpgradeReasonAgentLost, heard.Add(ApplyLost)},
+		"pending, before": {row("pending", time.Time{}), created.Add(UpgradeNotTaken - time.Microsecond), server.UpgradePending, "", time.Time{}},
+		"pending, after":  {row("pending", time.Time{}), created.Add(time.Hour), server.UpgradeFailed, server.UpgradeReasonNotTaken, created.Add(UpgradeNotTaken)},
+		"running, before": {row("running", heard), heard.Add(ApplyLost - time.Microsecond), server.UpgradeRunning, "", time.Time{}},
+		"running, after":  {row("running", heard), heard.Add(time.Hour), server.UpgradeFailed, server.UpgradeReasonAgentLost, heard.Add(ApplyLost)},
+		// A pause waits for a caller: no bound ends it, a canceled one
+		// only at the bound of a quiet agent.
+		"paused, much later": {row("paused", heard), heard.Add(90 * 24 * time.Hour), server.UpgradePaused, "", time.Time{}},
+		"paused and canceled, after": {canceled(row("paused", heard)), heard.Add(ApplyLost), server.UpgradeFailed, server.UpgradeReasonAgentLost,
+			heard.Add(ApplyLost)},
 		"sent, after":      {row("sent", created), created.Add(ApplyLost), server.UpgradeFailed, server.UpgradeReasonAgentLost, created.Add(ApplyLost)},
 		"done, much later": {row("done", heard), heard.Add(48 * time.Hour), server.UpgradeDone, "", time.Time{}},
 	} {
@@ -139,6 +148,9 @@ type upFixture struct {
 	// kubernetes: the agent's Hello says that it runs requests of kind
 	// kubernetes (the manage agent of this release does).
 	kubernetes bool
+	// steps: the agent's Hello says that it runs requests in steps (the
+	// manage agent of this release does).
+	steps bool
 }
 
 func newUpFixture(t *testing.T) *upFixture {
@@ -200,7 +212,7 @@ func (f *upFixture) helloThrough(hooked, runs bool) {
 		if f.epoch, err = q.OpenLinkSession(f.ctx, "cl-1", f.binding, "s1"); err != nil || !hooked {
 			return err
 		}
-		_, err = f.link.Hello(f.ctx, q, "cl-1", f.epoch, runs, runs && !f.noSchematic, runs && f.kubernetes, f.clock)
+		_, err = f.link.Hello(f.ctx, q, "cl-1", f.epoch, runs, runs && !f.noSchematic, runs && f.kubernetes, runs && f.steps, f.clock)
 		return err
 	})
 }
@@ -283,7 +295,7 @@ func TestTheLinksEndsAreAudited(t *testing.T) {
 		return err
 	})
 	f.write(func(q store.Queries) error {
-		_, _, _, err := f.link.Progress(f.ctx, q, "cl-1", &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: b.Id,
+		_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: b.Id,
 			Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED, Reason: "pathRefused"}, f.clock)
 		return err
 	})

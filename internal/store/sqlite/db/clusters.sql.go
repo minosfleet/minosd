@@ -93,7 +93,7 @@ func (q *Queries) GetAttachLinkByHash(ctx context.Context, secretHash string) (A
 }
 
 const getCluster = `-- name: GetCluster :one
-SELECT id, name, description, labels, etag, created_at, attachment_state, attached_at, apply_setting, agent_mode, agent_chooses, agent_layers_epoch, agent_removals_epoch, agent_batches_epoch, agent_upgrades, agent_upgrades_epoch, agent_upgrade_schematic_epoch, agent_upgrade_kubernetes_epoch FROM clusters WHERE id = ?
+SELECT id, name, description, labels, etag, created_at, attachment_state, attached_at, apply_setting, agent_mode, agent_chooses, agent_layers_epoch, agent_removals_epoch, agent_batches_epoch, agent_upgrades, agent_upgrades_epoch, agent_upgrade_schematic_epoch, agent_upgrade_kubernetes_epoch, agent_upgrade_steps_epoch FROM clusters WHERE id = ?
 `
 
 func (q *Queries) GetCluster(ctx context.Context, id string) (Cluster, error) {
@@ -118,12 +118,13 @@ func (q *Queries) GetCluster(ctx context.Context, id string) (Cluster, error) {
 		&i.AgentUpgradesEpoch,
 		&i.AgentUpgradeSchematicEpoch,
 		&i.AgentUpgradeKubernetesEpoch,
+		&i.AgentUpgradeStepsEpoch,
 	)
 	return i, err
 }
 
 const getClusterByName = `-- name: GetClusterByName :one
-SELECT id, name, description, labels, etag, created_at, attachment_state, attached_at, apply_setting, agent_mode, agent_chooses, agent_layers_epoch, agent_removals_epoch, agent_batches_epoch, agent_upgrades, agent_upgrades_epoch, agent_upgrade_schematic_epoch, agent_upgrade_kubernetes_epoch FROM clusters WHERE name = ?
+SELECT id, name, description, labels, etag, created_at, attachment_state, attached_at, apply_setting, agent_mode, agent_chooses, agent_layers_epoch, agent_removals_epoch, agent_batches_epoch, agent_upgrades, agent_upgrades_epoch, agent_upgrade_schematic_epoch, agent_upgrade_kubernetes_epoch, agent_upgrade_steps_epoch FROM clusters WHERE name = ?
 `
 
 func (q *Queries) GetClusterByName(ctx context.Context, name string) (Cluster, error) {
@@ -148,6 +149,7 @@ func (q *Queries) GetClusterByName(ctx context.Context, name string) (Cluster, e
 		&i.AgentUpgradesEpoch,
 		&i.AgentUpgradeSchematicEpoch,
 		&i.AgentUpgradeKubernetesEpoch,
+		&i.AgentUpgradeStepsEpoch,
 	)
 	return i, err
 }
@@ -324,7 +326,7 @@ func (q *Queries) ListAttachLinks(ctx context.Context, clusterID string) ([]Atta
 }
 
 const listClusters = `-- name: ListClusters :many
-SELECT id, name, description, labels, etag, created_at, attachment_state, attached_at, apply_setting, agent_mode, agent_chooses, agent_layers_epoch, agent_removals_epoch, agent_batches_epoch, agent_upgrades, agent_upgrades_epoch, agent_upgrade_schematic_epoch, agent_upgrade_kubernetes_epoch FROM clusters ORDER BY id
+SELECT id, name, description, labels, etag, created_at, attachment_state, attached_at, apply_setting, agent_mode, agent_chooses, agent_layers_epoch, agent_removals_epoch, agent_batches_epoch, agent_upgrades, agent_upgrades_epoch, agent_upgrade_schematic_epoch, agent_upgrade_kubernetes_epoch, agent_upgrade_steps_epoch FROM clusters ORDER BY id
 `
 
 func (q *Queries) ListClusters(ctx context.Context) ([]Cluster, error) {
@@ -355,6 +357,7 @@ func (q *Queries) ListClusters(ctx context.Context) ([]Cluster, error) {
 			&i.AgentUpgradesEpoch,
 			&i.AgentUpgradeSchematicEpoch,
 			&i.AgentUpgradeKubernetesEpoch,
+			&i.AgentUpgradeStepsEpoch,
 		); err != nil {
 			return nil, err
 		}

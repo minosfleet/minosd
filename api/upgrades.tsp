@@ -2,7 +2,8 @@
 // to upgrade Talos, or Kubernetes, on the cluster's machines to a version,
 // one machine at a time (control planes), then a first worker alone, then
 // workers in batches. The manage agent runs them once it says so in its Hello; until
-// then the hub refuses them (agentCannotUpgrade). What comes back is a
+// then the hub refuses them (agentCannotUpgrade). A request may run in steps,
+// pausing after each one until a caller lets the next run. What comes back is a
 // state per machine from closed lists, never a text of Talos.
 
 import "@typespec/http";
@@ -56,7 +57,16 @@ enum UpgradeRequestState {
   /** The agent runs it: control planes one at a time, then a first worker alone, then workers one at a time or in batches. */
   running,
 
-  /** The agent stopped after the first worker, as the request asked (pauseAfterFirstWorker), and waits for a resume or a cancel. */
+  /**
+   * The agent stopped and waits for a resume, a run without pauses or a cancel: after the first
+   * worker, as the request asked (pauseAfterFirstWorker), or after a step, in step mode
+   * (pauseAfterEachStep). The agent pauses only between steps: while a request is paused, no node
+   * is cordoned by it, no drain runs, no change of a machine is being tried and no machine is being
+   * changed. Nothing times out while a request is paused: it waits until a caller resumes it, runs
+   * it without pauses or cancels it, also while its agent is away (a new session of the agent
+   * takes it over, still paused). It holds its cluster meanwhile: no other upgrade request, apply
+   * request or agent update of the cluster is made until it ends.
+   */
   paused,
 
   /**
@@ -269,6 +279,41 @@ model MachineUpgradeProgress {
   installedDigest?: string;
 }
 
+/** What a step of an upgrade request changes. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["UpgradeStepMachine", "UpgradeStepControlPlaneImages", "UpgradeStepKubelet"])
+enum UpgradeStepPart {
+  /**
+   * The machine whole: for kind talos its install, cordon, drain, reboot, checks and uncordon; for
+   * kind kubernetes a control plane's API server, controller manager, scheduler and kube-proxy
+   * field, then its kubelet with its drain and uncordon.
+   */
+  machine,
+
+  /**
+   * Kind kubernetes: a control plane's API server, controller manager, scheduler and kube-proxy
+   * field, without its kubelet. A request of several control planes, or whose agent runs on a
+   * control plane, moves these on every control plane before any kubelet.
+   */
+  controlPlaneImages,
+
+  /** Kind kubernetes: the machine's kubelet, with its drain and uncordon. */
+  kubelet,
+}
+
+/** One step of an upgrade request: the machine it changes and what it changes there. */
+model UpgradeStep {
+  /** The machine's address as the agent names it. */
+  @minLength(1)
+  @maxLength(64)
+  machine: string;
+
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+
+  part: UpgradeStepPart;
+}
+
 /**
  * The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
  * control planes first, one at a time, then a first worker alone, then workers one at a time or in
@@ -341,6 +386,29 @@ model UpgradeRequest {
   /** The agent stops after the first worker (paused) until a caller resumes the request. */
   @visibility(Lifecycle.Read)
   pauseAfterFirstWorker: boolean;
+
+  /**
+   * The request runs in step mode: the agent pauses after each step (one machine taken whole; for
+   * kind kubernetes also one control plane's images, or one machine's kubelet), and a resume lets
+   * exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
+   * request was made so, or by a pause of a running request; cleared by a run without pauses.
+   */
+  @visibility(Lifecycle.Read)
+  pauseAfterEachStep: boolean;
+
+  /**
+   * A caller asked to run the rest of the request without pauses: the agent pauses no more, after
+   * the first worker included, until a caller pauses the request again.
+   */
+  @visibility(Lifecycle.Read)
+  runsWithoutPauses: boolean;
+
+  /**
+   * Present while the request is paused and the agent named the step that runs next, which a
+   * resume lets run. Absent from an agent of an earlier release.
+   */
+  @visibility(Lifecycle.Read)
+  nextStep?: UpgradeStep;
 
   /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes. */
   @visibility(Lifecycle.Read)
@@ -469,6 +537,18 @@ model UpgradeRequestCreate {
 
   /** Stop after the first worker until a caller resumes the request. */
   pauseAfterFirstWorker?: boolean = false;
+
+  /**
+   * Run in step mode: pause after each step until a caller resumes the request, which lets exactly
+   * one next step run. A step is one machine taken whole (kind talos: install, cordon, drain,
+   * reboot, checks, uncordon); for kind kubernetes, one machine's kubelet with its drain and
+   * uncordon, and, on a cluster of several control planes or whose agent runs on a control plane,
+   * first one step per control plane for its API server, controller manager, scheduler and
+   * kube-proxy field. Workers go one at a time; the agent's own machine stays last. The first step
+   * runs at once. Needs an agent that said in its session that it runs upgrades in steps
+   * (agentCannotStep otherwise).
+   */
+  pauseAfterEachStep?: boolean = false;
 
   /**
    * Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
@@ -606,7 +686,9 @@ model UpgradeCreateRefusedResponse {
     "UpgradeConflictNotPaused",
     "UpgradeConflictAgentCannotUpgrade",
     "UpgradeConflictAgentCannotNameSchematic",
-    "UpgradeConflictAgentCannotUpgradeKubernetes"
+    "UpgradeConflictAgentCannotUpgradeKubernetes",
+    "UpgradeConflictAgentCannotStep",
+    "UpgradeConflictCancelRequested"
   ]
 )
 enum UpgradeConflict {
@@ -650,15 +732,25 @@ enum UpgradeConflict {
    * Kubernetes with talosctl upgrade-k8s.
    */
   agentCannotUpgradeKubernetes,
+
+  /**
+   * The request asks for step mode, or a pause or a run without pauses, and the cluster's agent
+   * has not said in its session that it runs upgrades in steps: an agent of an earlier release.
+   * Update the agent, or leave pauseAfterEachStep out.
+   */
+  agentCannotStep,
+
+  /** A caller asked to cancel the request: it is neither paused nor run without pauses. */
+  cancelRequested,
 }
 
-/** Problem details of a refused upgrade request, cancel or resume (409): conflict says which rule refused it. */
+/** Problem details of a refused upgrade request, cancel, resume, pause or run without pauses (409): conflict says which rule refused it. */
 model UpgradeProblem {
   ...Problem;
   conflict: UpgradeConflict;
 }
 
-/** A refused upgrade request, cancel or resume. */
+/** A refused upgrade request, cancel, resume, pause or run without pauses. */
 @error
 model UpgradeConflictResponse {
   @statusCode statusCode: 409;
@@ -742,9 +834,10 @@ interface UpgradeRequests {
 
   /**
    * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
-   * when it next asks for its requests, in the session the request was given to. If that session
-   * is gone, nothing takes the resume, and the request ends agentLost ten minutes after the agent
-   * last reported it.
+   * (after the first worker's pause) or the next step (in step mode: exactly one, then it pauses
+   * again) when it next asks for its requests, in the session the request was given to. If that
+   * session is gone, a later session of the agent takes the request over, finishes a step it finds
+   * begun and pauses again before the next one, so that the resume may have to be given again.
    * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
    * it is.
    */
@@ -752,6 +845,47 @@ interface UpgradeRequests {
   @post
   @route("/{id}/resume")
   resume(...ClusterPath, @path id: string):
+    | {
+        @statusCode statusCode: 200;
+        @body body: UpgradeRequest;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | UpgradeConflictResponse;
+
+  /**
+   * Pause an upgrade request after its current step: the request goes to step mode
+   * (pauseAfterEachStep). A step the agent is on, or begins before the pause reaches it, ends
+   * whole, its node given back, and then the request pauses; a request no agent runs yet pauses
+   * after its first step. From then on it pauses after each step until a caller runs it without
+   * pauses. A request in step mode already is returned as it is. A request that ended gets 409
+   * ended; one a caller asked to cancel, 409 cancelRequested; one whose agent has not said in its
+   * session that it runs upgrades in steps, 409 agentCannotStep.
+   */
+  @operationId("pauseUpgradeRequest")
+  @post
+  @route("/{id}/pause")
+  pause(...ClusterPath, @path id: string):
+    | {
+        @statusCode statusCode: 200;
+        @body body: UpgradeRequest;
+      }
+    | CommonErrors
+    | ProblemResponse<404>
+    | UpgradeConflictResponse;
+
+  /**
+   * Run the rest of an upgrade request without pauses: step mode ends (pauseAfterEachStep false),
+   * the pause after the first worker no longer comes (runsWithoutPauses), and a paused request goes
+   * back to running as a resume takes it. A request that runs without pauses already is returned as
+   * it is. A request that ended gets 409 ended; one a caller asked to cancel, 409 cancelRequested;
+   * one that is not paused and whose agent has not said in its session that it runs upgrades in
+   * steps, 409 agentCannotStep.
+   */
+  @operationId("runUpgradeRequestWithoutPauses")
+  @post
+  @route("/{id}/run-without-pauses")
+  runWithoutPauses(...ClusterPath, @path id: string):
     | {
         @statusCode statusCode: 200;
         @body body: UpgradeRequest;

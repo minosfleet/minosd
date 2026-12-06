@@ -105,6 +105,11 @@ func upgradeOf(epoch uint64, stream, request string, phase linkv1alpha1.UpgradeP
 	return &linkv1alpha1.UpgradeProgressRequest{Epoch: epoch, Stream: stream, Request: request, Phase: phase, Reason: reason, Machines: machines}
 }
 
+func withNext(r *linkv1alpha1.UpgradeProgressRequest, machine string, part linkv1alpha1.UpgradeStepPart) *linkv1alpha1.UpgradeProgressRequest {
+	r.Next = &linkv1alpha1.UpgradeStep{Machine: machine, Part: part}
+	return r
+}
+
 func upStep(machine string, cp bool, state string) *linkv1alpha1.UpgradeMachineStep {
 	return &linkv1alpha1.UpgradeMachineStep{Machine: machine, ControlPlane: cp, State: state, FromVersion: "v1.13.12"}
 }
@@ -484,6 +489,12 @@ func TestUpgradeReportsAreRefusedOutsideTheirRules(t *testing.T) {
 		"refused after a change":     {upgradeOf(e, "s1", upA, upEnded, "pathRefused", upStep(upCP, true, "installed")), RefusedReport},
 		"a pause not asked for":      {upgradeOf(e, "s1", upA, upPaused, "", upStep(upCP, true, "done")), RefusedReport},
 		"an end nobody canceled":     {upgradeOf(e, "s1", upA, upEnded, "canceled", upStep(upCP, true, "skipped")), RefusedReport},
+		"a step with a run":          {withNext(upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "pending")), upCP, linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE), RefusedRequest},
+		"a step with an end":         {withNext(upgradeOf(e, "s1", upA, upEnded, "canceled", upStep(upCP, true, "pending")), upCP, linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE), RefusedRequest},
+		"a step of no machine":       {withNext(upgradeOf(e, "s1", upA, upPaused, "", upStep(upCP, true, "pending")), "", linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE), RefusedRequest},
+		"a step over its bound":      {withNext(upgradeOf(e, "s1", upA, upPaused, "", upStep(upCP, true, "pending")), strings.Repeat("1", 65), linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE), RefusedRequest},
+		"a step of no part":          {withNext(upgradeOf(e, "s1", upA, upPaused, "", upStep(upCP, true, "pending")), upCP, 0), RefusedRequest},
+		"a step of an unknown part":  {withNext(upgradeOf(e, "s1", upA, upPaused, "", upStep(upCP, true, "pending")), upCP, 9), RefusedRequest},
 	} {
 		_, reason, err := s.upgradeReport(a.id, c.req)
 		if reason != c.want {
@@ -856,6 +867,39 @@ func TestTheHelloRecordsWhetherTheAgentRunsKubernetes(t *testing.T) {
 		}
 		if got := s.clusterRow("cl-1").AgentUpgradeKubernetesEpoch; got != want {
 			t.Errorf("mode %v, upgrade_requests %v, upgrade_kubernetes %v: recorded epoch %d, want %d", c.mode, c.runs, c.kubernetes, got, want)
+		}
+	}
+}
+
+// The Hello's word that the agent runs requests in steps is recorded for
+// its session, only with upgrade_requests in the manage mode.
+func TestTheHelloRecordsWhetherTheAgentRunsSteps(t *testing.T) {
+	s := newStand(t)
+	s.withUpgrades()
+	a, _ := s.joined("cl-1", "s1")
+	s.upgradeCluster("cl-1")
+	for _, c := range []struct {
+		mode        linkv1alpha1.AgentMode
+		runs, steps bool
+		want        bool
+	}{
+		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true, true, true},
+		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true, false, false},
+		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, false, true, false},
+		{linkv1alpha1.AgentMode_AGENT_MODE_OBSERVE, true, true, false},
+	} {
+		req := helloOf("s1")
+		req.Mode, req.UpgradeRequests, req.UpgradeSchematic, req.UpgradeKubernetes, req.UpgradeSteps = c.mode, c.runs, true, true, c.steps
+		resp, reason := helloTo(t, s.server, a.id, req)
+		if reason != "" || resp.GetSession() == nil {
+			t.Fatalf("no session: %v, refused %q", resp, reason)
+		}
+		want := int64(0)
+		if c.want {
+			want = int64(resp.GetSession().GetEpoch())
+		}
+		if got := s.clusterRow("cl-1").AgentUpgradeStepsEpoch; got != want {
+			t.Errorf("mode %v, upgrade_requests %v, upgrade_steps %v: recorded epoch %d, want %d", c.mode, c.runs, c.steps, got, want)
 		}
 	}
 }
