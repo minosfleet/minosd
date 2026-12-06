@@ -204,7 +204,8 @@ func (r *run) hold(ctx context.Context, en *entry) bool {
 
 func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
 	if r.inFlight(en) {
-		r.word = r.pauses()
+		// No batch follows a step in flight: at a takeover such a worker
+		// went first, alone (inFlightFirst), so word is not read here.
 		return true
 	}
 	if ctx.Err() == nil && r.ctl.Proceed != nil {
@@ -235,8 +236,6 @@ func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
 		}
 		return false
 	}
-	// After the resume the next step begins on a report taken since.
-	r.heard = false
 	r.mu.Lock()
 	r.phase = PhasePaused
 	r.next = &Step{Machine: en.addr, Part: part}

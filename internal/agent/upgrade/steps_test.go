@@ -897,3 +897,42 @@ func TestAnUnknownCordonOnTheOnlyNodeIsSaidKept(t *testing.T) {
 		t.Errorf("the worker: %s", got)
 	}
 }
+
+// As above, with the hub's word reaching the run only in the answer to a
+// report taken (Proceed): after the resume the run waits for a report
+// taken before it reads the word and sizes the batch.
+func TestAfterAResumeTheWordIsReadFromAReportTaken(t *testing.T) {
+	c := newCluster(1, 6)
+	r := req()
+	r.BatchCount = 3
+	r.PauseAfterFirstWorker = true
+	w := &pauseWatch{pauses: PausesAsAsked, c: c}
+	var mu sync.Mutex
+	hub := PausesAsAsked
+	var installs []int
+	w.onResume = func(n int) {
+		installs = append(installs, len(c.written("install")))
+		if n == 1 {
+			mu.Lock()
+			hub = PausesEachStep
+			mu.Unlock()
+		}
+	}
+	ctl := w.control()
+	hear := func(context.Context) error {
+		mu.Lock()
+		p := hub
+		mu.Unlock()
+		w.set(p)
+		return nil
+	}
+	ctl.Proceed, ctl.Taken = hear, hear
+	rep := engine(t, c, "10.0.1.15").Run(context.Background(), r, ctl)
+	if rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	if len(installs) < 2 || installs[1]-installs[0] != 1 {
+		t.Errorf("installs at each pause %v: after the resume more than one worker went before the next pause", installs)
+	}
+}
+
