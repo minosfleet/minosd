@@ -711,3 +711,98 @@ func TestStepModeAskedDuringThePauseAfterTheFirstWorkerTakesOneWorker(t *testing
 		t.Errorf("a pause held: %v", w.held)
 	}
 }
+
+// A request in steps taken over while a worker drains, behind a control
+// plane not begun (the earlier agent's own machine, kept for last); the
+// new agent runs on another control plane. The worker found in its step
+// runs to its end first, and the run pauses after it, before that control
+// plane.
+func TestATakeoverRunsAStepInFlightBeforeAMachineNotBegun(t *testing.T) {
+	c := newCluster(3, 2)
+	c.m("10.0.0.11").version = target
+	c.m("10.0.0.12").version = target
+	c.cordoned["10.0.1.10"] = true
+	r := req()
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.11", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Draining, Reason: ReasonCordonedByRun, NodeUID: c.m("10.0.1.10").uid(), FromVersion: from, Started: c.now()},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.0.10", ControlPlane: true, State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	rep := engine(t, c, "10.0.0.11").Run(context.Background(), r, w.control())
+	if rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	if len(w.at) == 0 || stepsOf(w.at)[0] != "machine 10.0.0.10" {
+		t.Errorf("paused before %v, want the control plane 10.0.0.10 first", stepsOf(w.at))
+	}
+	if len(w.held) > 0 || c.cordoned["10.0.1.10"] {
+		t.Errorf("a pause held %v; cordoned %v", w.held, c.cordoned)
+	}
+}
+
+// The same for Kubernetes: static pods first on three control planes,
+// taken over while the second is in its kubelet's step, the first waiting
+// between its two steps and the new agent on the third.
+func TestAKubernetesTakeoverRunsAKubeletStepBeforeAWaitingControlPlane(t *testing.T) {
+	c := newKubeCluster(3, 1, k8sFrom)
+	for _, a := range []string{"10.0.0.10", "10.0.0.11", "10.0.0.12"} {
+		atVersion(c, a, k8sTo, true, false)
+	}
+	c.cordoned["10.0.0.11"] = true
+	r := kreq(k8sTo)
+	r.Drain, r.DrainTimeout = true, 10*time.Minute
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.11", ControlPlane: true, State: Draining, Reason: ReasonCordonedByRun, NodeUID: c.m("10.0.0.11").uid(), FromVersion: k8sFrom, Started: c.now()},
+		{Machine: "10.0.0.12", ControlPlane: true, State: SettingKubeProxy, FromVersion: k8sFrom, Started: c.now()},
+		{Machine: "10.0.1.10", State: Pending},
+		{Machine: "10.0.0.10", ControlPlane: true, State: SettingKubeProxy, FromVersion: k8sFrom, Started: c.now()},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	rep := kubeEngine(t, c, "10.0.0.12").Run(context.Background(), r, w.control())
+	if rep.End != "" {
+		t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	if len(w.at) == 0 || stepsOf(w.at)[0] != "kubelet 10.0.0.10" {
+		t.Errorf("paused before %v, want the kubelet of 10.0.0.10 first", stepsOf(w.at))
+	}
+	if len(w.held) > 0 || c.cordoned["10.0.0.11"] {
+		t.Errorf("a pause held %v; cordoned %v", w.held, c.cordoned)
+	}
+}
+
+// A Kubernetes request in steps taken over while a control plane is in its
+// static pods' step, behind one not begun (static pods first on three
+// control planes, the new agent on the third): the step in flight ends
+// first, and the run pauses before the static pods of the one not begun.
+func TestAKubernetesTakeoverRunsAStaticPodStepBeforeAControlPlaneNotBegun(t *testing.T) {
+	c := newKubeCluster(3, 1, k8sFrom)
+	m := c.m("10.0.0.11")
+	m.kc.active["apiServer"] = "registry.k8s.io/kube-apiserver:" + k8sTo
+	m.kc.stored["apiServer"] = "registry.k8s.io/kube-apiserver:" + k8sTo
+	m.kc.run(m, c.clock)
+	r := kreq(k8sTo)
+	r.Drain, r.DrainTimeout = true, 10*time.Minute
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Pending},
+		{Machine: "10.0.0.11", ControlPlane: true, State: UpgradingControllerManager, FromVersion: k8sFrom, Started: c.now()},
+		{Machine: "10.0.1.10", State: Pending},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	rep := kubeEngine(t, c, "10.0.0.12").Run(context.Background(), r, w.control())
+	if rep.End != "" {
+		t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	if len(w.at) == 0 || stepsOf(w.at)[0] != "controlPlaneImages 10.0.0.10" {
+		t.Errorf("paused before %v, want the static pods of 10.0.0.10 first", stepsOf(w.at))
+	}
+	if len(w.held) > 0 {
+		t.Errorf("a pause held %v", w.held)
+	}
+}

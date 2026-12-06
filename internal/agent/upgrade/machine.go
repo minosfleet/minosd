@@ -55,6 +55,34 @@ func (r *run) execute(ctx context.Context) Report {
 	if len(r.req.Last) > 0 && workersDone > 0 {
 		r.firstDue = true
 	}
+	if r.req.Kind == KindKubernetes {
+		r.kubeTaken()
+	}
+	// A takeover: a machine the session taken over left in a step (a
+	// worker, a control plane other than this agent's own, or a control
+	// plane in its kubelet's step) runs to its end first, whatever its
+	// place in the order, so that the pause comes after it and never
+	// holds it. The session taken over had begun it in its own order.
+	// A control plane in its static pods' step goes first in kubeFirst.
+	if len(r.req.Last) > 0 {
+		var ok bool
+		if cps, ok = r.inFlightFirst(ctx, cps); !ok {
+			return r.finish()
+		}
+		first := workersDone == 0
+		if workers, ok = r.inFlightFirst(ctx, workers); !ok {
+			return r.finish()
+		}
+		workersDone = 0
+		for _, en := range r.entries {
+			if en.chosen && !en.cp && r.state(en) == Done {
+				workersDone++
+			}
+		}
+		if first && workersDone > 0 {
+			r.firstDue = true
+		}
+	}
 	if r.req.Kind == KindKubernetes && !r.kubeFirst(ctx) {
 		return r.finish()
 	}
@@ -106,6 +134,25 @@ func (r *run) execute(ctx context.Context) Report {
 		}
 	}
 	return r.finish()
+}
+
+// inFlightFirst runs to its end each machine of list that is in a step
+// (inFlight) and returns the others, in their order; false stops the run.
+// A control plane of a Kubernetes request still in its static pods' step
+// is left to kubeFirst.
+func (r *run) inFlightFirst(ctx context.Context, list []*entry) ([]*entry, bool) {
+	rest := list[:0:0]
+	for _, en := range list {
+		if !r.inFlight(en) || r.req.Kind == KindKubernetes && en.cp && !en.imagesDone {
+			rest = append(rest, en)
+			continue
+		}
+		r.e.cfg.Log.Info("agent: upgrade: a machine the earlier session left in a step goes first", "machine", en.addr)
+		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
+			return nil, false
+		}
+	}
+	return rest, true
 }
 
 // pauses is where the run pauses now: as whoever follows the run says it,

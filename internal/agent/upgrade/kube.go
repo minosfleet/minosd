@@ -1,9 +1,11 @@
 package upgrade
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -1095,25 +1097,13 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 		}
 		changes = changes || len(en.kube) > 0
 	}
+	// A control plane the session taken over left in its static pods'
+	// step goes first, so that its step ends before any pause.
+	slices.SortStableFunc(cps, func(a, b *entry) int {
+		return cmp.Compare(b2i(!r.inFlight(a)), b2i(!r.inFlight(b)))
+	})
 	if own != nil {
 		cps = append(cps, own)
-	}
-	// A control plane the session taken over left between its static pods
-	// and its kubelet, keeping what it runs with every field but its
-	// kubelet at the target, had its static pods' step: it waits for its
-	// kubelet's, also when no static pod is left to move first. Taking it
-	// as a step in flight would move its kubelet before a pause the hub
-	// holds, and taking the static pods' step again would report it
-	// moving, which that pause refuses. One the session taken over left in
-	// its kubelet's step had its static pods' step too: that step is in
-	// flight and goes on to its end before any pause.
-	for _, en := range cps {
-		if len(r.req.Last) == 0 || !imagesAt(en) {
-			continue
-		}
-		if s := en.step.State; en.clean && between(s) || kubeletStep(s) {
-			en.imagesDone = true
-		}
 	}
 	if !changes || (len(cps) < 2 && own == nil) {
 		return true
@@ -1147,6 +1137,36 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 // between the two steps.
 func kubeletStep(s State) bool {
 	return s != Pending && !s.final() && !between(s)
+}
+
+// kubeTaken marks, at a takeover, the control planes whose static pods'
+// step the session taken over ended. One it left between its static pods
+// and its kubelet, keeping what it runs with every field but its kubelet
+// at the target, had its static pods' step: it waits for its kubelet's,
+// also when no static pod is left to move first. Taking it as a step in
+// flight would move its kubelet before a pause the hub holds, and taking
+// the static pods' step again would report it moving, which that pause
+// refuses. One left in its kubelet's step had its static pods' step too:
+// that step is in flight and goes on to its end before any pause.
+func (r *run) kubeTaken() {
+	if len(r.req.Last) == 0 {
+		return
+	}
+	for _, en := range r.entries {
+		if !en.cp || en.resume == "" || !imagesAt(en) {
+			continue
+		}
+		if s := en.step.State; en.clean && between(s) || kubeletStep(s) {
+			en.imagesDone = true
+		}
+	}
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // imagesAt says whether every field of the machine but its kubelet's names
