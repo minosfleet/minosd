@@ -936,3 +936,36 @@ func TestAfterAResumeTheWordIsReadFromAReportTaken(t *testing.T) {
 	}
 }
 
+// A request in steps taken over after its first step found the machine at
+// the version already (alreadyAt, with an end time): that was a step, so
+// the new session pauses before its first one. A machine the plan found
+// at the version (no end time) is no step, and the run does not pause
+// before its first.
+func TestATakeoverAfterAStepFoundAtTheVersionPausesFirst(t *testing.T) {
+	for _, step := range []bool{true, false} {
+		t.Run(fmt.Sprintf("a step %v", step), func(t *testing.T) {
+			c := newCluster(1, 3)
+			c.m("10.0.0.10").version = target
+			r := req()
+			r.Pauses = PausesEachStep
+			at := MachineStep{Machine: "10.0.0.10", ControlPlane: true, State: AlreadyAt, FromVersion: from}
+			if step {
+				at.Started, at.Ended = c.now(), c.now()
+			}
+			r.Last = []MachineStep{at,
+				{Machine: "10.0.1.10", State: Pending},
+				{Machine: "10.0.1.11", State: Pending},
+				{Machine: "10.0.1.12", State: Pending},
+			}
+			w := &pauseWatch{pauses: PausesEachStep, c: c}
+			rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+			if rep.End != "" {
+				t.Fatalf("ended %q, %v", rep.End, states(rep))
+			}
+			first := len(w.at) > 0 && stepsOf(w.at)[0] == "machine 10.0.1.10"
+			if first != step {
+				t.Errorf("paused before %v", stepsOf(w.at))
+			}
+		})
+	}
+}

@@ -29,7 +29,13 @@ func (r *run) execute(ctx context.Context) Report {
 			}
 		}
 		switch en.step.State {
-		case Pending, NotChosen, AlreadyAt:
+		case Pending, NotChosen:
+		case AlreadyAt:
+			// Found at the version by the plan, which is no step; found so
+			// when its step began (an end time said), it was one.
+			if en.chosen && !en.step.Ended.IsZero() {
+				r.stepped = true
+			}
 		default:
 			// A step of the session taken over ended, or was left: the
 			// step mode pauses before this run's first step that is not in
