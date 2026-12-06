@@ -45,6 +45,7 @@ func TestTheStoresUpgradeWordsAreTheContracts(t *testing.T) {
 		for typ, c := range map[string]struct{ file, re string }{
 			"UpgradeRequestState":  {"00027_upgrade_requests.sql", `state +TEXT NOT NULL CHECK \(state IN \(([^)]*)\)\)`},
 			"UpgradeRequestReason": {"00029_upgrade_link.sql", `CHECK \(reason IN \(([^)]*)\)\)`},
+			"UpgradeKind":          {"00033_upgrade_kubernetes.sql", `CHECK \(kind IN \(([^)]*)\)\)`},
 		} {
 			text, err := os.ReadFile("../../store/" + d + "/migrations/" + c.file)
 			if err != nil {
@@ -135,6 +136,9 @@ type upFixture struct {
 	// noSchematic: the agent's Hello does not say that it takes a named
 	// schematic (an agent of an earlier release).
 	noSchematic bool
+	// kubernetes: the agent's Hello says that it runs requests of kind
+	// kubernetes (no agent of this release does).
+	kubernetes bool
 }
 
 func newUpFixture(t *testing.T) *upFixture {
@@ -196,7 +200,7 @@ func (f *upFixture) helloThrough(hooked, runs bool) {
 		if f.epoch, err = q.OpenLinkSession(f.ctx, "cl-1", f.binding, "s1"); err != nil || !hooked {
 			return err
 		}
-		_, err = f.link.Hello(f.ctx, q, "cl-1", f.epoch, runs, runs && !f.noSchematic, f.clock)
+		_, err = f.link.Hello(f.ctx, q, "cl-1", f.epoch, runs, runs && !f.noSchematic, runs && f.kubernetes, f.clock)
 		return err
 	})
 }

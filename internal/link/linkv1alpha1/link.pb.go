@@ -383,6 +383,10 @@ const (
 	UpgradeKind_UPGRADE_KIND_UNSPECIFIED UpgradeKind = 0
 	// Talos Linux on the machines, by its installer.
 	UpgradeKind_UPGRADE_KIND_TALOS UpgradeKind = 1
+	// Kubernetes on the machines, by the image fields of each machine's
+	// configuration; to_version is a Kubernetes version. Offered only to a
+	// session whose Hello said upgrade_kubernetes.
+	UpgradeKind_UPGRADE_KIND_KUBERNETES UpgradeKind = 2
 )
 
 // Enum value maps for UpgradeKind.
@@ -390,10 +394,12 @@ var (
 	UpgradeKind_name = map[int32]string{
 		0: "UPGRADE_KIND_UNSPECIFIED",
 		1: "UPGRADE_KIND_TALOS",
+		2: "UPGRADE_KIND_KUBERNETES",
 	}
 	UpgradeKind_value = map[string]int32{
 		"UPGRADE_KIND_UNSPECIFIED": 0,
 		"UPGRADE_KIND_TALOS":       1,
+		"UPGRADE_KIND_KUBERNETES":  2,
 	}
 )
 
@@ -817,8 +823,16 @@ type HelloRequest struct {
 	// machine's own schematic instead. A hub that does not know the field
 	// ignores it.
 	UpgradeSchematic bool `protobuf:"varint,14,opt,name=upgrade_schematic,json=upgradeSchematic,proto3" json:"upgrade_schematic,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Only with upgrade_requests: the agent runs upgrade requests of kind
+	// kubernetes (UpgradeOffer.kind UPGRADE_KIND_KUBERNETES). The hub records
+	// it with upgrade_requests, takes a request of that kind only while the
+	// session whose Hello said both is the cluster's, and offers one to no
+	// other session: an agent that does not know the kind refuses the offer.
+	// No agent of this release says it. A hub that does not know the field
+	// ignores it.
+	UpgradeKubernetes bool `protobuf:"varint,15,opt,name=upgrade_kubernetes,json=upgradeKubernetes,proto3" json:"upgrade_kubernetes,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *HelloRequest) Reset() {
@@ -945,6 +959,13 @@ func (x *HelloRequest) GetUpgradeRequests() bool {
 func (x *HelloRequest) GetUpgradeSchematic() bool {
 	if x != nil {
 		return x.UpgradeSchematic
+	}
+	return false
+}
+
+func (x *HelloRequest) GetUpgradeKubernetes() bool {
+	if x != nil {
+		return x.UpgradeKubernetes
 	}
 	return false
 }
@@ -5427,7 +5448,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\fRenewRequest\x12/\n" +
 	"\x13certificate_request\x18\x01 \x01(\fR\x12certificateRequest\"1\n" +
 	"\rRenewResponse\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xa9\x04\n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\"\xd8\x04\n" +
 	"\fHelloRequest\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\tR\x06stream\x12%\n" +
 	"\x0ekey_generation\x18\x02 \x01(\tR\rkeyGeneration\x12!\n" +
@@ -5444,7 +5465,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"agentImage\x12#\n" +
 	"\ragent_updates\x18\f \x01(\bR\fagentUpdates\x12)\n" +
 	"\x10upgrade_requests\x18\r \x01(\bR\x0fupgradeRequests\x12+\n" +
-	"\x11upgrade_schematic\x18\x0e \x01(\bR\x10upgradeSchematic\"\x85\x01\n" +
+	"\x11upgrade_schematic\x18\x0e \x01(\bR\x10upgradeSchematic\x12-\n" +
+	"\x12upgrade_kubernetes\x18\x0f \x01(\bR\x11upgradeKubernetes\"\x85\x01\n" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
@@ -5750,10 +5772,11 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x19INTENT_PATH_STATE_MATCHES\x10\x01\x12\x1d\n" +
 	"\x19INTENT_PATH_STATE_DIFFERS\x10\x02\x12\x1c\n" +
 	"\x18INTENT_PATH_STATE_ABSENT\x10\x03\x12\x1d\n" +
-	"\x19INTENT_PATH_STATE_INVALID\x10\x04*C\n" +
+	"\x19INTENT_PATH_STATE_INVALID\x10\x04*`\n" +
 	"\vUpgradeKind\x12\x1c\n" +
 	"\x18UPGRADE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
-	"\x12UPGRADE_KIND_TALOS\x10\x01*Y\n" +
+	"\x12UPGRADE_KIND_TALOS\x10\x01\x12\x1b\n" +
+	"\x17UPGRADE_KIND_KUBERNETES\x10\x02*Y\n" +
 	"\n" +
 	"ApplyPhase\x12\x1b\n" +
 	"\x17APPLY_PHASE_UNSPECIFIED\x10\x00\x12\x17\n" +

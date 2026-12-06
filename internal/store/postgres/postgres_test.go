@@ -772,3 +772,51 @@ func TestTheMigrationKeepsTheCurrentIntentAsAVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// upTo is the store's migrations up to version last.
+func upTo(t *testing.T, last int) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	entries, err := migrations.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		var n int
+		if _, err := fmt.Sscanf(e.Name(), "%05d_", &n); err != nil || n > last {
+			continue
+		}
+		b, err := migrations.ReadFile("migrations/" + e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out["migrations/"+e.Name()] = &fstest.MapFile{Data: b}
+	}
+	if len(out) != last {
+		t.Fatalf("%d migrations up to %d", len(out), last)
+	}
+	return out
+}
+
+// TestTheKindMigrationKeepsUpgradeRequests opens a store made before the
+// migration that lets upgrade requests be of kind kubernetes.
+func TestTheKindMigrationKeepsUpgradeRequests(t *testing.T) {
+	dsn := testServer(t).database(t)
+	storetest.KindMigration(t, func(t *testing.T) (store.Store, func(string) error) {
+		s, err := open(context.Background(), dsn, credentials{}, upTo(t, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, func(stmt string) error {
+			_, err := s.db.ExecContext(context.Background(), stmt)
+			return err
+		}
+	}, func(t *testing.T) store.Store {
+		s, err := open(context.Background(), dsn, credentials{}, migrations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	})
+}

@@ -75,7 +75,8 @@ No setting takes a secret. A secret is a file, and the setting is its path.
 | `--agent-stale` | `MINOSD_AGENT_STALE` | `2m` | how long an agent may go without a report before its cluster is shown as stale, and what it reported as last known; at least `20s`, below `--agent-silence`, and above the agents' `--snapshot-period` (one minute by default) |
 | `--agent-silence` | `MINOSD_AGENT_SILENCE` | `3m` | how long an agent may go without a report before its cluster is shown as disconnected; from `30s` to `24h`, and above `--agent-stale`; when the roles run in separate processes, their clocks must agree to well within `--agent-stale` |
 | `--talos-factory-url` | `MINOSD_TALOS_FACTORY_URL` | `https://factory.talos.dev` | the https address of the image factory whose list of Talos versions (`GET <url>/versions`) the [upgrade targets](#upgrade-targets) offer; read at the first read of them and kept for an hour; empty: no list, unless `--talos-versions-file` |
-| `--talos-versions-file` | `MINOSD_TALOS_VERSIONS_FILE` | none | the path of a file with a JSON list of Talos versions in the factory's shape (`["v1.14.7", "v1.13.13", ...]`), read instead of the factory, for a hub with no way to it; at most 1 MiB, at least one stable version; a process that serves the API does not start when it is not such a list, and reads it again when it changes |
+| `--talos-versions-file` | `MINOSD_TALOS_VERSIONS_FILE` | none | the path of a file with a JSON list of Talos versions in the factory's shape (`["v1.14.7", "v1.13.13", ...]`), or an object `{"talos": [...], "kubernetes": [...]}` that also lists Kubernetes versions, read instead of the factory and the Kubernetes release markers, for a hub with no way to them; at most 1 MiB, at least one stable version in each list given; `talos` is required, any other key is refused; a process that serves the API does not start when it is not such a file, and reads it again when it changes. A file without `kubernetes` gives no Kubernetes targets (502 `noSource`) |
+| `--kubernetes-release-url` | `MINOSD_KUBERNETES_RELEASE_URL` | `https://dl.k8s.io/release` | the https address under which the Kubernetes project publishes its release markers (`<url>/stable-1.N.txt`, the newest stable patch of a minor) that the [upgrade targets](#upgrade-targets) of kind `kubernetes` offer; each marker read when first needed and kept for an hour; not used when `--talos-versions-file` is set |
 | `--groups-max-age` | `MINOSD_GROUPS_MAX_AGE` | `12h` | for how long after they were read from the identity provider a person's groups grant access, to sessions and to tokens |
 | `--groups-refresh` | `MINOSD_GROUPS_REFRESH` | `1h` | the age at which a person's groups are read again through the provider's refresh token, at their next request; below `--groups-max-age` |
 | `--log-level` | `MINOSD_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -1612,14 +1613,40 @@ takes them, and refuses an apply of them otherwise (`agentCannotRemove`).
 
 ## Upgrade requests
 
-An upgrade request asks a cluster's agent to upgrade Talos on the
-cluster's machines to a version: control planes one at a time, then a
-first worker alone, then workers one at a time or in batches
-([ADR-0100](adr/0100-upgrade-requests.md)). The manage agent of this
+An upgrade request asks a cluster's agent to upgrade Talos (`kind`
+`talos`) or Kubernetes (`kind` `kubernetes`) on the cluster's machines to
+a version: control planes one at a time, then a first worker alone, then
+workers one at a time or in batches
+([ADR-0100](adr/0100-upgrade-requests.md),
+[ADR-0111](adr/0111-kubernetes-upgrade-requests.md)). The manage agent of this
 release runs them when it says so in its Hello: its own pod named to it
 and every right of the manage mode's ClusterRole granted
 ([the agent](agent.md#upgrade-requests)). Until then the hub refuses them
 with the conflict `agentCannotUpgrade`.
+
+**Kind `kubernetes`.** It changes the image fields of each machine's
+configuration (the kubelet, and on a control plane the apiserver,
+controller manager and scheduler); it installs nothing and reboots no
+machine. It does not sync the bootstrap manifests (kube-proxy, CoreDNS,
+the RBAC that `talosctl upgrade-k8s` applies): after a request of this
+kind ends `done`, run `talosctl upgrade-k8s --to <toVersion>` for them.
+No agent of this release says that it runs this kind: the hub records
+the word of a later agent and until then refuses every request of the
+kind with the conflict `agentCannotUpgradeKubernetes`, and never gives
+one to a session that has not said it, also as a takeover. Before it
+takes one, the hub judges the request from the cluster's view (422 with a
+`rule`): `versionsUnknown` (the view is not current, or a machine's
+Talos or kubelet version, or the version of a control plane's
+apiserver, controller manager or scheduler, is not known or not all
+ready), `wouldDowngrade` (a machine runs a newer Kubernetes),
+`skipsMinor` (more than one minor after the lowest Kubernetes the
+cluster runs), `talosNotSupported` (the Talos of a machine the request
+reaches does not support the version, by the tables built into the hub,
+or is newer than they know), and `controlPlanesFirst` (the request names
+machines and leaves out a control plane not yet on the version, so that a
+kubelet would be newer than an apiserver). `schematic`,
+`schematicOverride` and `allowTwoControlPlanes: true` are options of kind
+`talos` and refused for it (`talosOnly`).
 
 **Making one.** `POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests`
 with `{"kind": "talos", "toVersion": "v1.14.7"}` and an `Idempotency-Key`
@@ -1640,7 +1667,8 @@ than official extensions (`ownSchematicNotExtensionsOnly`;
 [a named schematic](agent.md#upgrade-requests)). It answers 201 with the
 request, `pending`; 422 with a `rule` (`notAVersion`, `preRelease`,
 `unknownMachine`, `machineTwice`, `noMachine`, `notASchematic`,
-`overrideWithoutSchematic`); or 409 with a `conflict`:
+`overrideWithoutSchematic`, and for kind `kubernetes` the rules above);
+or 409 with a `conflict`:
 
 | `conflict` | Why |
 |---|---|
@@ -1648,6 +1676,7 @@ request, `pending`; 422 with a `rule` (`notAVersion`, `preRelease`,
 | `agentObserves` | the agent said observe in its last Hello, or never said a mode |
 | `agentCannotUpgrade` | the agent has not said in its session that it runs upgrade requests: an agent of an earlier release, or a manage agent whose Deployment or rights `minosctl manage on` of this release has not written (its log says which) |
 | `agentCannotNameSchematic` | the request names a schematic and the agent has not said in its session that it takes one: an agent of an earlier release, which would install each machine's own; update the agent, or leave `schematic` out |
+| `agentCannotUpgradeKubernetes` | the request is of kind `kubernetes` and the agent has not said in its session that it runs that kind (no agent of this release does): upgrade Kubernetes with `talosctl upgrade-k8s` |
 | `requestOpen` | another upgrade request of the cluster is not finished |
 | `applyOpen` | an apply request of the cluster is not finished |
 | `agentUpdateOpen` | an agent update of the cluster is not finished |
@@ -1747,7 +1776,9 @@ remain. Stop is not a rollback: machines already upgraded stay upgraded.
 `GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets`, for the
 cluster's viewers, lists the Talos versions an upgrade request may name
 for the cluster, with what the hub checks of each before a request is
-made ([ADR-0103](adr/0103-upgrade-targets.md)). It is made at each read
+made ([ADR-0103](adr/0103-upgrade-targets.md)); with `?kind=kubernetes`,
+the Kubernetes versions ([below](#kubernetes-targets)). The answer says
+its `kind`. It is made at each read
 from the hub's list of versions and from the cluster's view; nothing is
 asked of the cluster and nothing is stored.
 
@@ -1790,6 +1821,40 @@ A version newer than the hub's Talos tables know is `unknown`
 installer of each machine's schematic and its signature, which the agent
 checks for the whole request before any machine changes, and disruption
 budgets, which stop a drain (`drainBlocked`).
+
+### Kubernetes targets
+
+`?kind=kubernetes` lists at most two versions, newest first: the newest
+patch of the minor after the lowest Kubernetes the cluster runs
+(`nextMinor`), and the newest patch of that minor when it is newer than
+the lowest (`patch`); never a later minor and never a pre-release. The
+lowest is taken over every machine's kubelet and the versions of the
+control plane's apiserver, controller manager and scheduler; with none
+known the list is empty. The versions come from the Kubernetes project's
+release markers (`--kubernetes-release-url`, `GET <url>/stable-1.N.txt`,
+one line such as `v1.37.3`; the files kubeadm reads for its version
+labels): only the two minors the cluster needs, each read when first
+needed and kept for an hour, one read per minor at a time, bounded by
+10 s and 64 bytes, a redirect followed only on the same host. A marker
+that is not a stable version of the minor asked is refused; a minor with
+no stable release yet (404) offers nothing. A failure answers the last
+good copy of that minor (`stale`) and the marker is not asked again for a
+minute; with no copy, 502 `unreadable`. An offline hub lists the versions
+in `--talos-versions-file` (`source` `file`); a file without them answers
+502 `noSource`. `source` is `release` for the markers.
+
+The checks are the same five, read for this kind: `path` holds the step
+from the lowest version (`supported`, `wouldDowngrade` with the machines
+that run a newer one, `skipsMinor`, `kubernetesUnknown`), `kubernetes`
+whether the Talos of every machine supports the version (`supported`,
+`notSupported`, `targetUnknown` for a Talos newer than the hub's tables,
+`machineVersionUnknown`), `etcd` passes two control planes (nothing is
+rebooted), and `agent` also needs the agent's word for this kind
+(`agentCannotUpgradeKubernetes`). `notChecked` names `removedApis` and
+`disruptionBudgets`, which the agent is to check, and `removedFlags` and
+`imageSignatures`, which nobody in minosd checks: flags of the
+configuration that the version removed, and the signatures of the
+Kubernetes images.
 
 ## A cluster's settings
 

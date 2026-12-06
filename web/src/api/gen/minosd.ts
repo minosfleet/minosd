@@ -68,6 +68,7 @@ import type {
   ClusterPage,
   ClusterReplace,
   ClusterSettings,
+  GetUpgradeTargetsParams,
   GroupPage,
   HistoryEntryPage,
   IntentFieldEdits,
@@ -5519,7 +5520,7 @@ export const getCreateUpgradeRequestUrl = (clusterId: string,) => {
 }
 
 /**
- * Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+ * Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
  * with the request, pending; poll it or follow the event stream until its state is final. A
  * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
  * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -5592,7 +5593,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateUpgradeRequestMutationVariables = {clusterId: string;data: UpgradeRequestCreate}
 
     /**
- * Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+ * Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
  * with the request, pending; poll it or follow the event stream until its state is final. A
  * request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
  * not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -6012,25 +6013,35 @@ export const useResumeUpgradeRequest = <TError = Problem | UpgradeProblem,
       return useMutation(getResumeUpgradeRequestMutationOptions(options), queryClient);
     }
 
-export const getGetUpgradeTargetsUrl = (clusterId: string,) => {
+export const getGetUpgradeTargetsUrl = (clusterId: string,
+    params?: GetUpgradeTargetsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/v1alpha1/clusters/${clusterId}/upgrade-targets`
+  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/upgrade-targets?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/upgrade-targets`
 }
 
 /**
- * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
- * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
- * what is open. A version that passes every check can still be refused by the agent, which checks
- * again before it changes any machine; notChecked says what only the agent checks. 502 with
- * an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
- * could not read the factory and holds no earlier copy.
+ * Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+ * what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+ * run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+ * open. A version that passes every check can still be refused by the agent, which checks again
+ * before it changes any machine; notChecked says what the hub does not check. 502 with an
+ * UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+ * or it could not read it and holds no earlier copy.
  */
-export const getUpgradeTargets = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeTargets> => {
+export const getUpgradeTargets = async (clusterId: string,
+    params?: GetUpgradeTargetsParams, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeTargets> => {
 
-  return apiFetch<UpgradeTargets>(getGetUpgradeTargetsUrl(clusterId),
+  return apiFetch<UpgradeTargets>(getGetUpgradeTargetsUrl(clusterId,params),
   {
     ...options,
     method: 'GET'
@@ -6043,23 +6054,25 @@ export const getUpgradeTargets = async (clusterId: string, options?: Parameters<
 
 
 
-export const getGetUpgradeTargetsQueryKey = (clusterId: string,) => {
+export const getGetUpgradeTargetsQueryKey = (clusterId: string,
+    params?: GetUpgradeTargetsParams,) => {
     return [
-    `/api/v1alpha1/clusters/${clusterId}/upgrade-targets`
+    `/api/v1alpha1/clusters/${clusterId}/upgrade-targets`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetUpgradeTargetsQueryOptions = <TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem | UpgradeTargetsProblem>(clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+export const getGetUpgradeTargetsQueryOptions = <TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem | UpgradeTargetsProblem>(clusterId: string,
+    params?: GetUpgradeTargetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetUpgradeTargetsQueryKey(clusterId);
+  const queryKey =  queryOptions?.queryKey ?? getGetUpgradeTargetsQueryKey(clusterId,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUpgradeTargets>>> = ({ signal }) => getUpgradeTargets(clusterId, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUpgradeTargets>>> = ({ signal }) => getUpgradeTargets(clusterId,params, { signal, ...requestOptions });
 
 
 
@@ -6073,15 +6086,17 @@ export type GetUpgradeTargetsQueryError = Problem | UpgradeTargetsProblem
 
 
 /**
- * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
- * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
- * what is open. A version that passes every check can still be refused by the agent, which checks
- * again before it changes any machine; notChecked says what only the agent checks. 502 with
- * an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
- * could not read the factory and holds no earlier copy.
+ * Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+ * what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+ * run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+ * open. A version that passes every check can still be refused by the agent, which checks again
+ * before it changes any machine; notChecked says what the hub does not check. 502 with an
+ * UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+ * or it could not read it and holds no earlier copy.
  */
 export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem | UpgradeTargetsProblem>(
- clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>> & Pick<
+ clusterId: string,
+    params: undefined |  GetUpgradeTargetsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getUpgradeTargets>>,
           TError,
@@ -6091,15 +6106,17 @@ export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgrad
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
- * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
- * what is open. A version that passes every check can still be refused by the agent, which checks
- * again before it changes any machine; notChecked says what only the agent checks. 502 with
- * an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
- * could not read the factory and holds no earlier copy.
+ * Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+ * what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+ * run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+ * open. A version that passes every check can still be refused by the agent, which checks again
+ * before it changes any machine; notChecked says what the hub does not check. 502 with an
+ * UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+ * or it could not read it and holds no earlier copy.
  */
 export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem | UpgradeTargetsProblem>(
- clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>> & Pick<
+ clusterId: string,
+    params?: GetUpgradeTargetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getUpgradeTargets>>,
           TError,
@@ -6109,31 +6126,35 @@ export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgrad
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
- * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
- * what is open. A version that passes every check can still be refused by the agent, which checks
- * again before it changes any machine; notChecked says what only the agent checks. 502 with
- * an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
- * could not read the factory and holds no earlier copy.
+ * Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+ * what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+ * run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+ * open. A version that passes every check can still be refused by the agent, which checks again
+ * before it changes any machine; notChecked says what the hub does not check. 502 with an
+ * UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+ * or it could not read it and holds no earlier copy.
  */
 export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem | UpgradeTargetsProblem>(
- clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ clusterId: string,
+    params?: GetUpgradeTargetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
- * each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
- * what is open. A version that passes every check can still be refused by the agent, which checks
- * again before it changes any machine; notChecked says what only the agent checks. 502 with
- * an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
- * could not read the factory and holds no earlier copy.
+ * Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+ * what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+ * run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+ * open. A version that passes every check can still be refused by the agent, which checks again
+ * before it changes any machine; notChecked says what the hub does not check. 502 with an
+ * UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+ * or it could not read it and holds no earlier copy.
  */
 export function useGetUpgradeTargets<TData = Awaited<ReturnType<typeof getUpgradeTargets>>, TError = Problem | UpgradeTargetsProblem>(
- clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ clusterId: string,
+    params?: GetUpgradeTargetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeTargets>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetUpgradeTargetsQueryOptions(clusterId,options)
+  const queryOptions = getGetUpgradeTargetsQueryOptions(clusterId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

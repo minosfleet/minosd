@@ -54,11 +54,39 @@ Each release upgrades in place from the previous one. Every version has
   `hub.agentRegistry` names a mirror.
 - `GET /api/v1alpha1/agent-images` has a new read-only field,
   `olderSettings`.
+- Upgrade requests have a second kind, `kubernetes`: it changes the image
+  fields of each machine (the kubelet, and on a control plane the
+  apiserver, controller manager and scheduler), installs nothing and
+  reboots nothing, and leaves the bootstrap manifests to `talosctl
+  upgrade-k8s --to <version>`. No agent of this release runs it: the hub
+  refuses such a request with the conflict `agentCannotUpgradeKubernetes`
+  and never gives one to an agent that has not said it runs them. The hub
+  judges one from the cluster's view first, with the new rules
+  `versionsUnknown`, `wouldDowngrade`, `skipsMinor`, `talosNotSupported`
+  and `controlPlanesFirst`, and refuses the options of kind talos for it
+  (`talosOnly`).
+- `GET .../upgrade-targets?kind=kubernetes` lists at most two Kubernetes
+  versions (the newest patch of the next minor and of the running one),
+  from the Kubernetes project's release markers (`source: release`) or
+  the versions file, with the same checks read for that kind; the answer
+  says its `kind`. New words in open enums: `talosOnly` and the rules
+  above, `agentCannotUpgradeKubernetes`, `skipsMinor`, `release`,
+  `removedApis`, `removedFlags`, `imageSignatures`.
+- The link's Hello has a new field, `upgrade_kubernetes`, which no agent
+  of this release sets.
 
 ### Upgrade notes
 
-- The store's schema moves to version 32 at the hub's start (two columns
-  of upgrade requests).
+- The store's schema moves to version 33 at the hub's start (two columns
+  of upgrade requests; the kind of an upgrade request may be `kubernetes`,
+  which SQLite does by copying the table of upgrade requests; a column of
+  clusters).
+- The hub reads `https://dl.k8s.io/release/stable-1.N.txt` (HTTPS) when
+  someone reads the Kubernetes upgrade targets: an egress rule of your own
+  must let it, or set `--kubernetes-release-url` to a mirror, or give the
+  hub `--talos-versions-file` as an object with a `kubernetes` list.
+  `--talos-versions-file` as a plain array still works and gives no
+  Kubernetes targets.
 - Update the hub before the agent. A hub of an earlier release refuses a
   report of this agent that names a machine `nodeReplaced` or `cordonKept`:
   the agent then calls the run off, no further machine is begun, and the

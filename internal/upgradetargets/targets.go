@@ -15,6 +15,8 @@ const MaxTargets = 100
 
 // Machine is what the checks read of one machine of the cluster's view.
 type Machine struct {
+	// ID is the hub's id of the machine.
+	ID           string
 	ControlPlane bool
 	// Talos is the Talos version the machine runs, "" when not known.
 	Talos string
@@ -36,10 +38,19 @@ type Cluster struct {
 	// Etcd are the cluster's etcd members as its view shows them.
 	Etcd []server.EtcdMember
 
+	// ControlPlaneVersions are the versions the control plane's
+	// apiserver, controller manager and scheduler run, as the view's
+	// system components give them for the cluster as a whole; read only
+	// when ComponentsKnown, which says that every one of the three is
+	// reported, with a version, ready on every control plane.
+	ControlPlaneVersions []string
+	ComponentsKnown      bool
+
 	// ApplyOnRequest is the cluster's setting apply; Manage that its agent
 	// said the manage mode; RunsUpgrades that it said in its current
-	// session that it runs upgrade requests.
-	ApplyOnRequest, Manage, RunsUpgrades bool
+	// session that it runs upgrade requests; RunsKubernetes that it said,
+	// in that session, that it runs those of kind kubernetes.
+	ApplyOnRequest, Manage, RunsUpgrades, RunsKubernetes bool
 
 	// What is unfinished on the cluster.
 	UpgradeOpen, ApplyOpen, AgentUpdateOpen bool
@@ -52,7 +63,7 @@ var NotChecked = []server.UpgradeNotChecked{server.UpgradeNotCheckedInstaller, s
 func Answer(clusterID string, l List, c Cluster) server.UpgradeTargets {
 	versions, truncated := targets(l.Versions, c)
 	a := server.UpgradeTargets{
-		ClusterId: clusterID, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
+		ClusterId: clusterID, Kind: server.UpgradeKindTalos, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
 		Versions: versions, Truncated: truncated, NotChecked: append([]server.UpgradeNotChecked(nil), NotChecked...),
 	}
 	if !c.ObservedAt.IsZero() {

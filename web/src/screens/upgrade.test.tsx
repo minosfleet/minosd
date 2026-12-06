@@ -37,6 +37,7 @@ const pass = (reason: string) => ({ result: "pass", reason });
 const checks = { path: pass("supported"), kubernetes: pass("supported"), etcd: pass("oneControlPlane"), agent: pass("runsUpgrades"), open: pass("nothingOpen") };
 const baseTargets = {
   clusterId: "cl-a",
+  kind: "talos",
   source: "factory",
   listedAt: now,
   stale: false,

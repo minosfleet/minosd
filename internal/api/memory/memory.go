@@ -86,9 +86,15 @@ type Server struct {
 	// agentSchematic are the clusters whose agent also said that it takes
 	// a named schematic (SetAgentUpgrades; not SetAgentUpgradesNoSchematic).
 	agentSchematic map[string]bool
+	// agentKubernetes are the clusters whose agent also said that it runs
+	// upgrades of Kubernetes (SetAgentUpgradesKubernetes only).
+	agentKubernetes map[string]bool
 	// talosVersions is the list of Talos versions the upgrade targets
 	// offer: TalosVersions, fixed.
 	talosVersions upgradetargets.Source
+	// kubeVersions is the list of Kubernetes versions the upgrade targets
+	// of kind kubernetes offer: KubernetesVersions, fixed.
+	kubeVersions upgradetargets.KubeSource
 	// upgradeResumes are the upgrade requests a caller resumed whose agent
 	// has not said yet that it went on.
 	upgradeResumes map[string]bool
@@ -183,10 +189,12 @@ func New(refreshStep time.Duration) *Server {
 		upgradeRequests: map[string]*server.UpgradeRequest{},
 		agentUpgrades:   map[string]bool{},
 		agentSchematic:  map[string]bool{},
+		agentKubernetes: map[string]bool{},
 		upgradeResumes:  map[string]bool{},
 		upgradeRuns:     map[string]*upgradeRun{},
 		upgradeSessions: map[string]int{},
 		talosVersions:   upgradetargets.Fixed{List: TalosVersions},
+		kubeVersions:    upgradetargets.FixedKube{List: KubernetesVersions},
 		agentChooses:    map[string]bool{},
 		agentLayers:     map[string]bool{},
 		events:          newEventLog(1000),

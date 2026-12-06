@@ -98,6 +98,8 @@ type APIOptions struct {
 	// TalosVersions is passed to the API server: where the upgrade targets
 	// read the Talos versions. nil answers that the hub has no list.
 	TalosVersions upgradetargets.Source
+	// KubernetesVersions likewise, for the Kubernetes versions.
+	KubernetesVersions upgradetargets.KubeSource
 }
 
 // NewAPI assembles the public side: every request gets an id, a log line
@@ -121,7 +123,8 @@ func NewAPI(o APIOptions) (*API, error) {
 		return nil, err
 	}
 	srv, err := apiserver.New(apiserver.Options{Store: o.Store, Events: log, Auth: svc, Log: o.Log, Wake: o.Wake, ApplyWord: o.ApplyWord, Done: o.Done, KeepAlive: o.KeepAlive, AgentStale: o.AgentStale, AgentSilence: o.AgentSilence, GroupsMaxAge: o.Auth.GroupsMaxAge, Login: signIn,
-		BootstrapAdmin: o.Auth.BootstrapAdmin(), AttachLinks: o.AttachLinks, Audit: rec, TalosVersions: o.TalosVersions})
+		BootstrapAdmin: o.Auth.BootstrapAdmin(), AttachLinks: o.AttachLinks, Audit: rec, TalosVersions: o.TalosVersions,
+		KubernetesVersions: o.KubernetesVersions})
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +283,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 	// that serves the API: an operator's file is read now, and refused now
 	// when it is not a list; the factory is first asked at the first read
 	// of the upgrade targets.
-	versions, err := talosVersionsOf(cfg, log)
+	versions, kubeVersions, err := versionsOf(cfg, log)
 	if err != nil {
 		return err
 	}
@@ -475,13 +478,14 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 				default:
 				}
 			},
-			Done:          streamsDone,
-			Interface:     ui,
-			AgentStale:    cfg.AgentStale,
-			AgentSilence:  cfg.AgentSilence,
-			AttachLinks:   links,
-			ApplyWord:     applyWordOf(agents),
-			TalosVersions: versions,
+			Done:               streamsDone,
+			Interface:          ui,
+			AgentStale:         cfg.AgentStale,
+			AgentSilence:       cfg.AgentSilence,
+			AttachLinks:        links,
+			ApplyWord:          applyWordOf(agents),
+			TalosVersions:      versions,
+			KubernetesVersions: kubeVersions,
 		})
 		if err != nil {
 			return err
@@ -770,26 +774,40 @@ func applyWordOf(agents *link.Server) func(string) {
 	return agents.ApplyWord
 }
 
-// talosVersionsOf returns the source of Talos versions the configuration
-// names, for a process that serves the API: the file when one is given,
-// else the factory, else none.
-func talosVersionsOf(cfg *Config, log *slog.Logger) (upgradetargets.Source, error) {
+// versionsOf returns the sources of Talos and of Kubernetes versions the
+// configuration names, for a process that serves the API: the file for
+// both when one is given (its Kubernetes list may be missing: the read of
+// that kind then says so), else the factory and the release markers, each
+// when its address is set; else none.
+func versionsOf(cfg *Config, log *slog.Logger) (upgradetargets.Source, upgradetargets.KubeSource, error) {
 	switch {
 	case !cfg.Has(RoleAPI):
+		return nil, nil, nil
 	case cfg.TalosVersionsFile != "":
 		f, err := upgradetargets.NewFile(cfg.TalosVersionsFile)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		f.Log = log
-		return f, nil
-	case cfg.TalosFactoryURL != "":
+		return f, f, nil
+	}
+	var talos upgradetargets.Source
+	var kube upgradetargets.KubeSource
+	if cfg.TalosFactoryURL != "" {
 		f, err := upgradetargets.NewFactory(cfg.TalosFactoryURL, cfg.talosTransport)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		f.Log = log
-		return f, nil
+		talos = f
 	}
-	return nil, nil
+	if cfg.KubernetesReleaseURL != "" {
+		r, err := upgradetargets.NewRelease(cfg.KubernetesReleaseURL, cfg.talosTransport)
+		if err != nil {
+			return nil, nil, err
+		}
+		r.Log = log
+		kube = r
+	}
+	return talos, kube, nil
 }

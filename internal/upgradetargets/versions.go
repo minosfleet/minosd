@@ -4,9 +4,12 @@
 //
 // The versions come from one of two sources: the image factory's list
 // (GET <factory>/versions, a JSON array of version strings, pre-releases
-// included), read by the hub and kept for an hour; or a file of the same
-// shape that the hub's operator gives a hub with no way to the factory. Only
-// stable versions are kept. Nothing here is ever written.
+// included), read by the hub and kept for an hour; or a file that the hub's
+// operator gives a hub with no way to the factory: either of the same shape,
+// or an object {"talos": [...], "kubernetes": [...]} whose lists have that
+// shape, the second optional (kubeversions.go says where Kubernetes versions
+// come from otherwise). Only stable versions are kept. Nothing here is ever
+// written.
 package upgradetargets
 
 import (
@@ -347,8 +350,9 @@ func (f *Factory) fetch(ctx context.Context) ([]string, error) {
 	return ParseList(body)
 }
 
-// File reads a list from a file of the factory's shape, again whenever its
-// modification time or size changes. A file that cannot be read, is not a
+// File reads a list from a file of the factory's shape, or an object with
+// a list of Talos versions and, optionally, one of Kubernetes versions
+// (ParseFile), again whenever its modification time or size changes. A file that cannot be read, is not a
 // list or holds no stable version after a good read is answered with the
 // last good copy, marked stale; the failure is logged once.
 type File struct {
@@ -358,8 +362,10 @@ type File struct {
 	path string
 	now  func() time.Time
 
-	mu       sync.Mutex
-	held     *List
+	mu   sync.Mutex
+	held *List
+	// kube is the file's list of Kubernetes versions; nil when it has none.
+	kube     []string
 	heldMod  time.Time
 	heldSize int64
 	failedAt time.Time
@@ -396,11 +402,12 @@ func (f *File) read() error {
 	if err != nil {
 		return fmt.Errorf("upgradetargets: talos-versions-file: %w", err)
 	}
-	versions, err := ParseList(bytes.TrimSpace(body))
+	versions, kube, err := ParseFile(bytes.TrimSpace(body))
 	if err != nil {
 		return fmt.Errorf("talos-versions-file %s: %w", f.path, err)
 	}
 	f.held = &List{Versions: versions, Source: server.TalosVersionSourceFile, ListedAt: st.ModTime().UTC()}
+	f.kube = kube
 	f.heldMod, f.heldSize = st.ModTime(), st.Size()
 	return nil
 }
@@ -409,6 +416,34 @@ func (f *File) read() error {
 func (f *File) Versions(context.Context) (List, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	l, err := f.current()
+	if err != nil {
+		return List{}, err
+	}
+	l.Versions = slices.Clone(f.held.Versions)
+	return l, nil
+}
+
+// KubernetesVersions returns the file's list of Kubernetes versions, all of
+// them whatever minors are asked, read again when the file changed;
+// ErrNoKubernetesList when the file holds none.
+func (f *File) KubernetesVersions(context.Context, []Minor) (List, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l, err := f.current()
+	if err != nil {
+		return List{}, err
+	}
+	if f.kube == nil {
+		return List{}, ErrNoKubernetesList
+	}
+	l.Versions = slices.Clone(f.kube)
+	return l, nil
+}
+
+// current reads the file again when it changed and returns the list's
+// source, time and staleness, without versions; f.mu is held.
+func (f *File) current() (List, error) {
 	now := f.now()
 	stale := false
 	if f.failedAt.IsZero() || now.Sub(f.failedAt) >= RetryAfter {
@@ -428,7 +463,47 @@ func (f *File) Versions(context.Context) (List, error) {
 		return List{}, fmt.Errorf("%w: %s", ErrNoList, f.lastErr)
 	}
 	l := *f.held
-	l.Versions = slices.Clone(l.Versions)
+	l.Versions = nil
 	l.Stale = stale
 	return l, nil
+}
+
+// ParseFile reads an operator's versions file: a list in the factory's
+// shape (ParseList), which gives Talos versions only (kube is nil), or an
+// object {"talos": [...], "kubernetes": [...]} whose lists are read as
+// ParseList reads one. "talos" must be there; "kubernetes" may be left out
+// (kube is then nil); any other key is refused, so that a misspelt one is
+// said at the hub's start instead of being a list that is not used.
+func ParseFile(body []byte) (talos, kube []string, err error) {
+	if len(body) > MaxListBytes {
+		return nil, nil, fmt.Errorf("upgradetargets: the list is larger than %d bytes", MaxListBytes)
+	}
+	if t := bytes.TrimSpace(body); len(t) == 0 || t[0] != '{' {
+		talos, err = ParseList(body)
+		return talos, nil, err
+	}
+	var obj struct {
+		Talos      json.RawMessage `json:"talos"`
+		Kubernetes json.RawMessage `json:"kubernetes"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&obj); err != nil {
+		return nil, nil, errors.New("upgradetargets: the file is neither a JSON array nor an object of the keys talos and kubernetes")
+	}
+	if dec.More() {
+		return nil, nil, errors.New("upgradetargets: the file holds more than one JSON value")
+	}
+	if obj.Talos == nil {
+		return nil, nil, errors.New("upgradetargets: the file's object has no list talos")
+	}
+	if talos, err = ParseList(obj.Talos); err != nil {
+		return nil, nil, fmt.Errorf("talos: %w", err)
+	}
+	if obj.Kubernetes != nil {
+		if kube, err = ParseList(obj.Kubernetes); err != nil {
+			return nil, nil, fmt.Errorf("kubernetes: %w", err)
+		}
+	}
+	return talos, kube, nil
 }

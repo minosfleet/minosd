@@ -248,7 +248,8 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 				// Upgrade requests are a word of the manage mode only, said
 				// again at every Hello.
 				upgrades := manage && req.GetUpgradeRequests()
-				upgradesSaid, err = s.upgrade.Hello(ctx, q, id.ClusterID, epoch, upgrades, upgrades && req.GetUpgradeSchematic(), now)
+				upgradesSaid, err = s.upgrade.Hello(ctx, q, id.ClusterID, epoch, upgrades, upgrades && req.GetUpgradeSchematic(),
+					upgrades && req.GetUpgradeKubernetes(), now)
 			}
 		}
 		return err

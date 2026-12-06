@@ -86,8 +86,10 @@ func (u *UpgradeLink) announce(e *upgradeEnder) func() {
 // request ends: a pending one notTaken (nothing was done), one the agent
 // was given agentLost (the agent that had it does not run them now). An
 // agent that observes had its open requests failed agentObserves by the
-// apply hooks, in the same transaction, before this.
-func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic bool, now time.Time) (func(), error) {
+// apply hooks, in the same transaction, before this. schematic and
+// kubernetes are the agent's words that come with upgrades, each bound to
+// this session.
+func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes bool, now time.Time) (func(), error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
 		return nil, err
@@ -99,13 +101,16 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 	if upgrades {
 		said = epoch
 	}
-	schematic = upgrades && schematic
-	saidSchematic := int64(0)
+	schematic, kubernetes = upgrades && schematic, upgrades && kubernetes
+	saidSchematic, saidKubernetes := int64(0), int64(0)
 	if schematic {
 		saidSchematic = epoch
 	}
-	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades || c.AgentUpgradeSchematicEpoch != saidSchematic {
-		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic); err != nil {
+	if kubernetes {
+		saidKubernetes = epoch
+	}
+	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades || c.AgentUpgradeSchematicEpoch != saidSchematic || c.AgentUpgradeKubernetesEpoch != saidKubernetes {
+		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic, kubernetes); err != nil {
 			return nil, err
 		}
 	}
@@ -160,8 +165,11 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	// Hello said that it takes one: an agent that does not know the field
 	// would install each machine's own schematic. Withheld, it stays open
 	// and ends notTaken or agentLost at its bound, as for an agent that
-	// does not run upgrade requests.
-	named := !r.Schematic.Valid || c.AgentUpgradeSchematicEpoch == epoch
+	// does not run upgrade requests. So is a request of kind kubernetes,
+	// to a session whose Hello said that it runs them: an agent that does
+	// not know the kind would refuse it.
+	named := (!r.Schematic.Valid || c.AgentUpgradeSchematicEpoch == epoch) &&
+		(r.Kind != string(server.UpgradeKindKubernetes) || c.AgentUpgradeKubernetesEpoch == epoch)
 	if r.State != string(server.UpgradePending) && (!r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch) {
 		switch server.UpgradeRequestState(r.State) {
 		case server.UpgradeSent:
@@ -337,6 +345,12 @@ func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeE
 // upgradeOfferOf is the offer of r: the request as the API recorded it,
 // with the machines it runs on (upgradeMachinesOf), and, for a takeover,
 // the last reported step of each machine and whether its pause was resumed.
+// upgradeKinds are the kinds of the contract as the link names them.
+var upgradeKinds = map[server.UpgradeKind]linkv1alpha1.UpgradeKind{
+	server.UpgradeKindTalos:      linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS,
+	server.UpgradeKindKubernetes: linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES,
+}
+
 func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.UpgradeOffer, error) {
 	machines, err := upgradeMachinesOf(r)
 	if err != nil {
@@ -351,12 +365,13 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 		// The store holds only the texts parseBatch reads.
 		return nil, fmt.Errorf("upgrade request %s: workersAtOnce is not one of the texts the store takes", r.ID)
 	}
-	if r.Kind != string(server.UpgradeKindTalos) {
+	kind, ok := upgradeKinds[server.UpgradeKind(r.Kind)]
+	if !ok {
 		// The store takes no other kind.
 		return nil, fmt.Errorf("upgrade request %s: a kind this hub does not offer", r.ID)
 	}
 	offer := &linkv1alpha1.UpgradeOffer{
-		Request: r.ID, Kind: linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS, ToVersion: r.ToVersion, Machines: machines,
+		Request: r.ID, Kind: kind, ToVersion: r.ToVersion, Machines: machines,
 		BatchCount: batch.count, BatchPercent: batch.percent, Drain: r.Drain, DrainTimeoutSeconds: uint32(r.DrainTimeoutSeconds),
 		PauseAfterFirstWorker: r.PauseAfterFirstWorker, AllowTwoControlPlanes: r.AllowTwoControlPlanes,
 		Schematic: r.Schematic.String, SchematicOverride: r.Schematic.Valid && r.SchematicOverride,

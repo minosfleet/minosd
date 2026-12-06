@@ -136,12 +136,12 @@ func TestRunServesUpgradeTargetsFromTheFactory(t *testing.T) {
 func TestTheVersionsFileIsReadOnlyByTheAPI(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none.json")
 	for _, role := range []Role{RoleWorker, RoleGateway} {
-		src, err := talosVersionsOf(&Config{Role: role, TalosVersionsFile: missing}, nil)
-		if err != nil || src != nil {
-			t.Errorf("%s: %v %v, want no source and no error", role, src, err)
+		src, kube, err := versionsOf(&Config{Role: role, TalosVersionsFile: missing}, nil)
+		if err != nil || src != nil || kube != nil {
+			t.Errorf("%s: %v %v %v, want no source and no error", role, src, kube, err)
 		}
 	}
-	if _, err := talosVersionsOf(&Config{Role: RoleAPI, TalosVersionsFile: missing}, nil); err == nil {
+	if _, _, err := versionsOf(&Config{Role: RoleAPI, TalosVersionsFile: missing}, nil); err == nil {
 		t.Error("the API with a missing versions file starts")
 	}
 }

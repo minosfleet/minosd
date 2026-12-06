@@ -143,9 +143,14 @@ type Config struct {
 	// same shape read instead, for a hub with no way to the factory.
 	TalosFactoryURL   string
 	TalosVersionsFile string
+	// KubernetesReleaseURL is where the Kubernetes project's release
+	// markers are (stable-<major>.<minor>.txt under it), whose newest
+	// patches the upgrade targets of kind kubernetes offer. A
+	// TalosVersionsFile is read instead, for its kubernetes list.
+	KubernetesReleaseURL string
 
-	// talosTransport, when set, is how the hub reaches the factory; no
-	// flag sets it. Tests set it, so that no test can reach a real factory
+	// talosTransport, when set, is how the hub reaches the factory and the
+	// release markers; no flag sets it. Tests set it, so that no test can reach a real factory
 	// whatever the URL.
 	talosTransport http.RoundTripper
 
@@ -279,7 +284,8 @@ var settings = []setting{
 	{"agent-stale", "2m", "how long an agent may go without a report before its cluster is shown as stale and what it reported as last known; above the agents' --snapshot-period and below agent-silence", dur(func(c *Config) *time.Duration { return &c.AgentStale })},
 	{"agent-silence", "3m", "how long an agent may go without a report before its cluster is shown as disconnected; above agent-stale", dur(func(c *Config) *time.Duration { return &c.AgentSilence })},
 	{"talos-factory-url", "https://factory.talos.dev", "https address of the image factory whose list of Talos versions (GET <url>/versions) the upgrade targets offer; read by the hub and kept for an hour; empty: no list, unless talos-versions-file", str(func(c *Config) *string { return &c.TalosFactoryURL })},
-	{"talos-versions-file", "", "path of a file with a JSON list of Talos versions in the factory's shape ([\"v1.14.7\", ...]), read instead of the factory, for a hub with no way to it; read again when it changes", str(func(c *Config) *string { return &c.TalosVersionsFile })},
+	{"talos-versions-file", "", "path of a file with a JSON list of Talos versions in the factory's shape ([\"v1.14.7\", ...]), or an object with that list and one of Kubernetes versions ({\"talos\": [...], \"kubernetes\": [\"v1.37.2\", ...]}), read instead of the factory and the Kubernetes release markers, for a hub with no way to them; read again when it changes", str(func(c *Config) *string { return &c.TalosVersionsFile })},
+	{"kubernetes-release-url", upgradetargets.DefaultKubernetesReleaseURL, "https address of the Kubernetes project's release markers (GET <url>/stable-<major>.<minor>.txt) whose newest patch of a cluster's minor and of the next the upgrade targets of kind kubernetes offer; each read by the hub when first needed and kept for an hour; not read when talos-versions-file is given; empty: no list, unless talos-versions-file has one", str(func(c *Config) *string { return &c.KubernetesReleaseURL })},
 	{"log-level", "info", "debug, info, warn or error", str(func(c *Config) *string { return &c.LogLevel })},
 	{"otlp-endpoint", "", "URL of an OTLP/HTTP collector for traces; empty for no traces", str(func(c *Config) *string { return &c.OTLPEndpoint })},
 	{"drain-delay", "5s", "how long the hub reports not ready before it stops accepting requests", dur(func(c *Config) *time.Duration { return &c.DrainDelay })},
@@ -427,6 +433,14 @@ func (c *Config) validate() error {
 		}
 		if _, err := upgradetargets.NewFactory(c.TalosFactoryURL, nil); err != nil {
 			return errors.New("talos-factory-url must be an https address without a query, a fragment or a user")
+		}
+	}
+	if c.KubernetesReleaseURL != "" && c.TalosVersionsFile == "" {
+		if !strings.HasPrefix(c.KubernetesReleaseURL, "https://") {
+			return errors.New("kubernetes-release-url must be an https address")
+		}
+		if _, err := upgradetargets.NewRelease(c.KubernetesReleaseURL, nil); err != nil {
+			return errors.New("kubernetes-release-url must be an https address without a query, a fragment or a user")
 		}
 	}
 	if c.PublicTLSPin != "" {
