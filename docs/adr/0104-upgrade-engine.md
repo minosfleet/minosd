@@ -114,3 +114,5 @@ Later: 2026-12-04, the engine is wired to the agent link ([ADR-0107](0107-upgrad
 Later: 2026-12-04, a machine with no schematic and no system extension (installed from Talos's own installer) is upgraded with the factory's installer of the empty schematic, the one `talosctl upgrade` installs by default, verified as any other; a machine with extensions and no schematic is refused with its own reason, `extensionsNoSchematic`.
 
 Later: 2026-12-04, an upgrade request may name the schematic of every machine's installer, acknowledged where it is not a machine's own ([ADR-0108](0108-upgrade-schematic.md)).
+
+Later: 2026-12-06, a control plane's gates are read again right before its reboot, after the hub took the report that it reboots; a Reboot whose answer was not heard is never asked again (the boot ID decides), only one Talos refused before acting (FailedPrecondition, PermissionDenied, InvalidArgument, Unimplemented); a machine whose every call was refused gets its node back.
