@@ -41,11 +41,13 @@ import (
 //     the control plane's kubelet, then the worker, its own machine, last. The request ends done, every kubelet and static pod runs the
 //     version, every node is Ready and schedulable.
 //
-// Then `talosctl upgrade-k8s --to` the version, as the request's end says
-// to the owner, must end without an error with the nodes Ready on the
-// version; only its lines about components and kubelets are printed (not
-// its diffs, nor the names of the manifests it syncs). Then the agent goes back to the observe mode. Nothing of a
-// configuration is printed.
+// The second request ends with the agent's sync of the bootstrap
+// manifests: the kube-proxy DaemonSet runs the version, and
+// `talosctl upgrade-k8s --to` the version `--dry-run` finds every manifest
+// unchanged and no diff line (only the counts are printed, never a diff or
+// an object's name). The first request, which stopped, syncs none. Then the
+// agent goes back to the observe mode. Nothing of a configuration is
+// printed.
 
 // e2eKubeTime is what the phase adds to the body of a line.
 const e2eKubeTime = 60 * time.Minute
@@ -351,6 +353,13 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		if ur.Reason != nil {
 			why = " " + string(*ur.Reason)
 		}
+		if mf := ur.Manifests; mf != nil {
+			r := ""
+			if mf.Reason != nil {
+				r = " " + *mf.Reason
+			}
+			ms = append(ms, fmt.Sprintf("manifests %s%s", mf.State, r))
+		}
 		return fmt.Sprintf("%s%s; %s", ur.State, why, strings.Join(ms, "; "))
 	}
 	watch := func(what, id string, limit time.Duration, on func(client.UpgradeRequest)) client.UpgradeRequest {
@@ -451,6 +460,10 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	}
 	if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradeFailed || m.Reason == nil || *m.Reason != "tryRolledBack" {
 		t.Errorf("a gate that fails: the worker did not end failed tryRolledBack: %s", describe(ur))
+	}
+	// A rollout that stopped syncs no manifest.
+	if ur.Manifests == nil || ur.Manifests.State != client.ManifestsSyncSkipped {
+		t.Errorf("a gate that fails: the manifests step is not skipped: %s", describe(ur))
 	}
 	for c, image := range staticImages() {
 		if imageTag(image) != to {
@@ -559,6 +572,16 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			t.Errorf("every machine: %s ended %s", m.Machine, m.State)
 		}
 	}
+	// The request ends with the sync of the bootstrap manifests, run by
+	// the agent after every machine.
+	if mf := ur.Manifests; mf == nil || mf.State != client.ManifestsSyncDone || mf.StartedAt == nil || mf.EndedAt == nil {
+		t.Errorf("every machine: the manifests step did not end done: %s", describe(ur))
+	} else {
+		t.Logf("every machine: the manifests synced by the agent in %s", mf.EndedAt.Sub(*mf.StartedAt).Round(time.Second))
+	}
+	if proxy := strings.TrimSpace(string(mustKubectl(t, a, nil, "--namespace", "kube-system", "get", "daemonset", "kube-proxy", "-o", "jsonpath={.spec.template.spec.containers[0].image}"))); imageTag(proxy) != to {
+		t.Errorf("every machine: the kube-proxy DaemonSet runs %s, want %s", proxy, to)
+	}
 	healthy("after every machine", map[string]string{cp.Name: to, worker.Name: to})
 	if err := agentBack(); err != nil {
 		t.Fatalf("moving the agent's pod back: %v", err)
@@ -577,30 +600,36 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		t.Errorf("talosctl health after the request: %v", err)
 	}
 
-	// 3. talosctl upgrade-k8s, as the request's end tells the owner.
+	// 3. talosctl upgrade-k8s --dry-run finds nothing left to change: the
+	// agent's sync left the bootstrap manifests as Talos's own tool would.
+	// Its diffs and the objects it names are never printed (a bootstrap
+	// token's Secret is among them): only the count of each action, and the
+	// count of lines that are neither an action nor talosctl's own words.
 	began := time.Now()
-	out, err := a.talosctl(ctx, []string{cp.Address}, "upgrade-k8s", "--to", strings.TrimPrefix(to, "v"))
-	var said []string
+	out, err := a.talosctl(ctx, []string{cp.Address}, "upgrade-k8s", "--to", strings.TrimPrefix(to, "v"), "--dry-run")
+	if err != nil {
+		t.Errorf("talosctl upgrade-k8s --dry-run after the request: %v", err)
+	}
+	actions, diffLines, inSync := map[string]int{}, 0, false
 	for _, line := range strings.Split(string(out), "\n") {
 		l := strings.TrimSpace(line)
-		// Its own words only: never a line of a manifest's diff.
-		// Lines about manifests (applied, skipped) are not printed: they
-		// name objects, a bootstrap token's Secret among them.
-		if (strings.HasPrefix(l, "> ") && !strings.HasPrefix(l, "> skipped") && !strings.HasPrefix(l, "> applied") && !strings.HasPrefix(l, "> created")) ||
-			strings.HasPrefix(l, "automatically detected") || strings.HasPrefix(l, "discovered") ||
-			strings.HasPrefix(l, "checking for removed") || strings.HasPrefix(l, "updating ") || strings.HasPrefix(l, "waiting for") ||
-			strings.HasPrefix(l, "update ") || strings.HasPrefix(l, "failed") || strings.HasPrefix(l, "error") {
-			said = append(said, l)
+		switch {
+		case l == "updating manifests (dry run)":
+			inSync = true
+		case !inSync || l == "":
+		case strings.HasPrefix(l, "< "):
+			if f := strings.Fields(l); len(f) >= 2 {
+				actions[f[1]]++
+			}
+		default:
+			diffLines++
 		}
 	}
-	t.Logf("talosctl upgrade-k8s --to %s, %s, %d lines of its own (diffs not printed):\n%s", to, time.Since(began).Round(time.Second), len(said), strings.Join(said, "\n"))
-	// upgrade-k8s walks every component and kubelet whatever it runs (it
-	// patches the same image again and its waits return at once); what
-	// is checked is that it ends without an error and the nodes after it.
-	if err != nil {
-		t.Errorf("talosctl upgrade-k8s after the request: %v", err)
+	t.Logf("talosctl upgrade-k8s --to %s --dry-run, %s: manifests %v, %d diff lines (not printed)", to, time.Since(began).Round(time.Second), actions, diffLines)
+	if !inSync || actions["unchanged"] == 0 || len(actions) != 1 || diffLines != 0 {
+		t.Errorf("talosctl upgrade-k8s --dry-run after the agent's sync: reached the manifests %v, actions %v, %d diff lines; want only unchanged and no diff line", inSync, actions, diffLines)
 	}
-	healthy("after upgrade-k8s", map[string]string{cp.Name: to, worker.Name: to})
+	healthy("after the dry run", map[string]string{cp.Name: to, worker.Name: to})
 
 	switched = time.Now()
 	if err := observeAgain(); err != nil {
