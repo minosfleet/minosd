@@ -48,7 +48,9 @@ rebooted.
   resume given for one pause never ends another.
 - **A pause holds nothing.** Before it pauses the agent checks that no try
   of a configuration is pending, no node it cordoned is still cordoned
-  (nor a cordon it could not give back, `nodeReplaced` or `cordonKept`),
+  (nor a cordon it could not give back, `nodeReplaced` or `cordonKept`, nor
+  a node found cordoned after a takeover from a report that said
+  `cordoning`, when the cordon's answer was not heard),
   and no machine is in a step, a control plane between its static pods and
   its kubelet excepted. If anything is held, it does not pause: the next
   machine is skipped (`unexpected`) and the request ends.
@@ -76,8 +78,10 @@ rebooted.
   upgrade request, apply request or agent update is made on that cluster
   until it is resumed to its end or canceled.
 - A request whose agent finds a cordon it cannot give back (another Node
-  at the address, or a cordon an earlier agent did not name) ends rather
-  than pause, in step mode and at the pause after the first worker alike:
+  at the address, a cordon an earlier agent did not name, or a node found
+  cordoned after a cordon whose answer the earlier session did not hear,
+  which is left cordoned as before and reported `cordonedBefore`) ends
+  rather than pause, in step mode and at the pause after the first worker alike:
   a first worker that ended done with its cordon kept (`cordonKept`,
   `nodeReplaced`) now ends the request at that pause (the next machine is
   skipped, `unexpected`), where an agent of an earlier release paused with

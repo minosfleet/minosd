@@ -392,7 +392,9 @@ and the drain above. The observe image holds none of it
   static pods before any kubelet, one control plane's static pods and
   kube-proxy field. The agent pauses only when no try of a configuration
   is pending, no node it cordoned is still cordoned (nor one whose cordon
-  it could not give back, `nodeReplaced` or `cordonKept`) and no machine is
+  it could not give back, `nodeReplaced` or `cordonKept`, nor one found
+  cordoned after a takeover from `cordoning`, whose origin it cannot tell)
+  and no machine is
   in a step, a control plane between its static pods and its kubelet
   excepted; otherwise the next machine is skipped (`unexpected`) and the
   request ends. A pause asked while a step runs lets it end whole. Nothing
