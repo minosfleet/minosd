@@ -1068,7 +1068,7 @@ func Run(t *testing.T, d Dialect) {
 				schematic bool
 				want      int64
 			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
-				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, c.schematic); err != nil {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, c.schematic, false); err != nil {
 					return err
 				}
 				got, err := q.GetCluster(ctx, "cl-1")
@@ -1077,6 +1077,64 @@ func Run(t *testing.T, d Dialect) {
 				}
 				if got.AgentUpgradesEpoch != c.epoch || got.AgentUpgradeSchematicEpoch != c.want {
 					t.Errorf("epoch %d, schematic %v: %d, %d", c.epoch, c.schematic, got.AgentUpgradesEpoch, got.AgentUpgradeSchematicEpoch)
+				}
+			}
+			return nil
+		})
+	})
+
+	t.Run("an upgrade request is of kind talos or kubernetes, and one of kind kubernetes holds no option of talos; the agent's word for it is its session's", func(t *testing.T) {
+		s := d.Open(t)
+		ctx := context.Background()
+		req := func(id, kind string) store.UpgradeRequest {
+			return store.UpgradeRequest{ID: id, ClusterID: "cl-1", Kind: kind, ToVersion: "v1.37.2", Drain: true, DrainTimeoutSeconds: 600,
+				State: "pending", RequestedByKind: "user", RequestedByID: ns("us-1"), CreatedAt: 1, UpdatedAt: 1, Machines: "[]"}
+		}
+		kube := req("up-kube", "kubernetes")
+		write(t, s, func(q store.Queries) error {
+			if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
+				return err
+			}
+			return q.InsertUpgradeRequest(ctx, kube)
+		})
+		read(t, s, func(q store.Queries) error {
+			got, err := q.GetUpgradeRequest(ctx, "up-kube")
+			same(t, "a request of kind kubernetes", got, kube)
+			return err
+		})
+		const schematic = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"
+		for name, bad := range map[string]func(r *store.UpgradeRequest){
+			"another kind":                               func(r *store.UpgradeRequest) { r.Kind = "etcd" },
+			"no kind":                                    func(r *store.UpgradeRequest) { r.Kind = "" },
+			"kubernetes with a schematic":                func(r *store.UpgradeRequest) { r.Schematic = ns(schematic) },
+			"kubernetes with its override":               func(r *store.UpgradeRequest) { r.SchematicOverride = true },
+			"kubernetes with two control planes allowed": func(r *store.UpgradeRequest) { r.AllowTwoControlPlanes = true },
+		} {
+			r := req("up-bad", "kubernetes")
+			bad(&r)
+			if err := s.Write(ctx, func(q store.Queries) error { return q.InsertUpgradeRequest(ctx, r) }); err == nil {
+				t.Errorf("a request with %s was kept", name)
+			}
+		}
+		// Each of the options stays a kind talos may hold.
+		talos := req("up-talos", "talos")
+		talos.Schematic, talos.SchematicOverride, talos.AllowTwoControlPlanes = ns(schematic), true, true
+		write(t, s, func(q store.Queries) error { return q.InsertUpgradeRequest(ctx, talos) })
+		write(t, s, func(q store.Queries) error {
+			for _, c := range []struct {
+				epoch      int64
+				kubernetes bool
+				want       int64
+			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, c.kubernetes); err != nil {
+					return err
+				}
+				got, err := q.GetCluster(ctx, "cl-1")
+				if err != nil {
+					return err
+				}
+				if got.AgentUpgradesEpoch != c.epoch || got.AgentUpgradeKubernetesEpoch != c.want || got.AgentUpgradeSchematicEpoch != 0 {
+					t.Errorf("epoch %d, kubernetes %v: %d, %d, schematic %d", c.epoch, c.kubernetes, got.AgentUpgradesEpoch, got.AgentUpgradeKubernetesEpoch, got.AgentUpgradeSchematicEpoch)
 				}
 			}
 			return nil
@@ -2275,4 +2333,63 @@ func last(p []int64) any {
 		return "none"
 	}
 	return p[len(p)-1]
+}
+
+// KindMigration holds the migration that lets upgrade requests be of kind
+// kubernetes to what it keeps: a store opened with the migrations before it
+// (before) gets a cluster and an upgrade request of kind talos with every
+// column set; the same store opened again with every migration (after) gives
+// them back as they were, and takes a request of kind kubernetes. before
+// also returns a way to run one statement on its database, for what the
+// store's own queries can no longer write at the earlier schema. before
+// and after open the same database; before's store is closed here, after's
+// by the caller.
+func KindMigration(t *testing.T, before func(t *testing.T) (store.Store, func(stmt string) error), after func(t *testing.T) store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	const schematic = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"
+	talos := store.UpgradeRequest{ID: "up-old", ClusterID: "cl-1", Kind: "talos", ToVersion: "v1.14.7", AllowPreRelease: true,
+		ChosenMachines: ns(`["10.0.0.2"]`), WorkersAtOnce: ns("10%"), Drain: true, DrainTimeoutSeconds: 900, PauseAfterFirstWorker: true,
+		AllowTwoControlPlanes: true, State: "failed", Reason: ns("refused"), CancelRequested: true, RequestedByKind: "user",
+		RequestedByID: ns("us-1"), CanceledByKind: ns("token"), CanceledByID: ns("tk-1"), CreatedAt: 1, UpdatedAt: 9,
+		SentAt: sql.NullInt64{Int64: 2, Valid: true}, SentEpoch: sql.NullInt64{Int64: 3, Valid: true}, StartedAt: sql.NullInt64{Int64: 4, Valid: true},
+		HeardAt: sql.NullInt64{Int64: 5, Valid: true}, EndedAt: sql.NullInt64{Int64: 6, Valid: true},
+		Machines: `[{"machine":"10.0.0.2","controlPlane":true,"state":"failed"}]`, ResumeAsked: true, AgentEnded: true,
+		CancelAt: sql.NullInt64{Int64: 7, Valid: true}, FrozenMachines: ns(`["10.0.0.2"]`), Resumed: true, TakeoverSent: true, PauseHeld: true,
+		Schematic: ns(schematic), SchematicOverride: true, Revision: 4, RefusedBecause: ns("signatureMissing")}
+	old, exec := before(t)
+	write(t, old, func(q store.Queries) error {
+		if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
+			return err
+		}
+		return q.InsertUpgradeRequest(ctx, talos)
+	})
+	// The store's own query names the new column: the words of an agent of
+	// the earlier schema are written as that schema has them.
+	if err := exec(`UPDATE clusters SET agent_upgrades = TRUE, agent_upgrades_epoch = 5, agent_upgrade_schematic_epoch = 5 WHERE id = 'cl-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := after(t)
+	read(t, s, func(q store.Queries) error {
+		got, err := q.GetUpgradeRequest(ctx, "up-old")
+		same(t, "a request of kind talos kept across the migration", got, talos)
+		c, cerr := q.GetCluster(ctx, "cl-1")
+		if c.AgentUpgradesEpoch != 5 || c.AgentUpgradeSchematicEpoch != 5 || c.AgentUpgradeKubernetesEpoch != 0 {
+			t.Errorf("the cluster's words after the migration: %d, %d, %d", c.AgentUpgradesEpoch, c.AgentUpgradeSchematicEpoch, c.AgentUpgradeKubernetesEpoch)
+		}
+		return errors.Join(err, cerr)
+	})
+	kube := store.UpgradeRequest{ID: "up-new", ClusterID: "cl-1", Kind: "kubernetes", ToVersion: "v1.37.2", Drain: true, DrainTimeoutSeconds: 600,
+		State: "pending", RequestedByKind: "user", RequestedByID: ns("us-1"), CreatedAt: 10, UpdatedAt: 10, Machines: "[]"}
+	write(t, s, func(q store.Queries) error { return q.InsertUpgradeRequest(ctx, kube) })
+	read(t, s, func(q store.Queries) error {
+		rows, err := q.ListUpgradeRequests(ctx, "cl-1")
+		if len(rows) != 2 {
+			t.Errorf("%d requests after the migration, want 2", len(rows))
+		}
+		return err
+	})
 }

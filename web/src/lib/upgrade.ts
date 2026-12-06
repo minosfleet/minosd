@@ -89,6 +89,10 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
       return `${plural(n, "machine")} ${n === 1 ? "runs" : "run"} a newer version: this would take ${n === 1 ? "it" : "them"} back.`;
     case "viewNotCurrent":
       return "The agent does not report now: the hub does not judge the cluster by an old view.";
+    case "skipsMinor":
+      return "More than one minor on: upgrade one minor at a time.";
+    case "agentCannotUpgradeKubernetes":
+      return "The agent does not upgrade Kubernetes: use talosctl upgrade-k8s.";
     default:
       return `The hub says ${String(c.reason)}.`;
   }
@@ -411,6 +415,8 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined): s
       return "The agent does not run upgrades: run minosctl manage on with this release first.";
     case "agentCannotNameSchematic":
       return "The agent cannot install a chosen schematic: update it, or choose Automatic.";
+    case "agentCannotUpgradeKubernetes":
+      return "The agent does not upgrade Kubernetes: use talosctl upgrade-k8s.";
     default:
       return c ? `The hub refused it (${c}).` : "The hub refused it.";
   }
@@ -436,6 +442,18 @@ export function upgradeRuleWords(rule: UpgradeCreateRule | string | undefined): 
       return "The schematic is not 64 lowercase hex digits.";
     case "overrideWithoutSchematic":
       return "The override was confirmed without a schematic.";
+    case "talosOnly":
+      return "A schematic and two control planes are options of a Talos upgrade only.";
+    case "versionsUnknown":
+      return "The hub cannot judge the versions the cluster runs now. Try again when the agent reports.";
+    case "wouldDowngrade":
+      return "A machine runs a newer Kubernetes: this would take it back.";
+    case "skipsMinor":
+      return "More than one minor on: upgrade one minor at a time.";
+    case "talosNotSupported":
+      return "The Talos of a chosen machine does not support that Kubernetes: upgrade Talos first.";
+    case "controlPlanesFirst":
+      return "A control plane not on that version was left out: choose every such control plane too.";
     default:
       return "The hub refused the request's fields.";
   }

@@ -2419,6 +2419,7 @@ func (e TalosComponentPart) Valid() bool {
 const (
 	TalosVersionSourceFactory TalosVersionSource = "factory"
 	TalosVersionSourceFile    TalosVersionSource = "file"
+	TalosVersionSourceRelease TalosVersionSource = "release"
 )
 
 // Valid indicates whether the value is a known member of the TalosVersionSource enum.
@@ -2427,6 +2428,8 @@ func (e TalosVersionSource) Valid() bool {
 	case TalosVersionSourceFactory:
 		return true
 	case TalosVersionSourceFile:
+		return true
+	case TalosVersionSourceRelease:
 		return true
 	default:
 		return false
@@ -2477,36 +2480,40 @@ func (e TokenSort) Valid() bool {
 
 // Defines values for UpgradeCheckReason.
 const (
-	UpgradeCheckReasonAgentCannotUpgrade      UpgradeCheckReason = "agentCannotUpgrade"
-	UpgradeCheckReasonAgentObserves           UpgradeCheckReason = "agentObserves"
-	UpgradeCheckReasonAgentUpdateOpen         UpgradeCheckReason = "agentUpdateOpen"
-	UpgradeCheckReasonApplyOff                UpgradeCheckReason = "applyOff"
-	UpgradeCheckReasonApplyOpen               UpgradeCheckReason = "applyOpen"
-	UpgradeCheckReasonHealthy                 UpgradeCheckReason = "healthy"
-	UpgradeCheckReasonKubernetesUnknown       UpgradeCheckReason = "kubernetesUnknown"
-	UpgradeCheckReasonLearner                 UpgradeCheckReason = "learner"
-	UpgradeCheckReasonMachineVersionUnknown   UpgradeCheckReason = "machineVersionUnknown"
-	UpgradeCheckReasonMemberUnhealthy         UpgradeCheckReason = "memberUnhealthy"
-	UpgradeCheckReasonMemberUnknown           UpgradeCheckReason = "memberUnknown"
-	UpgradeCheckReasonMembersNotControlPlanes UpgradeCheckReason = "membersNotControlPlanes"
-	UpgradeCheckReasonNoMachines              UpgradeCheckReason = "noMachines"
-	UpgradeCheckReasonNotReported             UpgradeCheckReason = "notReported"
-	UpgradeCheckReasonNotSupported            UpgradeCheckReason = "notSupported"
-	UpgradeCheckReasonNothingOpen             UpgradeCheckReason = "nothingOpen"
-	UpgradeCheckReasonOneControlPlane         UpgradeCheckReason = "oneControlPlane"
-	UpgradeCheckReasonRunsUpgrades            UpgradeCheckReason = "runsUpgrades"
-	UpgradeCheckReasonSupported               UpgradeCheckReason = "supported"
-	UpgradeCheckReasonTargetUnknown           UpgradeCheckReason = "targetUnknown"
-	UpgradeCheckReasonTwoControlPlanes        UpgradeCheckReason = "twoControlPlanes"
-	UpgradeCheckReasonUpgradeOpen             UpgradeCheckReason = "upgradeOpen"
-	UpgradeCheckReasonViewNotCurrent          UpgradeCheckReason = "viewNotCurrent"
-	UpgradeCheckReasonWouldDowngrade          UpgradeCheckReason = "wouldDowngrade"
+	UpgradeCheckReasonAgentCannotUpgrade           UpgradeCheckReason = "agentCannotUpgrade"
+	UpgradeCheckReasonAgentCannotUpgradeKubernetes UpgradeCheckReason = "agentCannotUpgradeKubernetes"
+	UpgradeCheckReasonAgentObserves                UpgradeCheckReason = "agentObserves"
+	UpgradeCheckReasonAgentUpdateOpen              UpgradeCheckReason = "agentUpdateOpen"
+	UpgradeCheckReasonApplyOff                     UpgradeCheckReason = "applyOff"
+	UpgradeCheckReasonApplyOpen                    UpgradeCheckReason = "applyOpen"
+	UpgradeCheckReasonHealthy                      UpgradeCheckReason = "healthy"
+	UpgradeCheckReasonKubernetesUnknown            UpgradeCheckReason = "kubernetesUnknown"
+	UpgradeCheckReasonLearner                      UpgradeCheckReason = "learner"
+	UpgradeCheckReasonMachineVersionUnknown        UpgradeCheckReason = "machineVersionUnknown"
+	UpgradeCheckReasonMemberUnhealthy              UpgradeCheckReason = "memberUnhealthy"
+	UpgradeCheckReasonMemberUnknown                UpgradeCheckReason = "memberUnknown"
+	UpgradeCheckReasonMembersNotControlPlanes      UpgradeCheckReason = "membersNotControlPlanes"
+	UpgradeCheckReasonNoMachines                   UpgradeCheckReason = "noMachines"
+	UpgradeCheckReasonNotReported                  UpgradeCheckReason = "notReported"
+	UpgradeCheckReasonNotSupported                 UpgradeCheckReason = "notSupported"
+	UpgradeCheckReasonNothingOpen                  UpgradeCheckReason = "nothingOpen"
+	UpgradeCheckReasonOneControlPlane              UpgradeCheckReason = "oneControlPlane"
+	UpgradeCheckReasonRunsUpgrades                 UpgradeCheckReason = "runsUpgrades"
+	UpgradeCheckReasonSkipsMinor                   UpgradeCheckReason = "skipsMinor"
+	UpgradeCheckReasonSupported                    UpgradeCheckReason = "supported"
+	UpgradeCheckReasonTargetUnknown                UpgradeCheckReason = "targetUnknown"
+	UpgradeCheckReasonTwoControlPlanes             UpgradeCheckReason = "twoControlPlanes"
+	UpgradeCheckReasonUpgradeOpen                  UpgradeCheckReason = "upgradeOpen"
+	UpgradeCheckReasonViewNotCurrent               UpgradeCheckReason = "viewNotCurrent"
+	UpgradeCheckReasonWouldDowngrade               UpgradeCheckReason = "wouldDowngrade"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeCheckReason enum.
 func (e UpgradeCheckReason) Valid() bool {
 	switch e {
 	case UpgradeCheckReasonAgentCannotUpgrade:
+		return true
+	case UpgradeCheckReasonAgentCannotUpgradeKubernetes:
 		return true
 	case UpgradeCheckReasonAgentObserves:
 		return true
@@ -2541,6 +2548,8 @@ func (e UpgradeCheckReason) Valid() bool {
 	case UpgradeCheckReasonOneControlPlane:
 		return true
 	case UpgradeCheckReasonRunsUpgrades:
+		return true
+	case UpgradeCheckReasonSkipsMinor:
 		return true
 	case UpgradeCheckReasonSupported:
 		return true
@@ -2585,15 +2594,16 @@ func (e UpgradeCheckResult) Valid() bool {
 
 // Defines values for UpgradeConflict.
 const (
-	UpgradeConflictAgentCannotNameSchematic UpgradeConflict = "agentCannotNameSchematic"
-	UpgradeConflictAgentCannotUpgrade       UpgradeConflict = "agentCannotUpgrade"
-	UpgradeConflictAgentObserves            UpgradeConflict = "agentObserves"
-	UpgradeConflictAgentUpdateOpen          UpgradeConflict = "agentUpdateOpen"
-	UpgradeConflictApplyOff                 UpgradeConflict = "applyOff"
-	UpgradeConflictApplyOpen                UpgradeConflict = "applyOpen"
-	UpgradeConflictEnded                    UpgradeConflict = "ended"
-	UpgradeConflictNotPaused                UpgradeConflict = "notPaused"
-	UpgradeConflictRequestOpen              UpgradeConflict = "requestOpen"
+	UpgradeConflictAgentCannotNameSchematic     UpgradeConflict = "agentCannotNameSchematic"
+	UpgradeConflictAgentCannotUpgrade           UpgradeConflict = "agentCannotUpgrade"
+	UpgradeConflictAgentCannotUpgradeKubernetes UpgradeConflict = "agentCannotUpgradeKubernetes"
+	UpgradeConflictAgentObserves                UpgradeConflict = "agentObserves"
+	UpgradeConflictAgentUpdateOpen              UpgradeConflict = "agentUpdateOpen"
+	UpgradeConflictApplyOff                     UpgradeConflict = "applyOff"
+	UpgradeConflictApplyOpen                    UpgradeConflict = "applyOpen"
+	UpgradeConflictEnded                        UpgradeConflict = "ended"
+	UpgradeConflictNotPaused                    UpgradeConflict = "notPaused"
+	UpgradeConflictRequestOpen                  UpgradeConflict = "requestOpen"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeConflict enum.
@@ -2602,6 +2612,8 @@ func (e UpgradeConflict) Valid() bool {
 	case UpgradeConflictAgentCannotNameSchematic:
 		return true
 	case UpgradeConflictAgentCannotUpgrade:
+		return true
+	case UpgradeConflictAgentCannotUpgradeKubernetes:
 		return true
 	case UpgradeConflictAgentObserves:
 		return true
@@ -2624,18 +2636,26 @@ func (e UpgradeConflict) Valid() bool {
 
 // Defines values for UpgradeCreateRule.
 const (
+	UpgradeRuleControlPlanesFirst       UpgradeCreateRule = "controlPlanesFirst"
 	UpgradeRuleMachineTwice             UpgradeCreateRule = "machineTwice"
 	UpgradeRuleNoMachine                UpgradeCreateRule = "noMachine"
 	UpgradeRuleNotASchematic            UpgradeCreateRule = "notASchematic"
 	UpgradeRuleNotAVersion              UpgradeCreateRule = "notAVersion"
 	UpgradeRuleOverrideWithoutSchematic UpgradeCreateRule = "overrideWithoutSchematic"
 	UpgradeRulePreRelease               UpgradeCreateRule = "preRelease"
+	UpgradeRuleSkipsMinor               UpgradeCreateRule = "skipsMinor"
+	UpgradeRuleTalosNotSupported        UpgradeCreateRule = "talosNotSupported"
+	UpgradeRuleTalosOnly                UpgradeCreateRule = "talosOnly"
 	UpgradeRuleUnknownMachine           UpgradeCreateRule = "unknownMachine"
+	UpgradeRuleVersionsUnknown          UpgradeCreateRule = "versionsUnknown"
+	UpgradeRuleWouldDowngrade           UpgradeCreateRule = "wouldDowngrade"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeCreateRule enum.
 func (e UpgradeCreateRule) Valid() bool {
 	switch e {
+	case UpgradeRuleControlPlanesFirst:
+		return true
 	case UpgradeRuleMachineTwice:
 		return true
 	case UpgradeRuleNoMachine:
@@ -2648,7 +2668,17 @@ func (e UpgradeCreateRule) Valid() bool {
 		return true
 	case UpgradeRulePreRelease:
 		return true
+	case UpgradeRuleSkipsMinor:
+		return true
+	case UpgradeRuleTalosNotSupported:
+		return true
+	case UpgradeRuleTalosOnly:
+		return true
 	case UpgradeRuleUnknownMachine:
+		return true
+	case UpgradeRuleVersionsUnknown:
+		return true
+	case UpgradeRuleWouldDowngrade:
 		return true
 	default:
 		return false
@@ -2657,12 +2687,15 @@ func (e UpgradeCreateRule) Valid() bool {
 
 // Defines values for UpgradeKind.
 const (
-	UpgradeKindTalos UpgradeKind = "talos"
+	UpgradeKindKubernetes UpgradeKind = "kubernetes"
+	UpgradeKindTalos      UpgradeKind = "talos"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeKind enum.
 func (e UpgradeKind) Valid() bool {
 	switch e {
+	case UpgradeKindKubernetes:
+		return true
 	case UpgradeKindTalos:
 		return true
 	default:
@@ -2673,7 +2706,10 @@ func (e UpgradeKind) Valid() bool {
 // Defines values for UpgradeNotChecked.
 const (
 	UpgradeNotCheckedDisruptionBudgets UpgradeNotChecked = "disruptionBudgets"
+	UpgradeNotCheckedImageSignatures   UpgradeNotChecked = "imageSignatures"
 	UpgradeNotCheckedInstaller         UpgradeNotChecked = "installer"
+	UpgradeNotCheckedRemovedApis       UpgradeNotChecked = "removedApis"
+	UpgradeNotCheckedRemovedFlags      UpgradeNotChecked = "removedFlags"
 )
 
 // Valid indicates whether the value is a known member of the UpgradeNotChecked enum.
@@ -2681,7 +2717,13 @@ func (e UpgradeNotChecked) Valid() bool {
 	switch e {
 	case UpgradeNotCheckedDisruptionBudgets:
 		return true
+	case UpgradeNotCheckedImageSignatures:
+		return true
 	case UpgradeNotCheckedInstaller:
+		return true
+	case UpgradeNotCheckedRemovedApis:
+		return true
+	case UpgradeNotCheckedRemovedFlags:
 		return true
 	default:
 		return false
@@ -5327,7 +5369,7 @@ type TalosPatch struct {
 	Patch string `json:"patch"`
 }
 
-// TalosVersionSource Where the hub read the list of Talos versions.
+// TalosVersionSource Where the hub read the list of versions (the name is older than kind kubernetes; it serves both kinds).
 type TalosVersionSource string
 
 // Token A token issued by the hub for minosctl, Terraform or CI. Its secret value is returned once, in the
@@ -5447,7 +5489,7 @@ type UpgradeCheckResult string
 type UpgradeConflict string
 
 // UpgradeCreateProblem Problem details of an upgrade request the hub refused for its body (422). rule is present when
-// toVersion, the machines or the schematic were refused (the rules below). It is absent for the
+// toVersion, the machines, the schematic or an option of another kind were refused (the rules below). It is absent for the
 // other causes: an Idempotency-Key sent before with another body; a kind this hub does not know; a
 // workersAtOnce or a drainTimeoutSeconds out of its range that reached the hub.
 type UpgradeCreateProblem struct {
@@ -5494,7 +5536,7 @@ type UpgradeProblem struct {
 	Type *string `json:"type,omitempty"`
 }
 
-// UpgradeRelation How a version stands to the Talos versions the cluster's machines run now.
+// UpgradeRelation How a version stands to the versions the cluster's machines run now: of Talos (kind talos) or of Kubernetes (kind kubernetes, the lowest of every kubelet and of the control plane's components).
 type UpgradeRelation string
 
 // UpgradeRequest The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
@@ -5511,12 +5553,19 @@ type UpgradeRelation string
 //
 // A request is made only for a cluster whose agent said in its session that it runs upgrade
 // requests. Until it has, the hub refuses an upgrade request with
-// agentCannotUpgrade.
+// agentCannotUpgrade. A request of kind kubernetes also needs the agent to have said in that
+// session that it runs upgrades of Kubernetes; until then the hub refuses it with
+// agentCannotUpgradeKubernetes.
+//
+// Of kind kubernetes, each machine changes only image fields of its configuration and none
+// reboots; drain applies before a machine's kubelet changes. A request that ends done leaves the
+// bootstrap manifests unsynced: the owner runs `talosctl upgrade-k8s --to <toVersion>`. The state
+// and the kind say it; the request carries no other field for it.
 type UpgradeRequest struct {
 	// AllowPreRelease The request allows toVersion to be a pre-release (`v1.15.0-beta.1`).
 	AllowPreRelease bool `json:"allowPreRelease"`
 
-	// AllowTwoControlPlanes The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+	// AllowTwoControlPlanes The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes.
 	AllowTwoControlPlanes bool `json:"allowTwoControlPlanes"`
 
 	// CancelRequested A caller asked to cancel the request after it was given to the agent: the agent begins no
@@ -5568,7 +5617,8 @@ type UpgradeRequest struct {
 
 	// Schematic The image factory schematic the request named for every chosen machine's installer, its 64
 	// lowercase hex digits; the agent takes only a schematic of official system extensions, whose
-	// content it checks. Absent: each machine's own schematic, found by the agent.
+	// content it checks. Absent: each machine's own schematic, found by the agent. Always absent for
+	// kind kubernetes.
 	Schematic *string `json:"schematic,omitempty"`
 
 	// SchematicOverride The caller acknowledged that the named schematic changes the extensions of machines whose own
@@ -5581,7 +5631,7 @@ type UpgradeRequest struct {
 	// State Where an upgrade request is.
 	State UpgradeRequestState `json:"state"`
 
-	// ToVersion The version to upgrade to, as the request named it (`v1.14.7`).
+	// ToVersion The version to upgrade to, as the request named it: of Talos (`v1.14.7`) or of Kubernetes (`v1.37.2`), as kind says.
 	ToVersion string `json:"toVersion"`
 
 	// UpdatedAt When the state or the machines last changed.
@@ -5597,6 +5647,7 @@ type UpgradeRequestCreate struct {
 	AllowPreRelease *bool `json:"allowPreRelease,omitempty"`
 
 	// AllowTwoControlPlanes Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+	// Kind talos only: true with kind kubernetes, which reboots no machine, is refused (talosOnly).
 	AllowTwoControlPlanes *bool `json:"allowTwoControlPlanes,omitempty"`
 
 	// Drain Cordon and drain each machine's node before its reboot.
@@ -5624,15 +5675,22 @@ type UpgradeRequestCreate struct {
 	// Absent: each machine's own schematic. A machine whose own schematic differs from it, that runs
 	// extensions without one, or that another factory made, has its extensions changed: the agent
 	// refuses the request before any machine changes unless schematicOverride is true. Machines
-	// already at toVersion are passed over and keep theirs.
+	// already at toVersion are passed over and keep theirs. Kind talos only: refused with kind
+	// kubernetes (talosOnly).
 	Schematic *string `json:"schematic,omitempty"`
 
 	// SchematicOverride The caller acknowledges that schematic changes the extensions of machines whose own
-	// schematic differs from it. Only with schematic.
+	// schematic differs from it. Only with schematic. Kind talos only: true with kind kubernetes is
+	// refused (talosOnly).
 	SchematicOverride *bool `json:"schematicOverride,omitempty"`
 
 	// ToVersion The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
-	// allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422.
+	// allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422. A version of Talos
+	// for kind talos, of Kubernetes for kind kubernetes (`v1.37.2`). For kind kubernetes the hub refuses
+	// (422) a version older than one a machine runs (wouldDowngrade), one more than one minor after
+	// the lowest Kubernetes a machine runs (skipsMinor), one the Talos of a machine the request
+	// reaches does not support (talosNotSupported), and any request while it cannot read those
+	// versions from the cluster's view (versionsUnknown).
 	ToVersion string `json:"toVersion"`
 
 	// WorkersAtOnce How many workers go at once after the first worker passed: a number of machines from 1 to 50
@@ -5659,26 +5717,28 @@ type UpgradeRequestSort string
 // UpgradeRequestState Where an upgrade request is.
 type UpgradeRequestState string
 
-// UpgradeTarget A Talos version an upgrade request may name for the cluster.
+// UpgradeTarget A version an upgrade request may name for the cluster: of Talos or of Kubernetes, as the read's kind says.
 type UpgradeTarget struct {
 	// Checks The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
 	// agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
-	// before it changes any machine, and etcd again before each control plane.
+	// before it changes any machine, and etcd again before each control plane. The same five checks
+	// stand for both kinds; path and kubernetes read as their fields say per kind.
 	Checks UpgradeTargetChecks `json:"checks"`
 
 	// NewestPatch The newest version of its minor in the list.
 	NewestPatch bool `json:"newestPatch"`
 
-	// Relation How a version stands to the Talos versions the cluster's machines run now.
+	// Relation How a version stands to the versions the cluster's machines run now: of Talos (kind talos) or of Kubernetes (kind kubernetes, the lowest of every kubelet and of the control plane's components).
 	Relation UpgradeRelation `json:"relation"`
 
-	// Version The version as a request names it (`v1.14.7`). Never a pre-release.
+	// Version The version as a request names it (`v1.14.7`, `v1.37.2`). Never a pre-release.
 	Version string `json:"version"`
 }
 
 // UpgradeTargetChecks The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
 // agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
-// before it changes any machine, and etcd again before each control plane.
+// before it changes any machine, and etcd again before each control plane. The same five checks
+// stand for both kinds; path and kubernetes read as their fields say per kind.
 type UpgradeTargetChecks struct {
 	// Agent The cluster's agent and setting take an upgrade request. The same for every version.
 	Agent UpgradeCheck `json:"agent"`
@@ -5686,32 +5746,42 @@ type UpgradeTargetChecks struct {
 	// Etcd The cluster's etcd as its view shows it. The same for every version.
 	Etcd UpgradeCheck `json:"etcd"`
 
-	// Kubernetes The Kubernetes each machine runs (its kubelet's version), supported by this version, by the same tables.
+	// Kubernetes Kind talos: the Kubernetes each machine runs (its kubelet's version), supported by this version,
+	// by the same tables. Kind kubernetes: this version supported by the Talos each machine runs, by
+	// the same tables.
 	Kubernetes UpgradeCheck `json:"kubernetes"`
 
 	// Open Nothing else runs on the cluster: one apply request, agent update or upgrade request at a time. The same for every version.
 	Open UpgradeCheck `json:"open"`
 
-	// Path The step from each machine's Talos version to this one, by the tables of the Talos machinery this hub was built with.
+	// Path Kind talos: the step from each machine's Talos version to this one, by the tables of the Talos
+	// machinery this hub was built with. Kind kubernetes: the step from the lowest Kubernetes a machine
+	// runs (every kubelet, and the control plane's apiserver, controller manager and scheduler) to
+	// this one: the same or the next minor, never older than any of them.
 	Path UpgradeCheck `json:"path"`
 }
 
-// UpgradeTargets The Talos versions an upgrade request may name for a cluster, newest first, each with the checks
-// the hub can make of it now. Made at each read from the list of versions the hub holds and from
-// what it holds of the cluster; nothing is asked of the cluster.
+// UpgradeTargets The versions an upgrade request of a kind may name for a cluster, newest first, each with the
+// checks the hub can make of it now. Made at each read from the list of versions the hub holds and
+// from what it holds of the cluster; nothing is asked of the cluster.
 type UpgradeTargets struct {
 	ClusterId string `json:"clusterId"`
 
-	// ListedAt When the hub read its list from the factory, or when the file was last changed.
+	// Kind The kind of upgrade the versions are for, as the read asked.
+	Kind UpgradeKind `json:"kind"`
+
+	// ListedAt When the hub read its list from the factory or the Kubernetes markers (the oldest of the markers read), or when the file was last changed.
 	ListedAt time.Time `json:"listedAt"`
 
-	// NotChecked What the hub does not check: always both, so that a client says so instead of showing them as passed.
+	// NotChecked What the hub does not check, so that a client says so instead of showing them as passed: for
+	// kind talos installer and disruptionBudgets; for kind kubernetes removedApis and disruptionBudgets
+	// (the agent checks them), removedFlags and imageSignatures (nobody does).
 	NotChecked []UpgradeNotChecked `json:"notChecked"`
 
 	// ObservedAt When the cluster's view the checks read was reported by its agent; absent when it never reported.
 	ObservedAt *time.Time `json:"observedAt,omitempty"`
 
-	// Source Where the hub read the list of Talos versions.
+	// Source Where the hub read the list of versions (the name is older than kind kubernetes; it serves both kinds).
 	Source TalosVersionSource `json:"source"`
 
 	// Stale The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy.
@@ -5720,16 +5790,18 @@ type UpgradeTargets struct {
 	// Truncated More versions qualified than the 100 listed: the oldest were left out.
 	Truncated bool `json:"truncated"`
 
-	// Versions The stable versions of the list newer than the oldest Talos version a machine of the cluster
-	// runs (every stable version of the list when no machine's version is known), newest first, at
-	// most 100 (truncated says when more qualified). A version older than some machine's is listed
-	// with path fail (wouldDowngrade). Empty when every machine runs the newest. Pre-releases are left
-	// out: a request names one with allowPreRelease.
+	// Versions Kind talos: the stable versions of the list newer than the oldest Talos version a machine of the
+	// cluster runs (every stable version of the list when no machine's version is known), newest first,
+	// at most 100 (truncated says when more qualified). Kind kubernetes: at most two, the newest stable
+	// patch of the minor of the lowest Kubernetes a machine runs, when it is newer, and the newest of the
+	// next minor; never a later minor; none when no machine's Kubernetes is known. A version older than
+	// some machine's is listed with path fail (wouldDowngrade). Empty when every machine runs the
+	// newest. Pre-releases are left out: a request names one with allowPreRelease.
 	Versions []UpgradeTarget `json:"versions"`
 }
 
-// UpgradeTargetsProblem Problem details of a read of upgrade targets the hub cannot answer because it has no list of Talos
-// versions (502): versionList says why, so that a client tells it from a 502 of a proxy in front.
+// UpgradeTargetsProblem Problem details of a read of upgrade targets the hub cannot answer because it has no list of
+// versions of the kind read (502): versionList says why, so that a client tells it from a 502 of a proxy in front.
 type UpgradeTargetsProblem struct {
 	// Detail An explanation specific to this occurrence.
 	Detail *string `json:"detail,omitempty"`
@@ -5743,7 +5815,7 @@ type UpgradeTargetsProblem struct {
 	// Type A URI reference that identifies the problem type.
 	Type *string `json:"type,omitempty"`
 
-	// VersionList Why the hub has no list of Talos versions (502).
+	// VersionList Why the hub has no list of versions of the kind read (502).
 	VersionList VersionListUnavailable `json:"versionList"`
 }
 
@@ -5856,7 +5928,7 @@ type UserReplace struct {
 // UserSort defines model for UserSort.
 type UserSort string
 
-// VersionListUnavailable Why the hub has no list of Talos versions (502).
+// VersionListUnavailable Why the hub has no list of versions of the kind read (502).
 type VersionListUnavailable string
 
 // IdempotencyKeyHeader defines model for IdempotencyKeyHeader.
@@ -6302,6 +6374,12 @@ type CreateUpgradeRequestParams struct {
 	// and whether a caller may make the request is decided before its key is looked up, so a key
 	// never returns one caller's response, or the id of what it created, to another.
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// GetUpgradeTargetsParams defines parameters for GetUpgradeTargets.
+type GetUpgradeTargetsParams struct {
+	// Kind The kind of upgrade whose versions are read.
+	Kind *UpgradeKind `form:"kind,omitempty" json:"kind,omitempty"`
 }
 
 // ReplaceClusterParams defines parameters for ReplaceCluster.
@@ -7547,7 +7625,7 @@ type ClientInterface interface {
 	// CreateUpgradeRequestWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+	// Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
 	// with the request, pending; poll it or follow the event stream until its state is final. A
 	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -7559,7 +7637,7 @@ type ClientInterface interface {
 	// CreateUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+	// Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
 	// with the request, pending; poll it or follow the event stream until its state is final. A
 	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -7593,13 +7671,14 @@ type ClientInterface interface {
 
 	// GetUpgradeTargets performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
 	//
-	// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
-	// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
-	// what is open. A version that passes every check can still be refused by the agent, which checks
-	// again before it changes any machine; notChecked says what only the agent checks. 502 with
-	// an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
-	// could not read the factory and holds no earlier copy.
-	GetUpgradeTargets(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+	// what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+	// run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+	// open. A version that passes every check can still be refused by the agent, which checks again
+	// before it changes any machine; notChecked says what the hub does not check. 502 with an
+	// UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+	// or it could not read it and holds no earlier copy.
+	GetUpgradeTargets(ctx context.Context, clusterId string, params *GetUpgradeTargetsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteCluster performs a DELETE /api/v1alpha1/clusters/{id} (the `DeleteCluster` operationId) request.
 	//
@@ -9035,7 +9114,7 @@ func (c *Client) ListUpgradeRequests(ctx context.Context, clusterId string, para
 // CreateUpgradeRequestWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request,
 // with any type of body and a specified content type.
 //
-// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+// Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
 // with the request, pending; poll it or follow the event stream until its state is final. A
 // request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 // not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -9057,7 +9136,7 @@ func (c *Client) CreateUpgradeRequestWithBody(ctx context.Context, clusterId str
 // CreateUpgradeRequest performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+// Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
 // with the request, pending; poll it or follow the event stream until its state is final. A
 // request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 // not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -9131,14 +9210,15 @@ func (c *Client) ResumeUpgradeRequest(ctx context.Context, clusterId string, id 
 
 // GetUpgradeTargets performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
 //
-// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
-// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
-// what is open. A version that passes every check can still be refused by the agent, which checks
-// again before it changes any machine; notChecked says what only the agent checks. 502 with
-// an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
-// could not read the factory and holds no earlier copy.
-func (c *Client) GetUpgradeTargets(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetUpgradeTargetsRequest(c.Server, clusterId)
+// Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+// what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+// run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+// open. A version that passes every check can still be refused by the agent, which checks again
+// before it changes any machine; notChecked says what the hub does not check. 502 with an
+// UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+// or it could not read it and holds no earlier copy.
+func (c *Client) GetUpgradeTargets(ctx context.Context, clusterId string, params *GetUpgradeTargetsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetUpgradeTargetsRequest(c.Server, clusterId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -13410,7 +13490,7 @@ func NewResumeUpgradeRequestRequest(server string, clusterId string, id string) 
 }
 
 // NewGetUpgradeTargetsRequest constructs an http.Request for the GetUpgradeTargets method
-func NewGetUpgradeTargetsRequest(server string, clusterId string) (*http.Request, error) {
+func NewGetUpgradeTargetsRequest(server string, clusterId string, params *GetUpgradeTargetsParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -13433,6 +13513,33 @@ func NewGetUpgradeTargetsRequest(server string, clusterId string) (*http.Request
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Kind != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "kind", *params.Kind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -15932,7 +16039,7 @@ type ClientWithResponsesInterface interface {
 	// CreateUpgradeRequestWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+	// Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
 	// with the request, pending; poll it or follow the event stream until its state is final. A
 	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -15946,7 +16053,7 @@ type ClientWithResponsesInterface interface {
 	// CreateUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+	// Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
 	// with the request, pending; poll it or follow the event stream until its state is final. A
 	// request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 	// not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -15986,15 +16093,16 @@ type ClientWithResponsesInterface interface {
 
 	// GetUpgradeTargetsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
 	//
-	// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
-	// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
-	// what is open. A version that passes every check can still be refused by the agent, which checks
-	// again before it changes any machine; notChecked says what only the agent checks. 502 with
-	// an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
-	// could not read the factory and holds no earlier copy.
+	// Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+	// what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+	// run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+	// open. A version that passes every check can still be refused by the agent, which checks again
+	// before it changes any machine; notChecked says what the hub does not check. 502 with an
+	// UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+	// or it could not read it and holds no earlier copy.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetUpgradeTargetsWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetUpgradeTargetsResponse, error)
+	GetUpgradeTargetsWithResponse(ctx context.Context, clusterId string, params *GetUpgradeTargetsParams, reqEditors ...RequestEditorFn) (*GetUpgradeTargetsResponse, error)
 
 	// DeleteClusterWithResponse performs a DELETE /api/v1alpha1/clusters/{id} (the `DeleteCluster` operationId) request.
 	//
@@ -24822,7 +24930,7 @@ func (c *ClientWithResponses) ListUpgradeRequestsWithResponse(ctx context.Contex
 // CreateUpgradeRequestWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request,
 // with any type of body and a specified content type.
 //
-// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+// Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
 // with the request, pending; poll it or follow the event stream until its state is final. A
 // request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 // not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -24842,7 +24950,7 @@ func (c *ClientWithResponses) CreateUpgradeRequestWithBodyWithResponse(ctx conte
 // CreateUpgradeRequestWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `CreateUpgradeRequest` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+// Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
 // with the request, pending; poll it or follow the event stream until its state is final. A
 // request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
 // not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -24906,16 +25014,17 @@ func (c *ClientWithResponses) ResumeUpgradeRequestWithResponse(ctx context.Conte
 
 // GetUpgradeTargetsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-targets (the `GetUpgradeTargets` operationId) request.
 //
-// Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
-// each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
-// what is open. A version that passes every check can still be refused by the agent, which checks
-// again before it changes any machine; notChecked says what only the agent checks. 502 with
-// an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
-// could not read the factory and holds no earlier copy.
+// Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+// what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+// run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+// open. A version that passes every check can still be refused by the agent, which checks again
+// before it changes any machine; notChecked says what the hub does not check. 502 with an
+// UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+// or it could not read it and holds no earlier copy.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetUpgradeTargetsWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetUpgradeTargetsResponse, error) {
-	rsp, err := c.GetUpgradeTargets(ctx, clusterId, reqEditors...)
+func (c *ClientWithResponses) GetUpgradeTargetsWithResponse(ctx context.Context, clusterId string, params *GetUpgradeTargetsParams, reqEditors ...RequestEditorFn) (*GetUpgradeTargetsResponse, error) {
+	rsp, err := c.GetUpgradeTargets(ctx, clusterId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}

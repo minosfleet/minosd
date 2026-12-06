@@ -1,0 +1,381 @@
+package upgradetargets
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/siderolabs/talos/pkg/machinery/compatibility"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+)
+
+// The Kubernetes targets of a cluster and the hub's rules for a request of
+// kind kubernetes. The path is judged from the lowest Kubernetes the
+// cluster runs: every machine's kubelet, and the control plane's
+// apiserver, controller manager and scheduler. A target is the same minor
+// or the next one, never older than any of those, and supported by the
+// Talos of every machine it reaches (the Talos machinery's tables).
+
+// KubeNotChecked is what the hub does not check of a Kubernetes target,
+// said in every answer of kind kubernetes: the agent checks the first two
+// before it changes any machine; nobody in minosd checks the last two.
+var KubeNotChecked = []server.UpgradeNotChecked{
+	server.UpgradeNotCheckedRemovedApis, server.UpgradeNotCheckedDisruptionBudgets,
+	server.UpgradeNotCheckedRemovedFlags, server.UpgradeNotCheckedImageSignatures,
+}
+
+// running is what the checks read of the Kubernetes a cluster runs.
+type running struct {
+	// low is the lowest version known; known says there is one.
+	low   version
+	known bool
+	// unknown counts machines whose kubelet's version is not known, and
+	// the control planes when the components are not.
+	unknown int
+	// versions are every version known: each kubelet's and the
+	// components'.
+	versions []version
+	// controlPlanes counts the control planes of the view.
+	controlPlanes int
+}
+
+func runningOf(c Cluster) running {
+	var r running
+	add := func(v version) {
+		r.versions = append(r.versions, v)
+		if !r.known || compare(v, r.low) < 0 {
+			r.low, r.known = v, true
+		}
+	}
+	for _, m := range c.Machines {
+		if m.ControlPlane {
+			r.controlPlanes++
+		}
+		v, ok := parse(m.Kubelet)
+		if !ok {
+			r.unknown++
+			continue
+		}
+		add(v)
+	}
+	if r.controlPlanes > 0 {
+		if !c.ComponentsKnown {
+			r.unknown += r.controlPlanes
+		} else {
+			for _, s := range c.ControlPlaneVersions {
+				v, ok := parse(s)
+				if !ok {
+					r.unknown += r.controlPlanes
+					break
+				}
+				add(v)
+			}
+		}
+	}
+	return r
+}
+
+// KubernetesAnswer is the read of a cluster's upgrade targets of kind
+// kubernetes, from a list of stable Kubernetes versions.
+func KubernetesAnswer(clusterID string, l List, c Cluster) server.UpgradeTargets {
+	a := server.UpgradeTargets{
+		ClusterId: clusterID, Kind: server.UpgradeKindKubernetes, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
+		Versions: KubernetesTargets(l.Versions, c), NotChecked: slices.Clone(KubeNotChecked),
+	}
+	if !c.ObservedAt.IsZero() {
+		at := c.ObservedAt.UTC()
+		a.ObservedAt = &at
+	}
+	return a
+}
+
+// KubernetesMinors are the minors whose newest patch the Kubernetes targets
+// of c offer: the minor of the lowest Kubernetes it runs and the next; none
+// when no version is known.
+func KubernetesMinors(c Cluster) []Minor {
+	r := runningOf(c)
+	if !r.known {
+		return nil
+	}
+	return []Minor{{r.low.major, r.low.minor}, {r.low.major, r.low.minor + 1}}
+}
+
+// KubernetesTargets returns at most two versions of the list, newest first:
+// the newest of the next minor after the lowest Kubernetes c runs, and the
+// newest of its minor when it is newer than that version; none when no
+// version is known. Never a later minor, never a pre-release.
+func KubernetesTargets(versions []string, c Cluster) []server.UpgradeTarget {
+	r := runningOf(c)
+	out := []server.UpgradeTarget{}
+	if !r.known {
+		return out
+	}
+	newest := map[Minor]string{}
+	for _, v := range versions {
+		p, ok := parse(v)
+		if !ok || p.pre || !stable.MatchString(v) {
+			continue
+		}
+		m := Minor{p.major, p.minor}
+		if cur, ok := newest[m]; !ok || compare(p, mustParse(cur)) > 0 {
+			newest[m] = v
+		}
+	}
+	etcd, agent, open := etcdCheck(c, server.UpgradeKindKubernetes), KubernetesAgentCheck(c), OpenCheck(c)
+	for _, w := range []struct {
+		minor    Minor
+		relation server.UpgradeRelation
+	}{
+		{Minor{r.low.major, r.low.minor + 1}, server.UpgradeRelationNextMinor},
+		{Minor{r.low.major, r.low.minor}, server.UpgradeRelationPatch},
+	} {
+		v, ok := newest[w.minor]
+		if !ok || (w.relation == server.UpgradeRelationPatch && compare(mustParse(v), r.low) <= 0) {
+			continue
+		}
+		out = append(out, server.UpgradeTarget{
+			Version: v, Relation: w.relation, NewestPatch: true,
+			Checks: server.UpgradeTargetChecks{
+				Path: KubernetesPathCheck(v, c), Kubernetes: TalosSupportsCheck(v, c, nil),
+				Etcd: etcd, Agent: agent, Open: open,
+			},
+		})
+	}
+	return out
+}
+
+// KubernetesPathCheck holds the step from the Kubernetes the cluster runs to
+// target: fail when a machine or the control plane runs a newer version
+// (wouldDowngrade), then when target is not of the minor of the lowest
+// version or the next (skipsMinor); unknown when a version is not known,
+// when the view is not current, or when it has no machine.
+func KubernetesPathCheck(target string, c Cluster) server.UpgradeCheck {
+	if !c.ViewCurrent {
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
+	}
+	if len(c.Machines) == 0 {
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines)
+	}
+	t, ok := parse(target)
+	if !ok {
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown)
+	}
+	r := runningOf(c)
+	if newer := newerThan(t, c); newer > 0 {
+		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonWouldDowngrade, newer)
+	}
+	if r.known && skipsMinor(t, r.low) {
+		return check(server.UpgradeCheckFail, server.UpgradeCheckReasonSkipsMinor)
+	}
+	if r.unknown > 0 {
+		return counted(server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, r.unknown)
+	}
+	return check(server.UpgradeCheckPass, server.UpgradeCheckReasonSupported)
+}
+
+// skipsMinor says that t is not of low's minor or the next one.
+func skipsMinor(t, low version) bool {
+	return t.major != low.major || t.minor < low.minor || t.minor > low.minor+1
+}
+
+// newerThan counts the machines that run a Kubernetes newer than t: each
+// whose kubelet does, and every control plane when a component does.
+func newerThan(t version, c Cluster) int {
+	n, cp := 0, false
+	if c.ComponentsKnown {
+		for _, s := range c.ControlPlaneVersions {
+			if v, ok := parse(s); ok && compare(v, t) > 0 {
+				cp = true
+			}
+		}
+	}
+	for _, m := range c.Machines {
+		v, ok := parse(m.Kubelet)
+		switch {
+		case cp && m.ControlPlane:
+			n++
+		case ok && compare(v, t) > 0:
+			n++
+		}
+	}
+	return n
+}
+
+// TalosSupportsCheck holds target to the Talos of each machine of c (of
+// those whose ids are in reach, when it is not nil), by the machinery's
+// tables: fail for any machine whose Talos does not support it; unknown for
+// any whose Talos is newer than the tables know (targetUnknown) or not
+// known (machineVersionUnknown), for a view that is not current, and for
+// no machine.
+func TalosSupportsCheck(target string, c Cluster, reach map[string]bool) server.UpgradeCheck {
+	if !c.ViewCurrent {
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
+	}
+	k, err := compatibility.ParseKubernetesVersion(target)
+	if err != nil {
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown)
+	}
+	refused, tables, unknown, seen := 0, 0, 0, 0
+	for _, m := range c.Machines {
+		if reach != nil && !reach[m.ID] {
+			continue
+		}
+		seen++
+		if _, ok := parse(m.Talos); !ok {
+			unknown++
+			continue
+		}
+		if !KnownTarget(m.Talos) {
+			tables++
+			continue
+		}
+		host, err := talosOf(m.Talos)
+		if err != nil {
+			unknown++
+			continue
+		}
+		if k.SupportedWith(host) != nil {
+			refused++
+		}
+	}
+	switch {
+	case seen == 0:
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines)
+	case refused > 0:
+		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, refused)
+	case tables > 0:
+		return counted(server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, tables)
+	case unknown > 0:
+		return counted(server.UpgradeCheckUnknown, server.UpgradeCheckReasonMachineVersionUnknown, unknown)
+	}
+	return check(server.UpgradeCheckPass, server.UpgradeCheckReasonSupported)
+}
+
+// KubernetesAgentCheck is AgentCheck for kind kubernetes: the agent must
+// also have said that it runs upgrades of Kubernetes.
+func KubernetesAgentCheck(c Cluster) server.UpgradeCheck {
+	if a := AgentCheck(c); a.Result != server.UpgradeCheckPass {
+		return a
+	}
+	if !c.RunsKubernetes {
+		return check(server.UpgradeCheckFail, server.UpgradeCheckReasonAgentCannotUpgradeKubernetes)
+	}
+	return check(server.UpgradeCheckPass, server.UpgradeCheckReasonRunsUpgrades)
+}
+
+// onTarget says that a control plane runs target as far as the view shows:
+// its kubelet, and the components of the control plane as a whole.
+func onTarget(m Machine, target string, c Cluster) bool {
+	if !c.ComponentsKnown || len(c.ControlPlaneVersions) == 0 || !sameVersion(m.Kubelet, target) {
+		return false
+	}
+	for _, v := range c.ControlPlaneVersions {
+		if !sameVersion(v, target) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameVersion compares two versions as written, with or without the "v".
+func sameVersion(a, b string) bool {
+	return a != "" && strings.TrimPrefix(a, "v") == strings.TrimPrefix(b, "v")
+}
+
+// KubernetesRule is the rule of the contract a request of kind kubernetes
+// to target breaks against what the hub holds of the cluster, "" for none.
+// chosen are the ids of the machines the request names; nil for every
+// machine. The hub refuses what it cannot judge (versionsUnknown), then a
+// target older than what some machine runs (wouldDowngrade), more than a
+// minor on (skipsMinor), not supported by the Talos of a machine it reaches
+// or newer than the tables know (talosNotSupported), and a list of
+// machines that leaves out a control plane not on target yet
+// (controlPlanesFirst), so that no kubelet is made newer than an apiserver.
+func KubernetesRule(target string, c Cluster, chosen []string) server.UpgradeCreateRule {
+	if !c.ViewCurrent || len(c.Machines) == 0 {
+		return server.UpgradeRuleVersionsUnknown
+	}
+	t, ok := parse(target)
+	if !ok {
+		return server.UpgradeRuleVersionsUnknown
+	}
+	r := runningOf(c)
+	var reach map[string]bool
+	if chosen != nil {
+		reach = map[string]bool{}
+		for _, id := range chosen {
+			reach[id] = true
+		}
+	}
+	switch s := TalosSupportsCheck(target, c, reach); {
+	case r.unknown > 0 || !r.known:
+		return server.UpgradeRuleVersionsUnknown
+	case s.Reason == server.UpgradeCheckReasonMachineVersionUnknown || s.Reason == server.UpgradeCheckReasonNoMachines:
+		return server.UpgradeRuleVersionsUnknown
+	case newerThan(t, c) > 0:
+		return server.UpgradeRuleWouldDowngrade
+	case skipsMinor(t, r.low):
+		return server.UpgradeRuleSkipsMinor
+	case s.Result != server.UpgradeCheckPass:
+		return server.UpgradeRuleTalosNotSupported
+	}
+	if chosen != nil {
+		for _, m := range c.Machines {
+			if m.ControlPlane && !reach[m.ID] && !onTarget(m, target, c) {
+				return server.UpgradeRuleControlPlanesFirst
+			}
+		}
+	}
+	return ""
+}
+
+// etcdCheck is EtcdCheck for a kind: an upgrade of Kubernetes reboots no
+// machine, so two control planes pass as healthy.
+func etcdCheck(c Cluster, kind server.UpgradeKind) server.UpgradeCheck {
+	e := EtcdCheck(c)
+	if kind == server.UpgradeKindKubernetes && e.Reason == server.UpgradeCheckReasonTwoControlPlanes {
+		return check(server.UpgradeCheckPass, server.UpgradeCheckReasonHealthy)
+	}
+	return e
+}
+
+// controlPlanePods are the static pods whose versions say the control
+// plane's Kubernetes.
+var controlPlanePods = []string{"kube-apiserver", "kube-controller-manager", "kube-scheduler"}
+
+// ControlPlaneVersionsOf reads the versions of the control plane's
+// components from the cluster's system components: known only when each of
+// the three is reported, its state read, ready on every control plane
+// that wants it, with at least one version. A component that some control
+// plane does not run ready may hide that control plane's version.
+func ControlPlaneVersionsOf(cc server.ClusterComponents) (versions []string, known bool) {
+	seen := map[string]bool{}
+	for _, name := range controlPlanePods {
+		i := slices.IndexFunc(cc.Components, func(c server.Component) bool { return c.Name == name && c.Kind == server.StaticPod })
+		if i < 0 {
+			return nil, false
+		}
+		c := cc.Components[i]
+		if c.State == server.HealthStatusUnknown || len(c.Versions) == 0 || c.Desired == 0 || c.Ready != c.Desired {
+			return nil, false
+		}
+		for _, v := range c.Versions {
+			if !seen[v] {
+				seen[v] = true
+				versions = append(versions, v)
+			}
+		}
+	}
+	slices.Sort(versions)
+	return versions, true
+}
+
+// KubernetesRuleDetail says each rule of KubernetesRule in the words of a
+// refusal: the hub and the in-memory server answer with the same text.
+var KubernetesRuleDetail = map[server.UpgradeCreateRule]string{
+	server.UpgradeRuleVersionsUnknown:    "the hub cannot judge the request from the cluster's view: the agent does not report now, or the Talos or Kubernetes version of a machine, or the versions of the control plane's components, are not known; try again when the view is current",
+	server.UpgradeRuleWouldDowngrade:     "a machine runs a Kubernetes newer than toVersion: it would be taken back",
+	server.UpgradeRuleSkipsMinor:         "toVersion is more than one minor after the lowest Kubernetes a machine runs: upgrade one minor at a time",
+	server.UpgradeRuleTalosNotSupported:  "the Talos of a machine the request reaches does not support toVersion, or is newer than the tables of this hub know: upgrade Talos first, or read the upgrade targets of kind kubernetes",
+	server.UpgradeRuleControlPlanesFirst: "the request names machines and leaves out a control plane that is not on toVersion yet: a kubelet is never made newer than an apiserver; name every such control plane too, or leave the list out",
+}

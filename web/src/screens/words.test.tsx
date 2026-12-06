@@ -381,7 +381,7 @@ const upgradeChecks = {
   open: { result: "pass", reason: "nothingOpen" },
 };
 const upgradeTargets = {
-  clusterId: "cl-a", source: "factory", listedAt: now, stale: false, observedAt: now, truncated: false, notChecked: ["installer", "disruptionBudgets"],
+  clusterId: "cl-a", kind: "talos", source: "factory", listedAt: now, stale: false, observedAt: now, truncated: false, notChecked: ["installer", "disruptionBudgets"],
   versions: [
     { version: "v1.15.1", relation: "nextMinor", newestPatch: true, checks: { ...upgradeChecks, kubernetes: { result: "fail", reason: "notSupported", machines: 3 } } },
     { version: "v1.14.7", relation: "patch", newestPatch: true, checks: upgradeChecks },

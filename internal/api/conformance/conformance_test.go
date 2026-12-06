@@ -64,6 +64,7 @@ func TestContract(t *testing.T) {
 		t.Run("agent updates", func(t *testing.T) { testAgentUpdates(t, h) })
 		t.Run("upgrade requests", func(t *testing.T) { testUpgrades(t, h) })
 		t.Run("upgrade targets", func(t *testing.T) { testUpgradeTargets(t, h) })
+		t.Run("upgrades of Kubernetes", func(t *testing.T) { testKubernetesUpgrades(t, h) })
 		t.Run("history", func(t *testing.T) { testHistory(t, h) })
 		t.Run("revert", func(t *testing.T) { testRevert(t, h) })
 		t.Run("notifications", func(t *testing.T) { testNotifications(t, h) })
@@ -2339,7 +2340,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
-			r, err := h.c.GetUpgradeTargetsWithResponse(ctx, cl.Id)
+			r, err := h.c.GetUpgradeTargetsWithResponse(ctx, cl.Id, nil)
 			return code(r, err)
 		},
 		func() (int, []byte, error) { return code(machines, nil) },

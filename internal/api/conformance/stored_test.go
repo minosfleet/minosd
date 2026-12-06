@@ -258,7 +258,8 @@ func newStoredHub(t *testing.T, change func(*hub.APIOptions)) *storedHub {
 		// test of its own.
 		AttachFetchBurst: 10000,
 		// The list the in-memory server offers, so that both answer alike.
-		TalosVersions: upgradetargets.Fixed{List: memory.TalosVersions},
+		TalosVersions:      upgradetargets.Fixed{List: memory.TalosVersions},
+		KubernetesVersions: upgradetargets.FixedKube{List: memory.KubernetesVersions},
 	}
 	if change != nil {
 		change(&opts)
@@ -550,14 +551,18 @@ func (s *storedHub) upgradeNow() time.Time { return time.Now().UTC().Add(s.upgra
 func (s *storedHub) Advance(d time.Duration) { s.upgradeLater += d }
 
 func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
-	return s.setAgentUpgrades(clusterID, upgrades, true)
+	return s.setAgentUpgrades(clusterID, upgrades, true, false)
 }
 
 func (s *storedHub) SetAgentUpgradesNoSchematic(clusterID string) error {
-	return s.setAgentUpgrades(clusterID, true, false)
+	return s.setAgentUpgrades(clusterID, true, false, false)
 }
 
-func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic bool) error {
+func (s *storedHub) SetAgentUpgradesKubernetes(clusterID string) error {
+	return s.setAgentUpgrades(clusterID, true, true, true)
+}
+
+func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic, kubernetes bool) error {
 	ctx := context.Background()
 	return s.storedWrite(func(q store.Queries) (func(), error) {
 		c, err := q.GetCluster(ctx, clusterID)
@@ -581,7 +586,7 @@ func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic bool)
 		if s.upgradeEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
 			return nil, err
 		}
-		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, schematic, s.upgradeNow())
+		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, schematic, kubernetes, s.upgradeNow())
 	})
 }
 

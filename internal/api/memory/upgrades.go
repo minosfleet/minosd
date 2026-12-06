@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // Upgrade requests. There is no agent here: SetAgentUpgrades stands in for
@@ -152,17 +153,24 @@ func (s *Server) cancelUpgrade(r *server.UpgradeRequest) {
 // is false the cluster's open request ends: notTaken when it was not given
 // to the agent, agentLost when it was.
 func (s *Server) SetAgentUpgrades(clusterID string, upgrades bool) error {
-	return s.setAgentUpgrades(clusterID, upgrades, true)
+	return s.setAgentUpgrades(clusterID, upgrades, true, false)
+}
+
+// SetAgentUpgradesKubernetes is SetAgentUpgrades(clusterID, true) for an
+// agent that also says it runs upgrades of Kubernetes, as the engine of a
+// later release will.
+func (s *Server) SetAgentUpgradesKubernetes(clusterID string) error {
+	return s.setAgentUpgrades(clusterID, true, true, true)
 }
 
 // SetAgentUpgradesNoSchematic is SetAgentUpgrades for an agent of an
 // earlier release, which runs upgrade requests and does not say that it
 // takes a named schematic.
 func (s *Server) SetAgentUpgradesNoSchematic(clusterID string) error {
-	return s.setAgentUpgrades(clusterID, true, false)
+	return s.setAgentUpgrades(clusterID, true, false, false)
 }
 
-func (s *Server) setAgentUpgrades(clusterID string, upgrades, schematic bool) error {
+func (s *Server) setAgentUpgrades(clusterID string, upgrades, schematic, kubernetes bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.clusters[clusterID]
@@ -172,6 +180,7 @@ func (s *Server) setAgentUpgrades(clusterID string, upgrades, schematic bool) er
 	upgrades = upgrades && c.Attachment.Mode == server.Manage
 	s.agentUpgrades[clusterID] = upgrades
 	s.agentSchematic[clusterID] = upgrades && schematic
+	s.agentKubernetes[clusterID] = upgrades && kubernetes
 	s.upgradeSessions[clusterID]++
 	if !upgrades {
 		for _, r := range s.upgradeRequests {
@@ -221,7 +230,8 @@ var installerDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 func (s *Server) upgradeOfferable(r *server.UpgradeRequest) bool {
 	c := s.clusters[r.ClusterId]
 	if c == nil || c.Attachment.Mode != server.Manage || !s.agentUpgrades[r.ClusterId] || applySettingOf(c) != server.OnRequest ||
-		(r.Schematic != nil && !s.agentSchematic[r.ClusterId]) {
+		(r.Schematic != nil && !s.agentSchematic[r.ClusterId]) ||
+		(r.Kind == server.UpgradeKindKubernetes && !s.agentKubernetes[r.ClusterId]) {
 		return false
 	}
 	for _, a := range s.applyRequests {
@@ -294,7 +304,8 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 	}
 	if run.session != s.upgradeSessions[r.ClusterId] {
 		switch {
-		case !s.agentUpgrades[r.ClusterId], r.Schematic != nil && !s.agentSchematic[r.ClusterId]:
+		case !s.agentUpgrades[r.ClusterId], r.Schematic != nil && !s.agentSchematic[r.ClusterId],
+			r.Kind == server.UpgradeKindKubernetes && !s.agentKubernetes[r.ClusterId]:
 			// A run that names a schematic is taken over only by a session
 			// that takes one.
 			return errors.New("the upgrade request is not known")
@@ -482,9 +493,13 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	pre := b.AllowPreRelease != nil && *b.AllowPreRelease
 	switch m := talosVersion.FindStringSubmatch(b.ToVersion); {
 	case len(b.ToVersion) > 64 || m == nil:
-		return upgradeRefused("toVersion is not a Talos version", server.UpgradeRuleNotAVersion), nil
+		return upgradeRefused("toVersion is not a version", server.UpgradeRuleNotAVersion), nil
 	case m[4] != "" && !pre:
 		return upgradeRefused("toVersion is a pre-release: set allowPreRelease to upgrade to it", server.UpgradeRulePreRelease), nil
+	}
+	kube := b.Kind == server.UpgradeKindKubernetes
+	if b.Kind != server.UpgradeKindTalos && !kube {
+		return upgradeRefused("kind is not one this server knows: talos or kubernetes", ""), nil
 	}
 	var chosen []string
 	if ids := b.MachineIds; ids != nil {
@@ -507,6 +522,9 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 		return upgradeRefused("workersAtOnce is a number of machines from 1 to 50 or a percentage of the chosen workers from 1 to 50", ""), nil
 	}
 	override := b.SchematicOverride != nil && *b.SchematicOverride
+	if kube && (b.Schematic != nil || override || (b.AllowTwoControlPlanes != nil && *b.AllowTwoControlPlanes)) {
+		return upgradeRefused("schematic, schematicOverride and allowTwoControlPlanes are options of kind talos", server.UpgradeRuleTalosOnly), nil
+	}
 	switch {
 	case b.Schematic != nil && !schematicForm.MatchString(*b.Schematic):
 		return upgradeRefused("schematic is the image factory's id of a schematic: 64 lowercase hex digits", server.UpgradeRuleNotASchematic), nil
@@ -522,6 +540,8 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade)), nil
 	case b.Schematic != nil && !s.agentSchematic[req.ClusterId]:
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic)), nil
+	case kube && !s.agentKubernetes[req.ClusterId]:
+		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrades of Kubernetes: update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes)), nil
 	case s.openUpgradeOf(req.ClusterId):
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen)), nil
 	}
@@ -533,6 +553,11 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	for _, u := range s.agentUpdates {
 		if u.ClusterId == req.ClusterId && !agentUpdateFinal(u.State) {
 			return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.UpgradeConflictAgentUpdateOpen)), nil
+		}
+	}
+	if kube {
+		if rule := upgradetargets.KubernetesRule(b.ToVersion, s.targetsClusterOf(req.ClusterId, c), chosen); rule != "" {
+			return upgradeRefused(upgradetargets.KubernetesRuleDetail[rule], rule), nil
 		}
 	}
 	or := func(p *bool, d bool) bool {

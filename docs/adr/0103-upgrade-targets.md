@@ -77,3 +77,5 @@ already links.
   tables before it changes any machine.
 - The list is the factory's: the hub does not check that a version has an
   installer for each machine's schematic.
+
+Later: 2026-12-06, `?kind=kubernetes` lists Kubernetes versions from the Kubernetes release markers or the versions file ([ADR-0111](0111-kubernetes-upgrade-requests.md)).

@@ -201,6 +201,12 @@ type Cluster struct {
 	// with AgentUpgradesEpoch; the hub takes the word only while it is the
 	// epoch of the cluster's session.
 	AgentUpgradeSchematicEpoch int64
+	// AgentUpgradeKubernetesEpoch is the session epoch in whose Hello the
+	// agent said, with that it runs upgrade requests, that it runs those of
+	// kind kubernetes; 0 when its last Hello did not. Written with
+	// AgentUpgradesEpoch; the hub takes and offers a request of kind
+	// kubernetes only while it is the epoch of the cluster's session.
+	AgentUpgradeKubernetesEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -856,8 +862,9 @@ type Queries interface {
 	// said that the agent runs upgrade requests (0 for none), and
 	// Cluster.AgentUpgrades with it; schematic, whether that Hello said
 	// that the agent takes a named schematic: AgentUpgradeSchematicEpoch is
-	// then epoch, else 0.
-	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic bool) (bool, error)
+	// then epoch, else 0; kubernetes, whether it said that it runs requests
+	// of kind kubernetes: AgentUpgradeKubernetesEpoch likewise.
+	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes bool) (bool, error)
 	InsertUpgradeRequest(ctx context.Context, r UpgradeRequest) error
 	GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error)
 	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest

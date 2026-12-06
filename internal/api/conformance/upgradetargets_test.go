@@ -34,7 +34,7 @@ func testUpgradeTargets(t *testing.T, h *harness) {
 	}
 	read := func() client.UpgradeTargets {
 		t.Helper()
-		r, err := h.c.GetUpgradeTargetsWithResponse(ctx, cl.Id)
+		r, err := h.c.GetUpgradeTargetsWithResponse(ctx, cl.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func testUpgradeTargets(t *testing.T, h *harness) {
 	})
 
 	t.Run("a cluster that does not exist is 404", func(t *testing.T) {
-		r, err := h.c.GetUpgradeTargetsWithResponse(ctx, "cl-none")
+		r, err := h.c.GetUpgradeTargetsWithResponse(ctx, "cl-none", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +150,7 @@ func TestUpgradeTargetsWithoutAList(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) { o.TalosVersions = src })
 			cl := attach(t, h, "no-list")
-			r, err := h.c.GetUpgradeTargetsWithResponse(context.Background(), cl.Id)
+			r, err := h.c.GetUpgradeTargetsWithResponse(context.Background(), cl.Id, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

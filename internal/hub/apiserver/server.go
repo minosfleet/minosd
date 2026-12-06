@@ -112,6 +112,9 @@ type Server struct {
 	// versions is the list of Talos versions the upgrade targets offer;
 	// nil answers that the hub has none.
 	versions upgradetargets.Source
+	// kubeVersions is where the Kubernetes versions come from; nil for
+	// none.
+	kubeVersions upgradetargets.KubeSource
 }
 
 var _ server.StrictServerInterface = (*Server)(nil)
@@ -179,6 +182,11 @@ type Options struct {
 	// (the image factory, or the operator's file); without it the read
 	// answers that the hub has no list.
 	TalosVersions upgradetargets.Source
+
+	// KubernetesVersions is where the upgrade targets of kind kubernetes
+	// read the Kubernetes versions (the release markers, or the operator's
+	// file); without it the read answers that the hub has no list.
+	KubernetesVersions upgradetargets.KubeSource
 }
 
 // New returns a server.
@@ -212,8 +220,8 @@ func New(o Options) (*Server, error) {
 	return &Server{
 		store: o.Store, events: o.Events, auth: o.Auth, log: o.Log, keepAlive: o.KeepAlive, wake: o.Wake, done: o.Done, stale: o.AgentStale, silence: o.AgentSilence,
 		groupsMaxAge: o.GroupsMaxAge, login: o.Login, bootstrap: o.BootstrapAdmin, attach: o.AttachLinks, audit: o.Audit, applyLost: o.ApplyLost, applyWord: o.ApplyWord,
-		versions: o.TalosVersions,
-		now:      func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+		versions: o.TalosVersions, kubeVersions: o.KubernetesVersions,
+		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}, nil
 }
 

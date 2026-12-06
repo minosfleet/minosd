@@ -14,6 +14,7 @@ import (
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // Upgrade requests: the owner asks the agent of a cluster in the manage
@@ -587,14 +588,15 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		d := defaultsOf(body)
 		switch rule := versionRule(body.ToVersion, d.allowPreRelease); rule {
 		case server.UpgradeRuleNotAVersion:
-			resp = upgradeRefused("toVersion is not a Talos version: write v and three numbers (v1.14.7), with a pre-release only when allowPreRelease is true", rule)
+			resp = upgradeRefused("toVersion is not a version: write v and three numbers (v1.14.7 of Talos, v1.37.2 of Kubernetes), with a pre-release only when allowPreRelease is true", rule)
 			return nil
 		case server.UpgradeRulePreRelease:
 			resp = upgradeRefused("toVersion is a pre-release: set allowPreRelease to upgrade to it", rule)
 			return nil
 		}
-		if body.Kind != server.UpgradeKindTalos {
-			resp = upgradeRefused("kind is not one this hub knows: talos", "")
+		kube := body.Kind == server.UpgradeKindKubernetes
+		if body.Kind != server.UpgradeKindTalos && !kube {
+			resp = upgradeRefused("kind is not one this hub knows: talos or kubernetes", "")
 			return nil
 		}
 		if _, ok := parseBatch(body.WorkersAtOnce); !ok {
@@ -603,6 +605,13 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		}
 		if d.drainTimeout < 60 || d.drainTimeout > 3600 {
 			resp = upgradeRefused("drainTimeoutSeconds is from 60 to 3600", "")
+			return nil
+		}
+		if kube && (body.Schematic != nil || d.schematicOverride || d.twoControlPlanes) {
+			// An upgrade of Kubernetes installs nothing and reboots no
+			// machine: these options would mean nothing, and are refused
+			// rather than kept unread.
+			resp = upgradeRefused("schematic, schematicOverride and allowTwoControlPlanes are options of kind talos: leave them out for kind kubernetes", server.UpgradeRuleTalosOnly)
 			return nil
 		}
 		if rule := schematicRule(body.Schematic, d.schematicOverride); rule != "" {
@@ -669,6 +678,13 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			// machine's own schematic: the request is never given to it.
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic))
 			return nil
+		case kube && c.AgentUpgradeKubernetesEpoch != c.AgentUpgradesEpoch:
+			// As for a named schematic: the word counts only when it was
+			// said in the session that said it runs upgrade requests. An
+			// agent that does not know the kind would refuse the offer;
+			// no agent of this release says it.
+			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrades of Kubernetes (an agent of an earlier release): update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes))
+			return nil
 		case open:
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen))
 			return nil
@@ -678,6 +694,20 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		case len(updating) > 0:
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.UpgradeConflictAgentUpdateOpen))
 			return nil
+		}
+		if kube {
+			tc, _, err := s.targetsCluster(ctx, q, req.ClusterId, now)
+			if err != nil {
+				return err
+			}
+			var ids []string
+			if body.MachineIds != nil {
+				ids = *body.MachineIds
+			}
+			if rule := upgradetargets.KubernetesRule(body.ToVersion, tc, ids); rule != "" {
+				resp = upgradeRefused(upgradetargets.KubernetesRuleDetail[rule], rule)
+				return nil
+			}
 		}
 		kind, id := actorOf(ctx)
 		row := store.UpgradeRequest{

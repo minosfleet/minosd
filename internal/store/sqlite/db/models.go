@@ -96,23 +96,24 @@ type Change struct {
 }
 
 type Cluster struct {
-	ID                         string
-	Name                       string
-	Description                sql.NullString
-	Labels                     sql.NullString
-	Etag                       string
-	CreatedAt                  int64
-	AttachmentState            string
-	AttachedAt                 sql.NullInt64
-	ApplySetting               string
-	AgentMode                  string
-	AgentChooses               bool
-	AgentLayersEpoch           int64
-	AgentRemovalsEpoch         int64
-	AgentBatchesEpoch          int64
-	AgentUpgrades              bool
-	AgentUpgradesEpoch         int64
-	AgentUpgradeSchematicEpoch int64
+	ID                          string
+	Name                        string
+	Description                 sql.NullString
+	Labels                      sql.NullString
+	Etag                        string
+	CreatedAt                   int64
+	AttachmentState             string
+	AttachedAt                  sql.NullInt64
+	ApplySetting                string
+	AgentMode                   string
+	AgentChooses                bool
+	AgentLayersEpoch            int64
+	AgentRemovalsEpoch          int64
+	AgentBatchesEpoch           int64
+	AgentUpgrades               bool
+	AgentUpgradesEpoch          int64
+	AgentUpgradeSchematicEpoch  int64
+	AgentUpgradeKubernetesEpoch int64
 }
 
 type ClusterComponent struct {

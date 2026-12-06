@@ -840,15 +840,16 @@ func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID stri
 	return ids, wrap(err)
 }
 
-func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic bool) (bool, error) {
+func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes bool) (bool, error) {
 	return found(a.q.SetClusterAgentUpgrades(ctx, db.SetClusterAgentUpgradesParams{AgentUpgrades: epoch != 0, AgentUpgradesEpoch: epoch,
-		AgentUpgradeSchematicEpoch: schematicEpoch(epoch, schematic), ID: id}))
+		AgentUpgradeSchematicEpoch: saidEpoch(epoch, schematic), AgentUpgradeKubernetesEpoch: saidEpoch(epoch, kubernetes), ID: id}))
 }
 
-// schematicEpoch is the epoch the agent's word that it takes a named
-// schematic is bound to: epoch when said, 0 otherwise.
-func schematicEpoch(epoch int64, schematic bool) int64 {
-	if schematic {
+// saidEpoch is the epoch an agent's word that comes with upgrade_requests
+// (a named schematic, kind kubernetes) is bound to: epoch when said, 0
+// otherwise.
+func saidEpoch(epoch int64, said bool) int64 {
+	if said {
 		return epoch
 	}
 	return 0

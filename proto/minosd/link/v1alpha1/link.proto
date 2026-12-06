@@ -238,6 +238,15 @@ message HelloRequest {
   // machine's own schematic instead. A hub that does not know the field
   // ignores it.
   bool upgrade_schematic = 14;
+
+  // Only with upgrade_requests: the agent runs upgrade requests of kind
+  // kubernetes (UpgradeOffer.kind UPGRADE_KIND_KUBERNETES). The hub records
+  // it with upgrade_requests, takes a request of that kind only while the
+  // session whose Hello said both is the cluster's, and offers one to no
+  // other session: an agent that does not know the kind refuses the offer.
+  // No agent of this release says it. A hub that does not know the field
+  // ignores it.
+  bool upgrade_kubernetes = 15;
 }
 
 message HelloResponse {
@@ -696,6 +705,10 @@ enum UpgradeKind {
   UPGRADE_KIND_UNSPECIFIED = 0;
   // Talos Linux on the machines, by its installer.
   UPGRADE_KIND_TALOS = 1;
+  // Kubernetes on the machines, by the image fields of each machine's
+  // configuration; to_version is a Kubernetes version. Offered only to a
+  // session whose Hello said upgrade_kubernetes.
+  UPGRADE_KIND_KUBERNETES = 2;
 }
 
 // An upgrade request of the agent's own cluster, made by the owner through

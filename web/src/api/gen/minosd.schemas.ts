@@ -3972,7 +3972,7 @@ export interface TalosAccessPatches {
 }
 
 /**
- * Where the hub read the list of Talos versions.
+ * Where the hub read the list of versions (the name is older than kind kubernetes; it serves both kinds).
  */
 export type TalosVersionSource = typeof TalosVersionSource[keyof typeof TalosVersionSource];
 
@@ -3980,6 +3980,7 @@ export type TalosVersionSource = typeof TalosVersionSource[keyof typeof TalosVer
 export const TalosVersionSource = {
   TalosVersionSourceFactory: 'factory',
   TalosVersionSourceFile: 'file',
+  TalosVersionSourceRelease: 'release',
 } as const;
 
 /**
@@ -4147,6 +4148,8 @@ export const UpgradeCheckReason = {
   UpgradeCheckReasonAgentUpdateOpen: 'agentUpdateOpen',
   UpgradeCheckReasonWouldDowngrade: 'wouldDowngrade',
   UpgradeCheckReasonViewNotCurrent: 'viewNotCurrent',
+  UpgradeCheckReasonSkipsMinor: 'skipsMinor',
+  UpgradeCheckReasonAgentCannotUpgradeKubernetes: 'agentCannotUpgradeKubernetes',
 } as const;
 
 /**
@@ -4179,6 +4182,7 @@ export const UpgradeConflict = {
   UpgradeConflictNotPaused: 'notPaused',
   UpgradeConflictAgentCannotUpgrade: 'agentCannotUpgrade',
   UpgradeConflictAgentCannotNameSchematic: 'agentCannotNameSchematic',
+  UpgradeConflictAgentCannotUpgradeKubernetes: 'agentCannotUpgradeKubernetes',
 } as const;
 
 /**
@@ -4195,11 +4199,17 @@ export const UpgradeCreateRule = {
   UpgradeRuleNoMachine: 'noMachine',
   UpgradeRuleNotASchematic: 'notASchematic',
   UpgradeRuleOverrideWithoutSchematic: 'overrideWithoutSchematic',
+  UpgradeRuleTalosOnly: 'talosOnly',
+  UpgradeRuleControlPlanesFirst: 'controlPlanesFirst',
+  UpgradeRuleWouldDowngrade: 'wouldDowngrade',
+  UpgradeRuleSkipsMinor: 'skipsMinor',
+  UpgradeRuleTalosNotSupported: 'talosNotSupported',
+  UpgradeRuleVersionsUnknown: 'versionsUnknown',
 } as const;
 
 /**
  * Problem details of an upgrade request the hub refused for its body (422). rule is present when
- * toVersion, the machines or the schematic were refused (the rules below). It is absent for the
+ * toVersion, the machines, the schematic or an option of another kind were refused (the rules below). It is absent for the
  * other causes: an Idempotency-Key sent before with another body; a kind this hub does not know; a
  * workersAtOnce or a drainTimeoutSeconds out of its range that reached the hub.
  */
@@ -4228,6 +4238,7 @@ export type UpgradeKind = typeof UpgradeKind[keyof typeof UpgradeKind];
 
 export const UpgradeKind = {
   UpgradeKindTalos: 'talos',
+  UpgradeKindKubernetes: 'kubernetes',
 } as const;
 
 /**
@@ -4239,6 +4250,9 @@ export type UpgradeNotChecked = typeof UpgradeNotChecked[keyof typeof UpgradeNot
 export const UpgradeNotChecked = {
   UpgradeNotCheckedInstaller: 'installer',
   UpgradeNotCheckedDisruptionBudgets: 'disruptionBudgets',
+  UpgradeNotCheckedRemovedApis: 'removedApis',
+  UpgradeNotCheckedRemovedFlags: 'removedFlags',
+  UpgradeNotCheckedImageSignatures: 'imageSignatures',
 } as const;
 
 /**
@@ -4262,7 +4276,7 @@ export interface UpgradeProblem {
 }
 
 /**
- * How a version stands to the Talos versions the cluster's machines run now.
+ * How a version stands to the versions the cluster's machines run now: of Talos (kind talos) or of Kubernetes (kind kubernetes, the lowest of every kubelet and of the control plane's components).
  */
 export type UpgradeRelation = typeof UpgradeRelation[keyof typeof UpgradeRelation];
 
@@ -4324,7 +4338,14 @@ export const UpgradeRequestReason = {
  *
  * A request is made only for a cluster whose agent said in its session that it runs upgrade
  * requests. Until it has, the hub refuses an upgrade request with
- * agentCannotUpgrade.
+ * agentCannotUpgrade. A request of kind kubernetes also needs the agent to have said in that
+ * session that it runs upgrades of Kubernetes; until then the hub refuses it with
+ * agentCannotUpgradeKubernetes.
+ *
+ * Of kind kubernetes, each machine changes only image fields of its configuration and none
+ * reboots; drain applies before a machine's kubelet changes. A request that ends done leaves the
+ * bootstrap manifests unsynced: the owner runs `talosctl upgrade-k8s --to <toVersion>`. The state
+ * and the kind say it; the request carries no other field for it.
  */
 export interface UpgradeRequest {
   /**
@@ -4335,7 +4356,7 @@ export interface UpgradeRequest {
   readonly clusterId: string;
   readonly kind: UpgradeKind;
   /**
-     * The version to upgrade to, as the request named it (`v1.14.7`).
+     * The version to upgrade to, as the request named it: of Talos (`v1.14.7`) or of Kubernetes (`v1.37.2`), as kind says.
      * @maxLength 64
      */
   readonly toVersion: string;
@@ -4363,12 +4384,13 @@ export interface UpgradeRequest {
   readonly drainTimeoutSeconds: number;
   /** The agent stops after the first worker (paused) until a caller resumes the request. */
   readonly pauseAfterFirstWorker: boolean;
-  /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. */
+  /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes. */
   readonly allowTwoControlPlanes: boolean;
   /**
      * The image factory schematic the request named for every chosen machine's installer, its 64
      * lowercase hex digits; the agent takes only a schematic of official system extensions, whose
-     * content it checks. Absent: each machine's own schematic, found by the agent.
+     * content it checks. Absent: each machine's own schematic, found by the agent. Always absent for
+     * kind kubernetes.
      * @pattern ^[0-9a-f]{64}$
      */
   readonly schematic?: string;
@@ -4420,7 +4442,12 @@ export interface UpgradeRequestCreate {
   kind: UpgradeKind;
   /**
      * The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
-     * allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422.
+     * allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422. A version of Talos
+     * for kind talos, of Kubernetes for kind kubernetes (`v1.37.2`). For kind kubernetes the hub refuses
+     * (422) a version older than one a machine runs (wouldDowngrade), one more than one minor after
+     * the lowest Kubernetes a machine runs (skipsMinor), one the Talos of a machine the request
+     * reaches does not support (talosNotSupported), and any request while it cannot read those
+     * versions from the cluster's view (versionsUnknown).
      * @minLength 1
      * @maxLength 64
      */
@@ -4452,7 +4479,10 @@ export interface UpgradeRequestCreate {
   drainTimeoutSeconds?: number;
   /** Stop after the first worker until a caller resumes the request. */
   pauseAfterFirstWorker?: boolean;
-  /** Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots. */
+  /**
+     * Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+     * Kind talos only: true with kind kubernetes, which reboots no machine, is refused (talosOnly).
+     */
   allowTwoControlPlanes?: boolean;
   /**
      * Install every chosen machine from this image factory schematic (64 lowercase hex digits, the
@@ -4464,13 +4494,15 @@ export interface UpgradeRequestCreate {
      * Absent: each machine's own schematic. A machine whose own schematic differs from it, that runs
      * extensions without one, or that another factory made, has its extensions changed: the agent
      * refuses the request before any machine changes unless schematicOverride is true. Machines
-     * already at toVersion are passed over and keep theirs.
+     * already at toVersion are passed over and keep theirs. Kind talos only: refused with kind
+     * kubernetes (talosOnly).
      * @pattern ^[0-9a-f]{64}$
      */
   schematic?: string;
   /**
      * The caller acknowledges that schematic changes the extensions of machines whose own
-     * schematic differs from it. Only with schematic.
+     * schematic differs from it. Only with schematic. Kind talos only: true with kind kubernetes is
+     * refused (talosOnly).
      */
   schematicOverride?: boolean;
   [key: string]: unknown;
@@ -4497,12 +4529,22 @@ export const UpgradeRequestSort = {
 /**
  * The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
  * agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
- * before it changes any machine, and etcd again before each control plane.
+ * before it changes any machine, and etcd again before each control plane. The same five checks
+ * stand for both kinds; path and kubernetes read as their fields say per kind.
  */
 export interface UpgradeTargetChecks {
-  /** The step from each machine's Talos version to this one, by the tables of the Talos machinery this hub was built with. */
+  /**
+     * Kind talos: the step from each machine's Talos version to this one, by the tables of the Talos
+     * machinery this hub was built with. Kind kubernetes: the step from the lowest Kubernetes a machine
+     * runs (every kubelet, and the control plane's apiserver, controller manager and scheduler) to
+     * this one: the same or the next minor, never older than any of them.
+     */
   path: UpgradeCheck;
-  /** The Kubernetes each machine runs (its kubelet's version), supported by this version, by the same tables. */
+  /**
+     * Kind talos: the Kubernetes each machine runs (its kubelet's version), supported by this version,
+     * by the same tables. Kind kubernetes: this version supported by the Talos each machine runs, by
+     * the same tables.
+     */
   kubernetes: UpgradeCheck;
   /** The cluster's etcd as its view shows it. The same for every version. */
   etcd: UpgradeCheck;
@@ -4514,11 +4556,11 @@ export interface UpgradeTargetChecks {
 }
 
 /**
- * A Talos version an upgrade request may name for the cluster.
+ * A version an upgrade request may name for the cluster: of Talos or of Kubernetes, as the read's kind says.
  */
 export interface UpgradeTarget {
   /**
-     * The version as a request names it (`v1.14.7`). Never a pre-release.
+     * The version as a request names it (`v1.14.7`, `v1.37.2`). Never a pre-release.
      * @maxLength 64
      */
   version: string;
@@ -4530,14 +4572,16 @@ export interface UpgradeTarget {
 }
 
 /**
- * The Talos versions an upgrade request may name for a cluster, newest first, each with the checks
- * the hub can make of it now. Made at each read from the list of versions the hub holds and from
- * what it holds of the cluster; nothing is asked of the cluster.
+ * The versions an upgrade request of a kind may name for a cluster, newest first, each with the
+ * checks the hub can make of it now. Made at each read from the list of versions the hub holds and
+ * from what it holds of the cluster; nothing is asked of the cluster.
  */
 export interface UpgradeTargets {
   clusterId: string;
+  /** The kind of upgrade the versions are for, as the read asked. */
+  kind: UpgradeKind;
   source: TalosVersionSource;
-  /** When the hub read its list from the factory, or when the file was last changed. */
+  /** When the hub read its list from the factory or the Kubernetes markers (the oldest of the markers read), or when the file was last changed. */
   listedAt: string;
   /** The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy. */
   stale: boolean;
@@ -4546,21 +4590,27 @@ export interface UpgradeTargets {
   /** More versions qualified than the 100 listed: the oldest were left out. */
   truncated: boolean;
   /**
-     * The stable versions of the list newer than the oldest Talos version a machine of the cluster
-     * runs (every stable version of the list when no machine's version is known), newest first, at
-     * most 100 (truncated says when more qualified). A version older than some machine's is listed
-     * with path fail (wouldDowngrade). Empty when every machine runs the newest. Pre-releases are left
-     * out: a request names one with allowPreRelease.
+     * Kind talos: the stable versions of the list newer than the oldest Talos version a machine of the
+     * cluster runs (every stable version of the list when no machine's version is known), newest first,
+     * at most 100 (truncated says when more qualified). Kind kubernetes: at most two, the newest stable
+     * patch of the minor of the lowest Kubernetes a machine runs, when it is newer, and the newest of the
+     * next minor; never a later minor; none when no machine's Kubernetes is known. A version older than
+     * some machine's is listed with path fail (wouldDowngrade). Empty when every machine runs the
+     * newest. Pre-releases are left out: a request names one with allowPreRelease.
      * @maxItems 100
      */
   versions: UpgradeTarget[];
-  /** What the hub does not check: always both, so that a client says so instead of showing them as passed. */
+  /**
+     * What the hub does not check, so that a client says so instead of showing them as passed: for
+     * kind talos installer and disruptionBudgets; for kind kubernetes removedApis and disruptionBudgets
+     * (the agent checks them), removedFlags and imageSignatures (nobody does).
+     */
   notChecked: UpgradeNotChecked[];
   [key: string]: unknown;
 }
 
 /**
- * Why the hub has no list of Talos versions (502).
+ * Why the hub has no list of versions of the kind read (502).
  */
 export type VersionListUnavailable = typeof VersionListUnavailable[keyof typeof VersionListUnavailable];
 
@@ -4571,8 +4621,8 @@ export const VersionListUnavailable = {
 } as const;
 
 /**
- * Problem details of a read of upgrade targets the hub cannot answer because it has no list of Talos
- * versions (502): versionList says why, so that a client tells it from a 502 of a proxy in front.
+ * Problem details of a read of upgrade targets the hub cannot answer because it has no list of
+ * versions of the kind read (502): versionList says why, so that a client tells it from a 502 of a proxy in front.
  */
 export interface UpgradeTargetsProblem {
   /** A URI reference that identifies the problem type. */
@@ -5116,6 +5166,11 @@ export type ListUpgradeRequestsParams = {
   cursor?: PageParamsCursorParameter;
   sort?: UpgradeRequestSort;
   state?: UpgradeRequestState[];
+};
+
+export type GetUpgradeTargetsParams = {
+  /** The kind of upgrade whose versions are read. */
+  kind?: UpgradeKind;
 };
 
 export type StreamEventsParams = {

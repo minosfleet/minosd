@@ -455,14 +455,15 @@ func (q *Queries) ListUpgradeRequests(ctx context.Context, clusterID string) ([]
 }
 
 const setClusterAgentUpgrades = `-- name: SetClusterAgentUpgrades :execrows
-UPDATE clusters SET agent_upgrades = ?, agent_upgrades_epoch = ?, agent_upgrade_schematic_epoch = ? WHERE id = ?
+UPDATE clusters SET agent_upgrades = ?, agent_upgrades_epoch = ?, agent_upgrade_schematic_epoch = ?, agent_upgrade_kubernetes_epoch = ? WHERE id = ?
 `
 
 type SetClusterAgentUpgradesParams struct {
-	AgentUpgrades              bool
-	AgentUpgradesEpoch         int64
-	AgentUpgradeSchematicEpoch int64
-	ID                         string
+	AgentUpgrades               bool
+	AgentUpgradesEpoch          int64
+	AgentUpgradeSchematicEpoch  int64
+	AgentUpgradeKubernetesEpoch int64
+	ID                          string
 }
 
 func (q *Queries) SetClusterAgentUpgrades(ctx context.Context, arg SetClusterAgentUpgradesParams) (int64, error) {
@@ -470,6 +471,7 @@ func (q *Queries) SetClusterAgentUpgrades(ctx context.Context, arg SetClusterAge
 		arg.AgentUpgrades,
 		arg.AgentUpgradesEpoch,
 		arg.AgentUpgradeSchematicEpoch,
+		arg.AgentUpgradeKubernetesEpoch,
 		arg.ID,
 	)
 	if err != nil {

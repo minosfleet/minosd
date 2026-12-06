@@ -3628,7 +3628,7 @@ paths:
     post:
       operationId: createUpgradeRequest
       description: |-
-        Ask the cluster's agent to upgrade Talos on the cluster's machines to a version. Returns at once
+        Ask the cluster's agent to upgrade Talos, or Kubernetes, on the cluster's machines to a version. Returns at once
         with the request, pending; poll it or follow the event stream until its state is final. A
         request the rules refuse gets 409 with the rule; a version that is not one, or machines that are
         not the cluster's or named twice, get 422 with the rule. Nothing changes in the cluster until
@@ -3986,18 +3986,27 @@ paths:
     get:
       operationId: getUpgradeTargets
       description: |-
-        Read the Talos versions an upgrade request may name for the cluster, with what the hub checks of
-        each: the path from every machine's version, the Kubernetes the machines run, etcd, the agent and
-        what is open. A version that passes every check can still be refused by the agent, which checks
-        again before it changes any machine; notChecked says what only the agent checks. 502 with
-        an UpgradeTargetsProblem when the hub has no list of versions: it was given no source, or it
-        could not read the factory and holds no earlier copy.
+        Read the versions an upgrade request of a kind may name for the cluster (Talos by default), with
+        what the hub checks of each: the path from every machine's version, the Kubernetes the machines
+        run (kind talos) or the Talos that must support it (kind kubernetes), etcd, the agent and what is
+        open. A version that passes every check can still be refused by the agent, which checks again
+        before it changes any machine; notChecked says what the hub does not check. 502 with an
+        UpgradeTargetsProblem when the hub has no list of versions of the kind: it was given no source,
+        or it could not read it and holds no earlier copy.
       parameters:
         - name: clusterId
           in: path
           required: true
           schema:
             type: string
+        - name: kind
+          in: query
+          required: false
+          description: The kind of upgrade whose versions are read.
+          schema:
+            $ref: '#/components/schemas/UpgradeKind'
+            default: talos
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -4036,7 +4045,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '502':
-          description: The hub has no list of Talos versions.
+          description: The hub has no list of versions of the kind read.
           content:
             application/problem+json:
               schema:
@@ -11090,10 +11099,12 @@ components:
       enum:
         - factory
         - file
-      description: Where the hub read the list of Talos versions.
+        - release
+      description: Where the hub read the list of versions (the name is older than kind kubernetes; it serves both kinds).
       x-enum-varnames:
         - TalosVersionSourceFactory
         - TalosVersionSourceFile
+        - TalosVersionSourceRelease
     Token:
       type: object
       required:
@@ -11319,6 +11330,8 @@ components:
         - agentUpdateOpen
         - wouldDowngrade
         - viewNotCurrent
+        - skipsMinor
+        - agentCannotUpgradeKubernetes
       description: 'Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.'
       x-enum-varnames:
         - UpgradeCheckReasonSupported
@@ -11345,6 +11358,8 @@ components:
         - UpgradeCheckReasonAgentUpdateOpen
         - UpgradeCheckReasonWouldDowngrade
         - UpgradeCheckReasonViewNotCurrent
+        - UpgradeCheckReasonSkipsMinor
+        - UpgradeCheckReasonAgentCannotUpgradeKubernetes
     UpgradeCheckResult:
       type: string
       enum:
@@ -11370,6 +11385,7 @@ components:
         - notPaused
         - agentCannotUpgrade
         - agentCannotNameSchematic
+        - agentCannotUpgradeKubernetes
       description: Why an upgrade request was not made, canceled or resumed (409).
       x-enum-varnames:
         - UpgradeConflictApplyOff
@@ -11381,6 +11397,7 @@ components:
         - UpgradeConflictNotPaused
         - UpgradeConflictAgentCannotUpgrade
         - UpgradeConflictAgentCannotNameSchematic
+        - UpgradeConflictAgentCannotUpgradeKubernetes
     UpgradeCreateProblem:
       type: object
       required:
@@ -11409,7 +11426,7 @@ components:
         not: {}
       description: |-
         Problem details of an upgrade request the hub refused for its body (422). rule is present when
-        toVersion, the machines or the schematic were refused (the rules below). It is absent for the
+        toVersion, the machines, the schematic or an option of another kind were refused (the rules below). It is absent for the
         other causes: an Idempotency-Key sent before with another body; a kind this hub does not know; a
         workersAtOnce or a drainTimeoutSeconds out of its range that reached the hub.
     UpgradeCreateRule:
@@ -11422,6 +11439,12 @@ components:
         - noMachine
         - notASchematic
         - overrideWithoutSchematic
+        - talosOnly
+        - controlPlanesFirst
+        - wouldDowngrade
+        - skipsMinor
+        - talosNotSupported
+        - versionsUnknown
       description: Which rule refused the body of an upgrade request (422).
       x-enum-varnames:
         - UpgradeRuleNotAVersion
@@ -11431,22 +11454,36 @@ components:
         - UpgradeRuleNoMachine
         - UpgradeRuleNotASchematic
         - UpgradeRuleOverrideWithoutSchematic
+        - UpgradeRuleTalosOnly
+        - UpgradeRuleControlPlanesFirst
+        - UpgradeRuleWouldDowngrade
+        - UpgradeRuleSkipsMinor
+        - UpgradeRuleTalosNotSupported
+        - UpgradeRuleVersionsUnknown
     UpgradeKind:
       type: string
       enum:
         - talos
+        - kubernetes
       description: What an upgrade request upgrades.
       x-enum-varnames:
         - UpgradeKindTalos
+        - UpgradeKindKubernetes
     UpgradeNotChecked:
       type: string
       enum:
         - installer
         - disruptionBudgets
+        - removedApis
+        - removedFlags
+        - imageSignatures
       description: What the hub does not check before a request, and the agent checks when it runs one.
       x-enum-varnames:
         - UpgradeNotCheckedInstaller
         - UpgradeNotCheckedDisruptionBudgets
+        - UpgradeNotCheckedRemovedApis
+        - UpgradeNotCheckedRemovedFlags
+        - UpgradeNotCheckedImageSignatures
     UpgradeProblem:
       type: object
       required:
@@ -11481,7 +11518,7 @@ components:
         - patch
         - nextMinor
         - other
-      description: How a version stands to the Talos versions the cluster's machines run now.
+      description: "How a version stands to the versions the cluster's machines run now: of Talos (kind talos) or of Kubernetes (kind kubernetes, the lowest of every kubelet and of the control plane's components)."
       x-enum-varnames:
         - UpgradeRelationPatch
         - UpgradeRelationNextMinor
@@ -11520,7 +11557,7 @@ components:
         toVersion:
           type: string
           maxLength: 64
-          description: The version to upgrade to, as the request named it (`v1.14.7`).
+          description: 'The version to upgrade to, as the request named it: of Talos (`v1.14.7`) or of Kubernetes (`v1.37.2`), as kind says.'
           readOnly: true
         allowPreRelease:
           type: boolean
@@ -11558,7 +11595,7 @@ components:
           readOnly: true
         allowTwoControlPlanes:
           type: boolean
-          description: The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+          description: The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes.
           readOnly: true
         schematic:
           type: string
@@ -11566,7 +11603,8 @@ components:
           description: |-
             The image factory schematic the request named for every chosen machine's installer, its 64
             lowercase hex digits; the agent takes only a schematic of official system extensions, whose
-            content it checks. Absent: each machine's own schematic, found by the agent.
+            content it checks. Absent: each machine's own schematic, found by the agent. Always absent for
+            kind kubernetes.
           readOnly: true
         schematicOverride:
           type: boolean
@@ -11649,7 +11687,14 @@ components:
 
         A request is made only for a cluster whose agent said in its session that it runs upgrade
         requests. Until it has, the hub refuses an upgrade request with
-        agentCannotUpgrade.
+        agentCannotUpgrade. A request of kind kubernetes also needs the agent to have said in that
+        session that it runs upgrades of Kubernetes; until then the hub refuses it with
+        agentCannotUpgradeKubernetes.
+
+        Of kind kubernetes, each machine changes only image fields of its configuration and none
+        reboots; drain applies before a machine's kubelet changes. A request that ends done leaves the
+        bootstrap manifests unsynced: the owner runs `talosctl upgrade-k8s --to <toVersion>`. The state
+        and the kind say it; the request carries no other field for it.
     UpgradeRequestCreate:
       type: object
       required:
@@ -11664,7 +11709,12 @@ components:
           maxLength: 64
           description: |-
             The version to upgrade to: `v` and three numbers (`v1.14.7`), without a pre-release unless
-            allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422.
+            allowPreRelease is true (`v1.15.0-beta.1`). Any other text is refused with 422. A version of Talos
+            for kind talos, of Kubernetes for kind kubernetes (`v1.37.2`). For kind kubernetes the hub refuses
+            (422) a version older than one a machine runs (wouldDowngrade), one more than one minor after
+            the lowest Kubernetes a machine runs (skipsMinor), one the Talos of a machine the request
+            reaches does not support (talosNotSupported), and any request while it cannot read those
+            versions from the cluster's view (versionsUnknown).
         allowPreRelease:
           type: boolean
           description: Allow toVersion to be a pre-release.
@@ -11703,7 +11753,9 @@ components:
           default: false
         allowTwoControlPlanes:
           type: boolean
-          description: Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+          description: |-
+            Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
+            Kind talos only: true with kind kubernetes, which reboots no machine, is refused (talosOnly).
           default: false
         schematic:
           type: string
@@ -11718,12 +11770,14 @@ components:
             Absent: each machine's own schematic. A machine whose own schematic differs from it, that runs
             extensions without one, or that another factory made, has its extensions changed: the agent
             refuses the request before any machine changes unless schematicOverride is true. Machines
-            already at toVersion are passed over and keep theirs.
+            already at toVersion are passed over and keep theirs. Kind talos only: refused with kind
+            kubernetes (talosOnly).
         schematicOverride:
           type: boolean
           description: |-
             The caller acknowledges that schematic changes the extensions of machines whose own
-            schematic differs from it. Only with schematic.
+            schematic differs from it. Only with schematic. Kind talos only: true with kind kubernetes is
+            refused (talosOnly).
           default: false
       unevaluatedProperties:
         not: {}
@@ -11805,7 +11859,7 @@ components:
         version:
           type: string
           maxLength: 64
-          description: The version as a request names it (`v1.14.7`). Never a pre-release.
+          description: The version as a request names it (`v1.14.7`, `v1.37.2`). Never a pre-release.
         relation:
           $ref: '#/components/schemas/UpgradeRelation'
         newestPatch:
@@ -11815,7 +11869,7 @@ components:
           $ref: '#/components/schemas/UpgradeTargetChecks'
       unevaluatedProperties:
         not: {}
-      description: A Talos version an upgrade request may name for the cluster.
+      description: "A version an upgrade request may name for the cluster: of Talos or of Kubernetes, as the read's kind says."
     UpgradeTargetChecks:
       type: object
       required:
@@ -11827,10 +11881,17 @@ components:
       properties:
         path:
           $ref: '#/components/schemas/UpgradeCheck'
-          description: The step from each machine's Talos version to this one, by the tables of the Talos machinery this hub was built with.
+          description: |-
+            Kind talos: the step from each machine's Talos version to this one, by the tables of the Talos
+            machinery this hub was built with. Kind kubernetes: the step from the lowest Kubernetes a machine
+            runs (every kubelet, and the control plane's apiserver, controller manager and scheduler) to
+            this one: the same or the next minor, never older than any of them.
         kubernetes:
           $ref: '#/components/schemas/UpgradeCheck'
-          description: The Kubernetes each machine runs (its kubelet's version), supported by this version, by the same tables.
+          description: |-
+            Kind talos: the Kubernetes each machine runs (its kubelet's version), supported by this version,
+            by the same tables. Kind kubernetes: this version supported by the Talos each machine runs, by
+            the same tables.
         etcd:
           $ref: '#/components/schemas/UpgradeCheck'
           description: The cluster's etcd as its view shows it. The same for every version.
@@ -11845,11 +11906,13 @@ components:
       description: |-
         The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
         agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
-        before it changes any machine, and etcd again before each control plane.
+        before it changes any machine, and etcd again before each control plane. The same five checks
+        stand for both kinds; path and kubernetes read as their fields say per kind.
     UpgradeTargets:
       type: object
       required:
         - clusterId
+        - kind
         - source
         - listedAt
         - stale
@@ -11859,12 +11922,15 @@ components:
       properties:
         clusterId:
           type: string
+        kind:
+          $ref: '#/components/schemas/UpgradeKind'
+          description: The kind of upgrade the versions are for, as the read asked.
         source:
           $ref: '#/components/schemas/TalosVersionSource'
         listedAt:
           type: string
           format: date-time
-          description: When the hub read its list from the factory, or when the file was last changed.
+          description: When the hub read its list from the factory or the Kubernetes markers (the oldest of the markers read), or when the file was last changed.
         stale:
           type: boolean
           description: 'The hub could not read the list again after an hour, or the file again after it changed: this is its last good copy.'
@@ -11881,22 +11947,27 @@ components:
             $ref: '#/components/schemas/UpgradeTarget'
           maxItems: 100
           description: |-
-            The stable versions of the list newer than the oldest Talos version a machine of the cluster
-            runs (every stable version of the list when no machine's version is known), newest first, at
-            most 100 (truncated says when more qualified). A version older than some machine's is listed
-            with path fail (wouldDowngrade). Empty when every machine runs the newest. Pre-releases are left
-            out: a request names one with allowPreRelease.
+            Kind talos: the stable versions of the list newer than the oldest Talos version a machine of the
+            cluster runs (every stable version of the list when no machine's version is known), newest first,
+            at most 100 (truncated says when more qualified). Kind kubernetes: at most two, the newest stable
+            patch of the minor of the lowest Kubernetes a machine runs, when it is newer, and the newest of the
+            next minor; never a later minor; none when no machine's Kubernetes is known. A version older than
+            some machine's is listed with path fail (wouldDowngrade). Empty when every machine runs the
+            newest. Pre-releases are left out: a request names one with allowPreRelease.
         notChecked:
           type: array
           items:
             $ref: '#/components/schemas/UpgradeNotChecked'
-          description: 'What the hub does not check: always both, so that a client says so instead of showing them as passed.'
+          description: |-
+            What the hub does not check, so that a client says so instead of showing them as passed: for
+            kind talos installer and disruptionBudgets; for kind kubernetes removedApis and disruptionBudgets
+            (the agent checks them), removedFlags and imageSignatures (nobody does).
       unevaluatedProperties:
         not: {}
       description: |-
-        The Talos versions an upgrade request may name for a cluster, newest first, each with the checks
-        the hub can make of it now. Made at each read from the list of versions the hub holds and from
-        what it holds of the cluster; nothing is asked of the cluster.
+        The versions an upgrade request of a kind may name for a cluster, newest first, each with the
+        checks the hub can make of it now. Made at each read from the list of versions the hub holds and
+        from what it holds of the cluster; nothing is asked of the cluster.
     UpgradeTargetsProblem:
       type: object
       required:
@@ -11925,8 +11996,8 @@ components:
       unevaluatedProperties:
         not: {}
       description: |-
-        Problem details of a read of upgrade targets the hub cannot answer because it has no list of Talos
-        versions (502): versionList says why, so that a client tells it from a 502 of a proxy in front.
+        Problem details of a read of upgrade targets the hub cannot answer because it has no list of
+        versions of the kind read (502): versionList says why, so that a client tells it from a 502 of a proxy in front.
     User:
       type: object
       required:
@@ -12127,7 +12198,7 @@ components:
       enum:
         - noSource
         - unreadable
-      description: Why the hub has no list of Talos versions (502).
+      description: Why the hub has no list of versions of the kind read (502).
       x-enum-varnames:
         - VersionListNoSource
         - VersionListUnreadable

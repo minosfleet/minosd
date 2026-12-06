@@ -68,8 +68,9 @@ type UpgradeHooks interface {
 	// the cluster's open request ends: notTaken when the agent was not
 	// given it, agentLost when it was. schematic is true only with
 	// upgrades, when the Hello also said upgrade_schematic: the agent takes
-	// a request's named schematic.
-	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic bool, now time.Time) (announce func(), err error)
+	// a request's named schematic. kubernetes likewise, when it said
+	// upgrade_kubernetes: the agent runs requests of kind kubernetes.
+	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes bool, now time.Time) (announce func(), err error)
 	// Offer returns the upgrade request to give the cluster's agent in the
 	// session of epoch, marked sent, or the resume of the request the agent
 	// paused, or neither.

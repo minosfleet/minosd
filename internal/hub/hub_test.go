@@ -141,12 +141,15 @@ func TestConfigRefusals(t *testing.T) {
 		"a registry beside both images": append([]string{"--agent-registry", "mirror.example/minosfleet",
 			"--agent-image", "registry.example/minosd/minosd-agent:v0.1.0@sha256:" + strings.Repeat("ab", 32),
 			"--agent-manage-image", "registry.example/minosd/minosd-agent-manage:v0.1.0@sha256:" + strings.Repeat("cd", 32)}, api...),
-		"a pin that is not a SHA-256": append([]string{"--public-tls-pin", "sha256//abc="}, api...),
-		"a pin in hexadecimal":        append([]string{"--public-tls-pin", "sha256//" + strings.Repeat("ab", 32)}, api...),
-		"trust that is not a boolean": append([]string{"--public-tls-trusted", "yes"}, api...),
-		"a factory over http":         append([]string{"--talos-factory-url", "http://factory.example.test"}, api...),
-		"a factory with a query":      append([]string{"--talos-factory-url", "https://factory.example.test/?x=1"}, api...),
-		"a factory with a user":       append([]string{"--talos-factory-url", "https://u@factory.example.test"}, api...),
+		"a pin that is not a SHA-256":  append([]string{"--public-tls-pin", "sha256//abc="}, api...),
+		"a pin in hexadecimal":         append([]string{"--public-tls-pin", "sha256//" + strings.Repeat("ab", 32)}, api...),
+		"trust that is not a boolean":  append([]string{"--public-tls-trusted", "yes"}, api...),
+		"a factory over http":          append([]string{"--talos-factory-url", "http://factory.example.test"}, api...),
+		"a factory with a query":       append([]string{"--talos-factory-url", "https://factory.example.test/?x=1"}, api...),
+		"a factory with a user":        append([]string{"--talos-factory-url", "https://u@factory.example.test"}, api...),
+		"release markers over http":    append([]string{"--kubernetes-release-url", "http://dl.example.test/release"}, api...),
+		"release markers with a query": append([]string{"--kubernetes-release-url", "https://dl.example.test/release?x=1"}, api...),
+		"release markers with a user":  append([]string{"--kubernetes-release-url", "https://u@dl.example.test/release"}, api...),
 	} {
 		if _, err := LoadConfig(args, noEnv, io.Discard); err == nil {
 			t.Errorf("%s is accepted", name)
@@ -161,6 +164,9 @@ func TestConfigRefusals(t *testing.T) {
 	// empty factory leaves the hub without a list.
 	if c, err := LoadConfig(api, noEnv, io.Discard); err != nil || c.TalosFactoryURL != "https://factory.talos.dev" || c.TalosVersionsFile != "" {
 		t.Errorf("the default source of Talos versions: %+v %v", c, err)
+	}
+	if c, err := LoadConfig(api, noEnv, io.Discard); err != nil || c.KubernetesReleaseURL != "https://dl.k8s.io/release" {
+		t.Errorf("the default source of Kubernetes versions: %+v %v", c, err)
 	}
 	if _, err := LoadConfig(append([]string{"--talos-factory-url", "", "--talos-versions-file", "/x/versions.json"}, api...), noEnv, io.Discard); err != nil {
 		t.Errorf("a versions file without a factory is refused: %v", err)
