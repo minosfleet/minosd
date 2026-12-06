@@ -364,8 +364,8 @@ type Machine struct {
 }
 
 // ErrNodeReplaced is Nodes.Uncordon's answer when the Node at the
-// machine's address is not the one the run cordoned: another UID. It is
-// never asked again.
+// machine's address is not the one the run cordoned (another UID) and is
+// cordoned. It is never asked again.
 var ErrNodeReplaced = errors.New("upgrade: the Node at the machine's address is not the one the run cordoned")
 
 // ErrDrainTimeout is Nodes.Drain's answer when the drain did not end in its
@@ -386,7 +386,8 @@ type Nodes interface {
 	Drain(ctx context.Context, m Machine, timeout time.Duration) error
 	// Uncordon makes the node schedulable again, only when the Node at the
 	// machine's address has the UID uid: ErrNodeReplaced when it has
-	// another, and nothing is changed.
+	// another and is cordoned, nil when it has another and is schedulable;
+	// nothing is changed in either case.
 	Uncordon(ctx context.Context, m Machine, uid string) error
 	Ready(ctx context.Context, m Machine) (bool, error)
 	// Alone says whether the machine's node is the cluster's only node
