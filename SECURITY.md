@@ -107,7 +107,8 @@ These are stated, not hidden, and are not vulnerabilities in themselves;
 [docs/limits.md](docs/limits.md) has each with its reason:
 
 - In the manage mode, whoever controls the hub can change the cluster's
-  configuration, within the fields the agent may change. That is what the
+  configuration, within the fields the agent may change, and upgrade
+  Talos on its machines, which drains and reboots them. That is what the
   owner grants by switching the mode on; switching it off takes it back.
 - A leaked copy of the agent's Talos certificate is a compromise of the
   cluster: it is `os:admin` for up to six hours, Talos cannot revoke it,

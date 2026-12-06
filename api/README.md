@@ -2,8 +2,10 @@
 
 The API, version `v1alpha1`: it attaches clusters, shows their machines,
 versions, health and changes, and manages who may see them. It changes a
-cluster only through an apply request, which the cluster's agent runs
-only in the manage mode the owner sets in the cluster. Every path starts with
+cluster only in the manage mode the owner sets in the cluster, and then
+only through a request the cluster's agent runs: an apply request, an
+upgrade request (Talos upgrades, which reboot machines) or an update of
+the agent itself. Every path starts with
 `/api/v1alpha1`. An alpha version may still change in ways that break
 clients; once a release is tagged, every such change goes through the
 breaking-change gate below.

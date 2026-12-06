@@ -28,16 +28,21 @@ minosd works in two modes, chosen per cluster by its owner, in the cluster:
   on` (or by applying `manage.yaml`), with their own kubeconfig; the hub
   cannot switch it on. The agent then applies the cluster's intent when an
   operator asks for it through the API, one machine at a time in Talos's
-  try mode, behind health gates, with a rollback when a gate fails. It may
-  change the fields Talos changes without a reboot (node labels,
+  try mode, behind health gates, with a rollback when a gate fails. An
+  apply may change the fields Talos changes without a reboot (node labels,
   annotations and taints, kubelet, network, registries, sysctls and others,
-  and the extra arguments of the control plane's components); it refuses
-  secrets, the machine's CAs, the agent's own access, installs and
-  upgrades ([the manage mode](docs/agent.md#the-manage-mode)).
+  and the extra arguments of the control plane's components); an apply
+  refuses secrets, the machine's CAs, the agent's own access, installs
+  and upgrades ([the manage mode](docs/agent.md#the-manage-mode)). In
+  the manage mode the agent also runs Talos upgrade requests, which drain
+  and reboot the machines one at a time
+  ([upgrade requests](docs/agent.md#upgrade-requests)), and updates of
+  itself to an image this project's release signed.
 
 The risk of the manage mode, stated plainly: in the manage mode whoever
 controls the hub can change that cluster's configuration, within those
-fields, as with any management system. A compromised hub can then change
+fields, and can upgrade Talos on its machines, rebooting them, as with
+any management system. A compromised hub can then change
 it. The cluster's secrets still never leave it. The owner takes the grant
 back with one command, `minosctl manage off`, also when the hub is gone.
 In the observe mode a compromised hub can change nothing.
@@ -107,8 +112,10 @@ The documentation for the people who run the clusters starts at
 The main ones. The full list, with the reasons, is in
 [docs/limits.md](docs/limits.md).
 
-- No cluster creation, no SideroLink, no Talos or Kubernetes upgrades
-  through minosd, and no Terraform provider yet. The API is shaped so that
+- No cluster creation, no SideroLink, no Kubernetes upgrades through
+  minosd, and no Terraform provider yet. Talos upgrades run in the manage
+  mode only, with a factory installer
+  ([limits](docs/limits.md#what-this-version-does-not-do)). The API is shaped so that
   a provider can be built on it
   ([limits](docs/limits.md#what-this-version-does-not-do)).
 - Talos 1.13 from 1.13.10, and 1.14. Other lines show digests only, and
@@ -119,7 +126,8 @@ The main ones. The full list, with the reasons, is in
   only what Talos and Kubernetes report within the try's window
   ([the agent](docs/agent.md#limits)).
 - A leaked copy of the agent's Talos certificate is a compromise of the
-  cluster: it is `os:admin` for up to six hours and Talos cannot revoke it
+  cluster: it is `os:admin` for up to six hours, Talos cannot revoke it,
+  and in that time it can make credentials that last much longer
   ([limits](docs/limits.md#the-agents-credential)).
 - Every report is a full snapshot, no deltas: a change between two
   reports can be missed ([the agent](docs/agent.md#limits)).

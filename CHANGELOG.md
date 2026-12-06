@@ -3,6 +3,18 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+- The README, the concepts page, the FAQ, SECURITY.md and the API's own
+  description said that minosd runs no Talos upgrade and changes a cluster
+  only through an apply. In the manage mode the agent also runs Talos
+  upgrade requests, which drain and reboot machines, and updates itself:
+  the texts now say so.
+- `minosctl detach` said only that a copied agent certificate works for at
+  most six hours; it now also says that in that time it can make
+  credentials that last much longer, and to treat the cluster as
+  compromised.
+
 ## 0.2.0-alpha.7
 
 A pre-release that lets the manage agent upgrade machines installed

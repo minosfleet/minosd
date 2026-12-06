@@ -230,7 +230,8 @@ func (e *ObjectsLeftError) ByHand() string {
 			fmt.Fprintf(&b, "    %s\n", a.command(append(append([]string{"delete"}, t...), "--grace-period=0", "--force")...))
 			b.WriteString("  That removes the entry, not the container: on a node that is only cut off, the agent keeps running\n")
 			b.WriteString("  with the Talos certificate it holds, for at most six hours after detach took the feature away, and\n")
-			b.WriteString("  detach will then report a clean cluster all the same.\n")
+			b.WriteString("  detach will then report a clean cluster all the same. In those hours it can make credentials that\n")
+			b.WriteString("  last much longer: treat such a cluster as compromised (SECURITY.md).\n")
 			b.WriteString("  If a finalizer holds the pod, some program of yours put it there: detach does not remove it. Once it\n")
 			fmt.Fprintf(&b, "  is removed the pod goes when its node has stopped the containers:\n    %s\n", unfinalize)
 		case o.agentsOwn():
@@ -1057,7 +1058,9 @@ func (p *Plan) Print(w io.Writer, dryRun bool) {
 	}
 	fmt.Fprintln(w, "  the stored configuration file of a control plane machine is rewritten by any change through")
 	fmt.Fprintln(w, "  the Talos API: comments in it are gone. The configuration itself is unchanged.")
-	fmt.Fprintln(w, "  A copy of the agent's Talos certificate works until it expires, at most six hours.")
+	fmt.Fprintln(w, "  A copy of the agent's Talos certificate works until it expires, at most six hours, and in that")
+	fmt.Fprintln(w, "  time it can make credentials that last much longer (a year-long Kubernetes admin certificate")
+	fmt.Fprintln(w, "  among them): if a copy may have been taken, treat the cluster as compromised (SECURITY.md).")
 	fmt.Fprintln(w, "  Do not delete the CustomResourceDefinition by hand: Talos creates it once and never again,")
 	fmt.Fprintln(w, "  and without it the feature cannot be used, by attach or by anything else.")
 }
@@ -1424,7 +1427,8 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 			}
 			fmt.Fprintln(n, "  Detach goes on all the same and takes away what the agent works with: its Talos certificate, its")
 			fmt.Fprintln(n, "  Roles, and the Talos feature that issues the certificate. A copy of the certificate that a pod still")
-			fmt.Fprintln(n, "  holds works until it expires, at most six hours.")
+			fmt.Fprintln(n, "  holds works until it expires, at most six hours, and can make credentials that last much longer")
+			fmt.Fprintln(n, "  in that time: treat the cluster as compromised (SECURITY.md).")
 		} else if deployment != nil {
 			gone := true
 			for _, e := range last {
