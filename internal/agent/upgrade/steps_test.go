@@ -615,3 +615,32 @@ func TestAPauseAskedLateInAStepIsSeenBeforeTheNext(t *testing.T) {
 		})
 	}
 }
+
+// The released pause after the first worker, which ended done with a
+// cordon the run could not give back: the run does not pause with that
+// node cordoned; it ends there, the next machine skipped.
+func TestThePauseAfterTheFirstWorkerHoldsNoKeptCordon(t *testing.T) {
+	c := newCluster(1, 3)
+	for _, a := range []string{"10.0.0.10", "10.0.1.10"} {
+		c.m(a).version = target
+	}
+	r := req()
+	r.PauseAfterFirstWorker = true
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Done, Reason: ReasonCordonKept, FromVersion: from},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.1.12", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesAsAsked, c: c}
+	rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	if len(w.at) != 0 {
+		t.Errorf("paused before %v", stepsOf(w.at))
+	}
+	if rep.End == "" || states(rep)["10.0.1.11"] != "skipped/unexpected" {
+		t.Errorf("ended %q, %v", rep.End, states(rep))
+	}
+	if n := len(c.written("install")); n != 0 {
+		t.Errorf("%d installs", n)
+	}
+}
