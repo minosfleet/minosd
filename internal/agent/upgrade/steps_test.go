@@ -568,3 +568,50 @@ func TestAKubernetesTakeoverInAKubeletStepEndsItBeforeAPause(t *testing.T) {
 		})
 	}
 }
+
+// A pause asked while the first worker's step runs, after the last report
+// taken before that step ended (while it is checked, or once it is done),
+// is seen at the next boundary: the run pauses before the next worker and
+// before each after it, and the batch of two the request asks for is not
+// begun.
+func TestAPauseAskedLateInAStepIsSeenBeforeTheNext(t *testing.T) {
+	for _, at := range []State{Checking, Done} {
+		t.Run(string(at), func(t *testing.T) {
+			c := newCluster(1, 4)
+			r := req()
+			r.BatchCount = 2
+			w := &pauseWatch{pauses: PausesAsAsked, c: c}
+			var mu sync.Mutex
+			hub := PausesAsAsked
+			ctl := w.control()
+			ctl.Report = func(rep Report) {
+				w.reps.add(rep)
+				for _, m := range rep.Machines {
+					if m.Machine == "10.0.1.10" && m.State == at {
+						mu.Lock()
+						hub = PausesEachStep
+						mu.Unlock()
+					}
+				}
+			}
+			// The hub's word reaches the run only in the answer to a
+			// report taken: Proceed and Taken.
+			hear := func(context.Context) error {
+				mu.Lock()
+				p := hub
+				mu.Unlock()
+				w.set(p)
+				return nil
+			}
+			ctl.Proceed, ctl.Taken = hear, hear
+			rep := engine(t, c, "10.0.1.13").Run(context.Background(), r, ctl)
+			if rep.End != "" {
+				t.Fatalf("ended %q, %v", rep.End, states(rep))
+			}
+			eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.1.11", "machine 10.0.1.12", "machine 10.0.1.13"})
+			if len(w.held) > 0 {
+				t.Errorf("a pause held: %v", w.held)
+			}
+		})
+	}
+}

@@ -1715,7 +1715,9 @@ planes, or the agent on a control plane), one step per control plane for
 them (`controlPlaneImages`). Workers go one at a time; the agent's own
 machine stays last. `POST .../{id}/pause` puts a running request into step
 mode: the step under way (or a batch of workers) ends whole and the
-request pauses before the next. `POST .../{id}/run-without-pauses` ends
+request pauses before the next (the agent reads the word in the answer to
+a report it makes once that step ended, before the next step or batch
+begins). `POST .../{id}/run-without-pauses` ends
 step mode and the pause after the first worker (`runsWithoutPauses`); a
 paused request goes on at once. Both answer 409 `ended` for a request that
 ended, `cancelRequested` for one a caller asked to cancel, and

@@ -430,10 +430,11 @@ type Control struct {
 	// run's report lock, which orders the reports: it must be quick and must
 	// not wait on the network (hand the report to a sender and return).
 	Report func(Report)
-	// Proceed is asked before each machine of a control plane and before
-	// each batch of workers: it blocks until the next may begin, and an
-	// error stops the run there (the machines not begun are skipped,
-	// canceled). nil asks nothing.
+	// Proceed is asked at each step's boundary, before where the run
+	// pauses is read (Pauses), and again after a pause there, before the
+	// machine of a control plane or the batch of workers begins: it blocks
+	// until the next may begin, and an error stops the run there (the
+	// machines not begun are skipped, canceled). nil asks nothing.
 	Proceed func(context.Context) error
 	// Resume is asked when the run pauses (after the first worker, or after
 	// a step in the step mode), with the report that says so given: it
@@ -441,7 +442,9 @@ type Control struct {
 	// with a run that pauses, stops the run there.
 	Resume func(context.Context) error
 	// Pauses is where the run pauses, as whoever follows it says it now:
-	// read at each step's boundary. nil is the request's word.
+	// read once at each step's boundary, after Proceed returned, and the
+	// batch of workers that follows is sized on it. nil is the request's
+	// word.
 	Pauses func() Pauses
 	// Taken is asked after a machine was reported rebooting and before it
 	// is asked to reboot: it blocks until a report given after the call

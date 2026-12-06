@@ -43,8 +43,10 @@ type UpgradeControl struct {
 	// run pauses after each step a resume must name it.
 	Resume func(context.Context) error
 	// Pauses is where the run pauses, as the hub said it last: in the
-	// offer, then in the answer to each report taken. A report taken since
-	// Proceed began has said it.
+	// offer, then in the answer to each report taken. The engine reads it
+	// at each step's boundary after Proceed returned, so a report made at
+	// that boundary, after the step before ended, was taken and its answer
+	// said it: a pause asked while that step ran is seen there.
 	Pauses func() linkclient.UpgradePauses
 	// Fence ends when this process may change no machine any more.
 	Fence context.Context

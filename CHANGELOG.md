@@ -12,7 +12,7 @@ Each release upgrades in place from the previous one. Every version has
   drain and uncordon, and, where the control planes' static pods move
   first, one step per control plane for them. Workers go one at a time in
   step mode. `POST .../upgrade-requests/{id}/pause` pauses a running
-  request after the step under way, and
+  request after the step under way, before the next begins, and
   `POST .../upgrade-requests/{id}/run-without-pauses` runs the rest
   without pauses. While paused no node is cordoned by the request and no
   change is under way, and nothing ends a pause by time: a paused request
