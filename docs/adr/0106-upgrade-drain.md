@@ -110,3 +110,5 @@ Two ways to drain were weighed, measured on the agent's manage build
   version.
 
 Later: 2026-12-04, the manage agent runs upgrade requests and uses this drain ([ADR-0107](0107-upgrade-wiring.md)); the manage Deployment tolerates a cordoned node, and the cluster's only node that takes pods is neither cordoned nor drained.
+
+Later: 2026-12-06, "before it was asked to reboot" includes a machine whose every Reboot call Talos refused: its node is given back too ([ADR-0104](0104-upgrade-engine.md)).
