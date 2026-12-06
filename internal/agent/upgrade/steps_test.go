@@ -683,3 +683,31 @@ func TestATakeoverFromCordoningNeverPausesWithTheNodeCordoned(t *testing.T) {
 		})
 	}
 }
+
+// A request paused after its first worker, with batches of three, is put
+// in step mode while it waits: after the resume one worker goes, not a
+// batch, and the run pauses before the next.
+func TestStepModeAskedDuringThePauseAfterTheFirstWorkerTakesOneWorker(t *testing.T) {
+	c := newCluster(1, 6)
+	r := req()
+	r.BatchCount = 3
+	r.PauseAfterFirstWorker = true
+	w := &pauseWatch{pauses: PausesAsAsked, c: c}
+	var installs []int
+	w.onResume = func(n int) {
+		installs = append(installs, len(c.written("install")))
+		if n == 1 {
+			w.set(PausesEachStep)
+		}
+	}
+	rep := engine(t, c, "10.0.1.15").Run(context.Background(), r, w.control())
+	if rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	if len(installs) < 2 || installs[1]-installs[0] != 1 {
+		t.Errorf("installs at each pause %v: after the resume more than one worker went before the next pause", installs)
+	}
+	if len(w.held) > 0 {
+		t.Errorf("a pause held: %v", w.held)
+	}
+}

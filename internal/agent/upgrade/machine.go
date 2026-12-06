@@ -150,7 +150,7 @@ func (r *run) inFlight(en *entry) bool {
 // report made at the boundary was taken (Proceed): the hub's word comes in
 // the answer to a report taken, so a pause asked while the step before
 // ran is seen before the next step or batch begins. The batch that
-// follows is sized on that word.
+// follows is sized on that word, read again after a pause's resume.
 func (r *run) hold(ctx context.Context, en *entry) bool {
 	return r.holdPart(ctx, en, r.partOf(en))
 }
@@ -214,6 +214,18 @@ func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
 	}
 	r.req.Resumed = true
 	r.report()
+	// Where the run pauses may have changed while it waited (a caller
+	// asked for steps during the pause after the first worker): it is read
+	// again, after a report made since the resume was taken, and the batch
+	// that follows is sized on it.
+	if ctx.Err() == nil && r.ctl.Proceed != nil {
+		if err := r.ctl.Proceed(ctx); err != nil {
+			r.stopAll(ReasonCanceled)
+			return false
+		}
+		r.heard = true
+	}
+	r.word = r.pauses()
 	return true
 }
 
