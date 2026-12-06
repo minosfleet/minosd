@@ -207,7 +207,7 @@ func TestTheSchematicGateKeepsTheEarlierSessionsRules(t *testing.T) {
 			t.Fatalf("not offered: %v", o)
 		}
 		f.write(func(q store.Queries) error {
-			known, stop, _, err := f.link.Progress(f.ctx, q, "cl-1", &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: made.Body.Id,
+			known, stop, _, _, err := f.link.Progress(f.ctx, q, "cl-1", &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: made.Body.Id,
 				Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING}, f.clock)
 			if !known || stop {
 				t.Fatalf("the running report: known %v, stop %v", known, stop)

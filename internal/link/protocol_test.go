@@ -120,7 +120,7 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// extensions from a machine whose own schematic the agent reads
 		// (refused); on a machine without a readable schematic an
 		// acknowledged override installs official extensions only.
-		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request upgrade.allow_two_control_planes upgrade.batch_count upgrade.batch_percent upgrade.drain upgrade.drain_timeout_seconds upgrade.kind upgrade.last.control_plane upgrade.last.ended_micros upgrade.last.from_version upgrade.last.installed_digest upgrade.last.machine upgrade.last.node_uid upgrade.last.reason upgrade.last.started_micros upgrade.last.state upgrade.machines upgrade.pause_after_first_worker upgrade.request upgrade.resumed upgrade.schematic upgrade.schematic_override upgrade.takeover upgrade.to_version upgrade_resume.request",
+		"AgentLink.ApplyPoll": "chosen.batch_count chosen.batch_percent chosen.intent_digest chosen.intent_version chosen.machines chosen.request fenced none offer.batch_count offer.batch_percent offer.intent_digest offer.intent_version offer.machines offer.request update.bundle update.image update.request upgrade.allow_two_control_planes upgrade.batch_count upgrade.batch_percent upgrade.drain upgrade.drain_timeout_seconds upgrade.kind upgrade.last.control_plane upgrade.last.ended_micros upgrade.last.from_version upgrade.last.installed_digest upgrade.last.machine upgrade.last.node_uid upgrade.last.reason upgrade.last.started_micros upgrade.last.state upgrade.machines upgrade.pause_after_first_worker upgrade.pauses upgrade.request upgrade.resumed upgrade.schematic upgrade.schematic_override upgrade.takeover upgrade.to_version upgrade_resume.next.machine upgrade_resume.next.part upgrade_resume.request",
 		// The receipt of a report with "stop" (the owner canceled, or the
 		// hub no longer follows the request), "fenced", or "unknown"
 		// (stop and report no more).
@@ -136,8 +136,10 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// The receipt of an upgrade report with "stop" (the owner
 		// canceled, or the hub no longer follows the request), "fenced",
 		// or "unknown" (stop and report no more): stop only ever narrows
-		// what the agent does.
-		"AgentLink.UpgradeProgress": "fenced taken.stop unknown",
+		// what the agent does. "pauses" is the offer's word as it stands
+		// now (a caller paused the request, or ran the rest without
+		// pauses), with the same reach.
+		"AgentLink.UpgradeProgress": "fenced taken.pauses taken.stop unknown",
 	}
 	got := map[string]string{}
 	services := linkv1alpha1.File_minosd_link_v1alpha1_link_proto.Services()

@@ -72,6 +72,45 @@ type upgradeRun struct {
 	heard time.Time
 	// pauseHeld: taken over while paused, not resumed since.
 	pauseHeld bool
+	// next is the step the agent said its pause waits before.
+	next *server.UpgradeStep
+}
+
+// showNext shows the step a paused request waits before, while it is
+// paused.
+func (s *Server) showNext(r *server.UpgradeRequest) {
+	r.NextStep = nil
+	run := s.upgradeRuns[r.Id]
+	if r.State != server.UpgradePaused || run == nil || run.next == nil {
+		return
+	}
+	n := *run.next
+	if id := MachineID(r.ClusterId, n.Machine); s.machines[id] != nil {
+		n.MachineId = &id
+	}
+	r.NextStep = &n
+}
+
+// upgradeNextStep holds the step a paused report names to the request, as
+// the hub does: one of the report's machines (or the last report's), and a
+// part of the request's kind for that machine's role.
+func (s *Server) upgradeNextStep(r *server.UpgradeRequest, n *server.UpgradeStep, machines []server.MachineUpgradeProgress) error {
+	of := machines
+	if len(of) == 0 {
+		of = r.Machines
+	}
+	i := slices.IndexFunc(of, func(m server.MachineUpgradeProgress) bool { return m.Machine == n.Machine })
+	switch {
+	case i < 0:
+		return errors.New("a pause before a machine the report does not name")
+	case !n.Part.Valid():
+		return errors.New("a step's part that is not one of the list")
+	case r.Kind != server.UpgradeKindKubernetes && n.Part != server.UpgradeStepMachine:
+		return errors.New("a step of a Talos upgrade that is not a whole machine")
+	case r.Kind == server.UpgradeKindKubernetes && n.Part != server.UpgradeStepKubelet && !of[i].ControlPlane:
+		return errors.New("a step of a worker that is not its kubelet")
+	}
+	return nil
 }
 
 // upgradeTakeoverQuiet is how long a run goes unheard before a later
@@ -129,7 +168,7 @@ func (s *Server) endUpgrade(r *server.UpgradeRequest, state server.UpgradeReques
 	now := s.now()
 	delete(s.upgradeResumes, r.Id)
 	r.State, r.UpdatedAt, r.EndedAt = state, now, &now
-	r.Reason = nil
+	r.Reason, r.NextStep = nil, nil
 	if reason != "" {
 		r.Reason = ptr(reason)
 	}
@@ -156,24 +195,31 @@ func (s *Server) cancelUpgrade(r *server.UpgradeRequest) {
 // is false the cluster's open request ends: notTaken when it was not given
 // to the agent, agentLost when it was.
 func (s *Server) SetAgentUpgrades(clusterID string, upgrades bool) error {
-	return s.setAgentUpgrades(clusterID, upgrades, true, false)
+	return s.setAgentUpgrades(clusterID, upgrades, true, false, false)
+}
+
+// SetAgentUpgradesSteps is SetAgentUpgrades(clusterID, true) for an agent
+// that also says it runs upgrades of Kubernetes and runs upgrade requests in
+// steps, as the manage agent of this release does.
+func (s *Server) SetAgentUpgradesSteps(clusterID string) error {
+	return s.setAgentUpgrades(clusterID, true, true, true, true)
 }
 
 // SetAgentUpgradesKubernetes is SetAgentUpgrades(clusterID, true) for an
 // agent that also says it runs upgrades of Kubernetes, as the engine of a
 // later release will.
 func (s *Server) SetAgentUpgradesKubernetes(clusterID string) error {
-	return s.setAgentUpgrades(clusterID, true, true, true)
+	return s.setAgentUpgrades(clusterID, true, true, true, false)
 }
 
 // SetAgentUpgradesNoSchematic is SetAgentUpgrades for an agent of an
 // earlier release, which runs upgrade requests and does not say that it
 // takes a named schematic.
 func (s *Server) SetAgentUpgradesNoSchematic(clusterID string) error {
-	return s.setAgentUpgrades(clusterID, true, false, false)
+	return s.setAgentUpgrades(clusterID, true, false, false, false)
 }
 
-func (s *Server) setAgentUpgrades(clusterID string, upgrades, schematic, kubernetes bool) error {
+func (s *Server) setAgentUpgrades(clusterID string, upgrades, schematic, kubernetes, steps bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.clusters[clusterID]
@@ -184,6 +230,7 @@ func (s *Server) setAgentUpgrades(clusterID string, upgrades, schematic, kuberne
 	s.agentUpgrades[clusterID] = upgrades
 	s.agentSchematic[clusterID] = upgrades && schematic
 	s.agentKubernetes[clusterID] = upgrades && kubernetes
+	s.agentSteps[clusterID] = upgrades && steps
 	s.upgradeSessions[clusterID]++
 	if !upgrades {
 		for _, r := range s.upgradeRequests {
@@ -234,7 +281,8 @@ func (s *Server) upgradeOfferable(r *server.UpgradeRequest) bool {
 	c := s.clusters[r.ClusterId]
 	if c == nil || c.Attachment.Mode != server.Manage || !s.agentUpgrades[r.ClusterId] || applySettingOf(c) != server.OnRequest ||
 		(r.Schematic != nil && !s.agentSchematic[r.ClusterId]) ||
-		(r.Kind == server.UpgradeKindKubernetes && !s.agentKubernetes[r.ClusterId]) {
+		(r.Kind == server.UpgradeKindKubernetes && !s.agentKubernetes[r.ClusterId]) ||
+		(r.PauseAfterEachStep && !s.agentSteps[r.ClusterId]) {
 		return false
 	}
 	for _, a := range s.applyRequests {
@@ -260,6 +308,12 @@ func (s *Server) upgradeOfferable(r *server.UpgradeRequest) bool {
 // and the report is held to the hub's rules. An error says that the hub
 // would not give the request, or would refuse the report.
 func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress) error {
+	return s.ReportUpgradeStep(id, phase, reason, machines, nil)
+}
+
+// ReportUpgradeStep is ReportUpgrade with the step a pause waits before,
+// which the agent names only with a pause.
+func (s *Server) ReportUpgradeStep(id string, phase UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress, next *server.UpgradeStep) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.upgradeRequests[id]
@@ -308,7 +362,8 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 	if run.session != s.upgradeSessions[r.ClusterId] {
 		switch {
 		case !s.agentUpgrades[r.ClusterId], r.Schematic != nil && !s.agentSchematic[r.ClusterId],
-			r.Kind == server.UpgradeKindKubernetes && !s.agentKubernetes[r.ClusterId]:
+			r.Kind == server.UpgradeKindKubernetes && !s.agentKubernetes[r.ClusterId],
+			r.PauseAfterEachStep && !s.agentSteps[r.ClusterId]:
 			// A run that names a schematic is taken over only by a session
 			// that takes one.
 			return errors.New("the upgrade request is not known")
@@ -374,21 +429,37 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 	if !agentUpgradeEnds[reason] || (reason != "" && phase != UpgradePhaseEnded) {
 		return errors.New("a reason that is not one of the list")
 	}
-	next := r.State
+	if next != nil && (phase != UpgradePhasePaused || s.upgradeNextStep(r, next, machines) != nil) {
+		return errors.New("a step a pause waits before that is not one of the request's")
+	}
+	state := r.State
 	switch phase {
 	case UpgradePhaseEnded:
 		var err error
-		if next, err = s.upgradeEndOf(r, reason, machines); err != nil {
+		if state, err = s.upgradeEndOf(r, reason, machines); err != nil {
 			return err
 		}
 	case UpgradePhasePaused:
+		same := run.next == nil || (next != nil && *run.next == *next)
 		switch {
-		case !r.PauseAfterFirstWorker:
+		case !r.PauseAfterFirstWorker && !r.PauseAfterEachStep && !r.RunsWithoutPauses:
 			return errors.New("a pause of a request that asked for none")
-		case r.State == server.UpgradeRunning && s.upgradeResumes[r.Id]:
+		case r.State == server.UpgradeRunning && s.upgradeResumes[r.Id] && same:
+		case r.RunsWithoutPauses && r.State != server.UpgradePaused:
+			// Run without pauses after the agent was last told: resumed at
+			// once.
+			s.upgradeResumes[r.Id] = true
+			run.resumed, run.pauseHeld = true, false
 		default:
-			next = server.UpgradePaused
+			state = server.UpgradePaused
+			delete(s.upgradeResumes, r.Id)
 			run.resumed, run.pauseHeld = false, false
+		}
+		run.next = nil
+		if next != nil {
+			n := *next
+			n.MachineId = nil
+			run.next = &n
 		}
 	case UpgradePhaseRunning:
 		switch {
@@ -397,8 +468,9 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 		case r.State == server.UpgradePaused:
 			return errors.New("a run that went on from its pause without a resume")
 		default:
-			next = server.UpgradeRunning
+			state = server.UpgradeRunning
 			delete(s.upgradeResumes, r.Id)
+			run.next = nil
 		}
 	default:
 		return errors.New("not a phase")
@@ -426,11 +498,12 @@ func (s *Server) ReportUpgrade(id string, phase UpgradePhase, reason server.Upgr
 		r.StartedAt = &now
 	}
 	r.UpdatedAt = now
-	if upgradeFinal(next) {
-		s.endUpgrade(r, next, reason)
+	if upgradeFinal(state) {
+		s.endUpgrade(r, state, reason)
 		return nil
 	}
-	r.State = next
+	r.State = state
+	s.showNext(r)
 	s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
 	return nil
 }
@@ -545,6 +618,8 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic)), nil
 	case kube && !s.agentKubernetes[req.ClusterId]:
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrades of Kubernetes: update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes)), nil
+	case b.PauseAfterEachStep != nil && *b.PauseAfterEachStep && !s.agentSteps[req.ClusterId]:
+		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(agentCannotStepDetail, server.UpgradeConflictAgentCannotStep)), nil
 	case s.openUpgradeOf(req.ClusterId):
 		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen)), nil
 	}
@@ -577,7 +652,7 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	r := &server.UpgradeRequest{
 		Id: s.nextID("up"), ClusterId: req.ClusterId, Kind: b.Kind, ToVersion: b.ToVersion, AllowPreRelease: pre,
 		Drain: or(b.Drain, true), DrainTimeoutSeconds: timeout, PauseAfterFirstWorker: or(b.PauseAfterFirstWorker, false),
-		AllowTwoControlPlanes: or(b.AllowTwoControlPlanes, false), State: server.UpgradePending,
+		AllowTwoControlPlanes: or(b.AllowTwoControlPlanes, false), PauseAfterEachStep: or(b.PauseAfterEachStep, false), State: server.UpgradePending,
 		RequestedBy: server.Actor{Kind: server.ActorKindAnonymous}, CreatedAt: now, UpdatedAt: now,
 		Machines: []server.MachineUpgradeProgress{},
 	}
@@ -694,11 +769,80 @@ func (s *Server) ResumeUpgradeRequest(_ context.Context, req server.ResumeUpgrad
 	if r.State != server.UpgradePaused || r.CancelRequested {
 		return server.ResumeUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the request is not paused: only a paused request is resumed", server.UpgradeConflictNotPaused)), nil
 	}
+	s.resumeUpgrade(r)
+	return server.ResumeUpgradeRequest200JSONResponse(clone(*r)), nil
+}
+
+func (s *Server) resumeUpgrade(r *server.UpgradeRequest) {
 	r.State, r.UpdatedAt = server.UpgradeRunning, s.now()
 	s.upgradeResumes[r.Id] = true
 	if run := s.upgradeRuns[r.Id]; run != nil {
 		run.resumed, run.pauseHeld = true, false
 	}
+	s.showNext(r)
 	s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
-	return server.ResumeUpgradeRequest200JSONResponse(clone(*r)), nil
+}
+
+const agentCannotStepDetail = "the cluster's agent has not said that it runs upgrades in steps (an agent of an earlier release): update the agent, or leave the request's pauses as they are"
+
+// upgradeStepConflict is why a request cannot change its pauses.
+func upgradeStepConflict(r *server.UpgradeRequest) *server.UpgradeProblem {
+	switch {
+	case upgradeFinal(r.State):
+		p := upgradeProblem("the request has ended: its pauses no longer change", server.UpgradeConflictEnded)
+		return &p
+	case r.CancelRequested:
+		p := upgradeProblem("a caller asked to cancel the request: its pauses no longer change", server.UpgradeConflictCancelRequested)
+		return &p
+	}
+	return nil
+}
+
+// PauseUpgradeRequest has a request pause after the step in flight and run
+// in steps from then on.
+func (s *Server) PauseUpgradeRequest(_ context.Context, req server.PauseUpgradeRequestRequestObject) (server.PauseUpgradeRequestResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.upgradeRequests[req.Id]
+	if !ok || r.ClusterId != req.ClusterId {
+		return server.PauseUpgradeRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such upgrade request")), nil
+	}
+	if p := upgradeStepConflict(r); p != nil {
+		return server.PauseUpgradeRequest409ApplicationProblemPlusJSONResponse(*p), nil
+	}
+	if !r.PauseAfterEachStep || r.RunsWithoutPauses {
+		if !s.agentSteps[r.ClusterId] {
+			return server.PauseUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(agentCannotStepDetail, server.UpgradeConflictAgentCannotStep)), nil
+		}
+		r.PauseAfterEachStep, r.RunsWithoutPauses, r.UpdatedAt = true, false, s.now()
+		s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
+	}
+	return server.PauseUpgradeRequest200JSONResponse(clone(*r)), nil
+}
+
+// RunUpgradeRequestWithoutPauses has a request run the rest without
+// pauses: a paused one goes on as by a resume.
+func (s *Server) RunUpgradeRequestWithoutPauses(_ context.Context, req server.RunUpgradeRequestWithoutPausesRequestObject) (server.RunUpgradeRequestWithoutPausesResponseObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.upgradeRequests[req.Id]
+	if !ok || r.ClusterId != req.ClusterId {
+		return server.RunUpgradeRequestWithoutPauses404ApplicationProblemPlusJSONResponse(problem(404, "no such upgrade request")), nil
+	}
+	if p := upgradeStepConflict(r); p != nil {
+		return server.RunUpgradeRequestWithoutPauses409ApplicationProblemPlusJSONResponse(*p), nil
+	}
+	paused := r.State == server.UpgradePaused
+	if paused || !r.RunsWithoutPauses || r.PauseAfterEachStep {
+		if !paused && !s.agentSteps[r.ClusterId] {
+			return server.RunUpgradeRequestWithoutPauses409ApplicationProblemPlusJSONResponse(upgradeProblem(agentCannotStepDetail, server.UpgradeConflictAgentCannotStep)), nil
+		}
+		r.RunsWithoutPauses, r.PauseAfterEachStep, r.UpdatedAt = true, false, s.now()
+		if paused {
+			s.resumeUpgrade(r)
+		} else {
+			s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
+		}
+	}
+	return server.RunUpgradeRequestWithoutPauses200JSONResponse(clone(*r)), nil
 }

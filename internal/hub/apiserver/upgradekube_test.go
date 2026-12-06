@@ -93,7 +93,7 @@ func TestKubernetesOnlyToAnAgentThatRunsIt(t *testing.T) {
 	}
 	// Running, then a session that does not say it: not taken over.
 	g.write(func(q store.Queries) error {
-		known, stop, _, err := g.link.Progress(g.ctx, q, "cl-1", &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(g.epoch), Stream: "s1", Request: made.Body.Id,
+		known, stop, _, _, err := g.link.Progress(g.ctx, q, "cl-1", &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(g.epoch), Stream: "s1", Request: made.Body.Id,
 			Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING}, g.clock)
 		if !known || stop {
 			t.Fatalf("the running report: known %v, stop %v", known, stop)

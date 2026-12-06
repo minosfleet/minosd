@@ -86,10 +86,10 @@ func (u *UpgradeLink) announce(e *upgradeEnder) func() {
 // request ends: a pending one notTaken (nothing was done), one the agent
 // was given agentLost (the agent that had it does not run them now). An
 // agent that observes had its open requests failed agentObserves by the
-// apply hooks, in the same transaction, before this. schematic and
-// kubernetes are the agent's words that come with upgrades, each bound to
+// apply hooks, in the same transaction, before this. schematic, kubernetes
+// and steps are the agent's words that come with upgrades, each bound to
 // this session.
-func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes bool, now time.Time) (func(), error) {
+func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps bool, now time.Time) (func(), error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
 		return nil, err
@@ -101,16 +101,20 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 	if upgrades {
 		said = epoch
 	}
-	schematic, kubernetes = upgrades && schematic, upgrades && kubernetes
-	saidSchematic, saidKubernetes := int64(0), int64(0)
+	schematic, kubernetes, steps = upgrades && schematic, upgrades && kubernetes, upgrades && steps
+	saidSchematic, saidKubernetes, saidSteps := int64(0), int64(0), int64(0)
 	if schematic {
 		saidSchematic = epoch
 	}
 	if kubernetes {
 		saidKubernetes = epoch
 	}
-	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades || c.AgentUpgradeSchematicEpoch != saidSchematic || c.AgentUpgradeKubernetesEpoch != saidKubernetes {
-		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic, kubernetes); err != nil {
+	if steps {
+		saidSteps = epoch
+	}
+	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades || c.AgentUpgradeSchematicEpoch != saidSchematic ||
+		c.AgentUpgradeKubernetesEpoch != saidKubernetes || c.AgentUpgradeStepsEpoch != saidSteps {
+		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic, kubernetes, steps); err != nil {
 			return nil, err
 		}
 	}
@@ -167,9 +171,12 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	// and ends notTaken or agentLost at its bound, as for an agent that
 	// does not run upgrade requests. So is a request of kind kubernetes,
 	// to a session whose Hello said that it runs them: an agent that does
-	// not know the kind would refuse it.
+	// not know the kind would refuse it. And a request in steps, to a
+	// session whose Hello said that it runs them: an agent that does not know
+	// the word would run every step without a pause.
 	named := (!r.Schematic.Valid || c.AgentUpgradeSchematicEpoch == epoch) &&
-		(r.Kind != string(server.UpgradeKindKubernetes) || c.AgentUpgradeKubernetesEpoch == epoch)
+		(r.Kind != string(server.UpgradeKindKubernetes) || c.AgentUpgradeKubernetesEpoch == epoch) &&
+		(!r.PauseAfterEachStep || c.AgentUpgradeStepsEpoch == epoch)
 	if r.State != string(server.UpgradePending) && (!r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch) {
 		switch server.UpgradeRequestState(r.State) {
 		case server.UpgradeSent:
@@ -212,9 +219,10 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		// The agent runs it, or waits paused: the resume a caller asked
 		// for, until the agent says that it went on.
 		// Only to the session it was given to (held above), and never once
-		// a caller asked to cancel it.
+		// a caller asked to cancel it. It names the step the agent said it
+		// waits before, so that the agent never lets another step run on it.
 		if r.State == string(server.UpgradeRunning) && r.ResumeAsked && !r.CancelRequested {
-			return nil, &linkv1alpha1.UpgradeResume{Request: r.ID}, u.announce(e), nil
+			return nil, &linkv1alpha1.UpgradeResume{Request: r.ID, Next: upgradeNextOf(*r)}, u.announce(e), nil
 		}
 		return nil, nil, u.announce(e), nil
 	case server.UpgradeSent:
@@ -375,6 +383,7 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 		BatchCount: batch.count, BatchPercent: batch.percent, Drain: r.Drain, DrainTimeoutSeconds: uint32(r.DrainTimeoutSeconds),
 		PauseAfterFirstWorker: r.PauseAfterFirstWorker, AllowTwoControlPlanes: r.AllowTwoControlPlanes,
 		Schematic: r.Schematic.String, SchematicOverride: r.Schematic.Valid && r.SchematicOverride,
+		Pauses: upgradePausesOf(r),
 	}
 	if !takeover {
 		return offer, nil
@@ -390,6 +399,77 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 	}
 	offer.Resumed, offer.Takeover = r.Resumed || r.ResumeAsked, true
 	return offer, nil
+}
+
+// upgradePausesOf is the word for the pauses r runs with, as the agent is
+// told it: none after a caller ran the rest without pauses, one after each
+// step in step mode, otherwise those the request asked for when it was made.
+func upgradePausesOf(r store.UpgradeRequest) linkv1alpha1.UpgradePauses {
+	switch {
+	case r.WithoutPauses:
+		return linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_NONE
+	case r.PauseAfterEachStep:
+		return linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_EACH_STEP
+	}
+	return linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_AS_ASKED
+}
+
+// upgradeStepParts are the parts of a step as the link names them.
+var upgradeStepParts = map[server.UpgradeStepPart]linkv1alpha1.UpgradeStepPart{
+	server.UpgradeStepMachine:            linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE,
+	server.UpgradeStepControlPlaneImages: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES,
+	server.UpgradeStepKubelet:            linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET,
+}
+
+// upgradeNextOf is the step r's pause waits before, as the agent named it;
+// nil when it named none.
+func upgradeNextOf(r store.UpgradeRequest) *linkv1alpha1.UpgradeStep {
+	if !r.NextMachine.Valid || !r.NextPart.Valid {
+		return nil
+	}
+	part, ok := upgradeStepParts[server.UpgradeStepPart(r.NextPart.String)]
+	if !ok {
+		// The store takes no other part.
+		return nil
+	}
+	return &linkv1alpha1.UpgradeStep{Machine: r.NextMachine.String, Part: part}
+}
+
+// upgradeNextStep holds the step a paused report names to the request: one
+// of the machines of the report (or, when it names none, of the request's
+// last report), and a part of the request's kind for that machine's role. A
+// request of kind talos takes each machine whole; one of kind kubernetes
+// changes a control plane whole, or its images first, and a worker's
+// kubelet. It returns the step as the store keeps it.
+func upgradeNextStep(r store.UpgradeRequest, n *linkv1alpha1.UpgradeStep, steps, stored []upgradeMachine) (machine, part sql.NullString, err error) {
+	if n == nil {
+		return sql.NullString{}, sql.NullString{}, nil
+	}
+	of := steps
+	if len(of) == 0 {
+		of = stored
+	}
+	i := slices.IndexFunc(of, func(m upgradeMachine) bool { return m.Machine == n.GetMachine() })
+	if i < 0 {
+		return machine, part, upgradeRefusedReport("a pause before a machine the report does not name")
+	}
+	cp := of[i].ControlPlane
+	var p server.UpgradeStepPart
+	for k, v := range upgradeStepParts {
+		if v == n.GetPart() {
+			p = k
+		}
+	}
+	kube := r.Kind == string(server.UpgradeKindKubernetes)
+	switch {
+	case p == "":
+		return machine, part, upgradeRefusedReport("a step's part that is not one of the list")
+	case !kube && p != server.UpgradeStepMachine:
+		return machine, part, upgradeRefusedReport("a step of a Talos upgrade that is not a whole machine")
+	case kube && p != server.UpgradeStepKubelet && !cp:
+		return machine, part, upgradeRefusedReport("a step of a worker that is not its kubelet")
+	}
+	return sql.NullString{String: n.GetMachine(), Valid: true}, sql.NullString{String: string(p), Valid: true}, nil
 }
 
 // ErrUpgradeReportRefused is wrapped, with content.ErrRefused, by every
@@ -691,67 +771,68 @@ func upgradeNewer(r store.UpgradeRequest, rev uint64) bool {
 }
 
 // Progress keeps a report of the cluster's agent.
-func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID string, req *linkv1alpha1.UpgradeProgressRequest, now time.Time) (known, stop bool, announce func(), err error) {
+func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID string, req *linkv1alpha1.UpgradeProgressRequest, now time.Time) (known, stop bool, pauses linkv1alpha1.UpgradePauses, announce func(), err error) {
+	const unsaid = linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_UNSPECIFIED
 	steps, err := upgradeSteps(req, now)
 	if err != nil {
-		return false, false, nil, err
+		return false, false, unsaid, nil, err
 	}
 	e := u.ender()
 	if _, err := expireOpenUpgrades(ctx, q, e, clusterID, now, u.notTaken(), u.lost()); err != nil {
-		return false, false, nil, err
+		return false, false, unsaid, nil, err
 	}
 	r, err := upgradeOf(ctx, q, clusterID, req.GetRequest())
 	if err != nil {
-		return false, false, nil, err
+		return false, false, unsaid, nil, err
 	}
 	if r == nil {
-		return false, false, u.announce(e), nil
+		return false, false, unsaid, u.announce(e), nil
 	}
 	if r.State == string(server.UpgradePending) || !r.SentEpoch.Valid {
 		// Never given to an agent: no run of it can be reported.
-		return false, false, nil, upgradeRefusedReport("a report of a request that was not given")
+		return false, false, unsaid, nil, upgradeRefusedReport("a report of a request that was not given")
 	}
 	if r.SentEpoch.Int64 != int64(req.GetEpoch()) {
 		// Given to another session: this one does not run it. A session
 		// whose request a later one took over is told so here, when its
 		// report reaches a hub that still holds it active.
-		return false, false, u.announce(e), nil
+		return false, false, unsaid, u.announce(e), nil
 	}
 	if !upgradeNewer(*r, req.GetRevision()) {
 		// A late copy of a report older than one taken already, or one sent
 		// again: answered as taken, so that the agent goes on, and nothing
 		// the hub keeps changes. Its stop is the request's as it stands.
-		return true, r.CancelRequested || upgradeFinal(r.State), u.announce(e), nil
+		return true, r.CancelRequested || upgradeFinal(r.State), upgradePausesOf(*r), u.announce(e), nil
 	}
 	// The machines the request runs on: the chosen ones, or those of the
 	// view when a request of every machine was first given.
 	chosen, err := upgradeMachinesOf(*r)
 	if err != nil {
-		return false, false, nil, err
+		return false, false, unsaid, nil, err
 	}
 	ended := req.GetPhase() == linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED
 	if err := upgradeChosen(steps, chosen); err != nil {
-		return false, false, nil, err
+		return false, false, unsaid, nil, err
 	}
 	ids, err := machineIDs(ctx, q, r.ClusterID)
 	if err != nil {
-		return false, false, nil, err
+		return false, false, unsaid, nil, err
 	}
 	if err := upgradeOfCluster(*r, ids, chosen, steps); err != nil {
-		return false, false, nil, err
+		return false, false, unsaid, nil, err
 	}
 	var stored []upgradeMachine
 	if err := json.Unmarshal([]byte(r.Machines), &stored); err != nil {
-		return false, false, nil, fmt.Errorf("machines of upgrade request %s: %w", r.ID, err)
+		return false, false, unsaid, nil, fmt.Errorf("machines of upgrade request %s: %w", r.ID, err)
 	}
 	if r.PauseHeld && !upgradeFinal(r.State) {
 		if err := upgradePauseHeld(stored, steps); err != nil {
-			return false, false, nil, err
+			return false, false, unsaid, nil, err
 		}
 	}
 	b, err := json.Marshal(steps)
 	if err != nil {
-		return false, false, nil, err
+		return false, false, unsaid, nil, err
 	}
 	machines := string(b)
 	if len(steps) == 0 {
@@ -776,11 +857,11 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 			r.HeardAt, r.UpdatedAt, r.AgentEnded = heard, store.Micros(now), ended
 			r.TakeoverSent, r.Revision = false, int64(req.GetRevision())
 			if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
-				return false, false, nil, err
+				return false, false, unsaid, nil, err
 			}
 			e.batch.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, clusterID)
 		}
-		return true, true, u.announce(e), nil
+		return true, true, unsaid, u.announce(e), nil
 	}
 	if r.State == string(server.UpgradeSent) {
 		r.StartedAt = heard
@@ -793,7 +874,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED:
 		state, why, err := upgradeEndOf(r.ClusterID, steps, stored, chosen, ids, req.GetReason(), r.CancelRequested)
 		if err != nil {
-			return false, false, nil, err
+			return false, false, unsaid, nil, err
 		}
 		r.AgentEnded = true
 		r.RefusedBecause = sql.NullString{}
@@ -803,27 +884,42 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 			r.RefusedBecause = sql.NullString{String: w, Valid: true}
 		}
 		if err := e.end(ctx, q, r, state, why, now); err != nil {
-			return false, false, nil, err
+			return false, false, unsaid, nil, err
 		}
-		return true, true, u.announce(e), nil
+		return true, true, unsaid, u.announce(e), nil
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED:
+		if !r.PauseAfterFirstWorker && !r.PauseAfterEachStep && !r.WithoutPauses {
+			return false, false, unsaid, nil, upgradeRefusedReport("a pause of a request that asked for none")
+		}
+		nextMachine, nextPart, err := upgradeNextStep(*r, req.GetNext(), steps, stored)
+		if err != nil {
+			return false, false, unsaid, nil, err
+		}
+		samePause := (!r.NextMachine.Valid && !r.NextPart.Valid) || (r.NextMachine == nextMachine && r.NextPart == nextPart)
 		switch {
-		case !r.PauseAfterFirstWorker:
-			return false, false, nil, upgradeRefusedReport("a pause of a request that asked for none")
-		case r.State == string(server.UpgradeRunning) && r.ResumeAsked:
+		case r.State == string(server.UpgradeRunning) && r.ResumeAsked && samePause:
 			// A caller resumed it and the agent has not taken the resume
 			// yet: it stays running, and the next poll gives the resume.
+			r.NextMachine, r.NextPart = nextMachine, nextPart
+		case r.WithoutPauses && r.State != string(server.UpgradePaused):
+			// A caller ran the rest without pauses after the agent was last
+			// told its pauses: the pause is resumed at once, for the step it
+			// names, and the next poll gives the resume.
+			r.State, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradeRunning), true, true, false
+			r.NextMachine, r.NextPart = nextMachine, nextPart
 		default:
 			// Paused: a resume taken before (a late copy of a report from
-			// before the pause cleared ResumeAsked) no longer counts, and a
-			// takeover's pause is the agent's own again.
-			r.State, r.Resumed, r.PauseHeld = string(server.UpgradePaused), false, false
+			// before the pause cleared ResumeAsked), or one given for another
+			// pause, no longer counts, and a takeover's pause is the agent's
+			// own again.
+			r.State, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradePaused), false, false, false
+			r.NextMachine, r.NextPart = nextMachine, nextPart
 		}
 	default:
 		if r.State == string(server.UpgradePaused) {
 			if !r.PauseHeld {
 				// Only the resume, which the hub gives, lets a paused run go on.
-				return false, false, nil, upgradeRefusedReport("a run that went on from its pause without a resume")
+				return false, false, unsaid, nil, upgradeRefusedReport("a run that went on from its pause without a resume")
 			}
 			// Taken over while paused: the run reports before it comes to its
 			// pause. Nothing moved (held above): it stays paused.
@@ -833,12 +929,13 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		// of before the pause clears it too; that fails toward waiting: the
 		// paused agent says paused again, and a caller resumes once more.
 		r.State, r.ResumeAsked = string(server.UpgradeRunning), false
+		r.NextMachine, r.NextPart = sql.NullString{}, sql.NullString{}
 	}
 	if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
-		return false, false, nil, err
+		return false, false, unsaid, nil, err
 	}
 	e.batch.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, clusterID)
-	return true, r.CancelRequested, u.announce(e), nil
+	return true, r.CancelRequested, upgradePausesOf(*r), u.announce(e), nil
 }
 
 // SweepUpgradeRequests records the end of every open upgrade request that

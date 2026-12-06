@@ -81,6 +81,14 @@ func upgradeDue(r store.UpgradeRequest, now time.Time, notTaken, lost time.Durat
 			return string(server.UpgradeFailed), string(server.UpgradeReasonNotTaken), end, true
 		}
 	case server.UpgradeSent, server.UpgradeRunning, server.UpgradePaused:
+		if r.State == string(server.UpgradePaused) && !r.CancelRequested {
+			// A pause holds nothing in the cluster (the agent pauses only
+			// between steps, with no node cordoned and no try pending) and
+			// waits for a caller: nothing ends it but a resume, a run without
+			// pauses or a cancel. An agent that went away is taken over,
+			// still paused, by its next session.
+			break
+		}
 		heard := store.Time(r.CreatedAt)
 		if r.HeardAt.Valid {
 			heard = store.Time(r.HeardAt.Int64)
@@ -418,6 +426,8 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 		AllowTwoControlPlanes: r.AllowTwoControlPlanes,
 		Schematic:             store.StringPtr(r.Schematic),
 		SchematicOverride:     r.Schematic.Valid && r.SchematicOverride,
+		PauseAfterEachStep:    r.PauseAfterEachStep,
+		RunsWithoutPauses:     r.WithoutPauses,
 		State:                 server.UpgradeRequestState(r.State),
 		CancelRequested:       r.CancelRequested,
 		RequestedBy:           server.Actor{Kind: server.ActorKind(r.RequestedByKind), Id: store.StringPtr(r.RequestedByID)},
@@ -445,6 +455,12 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 		out.Reason = ptr(server.UpgradeRequestReason(r.Reason.String))
 		if r.RefusedBecause.Valid && upgradeRefusalBefore[r.Reason.String] {
 			out.RefusedBecause = ptr(r.RefusedBecause.String)
+		}
+	}
+	if r.State == string(server.UpgradePaused) && r.NextMachine.Valid && r.NextPart.Valid {
+		out.NextStep = &server.UpgradeStep{Machine: r.NextMachine.String, Part: server.UpgradeStepPart(r.NextPart.String)}
+		if id := MachineID(r.ClusterID, r.NextMachine.String); machines[id] {
+			out.NextStep.MachineId = ptr(id)
 		}
 	}
 	if r.CanceledByKind.Valid {
@@ -525,8 +541,8 @@ var upgradeMachineRules = map[server.ApplyMachinesRule]server.UpgradeCreateRule{
 
 // upgradeDefaults is the body with every default of the contract filled.
 type upgradeDefaults struct {
-	allowPreRelease, drain, pause, twoControlPlanes, schematicOverride bool
-	drainTimeout                                                       int32
+	allowPreRelease, drain, pause, twoControlPlanes, schematicOverride, eachStep bool
+	drainTimeout                                                                 int32
 }
 
 func defaultsOf(b server.UpgradeRequestCreate) upgradeDefaults {
@@ -537,7 +553,8 @@ func defaultsOf(b server.UpgradeRequestCreate) upgradeDefaults {
 		return *p
 	}
 	d := upgradeDefaults{allowPreRelease: or(b.AllowPreRelease, false), drain: or(b.Drain, true), pause: or(b.PauseAfterFirstWorker, false),
-		twoControlPlanes: or(b.AllowTwoControlPlanes, false), schematicOverride: or(b.SchematicOverride, false), drainTimeout: 600}
+		twoControlPlanes: or(b.AllowTwoControlPlanes, false), schematicOverride: or(b.SchematicOverride, false), eachStep: or(b.PauseAfterEachStep, false),
+		drainTimeout: 600}
 	if b.DrainTimeoutSeconds != nil {
 		d.drainTimeout = *b.DrainTimeoutSeconds
 	}
@@ -685,6 +702,11 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			// The manage agent of this release says it.
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrades of Kubernetes (an agent of an earlier release): update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes))
 			return nil
+		case d.eachStep && !runsSteps(c):
+			// As for a named schematic: an agent that does not know the word
+			// would run every step without a pause.
+			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(agentCannotStepDetail, server.UpgradeConflictAgentCannotStep))
+			return nil
 		case open:
 			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen))
 			return nil
@@ -713,7 +735,7 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		row := store.UpgradeRequest{
 			ID: newID(upgradePrefix), ClusterID: req.ClusterId, Kind: string(body.Kind), ToVersion: body.ToVersion,
 			AllowPreRelease: d.allowPreRelease, Drain: d.drain, DrainTimeoutSeconds: int64(d.drainTimeout),
-			PauseAfterFirstWorker: d.pause, AllowTwoControlPlanes: d.twoControlPlanes,
+			PauseAfterFirstWorker: d.pause, AllowTwoControlPlanes: d.twoControlPlanes, PauseAfterEachStep: d.eachStep,
 			State: string(server.UpgradePending), RequestedByKind: kind, RequestedByID: id,
 			CreatedAt: store.Micros(now), UpdatedAt: store.Micros(now), Machines: "[]",
 		}
@@ -970,6 +992,161 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 			return err
 		}
 		resp = server.ResumeUpgradeRequest200JSONResponse(v)
+		return nil
+	})
+	if err == nil {
+		ender.flush(nil)
+	}
+	if err == nil && resumed && s.applyWord != nil {
+		s.applyWord(req.ClusterId)
+	}
+	return resp, err
+}
+
+// runsSteps says that the cluster's agent said, in the same session as that
+// it runs upgrade requests, that it runs them in steps. The caller holds
+// AgentUpgradesEpoch to the cluster's session (runsUpgrades).
+func runsSteps(c store.Cluster) bool {
+	return c.AgentUpgradesEpoch != 0 && c.AgentUpgradeStepsEpoch == c.AgentUpgradesEpoch
+}
+
+const agentCannotStepDetail = "the cluster's agent has not said that it runs upgrades in steps (an agent of an earlier release): update the agent, or leave the request's pauses as they are"
+
+// stepsOf reads whether the cluster's agent runs upgrades in steps in its
+// current session.
+func stepsOf(ctx context.Context, q store.Queries, clusterID string) (bool, error) {
+	c, err := q.GetCluster(ctx, clusterID)
+	if err != nil {
+		return false, err
+	}
+	runs, err := runsUpgrades(ctx, q, c)
+	if err != nil {
+		return false, err
+	}
+	return runs && runsSteps(c), nil
+}
+
+// upgradeStepConflict is why a request cannot change its pauses: it ended,
+// or a caller asked to cancel it; "" when it can.
+func upgradeStepConflict(r store.UpgradeRequest) (string, server.UpgradeConflict) {
+	switch {
+	case upgradeFinal(r.State):
+		return "the request has ended: its pauses no longer change", server.UpgradeConflictEnded
+	case r.CancelRequested:
+		return "a caller asked to cancel the request: its pauses no longer change", server.UpgradeConflictCancelRequested
+	}
+	return "", ""
+}
+
+// PauseUpgradeRequest has a request pause after the step in flight, and run
+// in steps from then on: the step the agent runs finishes, with its node's
+// cordon given back, before it pauses. The agent is told in the reply to its
+// next report, which it makes before each step.
+func (s *Server) PauseUpgradeRequest(ctx context.Context, req server.PauseUpgradeRequestRequestObject) (resp server.PauseUpgradeRequestResponseObject, err error) {
+	now := s.now()
+	ender := &upgradeEnder{audit: s.audit, batch: &events.Batch{}}
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		ender.batch, ender.announces = ev, nil
+		if _, err := expireOpenUpgrades(ctx, q, ender, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter()); err != nil {
+			return err
+		}
+		r, err := upgradeOf(ctx, q, req.ClusterId, req.Id)
+		if err != nil {
+			return err
+		}
+		if r == nil {
+			resp = server.PauseUpgradeRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such upgrade request"))
+			return nil
+		}
+		if detail, why := upgradeStepConflict(*r); detail != "" {
+			resp = server.PauseUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, why))
+			return nil
+		}
+		if !r.PauseAfterEachStep || r.WithoutPauses {
+			// Only an agent that said so pauses when asked while it runs.
+			steps, err := stepsOf(ctx, q, req.ClusterId)
+			if err != nil {
+				return err
+			}
+			if !steps {
+				resp = server.PauseUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(agentCannotStepDetail, server.UpgradeConflictAgentCannotStep))
+				return nil
+			}
+			r.PauseAfterEachStep, r.WithoutPauses, r.UpdatedAt = true, false, store.Micros(now)
+			if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
+				return err
+			}
+			ev.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, r.ClusterID)
+		}
+		v, err := s.upgradeAnswer(ctx, q, *r, now)
+		if err != nil {
+			return err
+		}
+		resp = server.PauseUpgradeRequest200JSONResponse(v)
+		return nil
+	})
+	if err == nil {
+		ender.flush(nil)
+	}
+	return resp, err
+}
+
+// RunUpgradeRequestWithoutPauses has a request run the rest without pauses:
+// a paused request goes on as by a resume, and the agent pauses no more,
+// after its first worker included.
+func (s *Server) RunUpgradeRequestWithoutPauses(ctx context.Context, req server.RunUpgradeRequestWithoutPausesRequestObject) (resp server.RunUpgradeRequestWithoutPausesResponseObject, err error) {
+	now := s.now()
+	resumed := false
+	ender := &upgradeEnder{audit: s.audit, batch: &events.Batch{}}
+	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
+		resumed = false
+		ender.batch, ender.announces = ev, nil
+		if _, err := expireOpenUpgrades(ctx, q, ender, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter()); err != nil {
+			return err
+		}
+		r, err := upgradeOf(ctx, q, req.ClusterId, req.Id)
+		if err != nil {
+			return err
+		}
+		if r == nil {
+			resp = server.RunUpgradeRequestWithoutPauses404ApplicationProblemPlusJSONResponse(problem(404, "no such upgrade request"))
+			return nil
+		}
+		if detail, why := upgradeStepConflict(*r); detail != "" {
+			resp = server.RunUpgradeRequestWithoutPauses409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, why))
+			return nil
+		}
+		paused := r.State == string(server.UpgradePaused)
+		if paused || !r.WithoutPauses || r.PauseAfterEachStep {
+			if !paused {
+				// A paused request goes on by the resume any agent takes; one
+				// that runs pauses no more only for an agent that said so.
+				steps, err := stepsOf(ctx, q, req.ClusterId)
+				if err != nil {
+					return err
+				}
+				if !steps {
+					resp = server.RunUpgradeRequestWithoutPauses409ApplicationProblemPlusJSONResponse(upgradeProblem(agentCannotStepDetail, server.UpgradeConflictAgentCannotStep))
+					return nil
+				}
+			}
+			r.WithoutPauses, r.PauseAfterEachStep, r.Resumed, r.UpdatedAt = true, false, true, store.Micros(now)
+			if paused {
+				// The agent is given the resume, for the step it waits before,
+				// in the reply of its next poll, until it says that it went on.
+				r.State, r.ResumeAsked, r.PauseHeld = string(server.UpgradeRunning), true, false
+				resumed = true
+			}
+			if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
+				return err
+			}
+			ev.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, r.ClusterID)
+		}
+		v, err := s.upgradeAnswer(ctx, q, *r, now)
+		if err != nil {
+			return err
+		}
+		resp = server.RunUpgradeRequestWithoutPauses200JSONResponse(v)
 		return nil
 	})
 	if err == nil {

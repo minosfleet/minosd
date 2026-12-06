@@ -207,6 +207,14 @@ type Cluster struct {
 	// AgentUpgradesEpoch; the hub takes and offers a request of kind
 	// kubernetes only while it is the epoch of the cluster's session.
 	AgentUpgradeKubernetesEpoch int64
+	// AgentUpgradeStepsEpoch is the session epoch in whose Hello the agent
+	// said, with that it runs upgrade requests, that it runs them in steps
+	// (a pause after each step, a pause asked while running, a run of the
+	// rest without pauses); 0 when its last Hello did not. Written with
+	// AgentUpgradesEpoch; the hub takes and offers a request in steps, and
+	// takes a pause or a run without pauses, only while it is the epoch of
+	// the cluster's session.
+	AgentUpgradeStepsEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -371,6 +379,20 @@ type UpgradeRequest struct {
 	// RefusedBecause is the agent's word for a request it refused before
 	// any machine changed; NULL for none.
 	RefusedBecause sql.NullString
+	// PauseAfterEachStep says that the request runs in steps: the agent
+	// pauses after each step, and a resume lets exactly one more run. Set
+	// when the request was made so, or since a caller paused it; a run
+	// without pauses clears it.
+	PauseAfterEachStep bool
+	// WithoutPauses says that a caller ran the rest of the request without
+	// pauses: the agent pauses no more, after its first worker included.
+	WithoutPauses bool
+	// NextMachine and NextPart name the step a paused request waits before,
+	// as the agent said in its paused report: the address of one of the
+	// request's machines, and machine, controlPlaneImages or kubelet. NULL
+	// when the agent named none. The resume names it back.
+	NextMachine sql.NullString
+	NextPart    sql.NullString
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store
@@ -864,7 +886,7 @@ type Queries interface {
 	// that the agent takes a named schematic: AgentUpgradeSchematicEpoch is
 	// then epoch, else 0; kubernetes, whether it said that it runs requests
 	// of kind kubernetes: AgentUpgradeKubernetesEpoch likewise.
-	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes bool) (bool, error)
+	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes, steps bool) (bool, error)
 	InsertUpgradeRequest(ctx context.Context, r UpgradeRequest) error
 	GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error)
 	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest

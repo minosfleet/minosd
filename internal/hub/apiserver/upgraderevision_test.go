@@ -40,7 +40,7 @@ func (f *upFixture) report(id string, rev uint64, phase linkv1alpha1.UpgradePhas
 			FromVersion: "v1.14.6", StartedMicros: store.Micros(f.clock)}}
 	}
 	werr := f.db.Write(f.ctx, func(q store.Queries) (err error) {
-		known, stop, _, err = f.link.Progress(f.ctx, q, "cl-1", req, f.clock)
+		known, stop, _, _, err = f.link.Progress(f.ctx, q, "cl-1", req, f.clock)
 		return err
 	})
 	return known, stop, werr

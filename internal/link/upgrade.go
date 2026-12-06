@@ -24,9 +24,12 @@ import (
 // reply of ApplyPoll, only to the session whose Hello said the manage mode
 // and upgrade_requests, and only while no apply request or agent update of
 // the cluster is open; the agent reports each machine with UpgradeProgress,
-// as states and reasons from closed lists. A request the agent paused after
-// its first worker goes on when a caller resumes it: the reply of the next
-// poll carries the resume.
+// as states and reasons from closed lists. A request the agent paused (after
+// its first worker, or after a step in step mode) goes on when a caller
+// resumes it: the reply of the next poll carries the resume, which names the
+// step the agent said it waits before. The pauses a caller asks while the
+// request runs (step mode from the next step, or no pause any more) reach the
+// agent in the reply to each report it makes, and in the offer.
 //
 // The report is held against the record as an apply report is: only the
 // active session of the active binding is answered, any other is Fenced and
@@ -69,8 +72,10 @@ type UpgradeHooks interface {
 	// given it, agentLost when it was. schematic is true only with
 	// upgrades, when the Hello also said upgrade_schematic: the agent takes
 	// a request's named schematic. kubernetes likewise, when it said
-	// upgrade_kubernetes: the agent runs requests of kind kubernetes.
-	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes bool, now time.Time) (announce func(), err error)
+	// upgrade_kubernetes: the agent runs requests of kind kubernetes. steps
+	// likewise, when it said upgrade_steps: the agent runs requests in steps
+	// and takes the pauses a caller asks while one runs.
+	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps bool, now time.Time) (announce func(), err error)
 	// Offer returns the upgrade request to give the cluster's agent in the
 	// session of epoch, marked sent, or the resume of the request the agent
 	// paused, or neither.
@@ -78,8 +83,9 @@ type UpgradeHooks interface {
 	// Progress keeps a report of the cluster's agent: known is false when
 	// the cluster has no such request offered in the report's session;
 	// stop says that the agent stops the run (canceled, or no longer
-	// followed).
-	Progress(ctx context.Context, q store.Queries, clusterID string, r *linkv1alpha1.UpgradeProgressRequest, now time.Time) (known, stop bool, announce func(), err error)
+	// followed); pauses is the pauses the request now runs with, for the
+	// agent (UNSPECIFIED when unknown or stopping).
+	Progress(ctx context.Context, q store.Queries, clusterID string, r *linkv1alpha1.UpgradeProgressRequest, now time.Time) (known, stop bool, pauses linkv1alpha1.UpgradePauses, announce func(), err error)
 }
 
 // upgradeProgressForm says whether a report is in the form the link takes.
@@ -102,6 +108,12 @@ func upgradeProgressForm(req *linkv1alpha1.UpgradeProgressRequest) bool {
 	default:
 		return false
 	}
+	// The step a pause waits before comes only with a pause, whole.
+	if n := req.GetNext(); n != nil {
+		if req.GetPhase() != linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED || !upgradeStepForm(n) {
+			return false
+		}
+	}
 	for _, m := range req.GetMachines() {
 		if m.GetMachine() == "" || len(m.GetMachine()) > maxApplyMachine || !wordRE.MatchString(m.GetState()) ||
 			(m.GetReason() != "" && !wordRE.MatchString(m.GetReason())) || m.GetStartedMicros() < 0 || m.GetEndedMicros() < 0 ||
@@ -110,6 +122,20 @@ func upgradeProgressForm(req *linkv1alpha1.UpgradeProgressRequest) bool {
 		}
 	}
 	return true
+}
+
+// upgradeStepForm says whether a step named over the link is in its form:
+// an address in its bound and a known part.
+func upgradeStepForm(n *linkv1alpha1.UpgradeStep) bool {
+	if n.GetMachine() == "" || len(n.GetMachine()) > maxApplyMachine {
+		return false
+	}
+	switch n.GetPart() {
+	case linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE, linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES,
+		linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET:
+		return true
+	}
+	return false
 }
 
 // upgradeProgress answers an UpgradeProgress of the verified identity.
@@ -135,15 +161,16 @@ func (s *Server) upgradeProgress(ctx context.Context, id pki.AgentIdentity, req 
 		refusal     Refusal
 		fenced      bool
 		known, stop bool
+		pauses      linkv1alpha1.UpgradePauses
 		announce    func()
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
-		known, stop, announce = false, false, nil
+		known, stop, pauses, announce = false, false, linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_UNSPECIFIED, nil
 		if refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
-		known, stop, announce, err = s.upgrade.Progress(ctx, q, id.ClusterID, req, now)
+		known, stop, pauses, announce, err = s.upgrade.Progress(ctx, q, id.ClusterID, req, now)
 		return err
 	})
 	switch {
@@ -171,7 +198,7 @@ func (s *Server) upgradeProgress(ctx context.Context, id pki.AgentIdentity, req 
 		s.log.InfoContext(ctx, "link: an upgrade report names no request offered to this session; the agent is told to stop", "cluster", id.ClusterID, "remote", remote)
 		return &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Unknown{Unknown: &linkv1alpha1.UpgradeUnknown{}}}, nil
 	}
-	return &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Taken{Taken: &linkv1alpha1.UpgradeProgressTaken{Stop: stop}}}, nil
+	return &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Taken{Taken: &linkv1alpha1.UpgradeProgressTaken{Stop: stop, Pauses: pauses}}}, nil
 }
 
 func (l linkService) UpgradeProgress(ctx context.Context, req *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error) {

@@ -824,7 +824,8 @@ func (a queries) UpdateUpgradeRequest(ctx context.Context, r store.UpgradeReques
 		CanceledByKind: r.CanceledByKind, CanceledByID: r.CanceledByID, UpdatedAt: r.UpdatedAt, SentAt: r.SentAt, SentEpoch: r.SentEpoch,
 		StartedAt: r.StartedAt, HeardAt: r.HeardAt, EndedAt: r.EndedAt, Machines: r.Machines, ResumeAsked: r.ResumeAsked, AgentEnded: r.AgentEnded, CancelAt: r.CancelAt,
 		FrozenMachines: r.FrozenMachines, Resumed: r.Resumed, TakeoverSent: r.TakeoverSent, PauseHeld: r.PauseHeld,
-		Revision: r.Revision, RefusedBecause: r.RefusedBecause, ID: r.ID}))
+		Revision: r.Revision, RefusedBecause: r.RefusedBecause,
+		PauseAfterEachStep: r.PauseAfterEachStep, WithoutPauses: r.WithoutPauses, NextMachine: r.NextMachine, NextPart: r.NextPart, ID: r.ID}))
 }
 
 func (a queries) ListHeldUpgradeRequestsOfCluster(ctx context.Context, clusterID string, endedSince int64) ([]store.UpgradeRequest, error) {
@@ -840,9 +841,10 @@ func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID stri
 	return ids, wrap(err)
 }
 
-func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes bool) (bool, error) {
+func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes, steps bool) (bool, error) {
 	return found(a.q.SetClusterAgentUpgrades(ctx, db.SetClusterAgentUpgradesParams{AgentUpgrades: epoch != 0, AgentUpgradesEpoch: epoch,
-		AgentUpgradeSchematicEpoch: saidEpoch(epoch, schematic), AgentUpgradeKubernetesEpoch: saidEpoch(epoch, kubernetes), ID: id}))
+		AgentUpgradeSchematicEpoch: saidEpoch(epoch, schematic), AgentUpgradeKubernetesEpoch: saidEpoch(epoch, kubernetes),
+		AgentUpgradeStepsEpoch: saidEpoch(epoch, steps), ID: id}))
 }
 
 // saidEpoch is the epoch an agent's word that comes with upgrade_requests

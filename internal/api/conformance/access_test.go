@@ -194,12 +194,14 @@ var needs = map[string]need{
 	// Upgrade requests: viewers read them, operators make, cancel and
 	// resume them, like an apply request. Cluster a's agent observes: let
 	// through, a create answers 409, a cancel or resume of no request 404.
-	"createUpgradeRequest": {2, "cluster", false},
-	"listUpgradeRequests":  {1, "cluster", false},
-	"getUpgradeTargets":    {1, "cluster", false},
-	"getUpgradeRequest":    {1, "cluster", false},
-	"cancelUpgradeRequest": {2, "cluster", false},
-	"resumeUpgradeRequest": {2, "cluster", false},
+	"createUpgradeRequest":           {2, "cluster", false},
+	"listUpgradeRequests":            {1, "cluster", false},
+	"getUpgradeTargets":              {1, "cluster", false},
+	"getUpgradeRequest":              {1, "cluster", false},
+	"cancelUpgradeRequest":           {2, "cluster", false},
+	"resumeUpgradeRequest":           {2, "cluster", false},
+	"pauseUpgradeRequest":            {2, "cluster", false},
+	"runUpgradeRequestWithoutPauses": {2, "cluster", false},
 
 	"listMachines":   {1, "any", false},
 	"getMachine":     {1, "any", false},

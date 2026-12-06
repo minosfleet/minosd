@@ -142,13 +142,17 @@ var rules = map[string]rule{
 	"listAgentUpdates":  {role: Viewer, where: onCluster, param: "clusterId"},
 	"getAgentUpdate":    {role: Viewer, where: onCluster, param: "clusterId"},
 
-	// Upgrade requests: made, canceled and resumed by whoever may ask for an
-	// apply request of the cluster, read by its viewers.
+	// Upgrade requests: made, canceled, paused and resumed by whoever may
+	// ask for an apply request of the cluster, read by its viewers.
 	"createUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
 	"listUpgradeRequests":  {role: Viewer, where: onCluster, param: "clusterId"},
 	"getUpgradeRequest":    {role: Viewer, where: onCluster, param: "clusterId"},
 	"cancelUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
 	"resumeUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
+	"pauseUpgradeRequest":  {role: Operator, where: onCluster, param: "clusterId"},
+	// Running the rest without pauses resumes a paused request as resume
+	// does.
+	"runUpgradeRequestWithoutPauses": {role: Operator, where: onCluster, param: "clusterId"},
 	// The versions an upgrade request may name, with the hub's checks of
 	// each, read by the cluster's viewers like its health.
 	"getUpgradeTargets": {role: Viewer, where: onCluster, param: "clusterId"},

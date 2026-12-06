@@ -114,6 +114,7 @@ type Cluster struct {
 	AgentUpgradesEpoch          int64
 	AgentUpgradeSchematicEpoch  int64
 	AgentUpgradeKubernetesEpoch int64
+	AgentUpgradeStepsEpoch      int64
 }
 
 type ClusterComponent struct {
@@ -387,6 +388,10 @@ type UpgradeRequest struct {
 	SchematicOverride     bool
 	Revision              int64
 	RefusedBecause        sql.NullString
+	PauseAfterEachStep    bool
+	WithoutPauses         bool
+	NextMachine           sql.NullString
+	NextPart              sql.NullString
 }
 
 type User struct {
