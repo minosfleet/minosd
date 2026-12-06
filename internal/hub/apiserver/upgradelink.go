@@ -316,9 +316,11 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 // polls are given the takeover until it reports. The bound of a quiet agent
 // counts again from now, once for each session that reported the request:
 // a session given it that never reported does not give the next one more
-// time.
+// time, unless the request is paused or a caller resumed it since: a pause
+// has no bound, and a resume counts the bound from the caller's action,
+// which this takeover carries to the new session.
 func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeEnder, r *store.UpgradeRequest, epoch int64, now time.Time) (*linkv1alpha1.UpgradeOffer, error) {
-	if !r.TakeoverSent {
+	if !r.TakeoverSent || r.ResumeAsked || r.State == string(server.UpgradePaused) {
 		r.SentAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
 	}
 	if !r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch {

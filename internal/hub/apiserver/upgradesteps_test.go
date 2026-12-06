@@ -467,3 +467,41 @@ func TestAResumeWithTheAgentAwayCountsFromTheResume(t *testing.T) {
 		})
 	}
 }
+
+// A paused request is given to a session that never reports; an hour
+// later a caller resumes it, and a minute later another session comes: it
+// is given the request, and its first report does not find it ended
+// agentLost.
+func TestAResumeAfterATakeoverNeverReportedIsNotLost(t *testing.T) {
+	f := newStepFixture(t)
+	f.paused()
+	f.clock = f.clock.Add(3 * time.Minute)
+	f.hello(true)
+	if o, _ := f.poll(); o == nil || !o.GetTakeover() {
+		t.Fatalf("the second session was not given the takeover: %v", o)
+	}
+	f.clock = f.clock.Add(time.Hour)
+	f.sweep()
+	if v := f.view(); v.State != server.UpgradePaused {
+		t.Fatalf("after an hour paused: %+v", v)
+	}
+	resp, err := f.s.ResumeUpgradeRequest(f.ctx, server.ResumeUpgradeRequestRequestObject{ClusterId: "cl-1", Id: f.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := resp.(server.ResumeUpgradeRequest200JSONResponse); !ok || v.State != server.UpgradeRunning {
+		t.Fatalf("the resume: %+v", resp)
+	}
+	f.clock = f.clock.Add(time.Minute)
+	f.hello(true)
+	if o, _ := f.poll(); o == nil {
+		t.Fatalf("the third session was not given the request; row: %+v", f.row())
+	}
+	f.rev = 0
+	if _, _, _, err := f.report(linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING, "pending", nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.row(); r.State == string(server.UpgradeFailed) {
+		t.Errorf("the request failed %s a minute after the resume", r.Reason.String)
+	}
+}
