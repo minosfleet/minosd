@@ -114,3 +114,11 @@ func TestTheObserveBuildSaysNoKubernetesUpgrade(t *testing.T) {
 		t.Error("the observe build says upgrade_kubernetes")
 	}
 }
+
+// The observe build never says on the link that it runs upgrade requests
+// in steps.
+func TestTheObserveBuildSaysNoSteps(t *testing.T) {
+	if linkConfig(options{}, nil, nil).UpgradeSteps {
+		t.Error("the observe build says upgrade_steps")
+	}
+}

@@ -175,6 +175,10 @@ type Config struct {
 	// kind kubernetes: its Hello says so with its upgrade requests, and it
 	// takes an offer of that kind. Only the manage build sets it.
 	UpgradesKubernetes bool
+	// UpgradeSteps says that this build runs upgrade requests in steps: its
+	// Hello says so with its upgrade requests, and it takes the pauses the
+	// hub tells it. Only the manage build sets it.
+	UpgradeSteps bool
 }
 
 // Client is one agent's end of the link.
@@ -183,7 +187,10 @@ type Client struct {
 	// kubernetes says that this build runs upgrade requests of kind
 	// kubernetes (Config.UpgradesKubernetes).
 	kubernetes bool
-	roots      *x509.CertPool
+	// steps says that this build runs upgrade requests in steps
+	// (Config.UpgradeSteps).
+	steps bool
+	roots *x509.CertPool
 	store      IdentityStore
 	now        func() time.Time
 
@@ -265,7 +272,7 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{clusterID: cfg.ClusterID, roots: roots, store: cfg.Store, now: cfg.Now, kubernetes: cfg.UpgradesKubernetes}
+	c := &Client{clusterID: cfg.ClusterID, roots: roots, store: cfg.Store, now: cfg.Now, kubernetes: cfg.UpgradesKubernetes, steps: cfg.UpgradeSteps}
 	if c.now == nil {
 		c.now = time.Now
 	}
@@ -709,6 +716,8 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		UpgradeSchematic: h.Manage && h.Upgrades,
 		// And of kind kubernetes, by a build that runs them.
 		UpgradeKubernetes: h.Manage && h.Upgrades && c.kubernetes,
+		// And in steps, by a build that runs them.
+		UpgradeSteps: h.Manage && h.Upgrades && c.steps,
 	}))
 	if err != nil {
 		return Session{}, try.failed("hello", true, err)

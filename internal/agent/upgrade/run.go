@@ -54,7 +54,11 @@ type entry struct {
 	onlyNode bool
 	// kube are, for a Kubernetes upgrade, the machine's fields to move.
 	kube []kubeChange
-	step MachineStep
+	// imagesDone says that this run moved the control plane's static pods
+	// and kube-proxy before any kubelet (kubeFirst), each kept: its
+	// kubelet is the machine's next step.
+	imagesDone bool
+	step       MachineStep
 }
 
 // installer is an installer image, by its digest, whose signature passed.
@@ -80,6 +84,13 @@ type run struct {
 	mu      sync.Mutex
 	entries []*entry
 	phase   Phase
+	// next is, while the run is paused, the step that waits.
+	next *Step
+	// stepped says that a step ended done before the next one, in this run
+	// or in the session taken over: in the step mode the run pauses before
+	// the next. firstDue says that the pause after the first worker is due
+	// before the next step. Used by the run's goroutine only.
+	stepped, firstDue bool
 }
 
 // Run runs the request on the machines of the cluster and returns the
@@ -410,6 +421,10 @@ func (r *run) give(edit func(*Report)) Report {
 // mu held.
 func (r *run) snapshot() Report {
 	rep := Report{Phase: r.phase}
+	if r.phase == PhasePaused && r.next != nil {
+		n := *r.next
+		rep.Next = &n
+	}
 	var own *entry
 	for _, en := range r.entries {
 		if en.own {

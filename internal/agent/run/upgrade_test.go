@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,9 +14,9 @@ import (
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
-func (s *scripted) ReportUpgrade(_ context.Context, epoch uint64, stream string, p linkclient.UpgradeProgress) (bool, error) {
+func (s *scripted) ReportUpgrade(_ context.Context, epoch uint64, stream string, p linkclient.UpgradeProgress) (bool, linkclient.UpgradePauses, error) {
 	s.mu.Lock()
-	answer := s.upgradeAnswer
+	answer, pauses := s.upgradeAnswer, s.upgradePauses
 	s.note("upgraded epoch=%d request=%s phase=%d machines=%d reason=%s", epoch, p.Request, p.Phase, len(p.Machines), p.Reason)
 	s.mu.Unlock()
 	stop, err := false, error(nil)
@@ -26,8 +27,9 @@ func (s *scripted) ReportUpgrade(_ context.Context, epoch uint64, stream string,
 	defer s.mu.Unlock()
 	if err == nil {
 		s.upgraded = append(s.upgraded, p)
+		return stop, pauses, nil
 	}
-	return stop, err
+	return stop, linkclient.PausesUnsaid, err
 }
 
 func (s *scripted) upgradeReports() []linkclient.UpgradeProgress {
@@ -605,7 +607,7 @@ func TestAStaleTimerCallbackLeavesTheFenceLive(t *testing.T) {
 		r.timer.Stop()
 		r.mu.Unlock()
 	}()
-	r.taken(0, time.Now(), false)
+	r.taken(0, time.Now(), false, linkclient.PausesUnsaid)
 	r.expire(old)
 	if err := context.Cause(fence); err != nil {
 		t.Fatalf("a callback of an earlier deadline cut the renewed fence: %v", err)
@@ -645,6 +647,116 @@ func TestAFreshRequestsFenceCountsFromItsReceipt(t *testing.T) {
 	link.set(func(s *scripted) { s.pollErr, s.offers = nil, []linkclient.ApplyOffer{upOffer()} })
 	if cause := <-fenced; cause != nil {
 		t.Errorf("a fresh request was fenced at once, for %v: its fence counted from an earlier unanswered poll", cause)
+	}
+	f.end()
+}
+
+// A resume ends the pause it names: one of an earlier pause is used up
+// and dropped, and while the run pauses after each step a resume that
+// names no step ends no pause; each resume ends one pause.
+func TestAResumeEndsOnlyThePauseItNames(t *testing.T) {
+	cp2 := &linkclient.UpgradeStep{Machine: "10.5.0.3", Part: linkclient.StepImages}
+	w1 := &linkclient.UpgradeStep{Machine: "10.5.0.4", Part: linkclient.StepKubelet}
+	paused := func(pauses linkclient.UpgradePauses, next *linkclient.UpgradeStep) *upgradeRun {
+		r := &upgradeRun{resumeCh: make(chan struct{}), pauses: pauses}
+		r.last = linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradePaused, Next: next}
+		return r
+	}
+	ends := func(r *upgradeRun) bool {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		return r.waitResume(ctx) == nil
+	}
+	for _, c := range []struct {
+		name   string
+		pauses linkclient.UpgradePauses
+		next   *linkclient.UpgradeStep
+		got    *linkclient.UpgradeStep
+		want   bool
+	}{
+		{"its step, in steps", linkclient.PausesEachStep, w1, w1, true},
+		{"an earlier step, in steps", linkclient.PausesEachStep, w1, cp2, false},
+		{"no step, in steps", linkclient.PausesEachStep, w1, nil, false},
+		{"no step, after the first worker", linkclient.PausesAsAsked, w1, nil, true},
+		{"another step, after the first worker", linkclient.PausesAsAsked, w1, cp2, false},
+		{"a step, where the pause named none", linkclient.PausesAsAsked, nil, w1, false},
+		{"none, where the pause named none", linkclient.PausesAsAsked, nil, nil, true},
+	} {
+		r := paused(c.pauses, c.next)
+		r.gotResume(c.got)
+		if got := ends(r); got != c.want {
+			t.Errorf("%s: ended %v, want %v", c.name, got, c.want)
+		}
+	}
+	// A resume ends one pause only.
+	r := paused(linkclient.PausesEachStep, w1)
+	r.gotResume(w1)
+	if !ends(r) {
+		t.Fatal("the resume did not end its pause")
+	}
+	if ends(r) {
+		t.Error("one resume ended a second pause")
+	}
+	// A resume given while the run waits ends the wait.
+	r = paused(linkclient.PausesEachStep, cp2)
+	done := make(chan error, 1)
+	go func() { done <- r.waitResume(context.Background()) }()
+	time.Sleep(10 * time.Millisecond)
+	r.gotResume(w1)
+	r.gotResume(cp2)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the resume given while the run waits did not end its pause")
+	}
+}
+
+// Where the run pauses is the hub's word: the offer's first, then the
+// answer to each report taken, which a Proceed that returned has heard; an
+// answer that says nothing keeps the last word.
+func TestThePausesAreTheHubsLastWord(t *testing.T) {
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true}
+	o := upOffer()
+	o.Upgrade.Pauses = linkclient.PausesAsAsked
+	link.offers = []linkclient.ApplyOffer{o}
+	link.upgradePauses = linkclient.PausesEachStep
+	f := newFixture(t, link)
+	got := make(chan []linkclient.UpgradePauses, 1)
+	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		var seen []linkclient.UpgradePauses
+		seen = append(seen, ctl.Pauses())
+		ctl.Report(step("pending"))
+		if err := ctl.Proceed(ctx); err != nil {
+			return step("skipped")
+		}
+		seen = append(seen, ctl.Pauses())
+		link.mu.Lock()
+		link.upgradePauses = linkclient.PausesUnsaid
+		link.mu.Unlock()
+		ctl.Report(step("installing"))
+		if err := ctl.Proceed(ctx); err != nil {
+			return step("skipped")
+		}
+		seen = append(seen, ctl.Pauses())
+		got <- seen
+		<-ctx.Done()
+		return step("done")
+	}}
+	upgrading(f, u)
+	f.agent.cfg.UpgradeFence = time.Hour
+	f.start()
+	select {
+	case seen := <-got:
+		want := []linkclient.UpgradePauses{linkclient.PausesAsAsked, linkclient.PausesEachStep, linkclient.PausesEachStep}
+		if !slices.Equal(seen, want) {
+			t.Errorf("the pauses the run heard: %v, want %v", seen, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run did not proceed")
 	}
 	f.end()
 }

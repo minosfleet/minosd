@@ -181,3 +181,32 @@ func TestTheRightsAreReadNotAssumed(t *testing.T) {
 type stubNodes struct{ upgrade.Nodes }
 type stubRegistry struct{ upgrade.Registry }
 type stubVerifier struct{ upgrade.Verifier }
+
+// The engine reads where the run pauses from the loop, as the hub said it
+// last, and gives its paused report, with the step that waits, to the loop.
+func TestTheEngineHearsThePausesAndSaysTheStep(t *testing.T) {
+	pauses := linkclient.PausesEachStep
+	var got linkclient.UpgradeProgress
+	c := controlOf("up-000000000000000000000001", run.UpgradeControl{
+		Pauses: func() linkclient.UpgradePauses { return pauses },
+		Report: func(p linkclient.UpgradeProgress) { got = p },
+		Resume: func(context.Context) error { return nil },
+	})
+	if c.Pauses == nil || c.Pauses() != upgrade.PausesEachStep {
+		t.Fatal("the engine does not hear the step mode")
+	}
+	pauses = linkclient.PausesNone
+	if c.Pauses() != upgrade.PausesNone {
+		t.Error("the engine does not hear the pauses end")
+	}
+	if c.Resume == nil {
+		t.Error("the engine has no resume")
+	}
+	c.Report(upgrade.Report{Phase: upgrade.PhasePaused, Next: &upgrade.Step{Machine: "10.0.1.10", Part: upgrade.PartKubelet}})
+	if got.Request != "up-000000000000000000000001" || got.Next == nil || got.Next.Machine != "10.0.1.10" || got.Next.Part != linkclient.StepKubelet {
+		t.Errorf("the paused report: %+v", got)
+	}
+	if controlOf("up-000000000000000000000001", run.UpgradeControl{}).Pauses != nil {
+		t.Error("no word of the loop is a word")
+	}
+}

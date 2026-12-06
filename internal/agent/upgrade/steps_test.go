@@ -1,0 +1,314 @@
+package upgrade
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+)
+
+// pauseWatch drives a run's pauses as a hub would: where it pauses, read at
+// each step's boundary, and what each pause held when the run waited.
+type pauseWatch struct {
+	mu     sync.Mutex
+	pauses Pauses
+	reps   reports
+	c      *cluster
+	// at are the steps the run waited before, in order; held says what a
+	// pause held that it must not (a node cordoned, a try pending, a
+	// machine in a step).
+	at   []Step
+	held []string
+	// onResume, when set, runs at each pause before the resume.
+	onResume func(n int)
+}
+
+func (w *pauseWatch) get() Pauses {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.pauses
+}
+
+func (w *pauseWatch) set(p Pauses) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.pauses = p
+}
+
+func (w *pauseWatch) control() Control {
+	return Control{Report: w.reps.add, Pauses: w.get, Resume: w.resume}
+}
+
+func (w *pauseWatch) resume(context.Context) error {
+	w.reps.mu.Lock()
+	last := w.reps.all[len(w.reps.all)-1]
+	w.reps.mu.Unlock()
+	switch {
+	case last.Phase != PhasePaused:
+		w.held = append(w.held, fmt.Sprintf("the last report before the wait is not paused: %d", last.Phase))
+	case last.Next == nil:
+		w.held = append(w.held, "the paused report names no step")
+	default:
+		w.at = append(w.at, *last.Next)
+	}
+	for _, m := range last.Machines {
+		if m.State != Pending && !m.State.final() && !(m.ControlPlane && between(m.State)) {
+			w.held = append(w.held, m.Machine+" is in a step: "+string(m.State))
+		}
+	}
+	w.c.mu.Lock()
+	for addr, on := range w.c.cordoned {
+		if on {
+			w.held = append(w.held, addr+" is cordoned")
+		}
+	}
+	for _, m := range w.c.machines {
+		if m.kc != nil && m.kc.prev != nil {
+			w.held = append(w.held, m.addr+" has a try pending")
+		}
+	}
+	w.c.mu.Unlock()
+	if w.onResume != nil {
+		w.onResume(len(w.at))
+	}
+	return nil
+}
+
+func stepsOf(at []Step) []string {
+	var out []string
+	for _, s := range at {
+		out = append(out, string(s.Part)+" "+s.Machine)
+	}
+	return out
+}
+
+// In the step mode a Talos run pauses after every machine that ended done,
+// before the next, naming it; each resume lets exactly one machine go;
+// workers go one at a time whatever the batches; the agent's own machine
+// is last; a pause holds no cordon and no machine in a step.
+func TestTheStepModeOfATalosRun(t *testing.T) {
+	c := newCluster(2, 3)
+	r := req()
+	r.BatchCount = 3
+	r.AllowTwoControlPlanes = true
+	r.Pauses = PausesEachStep
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	var installs []int
+	w.onResume = func(int) { installs = append(installs, len(c.written("install"))) }
+	rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	if rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.0.11", "machine 10.0.1.10", "machine 10.0.1.11", "machine 10.0.1.12"})
+	if len(w.held) > 0 {
+		t.Errorf("a pause held: %v", w.held)
+	}
+	if want := []int{1, 2, 3, 4}; len(installs) != len(want) || installs[0] != 1 || installs[1] != 2 || installs[2] != 3 || installs[3] != 4 {
+		t.Errorf("installs at each pause %v, want %v: one machine per resume", installs, want)
+	}
+	if rep.Next != nil {
+		t.Errorf("the run's end names a step: %v", rep.Next)
+	}
+}
+
+// In the step mode a Kubernetes run that moves the control planes' static
+// pods first pauses after each control plane's images, then after each
+// kubelet; a pause holds no try pending, no cordon, and no machine in a
+// step other than a control plane between its images and its kubelet.
+func TestTheStepModeOfAKubernetesRun(t *testing.T) {
+	c := newKubeCluster(2, 2, k8sFrom)
+	r := kreq(k8sTo)
+	r.Drain, r.DrainTimeout = true, 10*time.Minute
+	r.BatchCount = 2
+	r.Pauses = PausesEachStep
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	var tries []int
+	w.onResume = func(int) { tries = append(tries, len(c.tries())) }
+	rep := kubeEngine(t, c, "10.0.1.11").Run(context.Background(), r, w.control())
+	if rep.End != "" {
+		t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	eq(t, "paused before", stepsOf(w.at), []string{
+		"controlPlaneImages 10.0.0.11", "kubelet 10.0.0.10", "kubelet 10.0.0.11", "kubelet 10.0.1.10", "kubelet 10.0.1.11",
+	})
+	if len(w.held) > 0 {
+		t.Errorf("a pause held: %v", w.held)
+	}
+	// Four fields of each control plane, then one kubelet per step.
+	want := []int{4, 8, 9, 10, 11}
+	for i := range want {
+		if i >= len(tries) || tries[i] != want[i] {
+			t.Fatalf("tries at each pause %v, want %v", tries, want)
+		}
+	}
+}
+
+// "Pause after the current step" while a machine is in its step: the step
+// runs to its end, its cordon given back, and the run pauses before the
+// next; from then on workers go one at a time.
+func TestAPauseAskedMidStepLetsTheStepFinish(t *testing.T) {
+	t.Run("talos", func(t *testing.T) {
+		c := newCluster(1, 3)
+		r := req()
+		r.BatchCount = 2
+		w := &pauseWatch{pauses: PausesAsAsked, c: c}
+		ctl := w.control()
+		ctl.Report = func(rep Report) {
+			w.reps.add(rep)
+			for _, m := range rep.Machines {
+				if m.Machine == "10.0.1.10" && m.State == Rebooting {
+					w.set(PausesEachStep)
+				}
+			}
+		}
+		rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, ctl)
+		if rep.End != "" {
+			t.Fatalf("ended %q, %v", rep.End, states(rep))
+		}
+		eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.1.11", "machine 10.0.1.12"})
+		if len(w.held) > 0 {
+			t.Errorf("a pause held: %v", w.held)
+		}
+	})
+	t.Run("kubernetes", func(t *testing.T) {
+		c := newKubeCluster(1, 3, k8sFrom)
+		r := kreq(k8sTo)
+		r.Drain, r.DrainTimeout = true, 10*time.Minute
+		r.BatchCount = 2
+		w := &pauseWatch{pauses: PausesAsAsked, c: c}
+		ctl := w.control()
+		ctl.Report = func(rep Report) {
+			w.reps.add(rep)
+			for _, m := range rep.Machines {
+				if m.Machine == "10.0.1.10" && m.State == UpgradingKubelet {
+					w.set(PausesEachStep)
+				}
+			}
+		}
+		rep := kubeEngine(t, c, "10.0.1.12").Run(context.Background(), r, ctl)
+		if rep.End != "" {
+			t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
+		}
+		eq(t, "paused before", stepsOf(w.at), []string{"kubelet 10.0.1.11", "kubelet 10.0.1.12"})
+		if len(w.held) > 0 {
+			t.Errorf("a pause held: %v", w.held)
+		}
+	})
+}
+
+// "Run the rest without pauses" ends the step mode at the next boundary,
+// and a request that pauses after its first worker does not pause when the
+// hub says none.
+func TestARunWithoutPauses(t *testing.T) {
+	c := newCluster(1, 3)
+	r := req()
+	r.Pauses = PausesEachStep
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	w.onResume = func(int) { w.set(PausesNone) }
+	if rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control()); rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.1.10"})
+
+	c = newCluster(1, 3)
+	r = req()
+	r.PauseAfterFirstWorker = true
+	w = &pauseWatch{pauses: PausesNone, c: c}
+	if rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control()); rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	eq(t, "paused before", stepsOf(w.at), nil)
+}
+
+// The pause after the first worker names the step that waits.
+func TestThePauseAfterTheFirstWorkerNamesTheNextStep(t *testing.T) {
+	c := newCluster(1, 3)
+	r := req()
+	r.PauseAfterFirstWorker = true
+	w := &pauseWatch{pauses: PausesAsAsked, c: c}
+	if rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control()); rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.1.11"})
+	if len(w.held) > 0 {
+		t.Errorf("a pause held: %v", w.held)
+	}
+}
+
+// A run in the step mode taken over by another session pauses before its
+// first step, when no machine is in a step: nothing changes before the
+// resume.
+func TestATakeoverInTheStepModePausesFirst(t *testing.T) {
+	c := newCluster(1, 3)
+	for _, a := range []string{"10.0.0.10", "10.0.1.10"} {
+		c.m(a).version = target
+	}
+	r := req()
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Done, FromVersion: from},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.1.12", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	var installs []int
+	w.onResume = func(int) { installs = append(installs, len(c.written("install"))) }
+	if rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control()); rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.1.11", "machine 10.0.1.12"})
+	if len(installs) == 0 || installs[0] != 0 {
+		t.Errorf("installs at each pause %v: a machine changed before the first resume", installs)
+	}
+}
+
+// A takeover whose next machine is in a step does not pause before it: the
+// step goes on to its end, and the run pauses after it.
+func TestATakeoverInTheStepModeFinishesAStepInFlight(t *testing.T) {
+	c := newCluster(1, 3)
+	c.m("10.0.0.10").version = target
+	r := req()
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Installed, FromVersion: from, Started: c.now()},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.1.12", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	if rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control()); rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.1.11", "machine 10.0.1.12"})
+	if len(w.held) > 0 {
+		t.Errorf("a pause held: %v", w.held)
+	}
+}
+
+// A run that would pause while a cordon of the request stays (one the run
+// may have made and cannot give back) does not pause: the next machine is
+// not begun and the run ends, nothing asked of the resume.
+func TestAPauseThatWouldHoldACordonEndsTheRun(t *testing.T) {
+	c := newCluster(1, 3)
+	for _, a := range []string{"10.0.0.10", "10.0.1.10"} {
+		c.m(a).version = target
+	}
+	r := req()
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Done, Reason: ReasonCordonKept, FromVersion: from},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.1.12", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	if rep.End != EndMachineFailed || len(w.at) > 0 || len(c.written("install")) > 0 {
+		t.Errorf("ended %q; paused before %v; installs %v; %v", rep.End, stepsOf(w.at), c.written("install"), states(rep))
+	}
+	if got := states(rep)["10.0.1.11"]; got != "skipped/unexpected" {
+		t.Errorf("the next machine: %s", got)
+	}
+}

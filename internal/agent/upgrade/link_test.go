@@ -65,3 +65,40 @@ func TestTheProgressIsTheReport(t *testing.T) {
 		t.Errorf("a running report with a reason: %+v", p)
 	}
 }
+
+// The pauses the hub says reach the engine in its words, a word the hub did
+// not say as the request was made; a paused report names the step that
+// waits, and only a paused one.
+func TestThePausesAndTheNextStepCrossTheLink(t *testing.T) {
+	for in, want := range map[linkclient.UpgradePauses]Pauses{
+		linkclient.PausesUnsaid: PausesAsAsked, linkclient.PausesAsAsked: PausesAsAsked,
+		linkclient.PausesEachStep: PausesEachStep, linkclient.PausesNone: PausesNone,
+	} {
+		if got := PausesOf(in); got != want {
+			t.Errorf("%v: %v, want %v", in, got, want)
+		}
+		if r := RequestOf(linkclient.UpgradeOffer{ToVersion: target, Pauses: in}); r.Pauses != want || !r.valid() {
+			t.Errorf("the request of an offer of %v: %+v", in, r)
+		}
+	}
+	if (Request{ToVersion: target, Pauses: Pauses(7)}).valid() {
+		t.Error("a request of an unknown pauses word is valid")
+	}
+	for _, part := range []Part{PartMachine, PartImages, PartKubelet} {
+		rep := Report{Phase: PhasePaused, Next: &Step{Machine: "10.0.1.10", Part: part}}
+		p := ProgressOf("up-000000000000000000000001", rep)
+		if p.Next == nil || p.Next.Machine != "10.0.1.10" || string(p.Next.Part) != string(part) {
+			t.Errorf("paused before %s: %+v", part, p.Next)
+		}
+		rep.Phase = PhaseRunning
+		if p := ProgressOf("up-000000000000000000000001", rep); p.Next != nil {
+			t.Errorf("a running report names a step: %+v", p.Next)
+		}
+	}
+	// The engine's parts are the link's words.
+	for e, l := range map[Part]linkclient.UpgradeStepPart{PartMachine: linkclient.StepMachine, PartImages: linkclient.StepImages, PartKubelet: linkclient.StepKubelet} {
+		if string(e) != string(l) {
+			t.Errorf("part %q is %q on the link", e, l)
+		}
+	}
+}

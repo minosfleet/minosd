@@ -150,15 +150,21 @@ func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, c
 		u.log.Warn("agent: upgrade: the request is refused before any machine changed", "reason", string(why))
 		return upgrade.ProgressOf(offer.Request, upgrade.Report{Phase: upgrade.PhaseEnded, End: upgrade.EndRefused, Refused: why})
 	}
-	rep := e.Run(ctx, upgrade.RequestOf(offer), upgrade.Control{
-		Report:  func(r upgrade.Report) { ctl.Report(upgrade.ProgressOf(offer.Request, r)) },
+	rep := e.Run(ctx, upgrade.RequestOf(offer), controlOf(offer.Request, ctl))
+	return upgrade.ProgressOf(offer.Request, rep)
+}
+
+// controlOf is the engine's control of the loop's, for the request named.
+func controlOf(request string, ctl run.UpgradeControl) upgrade.Control {
+	return upgrade.Control{
+		Report:  func(r upgrade.Report) { ctl.Report(upgrade.ProgressOf(request, r)) },
 		Proceed: ctl.Proceed,
 		Resume:  ctl.Resume,
+		Pauses:  pausesOf(ctl.Pauses),
 		Taken:   ctl.Taken,
 		Fence:   ctl.Fence,
 		Live:    ctl.Live,
-	})
-	return upgrade.ProgressOf(offer.Request, rep)
+	}
 }
 
 // rightsNow asks for the rights, again after a pause while the review gets
@@ -212,4 +218,13 @@ func (u *upgrader) engineOf(ctx context.Context) (*upgrade.Engine, upgrade.Reaso
 	}
 	u.engine = e
 	return e, ""
+}
+
+// pausesOf is the engine's reading of where the hub says the run pauses;
+// nil when the loop gives no word.
+func pausesOf(read func() linkclient.UpgradePauses) func() upgrade.Pauses {
+	if read == nil {
+		return nil
+	}
+	return func() upgrade.Pauses { return upgrade.PausesOf(read()) }
 }

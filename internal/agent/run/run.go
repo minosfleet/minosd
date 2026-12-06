@@ -59,7 +59,7 @@ type Link interface {
 	Poll(ctx context.Context, epoch uint64, stream string, upgrades bool) (offer linkclient.ApplyOffer, ok bool, err error)
 	// ReportUpgrade reports the upgrade request the agent runs; stop says
 	// that the run stops.
-	ReportUpgrade(ctx context.Context, epoch uint64, stream string, p linkclient.UpgradeProgress) (stop bool, err error)
+	ReportUpgrade(ctx context.Context, epoch uint64, stream string, p linkclient.UpgradeProgress) (stop bool, pauses linkclient.UpgradePauses, err error)
 	// ReportApply reports the request the agent runs; stop says that the
 	// run stops.
 	ReportApply(ctx context.Context, epoch uint64, stream string, p linkclient.ApplyProgress) (stop bool, err error)

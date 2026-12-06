@@ -66,11 +66,90 @@ type UpgradeOffer struct {
 	// SchematicOverride says that the owner acknowledged that Schematic
 	// may change the extensions of machines whose own schematic differs.
 	SchematicOverride bool
+	// Pauses is where the run pauses, as the hub says it now; PausesUnsaid
+	// from a hub that does not say it.
+	Pauses UpgradePauses
+}
+
+// UpgradePauses is where an upgrade run pauses, as the hub tells it in the
+// offer and in the answer to each report.
+type UpgradePauses int
+
+const (
+	// PausesUnsaid: the hub did not say (an earlier hub, or a word this
+	// client does not know): the run keeps the pauses it was told last.
+	PausesUnsaid UpgradePauses = iota
+	// PausesAsAsked: as the request was made (PauseAfterFirstWorker).
+	PausesAsAsked
+	// PausesEachStep: after each step, from the next step on.
+	PausesEachStep
+	// PausesNone: no more pauses, the one after the first worker included.
+	PausesNone
+)
+
+func pausesOf(p linkv1alpha1.UpgradePauses) UpgradePauses {
+	switch p {
+	case linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_AS_ASKED:
+		return PausesAsAsked
+	case linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_EACH_STEP:
+		return PausesEachStep
+	case linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_NONE:
+		return PausesNone
+	}
+	return PausesUnsaid
+}
+
+// UpgradeStepPart is what a step of an upgrade run changes.
+type UpgradeStepPart string
+
+// The parts of a step.
+const (
+	// StepMachine: one machine taken whole (Talos; a control plane's
+	// images with its kubelet).
+	StepMachine UpgradeStepPart = "machine"
+	// StepImages: a control plane's static pods and kube-proxy, before any
+	// kubelet.
+	StepImages UpgradeStepPart = "controlPlaneImages"
+	// StepKubelet: one machine's kubelet, with its drain and uncordon.
+	StepKubelet UpgradeStepPart = "kubelet"
+)
+
+var stepParts = map[UpgradeStepPart]linkv1alpha1.UpgradeStepPart{
+	StepMachine: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE,
+	StepImages:  linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES,
+	StepKubelet: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET,
+}
+
+// UpgradeStep names one step of a run: the machine by its address and what
+// changes there.
+type UpgradeStep struct {
+	Machine string
+	Part    UpgradeStepPart
+}
+
+// stepOf reads a step the hub named; ok is false for one of another form.
+func stepOf(n *linkv1alpha1.UpgradeStep) (*UpgradeStep, bool) {
+	if n == nil {
+		return nil, true
+	}
+	a, err := netip.ParseAddr(n.GetMachine())
+	if err != nil || a.Zone() != "" || a.String() != n.GetMachine() {
+		return nil, false
+	}
+	for p, w := range stepParts {
+		if w == n.GetPart() {
+			return &UpgradeStep{Machine: n.GetMachine(), Part: p}, true
+		}
+	}
+	return nil, false
 }
 
 // UpgradeResume is the resume of the upgrade request the agent paused.
+// Next is the step the hub resumed the pause before, as the agent named it;
+// nil from a hub that does not name it.
 type UpgradeResume struct {
 	Request string
+	Next    *UpgradeStep
 }
 
 var (
@@ -158,14 +237,16 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer, kubernetes bool) (ApplyOffer, bo
 	return ApplyOffer{Upgrade: &UpgradeOffer{Request: o.GetRequest(), Kubernetes: kind == linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES, ToVersion: o.GetToVersion(), Machines: append([]string(nil), o.GetMachines()...),
 		BatchCount: int(c), BatchPercent: int(p), Drain: o.GetDrain(), DrainTimeout: time.Duration(o.GetDrainTimeoutSeconds()) * time.Second,
 		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes(),
-		Last: last, Resumed: o.GetResumed(), Takeover: o.GetTakeover(), Schematic: o.GetSchematic(), SchematicOverride: o.GetSchematicOverride()}}, true, nil
+		Last: last, Resumed: o.GetResumed(), Takeover: o.GetTakeover(), Schematic: o.GetSchematic(), SchematicOverride: o.GetSchematicOverride(),
+		Pauses: pausesOf(o.GetPauses())}}, true, nil
 }
 
 func upgradeResume(r *linkv1alpha1.UpgradeResume) (ApplyOffer, bool, error) {
-	if !upgradeForm.MatchString(r.GetRequest()) {
+	next, ok := stepOf(r.GetNext())
+	if !upgradeForm.MatchString(r.GetRequest()) || !ok {
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
-	return ApplyOffer{Resume: &UpgradeResume{Request: r.GetRequest()}}, true, nil
+	return ApplyOffer{Resume: &UpgradeResume{Request: r.GetRequest(), Next: next}}, true, nil
 }
 
 // UpgradePhase is where an upgrade run is.
@@ -174,8 +255,8 @@ type UpgradePhase int
 const (
 	// UpgradeRunning: the machines so far.
 	UpgradeRunning UpgradePhase = iota + 1
-	// UpgradePaused: stopped after the first worker, waiting for the
-	// resume.
+	// UpgradePaused: stopped between two steps (after the first worker,
+	// or after a step in step mode), waiting for the resume.
 	UpgradePaused
 	// UpgradeEnded: every machine as it ended, and Reason why.
 	UpgradeEnded
@@ -209,6 +290,9 @@ type UpgradeProgress struct {
 	Reason   string
 	Refused  string
 	Revision uint64
+	// Next, only with UpgradePaused, is the step the pause waits before;
+	// nil for none named.
+	Next *UpgradeStep
 }
 
 var upgradePhases = map[UpgradePhase]linkv1alpha1.UpgradePhase{
@@ -220,23 +304,31 @@ var upgradePhases = map[UpgradePhase]linkv1alpha1.UpgradePhase{
 // ReportUpgrade sends a report of the upgrade request the agent runs. stop
 // says that the agent begins no further machine and ends the run: it was
 // canceled, or the hub no longer follows it; a refusal of the report says
-// it too. ErrUpgradeUnknown: the hub has no such request offered in this
-// session. ErrFenced and ErrUnimplemented as for ApplyPoll; ErrBadAnswer
-// for a report this client does not send.
-func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string, p UpgradeProgress) (stop bool, err error) {
+// it too. pauses is where the run pauses, as the hub says it now
+// (PausesUnsaid when not said). ErrUpgradeUnknown: the hub has no such
+// request offered in this session. ErrFenced and ErrUnimplemented as for
+// ApplyPoll; ErrBadAnswer for a report this client does not send.
+func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string, p UpgradeProgress) (stop bool, pauses UpgradePauses, err error) {
 	if _, err := c.ready(); err != nil {
-		return false, err
+		return false, PausesUnsaid, err
 	}
 	phase, ok := upgradePhases[p.Phase]
 	if !ok || !upgradeForm.MatchString(p.Request) || (p.Reason != "" && (p.Phase != UpgradeEnded || !upgradeWordForm.MatchString(p.Reason))) ||
 		(p.Refused != "" && (p.Reason == "" || !upgradeWordForm.MatchString(p.Refused))) || p.Revision == 0 || p.Revision > math.MaxInt64 {
-		return false, ErrBadAnswer
+		return false, PausesUnsaid, ErrBadAnswer
 	}
 	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: epoch, Stream: stream, Request: p.Request, Phase: phase, Reason: p.Reason,
 		Refused: p.Refused, Revision: p.Revision}
+	if p.Next != nil {
+		part, ok := stepParts[p.Next.Part]
+		if p.Phase != UpgradePaused || !ok {
+			return false, PausesUnsaid, ErrBadAnswer
+		}
+		req.Next = &linkv1alpha1.UpgradeStep{Machine: p.Next.Machine, Part: part}
+	}
 	for _, m := range p.Machines {
 		if m.NodeUID != "" && !nodeUIDForm.MatchString(m.NodeUID) {
-			return false, ErrBadAnswer
+			return false, PausesUnsaid, ErrBadAnswer
 		}
 		req.Machines = append(req.Machines, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
@@ -247,15 +339,15 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 	if err != nil {
 		var cerr *connect.Error
 		stop := errors.As(err, &cerr) && cerr.Meta().Get(UpgradeStopHeader) == "1"
-		return stop, unimplemented(try, "upgrade report", err)
+		return stop, PausesUnsaid, unimplemented(try, "upgrade report", err)
 	}
 	switch r := resp.Msg.GetReply().(type) {
 	case *linkv1alpha1.UpgradeProgressResponse_Taken:
-		return r.Taken.GetStop(), nil
+		return r.Taken.GetStop(), pausesOf(r.Taken.GetPauses()), nil
 	case *linkv1alpha1.UpgradeProgressResponse_Unknown:
-		return true, ErrUpgradeUnknown
+		return true, PausesUnsaid, ErrUpgradeUnknown
 	case *linkv1alpha1.UpgradeProgressResponse_Fenced:
-		return false, ErrFenced
+		return false, PausesUnsaid, ErrFenced
 	}
-	return false, ErrBadAnswer
+	return false, PausesUnsaid, ErrBadAnswer
 }

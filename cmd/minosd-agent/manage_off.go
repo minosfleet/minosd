@@ -12,6 +12,10 @@ import (
 // upgradesKubernetes: the observe build runs no upgrade request.
 const upgradesKubernetes = false
 
+// upgradeSteps: the observe build runs no upgrade request, in steps or
+// otherwise.
+const upgradeSteps = false
+
 // buildKind names this build in the start line.
 const buildKind = "observe"
 
