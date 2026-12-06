@@ -273,17 +273,23 @@ func upgraderFor(mode string, build func() (run.Upgrader, error)) (run.Upgrader,
 type reporter interface {
 	Run(ctx context.Context)
 	Goodbye(ctx context.Context) bool
+	HandOver(ctx context.Context) bool
 }
 
 // term is one term of the Lease: the agent reports until leading ends.
 // Only when the process itself is told to end (process is done), and not
 // when the Lease alone was lost, does it ask for a goodbye: if the agent's
 // Deployment is going, within two seconds, while the Lease is still held.
+// Every other end of a term (the Deployment stays, or the Lease was lost)
+// ends the session with a hand-over, which is not a goodbye, so that the
+// next holder of the Lease is granted a session at once. Both come before
+// the holder gives the Lease up: term returns first.
 func term(process, leading context.Context, a reporter) {
 	a.Run(leading)
-	if process.Err() != nil {
-		a.Goodbye(process)
+	if process.Err() != nil && a.Goodbye(process) {
+		return
 	}
+	a.HandOver(process)
 }
 
 // newCollector is the reader of the cluster as the command runs it.

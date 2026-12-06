@@ -138,6 +138,13 @@ func e2eEnv(t *testing.T, name string) string {
 }
 
 // TestStandEndToEnd is the test the head of this file describes.
+// handOverBound is the longest from the delete of the agent's pod to the
+// hub's first report of the next pod, when the pod that goes hands its
+// session over: about the Lease's hand-over, the new pod's start and one
+// pass of the cluster. Without the hand-over it is the hub's session
+// timeout of 90 s and more.
+const handOverBound = 15 * time.Second
+
 func TestStandEndToEnd(t *testing.T) {
 	var lines []Line
 	for _, l := range strings.Split(os.Getenv("MINOSD_STAND_E2E"), ",") {
@@ -599,6 +606,34 @@ func (h *e2eHub) scanFiles(when string) {
 		}
 	}
 	h.t.Logf("the key scan %s: %d files of the hub, %d bytes, against %d forms of the cluster's keys and %d tokens", when, len(files)+1, size, len(h.keys), len(h.secrets))
+}
+
+// handOverAfter reads the hub's log for the first hand-over it took at or
+// after since, and the first session it granted at or after that; zero
+// times when there is none. Only the time and the message of each line are
+// read, and nothing of the log is returned.
+func (h *e2eHub) handOverAfter(since time.Time) (handedOver, granted time.Time) {
+	b, err := os.ReadFile(h.logFile)
+	if err != nil {
+		h.t.Errorf("reading the hub's log: %v", err)
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		var rec struct {
+			Time time.Time `json:"time"`
+			Msg  string    `json:"msg"`
+		}
+		if json.Unmarshal([]byte(line), &rec) != nil || rec.Time.Before(since) {
+			continue
+		}
+		switch {
+		case handedOver.IsZero() && strings.Contains(rec.Msg, "gave up the Lease and ended its session"):
+			handedOver = rec.Time
+		case !handedOver.IsZero() && strings.HasPrefix(rec.Msg, "link: a session was granted"):
+			return handedOver, rec.Time
+		}
+	}
+	return handedOver, time.Time{}
 }
 
 // logTail returns the last lines of the hub's log for the test's log. The
@@ -1542,7 +1577,10 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 
 	// A restart of the agent's pod says no goodbye: its Deployment stays.
 	// The pod is deleted with its grace period, as a drain does; the hub
-	// must not show the cluster detached, and the new pod reports.
+	// must not show the cluster detached, and the new pod reports. The pod
+	// that goes hands its session over, so the new pod is granted one at
+	// once: the hub shows its report within handOverBound of the delete,
+	// not after the hub's session timeout.
 	readCluster := func(what string) {
 		t.Helper()
 		if code := hub.call(http.MethodGet, "/api/v1alpha1/clusters/"+cluster.Id, nil, nil, &cluster); code != http.StatusOK {
@@ -1570,7 +1608,26 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 				oldPod, pods(), agentLog(), hub.logTail())
 		}
 	}
-	t.Logf("the agent's pod %s was deleted and said no goodbye; a new pod reported %s after the delete began", oldPod, time.Since(restarted).Round(time.Second))
+	reported := cluster.Attachment.LastSeenAt.Sub(restarted)
+	t.Logf("the agent's pod %s was deleted and said no goodbye; a new pod reported %s after the delete began", oldPod, reported.Round(100*time.Millisecond))
+	// The report is the new pod's, not one the old pod sent before it was
+	// told to end: the hub took the old pod's hand-over after the delete
+	// began, granted the next session after that, and the report came in it.
+	handedOver, granted := hub.handOverAfter(restarted)
+	switch {
+	case handedOver.IsZero():
+		t.Errorf("the hub's log has no hand-over after the delete of %s began: the old pod did not end its session", oldPod)
+	case granted.IsZero():
+		t.Errorf("the hub's log has no session granted after the hand-over of %s", oldPod)
+	case cluster.Attachment.LastSeenAt.Before(granted):
+		t.Errorf("the report the test read (%s) came before the next session was granted (%s): it is not the new pod's", cluster.Attachment.LastSeenAt.Format(time.RFC3339Nano), granted.Format(time.RFC3339Nano))
+	default:
+		t.Logf("the hub took the hand-over %s and granted the next session %s after the delete began", handedOver.Sub(restarted).Round(100*time.Millisecond), granted.Sub(restarted).Round(100*time.Millisecond))
+	}
+	if reported > handOverBound {
+		t.Errorf("a new agent pod reported %s after the delete of %s began, above %s: the old pod did not hand its session over, and the next one waited for the hub's session timeout.\nThe agent's log:\n%s\nThe hub's log:\n%s",
+			reported.Round(100*time.Millisecond), oldPod, handOverBound, agentLog(), hub.logTail())
+	}
 
 	// Detach, with the owner's record file.
 	scanAgentLog("before the detach")

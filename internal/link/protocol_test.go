@@ -27,8 +27,9 @@ func fieldsOf(prefix string, m protoreflect.MessageDescriptor, out *[]string) {
 // Every call is made by the agent and is unary, and an answer holds a
 // certificate, the number of a session and how to go on in it, "busy", the
 // receipt of a chunk, "send a snapshot" with the reason and the hub's mark
-// of the stream the agent named, the receipt of a goodbye, the owner's
-// intent (data the comparison reads), the receipt of a comparison, or
+// of the stream the agent named, the receipt of a goodbye or of a
+// hand-over, the owner's intent (data the comparison reads), the receipt
+// of a comparison, or
 // "fenced"; and answers that ask the agent to do something: an apply
 // request, an agent update, an upgrade request and the resume of one it
 // paused, and "stop" for the one it runs. Only an agent in the manage mode
@@ -60,6 +61,9 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// The receipt of a goodbye, or "fenced": neither asks anything of
 		// the agent, which is going anyway.
 		"AgentLink.Leave": "fenced left",
+		// The receipt of a hand-over, or "fenced": neither asks anything of
+		// the agent, which has given up the Lease and stops reporting.
+		"AgentLink.HandOver": "fenced handed_over",
 		// The owner's intent for the agent's own cluster, "none", or
 		// "fenced". The intent is data the agent compares the machines
 		// with; nothing in the agent applies it, and the observe mode has

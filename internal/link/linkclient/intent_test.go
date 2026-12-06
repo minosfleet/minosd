@@ -22,7 +22,8 @@ type oldHub struct {
 	linkv1alpha1connect.UnimplementedAgentLinkHandler
 }
 
-// A hub without the intent calls is told apart from every other failure:
+// A hub without the intent calls (or without the hand-over) is told apart
+// from every other failure:
 // the agent stops asking until its next session, and nothing else of the
 // link changes. Both ways an older hub can answer are covered: a handler
 // of the service that lacks the method, and a server that routes nothing
@@ -66,6 +67,11 @@ func TestAHubWithoutTheIntentCallsIsUnimplemented(t *testing.T) {
 				IntentDigest: "sha256:" + strings.Repeat("0", 64), TalosVersion: "v1.14.5", Paths: []PathResult{{Document: "v1alpha1", Path: "machine.install.disk", State: Matches}}})
 			if !errors.Is(err, ErrUnimplemented) {
 				t.Errorf("IntentReport to an older hub: %v, want ErrUnimplemented", err)
+			}
+			// A hub before the hand-over has no HandOver either: the
+			// session then ends by the hub's timeout.
+			if err := c2.HandOver(context.Background(), 1, "s1"); !errors.Is(err, ErrUnimplemented) {
+				t.Errorf("HandOver to an older hub: %v, want ErrUnimplemented", err)
 			}
 		})
 	}

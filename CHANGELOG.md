@@ -74,6 +74,11 @@ Each release upgrades in place from the previous one. Every version has
   `removedApis`, `removedFlags`, `imageSignatures`.
 - The link's Hello has a new field, `upgrade_kubernetes`, which no agent
   of this release sets.
+- A restart, rollout or drain of the agent's pod no longer leaves the
+  cluster without reports for about 90 seconds: a pod that gives up the
+  agent's Lease without a goodbye ends its session at the hub with a new
+  link call, `HandOver`, and the next pod is granted a session at once.
+  It is not a goodbye; the cluster is shown as it was.
 
 ### Upgrade notes
 
@@ -97,6 +102,9 @@ Each release upgrades in place from the previous one. Every version has
   request ends `agentLost`. This hub takes the reports of an earlier agent
   in the order they come, as before. A node an earlier agent cordoned in a run that an
   agent of this release takes over stays cordoned (`cordonKept`).
+- An agent of this release talking to a hub of an earlier one: the hub
+  does not know the hand-over, and the next pod waits for its session
+  timeout, as before. Update the hub first.
 - Leave `hub.agentImage` and `hub.agentManageImage` (or `agent-image` and
   `agent-manage-image`) empty to hand out the images of the hub's release.
   An upgrade with `--reuse-values` keeps the values of an earlier chart,

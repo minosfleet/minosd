@@ -217,3 +217,5 @@ one of them.
 Later (2026-11-23): a certificate that is due again as soon as it is renewed means the agent's clock is ahead of the hub's by more than a third of the certificate's life. The agent then waits half of what is left of the new certificate by its own clock before it renews again, at least one second, and logs a warning to check the node's clock: the certificate is renewed before that clock calls it ended. A clock ahead by the whole life still finds each certificate ended and stops the agent. [The agent](../agent.md) describes it.
 
 Later (2026-11-24): an agent whose own Deployment is going ends its session with a goodbye (`Leave`), taken only from the active session; the session then ends as when its timeout passes. See [ADR-0047](0047-agent-goodbye.md).
+
+Later (2026-12-06): a pod that gives up the agent's Lease without a goodbye ends its session with a hand-over (`HandOver`), taken only from the active session; the session then ends as when its timeout passes, and nothing else changes. See [ADR-0112](0112-the-session-goes-with-the-lease.md).

@@ -50,6 +50,14 @@ service AgentLink {
   // nothing waits for it, and without it the session ends by its timeout.
   rpc Leave(LeaveRequest) returns (LeaveResponse);
 
+  // HandOver ends the agent's session early because this pod gives up the
+  // agent's Lease (it is stopping, or another pod took the Lease), so that
+  // the next pod's Hello is granted at once instead of after the session
+  // timeout. It is not a goodbye: the hub records nothing and shows the
+  // cluster as it was. A hub without this call answers "unimplemented",
+  // and the session ends by its timeout, as it always could.
+  rpc HandOver(HandOverRequest) returns (HandOverResponse);
+
   // Intent reads the owner's intent for the agent's own cluster, as the
   // hub holds it now. It is data to compare against: the agent applies
   // nothing of it. A hub without this call answers "unimplemented", and the
@@ -486,6 +494,23 @@ message LeaveResponse {
 // owner until the cluster's agent is granted a session again, enrols or
 // reports.
 message Left {}
+
+message HandOverRequest {
+  // The session that ends: its number and the stream of its Hello.
+  uint64 epoch = 1;
+  string stream = 2;
+}
+
+message HandOverResponse {
+  oneof reply {
+    HandedOver handed_over = 1;
+    Fenced fenced = 2;
+  }
+}
+
+// The session is ended; nothing else changed. The next Hello of any stream
+// of the binding is granted at once.
+message HandedOver {}
 
 message IntentRequest {
   // The session the request is made in: its number and the stream of its

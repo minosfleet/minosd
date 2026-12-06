@@ -77,6 +77,18 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
   that reports says goodbye for all; a second pod that is told to end
   later may take the Lease in between and say Hello, which shows the
   cluster connected again until its own goodbye or the silence.
+- **It hands its session over when it gives up the Lease.** A pod that
+  stops while its Deployment stays (a restart, a rollout, a drain), and a
+  pod that lost the Lease to another or could not renew it, ends its
+  session at the hub with one hand-over before it gives the Lease up,
+  within two seconds, never again. It is not a goodbye: the hub shows the
+  cluster as it was, and the next pod's Hello is granted at once instead
+  of being refused as busy until the hub's session timeout of 90 seconds
+  ([ADR-0112](adr/0112-the-session-goes-with-the-lease.md)). A hub of an
+  earlier release does not know the call; the next pod then waits for the
+  timeout, as before. A pod that stops dead (its machine lost power or
+  hangs) hands nothing over: the next pod takes the Lease after 30 seconds
+  and the session after the hub's 90.
 - **It reads one list outside its namespace**: the Deployments and
   DaemonSets of `kube-system`, only as Tables without the objects, through
   the Role attach creates there. An agent of this version without that Role

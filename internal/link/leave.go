@@ -139,3 +139,73 @@ func (ss *sessions) forget(clusterID string) {
 	defer ss.mu.Unlock()
 	delete(ss.last, clusterID)
 }
+
+// end ends the session timer of a cluster only when what the timer holds
+// is of the given epoch: the timer of another session is left as it is.
+func (ss *sessions) end(clusterID string, epoch int64) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	if h, ok := ss.last[clusterID]; ok && h.epoch == epoch {
+		delete(ss.last, clusterID)
+	}
+}
+
+// HandOver ends a session because its pod gives up the agent's Lease
+// (docs/design/README-link-protocol.md, "HandOver"): the pod is stopping
+// and its Deployment stays, or another pod took the Lease. Without it the
+// next pod's Hello is answered Busy until the session timeout. It is not a
+// goodbye: nothing is written, the attachment stays as it is, nothing is
+// announced. It is a courtesy and never a mechanism: one that is lost
+// leaves the session to end by its timeout, as it always could.
+//
+// It is held against the record as a goodbye is: only the active session
+// of the active binding may end itself, and any other is Fenced and
+// changes nothing (S1, S16), so a late hand-over of an older session never
+// ends a newer one. Taken, the session timer forgets the session (only
+// that epoch) and its assembly is dropped, as when its timeout passes.
+
+// handOver answers a HandOver of the verified identity.
+func (s *Server) handOver(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.HandOverRequest, remote string) (*linkv1alpha1.HandOverResponse, error) {
+	// A request that is not in the form of a hand-over changes nothing.
+	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) {
+		return nil, s.refusedError(ctx, RefusedRequest, id.ClusterID, remote)
+	}
+	unlock, err := s.sessions.lock(ctx, id.ClusterID)
+	if err != nil {
+		return nil, s.unavailable(ctx, "a hand-over gave up waiting for another request of its cluster", id.ClusterID, remote, err)
+	}
+	// The lock is held from the read of the record to the end of the
+	// timer: no Hello of the cluster can grant a newer session between
+	// them.
+	defer unlock()
+	var (
+		refusal Refusal
+		fenced  bool
+	)
+	err = s.store.Read(ctx, func(q store.Queries) error {
+		var err error
+		// H0, then the epoch, the stream and the binding of the active
+		// session, all three (as H2.1 and H2.2).
+		refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream())
+		return err
+	})
+	switch {
+	case err != nil:
+		return nil, s.unavailable(ctx, "the session of a hand-over could not be read", id.ClusterID, remote, err)
+	case refusal != "":
+		// S16: a refusal changes nothing, the session timer included.
+		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
+	case fenced:
+		// S16: Fenced ends no session and keeps none alive.
+		s.refused(RefusedFenced)
+		s.log.InfoContext(ctx, "link: a hand-over was answered Fenced: it is not of the active session", "reason", string(RefusedFenced), "cluster", id.ClusterID, "remote", remote)
+		return &linkv1alpha1.HandOverResponse{Reply: &linkv1alpha1.HandOverResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
+	}
+	// The session ends now, as when its timeout passes. Nothing is
+	// written: the attachment, the epoch, the binding, the marks and the
+	// view stay as they are.
+	s.sessions.end(id.ClusterID, int64(req.GetEpoch()))
+	s.assemblies.drop(id.ClusterID)
+	s.log.InfoContext(ctx, "link: the agent's pod gave up the Lease and ended its session; the next pod may take it at once", "cluster", id.ClusterID, "epoch", req.GetEpoch(), "remote", remote)
+	return &linkv1alpha1.HandOverResponse{Reply: &linkv1alpha1.HandOverResponse_HandedOver{HandedOver: &linkv1alpha1.HandedOver{}}}, nil
+}

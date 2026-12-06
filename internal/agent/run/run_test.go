@@ -72,6 +72,10 @@ type scripted struct {
 	// its context to end.
 	leaveErr   error
 	leaveHangs bool
+	// handOverErr is what a HandOver answers; with handOverHangs a
+	// HandOver waits for its context.
+	handOverErr   error
+	handOverHangs bool
 	// numbered makes the usual session say that the hub takes numbered
 	// snapshots; refusesReRead makes every send of a snapshot declared a
 	// whole re-read fail as the form a hub refuses, as an older hub does.
@@ -335,6 +339,18 @@ func (s *scripted) Leave(ctx context.Context, epoch uint64, stream string) error
 	s.mu.Lock()
 	s.note("leave epoch=%d stream=%s", epoch, stream)
 	hangs, err := s.leaveHangs, s.leaveErr
+	s.mu.Unlock()
+	if hangs {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return err
+}
+
+func (s *scripted) HandOver(ctx context.Context, epoch uint64, stream string) error {
+	s.mu.Lock()
+	s.note("handover epoch=%d stream=%s", epoch, stream)
+	hangs, err := s.handOverHangs, s.handOverErr
 	s.mu.Unlock()
 	if hangs {
 		<-ctx.Done()
