@@ -54,9 +54,10 @@ type entry struct {
 	onlyNode bool
 	// kube are, for a Kubernetes upgrade, the machine's fields to move.
 	kube []kubeChange
-	// imagesDone says that this run moved the control plane's static pods
-	// and kube-proxy before any kubelet (kubeFirst), each kept: its
-	// kubelet is the machine's next step.
+	// imagesDone says that the control plane's static pods and kube-proxy
+	// were moved before any kubelet (kubeFirst), each kept, by this run or
+	// by the session taken over: its kubelet is the machine's next step,
+	// or the step it is in.
 	imagesDone bool
 	// clean says, for a Kubernetes upgrade, that the plan read the
 	// machine keeping what it runs: no try pending.

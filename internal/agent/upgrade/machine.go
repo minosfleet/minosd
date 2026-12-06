@@ -126,13 +126,13 @@ func (r *run) partOf(en *entry) Part {
 
 // inFlight says whether en is in a step already (left so by the session
 // taken over): it goes on to its end without a pause. A control plane
-// whose static pods this run moved before the kubelets waits for its
-// kubelet's step.
+// whose static pods were moved before the kubelets and that waits between
+// the two steps is not in one; in its kubelet's step it is.
 func (r *run) inFlight(en *entry) bool {
-	if en.imagesDone {
+	s := r.state(en)
+	if en.imagesDone && between(s) {
 		return false
 	}
-	s := r.state(en)
 	return s != Pending && !s.final()
 }
 
