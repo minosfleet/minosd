@@ -420,15 +420,20 @@ type Talos interface {
 	// reboot: ErrInstall when the installer ended with a code that is not
 	// 0, ErrInstallLost when its end was not heard.
 	Install(ctx context.Context, node, ref string) error
-	// Reboot asks the machine to reboot.
+	// Reboot asks the machine to reboot: ErrRebootRefused when Talos
+	// answered and did not take the call, so the machine does not reboot
+	// for it; any other error is an answer not heard, after which the
+	// machine may reboot or not.
 	Reboot(ctx context.Context, node string) error
 	Close() error
 }
 
-// Errors of Talos.Install: classes, without Talos's text.
+// Errors of Talos.Install and Talos.Reboot: classes, without Talos's text.
 var (
-	ErrInstall     = errors.New("upgrade: the installer ended with a failure")
-	ErrInstallLost = errors.New("upgrade: the installer's end was not heard")
+	ErrInstall       = errors.New("upgrade: the installer ended with a failure")
+	ErrInstallLost   = errors.New("upgrade: the installer's end was not heard")
+	ErrRebootRefused = errors.New("upgrade: Talos refused the reboot")
+	ErrRebootLost    = errors.New("upgrade: the answer to the reboot was not heard")
 )
 
 // Registry reads installer images and their signatures.

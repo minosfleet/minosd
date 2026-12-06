@@ -55,7 +55,8 @@ type fm struct {
 	bootIDFails   bool
 	cordonFails   bool
 	uncordonFails bool
-	rebootFails   int          // the reboot calls refused before one is taken
+	rebootFails   int          // the reboot calls refused (answered, not taken) before one is taken
+	rebootLost    bool         // takes the reboot, and its answer is lost
 	etcdExtra     bool         // its etcd member list holds one member more
 	etcdUnstarted bool         // its etcd member has no name yet
 	noScheduler   bool         // no scheduler static pod
@@ -339,7 +340,7 @@ func (t ft) Reboot(_ context.Context, node string) error {
 	m := t.c.m(node)
 	if m.rebootFails > 0 {
 		m.rebootFails--
-		return errFake
+		return ErrRebootRefused
 	}
 	if m.ignoresBoot {
 		return nil
@@ -352,6 +353,9 @@ func (t ft) Reboot(_ context.Context, node string) error {
 		m.version = m.bootsTo
 	default:
 		m.version = target
+	}
+	if m.rebootLost {
+		return ErrRebootLost
 	}
 	return nil
 }

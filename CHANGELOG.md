@@ -18,6 +18,13 @@ Each release upgrades in place from the previous one. Every version has
   Secret with the JSON encoder (the bytes are the same for every name it
   is given); a line number in an intent's refusal is bounded; the
   console writes every "%" of a batch size with its space.
+- The manage agent reads a control plane's etcd and the other control
+  planes again right before it reboots it, after the hub took the report
+  that it is rebooting: a member that fell ill during that wait stops the
+  machine installed and not rebooted.
+- A reboot whose answer was lost is never asked again: the agent waits for
+  the machine's new boot. A reboot Talos refused is asked once more, and a
+  machine whose every reboot was refused gets its node back.
 
 ## 0.2.0-alpha.7
 
