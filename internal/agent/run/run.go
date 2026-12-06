@@ -44,6 +44,9 @@ type Link interface {
 	SendSnapshot(ctx context.Context, epoch uint64, s linkclient.Snapshot, from int) (int, error)
 	// Leave says goodbye in the session of the epoch and the stream.
 	Leave(ctx context.Context, epoch uint64, stream string) error
+	// HandOver ends the session of the epoch and the stream because this
+	// pod gives up the Lease; not a goodbye.
+	HandOver(ctx context.Context, epoch uint64, stream string) error
 	// Intent reads the cluster's intent in the session; ok is false when
 	// there is none.
 	Intent(ctx context.Context, epoch uint64, stream string) (in linkclient.Intent, ok bool, err error)
@@ -109,6 +112,11 @@ const (
 	GoodbyeTimeout = 2 * time.Second
 	// goingTimeout bounds the read of the Deployment within it.
 	goingTimeout = time.Second
+
+	// HandOverTimeout bounds a hand-over: the one HandOver call. Like the
+	// goodbye it must not take the pod's grace period, and the Lease is
+	// given up only after it.
+	HandOverTimeout = 2 * time.Second
 )
 
 // Config is what an Agent is made from.
@@ -1079,5 +1087,40 @@ func (a *Agent) Goodbye(ctx context.Context) bool {
 		return false
 	}
 	a.log.Info("agent: the agent's Deployment is being deleted; the hub took the goodbye and shows the cluster as detached")
+	return true
+}
+
+// HandOver is said once, when this process gives up the Lease and said no
+// goodbye: the pod is stopping while its Deployment stays (a restart, a
+// rollout, a drain), or another pod took the Lease, or the Lease could not
+// be renewed. The agent ends its session with one HandOver, so that the
+// hub grants the next pod's Hello at once instead of answering it Busy
+// until the session timeout. Nothing changes in what the hub shows.
+//
+// It is a courtesy and never a mechanism: it is sent once, not retried,
+// and ends within HandOverTimeout whatever ctx says, which may have ended
+// already. An older hub, without the call, leaves the session to its
+// timeout. It reports whether the hub ended the session. Called after Run
+// has returned, by the goroutine that ran it, before the Lease is given
+// up: Run has stopped every call of the session by then.
+func (a *Agent) HandOver(ctx context.Context) bool {
+	if !a.session || a.stopped != "" || a.epoch == 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), HandOverTimeout)
+	defer cancel()
+	epoch, stream := a.epoch, a.stream
+	// The session is not this process's any more, whatever the answer: a
+	// next term says Hello again.
+	a.session = false
+	switch err := a.cfg.Link.HandOver(ctx, epoch, stream); {
+	case errors.Is(err, linkclient.ErrUnimplemented):
+		a.log.Info("agent: this pod gives up the agent's Lease; the hub does not take a hand-over, so the next pod waits for the hub's session timeout")
+		return false
+	case err != nil:
+		a.log.Info("agent: this pod gives up the agent's Lease; the hand-over was not taken, so the next pod may wait for the hub's session timeout", "why", err.Error())
+		return false
+	}
+	a.log.Info("agent: this pod gives up the agent's Lease and ended its session at the hub; the next pod may take it at once", "epoch", epoch)
 	return true
 }

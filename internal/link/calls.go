@@ -348,6 +348,18 @@ func (l linkService) Leave(ctx context.Context, req *connect.Request[linkv1alpha
 	return connect.NewResponse(resp), nil
 }
 
+func (l linkService) HandOver(ctx context.Context, req *connect.Request[linkv1alpha1.HandOverRequest]) (*connect.Response[linkv1alpha1.HandOverResponse], error) {
+	id, err := l.caller(ctx, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := l.s.handOver(ctx, id, req.Msg, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(resp), nil
+}
+
 func (l linkService) Intent(ctx context.Context, req *connect.Request[linkv1alpha1.IntentRequest]) (*connect.Response[linkv1alpha1.IntentResponse], error) {
 	id, err := l.caller(ctx, req.Peer().Addr)
 	if err != nil {

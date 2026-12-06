@@ -486,11 +486,29 @@ func TestTheCommandsArguments(t *testing.T) {
 	}
 }
 
-// reporterSpy counts the calls of a term.
-type reporterSpy struct{ runs, goodbyes int }
+// reporterSpy counts the calls of a term, in order. taken is what its
+// goodbye answers: whether the hub took a goodbye.
+type reporterSpy struct {
+	runs, goodbyes, handOvers int
+	taken                     bool
+	calls                     []string
+}
 
-func (r *reporterSpy) Run(ctx context.Context)      { r.runs++; <-ctx.Done() }
-func (r *reporterSpy) Goodbye(context.Context) bool { r.goodbyes++; return true }
+func (r *reporterSpy) Run(ctx context.Context) {
+	r.runs++
+	r.calls = append(r.calls, "run")
+	<-ctx.Done()
+}
+func (r *reporterSpy) Goodbye(context.Context) bool {
+	r.goodbyes++
+	r.calls = append(r.calls, "goodbye")
+	return r.taken
+}
+func (r *reporterSpy) HandOver(context.Context) bool {
+	r.handOvers++
+	r.calls = append(r.calls, "handover")
+	return true
+}
 
 // A goodbye is asked for only when the process ends, never when the pod
 // only lost the Lease and goes on.
@@ -498,7 +516,7 @@ func TestAGoodbyeOnlyWhenTheProcessEnds(t *testing.T) {
 	process, end := context.WithCancel(context.Background())
 	defer end()
 	leading, lose := context.WithCancel(process)
-	r := &reporterSpy{}
+	r := &reporterSpy{taken: true}
 	lose() // the Lease is lost; the process goes on
 	term(process, leading, r)
 	if r.runs != 1 || r.goodbyes != 0 {
@@ -510,6 +528,40 @@ func TestAGoodbyeOnlyWhenTheProcessEnds(t *testing.T) {
 	term(process, leading, r)
 	if r.runs != 2 || r.goodbyes != 1 {
 		t.Errorf("the process ended: %d runs, %d goodbyes; want two runs and one goodbye", r.runs, r.goodbyes)
+	}
+}
+
+// Every end of a term that is not a goodbye the hub took hands the session
+// over, after the run and once: a lost Lease, and a process that ends
+// while its Deployment stays (a restart, a rollout, a drain). A goodbye
+// the hub took ends the session already, and nothing follows it.
+func TestATermEndsWithAHandOverUnlessTheGoodbyeWasTaken(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		ends      bool // the process ends, not only the Lease
+		taken     bool // the hub takes the goodbye
+		wantCalls string
+	}{
+		{"the Lease is lost; the process goes on", false, true, "run handover"},
+		{"the process ends and its Deployment stays", true, false, "run goodbye handover"},
+		{"the process ends and the hub took the goodbye", true, true, "run goodbye"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			process, end := context.WithCancel(context.Background())
+			defer end()
+			leading, lose := context.WithCancel(process)
+			defer lose()
+			if c.ends {
+				end()
+			} else {
+				lose()
+			}
+			r := &reporterSpy{taken: c.taken}
+			term(process, leading, r)
+			if got := strings.Join(r.calls, " "); got != c.wantCalls {
+				t.Errorf("the term made %q, want %q", got, c.wantCalls)
+			}
+		})
 	}
 }
 

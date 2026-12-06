@@ -825,3 +825,28 @@ func (c *Client) Leave(ctx context.Context, epoch uint64, stream string) error {
 	}
 	return ErrBadAnswer
 }
+
+// HandOver ends the session of the epoch and the stream because this pod
+// gives up the agent's Lease: the next pod's Hello is then granted at once.
+// It is not a goodbye: the hub shows the cluster as it was. nil means that
+// the hub ended the session; ErrFenced that the session was not the active
+// one, and nothing changed; ErrUnimplemented that the hub has no such call
+// (an older hub), and the session ends by its timeout. It is sent once and
+// never again: the caller bounds it with ctx.
+func (c *Client) HandOver(ctx context.Context, epoch uint64, stream string) error {
+	if _, err := c.ready(); err != nil {
+		return err
+	}
+	ctx, try := newAttempt(ctx)
+	resp, err := c.link.HandOver(ctx, connect.NewRequest(&linkv1alpha1.HandOverRequest{Epoch: epoch, Stream: stream}))
+	if err != nil {
+		return unimplemented(try, "hand-over", err)
+	}
+	switch resp.Msg.GetReply().(type) {
+	case *linkv1alpha1.HandOverResponse_HandedOver:
+		return nil
+	case *linkv1alpha1.HandOverResponse_Fenced:
+		return ErrFenced
+	}
+	return ErrBadAnswer
+}

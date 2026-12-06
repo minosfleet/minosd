@@ -144,6 +144,7 @@ and, except `Hello`, the `epoch`.
 | `Delta` | epoch, stream, seq, keyGen, payload hash | `Ack(seq, position)`, `Duplicate(seq, whether the window still holds it, position)`, `Resend(from)`, `NeedSnapshot(UnknownStream, KeyChanged, Violation)`, `Violation`, `Fenced`, `Unknown`, `Revoked` |
 | `Heartbeat` | epoch, stream | `Alive(position, for the committed stream)`, `Fenced`, `Unknown`, `Revoked` |
 | `Leave` | epoch, stream | `Left`, `Fenced`, `Unknown`, `Revoked` |
+| `HandOver` | epoch, stream | `HandedOver`, `Fenced`, `Unknown`, `Revoked` |
 | `Intent` | epoch, stream | `Intent(text, version, digest)`, `None`, `Fenced`, `Unknown`, `Revoked` |
 | `IntentReport` | epoch, stream, machine, intent version and digest, Talos version, a state per path | `Taken`, `Changed`, `Fenced`, `Unknown`, `Revoked`, `report` |
 | `ApplyPoll` | epoch, stream | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `Update(update, image, bundle)`, `None`, `Fenced`, `Unknown`, `Revoked` |
@@ -374,6 +375,41 @@ side (H5.1, H5.2). No property is added. The tests are
 `TestAGoodbyeOfTheActiveSessionEndsIt` and
 `TestAGoodbyeOfAnotherSessionChangesNothing` (internal/link), and
 `TestAGoodbyeOfTheAgentIsWhatTheAPIShows` (the API's conformance tests).
+
+**HandOver, the session goes with the Lease (in the code, not a transition
+of the model).** A pod that ends its term of the agent's Lease without a
+goodbye the hub took (it is told to end and its Deployment stays, it lost
+the Lease to another pod, or it could not renew it) sends one `HandOver`
+in its session, best effort, within two seconds, never again, after its
+loop has stopped and before it gives the Lease up. It is not a goodbye.
+
+0. H0.
+1. Another epoch than the active one, or another stream than the
+   session's, or a session of another binding: `Fenced`. Nothing changes
+   (S16). So a hand-over that comes late, after a later `Hello` of any
+   stream was granted, never ends that later session.
+2. Otherwise, read under the lock of the cluster's session and with
+   nothing written: the session timer forgets the session of that epoch,
+   and the assembly of the cluster, if any, is dropped. The session ends
+   as it does when the timeout passes. The attachment, the epoch, the
+   binding, the marks and the view stay as they are, and nothing is
+   announced. The same hand-over again is answered `HandedOver` and
+   changes nothing more.
+3. A later `Hello` of any stream is granted at once (H1.4), as after a
+   timeout.
+
+A hub without the call answers it as unimplemented, and the session ends
+by its timeout. The known window of the goodbye holds here too: a chunk of
+the same session already on its way is taken and makes the timer hear of
+the session again; the next `Hello` then waits for the timeout.
+
+The model needs no change, for the reason given for `Leave`: a hand-over
+that is taken is the session timer firing early, and a refused one is a
+refusal. It writes nothing, so it touches no variable of the model. The
+tests are `TestAHandOverOfTheActiveSessionEndsIt`,
+`TestAHandOverOfAnotherSessionChangesNothing`,
+`TestALateHandOverNeverEndsANewerSession` and the seed
+`AHandOverEndsTheSession` of `FuzzTheLink` (internal/link).
 
 **Intent and IntentReport, the owner's intent (in the code, not
 transitions of the model).** Once a period, after a snapshot the hub
@@ -919,7 +955,7 @@ a property, or the half of one, that speaks only of them has no test yet.
 | S13 | `TestTheLastChunkPublishesTheSnapshot`, `TestASnapshotBelowTheMarkIsStale`, `TestAStreamTheViewHasLeftIsNotTakenBack`, `TestOnlyACommittedPublicationCounts`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`, `FuzzTheLink`; numbered snapshots: `TestALateCopyOfANumberedSnapshotIsStale` (internal/link), `TestALateCopyDoesNotTakeTheViewBack` and `TestTheAgentNumbersItsReadsForAHubThatTakesThem` (internal/agent/run) | the mark raised by a delta |
 | S14 | `TestALiveSessionIsNotGivenToAnotherStream`, `TestTheSessionsOwnStreamTakesItOverAtOnce`, `TestEverySessionHasANewEpoch`, `TestTheSessionTimerHearsOnlyOfACommittedHello`, `TestAPodThatStartsAgainKeepsItsIdentity`, `FuzzTheLink` | heartbeats |
 | S15 | `TestTheSnapshotPublishedLastIsAcknowledgedAgain`, `TestAChunkWhoseAnswerDidNotComeIsSentAgain`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged` | `Duplicate`, `Resend` and the late replies of deltas |
-| S16 | `TestBusyIsNoSignOfLife`, `TestHelloHoldsTheBindingAgainstTheRecordItself`, `TestAChunkOfABindingThatIsNotActiveIsRefused`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestARevokedBindingIsRevokedOnlyForItsOwnCluster`, `FuzzTheLink` | heartbeats |
+| S16 | `TestBusyIsNoSignOfLife`, `TestHelloHoldsTheBindingAgainstTheRecordItself`, `TestAChunkOfABindingThatIsNotActiveIsRefused`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestARevokedBindingIsRevokedOnlyForItsOwnCluster`, `TestAHandOverOfAnotherSessionChangesNothing`, `FuzzTheLink` | heartbeats |
 
 `FuzzTheLink` (`internal/link/link_fuzz_test.go`) is a stateful fuzzer
 built on Go's native fuzzing. It decodes its input into operations on one

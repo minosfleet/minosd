@@ -67,6 +67,8 @@ const (
 	AgentLinkSnapshotChunkProcedure = "/minosd.link.v1alpha1.AgentLink/SnapshotChunk"
 	// AgentLinkLeaveProcedure is the fully-qualified name of the AgentLink's Leave RPC.
 	AgentLinkLeaveProcedure = "/minosd.link.v1alpha1.AgentLink/Leave"
+	// AgentLinkHandOverProcedure is the fully-qualified name of the AgentLink's HandOver RPC.
+	AgentLinkHandOverProcedure = "/minosd.link.v1alpha1.AgentLink/HandOver"
 	// AgentLinkIntentProcedure is the fully-qualified name of the AgentLink's Intent RPC.
 	AgentLinkIntentProcedure = "/minosd.link.v1alpha1.AgentLink/Intent"
 	// AgentLinkIntentReportProcedure is the fully-qualified name of the AgentLink's IntentReport RPC.
@@ -172,6 +174,13 @@ type AgentLinkClient interface {
 	// Deployment is being deleted, so it goes for good. It is a courtesy:
 	// nothing waits for it, and without it the session ends by its timeout.
 	Leave(context.Context, *connect.Request[linkv1alpha1.LeaveRequest]) (*connect.Response[linkv1alpha1.LeaveResponse], error)
+	// HandOver ends the agent's session early because this pod gives up the
+	// agent's Lease (it is stopping, or another pod took the Lease), so that
+	// the next pod's Hello is granted at once instead of after the session
+	// timeout. It is not a goodbye: the hub records nothing and shows the
+	// cluster as it was. A hub without this call answers "unimplemented",
+	// and the session ends by its timeout, as it always could.
+	HandOver(context.Context, *connect.Request[linkv1alpha1.HandOverRequest]) (*connect.Response[linkv1alpha1.HandOverResponse], error)
 	// Intent reads the owner's intent for the agent's own cluster, as the
 	// hub holds it now. It is data to compare against: the agent applies
 	// nothing of it. A hub without this call answers "unimplemented", and the
@@ -249,6 +258,12 @@ func NewAgentLinkClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(agentLinkMethods.ByName("Leave")),
 			connect.WithClientOptions(opts...),
 		),
+		handOver: connect.NewClient[linkv1alpha1.HandOverRequest, linkv1alpha1.HandOverResponse](
+			httpClient,
+			baseURL+AgentLinkHandOverProcedure,
+			connect.WithSchema(agentLinkMethods.ByName("HandOver")),
+			connect.WithClientOptions(opts...),
+		),
 		intent: connect.NewClient[linkv1alpha1.IntentRequest, linkv1alpha1.IntentResponse](
 			httpClient,
 			baseURL+AgentLinkIntentProcedure,
@@ -300,6 +315,7 @@ type agentLinkClient struct {
 	hello             *connect.Client[linkv1alpha1.HelloRequest, linkv1alpha1.HelloResponse]
 	snapshotChunk     *connect.Client[linkv1alpha1.SnapshotChunkRequest, linkv1alpha1.SnapshotChunkResponse]
 	leave             *connect.Client[linkv1alpha1.LeaveRequest, linkv1alpha1.LeaveResponse]
+	handOver          *connect.Client[linkv1alpha1.HandOverRequest, linkv1alpha1.HandOverResponse]
 	intent            *connect.Client[linkv1alpha1.IntentRequest, linkv1alpha1.IntentResponse]
 	intentReport      *connect.Client[linkv1alpha1.IntentReportRequest, linkv1alpha1.IntentReportResponse]
 	applyPoll         *connect.Client[linkv1alpha1.ApplyPollRequest, linkv1alpha1.ApplyPollResponse]
@@ -327,6 +343,11 @@ func (c *agentLinkClient) SnapshotChunk(ctx context.Context, req *connect.Reques
 // Leave calls minosd.link.v1alpha1.AgentLink.Leave.
 func (c *agentLinkClient) Leave(ctx context.Context, req *connect.Request[linkv1alpha1.LeaveRequest]) (*connect.Response[linkv1alpha1.LeaveResponse], error) {
 	return c.leave.CallUnary(ctx, req)
+}
+
+// HandOver calls minosd.link.v1alpha1.AgentLink.HandOver.
+func (c *agentLinkClient) HandOver(ctx context.Context, req *connect.Request[linkv1alpha1.HandOverRequest]) (*connect.Response[linkv1alpha1.HandOverResponse], error) {
+	return c.handOver.CallUnary(ctx, req)
 }
 
 // Intent calls minosd.link.v1alpha1.AgentLink.Intent.
@@ -377,6 +398,13 @@ type AgentLinkHandler interface {
 	// Deployment is being deleted, so it goes for good. It is a courtesy:
 	// nothing waits for it, and without it the session ends by its timeout.
 	Leave(context.Context, *connect.Request[linkv1alpha1.LeaveRequest]) (*connect.Response[linkv1alpha1.LeaveResponse], error)
+	// HandOver ends the agent's session early because this pod gives up the
+	// agent's Lease (it is stopping, or another pod took the Lease), so that
+	// the next pod's Hello is granted at once instead of after the session
+	// timeout. It is not a goodbye: the hub records nothing and shows the
+	// cluster as it was. A hub without this call answers "unimplemented",
+	// and the session ends by its timeout, as it always could.
+	HandOver(context.Context, *connect.Request[linkv1alpha1.HandOverRequest]) (*connect.Response[linkv1alpha1.HandOverResponse], error)
 	// Intent reads the owner's intent for the agent's own cluster, as the
 	// hub holds it now. It is data to compare against: the agent applies
 	// nothing of it. A hub without this call answers "unimplemented", and the
@@ -450,6 +478,12 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 		connect.WithSchema(agentLinkMethods.ByName("Leave")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentLinkHandOverHandler := connect.NewUnaryHandler(
+		AgentLinkHandOverProcedure,
+		svc.HandOver,
+		connect.WithSchema(agentLinkMethods.ByName("HandOver")),
+		connect.WithHandlerOptions(opts...),
+	)
 	agentLinkIntentHandler := connect.NewUnaryHandler(
 		AgentLinkIntentProcedure,
 		svc.Intent,
@@ -502,6 +536,8 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 			agentLinkSnapshotChunkHandler.ServeHTTP(w, r)
 		case AgentLinkLeaveProcedure:
 			agentLinkLeaveHandler.ServeHTTP(w, r)
+		case AgentLinkHandOverProcedure:
+			agentLinkHandOverHandler.ServeHTTP(w, r)
 		case AgentLinkIntentProcedure:
 			agentLinkIntentHandler.ServeHTTP(w, r)
 		case AgentLinkIntentReportProcedure:
@@ -539,6 +575,10 @@ func (UnimplementedAgentLinkHandler) SnapshotChunk(context.Context, *connect.Req
 
 func (UnimplementedAgentLinkHandler) Leave(context.Context, *connect.Request[linkv1alpha1.LeaveRequest]) (*connect.Response[linkv1alpha1.LeaveResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.Leave is not implemented"))
+}
+
+func (UnimplementedAgentLinkHandler) HandOver(context.Context, *connect.Request[linkv1alpha1.HandOverRequest]) (*connect.Response[linkv1alpha1.HandOverResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.HandOver is not implemented"))
 }
 
 func (UnimplementedAgentLinkHandler) Intent(context.Context, *connect.Request[linkv1alpha1.IntentRequest]) (*connect.Response[linkv1alpha1.IntentResponse], error) {

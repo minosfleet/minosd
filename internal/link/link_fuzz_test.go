@@ -63,7 +63,10 @@ import (
 //	              (bits 0-1).
 //	7 Pod restart the pod starts again with a new stream and no session.
 //	Leave         (first byte 0xf8 to 0xff) the pod says goodbye in its
-//	              session, or with arg bit 3 in the other pod's epoch.
+//	              session, or with arg bit 3 in the other pod's epoch. With
+//	              arg bit 4 it hands its session over instead (it gives up
+//	              the Lease; not a goodbye). No saved input uses Leave, so
+//	              the bit changed the meaning of none.
 //
 // A pod sends only its newest snapshot, as the agent does after a lost
 // answer or in a new session; an older one reaches the hub only as a late
@@ -192,6 +195,7 @@ const (
 	opLeaveFrom    = 0xf8 // the first byte of an input from which it is Leave
 	replayWholeBit = 0x80
 	otherEpochBit  = 0x08
+	handOverBit    = 0x10 // of Leave
 	numberedBit    = 0x80 // of New
 
 	// The protocol's numbers, written here by value so that a change of
@@ -447,6 +451,10 @@ func (h *fuzzHub) step(op, arg byte) {
 		if arg&otherEpochBit != 0 {
 			epoch, how = h.pods[1-arg&1].epoch, "other pod's epoch: "
 		}
+		if arg&handOverBit != 0 {
+			h.handOver(pod, epoch, how)
+			return
+		}
 		h.leave(pod, epoch, how)
 	case opPodRestart:
 		if pod.streams == maxPodStreams {
@@ -584,6 +592,45 @@ func (h *fuzzHub) leave(pod *fuzzPod, epoch uint64, how string) {
 		}
 	default:
 		h.t.Errorf("a goodbye was answered %v", resp)
+	}
+}
+
+// handOver sends a hand-over of the pod's stream in the epoch and holds
+// what a hand-over may do: taken only from the store's active session, and
+// then it changes nothing of the store and not the attachment, and ends
+// the session timer; refused, it changes nothing at all (S16).
+func (h *fuzzHub) handOver(pod *fuzzPod, epoch uint64, how string) {
+	before, timer, attachment := h.state(), h.timer(), h.attachment(fuzzCluster)
+	active := before.hasSess && epoch != 0 && uint64(before.session.Epoch) == epoch &&
+		before.session.Stream.Valid && before.session.Stream.String == pod.stream
+	resp, reason := h.stand.handOver(h.id, epoch, pod.stream)
+	if epoch == 0 && reason != RefusedRequest {
+		h.t.Errorf("a hand-over without an epoch was answered %v, %q; want %q", resp, reason, RefusedRequest)
+	}
+	after := h.state()
+	switch {
+	case resp.GetHandedOver() != nil:
+		h.log("pod %s HandOver on %s, %sepoch %d: HandedOver", pod.name, pod.stream, how, epoch)
+		if !active {
+			h.t.Errorf("S1: a hand-over of epoch %d on %s was taken while the store's session is %s", epoch, pod.stream, before)
+		}
+		if after.String() != before.String() || h.attachment(fuzzCluster) != attachment {
+			h.t.Errorf("a hand-over changed the store:\n now    %s %s\n before %s %s", after, h.attachment(fuzzCluster), before, attachment)
+		}
+		if got := h.timer(); !strings.HasPrefix(got, "false ") {
+			h.t.Errorf("a hand-over was taken and the session timer still holds %s", got)
+		}
+		h.heardOK = false
+	case resp.GetFenced() != nil || reason != "":
+		h.log("pod %s HandOver on %s, %sepoch %d: Fenced or refused %q", pod.name, pod.stream, how, epoch, reason)
+		if active {
+			h.t.Errorf("the hand-over of the store's active session was refused: %q", reason)
+		}
+		if after.String() != before.String() || h.timer() != timer || h.attachment(fuzzCluster) != attachment {
+			h.t.Errorf("S16: a refused hand-over changed the hub:\n now    %s %s %s\n before %s %s %s", after, h.timer(), h.attachment(fuzzCluster), before, timer, attachment)
+		}
+	default:
+		h.t.Errorf("a hand-over was answered %v", resp)
 	}
 }
 
@@ -894,6 +941,15 @@ func fuzzSeeds() []fuzzSeed {
 			[2]byte{opLeaveFrom, podA}, [2]byte{opLeaveFrom, podB | otherEpochBit}),
 			[]string{"pod a Leave on a0, epoch 1: Left", "pod b Hello on b0: Session 2", "pod a Leave on a0, epoch 1: Fenced or refused \"\"",
 				"pod b Leave on b0, other pod's epoch: epoch 1: Fenced or refused \"\""}},
+		// A hand-over ends the session at once and is no goodbye: the
+		// other pod is granted one without waiting; the old session's
+		// hand-over is then Fenced, and the new session stays live.
+		{"AHandOverEndsTheSession", fuzzOps(hello(podA), newSnap(podA, 1, 0, 0), whole(podA), hello(podB),
+			[2]byte{opLeaveFrom, podA | handOverBit}, hello(podB), [2]byte{opLeaveFrom, podA | handOverBit},
+			[2]byte{opLeaveFrom, podB | otherEpochBit | handOverBit}, [2]byte{opPodRestart, podA}, hello(podA)),
+			[]string{"pod b Hello on b0: Busy", "pod a HandOver on a0, epoch 1: HandedOver", "pod b Hello on b0: Session 2",
+				"pod a HandOver on a0, epoch 1: Fenced or refused \"\"", "pod b HandOver on b0, other pod's epoch: epoch 1: Fenced or refused \"\"",
+				"pod a Hello on a1: Busy"}},
 		{"BusyIsNoSignOfLife", fuzzOps(hello(podA), minute, hello(podB), minute, hello(podB)),
 			[]string{"pod b Hello on b0: Busy", "pod b Hello on b0: Session 2"}},
 		{"LeaseHandover", fuzzOps(hello(podA), newSnap(podA, 2, 0, 0), whole(podA), hello(podB), past, hello(podB),

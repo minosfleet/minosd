@@ -59,3 +59,7 @@ Deployment is usually gone; a rollout or a node drain leaves it in place.
   cannot tell who deleted it.
 - The link's protocol model is unchanged: a goodbye is its session timer
   firing early, which the model allows.
+
+Later (2026-12-06): a pod that gives up the Lease without a goodbye now ends its
+session with a hand-over, which is not a goodbye
+([ADR-0112](0112-the-session-goes-with-the-lease.md)).
