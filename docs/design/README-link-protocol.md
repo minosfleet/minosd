@@ -643,10 +643,14 @@ side.
    machine's own schematic), and takes over a run that names one only in
    such a session. The agent reads a named schematic's content from the
    factory, checks it against the id and takes only official system
-   extensions.
+   extensions. With `upgrade_requests` the agent also says `upgrade_steps`
+   when it runs a request in steps; the hub records it the same way, gives
+   a request in step mode only to a session whose `Hello` said it, and
+   refuses step mode, a pause and a run without pauses through the API
+   (`agentCannotStep`) while the cluster's session has not said it.
 2. `ApplyPoll` answers `Upgrade(request, kind, to_version, machines,
    batch, drain, drain timeout, pause after the first worker, two control
-   planes, schematic, schematic override)` only to a session whose `Hello` said the manage mode and
+   planes, schematic, schematic override, pauses)` only to a session whose `Hello` said the manage mode and
    `upgrade_requests` (the word counts only while that session is the
    cluster's), under the setting `onRequest`, only when it gives no apply
    request or agent update and none of the cluster's is open; while an
@@ -691,17 +695,31 @@ side.
    `paused` report taken again clears the resume a caller gave before.
    A session that does not say `upgrade_requests` ends the request
    `agentLost` at its `Hello`, as before.
-3. A caller's resume of a paused request is given as `UpgradeResume(request)`
-   in the reply of the polls of the session the request was given to, until
-   the agent reports that it went on (`running`) or ended, and never once a
-   caller asked to cancel it. Without it a report that goes on from the
-   pause is refused. A late copy of a `running` report from before the
-   pause also takes the resume as taken; that fails toward waiting: the
-   paused agent says `paused` again and a caller resumes once more. A
-   resume whose session is gone is taken by nobody: the request ends
-   `agentLost` ten minutes after the agent last reported it.
+3. A caller's resume of a paused request is given as
+   `UpgradeResume(request, next)` in the reply of the polls of the session
+   the request was given to, until the agent reports that it went on
+   (`running`) or ended, and never once a caller asked to cancel it.
+   `next` is the step the agent named in its `paused` report (its machine
+   and part: `machine`, `control_plane_images` or `kubelet`), kept by the
+   hub; the agent takes a resume only for the step it waits before, and in
+   step mode never one that names no step. Without it a report that goes
+   on from the pause is refused. A late copy of a `running` report from
+   before the pause also takes the resume as taken; that fails toward
+   waiting: the paused agent says `paused` again and a caller resumes once
+   more. A resume whose session is gone is taken by nobody until a new
+   session takes the request over; a paused request is never ended by
+   time, unless a caller asked to cancel it (then `agentLost` after the
+   cancel's bound). **Pauses.** The hub says where the run pauses in the
+   offer and in every `UpgradeProgressTaken`: as asked (after the first
+   worker when the request asks it), after each step (step mode, set at
+   creation or by a caller's pause), or none (a caller's run without
+   pauses, which also resumes a paused request). The agent reads it at
+   each step's boundary; it pauses only between steps, with no node of the
+   request cordoned, no try pending and no machine in a step.
 4. `UpgradeProgress` reports the run: phase `running`, `paused` (only for
-   a request that asked for the pause) or `ended`; per machine its address,
+   a request that asked for the pause, runs in step mode or runs without
+   pauses; the hub answers the last by going on at once) or `ended`; a
+   `paused` report may name the next step (`next`), no other may; per machine its address,
    role, a state of the contract's closed list, a reason word, the version
    it ran, its start and end, and the installer's digest; at the end a
    reason word (none only when the report names every machine of the

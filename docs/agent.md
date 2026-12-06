@@ -359,7 +359,7 @@ and the drain above. The observe image holds none of it
   that moment, was taken by the hub in the session the request was given
   in, without a stop. Every change is reported, and the last report is
   sent again every 15 seconds while nothing changes, also while the run is
-  paused after its first worker. A report the hub answers with a stop (a
+  paused. A report the hub answers with a stop (a
   cancel through the API) ends the run after the machine it is on: up to
   its reboot the machine ends where it stands, installed and not
   rebooted, its node given back; from its reboot it runs to its end.
@@ -376,10 +376,29 @@ and the drain above. The observe image holds none of it
   pod land on any cordoned node, also one you are draining yourself: the
   drain of `kubectl drain` evicts it like any pod, and the scheduler may
   place its replacement there again.
-- **The resume** of a pause after the first worker comes in the reply of
-  the agent's poll, which the agent sends every 30 seconds while it runs a
-  request; a resume that comes before the run reaches its pause is kept
-  for it.
+- **The resume** of a pause comes in the reply of the agent's poll, which
+  the agent sends every 30 seconds while it runs a request; a resume that
+  comes before the run reaches its pause is kept for it. A paused report
+  names the step that waits (its machine, and `machine`,
+  `controlPlaneImages` or `kubelet`); the hub gives it back in the resume,
+  and the agent takes a resume only for the step it waits before.
+- **Steps.** The manage agent says in its Hello that it runs upgrade
+  requests in steps. Where the run pauses is the hub's word, in the offer
+  and in the answer to each report it takes; the agent reads it at each
+  step's boundary. In step mode it pauses after every step that ended
+  done, before the next, and takes workers one at a time. A step is a
+  machine whole (Talos), a machine's kubelet with its drain and uncordon
+  (Kubernetes), or, where a Kubernetes request moves every control plane's
+  static pods before any kubelet, one control plane's static pods and
+  kube-proxy field. The agent pauses only when no try of a configuration
+  is pending, no node it cordoned is still cordoned (nor one whose cordon
+  it could not give back, `nodeReplaced` or `cordonKept`) and no machine is
+  in a step, a control plane between its static pods and its kubelet
+  excepted; otherwise the next machine is skipped (`unexpected`) and the
+  request ends. A pause asked while a step runs lets it end whole. Nothing
+  in the agent ends a pause by time; a new session that takes a paused
+  request over pauses again before its first step, after finishing one it
+  finds under way.
 - **The fence.** A run changes no machine from 90 seconds after the last
   report the hub took was sent, until the hub takes another; at once when
   the session the request was given in is over, or this pod loses the

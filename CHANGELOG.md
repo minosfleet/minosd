@@ -5,6 +5,20 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+- Upgrade requests can run in steps. Made with `pauseAfterEachStep`, a
+  request pauses after every step that ended done and names the next one
+  (`nextStep`); `resume` lets exactly one step run. A step is one machine
+  for a Talos upgrade; for Kubernetes, one machine's kubelet with its
+  drain and uncordon, and, where the control planes' static pods move
+  first, one step per control plane for them. Workers go one at a time in
+  step mode. `POST .../upgrade-requests/{id}/pause` pauses a running
+  request after the step under way, and
+  `POST .../upgrade-requests/{id}/run-without-pauses` runs the rest
+  without pauses. While paused no node is cordoned by the request and no
+  change is under way, and nothing ends a pause by time: a paused request
+  no longer fails `agentLost` ten minutes after its agent went quiet; a
+  new session of the agent takes it over, still paused. Step mode needs an
+  agent of this release (409 `agentCannotStep` otherwise).
 - The README, the concepts page, the FAQ, SECURITY.md and the API's own
   description said that minosd runs no Talos upgrade and changes a cluster
   only through an apply. In the manage mode the agent also runs Talos
@@ -114,10 +128,16 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-- The store's schema moves to version 33 at the hub's start (two columns
+- The store's schema moves to version 34 at the hub's start (two columns
   of upgrade requests; the kind of an upgrade request may be `kubernetes`,
   which SQLite does by copying the table of upgrade requests; a column of
-  clusters).
+  clusters; then four columns of upgrade requests for step mode and a
+  column of clusters).
+- A hub process of an earlier release on schema 34 knows nothing of step
+  mode: a request it gives to the agent runs without the step mode's
+  pauses, and it ends a paused request `agentLost` ten minutes after its
+  agent went quiet. Run every hub process of one store on this release
+  before you use step mode.
 - Update every hub process before the agent: this release's manage agent
   runs upgrades of Kubernetes, and a hub of an earlier release refuses its
   reports that name the new states and reasons. A hub process of an earlier release on schema 33

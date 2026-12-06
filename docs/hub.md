@@ -1665,7 +1665,7 @@ to retry safely. Optional: `allowPreRelease` (a `toVersion` such as
 `v1.15.0-beta.1` is refused without it), `machineIds` and `workersAtOnce`
 as an apply request takes them, `drain` (`true`), `drainTimeoutSeconds`
 (600, from 60 to 3600), `pauseAfterFirstWorker` (`false`),
-`allowTwoControlPlanes` (`false`), and `schematic` with
+`pauseAfterEachStep` (`false`, step mode, below), `allowTwoControlPlanes` (`false`), and `schematic` with
 `schematicOverride` (`false`): the image factory schematic, 64 lowercase
 hex digits, of every chosen machine's installer instead of each machine's
 own, and the acknowledgement that machines whose own schematic differs
@@ -1688,6 +1688,7 @@ or 409 with a `conflict`:
 | `agentCannotUpgrade` | the agent has not said in its session that it runs upgrade requests: an agent of an earlier release, or a manage agent whose Deployment or rights `minosctl manage on` of this release has not written (its log says which) |
 | `agentCannotNameSchematic` | the request names a schematic and the agent has not said in its session that it takes one: an agent of an earlier release, which would install each machine's own; update the agent, or leave `schematic` out |
 | `agentCannotUpgradeKubernetes` | the request is of kind `kubernetes` and the agent has not said in its session that it runs that kind (an agent of an earlier release): update the agent, or upgrade Kubernetes with `talosctl upgrade-k8s` |
+| `agentCannotStep` | the request asks for step mode (or a pause, or a run without pauses) and the agent has not said in its session that it runs upgrades in steps: an agent of an earlier release; update the agent |
 | `requestOpen` | another upgrade request of the cluster is not finished |
 | `applyOpen` | an apply request of the cluster is not finished |
 | `agentUpdateOpen` | an agent update of the cluster is not finished |
@@ -1702,7 +1703,31 @@ deleting the cluster.
 `cancelRequested`. Canceling a canceled request returns it; one that ended
 otherwise gets 409 `ended`. `POST .../{id}/resume` takes a `paused`
 request back to `running`; any other, or a paused one a caller asked to
-cancel, gets 409 `notPaused`. The setting `apply` going to `report`
+cancel, gets 409 `notPaused`.
+
+**Steps.** A request made with `pauseAfterEachStep` runs in step mode:
+the agent pauses after every step that ended done, before the next, and
+names it (`nextStep`, while paused); `resume` lets exactly one step run.
+A step is one machine taken whole for kind `talos`; for kind `kubernetes`
+one machine's kubelet with its drain and uncordon, and, where every
+control plane's static pods move before any kubelet (several control
+planes, or the agent on a control plane), one step per control plane for
+them (`controlPlaneImages`). Workers go one at a time; the agent's own
+machine stays last. `POST .../{id}/pause` puts a running request into step
+mode: the step under way (or a batch of workers) ends whole and the
+request pauses before the next. `POST .../{id}/run-without-pauses` ends
+step mode and the pause after the first worker (`runsWithoutPauses`); a
+paused request goes on at once. Both answer 409 `ended` for a request that
+ended, `cancelRequested` for one a caller asked to cancel, and
+`agentCannotStep` when the agent has not said it runs steps (a pause of a
+request in step mode already, and a run without pauses of a paused
+request, do not need it). While paused no node is cordoned by the
+request, no drain runs and no change is tried. Nothing times out while a
+request is paused, also while its agent is away; a new session of the
+agent takes it over still paused, and pauses again before its first step,
+so a resume may have to be given again. A paused request holds its
+cluster: no other upgrade request, apply request or agent update is made
+there until it ends. The setting `apply` going to `report`
 cancels the cluster's open requests, and an agent that says it observes
 fails them (`agentObserves`).
 
@@ -1720,7 +1745,7 @@ the hub took a report of the request without asking it to stop; a cancel
 before that ends the request `canceled` at the agent's next poll, with
 nothing done. The agent reports each machine (its state, a reason word,
 the version it ran, its start and end, the digest of the installer it
-installed), its pause after the first worker and its end; an end is
+installed), its pauses with the step that waits, and its end; an end is
 `done` only when the report names every machine of the request, each
 `done` or `alreadyAt`. A request the agent refused before any machine
 changed (`pathRefused`, `signatureRefused`, `refused`) carries the agent's
@@ -1734,9 +1759,9 @@ back, and answers the older one as taken. A machine done whose node stays
 cordoned says `nodeReplaced` (the Node at its address is not the one the
 request cordoned) or `cordonKept` (an agent of an earlier release did not
 say which Node it cordoned): uncordon it with `kubectl` once checked. A `resume` reaches a paused agent in the reply of
-its next poll in that session; if the session is gone nothing takes it,
-and the request fails `agentLost` ten minutes after the agent last
-reported it. A request still `pending` after thirty minutes fails
+its next poll in that session; if the session is gone nothing takes it
+until a new session of the agent takes the request over. A paused request
+never fails `agentLost` by time unless a caller asked to cancel it. A request still `pending` after thirty minutes fails
 `notTaken` before it is ever given, so that one made long ago is never run
 by surprise (an agent may be given a request up to thirty minutes after it
 was made, and begin it up to ten minutes later); one given to the agent
