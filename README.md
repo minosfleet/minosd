@@ -36,14 +36,21 @@ minosd works in two modes, chosen per cluster by its owner, in the cluster:
   and upgrades ([the manage mode](docs/agent.md#the-manage-mode)). In
   the manage mode the agent also runs Talos upgrade requests, which drain
   and reboot the machines one at a time
-  ([upgrade requests](docs/agent.md#upgrade-requests)), and updates of
-  itself to an image this project's release signed.
+  ([upgrade requests](docs/agent.md#upgrade-requests)), Kubernetes
+  upgrade requests, which move the control planes' static pods, the
+  kube-proxy field and every kubelet to a newer Kubernetes version
+  ([upgrades of Kubernetes](docs/agent.md#upgrades-of-kubernetes)), and
+  updates of itself to an image this project's release signed.
 
 The risk of the manage mode, stated plainly: in the manage mode whoever
 controls the hub can change that cluster's configuration, within those
 fields, and can upgrade Talos on its machines, rebooting them, as with
-any management system. A compromised hub can then change
-it. The cluster's secrets still never leave it. The owner takes the grant
+any management system. It can also move the control planes' static pods
+(API server, controller manager, scheduler), the kube-proxy field and
+every kubelet to another Kubernetes version, of the same or the next
+minor and never a lower one, restarting them and draining nodes; the
+signatures of these Kubernetes images are not checked. A compromised hub
+can then change it. The cluster's secrets still never leave it. The owner takes the grant
 back with one command, `minosctl manage off`, also when the hub is gone.
 In the observe mode a compromised hub can change nothing.
 
@@ -112,9 +119,10 @@ The documentation for the people who run the clusters starts at
 The main ones. The full list, with the reasons, is in
 [docs/limits.md](docs/limits.md).
 
-- No cluster creation, no SideroLink, no Kubernetes upgrades through
-  minosd, and no Terraform provider yet. Talos upgrades run in the manage
-  mode only, with a factory installer
+- No cluster creation, no SideroLink, and no Terraform provider yet.
+  Talos and Kubernetes upgrades run in the manage mode only; a Talos
+  upgrade only with a factory installer, a Kubernetes upgrade without the
+  manifests sync, which stays `talosctl upgrade-k8s`
   ([limits](docs/limits.md#what-this-version-does-not-do)). The API is shaped so that
   a provider can be built on it
   ([limits](docs/limits.md#what-this-version-does-not-do)).

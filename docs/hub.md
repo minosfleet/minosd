@@ -1631,10 +1631,13 @@ controller manager and scheduler); it installs nothing and reboots no
 machine. It does not sync the bootstrap manifests (kube-proxy, CoreDNS,
 the RBAC that `talosctl upgrade-k8s` applies): after a request of this
 kind ends `done`, run `talosctl upgrade-k8s --to <toVersion>` for them.
-No agent of this release says that it runs this kind: the hub records
-the word of a later agent and until then refuses every request of the
-kind with the conflict `agentCannotUpgradeKubernetes`, and never gives
-one to a session that has not said it, also as a takeover. Before it
+The manage agent of this release says that it runs this kind
+([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)); the hub
+refuses a request of the kind with the conflict
+`agentCannotUpgradeKubernetes` while the cluster's agent has not said it
+(an agent of an earlier release; an agent in the observe mode is answered
+`agentObserves` first), and never
+gives one to a session that has not said it, also as a takeover. Before it
 takes one, the hub judges the request from the cluster's view (422 with a
 `rule`): `versionsUnknown` (the view is not current, it names no control
 plane, or a machine's
@@ -1684,7 +1687,7 @@ or 409 with a `conflict`:
 | `agentObserves` | the agent said observe in its last Hello, or never said a mode |
 | `agentCannotUpgrade` | the agent has not said in its session that it runs upgrade requests: an agent of an earlier release, or a manage agent whose Deployment or rights `minosctl manage on` of this release has not written (its log says which) |
 | `agentCannotNameSchematic` | the request names a schematic and the agent has not said in its session that it takes one: an agent of an earlier release, which would install each machine's own; update the agent, or leave `schematic` out |
-| `agentCannotUpgradeKubernetes` | the request is of kind `kubernetes` and the agent has not said in its session that it runs that kind (no agent of this release does): upgrade Kubernetes with `talosctl upgrade-k8s` |
+| `agentCannotUpgradeKubernetes` | the request is of kind `kubernetes` and the agent has not said in its session that it runs that kind (an agent of an earlier release): update the agent, or upgrade Kubernetes with `talosctl upgrade-k8s` |
 | `requestOpen` | another upgrade request of the cluster is not finished |
 | `applyOpen` | an apply request of the cluster is not finished |
 | `agentUpdateOpen` | an agent update of the cluster is not finished |
@@ -1858,11 +1861,13 @@ whether the Talos of every machine supports the version (`supported`,
 `notSupported`, `targetUnknown` for a Talos newer than the hub's tables,
 `machineVersionUnknown`), `etcd` passes two control planes (nothing is
 rebooted), and `agent` also needs the agent's word for this kind
-(`agentCannotUpgradeKubernetes`). `notChecked` names `removedApis` and
-`disruptionBudgets`, which the agent is to check, and `removedFlags` and
-`imageSignatures`, which nobody in minosd checks: flags of the
-configuration that the version removed, and the signatures of the
-Kubernetes images.
+(`agentCannotUpgradeKubernetes`). `notChecked` names
+`disruptionBudgets`, which hold the agent's drain when the request drains,
+and `removedApis`, `removedFlags` and `imageSignatures`, which nobody in
+minosd checks: objects of APIs the version removes (the agent has no right
+to list every kind of object), flags of the configuration that the version
+removed, and the signatures of the Kubernetes images. `talosctl upgrade-k8s
+--to <version> --dry-run` shows the first two.
 
 ## A cluster's settings
 

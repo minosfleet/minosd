@@ -16,7 +16,16 @@ built.
   manage mode on**, in the cluster. In the default observe mode the hub
   delivers no configuration and the agent changes no machine
   ([the agent](agent.md#what-it-may-do)).
-- **No upgrades of Kubernetes through minosd.** The manage mode applies
+- **Kubernetes upgrades move the image fields only.** The manage agent
+  moves the components' and kubelets' images
+  ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)); the
+  bootstrap manifests (kube-proxy's DaemonSet, CoreDNS, the network) stay
+  as they are until you run `talosctl upgrade-k8s --to <version>`. Objects
+  of APIs the version removes, flags it removes and the images'
+  signatures are not checked. A component's image pinned by digest, or
+  not set in the configuration, refuses the request. A control plane's
+  change waits on its static pod; workloads are not read.
+- **Upgrades through the manage mode only.** The manage mode applies
   only what Talos changes on a running machine without a reboot
   ([the manage mode](agent.md#the-manage-mode)). Talos upgrades, with their
   reboots, run only as upgrade requests, which the manage agent runs one
@@ -36,7 +45,11 @@ built.
   address keeps its cordon (`nodeReplaced`), and so does a node an agent
   of an earlier release cordoned in a run this release takes over
   (`cordonKept`): uncordon it with `kubectl uncordon` once checked
-  ([upgrade requests](agent.md#upgrade-requests)). Reports of an agent of
+  ([upgrade requests](agent.md#upgrade-requests)). In a Kubernetes
+  upgrade with the drain, a machine whose kubelet was tried and did not
+  end done (`tryRolledBack`, `rollbackNotSeen`) keeps its node cordoned
+  too: the kubelet is not known to be healthy
+  ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)). Reports of an agent of
   an earlier release carry no number, and the hub takes them in the order
   they come, as that release did.
 - **No cluster creation and no SideroLink.** Both come later
@@ -63,8 +76,14 @@ not switch it on in production yet.
   read it cannot remove them either; on a machine without one (a
   stock-looking machine, amd64 or not, extensions without a schematic), an
   acknowledged override installs official extensions only and drops
-  whatever else the image carried. The cluster's secrets still never
-  leave it.
+  whatever else the image carried. Through an upgrade request of kind
+  kubernetes it can move the control planes' static pods (API server,
+  controller manager, scheduler), the kube-proxy field and every kubelet
+  to another Kubernetes version, of the same or the next minor and never a
+  lower one, restarting them and draining nodes. The signatures of these
+  Kubernetes images are not checked: the agent keeps each image's registry
+  and repository as the machine's configuration names them and takes only
+  the version from the hub. The cluster's secrets still never leave it.
   `minosctl manage off`, or deleting the Role, RoleBinding, ClusterRole
   and ClusterRoleBinding `minosd-agent-manage` and applying `agent.yaml`
   again, takes the grant

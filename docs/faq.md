@@ -241,9 +241,14 @@ the extra arguments of the control plane's components), one machine at a
 time in Talos's try mode behind health gates; an apply refuses secrets,
 the machine's CAs, its own access, installs and upgrades. The agent also
 runs Talos upgrade requests, which drain and reboot the machines one at a
-time ([upgrade requests](agent.md#upgrade-requests)), and updates itself
-to an image this project's release signed. Whoever controls the hub can
-then change the cluster within those fields and upgrade its Talos. `minosctl manage off`
+time ([upgrade requests](agent.md#upgrade-requests)), runs Kubernetes
+upgrade requests ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)),
+and updates itself to an image this project's release signed. Whoever
+controls the hub can then change the cluster within those fields, upgrade
+its Talos, and move the control planes' static pods, the kube-proxy field
+and every kubelet to another Kubernetes version, of the same or the next
+minor and never a lower one, restarting them and draining nodes; the
+signatures of these Kubernetes images are not checked. `minosctl manage off`
 takes it back, also when the hub is gone, and so does detach. *Built*,
 experimental ([the agent's manage mode](agent.md#the-manage-mode),
 [apply requests](hub.md#apply-requests),
