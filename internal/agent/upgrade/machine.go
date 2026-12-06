@@ -71,13 +71,17 @@ func (r *run) execute(ctx context.Context) Report {
 	}
 	size := r.req.batchSize(chosenWorkers)
 	for at := 0; at < len(workers); {
+		if !r.hold(ctx, workers[at]) {
+			return r.finish()
+		}
 		n := size
-		if workersDone == 0 || r.pauses() == PausesEachStep {
-			// The first worker goes alone, and in the step mode each.
+		if workersDone == 0 || r.word == PausesEachStep {
+			// The first worker goes alone, and in the step mode each, as
+			// the hub said it at this boundary.
 			n = 1
 		}
 		group := workers[at:min(at+n, len(workers))]
-		if !r.hold(ctx, group[0]) || !r.begin(ctx, group[0]) || !r.before(ctx, group[0]) {
+		if !r.begin(ctx, group[0]) || !r.before(ctx, group[0]) {
 			return r.finish()
 		}
 		if !r.batch(ctx, group) {
@@ -141,17 +145,32 @@ func (r *run) inFlight(en *entry) bool {
 // when the request asks for it, it was not resumed and the run pauses as
 // asked. Never before a step in flight: the pause comes after it. false
 // stops the run.
+//
+// Where the run pauses is read once at each boundary, into word, after a
+// report made at the boundary was taken (Proceed): the hub's word comes in
+// the answer to a report taken, so a pause asked while the step before
+// ran is seen before the next step or batch begins. The batch that
+// follows is sized on that word.
 func (r *run) hold(ctx context.Context, en *entry) bool {
 	return r.holdPart(ctx, en, r.partOf(en))
 }
 
 func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
 	if r.inFlight(en) {
+		r.word = r.pauses()
 		return true
+	}
+	if ctx.Err() == nil && r.ctl.Proceed != nil {
+		if err := r.ctl.Proceed(ctx); err != nil {
+			r.stopAll(ReasonCanceled)
+			return false
+		}
+		r.heard = true
 	}
 	first, stepped := r.firstDue, r.stepped
 	r.firstDue, r.stepped = false, true
 	p := r.pauses()
+	r.word = p
 	switch {
 	case p == PausesEachStep && stepped:
 	case first && p == PausesAsAsked && r.req.PauseAfterFirstWorker && !r.req.Resumed:
@@ -169,6 +188,8 @@ func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
 		}
 		return false
 	}
+	// After the resume the next step begins on a report taken since.
+	r.heard = false
 	r.mu.Lock()
 	r.phase = PhasePaused
 	r.next = &Step{Machine: en.addr, Part: part}
@@ -229,9 +250,12 @@ func between(s State) bool {
 
 // begin says whether the next machine, or batch, may begin: the run is not
 // called off and Proceed lets it. Otherwise every machine not begun is
-// skipped, canceled.
+// skipped, canceled. A Proceed that returned at this boundary, before the
+// word was read (hold), with no pause since, is not asked again.
 func (r *run) begin(ctx context.Context, en *entry) bool {
-	if ctx.Err() == nil && r.ctl.Proceed != nil {
+	heard := r.heard
+	r.heard = false
+	if !heard && ctx.Err() == nil && r.ctl.Proceed != nil {
 		if err := r.ctl.Proceed(ctx); err != nil {
 			r.stopAll(ReasonCanceled)
 			return false

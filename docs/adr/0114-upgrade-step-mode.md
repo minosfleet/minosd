@@ -35,9 +35,12 @@ rebooted.
   Cancel is unchanged. A pause asked while a step (or a batch of workers)
   is under way lets it end whole first.
 - **Where the run pauses is the hub's word.** The hub sends it in the offer
-  and in the answer to every report it takes (as with a stop); the agent
-  reads it at each step's boundary, after a report taken since that
-  boundary began. A word the agent does not know keeps the last one.
+  and in the answer to every report it takes (as with a stop). The agent
+  reads it once at each step's boundary, after a report it made there,
+  once the step before ended, was taken: a pause asked while that step ran
+  is seen before the next step or batch begins, and the next batch of
+  workers is sized on that word. A word the agent does not know keeps the
+  last one.
 - **The pause names its step.** A paused report names the next step
   (machine and part); the hub keeps it, shows it as `nextStep`, and gives
   it back in the resume. The agent takes a resume only for the step it

@@ -95,6 +95,11 @@ type run struct {
 	// the next. firstDue says that the pause after the first worker is due
 	// before the next step. Used by the run's goroutine only.
 	stepped, firstDue bool
+	// word is where the run pauses as it was read at the last boundary
+	// (hold); heard says that Proceed returned there, after which nothing
+	// waited. Used by the run's goroutine only.
+	word  Pauses
+	heard bool
 }
 
 // Run runs the request on the machines of the cluster and returns the
