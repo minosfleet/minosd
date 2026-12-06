@@ -1098,18 +1098,20 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 	if own != nil {
 		cps = append(cps, own)
 	}
-	if !changes || (len(cps) < 2 && own == nil) {
-		return true
-	}
 	// A control plane the session taken over left between its static pods
 	// and its kubelet, keeping what it runs with every field but its
 	// kubelet at the target, had its static pods' step: it waits for its
-	// kubelet's. Taking the step again would report it moving, which a
-	// pause the hub holds refuses.
+	// kubelet's, also when no static pod is left to move first. Taking it
+	// as a step in flight would move its kubelet before a pause the hub
+	// holds, and taking the static pods' step again would report it
+	// moving, which that pause refuses.
 	for _, en := range cps {
 		if len(r.req.Last) > 0 && en.clean && between(en.step.State) && imagesAt(en) {
 			en.imagesDone = true
 		}
+	}
+	if !changes || (len(cps) < 2 && own == nil) {
+		return true
 	}
 	for _, en := range cps {
 		if en.imagesDone {

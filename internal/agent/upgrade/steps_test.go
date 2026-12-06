@@ -407,3 +407,117 @@ func TestAKubernetesTakeoverBetweenTheImagesAndTheKubeletsPausesFirst(t *testing
 		t.Errorf("a pause held: %v", w.held)
 	}
 }
+
+// atVersion sets the machine's static pods and kube-proxy (images), and its
+// kubelet (kubelet), to the version v, kept and running.
+func atVersion(c *cluster, addr, v string, images, kubelet bool) {
+	m := c.m(addr)
+	if images {
+		for f, img := range map[string]string{"apiServer": "registry.k8s.io/kube-apiserver:", "controllerManager": "registry.k8s.io/kube-controller-manager:",
+			"scheduler": "registry.k8s.io/kube-scheduler:", "kubeProxy": "registry.k8s.io/kube-proxy:"} {
+			m.kc.active[f] = img + v
+			m.kc.stored[f] = img + v
+		}
+	}
+	if kubelet {
+		m.kc.active["kubelet"] = "ghcr.io/siderolabs/kubelet:" + v
+		m.kc.stored["kubelet"] = "ghcr.io/siderolabs/kubelet:" + v
+	}
+	m.kc.run(m, c.clock)
+}
+
+// A Kubernetes request in steps on two control planes, taken over while
+// the second one waits between its static pods and its kubelet, the first
+// done and the agent's new pod on a worker: no static pod is left to move
+// first, and the run still pauses before that control plane's kubelet,
+// with nothing tried, cordoned or reported moving before the resume.
+func TestAKubernetesTakeoverWithNoStaticPodLeftPausesFirst(t *testing.T) {
+	c := newKubeCluster(2, 1, k8sFrom)
+	atVersion(c, "10.0.0.10", k8sTo, true, true)
+	atVersion(c, "10.0.0.11", k8sTo, true, false)
+	r := kreq(k8sTo)
+	r.Drain, r.DrainTimeout = true, 10*time.Minute
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: k8sFrom, Started: c.now(), Ended: c.now()},
+		{Machine: "10.0.0.11", ControlPlane: true, State: SettingKubeProxy, FromVersion: k8sFrom, Started: c.now()},
+		{Machine: "10.0.1.10", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	var moved []string
+	tries, cordons := -1, -1
+	w.onResume = func(n int) {
+		if n != 1 {
+			return
+		}
+		tries, cordons = len(c.tries()), len(c.written("cordon"))
+		w.reps.mu.Lock()
+		defer w.reps.mu.Unlock()
+		for _, rep := range w.reps.all {
+			for _, m := range rep.Machines {
+				if m.Machine == "10.0.0.11" && m.State != SettingKubeProxy {
+					moved = append(moved, m.Machine+" "+string(m.State))
+				}
+			}
+		}
+	}
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, w.control())
+	if rep.End != "" {
+		t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	if len(w.at) == 0 || stepsOf(w.at)[0] != "kubelet 10.0.0.11" {
+		t.Errorf("paused before %v, want the kubelet of 10.0.0.11 first", stepsOf(w.at))
+	}
+	if len(moved) > 0 {
+		t.Errorf("reported in another state before the first resume: %v", moved)
+	}
+	if tries != 0 || cordons != 0 {
+		t.Errorf("before the first resume: %d tries, %d cordons", tries, cordons)
+	}
+	if len(w.held) > 0 {
+		t.Errorf("a pause held: %v", w.held)
+	}
+}
+
+// The released pause after the first worker, a Kubernetes request on two
+// control planes, taken over after that pause was reached: the second
+// control plane waits between its static pods and its kubelet, and the
+// agent's new pod is on a worker or on the control plane already done.
+// Nothing is tried or cordoned before the resume.
+func TestAKubernetesTakeoverAfterTheFirstWorkerMovesNothingBeforeTheResume(t *testing.T) {
+	for _, own := range []string{"10.0.1.11", "10.0.0.10"} {
+		t.Run(own, func(t *testing.T) {
+			c := newKubeCluster(2, 2, k8sFrom)
+			atVersion(c, "10.0.0.10", k8sTo, true, true)
+			atVersion(c, "10.0.0.11", k8sTo, true, false)
+			atVersion(c, "10.0.1.10", k8sTo, false, true)
+			r := kreq(k8sTo)
+			r.Drain, r.DrainTimeout = true, 10*time.Minute
+			r.PauseAfterFirstWorker = true
+			r.Last = []MachineStep{
+				{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: k8sFrom, Started: c.now(), Ended: c.now()},
+				{Machine: "10.0.0.11", ControlPlane: true, State: SettingKubeProxy, FromVersion: k8sFrom, Started: c.now()},
+				{Machine: "10.0.1.10", State: Done, FromVersion: k8sFrom, Started: c.now(), Ended: c.now()},
+				{Machine: "10.0.1.11", State: Pending},
+			}
+			pauses, tries, cordons := 0, -1, -1
+			ctl := Control{Resume: func(context.Context) error {
+				if pauses == 0 {
+					tries, cordons = len(c.tries()), len(c.written("cordon"))
+				}
+				pauses++
+				return nil
+			}}
+			rep := kubeEngine(t, c, own).Run(context.Background(), r, ctl)
+			if rep.End != "" {
+				t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
+			}
+			if pauses != 1 {
+				t.Errorf("paused %d times, want once", pauses)
+			}
+			if tries != 0 || cordons != 0 {
+				t.Errorf("before the resume: %d tries, %d cordons", tries, cordons)
+			}
+		})
+	}
+}
