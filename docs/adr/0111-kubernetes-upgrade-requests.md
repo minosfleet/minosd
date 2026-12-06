@@ -86,8 +86,8 @@ answers 404.
   offline hub is given the file.
 - The cluster is judged as a whole: `wouldDowngrade` and `skipsMinor`
   count machines a request does not reach, so a machine more than one
-  minor behind the others cannot be moved by a request; `talosctl
-  upgrade-k8s` brings them together. Judging only the reached machines
+  minor behind the others cannot be moved by a request; the owner brings
+  them within one minor of each other outside minosd first. Judging only the reached machines
   needs the skew rule (no kubelet newer than an apiserver) checked per
   request against the control planes left out; it waits for the agent's
   engine.

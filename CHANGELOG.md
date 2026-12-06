@@ -84,7 +84,7 @@ Each release upgrades in place from the previous one. Every version has
 - Update every hub process before an agent that runs upgrades of
   Kubernetes exists. A hub process of an earlier release on schema 33
   fails every apply poll of a cluster while a request of kind
-  `kubernetes` is pending there.
+  `kubernetes` is pending or sent there.
 - The hub reads `https://dl.k8s.io/release/stable-1.N.txt` (HTTPS) when
   someone reads the Kubernetes upgrade targets: an egress rule of your own
   must let it, or set `--kubernetes-release-url` to a mirror, or give the
