@@ -204,7 +204,7 @@ model AgentUpdate {
   @maxLength(512)
   fromImage: string;
 
-  /** The hub's manage image (`agent-manage-image`) when the update was asked for. */
+  /** The manage image the hub handed out when the update was asked for: its `agent-manage-image`, or the image of its own release. */
   @visibility(Lifecycle.Read)
   @maxLength(512)
   toImage: string;
@@ -268,7 +268,7 @@ enum AgentUpdateConflict {
    */
   imageUnknown,
 
-  /** This hub has no manage image configured (`agent-manage-image`). */
+  /** This hub has no manage image: no `agent-manage-image` setting and none of its own release yet (a build of no release, or its signature not yet read). */
   noManageImage,
 
   /** The agent runs the hub's manage image already. */

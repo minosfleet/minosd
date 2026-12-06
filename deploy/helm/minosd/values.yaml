@@ -68,17 +68,25 @@ hub:
   # below agentSilence.
   agentStale: 2m
   agentSilence: 3m
-  # Attach links (docs/hub.md, "Attach links"). agentImage is the agent's
-  # image pinned by digest, registry/name[:tag]@sha256:<64 hex>; empty: the
-  # hub makes no attach link. publicTLSPin is sha256//<base64> of the public
-  # key of the certificate at publicURL, for TLS that ends in front of the
-  # hub (it counts over the pin of tls.existingSecret). publicTLSTrusted:
-  # that certificate is trusted by the default authorities of the machines
-  # that fetch links. agentManageImage is the agent's image of the manage
-  # mode, pinned by digest the same way: the console names it in the owner's
-  # command that switches an agent to manage; empty: the owner writes it.
+  # The agent's images the hub hands to clusters (docs/hub.md, "The agent's
+  # images"). Empty, the default: the images of the hub's own release,
+  # ghcr.io/minosfleet/minosd-agent and minosd-agent-manage at the hub's
+  # version, which the hub resolves to digests and whose release signatures
+  # it checks at its start (the default egress rule, TCP 443, lets it reach
+  # ghcr.io). agentRegistry: a mirror that holds those names and tags,
+  # registry/path. agentImage and agentManageImage override, each pinned by
+  # digest, registry/name[:tag]@sha256:<64 hex>; an override of an older
+  # release than the hub is handed out as set, and the hub warns about it.
+  # An upgrade with --reuse-values keeps an override of an earlier install:
+  # upgrade with --reset-then-reuse-values.
   agentImage: ""
   agentManageImage: ""
+  agentRegistry: ""
+  # Attach links (docs/hub.md, "Attach links"). publicTLSPin is
+  # sha256//<base64> of the public key of the certificate at publicURL, for
+  # TLS that ends in front of the hub (it counts over the pin of
+  # tls.existingSecret). publicTLSTrusted: that certificate is trusted by
+  # the default authorities of the machines that fetch links.
   publicTLSPin: ""
   publicTLSTrusted: false
   logLevel: info
@@ -248,7 +256,8 @@ networkPolicy:
     # probes pass without a rule depends on the network plugin.
     ops: []
   # Egress rules (NetworkPolicyEgressRule). The defaults allow DNS and
-  # HTTPS (the identity provider) to any address.
+  # HTTPS to any address: the identity provider, the Talos image factory,
+  # and ghcr.io for the agent's images and their signatures.
   egress:
     - ports:
         - protocol: UDP

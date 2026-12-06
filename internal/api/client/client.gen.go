@@ -2870,13 +2870,20 @@ type Actor struct {
 // ActorKind defines model for ActorKind.
 type ActorKind string
 
-// AgentImages The images of the agent this hub was given, each pinned by digest; a field is absent when the hub was not given it.
+// AgentImages The images of the agent this hub hands out, each pinned by digest: its settings, or the images of its own release once their signatures are checked; a field is absent when the hub has no such image.
 type AgentImages struct {
-	// AgentImage The agent's image of the observe mode, the hub's `agent-image`: what attach links serve.
+	// AgentImage The agent's image of the observe mode, what attach links serve: the hub's `agent-image` when it
+	// is set, otherwise the image of the hub's own release once the hub has checked its signature.
 	AgentImage *string `json:"agentImage,omitempty"`
 
-	// AgentManageImage The agent's image of the manage mode, the hub's `agent-manage-image`.
+	// AgentManageImage The agent's image of the manage mode: the hub's `agent-manage-image` when it is set, otherwise
+	// the image of the hub's own release once the hub has checked its signature.
 	AgentManageImage *string `json:"agentManageImage,omitempty"`
+
+	// OlderSettings The hub's settings (`agent-image`, `agent-manage-image`) whose image is signed as an older
+	// release than the hub: the hub hands it out as set, and clearing the setting lets it hand out
+	// its own. Absent when there is none.
+	OlderSettings *[]string `json:"olderSettings,omitempty"`
 }
 
 // AgentMode What the agent may do in the cluster, as it said in its last session. The owner sets it on the
@@ -2923,7 +2930,7 @@ type AgentUpdate struct {
 	// State Where an agent update is.
 	State AgentUpdateState `json:"state"`
 
-	// ToImage The hub's manage image (`agent-manage-image`) when the update was asked for.
+	// ToImage The manage image the hub handed out when the update was asked for: its `agent-manage-image`, or the image of its own release.
 	ToImage string `json:"toImage"`
 
 	// UpdatedAt When the state last changed.
@@ -7008,7 +7015,7 @@ type ClientInterface interface {
 
 	// GetAgentImages performs a GET /api/v1alpha1/agent-images (the `GetAgentImages` operationId) request.
 	//
-	// Read the agent's images this hub was given: the observe image and the manage image, for the
+	// Read the agent's images this hub hands out: the observe image and the manage image, for the
 	// owner's commands that install or switch the agent. They hold no secret and are the same for
 	// every cluster.
 	GetAgentImages(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -7866,7 +7873,7 @@ type ClientInterface interface {
 
 // GetAgentImages performs a GET /api/v1alpha1/agent-images (the `GetAgentImages` operationId) request.
 //
-// Read the agent's images this hub was given: the observe image and the manage image, for the
+// Read the agent's images this hub hands out: the observe image and the manage image, for the
 // owner's commands that install or switch the agent. They hold no secret and are the same for
 // every cluster.
 func (c *Client) GetAgentImages(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -15293,7 +15300,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetAgentImagesWithResponse performs a GET /api/v1alpha1/agent-images (the `GetAgentImages` operationId) request.
 	//
-	// Read the agent's images this hub was given: the observe image and the manage image, for the
+	// Read the agent's images this hub hands out: the observe image and the manage image, for the
 	// owner's commands that install or switch the agent. They hold no secret and are the same for
 	// every cluster.
 	//
@@ -23805,7 +23812,7 @@ func (r ReplaceUserResponse) ContentType() string {
 
 // GetAgentImagesWithResponse performs a GET /api/v1alpha1/agent-images (the `GetAgentImages` operationId) request.
 //
-// Read the agent's images this hub was given: the observe image and the manage image, for the
+// Read the agent's images this hub hands out: the observe image and the manage image, for the
 // owner's commands that install or switch the agent. They hold no secret and are the same for
 // every cluster.
 //

@@ -178,7 +178,7 @@ export const getGetAgentImagesUrl = () => {
 }
 
 /**
- * Read the agent's images this hub was given: the observe image and the manage image, for the
+ * Read the agent's images this hub hands out: the observe image and the manage image, for the
  * owner's commands that install or switch the agent. They hold no secret and are the same for
  * every cluster.
  */
@@ -227,7 +227,7 @@ export type GetAgentImagesQueryError = Problem
 
 
 /**
- * Read the agent's images this hub was given: the observe image and the manage image, for the
+ * Read the agent's images this hub hands out: the observe image and the manage image, for the
  * owner's commands that install or switch the agent. They hold no secret and are the same for
  * every cluster.
  */
@@ -242,7 +242,7 @@ export function useGetAgentImages<TData = Awaited<ReturnType<typeof getAgentImag
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Read the agent's images this hub was given: the observe image and the manage image, for the
+ * Read the agent's images this hub hands out: the observe image and the manage image, for the
  * owner's commands that install or switch the agent. They hold no secret and are the same for
  * every cluster.
  */
@@ -257,7 +257,7 @@ export function useGetAgentImages<TData = Awaited<ReturnType<typeof getAgentImag
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Read the agent's images this hub was given: the observe image and the manage image, for the
+ * Read the agent's images this hub hands out: the observe image and the manage image, for the
  * owner's commands that install or switch the agent. They hold no secret and are the same for
  * every cluster.
  */
@@ -266,7 +266,7 @@ export function useGetAgentImages<TData = Awaited<ReturnType<typeof getAgentImag
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Read the agent's images this hub was given: the observe image and the manage image, for the
+ * Read the agent's images this hub hands out: the observe image and the manage image, for the
  * owner's commands that install or switch the agent. They hold no secret and are the same for
  * every cluster.
  */

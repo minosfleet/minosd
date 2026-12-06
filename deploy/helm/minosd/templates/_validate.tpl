@@ -33,6 +33,11 @@ development install.
 {{- fail (printf "minosd: hub.%s %q is not pinned by digest; write it as registry/name[:tag]@sha256:<64 hex>, or leave it empty (the hub refuses an agent image without a digest too)" $key $ref) -}}
 {{- end -}}
 {{- end -}}
+{{- with .Values.hub.agentRegistry -}}
+{{- if not (regexMatch "^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+$" .) -}}
+{{- fail (printf "minosd: hub.agentRegistry %q is not a registry and a path; write it as registry.example/minosfleet, with no scheme, tag or trailing slash" .) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 

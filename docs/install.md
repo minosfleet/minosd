@@ -12,7 +12,9 @@ chart, all signed while the repository is public (see
 | the chart | `oci://ghcr.io/minosfleet/charts/minosd`, version `X.Y.Z` |
 
 Each image is for `linux/amd64` and `linux/arm64`. Use them by digest: the
-chart of a release already names all three by digest.
+chart of a release names the hub's image by digest, and the hub hands out
+the agent images of its own release by digest once their signatures
+verify.
 
 The hub is one static binary (see [the hub](hub.md)). It runs as a process
 on a machine, in a container, or in Kubernetes with the Helm chart in
@@ -177,9 +179,10 @@ Edit `minosd.json` before it is installed. It is the JSON file of
 - `bootstrap-admin-subject` is your subject at the provider, for
   [the first admin](#the-first-admin); it is removed once the role
   bindings are made.
-- For attach links from the console, add `agent-image` (and
-  `agent-manage-image` for the manage mode): the agent's images of the same
-  release by digest, as the release notes give them.
+- The hub hands out the agent's images of its own release, whose
+  signatures it checks ([the hub](hub.md#the-agents-images)): it needs
+  HTTPS to `ghcr.io`, or a mirror in `agent-registry`. Set `agent-image`
+  and `agent-manage-image` only for images of your own.
 
 ### Install
 
@@ -364,10 +367,10 @@ a token, and a NetworkPolicy. It needs Kubernetes 1.34 or later. With your
 own PostgreSQL ([below](#postgresql)) it can run the roles as separate
 Deployments, with more replicas of the API and the jobs.
 
-The chart of a release names the hub's image and both agent images of
-that release by digest (`image.digest`, `hub.agentImage`,
-`hub.agentManageImage`); the chart in the tree names none, and is for
-building your own. The least an install of a release needs:
+The chart of a release names the hub's image of that release by digest
+(`image.digest`); the hub hands out the agent images of its own release,
+whose signatures it checks itself ([the hub](hub.md#the-agents-images)).
+The chart in the tree names no image, and is for building your own. The least an install of a release needs:
 
 ```yaml
 # values.yaml
@@ -387,25 +390,27 @@ kubectl create namespace minosd
 kubectl -n minosd create secret generic minosd-oidc --from-file=client-secret=./client-secret
 pulled=$(helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z 2>&1)
 grep -qx 'Digest: sha256:<the chart digest in the release notes>' <<<"$pulled" || exit 1
-# verify that digest and the images the chart names: docs/release.md, "Verifying a release"
+# verify that digest and the hub's image the chart names: docs/release.md, "Verifying a release"
 helm install minosd ./minosd-X.Y.Z.tgz -n minosd -f values.yaml
 ```
 
 The chart is read from the registry once, by `helm pull`, and the file
 that was verified is the one installed: installing from the tag again
 could install another chart than the one verified. The signed chart is
-what binds the image names to digests; trust the agent images it names
-([releases](release.md#verifying-a-release)).
+what binds the hub's image name to its digest
+([releases](release.md#verifying-a-release)); the hub binds the agent
+images to digests by their signatures.
 
 The images must be pullable without a credential: a cluster that cannot
 pull them shows `ImagePullBackOff`, for the hub and for the agent alike,
 and attach gives the agent no `imagePullSecrets`. If a package of a
 release is not public, mirror the images into a registry your clusters
-can read and set the three image values to the mirror, by the same
-digests. To install the chart of
+can read, with their tags and signatures, set `image.repository` to the
+hub's mirror and `hub.agentRegistry` to the agents' (registry and path). To install the chart of
 the tree instead (`helm install minosd deploy/helm/minosd ...`), set
 `image.digest` to the digest of an image you built or verified, and the two
-agent images below yourself: the chart refuses to render without
+agent images below yourself (a hub built from the tree has none of its
+own): the chart refuses to render without
 `image.digest`, and refuses an agent image without `@sha256:`.
 `image.allowTagOnly: true` runs `image.repository:image.tag` without a
 digest, for local development only, and only in the chart of the source
@@ -751,18 +756,15 @@ balancer, a node port) or put a proxy in front that passes TLS through
 untouched; a proxy that ends TLS cannot stand there. Set
 `hub.link.publicAddress` to the host and port agents will dial.
 
-For attach links ([the hub](hub.md#attach-links)), `hub.agentImage` is
-the agent's image pinned by digest (the chart of a release sets it to its
-own `ghcr.io/minosfleet/minosd-agent`), and either `hub.publicTLSPin` to the pin
-of the certificate your proxy shows at `hub.publicURL`, or
-`hub.publicTLSTrusted: true` when that certificate is publicly trusted.
-Without the image the hub makes no attach link and the console offers
-`minosctl attach` only.
-`hub.agentManageImage` is the agent's image of the manage mode, pinned
-the same way (the chart of a release sets it to its own
-`ghcr.io/minosfleet/minosd-agent-manage`), so that the console names it in
-the owner's `minosctl manage on` command; set it empty and the console asks
-for the image.
+For attach links ([the hub](hub.md#attach-links)), set either
+`hub.publicTLSPin` to the pin of the certificate your proxy shows at
+`hub.publicURL`, or `hub.publicTLSTrusted: true` when that certificate is
+publicly trusted. The agent's images are the hub's own release's
+([the hub](hub.md#the-agents-images)); `hub.agentImage` and
+`hub.agentManageImage` override them, each pinned by digest, and
+`hub.agentRegistry` names a mirror of the release's registry. Until the
+hub has read and checked its images it makes no attach link, and the
+console offers `minosctl attach` only.
 
 ## Set up sign-in
 

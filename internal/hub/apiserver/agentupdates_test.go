@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/audit"
+	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/hub/agentsig"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/intent"
@@ -38,6 +40,7 @@ type updFixture struct {
 	s     *Server
 	link  *UpdateLink
 	sig   *fakeBundle
+	imgs  *agentimages.Fixed
 	clock time.Time
 }
 
@@ -91,13 +94,14 @@ func newUpdFixture(t *testing.T) *updFixture {
 		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: updText, Version: 1, Digest: intent.Digest(updText), SavedByKind: "anonymous", Etag: "e"})
 	})
 	f.sig = &fakeBundle{b: []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`), known: true}
+	f.imgs = &agentimages.Fixed{Manage: updTarget, ManageBundle: f.sig}
 	f.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour,
-		AttachLinks: AttachLinks{AgentManageImage: updTarget, AgentManageBundle: f.sig}})
+		AttachLinks: AttachLinks{Images: f.imgs}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.s.now = func() time.Time { return f.clock }
-	f.link = &UpdateLink{Image: updTarget, Bundle: f.sig}
+	f.link = &UpdateLink{Images: f.imgs}
 	f.hello(true, updOld, 1)
 	return f
 }
@@ -280,7 +284,7 @@ func TestTheImageRules(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newUpdFixture(t)
 			f.hello(true, tc.said, 1)
-			f.s.attach.AgentManageImage = tc.hub
+			f.imgs.Manage = tc.hub
 			if c := f.conflict(); c != tc.want {
 				t.Errorf("refused %s, want %s", c, tc.want)
 			}
@@ -383,11 +387,76 @@ func TestFailedByTimeout(t *testing.T) {
 	}
 }
 
+// A process that is still reading its own manage image (it just started)
+// neither gives a requested update nor fails it: it waits, and gives it
+// once the image is read.
+func TestAnUpdateWaitsWhileTheHubReadsItsOwnImage(t *testing.T) {
+	f := newUpdFixture(t)
+	u := f.create()
+	f.imgs.Manage, f.imgs.ManageBundle, f.imgs.ManagePending = "", nil, true
+	if got := f.offer(1); got != "" {
+		t.Errorf("given while the hub reads its image: %s", got)
+	}
+	if got := f.read(u.Id); got.State != server.AgentUpdateRequested {
+		t.Errorf("while the hub reads its image: %+v", got)
+	}
+	f.imgs.Manage, f.imgs.ManageBundle, f.imgs.ManagePending = updTarget, f.sig, false
+	if got := f.offer(1); got != u.Id {
+		t.Errorf("not given once the image was read: %q", got)
+	}
+	// A hub that has no image and is not reading one fails it.
+	g := newUpdFixture(t)
+	v := g.create()
+	g.imgs.Manage, g.imgs.ManageBundle = "", nil
+	if got := g.offer(1); got != "" {
+		t.Errorf("given without an image: %s", got)
+	}
+	if got := g.read(v.Id); got.State != server.AgentUpdateFailed || *got.Reason != server.AgentUpdateReasonHubImageChanged {
+		t.Errorf("without an image: %+v", got)
+	}
+}
+
+// A hub that has no manage image says why when an update is asked for:
+// the reason the images give, not only the setting.
+func TestNoManageImageSaysWhy(t *testing.T) {
+	f := newUpdFixture(t)
+	f.imgs.Manage, f.imgs.ManageBundle, f.imgs.ManageWhy = "", nil, "the hub has not yet read and checked its agent image"
+	resp, err := f.s.CreateAgentUpdate(f.ctx, server.CreateAgentUpdateRequestObject{ClusterId: "cl-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := resp.(server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse)
+	if !ok || p.Conflict != server.AgentUpdateConflictNoManageImage || p.Detail == nil || !strings.Contains(*p.Detail, "not yet read and checked") {
+		t.Errorf("the refusal: %#v", resp)
+	}
+}
+
+// The images read back: what the hub hands out now, and the settings that
+// name an older release.
+func TestTheAgentImagesReadSaysOlderSettings(t *testing.T) {
+	f := newUpdFixture(t)
+	f.imgs.Observe = strings.Replace(updTarget, "-manage", "", 1)
+	f.imgs.OlderSettings = []string{"agent-manage-image"}
+	resp, err := f.s.GetAgentImages(f.ctx, server.GetAgentImagesRequestObject{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := resp.(server.GetAgentImages200JSONResponse)
+	if got.AgentManageImage == nil || *got.AgentManageImage != updTarget || got.AgentImage == nil || got.OlderSettings == nil || !slices.Equal(*got.OlderSettings, []string{"agent-manage-image"}) {
+		t.Errorf("the read: %+v", got)
+	}
+	f.imgs.OlderSettings = nil
+	resp, _ = f.s.GetAgentImages(f.ctx, server.GetAgentImagesRequestObject{})
+	if got := resp.(server.GetAgentImages200JSONResponse); got.OlderSettings != nil {
+		t.Errorf("older settings said when there are none: %v", *got.OlderSettings)
+	}
+}
+
 // An update the hub's image no longer names is not given: it fails.
 func TestAnUpdateToAnotherImageThanTheHubsIsNotGiven(t *testing.T) {
 	f := newUpdFixture(t)
 	u := f.create()
-	f.link.Image = strings.Replace(updTarget, "2222", "3333", 1)
+	f.imgs.Manage = strings.Replace(updTarget, "2222", "3333", 1)
 	if got := f.offer(1); got != "" {
 		t.Errorf("an update to an image the hub no longer names was given: %s", got)
 	}
@@ -490,7 +559,7 @@ func TestNoSignatureNoUpdate(t *testing.T) {
 	// A hub without a source of signatures gives nothing.
 	h := newUpdFixture(t)
 	w := h.create()
-	h.link.Bundle = nil
+	h.imgs.ManageBundle = nil
 	if got := h.offer(1); got != "" {
 		t.Errorf("given without a source: %s", got)
 	}

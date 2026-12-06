@@ -566,20 +566,34 @@ interface TalosAccessPatchesRead {
   } | CommonErrors;
 }
 
-/** The images of the agent this hub was given, each pinned by digest; a field is absent when the hub was not given it. */
+/** The images of the agent this hub hands out, each pinned by digest: its settings, or the images of its own release once their signatures are checked; a field is absent when the hub has no such image. */
 model AgentImages {
-  /** The agent's image of the observe mode, the hub's `agent-image`: what attach links serve. */
+  /**
+   * The agent's image of the observe mode, what attach links serve: the hub's `agent-image` when it
+   * is set, otherwise the image of the hub's own release once the hub has checked its signature.
+   */
   agentImage?: string;
 
-  /** The agent's image of the manage mode, the hub's `agent-manage-image`. */
+  /**
+   * The agent's image of the manage mode: the hub's `agent-manage-image` when it is set, otherwise
+   * the image of the hub's own release once the hub has checked its signature.
+   */
   agentManageImage?: string;
+
+  /**
+   * The hub's settings (`agent-image`, `agent-manage-image`) whose image is signed as an older
+   * release than the hub: the hub hands it out as set, and clearing the setting lets it hand out
+   * its own. Absent when there is none.
+   */
+  @visibility(Lifecycle.Read)
+  olderSettings?: string[];
 }
 
 @route("/agent-images")
 @tag("Attach links")
 interface AgentImagesRead {
   /**
-   * Read the agent's images this hub was given: the observe image and the manage image, for the
+   * Read the agent's images this hub hands out: the observe image and the manage image, for the
    * owner's commands that install or switch the agent. They hold no secret and are the same for
    * every cluster.
    */

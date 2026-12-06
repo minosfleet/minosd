@@ -18,6 +18,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub"
+	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
@@ -251,8 +252,8 @@ func newStoredHub(t *testing.T, change func(*hub.APIOptions)) *storedHub {
 			}
 		},
 		KeepAlive: streamInterval,
-		AttachLinks: apiserver.AttachLinks{PublicURL: testPublicURL, AgentImage: testAgentImage, AgentManageImage: testAgentManageImage, LinkURL: "https://link.example.test:8443",
-			LinkCAPEM: linkCA.CertificatePEM(), Pin: testPin, AgentManageBundle: testBundle{}},
+		AttachLinks: apiserver.AttachLinks{PublicURL: testPublicURL, Images: agentimages.Fixed{Observe: testAgentImage, Manage: testAgentManageImage, ManageBundle: testBundle{}},
+			LinkURL: "https://link.example.test:8443", LinkCAPEM: linkCA.CertificatePEM(), Pin: testPin},
 		// The tests fetch many links from one address; the limit has a
 		// test of its own.
 		AttachFetchBurst: 10000,
@@ -468,7 +469,7 @@ var testBundleJSON = []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v
 // updateLink is the hub's side of agent updates on the agent link, on the
 // store of this hub.
 func (s *storedHub) updateLink() *apiserver.UpdateLink {
-	return &apiserver.UpdateLink{Audit: s.api.Audit, Events: func() events.Publisher { return s.api.Events }, Image: testAgentManageImage, Bundle: testBundle{}}
+	return &apiserver.UpdateLink{Audit: s.api.Audit, Events: func() events.Publisher { return s.api.Events }, Images: agentimages.Fixed{Manage: testAgentManageImage, ManageBundle: testBundle{}}}
 }
 
 // storedWrite runs fn in a transaction of the store and announces after it.

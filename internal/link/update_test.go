@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -22,7 +23,7 @@ const (
 // withUpdates gives the stand's server the hub's apply and update hooks.
 func (s *stand) withUpdates() {
 	s.withApply(0)
-	s.server.update = &apiserver.UpdateLink{Image: updTarget, Bundle: testBundle{}}
+	s.server.update = &apiserver.UpdateLink{Images: agentimages.Fixed{Manage: updTarget, ManageBundle: testBundle{}}}
 }
 
 // testBundle stands in for the signature of the hub's manage image: the

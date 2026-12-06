@@ -6,7 +6,7 @@
 #                                              tmp/_image, write an SBOM of each
 #                                              image for each platform, and
 #                                              package the chart with its
-#                                              defaults pinned to those images;
+#                                              default pinned to the hub's image;
 #                                              nothing is pushed or signed
 #   build/release/images.sh rehearse REGISTRY  the same, then push the images
 #                                              and the chart to a registry that
@@ -80,7 +80,7 @@ publish)
   [ "${GITHUB_ACTIONS:-}" = true ] || fail "publish runs only in the release workflow"
   [ "${GITHUB_REF_TYPE:-}" = tag ] || fail "publish runs only on a tag push"
   tag=${GITHUB_REF_NAME:-}
-  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "tag '$tag' is not a release version (vX.Y.Z or vX.Y.Z-suffix)"
+  [[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]] || fail "tag '$tag' is not a release version (vX.Y.Z or vX.Y.Z-alpha.N, -beta.N, -rc.N): its hub would have no agent images"
   [ "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$tag^{commit}")" ] || fail "HEAD is not the commit of $tag"
   git merge-base --is-ancestor HEAD refs/remotes/origin/main || fail "$tag is not on main"
   [ -z "$(git status --porcelain)" ] || fail "the tree has changes; a release is built from the commit only"
@@ -129,8 +129,9 @@ for n in "${names[@]}"; do
 done
 
 # The chart. The tree's Chart.yaml holds a placeholder (or this version);
-# the version and appVersion come from the tag, and the defaults name the
-# images of this release by digest. Each line that is set must be there
+# the version and appVersion come from the tag, and the default names the
+# hub's image of this release by digest. The agent images are not set: the
+# hub resolves those of its own version and checks their signatures. Each line that is set must be there
 # exactly once, as it is written in values.yaml, or the release stops.
 for f in version appVersion; do
   v=$(sed -n "s/^$f: *\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" "$chart_src/Chart.yaml")
@@ -151,8 +152,6 @@ set_line() {
 }
 set_line '  repository: ghcr.io/minosfleet/minosd' "  repository: $registry/minosd"
 set_line '  digest: ""' "  digest: \"$(digest "minosd")\""
-set_line '  agentImage: ""' "  agentImage: \"$(ref minosd-agent)\""
-set_line '  agentManageImage: ""' "  agentManageImage: \"$(ref minosd-agent-manage)\""
 # Artifact Hub's pre-release mark: a SemVer pre-release has a hyphen.
 prerelease=false; [[ $chart_version != *-* ]] || prerelease=true
 set_line '  artifacthub.io/prerelease: "true"' "  artifacthub.io/prerelease: \"$prerelease\"" "$out/chart/Chart.yaml"
@@ -182,10 +181,11 @@ grep -q 'minosd: image.allowTagOnly is true and image.digest is empty, but this 
 rendered=$("$HELM" template minosd "$chart" -f "$chart_src/ci/minimal-values.yaml")
 grep -q -x -F "          image: \"$registry/minosd@$(digest "minosd")\"" <<<"$rendered" ||
   fail "the packaged chart does not run the hub's image $registry/minosd@$(digest "minosd")"
-for pair in MINOSD_AGENT_IMAGE:minosd-agent MINOSD_AGENT_MANAGE_IMAGE:minosd-agent-manage; do
-  env=${pair%%:*} n=${pair#*:}
-  grep -A1 -x -F "            - name: $env" <<<"$rendered" | grep -q -x -F "              value: \"$(ref "$n")\"" ||
-    fail "the packaged chart does not give the hub $env=$(ref "$n")"
+# The agent images are not the chart's: the hub hands out those of its own
+# release, whose signatures it checks. The packaged chart names none.
+for env in MINOSD_AGENT_IMAGE MINOSD_AGENT_MANAGE_IMAGE MINOSD_AGENT_REGISTRY; do
+  ! grep -q -F -- "- name: $env" <<<"$rendered" ||
+    fail "the packaged chart gives the hub $env: the agent images are the hub's own release's, and the chart names none"
 done
 
 {
@@ -320,7 +320,7 @@ for n in ${pending[@]+"${pending[@]}"}; do
   say "tagged $(ref "$n")"
 done
 
-# 5. The chart, which names the three digests, then its signature.
+# 5. The chart, which names the hub's digest, then its signature.
 if [ -n "$chart_have" ]; then
   chart_digest=$chart_have
 else

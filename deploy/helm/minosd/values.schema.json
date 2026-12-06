@@ -128,14 +128,19 @@
         "agentStale": { "$ref": "#/definitions/duration" },
         "agentSilence": { "$ref": "#/definitions/duration" },
         "agentImage": {
-          "description": "The agent's image, pinned by digest, that attach links serve; empty for no attach links. The hub checks it again at its start.",
+          "description": "Overrides the agent's image, pinned by digest, that attach links serve; empty: the image of the hub's own release. The hub checks it again at its start.",
           "type": "string",
           "pattern": "^([a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[a-f0-9]{64})?$"
         },
         "agentManageImage": {
-          "description": "The agent's image of the manage mode, pinned by digest, that the console names in the owner's command; empty: the owner writes it. The hub checks it again at its start.",
+          "description": "Overrides the agent's image of the manage mode, pinned by digest; empty: the image of the hub's own release. The hub checks it again at its start.",
           "type": "string",
           "pattern": "^([a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[a-f0-9]{64})?$"
+        },
+        "agentRegistry": {
+          "description": "A mirror that holds the release's agent images under their names and tags, registry/path; empty: ghcr.io/minosfleet.",
+          "type": "string",
+          "pattern": "^([a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+)?$"
         },
         "publicTLSPin": { "type": "string", "pattern": "^(sha256//[A-Za-z0-9+/]{43}=)?$" },
         "publicTLSTrusted": { "type": "boolean" },

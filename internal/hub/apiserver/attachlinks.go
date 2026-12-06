@@ -11,7 +11,7 @@ import (
 	"github.com/minosfleet/minosd/internal/attach"
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
-	"github.com/minosfleet/minosd/internal/hub/agentsig"
+	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/jointoken"
 	"github.com/minosfleet/minosd/internal/store"
@@ -37,15 +37,11 @@ type AttachLinks struct {
 	// PublicURL is the https address people reach the hub at; the link is
 	// PublicURL + AttachLinkPath + value.
 	PublicURL string
-	// AgentImage is the agent's image, pinned by digest.
-	AgentImage string
-	// AgentManageImage is the agent's image of the manage mode, pinned by
-	// digest; only read back by getAgentImages, never served in a manifest.
-	AgentManageImage string
-	// AgentManageBundle gives the signature bundle of AgentManageImage,
-	// which an agent update relays to the agent; nil when there is no
-	// manage image.
-	AgentManageBundle agentsig.Source
+	// Images gives the agent's images as the hub has them now: the observe
+	// image, which manifests run, and the manage image, only read back by
+	// getAgentImages and moved to by agent updates, never served in a
+	// manifest. nil: none.
+	Images agentimages.Source
 	// LinkURL is the address the agent dials, https://host:port.
 	LinkURL string
 	// LinkCAPEM is the hub's link CA certificate.
@@ -64,16 +60,33 @@ type AttachLinks struct {
 	Pin string
 }
 
-// Missing names what the hub lacks to serve a manifest, or nothing.
-func (a AttachLinks) Missing() string { return a.missing() }
+// MissingSettings names what the hub's settings lack to serve a manifest,
+// or nothing. The agent's image is left out: the hub may still be reading
+// its own, and says so itself.
+func (a AttachLinks) MissingSettings() string {
+	return a.missingWith(agentimages.Set{}, false)
+}
 
-// missing names what the hub lacks to serve a manifest, or nothing.
-func (a AttachLinks) missing() string {
+// images are the agent's images as the hub has them now.
+func (a AttachLinks) images() agentimages.Set {
+	if a.Images == nil {
+		return agentimages.Set{}
+	}
+	return a.Images.Current()
+}
+
+// missing names what the hub lacks to serve a manifest with the images
+// img, or nothing.
+func (a AttachLinks) missing(img agentimages.Set) string { return a.missingWith(img, true) }
+
+func (a AttachLinks) missingWith(img agentimages.Set, image bool) string {
 	switch {
-	case a.AgentImage == "":
-		return "this hub was not given the agent's image (agent-image): it cannot serve the agent's manifest"
-	case attach.ValidAgentImage(a.AgentImage) != nil:
-		return "the hub's agent-image is not pinned by digest: it cannot serve the agent's manifest"
+	case image && img.Observe == "" && img.ObserveWhy != "":
+		return img.ObserveWhy + ": it cannot serve the agent's manifest"
+	case image && img.Observe == "":
+		return "this hub has no agent image (agent-image): it cannot serve the agent's manifest"
+	case image && attach.ValidAgentImage(img.Observe) != nil:
+		return "the hub's agent image is not pinned by digest: it cannot serve the agent's manifest"
 	case a.PublicURL == "":
 		return "this hub was not given its public address (public-url): it cannot make a link"
 	case a.LinkURL == "":
@@ -128,15 +141,20 @@ func talosPatches() ([]server.TalosPatch, error) {
 	return out, nil
 }
 
-// GetAgentImages reads the agent's images this hub was given; each is
-// absent when it was not given.
+// GetAgentImages reads the agent's images the hub hands out now; each is
+// absent when it has none, and the settings that name an older release
+// than the hub are listed.
 func (s *Server) GetAgentImages(context.Context, server.GetAgentImagesRequestObject) (server.GetAgentImagesResponseObject, error) {
 	var out server.AgentImages
-	if s.attach.AgentImage != "" {
-		out.AgentImage = &s.attach.AgentImage
+	img := s.attach.images()
+	if img.Observe != "" {
+		out.AgentImage = &img.Observe
 	}
-	if s.attach.AgentManageImage != "" {
-		out.AgentManageImage = &s.attach.AgentManageImage
+	if img.Manage != "" {
+		out.AgentManageImage = &img.Manage
+	}
+	if len(img.OlderSettings) > 0 {
+		out.OlderSettings = &img.OlderSettings
 	}
 	return server.GetAgentImages200JSONResponse(out), nil
 }
@@ -169,6 +187,8 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 		return nil, errors.New("apiserver: an attach link without a principal")
 	}
 	scope := idemScope(ctx, "createAttachLink/"+req.ClusterId)
+	// The images are taken once: what is checked is what is handed out.
+	img := s.attach.images()
 	// The link CA certificate is read before the write: a process without
 	// the agent link reads it from the store, which the gateway fills.
 	caPEM, err := s.attach.linkCA(ctx)
@@ -197,7 +217,7 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 				"attach link %s was created by the first request with this Idempotency-Key; its address is shown only once, so revoke it and create another", prev.CreatedID)))
 			return nil
 		}
-		if why := s.attach.missing(); why != "" {
+		if why := s.attach.missing(img); why != "" {
 			resp = server.CreateAttachLink422ApplicationProblemPlusJSONResponse(problem(422, why))
 			return nil
 		}
@@ -258,7 +278,7 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 		}
 		resp = server.CreateAttachLink201JSONResponse{
 			Body: server.AttachLinkIssued{Id: v.Id, ClusterId: v.ClusterId, ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, State: v.State,
-				SecretUrl: s.attach.PublicURL + AttachLinkPath + secret, FetchTrust: trust, AgentImage: s.attach.AgentImage,
+				SecretUrl: s.attach.PublicURL + AttachLinkPath + secret, FetchTrust: trust, AgentImage: img.Observe,
 				TalosPatches: patches, ClusterState: view.Attachment.State, TalosVersions: versions},
 			Headers: server.CreateAttachLink201ResponseHeaders{CacheControl: "no-store", Location: apiPrefix + "/clusters/" + v.ClusterId + "/attach-links/" + v.Id},
 		}
@@ -393,6 +413,8 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 		return nil, ErrAttachLinkRefused
 	}
 	hash := auth.HashSecret(value)
+	// The images are taken once: what is checked is what is served.
+	img := s.attach.images()
 	var (
 		held  store.AttachLink
 		found bool
@@ -416,7 +438,7 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 		if held.DeniedFetches >= maxDeniedAudits || s.audit == nil {
 			return nil, ErrAttachLinkRefused
 		}
-	} else if why := s.attach.missing(); why != "" || s.audit == nil {
+	} else if why := s.attach.missing(img); why != "" || s.audit == nil {
 		// A link the hub made and can no longer serve: the hub was
 		// started without what a manifest needs. It is not spent.
 		s.log.WarnContext(ctx, "an attach link was fetched and cannot be served; it is not spent", "reason", why)
@@ -505,7 +527,7 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 			return errAttachLinkRace
 		}
 		m, err := attach.RenderServed(attach.Served{ClusterID: l.ClusterID, HubURL: s.attach.LinkURL, HubCAPEM: caPEM,
-			AgentImage: s.attach.AgentImage, JoinToken: token})
+			AgentImage: img.Observe, JoinToken: token})
 		if err != nil {
 			// The words of a refusal never quote the token.
 			return fmt.Errorf("the manifest of attach link %s cannot be rendered: %w", l.ID, err)

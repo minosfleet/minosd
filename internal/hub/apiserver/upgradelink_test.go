@@ -17,6 +17,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/audit"
+	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
@@ -360,7 +361,7 @@ func TestNothingElseIsGivenWhileAnUpgradeIsOpen(t *testing.T) {
 		return q.InsertAgentUpdate(f.ctx, store.AgentUpdate{ID: "au-000000000000000000000001", ClusterID: "cl-1", FromImage: updOld, ToImage: updTarget,
 			State: "requested", RequestedByKind: "anonymous", CreatedAt: now, UpdatedAt: now})
 	})
-	update := &UpdateLink{Image: updTarget, Bundle: &fakeBundle{b: []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`), known: true}}
+	update := &UpdateLink{Images: agentimages.Fixed{Manage: updTarget, ManageBundle: &fakeBundle{b: []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`), known: true}}}
 	updateOffer := func() bool {
 		var given bool
 		f.write(func(q store.Queries) error {

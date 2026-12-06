@@ -56,9 +56,10 @@ No setting takes a secret. A secret is a file, and the setting is its path.
 | `--store-password-file` | `MINOSD_STORE_PASSWORD_FILE` | none | path of a file with only the password of the PostgreSQL user; with `--store-dsn-file` only, whose string then gives no password ([PostgreSQL](#postgresql)) |
 | `--store-user-file` | `MINOSD_STORE_USER_FILE` | none | path of a file with only the PostgreSQL user name; with `--store-dsn-file` only; it counts over a user in the string |
 | `--public-url` | `MINOSD_PUBLIC_URL` | none | the https address people reach the hub at, without a path |
-| `--agent-image` | `MINOSD_AGENT_IMAGE` | none | the agent's image, pinned by digest (`registry/name[:tag]@sha256:<64 hex>`), that [attach links](#attach-links) serve; without it the hub makes no attach link |
-| `--agent-manage-image` | `MINOSD_AGENT_MANAGE_IMAGE` | none | the agent's image of the manage mode, pinned by digest the same way and not the same as `--agent-image`; the console names it in the owner's `minosctl manage on` command, and `GET /api/v1alpha1/agent-images` returns both images to anyone signed in; without it the console asks the owner to write the image |
-| `--agent-manage-image-bundle-file` | `MINOSD_AGENT_MANAGE_IMAGE_BUNDLE_FILE` | none | the path of the Sigstore bundle of `--agent-manage-image`'s cosign signature, which an agent update relays to the agent; without it the hub reads the bundle from the image's registry (the OCI referrers of its digest, or the tag `sha256-<hex>` where the registry has no referrers API, as ghcr.io; an anonymous pull, within 30 s). Give it for a registry that serves no referrers, a registry the hub cannot reach, or an offline install: the bundle is the layer of the referrer whose annotation `dev.sigstore.bundle.predicateType` is `https://sigstore.dev/cosign/sign/v1` (fetch that referrer's one layer, its `…sigstore.json`, with any OCI client); at most 48 KiB. It is read at the start, and the hub does not start when it is not a bundle. The hub checks nothing else of it: the agent verifies it |
+| `--agent-image` | `MINOSD_AGENT_IMAGE` | none: [the hub's own](#the-agents-images) | overrides the agent's image that [attach links](#attach-links) serve, pinned by digest (`registry/name[:tag]@sha256:<64 hex>`) |
+| `--agent-manage-image` | `MINOSD_AGENT_MANAGE_IMAGE` | none: [the hub's own](#the-agents-images) | overrides the agent's image of the manage mode, pinned by digest the same way and not the same as `--agent-image`; the console names it in the owner's `minosctl manage on` command, agent updates move an agent to it, and `GET /api/v1alpha1/agent-images` returns both images to anyone signed in |
+| `--agent-registry` | `MINOSD_AGENT_REGISTRY` | `ghcr.io/minosfleet` | a mirror that holds the release's agent images under their names (`minosd-agent`, `minosd-agent-manage`) and tags, as `registry/path`; not taken beside both overrides |
+| `--agent-manage-image-bundle-file` | `MINOSD_AGENT_MANAGE_IMAGE_BUNDLE_FILE` | none | the path of the Sigstore bundle of the manage image's cosign signature, which an agent update relays to the agent (and the hub checks, for its own manage image); with `--agent-manage-image` or `--agent-registry` only; without it the hub reads the bundle from the image's registry (the OCI referrers of its digest, or the tag `sha256-<hex>` where the registry has no referrers API, as ghcr.io; an anonymous pull, within 30 s). Give it for a registry that serves no referrers, a registry the hub cannot reach, or an offline install: the bundle is the layer of the referrer whose annotation `dev.sigstore.bundle.predicateType` is `https://sigstore.dev/cosign/sign/v1` (fetch that referrer's one layer, its `…sigstore.json`, with any OCI client); at most 48 KiB. It is read at the start, and the hub does not start when it is not a bundle. For an image set by `--agent-manage-image` the hub reads from it only the release it names; the agent verifies it |
 | `--public-tls-pin` | `MINOSD_PUBLIC_TLS_PIN` | none | `sha256//` and the base64 SHA-256 of the public key of the certificate at `--public-url`, when TLS ends in front of the hub; without it the hub reads the pin from `--tls-cert-file`, and with both this one counts (an ingress that encrypts again shows its own certificate) |
 | `--public-tls-trusted` | `MINOSD_PUBLIC_TLS_TRUSTED` | `false` | `true` when the certificate at `--public-url` is one the default authorities of the machines that fetch attach links trust |
 | `--oidc-issuer` | `MINOSD_OIDC_ISSUER` | none | issuer URL of the identity provider, https |
@@ -633,6 +634,44 @@ power loss would show them (`S1-not-durable`, `S11-not-durable`,
 `S4-not-durable`, `S13-not-durable`), which need the fault-injection test
 of the store.
 
+## The agent's images
+
+The hub hands two images of the agent to clusters: the observe image,
+which [attach links](#attach-links) serve, and the manage image, which
+the console names in `minosctl manage on` and agent updates move an agent
+to. A hub of a release brings its own: the images of the same version,
+`ghcr.io/minosfleet/minosd-agent:vX.Y.Z` and `minosd-agent-manage:vX.Y.Z`
+(or the same names and tags under `--agent-registry`).
+
+- At its start, in the background, the hub resolves each tag to a digest
+  and reads the image's cosign signature from the registry (the OCI
+  referrers of the digest, or the tag `sha256-<hex>`; an anonymous pull,
+  within 30 s; `--agent-manage-image-bundle-file` stands in for the manage
+  image's). It hands out `repository:vX.Y.Z@sha256:<digest>` only when the
+  signature passes the checks an agent makes before an update, against
+  the same Sigstore root built into the binary: made by this project's
+  release workflow at the tag `vX.Y.Z`, for exactly that digest, under the
+  image's own name, and for the version `vX.Y.Z`, the hub's. A tag moved
+  to another image, an unsigned image, or one signed by anyone else is
+  refused.
+- Until an image passes, the hub has no image of that kind (each kind on its own): it makes no attach
+  link, offers no agent update (an update already asked waits), and says
+  why in its log and in the refusal; it tries again after 10 s, then
+  less often, up to every 5 minutes. A hub that cannot reach the registry
+  (or a mirror) has no images of its own: set the two overrides.
+- `--agent-image` and `--agent-manage-image` override, for a registry the
+  hub does not read or images of your own. An override is handed out as
+  it is set. The hub reads its signature too: an override signed by this
+  project's release as the other image (the manage image given as
+  `--agent-image`) is not handed out; one of an older release than the
+  hub is handed out and warned about, in the log and on the console's
+  Agent card (`olderSettings` of `GET /api/v1alpha1/agent-images`), naming
+  the setting to clear.
+- A hub that is not of a release version (built from the tree, whose
+  version `git describe` gives, such as `v0.2.0-alpha.7-12-g9798072`; a
+  release version is `vX.Y.Z` or `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N`) has
+  no images of its own and asks no registry: set both overrides.
+
 ## Attach links
 
 An attach link serves the agent's manifest of one cluster once, so that the
@@ -690,7 +729,7 @@ and without a credential: the value is the credential.
 
 A hub makes no link, and says why (422), while it lacks what a manifest
 needs (a fetch of a link it made before then gets 503 and the link is not
-spent; a value it does not hold still gets the 404): `--agent-image`, `--public-url`, `--link-public-address`, its link
+spent; a value it does not hold still gets the 404): an observe image (`--agent-image`, or that of its own release once checked), `--public-url`, `--link-public-address`, its link
 CA's certificate (read from `--link-ca-cert-file` in a process without the
 gateway), and a way for the fetch to trust its certificate: the pin it reads
 from `--tls-cert-file`, `--public-tls-pin`, or `--public-tls-trusted`. The
@@ -1377,9 +1416,9 @@ with the owner's command (`minosctl manage on` or `off`, with the
 cluster's id, a kubeconfig file and a context); the console then sets
 `apply` to `onRequest` once the agent reports the manage mode, or to
 `report` before it gives the command to turn management off. The command
-names the agent's image of the new mode as the hub was given it
-(`--agent-image`, `--agent-manage-image`, read by any signed-in person
-with `GET /api/v1alpha1/agent-images`); a hub given none leaves a
+names the agent's image of the new mode as the hub hands it out
+([the agent's images](#the-agents-images), read by any signed-in person
+with `GET /api/v1alpha1/agent-images`); a hub that has none leaves a
 placeholder and says so. The
 Attachment tab of a manage cluster pauses and resumes applying.
 

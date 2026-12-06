@@ -6,7 +6,8 @@
 // release of the manage agent. An update that failed because the agent did
 // not come back, on a cluster now disconnected, shows the owner's command
 // that puts the previous image back; minosd cannot do it without an agent. An agent that observes
-// is updated by running attach again.
+// is updated by running attach again. In either mode, a setting of the hub that names an image of
+// an older release than the hub is said, with the setting to clear.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -22,13 +23,26 @@ import { Cmds } from "./cluster";
 export function AgentUpdateLine({ c }: { c: Cluster }) {
   const manage = c.attachment.mode === "manage";
   const me = useQuery(meQuery()).data;
-  const images = useQuery({ ...getGetAgentImagesQueryOptions(), enabled: manage });
+  const images = useQuery(getGetAgentImagesQueryOptions());
   const updates = useQuery({ ...getListAgentUpdatesQueryOptions(c.id, { sort: "-createdAt", pageSize: 1 }), enabled: manage });
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const older = images.data?.olderSettings ?? [];
+  const warn = older.length > 0 && (
+    <span className="fwarn" role="status">
+      {olderLine(older)}
+    </span>
+  );
   if (!manage) {
-    return <span>Attach again with the new image.</span>;
+    return warn ? (
+      <span className="acts-in">
+        <span>Attach again with the new image.</span>
+        {warn}
+      </span>
+    ) : (
+      <span>Attach again with the new image.</span>
+    );
   }
   const last = updates.data?.items[0];
   const target = images.data?.agentManageImage;
@@ -58,6 +72,7 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
         </button>
       )}
       {rollback && <Cmds commands={[rollback]} label="Put the previous image back" />}
+      {warn}
       {error && (
         <span className="fwarn" role="alert">
           {error}
@@ -65,6 +80,13 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
       )}
     </span>
   );
+}
+
+/** The hub's settings whose image is of an older release than the hub, and what to do. */
+function olderLine(settings: readonly string[]): string {
+  return settings.length === 1
+    ? `The hub's setting ${settings[0]} names an older release: clear it.`
+    : `The hub's settings ${settings.join(" and ")} name an older release: clear them.`;
 }
 
 /** What is said when no update was asked for and none is offered. */

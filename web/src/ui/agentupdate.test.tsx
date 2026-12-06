@@ -35,6 +35,7 @@ let cluster: Record<string, unknown> = base;
 let me: object = operator;
 let updates: AgentUpdate[] = [];
 let posts: string[] = [];
+let olderSettings: string[] | undefined;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
@@ -61,7 +62,7 @@ function hub() {
         case `${api}/clusters/cl-a`:
           return json(200, cluster);
         case `${api}/agent-images`:
-          return json(200, { agentManageImage: NEW });
+          return json(200, { agentManageImage: NEW, ...(olderSettings ? { olderSettings } : {}) });
         case `${api}/clusters/cl-a/agent-updates`:
           return json(200, { items: updates });
       }
@@ -90,6 +91,7 @@ afterEach(() => {
   me = operator;
   updates = [];
   posts = [];
+  olderSettings = undefined;
 });
 
 describe("the forms of an image", () => {
@@ -198,5 +200,22 @@ describe("the Attachment tab", () => {
     show();
     expect(await screen.findByText("Attach again with the new image.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+  });
+
+  it("says a setting of the hub that names an older release, in either mode, and nothing when there is none", async () => {
+    hub();
+    const plain = show();
+    await screen.findByRole("button", { name: /Update agent/ });
+    expect(screen.queryByText(/older release/)).toBeNull();
+    plain.unmount();
+    olderSettings = ["agent-manage-image"];
+    const v = show();
+    expect(await screen.findByText("The hub's setting agent-manage-image names an older release: clear it.")).toBeTruthy();
+    v.unmount();
+    olderSettings = ["agent-image", "agent-manage-image"];
+    cluster = { ...base, attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } };
+    show();
+    expect(await screen.findByText("The hub's settings agent-image and agent-manage-image name an older release: clear them.")).toBeTruthy();
+    expect(screen.getByText("Attach again with the new image.")).toBeTruthy();
   });
 });

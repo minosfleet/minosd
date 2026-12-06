@@ -21,6 +21,7 @@ import (
 	attachpkg "github.com/minosfleet/minosd/internal/attach"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub"
+	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -371,7 +372,7 @@ func headerValues(h http.Header) []string {
 // TestAgentImagesAbsentWhenNotGiven: a hub given no image of the agent
 // names none, rather than an empty string.
 func TestAgentImagesAbsentWhenNotGiven(t *testing.T) {
-	h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) { o.AttachLinks.AgentImage, o.AttachLinks.AgentManageImage = "", "" })
+	h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) { o.AttachLinks.Images = nil })
 	resp, err := h.c.GetAgentImagesWithResponse(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +384,9 @@ func TestAgentImagesAbsentWhenNotGiven(t *testing.T) {
 }
 
 func TestAttachLinkNeedsTheHubsSettings(t *testing.T) {
-	h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) { o.AttachLinks.AgentImage = "" })
+	h := newHarnessOfHub(t, stored, func(o *hub.APIOptions) {
+		o.AttachLinks.Images = agentimages.Fixed{Manage: testAgentManageImage, ManageBundle: testBundle{}}
+	})
 	cl := createCluster(t, h, "unset")
 	resp, err := h.c.CreateAttachLinkWithResponse(context.Background(), cl.Id, nil, client.AttachLinkCreate{})
 	if err != nil {

@@ -76,7 +76,7 @@ publish)
   [ "${GITHUB_ACTIONS:-}" = true ] || fail "publish runs only in the release workflow"
   [ "${GITHUB_REF_TYPE:-}" = tag ] || fail "publish runs only on a tag push"
   tag=${GITHUB_REF_NAME:-}
-  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "tag '$tag' is not a release version (vX.Y.Z or vX.Y.Z-suffix)"
+  [[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]] || fail "tag '$tag' is not a release version (vX.Y.Z or vX.Y.Z-alpha.N, -beta.N, -rc.N)"
   : "${GITHUB_TOKEN:?publish needs GITHUB_TOKEN}" "${GITHUB_REPOSITORY:?}"
   # The release notes list what the images job published; without it the
   # draft would name no digest.
