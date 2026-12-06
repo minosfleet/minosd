@@ -3,6 +3,7 @@ package upgrade
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -88,7 +89,7 @@ func stepsOf(at []Step) []string {
 // workers go one at a time whatever the batches; the agent's own machine
 // is last; a pause holds no cordon and no machine in a step.
 func TestTheStepModeOfATalosRun(t *testing.T) {
-	c := newCluster(2, 3)
+	c := newCluster(2, 5)
 	r := req()
 	r.BatchCount = 3
 	r.AllowTwoControlPlanes = true
@@ -96,15 +97,16 @@ func TestTheStepModeOfATalosRun(t *testing.T) {
 	w := &pauseWatch{pauses: PausesEachStep, c: c}
 	var installs []int
 	w.onResume = func(int) { installs = append(installs, len(c.written("install"))) }
-	rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	rep := engine(t, c, "10.0.1.14").Run(context.Background(), r, w.control())
 	if rep.End != "" {
 		t.Fatalf("ended %q, %v", rep.End, states(rep))
 	}
-	eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.0.11", "machine 10.0.1.10", "machine 10.0.1.11", "machine 10.0.1.12"})
+	eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.0.11", "machine 10.0.1.10", "machine 10.0.1.11",
+		"machine 10.0.1.12", "machine 10.0.1.13", "machine 10.0.1.14"})
 	if len(w.held) > 0 {
 		t.Errorf("a pause held: %v", w.held)
 	}
-	if want := []int{1, 2, 3, 4}; len(installs) != len(want) || installs[0] != 1 || installs[1] != 2 || installs[2] != 3 || installs[3] != 4 {
+	if want := []int{1, 2, 3, 4, 5, 6}; !slices.Equal(installs, want) {
 		t.Errorf("installs at each pause %v, want %v: one machine per resume", installs, want)
 	}
 	if rep.Next != nil {
@@ -149,7 +151,7 @@ func TestTheStepModeOfAKubernetesRun(t *testing.T) {
 // next; from then on workers go one at a time.
 func TestAPauseAskedMidStepLetsTheStepFinish(t *testing.T) {
 	t.Run("talos", func(t *testing.T) {
-		c := newCluster(1, 3)
+		c := newCluster(1, 4)
 		r := req()
 		r.BatchCount = 2
 		w := &pauseWatch{pauses: PausesAsAsked, c: c}
@@ -162,11 +164,11 @@ func TestAPauseAskedMidStepLetsTheStepFinish(t *testing.T) {
 				}
 			}
 		}
-		rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, ctl)
+		rep := engine(t, c, "10.0.1.13").Run(context.Background(), r, ctl)
 		if rep.End != "" {
 			t.Fatalf("ended %q, %v", rep.End, states(rep))
 		}
-		eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.1.11", "machine 10.0.1.12"})
+		eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.1.11", "machine 10.0.1.12", "machine 10.0.1.13"})
 		if len(w.held) > 0 {
 			t.Errorf("a pause held: %v", w.held)
 		}
@@ -311,4 +313,40 @@ func TestAPauseThatWouldHoldACordonEndsTheRun(t *testing.T) {
 	if got := states(rep)["10.0.1.11"]; got != "skipped/unexpected" {
 		t.Errorf("the next machine: %s", got)
 	}
+}
+
+// What a pause must not hold, each on its own: a try pending, a node the
+// run cordoned on a machine that did not end done, a cordon kept, a machine
+// in a step; a control plane between its static pods and its kubelet, and a
+// machine done whose node was given back, hold nothing.
+func TestWhatAPauseMustNotHold(t *testing.T) {
+	c := newCluster(1, 1)
+	e := engine(t, c, "10.0.1.10")
+	for _, tc := range []struct {
+		name  string
+		en    entry
+		tried bool
+		holds bool
+	}{
+		{"pending", entry{step: MachineStep{State: Pending}}, false, false},
+		{"done, its node given back", entry{uncordon: true, step: MachineStep{State: Done}}, false, false},
+		{"between its static pods and its kubelet", entry{cp: true, imagesDone: true, step: MachineStep{State: SettingKubeProxy}}, false, false},
+		{"a try pending", entry{step: MachineStep{State: Done}}, true, true},
+		{"cordoned by the run, not done", entry{uncordon: true, step: MachineStep{State: Failed}}, false, true},
+		{"a cordon kept", entry{kept: ReasonNodeReplaced, step: MachineStep{State: Done}}, false, true},
+		{"in a step", entry{step: MachineStep{State: Draining}}, false, true},
+		{"a kubelet's step after the static pods", entry{cp: true, imagesDone: true, step: MachineStep{State: UpgradingKubelet}}, false, true},
+	} {
+		en := tc.en
+		en.addr = "10.0.1.10"
+		e.forget(en.addr)
+		if tc.tried {
+			e.remember(en.addr, &tried{field: "kubelet"})
+		}
+		r := &run{e: e, entries: []*entry{&en}}
+		if got := r.holding() != nil; got != tc.holds {
+			t.Errorf("%s: holds %v, want %v", tc.name, got, tc.holds)
+		}
+	}
+	e.forget("10.0.1.10")
 }

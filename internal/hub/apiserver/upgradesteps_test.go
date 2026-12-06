@@ -350,3 +350,50 @@ func TestATakeoverKeepsThePause(t *testing.T) {
 		t.Fatalf("the resume after the takeover: %v", r)
 	}
 }
+
+// A pause and a run without pauses of a running request need the agent's
+// word in its session: an earlier agent would not hear them.
+func TestAPauseAndARunWithoutPausesNeedTheAgentsWord(t *testing.T) {
+	f := newUpFixture(t)
+	f.hello(true)
+	resp, err := f.s.CreateUpgradeRequest(f.ctx, server.CreateUpgradeRequestRequestObject{ClusterId: "cl-1",
+		Body: &server.UpgradeRequestCreate{Kind: server.UpgradeKindTalos, ToVersion: "v1.14.7"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	made, ok := resp.(server.CreateUpgradeRequest201JSONResponse)
+	if !ok {
+		t.Fatalf("not created: %+v", resp)
+	}
+	id := made.Body.Id
+	p, err := f.s.PauseUpgradeRequest(f.ctx, server.PauseUpgradeRequestRequestObject{ClusterId: "cl-1", Id: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := p.(server.PauseUpgradeRequest409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.UpgradeConflictAgentCannotStep {
+		t.Errorf("a pause for an agent without the word: %+v", p)
+	}
+	w, err := f.s.RunUpgradeRequestWithoutPauses(f.ctx, server.RunUpgradeRequestWithoutPausesRequestObject{ClusterId: "cl-1", Id: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := w.(server.RunUpgradeRequestWithoutPauses409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.UpgradeConflictAgentCannotStep {
+		t.Errorf("a run without pauses for an agent without the word: %+v", w)
+	}
+	f.steps = true
+	f.hello(true)
+	p, err = f.s.PauseUpgradeRequest(f.ctx, server.PauseUpgradeRequestRequestObject{ClusterId: "cl-1", Id: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := p.(server.PauseUpgradeRequest200JSONResponse); !ok || !got.PauseAfterEachStep {
+		t.Errorf("a pause for an agent with the word: %+v", p)
+	}
+	w, err = f.s.RunUpgradeRequestWithoutPauses(f.ctx, server.RunUpgradeRequestWithoutPausesRequestObject{ClusterId: "cl-1", Id: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := w.(server.RunUpgradeRequestWithoutPauses200JSONResponse); !ok || got.PauseAfterEachStep || !got.RunsWithoutPauses {
+		t.Errorf("a run without pauses for an agent with the word: %+v", w)
+	}
+}
