@@ -86,18 +86,17 @@ export function checkSays(k: CheckName, c: UpgradeCheck, to: string, kind: Upgra
   return checkWords(c, to);
 }
 
-/** What the hub does not check, by whom it is checked, and its words; to names the version. */
-export function notCheckedRow(k: UpgradeNotChecked | string, to: string): { by: "AGENT" | "NOT CHECKED"; name: string; says: string; command?: string } {
+/** What the hub does not check, by whom it is checked, and its words. */
+export function notCheckedRow(k: UpgradeNotChecked | string): { by: "AGENT" | "NOT CHECKED"; name: string; says: string } {
   switch (k) {
     case "installer":
       return { by: "AGENT", name: "Installer and signature", says: "Checked by the agent before any machine changes." };
     case "disruptionBudgets":
       return { by: "AGENT", name: "Disruption budgets", says: "A disruption budget stops the drain on its machine." };
     case "removedApis":
-    case "removedFlags": {
-      const command = dryRun(to);
-      return { by: "NOT CHECKED", name: k === "removedApis" ? "Removed APIs" : "Removed flags", says: command ? "A dry run shows them:" : "Nobody in minosd checks them.", command };
-    }
+      return { by: "AGENT", name: "Removed APIs", says: "Checked on a minor step." };
+    case "removedFlags":
+      return { by: "AGENT", name: "Removed flags", says: "Checked on a minor step." };
     case "imageSignatures":
       return { by: "NOT CHECKED", name: "Image signatures", says: "Nobody in minosd checks the Kubernetes images' signatures." };
     default:
@@ -108,23 +107,19 @@ export function notCheckedRow(k: UpgradeNotChecked | string, to: string): { by: 
 /** A version as a command may name it: v and three numbers, with an optional pre-release; anything else is not put in a command. */
 const COMMAND_VERSION = /^v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[0-9A-Za-z.]{1,40})?$/;
 
-function dryRun(to: string): string | undefined {
-  return COMMAND_VERSION.test(to) ? `talosctl upgrade-k8s --to ${to} --dry-run` : undefined;
-}
-
 /**
- * What a Kubernetes request that ended done leaves to its owner: the
- * bootstrap manifests are not synced, and the command that syncs them. The
- * one place that says it: when the agent syncs the manifests itself, this
- * returns undefined and every screen that shows it drops it.
+ * What a Kubernetes request that ended done leaves to its owner when its
+ * agent did not sync the bootstrap manifests (an agent older than the sync
+ * step reports no manifests step), and the command that syncs them. A
+ * request that carries the manifests step was synced by its agent: nothing
+ * is left, and this returns undefined.
  */
-export function manifestsLeft(r: Pick<UpgradeRequest, "kind" | "toVersion">): { says: string; review: string; command?: string } | undefined {
-  if (r.kind !== "kubernetes") {
+export function manifestsLeft(r: Pick<UpgradeRequest, "kind" | "toVersion" | "manifests">): { says: string; command?: string } | undefined {
+  if (r.kind !== "kubernetes" || r.manifests) {
     return undefined;
   }
   return {
     says: "The bootstrap manifests are not synced: kube-proxy and the add-ons Talos renders stay as they were, within the skew policy. To finish, run:",
-    review: "The bootstrap manifests are not synced: the end page gives the command.",
     command: COMMAND_VERSION.test(r.toVersion) ? `talosctl upgrade-k8s --to ${r.toVersion}` : undefined,
   };
 }
@@ -332,6 +327,8 @@ export function stepWords(s: Pick<UpgradeStep, "part">, name: string): string {
       return `the kubelet of ${name}`;
     case "controlPlaneImages":
       return `the control-plane images of ${name}`;
+    case "manifests":
+      return "the bootstrap manifests";
     default:
       return name;
   }
@@ -407,6 +404,8 @@ export function requestReasonWords(reason: UpgradeRequestReason | undefined): st
       return "The agent refused it before any machine.";
     case "notTaken":
       return "The agent never took it: nothing was done.";
+    case "manifestsSyncFailed":
+      return "Every machine runs the version; the bootstrap manifests did not sync.";
     default:
       return "";
   }
@@ -564,6 +563,16 @@ const MACHINE_REASON: Record<string, string> = {
   tryRolledBack: "a health gate did not pass, and Talos took the change back",
   rollbackNotSeen: "the change was not seen kept or taken back",
   apiServerBehind: "a control plane's API server is older than the version",
+  removedFlagsInUse: "a control-plane component uses a flag the version removes",
+  removedKubeletFlagsInUse: "a kubelet uses a flag the version removes",
+  removedApisInUse: "the cluster holds objects of an API the version removes",
+  preCheckUnread: "the checks of the minor step could not be read",
+  manifestsOutsideSync: "a bootstrap manifest is of a kind the sync does not change",
+  manifestsUnread: "the bootstrap manifests could not be read",
+  noControlPlaneOnTarget: "no control plane runs the version",
+  proxyNotOnTarget: "the rendered kube-proxy is not of the version",
+  manifestsNotApplied: "the bootstrap manifests were not applied",
+  manifestsNotReady: "the bootstrap manifests were not ready in time",
 };
 
 /** A machine's reason in words; an unknown word is said as it is. */

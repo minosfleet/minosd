@@ -1018,14 +1018,15 @@ describe("the word budget of upgrading", () => {
     what: 17, version: 48, checks: 118, options: 58, review: 68,
     // Kubernetes: the checks name nine, four of them the agent's or nobody's;
     // options and review say that control planes go first and nothing
-    // reboots, and review that the manifests are left to the owner.
+    // reboots, and review that the last step syncs the manifests.
     "k-version": 36, "k-checks": 140, "k-options": 74, "k-review": 95,
     // The list, and the page of an upgrade in each state: its header, the
     // progress line, the machines' steps, the Details card, and what a
     // stopped upgrade left with its commands. Running gains Pause after this
     // machine; a pause between steps says the cluster is whole and what
-    // Continue runs; a Kubernetes request done, what is left to finish.
-    list: 37, pending: 51, running: 59, paused: 64, done: 51, failed: 108, stopped: 114, "step-paused": 80, "k-step-paused": 89, "k-done": 77,
+    // Continue runs; a Kubernetes request done by an older agent, what is
+    // left to finish; one the agent synced, nothing.
+    list: 37, pending: 51, running: 59, paused: 64, done: 51, failed: 108, stopped: 114, "step-paused": 80, "k-step-paused": 89, "k-done": 77, "k-done-synced": 77,
   };
   const manage = { ...alpha, apply: "onRequest", attachment: { ...alpha.attachment, mode: "manage" } };
   const mu = (addr: string, id: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: addr, machineId: id, controlPlane: true, state, fromVersion: "v1.14.5", startedAt: now, ...extra });
@@ -1068,10 +1069,12 @@ describe("the word budget of upgrading", () => {
     // Step mode: paused between steps, with the step Continue runs.
     ["step-paused", "/clusters/cl-a/upgrades/ur-1", [u({ state: "paused", pauseAfterEachStep: true, nextStep: { machine: "10.0.0.8", machineId: "mc-2", part: "machine" }, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "pending"), mu("10.0.0.9", "mc-3", "pending")] })]],
   ];
-  // Kubernetes: paused before a kubelet, and done with the manifests left to the owner.
+  // Kubernetes: paused before a kubelet, done by an older agent with the
+  // manifests left to the owner, and done with the manifests synced.
   const kubePages: [string, Record<string, unknown>[]][] = [
     ["k-step-paused", [u({ kind: "kubernetes", toVersion: "v1.37.2", state: "paused", pauseAfterEachStep: true, nextStep: { machine: "10.0.0.7", machineId: "mc-1", part: "kubelet" }, machines: ["10.0.0.7", "10.0.0.8", "10.0.0.9"].map((a, i) => mu(a, `mc-${i + 1}`, "pending")) })]],
     ["k-done", [u({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: later, machines: ["10.0.0.7", "10.0.0.8", "10.0.0.9"].map((a, i) => mu(a, `mc-${i + 1}`, "done", { endedAt: later })) })]],
+    ["k-done-synced", [u({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: later, manifests: { state: "done", machine: "10.0.0.7", endedAt: later }, machines: ["10.0.0.7", "10.0.0.8", "10.0.0.9"].map((a, i) => mu(a, `mc-${i + 1}`, "done", { endedAt: later })) })]],
   ];
   it.each(kubePages)("%s", async (name, upgrades) => {
     shownCluster = manage;

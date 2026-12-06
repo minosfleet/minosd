@@ -68,14 +68,14 @@ describe("the words of each closed list", () => {
       "Talos supports it: The Talos of 3 machines does not support Kubernetes v1.38.1: upgrade Talos first.",
     );
   });
-  it("what the hub does not check: each has its words and who checks it; the dry run only for a version fit for a command", () => {
+  it("what the hub does not check: each has its words and who checks it; removed APIs and flags are the agent's", () => {
     for (const k of Object.values(UpgradeNotChecked)) {
-      expect(notCheckedRow(k, "v1.37.2").says, k).not.toBe("Not checked by the hub.");
+      expect(notCheckedRow(k).says, k).not.toBe("Not checked by the hub.");
     }
-    expect(notCheckedRow("removedApis", "v1.37.2")).toEqual({ by: "NOT CHECKED", name: "Removed APIs", says: "A dry run shows them:", command: "talosctl upgrade-k8s --to v1.37.2 --dry-run" });
-    expect(notCheckedRow("removedFlags", "v1.37.2 && x").command).toBeUndefined();
-    expect(notCheckedRow("removedFlags", "v1.37.2 && x").says).toBe("Nobody in minosd checks them.");
-    expect(notCheckedRow("installer", "v1.14.7").by).toBe("AGENT");
+    expect(notCheckedRow("removedApis")).toEqual({ by: "AGENT", name: "Removed APIs", says: "Checked on a minor step." });
+    expect(notCheckedRow("removedFlags")).toEqual({ by: "AGENT", name: "Removed flags", says: "Checked on a minor step." });
+    expect(notCheckedRow("imageSignatures").by).toBe("NOT CHECKED");
+    expect(notCheckedRow("installer").by).toBe("AGENT");
   });
   it("counts the machines a reason is about", () => {
     expect(checkWords({ result: "fail", reason: "notSupported", machines: 3 }, "v1.16.0")).toBe("Talos does not support the step to v1.16.0 from the version of 3 machines.");
@@ -224,8 +224,9 @@ describe("Kubernetes", () => {
     expect(controlPlanesLeftOut(ms, ["mc-3"], "v1.37.2").map((m) => m.hostname)).toEqual(["cp-2"]);
     expect(controlPlanesLeftOut(ms, ["mc-3", "mc-2"], "v1.37.2")).toEqual([]);
   });
-  it("a request done leaves the manifests, with the command only for a version fit for it; nothing for Talos", () => {
+  it("a request done by an agent that did not sync leaves the manifests, with the command only for a version fit for it; nothing for Talos or a synced request", () => {
     expect(manifestsLeft({ kind: "kubernetes", toVersion: "v1.37.2" })?.command).toBe("talosctl upgrade-k8s --to v1.37.2");
+    expect(manifestsLeft({ kind: "kubernetes", toVersion: "v1.37.2", manifests: { state: "done" } })).toBeUndefined();
     expect(manifestsLeft({ kind: "kubernetes", toVersion: "v1.37.2\nrm" })?.command).toBeUndefined();
     expect(manifestsLeft({ kind: "talos", toVersion: "v1.14.7" })).toBeUndefined();
   });

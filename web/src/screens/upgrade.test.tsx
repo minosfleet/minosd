@@ -434,9 +434,9 @@ describe("the wizard", () => {
       "PASSetcdEvery member healthy and voting, with a leader.",
       "PASSAgentThe agent manages and runs upgrades.",
       "PASSNothing else runningNo apply, agent update or upgrade is running.",
-      "NOT CHECKEDRemoved APIsA dry run shows them: talosctl upgrade-k8s --to v1.37.2 --dry-run",
+      "AGENTRemoved APIsChecked on a minor step.",
       "AGENTDisruption budgetsA disruption budget stops the drain on its machine.",
-      "NOT CHECKEDRemoved flagsA dry run shows them: talosctl upgrade-k8s --to v1.37.2 --dry-run",
+      "AGENTRemoved flagsChecked on a minor step.",
       "NOT CHECKEDImage signaturesNobody in minosd checks the Kubernetes images' signatures.",
     ]);
     next("Next: options");
@@ -454,7 +454,7 @@ describe("the wizard", () => {
     const plan = await screen.findByRole("table", { name: /The plan/ });
     expect([...plan.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[3]?.textContent)).toEqual(["v1.36.3", "v1.36.3"]);
     expect(screen.getByText(/No machine reboots/)).toBeTruthy();
-    expect(screen.getByText("The bootstrap manifests are not synced: the end page gives the command.")).toBeTruthy();
+    expect(screen.getByText("The last step syncs the bootstrap manifests, as talosctl upgrade-k8s does.")).toBeTruthy();
     answer = () => json(201, up({ kind: "kubernetes", toVersion: "v1.37.2" }));
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2" })];
     next(/^Upgrade Kubernetes to v1\.37\.2 on 2 machines$/);
@@ -610,7 +610,16 @@ describe("an upgrade's page", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy();
   });
 
-  it("a Kubernetes request done says the manifests are left, with the command to copy", async () => {
+  it("a Kubernetes request done by an agent that synced the manifests leaves nothing to finish", async () => {
+    requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, manifests: { state: "done", machine: "10.0.0.7" }, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText("Components and kubelets run the version.");
+    expect(screen.queryByRole("region", { name: "To finish" })).toBeNull();
+    expect(document.body.textContent).not.toContain("talosctl upgrade-k8s");
+  });
+
+  it("a Kubernetes request done by an older agent says the manifests are left, with the command to copy", async () => {
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
