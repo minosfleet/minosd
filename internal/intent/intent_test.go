@@ -3,6 +3,7 @@ package intent
 import (
 	"encoding/base64"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -382,4 +383,14 @@ func str(p *string) string {
 		return ""
 	}
 	return *p
+}
+
+// A line number past int32 is kept at its largest, never wrapped.
+func TestALineIsNeverWrapped(t *testing.T) {
+	c := checker{}
+	c.refuse(math.MaxInt32+5, "", ReasonNotYaml)
+	c.refuse(-3, "", ReasonNotYaml)
+	if c.refused[0].Part.Line != math.MaxInt32 || c.refused[1].Part.Line != 1 {
+		t.Errorf("lines %d and %d", c.refused[0].Part.Line, c.refused[1].Part.Line)
+	}
 }

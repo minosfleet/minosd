@@ -3,7 +3,6 @@ package attach
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -413,15 +412,28 @@ func (k *kubectlCmd) secretFromFile() ([]byte, error) {
 		clear(value)
 		return nil, errors.New("the join token file cannot be read")
 	}
-	enc := base64.StdEncoding.EncodeToString(value)
+	// The encoder writes the value in base64, as a Secret's data holds it.
+	body, err := json.Marshal(tokenSecret{APIVersion: "v1", Kind: "Secret",
+		Metadata: tokenSecretMeta{Name: k.name, Namespace: k.namespace}, Data: map[string][]byte{"token": value}})
 	clear(value)
-	body := []byte(`{"apiVersion":"v1","kind":"Secret","metadata":{"name":` + jsonString(k.name) + `,"namespace":` + jsonString(k.namespace) + `},"data":{"token":"` + enc + `"}}`)
+	if err != nil {
+		return nil, errors.New("the join token Secret cannot be written")
+	}
 	return body, nil
 }
 
-func jsonString(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
+// tokenSecret is the Secret of secretFromFile, its fields in the order the
+// former literal wrote them (applyDocs parses and writes it again).
+type tokenSecret struct {
+	APIVersion string            `json:"apiVersion"`
+	Kind       string            `json:"kind"`
+	Metadata   tokenSecretMeta   `json:"metadata"`
+	Data       map[string][]byte `json:"data"`
+}
+
+type tokenSecretMeta struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
 }
 
 // ---- the real API ----
