@@ -287,7 +287,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	}
 	r.State, r.UpdatedAt = string(server.UpgradeSent), store.Micros(now)
 	r.SentAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
-	r.SentEpoch = sql.NullInt64{Int64: epoch, Valid: true}
+	r.SentEpoch, r.Revision = sql.NullInt64{Int64: epoch, Valid: true}, 0
 	if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 		return nil, nil, nil, err
 	}
@@ -304,6 +304,10 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeEnder, r *store.UpgradeRequest, epoch int64, now time.Time) (*linkv1alpha1.UpgradeOffer, error) {
 	if !r.TakeoverSent {
 		r.SentAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	}
+	if !r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch {
+		// The new session numbers its reports from 1.
+		r.Revision = 0
 	}
 	r.SentEpoch = sql.NullInt64{Int64: epoch, Valid: true}
 	r.TakeoverSent, r.UpdatedAt = true, store.Micros(now)
@@ -366,7 +370,8 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 	}
 	for _, m := range last {
 		offer.Last = append(offer.Last, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane, State: m.State,
-			Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: m.StartedAt, EndedMicros: m.EndedAt, InstalledDigest: m.InstalledDigest})
+			Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: m.StartedAt, EndedMicros: m.EndedAt, InstalledDigest: m.InstalledDigest,
+			NodeUid: m.NodeUID})
 	}
 	offer.Resumed, offer.Takeover = r.Resumed || r.ResumeAsked, true
 	return offer, nil
@@ -387,6 +392,9 @@ var talosRelease = regexp.MustCompile(`^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2}
 
 // installerDigest is the form of the digest of an installer image.
 var installerDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// nodeUID is the form of the UID Kubernetes gives a Node.
+var nodeUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // The reasons an agent ends a run with, of the contract's closed list; ""
 // is a run that upgraded every machine it was to.
@@ -444,13 +452,39 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 		if d := m.GetInstalledDigest(); d != "" && !installerDigest.MatchString(d) {
 			return nil, upgradeRefusedReport("a digest that is not one")
 		}
+		if u := m.GetNodeUid(); u != "" && !nodeUID.MatchString(u) {
+			return nil, upgradeRefusedReport("a Node UID that is not one")
+		}
 		out = append(out, upgradeMachine{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
-			FromVersion: m.GetFromVersion(), StartedAt: keep(m.GetStartedMicros()), EndedAt: keep(m.GetEndedMicros()), InstalledDigest: m.GetInstalledDigest()})
+			FromVersion: m.GetFromVersion(), StartedAt: keep(m.GetStartedMicros()), EndedAt: keep(m.GetEndedMicros()), InstalledDigest: m.GetInstalledDigest(),
+			NodeUID: m.GetNodeUid()})
 	}
 	if !agentUpgradeEnds[r.GetReason()] {
 		return nil, upgradeRefusedReport("an end of the run that is not one of the list")
 	}
+	if w := r.GetRefused(); w != "" {
+		// The word of a refusal is said only with its end, and is of the
+		// agent's list of the refusals of that end.
+		if r.GetPhase() != linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED || upgradeRefusalWords[w] == "" || upgradeRefusalWords[w] != r.GetReason() {
+			return nil, upgradeRefusedReport("a refusal's word that is not one of the agent's list for the run's end")
+		}
+	}
 	return out, nil
+}
+
+// upgradeRefusalWords is the agent's closed list of the reasons that refuse
+// a whole request before any machine changes, each with the end of the run
+// it gives (its upgrade engine's endOf): a report's refusal word is one of
+// them, said with its end. A test holds the two equal.
+var upgradeRefusalWords = map[string]string{
+	"notNewer": "pathRefused", "pathRefused": "pathRefused", "kubernetesNotSupported": "pathRefused", "talosTooOld": "pathRefused",
+	"signatureMissing": "signatureRefused", "signatureInvalid": "signatureRefused", "signerNotFactory": "signatureRefused",
+	"otherDigest": "signatureRefused", "notSignature": "signatureRefused", "otherInstaller": "signatureRefused",
+	"busy": "refused", "unreachable": "refused", "membersUnknown": "refused", "tooManyMachines": "refused", "chosenMachineGone": "refused",
+	"ownMachineUnknown": "refused", "twoControlPlanes": "refused", "requestNotValid": "refused", "versionUnknown": "refused",
+	"kubernetesUnknown": "refused", "schematicUnknown": "refused", "extensionsNoSchematic": "refused", "schematicNotAcknowledged": "refused",
+	"schematicNotExtensionsOnly": "refused", "ownSchematicNotExtensionsOnly": "refused", "stockOtherArch": "refused", "notFactory": "refused",
+	"secureBoot": "refused", "platformUnknown": "refused", "registryUnreachable": "refused", "installerNotFound": "refused", "rightsMissing": "refused",
 }
 
 // machineUpgradeReasons is the agent's closed list of a machine's reasons
@@ -470,6 +504,7 @@ var machineUpgradeReasons = map[string]bool{
 	"installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true, "bootIDUnread": true,
 	"rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true, "gatesFailed": true,
 	"uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true, "notDrainedOnlyNode": true, "rightsMissing": true,
+	"nodeReplaced": true, "cordonKept": true,
 }
 
 // MachineUpgradeReasons is the agent's closed list of a machine's reasons,
@@ -621,6 +656,18 @@ func upgradeEndOf(clusterID string, steps, stored []upgradeMachine, chosen []str
 	return string(server.UpgradeFailed), reason, nil
 }
 
+// upgradeNewer says whether a report of revision rev, from the session the
+// request was given to, is newer than every report the hub took of it in
+// that session (r.Revision): a higher number, or 0 from an agent that does
+// not number its reports while none was numbered. A report that is not
+// newer changes nothing.
+func upgradeNewer(r store.UpgradeRequest, rev uint64) bool {
+	if rev == 0 {
+		return r.Revision == 0
+	}
+	return rev > uint64(max(r.Revision, 0))
+}
+
 // Progress keeps a report of the cluster's agent.
 func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID string, req *linkv1alpha1.UpgradeProgressRequest, now time.Time) (known, stop bool, announce func(), err error) {
 	steps, err := upgradeSteps(req, now)
@@ -647,6 +694,12 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		// whose request a later one took over is told so here, when its
 		// report reaches a hub that still holds it active.
 		return false, false, u.announce(e), nil
+	}
+	if !upgradeNewer(*r, req.GetRevision()) {
+		// A late copy of a report older than one taken already, or one sent
+		// again: answered as taken, so that the agent goes on, and nothing
+		// the hub keeps changes. Its stop is the request's as it stands.
+		return true, r.CancelRequested || upgradeFinal(r.State), u.announce(e), nil
 	}
 	// The machines the request runs on: the chosen ones, or those of the
 	// view when a request of every machine was first given.
@@ -699,7 +752,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 				r.Machines = machines
 			}
 			r.HeardAt, r.UpdatedAt, r.AgentEnded = heard, store.Micros(now), ended
-			r.TakeoverSent = false
+			r.TakeoverSent, r.Revision = false, int64(req.GetRevision())
 			if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 				return false, false, nil, err
 			}
@@ -713,6 +766,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	// The agent speaks of the request: it is heard, also after a cancel,
 	// since the machine it is on may take as long as its drain.
 	r.Machines, r.UpdatedAt, r.HeardAt = machines, store.Micros(now), heard
+	r.Revision = int64(req.GetRevision())
 	switch req.GetPhase() {
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED:
 		state, why, err := upgradeEndOf(r.ClusterID, steps, stored, chosen, ids, req.GetReason(), r.CancelRequested)
@@ -720,6 +774,12 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 			return false, false, nil, err
 		}
 		r.AgentEnded = true
+		r.RefusedBecause = sql.NullString{}
+		if w := req.GetRefused(); w != "" && upgradeRefusalBefore[why] {
+			// The word that refused the whole request, also when the agent
+			// decided it on no machine.
+			r.RefusedBecause = sql.NullString{String: w, Valid: true}
+		}
 		if err := e.end(ctx, q, r, state, why, now); err != nil {
 			return false, false, nil, err
 		}

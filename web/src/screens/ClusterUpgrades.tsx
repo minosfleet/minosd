@@ -28,7 +28,7 @@ import type { Cluster, MachineUpgradeProgress, UpgradeProblem, UpgradeRequest, U
 import { clock, hms, took, underFor } from "../lib/apply";
 import { canOperate, failure } from "../lib/applyStart";
 import { ago, count, plural, utc } from "../lib/format";
-import { leftOn, machineMark, machineReasonWords, machineStep, requestMark, requestReasonWords, upgradeBlocked, upgradeConflictWords, upgradeOpen, upgradeProgress } from "../lib/upgrade";
+import { leftOn, machineMark, machineReasonWords, machineStep, requestMark, requestReasonWords, requestWhy, upgradeBlocked, upgradeConflictWords, upgradeOpen, upgradeProgress } from "../lib/upgrade";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
 import { meQuery } from "../shell/session";
@@ -473,6 +473,6 @@ function stateLine(r: UpgradeRequest, on: string | undefined): { tone: string; t
     case "canceled":
       return { tone: "", text: requestReasonWords("canceled") };
     default:
-      return { tone: "bad", text: requestReasonWords(r.reason) || "It ended without every machine upgraded." };
+      return { tone: "bad", text: requestWhy(r) || "It ended without every machine upgraded." };
   }
 }

@@ -25,6 +25,30 @@ Each release upgrades in place from the previous one. Every version has
 - A reboot whose answer was lost is never asked again: the agent waits for
   the machine's new boot. A reboot Talos refused is asked once more, and a
   machine whose every reboot was refused gets its node back.
+- The agent numbers its reports of an upgrade request in each session, and
+  the hub keeps a report only when its number is higher than every one it
+  took: a late copy of an older report no longer moves a machine back (a
+  machine `rebooting` back to `installed` would be installed again by the
+  session that takes the run over).
+- A request the agent refused before any machine changed says why: the
+  API gives the agent's word as `refusedBecause` (a read-only field), also
+  when the refusal was decided on no machine, and the console says it.
+- The agent uncordons only the Kubernetes Node it cordoned, by its UID. A
+  Node made again at the machine's address keeps its cordon
+  (`nodeReplaced`), and so does one an earlier agent cordoned in a run this
+  one takes over (`cordonKept`); the console names the `kubectl uncordon`
+  to run once checked.
+- A late call of the fence's timer no longer cuts an upgrade run that a
+  report taken had just renewed.
+
+### Upgrade notes
+
+- The store's schema moves to version 32 at the hub's start (two columns
+  of upgrade requests).
+- Update the hub before the agent. A hub of an earlier release takes the
+  reports of this agent in the order they come; this hub takes those of an
+  earlier agent so too. A node an earlier agent cordoned in a run that an
+  agent of this release takes over stays cordoned (`cordonKept`).
 
 ## 0.2.0-alpha.7
 

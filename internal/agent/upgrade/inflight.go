@@ -51,7 +51,7 @@ func (r *run) judge(ctx context.Context, en *entry) (ok bool) {
 			ok = r.fail(en, Failed, ReasonUnexpected)
 		}
 	}()
-	en.uncordon = r.req.Drain && en.takenCordonedByRun
+	en.uncordon = r.req.Drain && en.takenCordonedByRun && en.nodeUID != ""
 	tag, read := r.versionWithin(ctx, en, e.cfg.Now().Add(e.cfg.BootWait))
 	switch {
 	case ctx.Err() != nil:

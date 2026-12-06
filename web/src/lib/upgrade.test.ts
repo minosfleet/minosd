@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { UpgradeCheckReason, UpgradeConflict, UpgradeCreateRule, UpgradeRequestReason, MachineUpgradeState } from "../api/gen/minosd.schemas";
 import type { Machine, UpgradeTarget } from "../api/gen/minosd.schemas";
-import { checksLine, checkWords, clusterBlock, failing, leftOn, machineMark, machineReasonWords, plan, requestReasonWords, upgradeBlocked, upgradeConflictWords, upgradeRuleWords, versionMarks } from "./upgrade";
+import { checksLine, checkWords, clusterBlock, failing, leftOn, machineMark, machineReasonWords, plan, requestReasonWords, requestWhy, upgradeBlocked, upgradeConflictWords, upgradeRuleWords, versionMarks } from "./upgrade";
 
 const pass = { result: "pass", reason: "supported" } as const;
 const target = (over: Partial<UpgradeTarget["checks"]> = {}, rest: Partial<UpgradeTarget> = {}): UpgradeTarget => ({
@@ -46,6 +46,18 @@ describe("the words of each closed list", () => {
     }
     for (const s of Object.values(MachineUpgradeState)) {
       expect(machineMark(s)[1], s).not.toMatch(/[A-Z]{2}|[a-z][A-Z]/);
+    }
+  });
+  it("a refusal before any machine says the agent's word for it, and only a refusal does", () => {
+    expect(requestWhy({ reason: "refused", refusedBecause: "schematicUnknown" })).toBe("The agent refused it before any machine: its schematic is not known.");
+    expect(requestWhy({ reason: "signatureRefused", refusedBecause: "signatureInvalid" })).toBe("The agent refused it before any machine: the installer's signature did not verify.");
+    expect(requestWhy({ reason: "pathRefused", refusedBecause: "talosTooOld" })).toBe("The agent refused it before any machine: its Talos is too old for this upgrade.");
+    expect(requestWhy({ reason: "refused" })).toBe("The agent refused it before any machine.");
+    expect(requestWhy({ reason: "machineFailed", refusedBecause: "busy" })).toBe(requestReasonWords("machineFailed"));
+  });
+  it("a node whose cordon stays has its words", () => {
+    for (const r of ["nodeReplaced", "cordonKept", "notDrainedOnlyNode", "rightsMissing"]) {
+      expect(machineReasonWords(r), r).not.toBe(r);
     }
   });
   it("every refusal of a machine's installer has its words", () => {
@@ -118,6 +130,13 @@ describe("what a stopped upgrade leaves", () => {
   it("puts no reported text that is not an address or a host name into a command", () => {
     expect(leftOn({ machine: "10.0.0.8; rm -rf /", controlPlane: false, state: "installedNotRebooted" }, "v1.14.7", undefined, true)?.commands).toEqual([]);
     expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "cordoning" }, "v1.14.7", "w 1", true)?.commands).toEqual([]);
+  });
+  it("a machine done whose node stays cordoned: give it back by its node's name", () => {
+    for (const reason of ["nodeReplaced", "cordonKept"]) {
+      const l = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "done", reason }, "v1.14.7", "w-1", false);
+      expect(l?.commands, reason).toEqual(["kubectl uncordon w-1"]);
+      expect(l?.says, reason).toContain("stays cordoned");
+    }
   });
   it("nothing for a machine done", () => {
     expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "done" }, "v1.14.7", "w-1", true)).toBeUndefined();

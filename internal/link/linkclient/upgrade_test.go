@@ -223,8 +223,9 @@ func TestAnUpgradeReport(t *testing.T) {
 	taken := &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Taken{Taken: &linkv1alpha1.UpgradeProgressTaken{Stop: true}}}
 	cl := clientOf(t, upgradeHub{report: taken, got: got})
 	started := time.UnixMicro(1_800_000_000_000_000)
-	p := UpgradeProgress{Request: upgA, Phase: UpgradePaused, Machines: []UpgradeMachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "done",
-		FromVersion: "v1.13.12", Started: started, InstalledDigest: "sha256:" + strings.Repeat("a", 64)}}}
+	uid := "0f0e0d0c-0b0a-4908-8706-050403020100"
+	p := UpgradeProgress{Request: upgA, Phase: UpgradePaused, Revision: 7, Machines: []UpgradeMachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "done",
+		FromVersion: "v1.13.12", Started: started, InstalledDigest: "sha256:" + strings.Repeat("a", 64), NodeUID: uid}}}
 	stop, err := cl.ReportUpgrade(context.Background(), 3, "s1", p)
 	if err != nil || !stop {
 		t.Fatalf("taken with stop: %v %v", stop, err)
@@ -232,27 +233,39 @@ func TestAnUpgradeReport(t *testing.T) {
 	req := <-got
 	if req.GetEpoch() != 3 || req.GetStream() != "s1" || req.GetRequest() != upgA || req.GetPhase() != linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED ||
 		len(req.GetMachines()) != 1 || req.GetMachines()[0].GetFromVersion() != "v1.13.12" || req.GetMachines()[0].GetStartedMicros() != started.UnixMicro() ||
-		!req.GetMachines()[0].GetControlPlane() || req.GetMachines()[0].GetInstalledDigest() != "sha256:"+strings.Repeat("a", 64) {
+		!req.GetMachines()[0].GetControlPlane() || req.GetMachines()[0].GetInstalledDigest() != "sha256:"+strings.Repeat("a", 64) ||
+		req.GetRevision() != 7 || req.GetMachines()[0].GetNodeUid() != uid {
 		t.Errorf("sent: %v", req)
+	}
+	end := UpgradeProgress{Request: upgA, Phase: UpgradeEnded, Reason: "refused", Refused: "schematicUnknown", Revision: 8}
+	if _, err := cl.ReportUpgrade(context.Background(), 3, "s1", end); err != nil {
+		t.Fatal(err)
+	}
+	if req := <-got; req.GetRefused() != "schematicUnknown" || req.GetReason() != "refused" || req.GetRevision() != 8 {
+		t.Errorf("the refusal sent: %v", req)
 	}
 	// What this client does not send.
 	for name, bad := range map[string]UpgradeProgress{
-		"no phase":               {Request: upgA},
-		"another id":             {Request: "ar-000000000000000000000001", Phase: UpgradeRunning},
-		"a reason while it runs": {Request: upgA, Phase: UpgradeRunning, Reason: "gateFailed"},
-		"a reason of free text":  {Request: upgA, Phase: UpgradeEnded, Reason: "gate failed"},
+		"no phase":                    {Request: upgA, Revision: 1},
+		"another id":                  {Request: "ar-000000000000000000000001", Phase: UpgradeRunning, Revision: 1},
+		"a reason while it runs":      {Request: upgA, Phase: UpgradeRunning, Reason: "gateFailed", Revision: 1},
+		"a reason of free text":       {Request: upgA, Phase: UpgradeEnded, Reason: "gate failed", Revision: 1},
+		"no revision":                 {Request: upgA, Phase: UpgradeRunning},
+		"a refusal word alone":        {Request: upgA, Phase: UpgradeEnded, Refused: "busy", Revision: 1},
+		"a refusal word of free text": {Request: upgA, Phase: UpgradeEnded, Reason: "refused", Refused: "not one", Revision: 1},
+		"a Node UID not one":          {Request: upgA, Phase: UpgradeRunning, Revision: 1, Machines: []UpgradeMachineStep{{Machine: "10.5.0.2", State: "draining", NodeUID: "node-1"}}},
 	} {
 		if _, err := cl.ReportUpgrade(context.Background(), 3, "s1", bad); !errors.Is(err, ErrBadAnswer) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	unknown := &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Unknown{Unknown: &linkv1alpha1.UpgradeUnknown{}}}
-	if stop, err := clientOf(t, upgradeHub{report: unknown, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning}); !errors.Is(err, ErrUpgradeUnknown) || !stop {
+	if stop, err := clientOf(t, upgradeHub{report: unknown, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning, Revision: 1}); !errors.Is(err, ErrUpgradeUnknown) || !stop {
 		t.Errorf("unknown: %v %v", stop, err)
 	}
 	refusal := connect.NewError(connect.CodeInvalidArgument, errors.New("report"))
 	refusal.Meta().Set(UpgradeStopHeader, "1")
-	if stop, err := clientOf(t, upgradeHub{err: refusal, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning}); err == nil || !stop {
+	if stop, err := clientOf(t, upgradeHub{err: refusal, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning, Revision: 1}); err == nil || !stop {
 		t.Errorf("a refusal that asks to stop: %v %v", stop, err)
 	}
 }

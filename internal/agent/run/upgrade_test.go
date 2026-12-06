@@ -533,10 +533,12 @@ func TestUnreadRightsHoldTheHelloOnlyAFewTimes(t *testing.T) {
 func TestAFreshRequestFencedBeforeAnyReportRunsAgainInTheSession(t *testing.T) {
 	var mu sync.Mutex
 	quiet := true
+	var revs []uint64
 	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}
-	link.upgradeAnswer = func(linkclient.UpgradeProgress) (bool, error) {
+	link.upgradeAnswer = func(p linkclient.UpgradeProgress) (bool, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		revs = append(revs, p.Revision)
 		if quiet {
 			return false, errors.New("the hub did not answer")
 		}
@@ -572,6 +574,51 @@ func TestAFreshRequestFencedBeforeAnyReportRunsAgainInTheSession(t *testing.T) {
 		if p.Reason == "canceled" {
 			t.Errorf("the end of the fenced run was reported: %+v", p)
 		}
+	}
+	// Every report sent, the ones not answered included, has a number of
+	// its own, from 1; the run given again in the same session goes on
+	// with the numbers of the one before, so that the hub never takes one
+	// of its reports as older than a report of the first run.
+	mu.Lock()
+	defer mu.Unlock()
+	for i, r := range revs {
+		if r != uint64(i+1) {
+			t.Fatalf("the revisions sent: %v", revs)
+		}
+	}
+}
+
+// A call of the fence timer's callback for an earlier deadline, run after
+// a report taken renewed it (Go may run an AfterFunc whose timer had fired
+// after it was reset), leaves the fence live; the callback of the deadline
+// in force cuts it.
+func TestAStaleTimerCallbackLeavesTheFenceLive(t *testing.T) {
+	fence, cut := context.WithCancelCause(context.Background())
+	defer cut(nil)
+	r := &upgradeRun{fence: fence, cut: cut, dur: time.Hour}
+	r.mu.Lock()
+	r.setDeadline(time.Now().Add(time.Hour))
+	old := r.gen
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.timer.Stop()
+		r.mu.Unlock()
+	}()
+	r.taken(0, time.Now(), false)
+	r.expire(old)
+	if err := context.Cause(fence); err != nil {
+		t.Fatalf("a callback of an earlier deadline cut the renewed fence: %v", err)
+	}
+	if !r.live() {
+		t.Error("the renewed run is not live")
+	}
+	r.mu.Lock()
+	now := r.gen
+	r.mu.Unlock()
+	r.expire(now)
+	if err := context.Cause(fence); !errors.Is(err, errFenceSilence) {
+		t.Errorf("the callback of the deadline in force: %v", err)
 	}
 }
 

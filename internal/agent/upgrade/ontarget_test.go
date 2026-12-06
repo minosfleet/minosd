@@ -17,7 +17,7 @@ func TestAMachineFoundOnTheTargetIsNotGivenBack(t *testing.T) {
 	r := req()
 	r.Last = []MachineStep{
 		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
-		{Machine: "10.0.1.10", State: Draining, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest},
+		{Machine: "10.0.1.10", State: Draining, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, NodeUID: c.m("10.0.1.10").uid()},
 	}
 	rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{})
 	if got := states(rep)["10.0.1.10"]; got == "" {

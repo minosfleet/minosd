@@ -49,9 +49,11 @@ var UpgradeRequestIDRE = regexp.MustCompile(`^up-[0-9a-f]{24}$`)
 const (
 	maxUpgradeVersion = 64
 	maxUpgradeDigest  = len("sha256:") + 64
+	// maxNodeUID is the length of a Kubernetes UID.
+	maxNodeUID = 36
 	// maxUpgradeProgressBytes is the largest body of a report: every
 	// machine at its bounds with its framing, and the rest of the request.
-	maxUpgradeProgressBytes = maxApplyMachines*(maxApplyMachine+2*maxApplyWord+maxUpgradeVersion+maxUpgradeDigest+48) + 4096
+	maxUpgradeProgressBytes = maxApplyMachines*(maxApplyMachine+2*maxApplyWord+maxUpgradeVersion+maxUpgradeDigest+maxNodeUID+48) + 4096
 )
 
 // UpgradeHooks is what Options.Upgrade is: the API's records of upgrade
@@ -84,16 +86,16 @@ type UpgradeHooks interface {
 // their forms and its machines the cluster's is the hook's to hold.
 func upgradeProgressForm(req *linkv1alpha1.UpgradeProgressRequest) bool {
 	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) ||
-		!UpgradeRequestIDRE.MatchString(req.GetRequest()) || len(req.GetMachines()) > maxApplyMachines {
+		!UpgradeRequestIDRE.MatchString(req.GetRequest()) || len(req.GetMachines()) > maxApplyMachines || req.GetRevision() > math.MaxInt64 {
 		return false
 	}
 	switch req.GetPhase() {
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING, linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED:
-		if req.GetReason() != "" {
+		if req.GetReason() != "" || req.GetRefused() != "" {
 			return false
 		}
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED:
-		if req.GetReason() != "" && !wordRE.MatchString(req.GetReason()) {
+		if (req.GetReason() != "" && !wordRE.MatchString(req.GetReason())) || (req.GetRefused() != "" && !wordRE.MatchString(req.GetRefused())) {
 			return false
 		}
 	default:
@@ -102,7 +104,7 @@ func upgradeProgressForm(req *linkv1alpha1.UpgradeProgressRequest) bool {
 	for _, m := range req.GetMachines() {
 		if m.GetMachine() == "" || len(m.GetMachine()) > maxApplyMachine || !wordRE.MatchString(m.GetState()) ||
 			(m.GetReason() != "" && !wordRE.MatchString(m.GetReason())) || m.GetStartedMicros() < 0 || m.GetEndedMicros() < 0 ||
-			len(m.GetFromVersion()) > maxUpgradeVersion || len(m.GetInstalledDigest()) > maxUpgradeDigest {
+			len(m.GetFromVersion()) > maxUpgradeVersion || len(m.GetInstalledDigest()) > maxUpgradeDigest || len(m.GetNodeUid()) > maxNodeUID {
 			return false
 		}
 	}

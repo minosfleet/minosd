@@ -1643,7 +1643,18 @@ nothing done. The agent reports each machine (its state, a reason word,
 the version it ran, its start and end, the digest of the installer it
 installed), its pause after the first worker and its end; an end is
 `done` only when the report names every machine of the request, each
-`done` or `alreadyAt`. A `resume` reaches a paused agent in the reply of
+`done` or `alreadyAt`. A request the agent refused before any machine
+changed (`pathRefused`, `signatureRefused`, `refused`) carries the agent's
+word for it in `refusedBecause` (one of the words of a machine's reason,
+such as `schematicUnknown` or `chosenMachineGone`), also when the refusal
+was decided on no machine; an agent of an earlier release says none. The
+agent numbers its reports in each session; the hub keeps a report only
+when its number is higher than every one it took of the request in that
+session, so that a late copy of an older report never moves a machine
+back, and answers the older one as taken. A machine done whose node stays
+cordoned says `nodeReplaced` (the Node at its address is not the one the
+request cordoned) or `cordonKept` (an agent of an earlier release did not
+say which Node it cordoned): uncordon it with `kubectl` once checked. A `resume` reaches a paused agent in the reply of
 its next poll in that session; if the session is gone nothing takes it,
 and the request fails `agentLost` ten minutes after the agent last
 reported it. A request still `pending` after thirty minutes fails

@@ -218,6 +218,16 @@ export function requestMark(state: string): [string, string] {
   }
 }
 
+/** Why a request failed, with the agent's word for a refusal before any machine when it said one: "The agent refused it before any machine: its schematic is not known." */
+export function requestWhy(r: Pick<UpgradeRequest, "reason" | "refusedBecause">): string {
+  const base = requestReasonWords(r.reason);
+  const word = r.refusedBecause ? machineReasonWords(r.refusedBecause) : "";
+  if (!base || !word || (r.reason !== "pathRefused" && r.reason !== "signatureRefused" && r.reason !== "refused")) {
+    return base;
+  }
+  return `The agent refused it before any machine: ${word}.`;
+}
+
 /** Why a request failed or was canceled, in one line. */
 export function requestReasonWords(reason: UpgradeRequestReason | undefined): string {
   switch (reason) {
@@ -360,6 +370,10 @@ const MACHINE_REASON: Record<string, string> = {
   halted: "the rollout stopped before it",
   unexpected: "the agent met something it did not expect",
   endedBefore: "the rollout ended before it",
+  notDrainedOnlyNode: "its node was the only one that takes pods: not cordoned or drained",
+  rightsMissing: "the agent lacks a right of the manage mode",
+  nodeReplaced: "its node stays cordoned: the Node at its address is not the one this upgrade cordoned",
+  cordonKept: "its node stays cordoned: an earlier agent did not say which Node it cordoned",
 };
 
 /** A machine's reason in words; an unknown word is said as it is. */
@@ -462,6 +476,9 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
     return { says: `Talos booted ${m.fromVersion ?? "the previous version"} again: nothing to undo. Its kernel log says why ${to} did not stay.`, commands: [...t("version"), ...t("dmesg")] };
   }
   const n = node(hostname);
+  if (m.state === "done" && (m.reason === "nodeReplaced" || m.reason === "cordonKept")) {
+    return { says: "It runs the version and its node stays cordoned: check that it is the node to give back, then uncordon it.", commands: n ? [`kubectl uncordon ${n}`] : [] };
+  }
   if (ended && (m.reason === "cordoning" || m.reason === "uncordonFailed") && m.state !== "done") {
     return { says: "Its node may still be cordoned. Give it back once you have checked it.", commands: n ? [`kubectl uncordon ${n}`] : [] };
   }

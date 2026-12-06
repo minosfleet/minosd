@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"hash/fnv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,9 +34,16 @@ const (
 
 var machine = upgrade.Machine{Address: "10.0.1.11", Hostname: "worker-1"}
 
+// uidOf is the UID of the test Node of a name.
+func uidOf(name string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(name))
+	return fmt.Sprintf("0000bbbb-0000-4000-8000-%012x", h.Sum64()&0xffffffffffff)
+}
+
 func node(name, ip string, unschedulable bool) *corev1.Node {
 	return &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{Name: name, ResourceVersion: "7"},
+		ObjectMeta: metav1.ObjectMeta{Name: name, ResourceVersion: "7", UID: types.UID(uidOf(name))},
 		Spec:       corev1.NodeSpec{Unschedulable: unschedulable},
 		Status: corev1.NodeStatus{
 			Addresses: []corev1.NodeAddress{
@@ -218,7 +227,7 @@ func TestTheNodeIsFoundByItsAddressOnly(t *testing.T) {
 	ctx := context.Background()
 	other := node("worker-1", "10.0.1.12", false) // the host name of the machine, another address
 	n := newNodes(t, newCluster(t, other))
-	if _, err := n.Cordon(ctx, machine); !errors.Is(err, ErrNoNode) {
+	if _, _, err := n.Cordon(ctx, machine); !errors.Is(err, ErrNoNode) {
 		t.Errorf("no node with the address: %v", err)
 	}
 	two := newNodes(t, newCluster(t, node("a", "10.0.1.11", false), node("b", "10.0.1.11", false)))
@@ -246,9 +255,9 @@ func TestTheNodeIsFoundByItsAddressOnly(t *testing.T) {
 // resourceVersion, and nothing else: no annotation, no label.
 func TestCordonSetsUnschedulableOnly(t *testing.T) {
 	c := newCluster(t, node("worker-1", "10.0.1.11", false))
-	already, err := newNodes(t, c).Cordon(context.Background(), machine)
-	if err != nil || already {
-		t.Fatalf("cordon: %v %v", already, err)
+	already, uid, err := newNodes(t, c).Cordon(context.Background(), machine)
+	if err != nil || already || uid != uidOf("worker-1") {
+		t.Fatalf("cordon: %v %q %v", already, uid, err)
 	}
 	got := c.node(t, "worker-1")
 	if !got.Spec.Unschedulable || len(got.Annotations) != 0 || len(got.Spec.Taints) != 0 {
@@ -262,7 +271,7 @@ func TestCordonSetsUnschedulableOnly(t *testing.T) {
 	if err := json.Unmarshal([]byte(p[0]), &sent); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"metadata":{"resourceVersion":"7"},"spec":{"unschedulable":true}}`
+	want := `{"metadata":{"resourceVersion":"7","uid":"` + uidOf("worker-1") + `"},"spec":{"unschedulable":true}}`
 	if b, _ := json.Marshal(sent); string(b) != want {
 		t.Errorf("the patch: %s, want %s", b, want)
 	}
@@ -272,9 +281,9 @@ func TestCordonSetsUnschedulableOnly(t *testing.T) {
 // uncordons it (upgrade's TestANodeCordonedBeforeStaysCordoned).
 func TestANodeCordonedBeforeIsSaidSo(t *testing.T) {
 	c := newCluster(t, node("worker-1", "10.0.1.11", true))
-	already, err := newNodes(t, c).Cordon(context.Background(), machine)
-	if err != nil || !already {
-		t.Fatalf("cordon of a cordoned node: %v %v", already, err)
+	already, uid, err := newNodes(t, c).Cordon(context.Background(), machine)
+	if err != nil || !already || uid != uidOf("worker-1") {
+		t.Fatalf("cordon of a cordoned node: %v %q %v", already, uid, err)
 	}
 	if p := c.patches(); len(p) != 0 {
 		t.Errorf("a cordoned node was patched: %q", p)
@@ -307,7 +316,7 @@ func TestACordonRacedBySomeoneElseIsTheirs(t *testing.T) {
 		}
 		return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "nodes"}, "worker-1", errors.New(marker))
 	})
-	already, err := newNodes(t, c).Cordon(context.Background(), machine)
+	already, _, err := newNodes(t, c).Cordon(context.Background(), machine)
 	if err != nil || !already {
 		t.Errorf("a cordon raced by another: already %v, %v", already, err)
 	}
@@ -319,7 +328,7 @@ func TestACordonThatKeepsConflictingEnds(t *testing.T) {
 	c.PrependReactor("patch", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "nodes"}, "worker-1", errors.New(marker))
 	})
-	if _, err := newNodes(t, c).Cordon(context.Background(), machine); !errors.Is(err, ErrChangedMeanwhile) || strings.Contains(err.Error(), marker) {
+	if _, _, err := newNodes(t, c).Cordon(context.Background(), machine); !errors.Is(err, ErrChangedMeanwhile) || strings.Contains(err.Error(), marker) {
 		t.Errorf("a cordon that always conflicts: %v", err)
 	}
 	if n := len(c.patches()); n != DefaultPatchTries {
@@ -332,17 +341,46 @@ func TestACordonThatKeepsConflictingEnds(t *testing.T) {
 func TestUncordon(t *testing.T) {
 	c := newCluster(t, node("worker-1", "10.0.1.11", true))
 	n := newNodes(t, c)
-	if err := n.Uncordon(context.Background(), machine); err != nil {
+	if err := n.Uncordon(context.Background(), machine, uidOf("worker-1")); err != nil {
 		t.Fatal(err)
 	}
 	if c.node(t, "worker-1").Spec.Unschedulable {
 		t.Error("still cordoned")
 	}
-	if err := n.Uncordon(context.Background(), machine); err != nil {
+	if err := n.Uncordon(context.Background(), machine, uidOf("worker-1")); err != nil {
 		t.Fatal(err)
 	}
 	if p := c.patches(); len(p) != 1 || !strings.Contains(p[0], `"unschedulable":false`) {
 		t.Errorf("patches: %q", p)
+	}
+}
+
+// Uncordon changes only the Node the run cordoned, by its UID: a Node of
+// another UID at the machine's address (the Node was replaced, and someone
+// cordoned the new one) keeps its cordon and is not patched; so is one
+// whose UID is not of the form Kubernetes gives, and a call without a UID.
+// Cordon does not cordon a Node it could not tell apart later.
+func TestUncordonOnlyTheNodeCordoned(t *testing.T) {
+	ctx := context.Background()
+	c := newCluster(t, node("worker-1", "10.0.1.11", true))
+	n := newNodes(t, c)
+	if err := n.Uncordon(ctx, machine, uidOf("worker-1-before")); !errors.Is(err, upgrade.ErrNodeReplaced) {
+		t.Errorf("another Node at the address: %v", err)
+	}
+	if err := n.Uncordon(ctx, machine, ""); !errors.Is(err, ErrNodeUID) {
+		t.Errorf("no UID: %v", err)
+	}
+	if !c.node(t, "worker-1").Spec.Unschedulable || len(c.patches()) != 0 {
+		t.Errorf("the replaced Node was changed: patches %q", c.patches())
+	}
+	odd := node("worker-1", "10.0.1.11", false)
+	odd.UID = "not-a-uid"
+	c = newCluster(t, odd)
+	if _, _, err := newNodes(t, c).Cordon(ctx, machine); !errors.Is(err, ErrNodeUID) {
+		t.Errorf("a Node whose UID is not one: %v", err)
+	}
+	if len(c.patches()) != 0 {
+		t.Errorf("a Node whose UID is not one was patched: %q", c.patches())
 	}
 }
 
@@ -560,8 +598,8 @@ func TestNoErrorCarriesTheAPIText(t *testing.T) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "nodes"}, on, errors.New(marker))
 	})
 	n := newNodes(t, fail)
-	_, e1 := n.Cordon(ctx, machine)
-	e2 := n.Uncordon(ctx, machine)
+	_, _, e1 := n.Cordon(ctx, machine)
+	e2 := n.Uncordon(ctx, machine, uidOf(on))
 	_, e3 := n.Ready(ctx, machine)
 	e4 := n.Drain(ctx, machine, time.Minute)
 	for i, e := range []error{e1, e2, e3, e4} {

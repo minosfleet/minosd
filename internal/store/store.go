@@ -357,6 +357,14 @@ type UpgradeRequest struct {
 	// SchematicOverride says that the caller acknowledged that Schematic
 	// may change the extensions of machines whose own schematic differs.
 	SchematicOverride bool
+	// Revision is the highest report number the hub took of the request
+	// from the session SentEpoch names: a report whose number is not
+	// higher changes nothing. 0 for none, and for an agent that does not
+	// number its reports; a takeover sets it back to 0.
+	Revision int64
+	// RefusedBecause is the agent's word for a request it refused before
+	// any machine changed; NULL for none.
+	RefusedBecause sql.NullString
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store

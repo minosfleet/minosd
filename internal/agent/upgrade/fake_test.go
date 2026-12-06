@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -35,17 +36,20 @@ type fm struct {
 	apiserver  string
 	installed  string // the ref installed on the other slot
 	// What the machine does.
-	pullFails    bool
-	installExit  int
-	installLost  bool
-	rollsBack    bool // boots its previous version after the reboot
-	ignoresBoot  bool // answers the reboot and does not reboot
-	neverBack    bool // does not answer after the reboot
-	sick         bool // fails its gates
-	sickAfter    bool // fails its gates after its reboot
-	learner      bool // its etcd member is a learner
-	etcdSick     bool // its etcd member has no leader
-	cordonedYet  bool // its node was cordoned before the run
+	pullFails   bool
+	installExit int
+	installLost bool
+	rollsBack   bool // boots its previous version after the reboot
+	ignoresBoot bool // answers the reboot and does not reboot
+	neverBack   bool // does not answer after the reboot
+	sick        bool // fails its gates
+	sickAfter   bool // fails its gates after its reboot
+	learner     bool // its etcd member is a learner
+	etcdSick    bool // its etcd member has no leader
+	cordonedYet bool // its node was cordoned before the run
+	// nodeUID is the UID of its Node; "" for one made of its address.
+	// Changing it is a Node replaced at the same address.
+	nodeUID      string
 	drainTimeout bool
 	drainFails   bool
 	sourceFails  bool
@@ -364,16 +368,26 @@ func (t ft) Reboot(_ context.Context, node string) error {
 
 type fn struct{ c *cluster }
 
-func (n fn) Cordon(_ context.Context, m Machine) (bool, error) {
+// uid is the UID of the machine's Node.
+func (f *fm) uid() string {
+	if f.nodeUID != "" {
+		return f.nodeUID
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(f.addr))
+	return fmt.Sprintf("0000aaaa-0000-4000-8000-%012x", h.Sum64()&0xffffffffffff)
+}
+
+func (n fn) Cordon(_ context.Context, m Machine) (bool, string, error) {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
 	n.c.write("cordon %s", m.Address)
 	if n.c.m(m.Address).cordonFails {
-		return false, errFake
+		return false, "", errFake
 	}
 	already := n.c.cordoned[m.Address] || n.c.m(m.Address).cordonedYet
 	n.c.cordoned[m.Address] = true
-	return already, nil
+	return already, n.c.m(m.Address).uid(), nil
 }
 
 func (n fn) Drain(_ context.Context, m Machine, _ time.Duration) error {
@@ -389,9 +403,13 @@ func (n fn) Drain(_ context.Context, m Machine, _ time.Duration) error {
 	return nil
 }
 
-func (n fn) Uncordon(_ context.Context, m Machine) error {
+func (n fn) Uncordon(_ context.Context, m Machine, uid string) error {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
+	if uid != n.c.m(m.Address).uid() {
+		// Read, not written: another Node at the address.
+		return ErrNodeReplaced
+	}
 	n.c.write("uncordon %s", m.Address)
 	if n.c.m(m.Address).uncordonFails {
 		return errFake

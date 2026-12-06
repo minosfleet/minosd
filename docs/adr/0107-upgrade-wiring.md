@@ -106,3 +106,5 @@ not a lock.
   report that says so.
 - The observe build holds none of the engine, its nodes or the registry
   reads (`TestTheEngineIsOnlyInTheManageBuild`, the binary's symbols).
+
+Later: 2026-12-06, [ADR-0109](0109-upgrade-reports-revision-and-node-uid.md): the fence's timer has a generation; a callback of an earlier deadline does nothing.

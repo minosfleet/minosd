@@ -1056,6 +1056,15 @@ message UpgradeMachineStep {
   // after it checked its signature: "sha256:" and 64 hex digits; empty
   // before it installed.
   string installed_digest = 8;
+  // The UID of the Kubernetes Node the run cordoned (the form Kubernetes
+  // gives: 36 characters, lowercase hex digits and dashes), said with the
+  // word cordonedByRun; empty when the run cordoned no node. The hub keeps
+  // it with the step and gives it back in a takeover's last. The agent
+  // uncordons only a Node of this UID: a Node at the machine's address
+  // with another UID (the Node was replaced), or a step cordonedByRun with
+  // no UID (an agent of an earlier release cordoned it), keeps its cordon,
+  // and the machine says nodeReplaced or cordonKept.
+  string node_uid = 9;
 }
 
 message UpgradeProgressRequest {
@@ -1078,6 +1087,23 @@ message UpgradeProgressRequest {
   // run the hub asked to stop. pathRefused, signatureRefused and refused
   // say that no machine was changed.
   string reason = 6;
+  // Only with pathRefused, signatureRefused or refused: the one word of the
+  // agent's closed list of a machine's reasons that refused the request
+  // (a refusal of the whole request, or of the signature check), also when
+  // it was decided on no machine; empty when the agent does not say it.
+  // The hub keeps it as the request's refusedBecause.
+  string refused = 7;
+  // The report's number in its session: 1 for the first report the agent
+  // sends of the request in the session, one higher for each report it
+  // sends after it, a report sent again included. The hub keeps the
+  // highest it took for the request in the session the request was given
+  // to; a report whose revision is not higher is answered taken and
+  // changes nothing the hub keeps, so that a late copy of an older report
+  // never moves a machine back. A takeover's session counts from 1 again.
+  // 0: an agent of an earlier release, whose reports the hub takes in the
+  // order they come, as before; once the hub took a revision in the
+  // session, a report of 0 is not higher.
+  uint64 revision = 8;
 }
 
 message UpgradeProgressResponse {

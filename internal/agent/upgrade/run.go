@@ -34,6 +34,14 @@ type entry struct {
 	// the node. Any other word (cordoning, cordonedBefore, none) leaves it
 	// cordoned.
 	takenCordonedByRun bool
+	// nodeUID is the UID of the Node the request cordoned (this run's
+	// cordon, or the one the session taken over said with cordonedByRun):
+	// only a Node of that UID is uncordoned. "" for none.
+	nodeUID string
+	// kept says why a cordon the request may have made stays: nodeReplaced
+	// (the Node at the address has another UID) or cordonKept (the session
+	// taken over did not say which Node it cordoned). "" for none.
+	kept Reason
 	// rebootAsked says that the machine was asked to reboot, in this run or
 	// by the session taken over (rebooting, checking), and that Talos did
 	// not refuse every call: from then on its node is uncordoned only when
@@ -277,11 +285,21 @@ func (r *run) takeover() (*entry, Reason) {
 		en.step.State, en.step.Reason, en.last = s.State, s.Reason, s.State
 		en.takenCordonedByRun = s.Reason == ReasonCordonedByRun
 		en.rebootAsked = s.State == Rebooting || s.State == Checking
-		// The node the session taken over cordoned is the run's: given
-		// back when the machine ends before its reboot, uncordoned when
-		// it ends done.
-		en.uncordon = r.req.Drain && en.takenCordonedByRun && !s.State.final()
+		// The node the session taken over cordoned is the run's, when it
+		// said which Node it was: given back when the machine ends before
+		// its reboot, uncordoned when it ends done, each only while the
+		// Node at the address has that UID. A cordon it said without the
+		// Node's UID (an agent of an earlier release) is kept.
+		en.nodeUID = s.NodeUID
+		en.uncordon = r.req.Drain && en.takenCordonedByRun && !s.State.final() && en.nodeUID != ""
+		switch {
+		case r.req.Drain && en.takenCordonedByRun && !s.State.final() && en.nodeUID == "":
+			en.kept = ReasonCordonKept
+		case s.Reason == ReasonNodeReplaced || s.Reason == ReasonCordonKept:
+			en.kept = s.Reason
+		}
 		en.step.FromVersion, en.step.Started, en.step.Ended, en.step.InstalledDigest = s.FromVersion, s.Started, s.Ended, s.InstalledDigest
+		en.step.NodeUID = s.NodeUID
 	}
 	return nil, ""
 }

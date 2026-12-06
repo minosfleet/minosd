@@ -4995,8 +4995,17 @@ type UpgradeMachineStep struct {
 	// after it checked its signature: "sha256:" and 64 hex digits; empty
 	// before it installed.
 	InstalledDigest string `protobuf:"bytes,8,opt,name=installed_digest,json=installedDigest,proto3" json:"installed_digest,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The UID of the Kubernetes Node the run cordoned (the form Kubernetes
+	// gives: 36 characters, lowercase hex digits and dashes), said with the
+	// word cordonedByRun; empty when the run cordoned no node. The hub keeps
+	// it with the step and gives it back in a takeover's last. The agent
+	// uncordons only a Node of this UID: a Node at the machine's address
+	// with another UID (the Node was replaced), or a step cordonedByRun with
+	// no UID (an agent of an earlier release cordoned it), keeps its cordon,
+	// and the machine says nodeReplaced or cordonKept.
+	NodeUid       string `protobuf:"bytes,9,opt,name=node_uid,json=nodeUid,proto3" json:"node_uid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpgradeMachineStep) Reset() {
@@ -5085,6 +5094,13 @@ func (x *UpgradeMachineStep) GetInstalledDigest() string {
 	return ""
 }
 
+func (x *UpgradeMachineStep) GetNodeUid() string {
+	if x != nil {
+		return x.NodeUid
+	}
+	return ""
+}
+
 type UpgradeProgressRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The session the report is sent in: the session the request was offered
@@ -5105,7 +5121,24 @@ type UpgradeProgressRequest struct {
 	// gateFailed, pathRefused, signatureRefused, refused, and canceled for a
 	// run the hub asked to stop. pathRefused, signatureRefused and refused
 	// say that no machine was changed.
-	Reason        string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	// Only with pathRefused, signatureRefused or refused: the one word of the
+	// agent's closed list of a machine's reasons that refused the request
+	// (a refusal of the whole request, or of the signature check), also when
+	// it was decided on no machine; empty when the agent does not say it.
+	// The hub keeps it as the request's refusedBecause.
+	Refused string `protobuf:"bytes,7,opt,name=refused,proto3" json:"refused,omitempty"`
+	// The report's number in its session: 1 for the first report the agent
+	// sends of the request in the session, one higher for each report it
+	// sends after it, a report sent again included. The hub keeps the
+	// highest it took for the request in the session the request was given
+	// to; a report whose revision is not higher is answered taken and
+	// changes nothing the hub keeps, so that a late copy of an older report
+	// never moves a machine back. A takeover's session counts from 1 again.
+	// 0: an agent of an earlier release, whose reports the hub takes in the
+	// order they come, as before; once the hub took a revision in the
+	// session, a report of 0 is not higher.
+	Revision      uint64 `protobuf:"varint,8,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5180,6 +5213,20 @@ func (x *UpgradeProgressRequest) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *UpgradeProgressRequest) GetRefused() string {
+	if x != nil {
+		return x.Refused
+	}
+	return ""
+}
+
+func (x *UpgradeProgressRequest) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
 }
 
 type UpgradeProgressResponse struct {
@@ -5649,7 +5696,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12AgentUpdateUnknown\"\x8a\x01\n" +
 	"\rStoredObjects\x12>\n" +
 	"\aobjects\x18\x01 \x03(\v2$.minosd.link.v1alpha1.ObservedObjectR\aobjects\x129\n" +
-	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\x99\x02\n" +
+	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\xb4\x02\n" +
 	"\x12UpgradeMachineStep\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12#\n" +
 	"\rcontrol_plane\x18\x02 \x01(\bR\fcontrolPlane\x12\x14\n" +
@@ -5658,14 +5705,17 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\ffrom_version\x18\x05 \x01(\tR\vfromVersion\x12%\n" +
 	"\x0estarted_micros\x18\x06 \x01(\x03R\rstartedMicros\x12!\n" +
 	"\fended_micros\x18\a \x01(\x03R\vendedMicros\x12)\n" +
-	"\x10installed_digest\x18\b \x01(\tR\x0finstalledDigest\"\xf8\x01\n" +
+	"\x10installed_digest\x18\b \x01(\tR\x0finstalledDigest\x12\x19\n" +
+	"\bnode_uid\x18\t \x01(\tR\anodeUid\"\xae\x02\n" +
 	"\x16UpgradeProgressRequest\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\tR\x06stream\x12\x18\n" +
 	"\arequest\x18\x03 \x01(\tR\arequest\x128\n" +
 	"\x05phase\x18\x04 \x01(\x0e2\".minosd.link.v1alpha1.UpgradePhaseR\x05phase\x12D\n" +
 	"\bmachines\x18\x05 \x03(\v2(.minosd.link.v1alpha1.UpgradeMachineStepR\bmachines\x12\x16\n" +
-	"\x06reason\x18\x06 \x01(\tR\x06reason\"\xe0\x01\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x18\n" +
+	"\arefused\x18\a \x01(\tR\arefused\x12\x1a\n" +
+	"\brevision\x18\b \x01(\x04R\brevision\"\xe0\x01\n" +
 	"\x17UpgradeProgressResponse\x12B\n" +
 	"\x05taken\x18\x01 \x01(\v2*.minosd.link.v1alpha1.UpgradeProgressTakenH\x00R\x05taken\x126\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1c.minosd.link.v1alpha1.FencedH\x00R\x06fenced\x12@\n" +
