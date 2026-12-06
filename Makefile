@@ -1443,6 +1443,10 @@ E2E_UPGRADE_FIRST  ?= v1.14.6
 E2E_UPGRADE_SECOND ?= v1.14.7
 # E2E_UPGRADE_KILL=0 leaves the agent's pod alone in the last request.
 E2E_UPGRADE_KILL   ?=
+E2E_KUBE    :=
+E2E_KUBE_TO ?= v1.37.3
+# The QEMU monitor socket of the stand's worker, whose link the phase cuts.
+E2E_KUBE_CUT ?=
 E2E_MINUTES := 60
 
 # The same run on a cluster made for it, for CI (build/stand/ci.sh,
@@ -1484,7 +1488,7 @@ stand-ci-driver: $(TALOSCTL_114) $(KUBECTL_PINNED)
 stand-ci-sweep-driver:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci-driver.sh stop
 
-.PHONY: stand-e2e stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade
+.PHONY: stand-e2e stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade stand-e2e-kube
 # The manage mode through the API (internal/attach/standapply_test.go): the
 # owner's manage.yaml, the setting apply, a request of a node label that
 # must end done, and one that cuts the worker off, which must end failed
@@ -1502,18 +1506,28 @@ stand-e2e-apply:
 stand-e2e-upgrade:
 	$(MAKE) stand-e2e E2E_UPGRADE=1 E2E_MINUTES=130
 
+# Upgrade requests of Kubernetes through the API
+# (internal/attach/standkube_test.go), on a stand of one control plane and
+# one worker of the 1.14 line that run a lower patch of E2E_KUBE_TO's minor:
+# a gate that fails (the worker's link cut through E2E_KUBE_CUT, its QEMU
+# monitor socket, while its kubelet is tried; Talos takes the try back),
+# then every machine with the drain, then talosctl upgrade-k8s. No machine
+# reboots. About 60 minutes more than stand-e2e.
+stand-e2e-kube:
+	$(MAKE) stand-e2e E2E_KUBE=1 E2E_MINUTES=120
+
 stand-faults:
 	$(MAKE) stand-e2e E2E_FAULTS=1 E2E_MINUTES=100
 
 stand-wipe:
 	$(MAKE) stand-e2e E2E_WIPE=1 E2E_MINUTES=80
 
-stand-e2e: build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE),agent-manage-image-build)
+stand-e2e: build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE)$(E2E_KUBE),agent-manage-image-build)
 	mkdir -p $(E2E_WORK)
 	CGO_ENABLED=0 go build -o $(E2E_WORK)/minosctl ./cmd/minosctl
 	go test -c -tags stand -o $(E2E_WORK)/attach.test ./internal/attach/
 	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_PLANT="$(STAND_PLANT)" MINOSD_E2E_FAULTS="$(E2E_FAULTS)" MINOSD_E2E_WIPE="$(E2E_WIPE)" \
-	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
+	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_KUBE="$(E2E_KUBE)" MINOSD_E2E_KUBE_TO="$(E2E_KUBE_TO)" MINOSD_E2E_KUBE_CUT="$(E2E_KUBE_CUT)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
 	  MINOSD_E2E_MANAGE_KO_FLAGS="$(AGENT_MANAGE_IMAGE_LABELS) $(AGENT_MANAGE_IMAGE_ANNOTATIONS)" MINOSD_E2E_MANAGE_KO_CONFIG="$(abspath build/image/manage/.ko.yaml)" \
 	  MINOSD_E2E_HUB="$(abspath $(STORE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_WORK)/minosctl)" \
 	  MINOSD_E2E_AGENT_DIGEST="$(abspath $(IMAGE_WORK)/agent-oci.digest)" MINOSD_E2E_AGENT_MAIN="$(AGENT_IMAGE_MAIN)" \

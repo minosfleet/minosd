@@ -1,0 +1,608 @@
+//go:build stand
+
+package attach
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/client"
+)
+
+// Upgrade requests of Kubernetes through the API (make stand-e2e-kube):
+// after the first view, the owner switches the agent to the manage mode
+// with manage.yaml, sets the cluster's setting apply to onRequest, and asks
+// for two upgrade requests of kind kubernetes to MINOSD_E2E_KUBE_TO, on a
+// stand of one control plane and one worker that run a lower patch of the
+// same minor:
+//
+//  1. A gate that fails. The agent's pod is moved to the control plane for
+//     this request (a toleration and a node selector the phase adds and
+//     takes away), so that the control plane is its own machine: its
+//     apiserver, controller manager, scheduler and kube-proxy field move
+//     first (the agent loses its Lease while its own apiserver restarts and
+//     takes the run over in the same pod), then the worker's kubelet, then
+//     its own. When the worker's kubelet is being changed, the worker's
+//     network link is cut at its virtual machine
+//     (MINOSD_E2E_KUBE_CUT, the QEMU monitor of the worker) until the
+//     agent's gates have given up: the agent does not confirm the try,
+//     Talos takes it back, and the request ends failed gateFailed with the
+//     worker failed tryRolledBack, its kubelet on the version before and
+//     the control plane's static pods on the version.
+//  2. Every machine, with the drain: the agent's pod back on the worker,
+//     the control plane's kubelet, then the worker, its own machine, last. The request ends done, every kubelet and static pod runs the
+//     version, every node is Ready and schedulable.
+//
+// Then `talosctl upgrade-k8s --to` the version, as the request's end says
+// to the owner, must end without an error with the nodes Ready on the
+// version; only its lines about components and kubelets are printed (not
+// its diffs, nor the names of the manifests it syncs). Then the agent goes back to the observe mode. Nothing of a
+// configuration is printed.
+
+// e2eKubeTime is what the phase adds to the body of a line.
+const e2eKubeTime = 60 * time.Minute
+
+type e2eKubeRun struct {
+	a         *Access
+	hub       *e2eHub
+	clusterID string
+	out       string
+	cleanup   *e2eCleanup
+	pods      func() string
+	agentLog  func() string
+}
+
+// e2eKubeAgentOnCP is the JSON patch that moves the agent's pod to a
+// control plane, after the n tolerations its Deployment holds.
+func e2eKubeAgentOnCP() string {
+	return `[{"op":"add","path":"/spec/template/spec/tolerations/-","value":{"key":"node-role.kubernetes.io/control-plane","operator":"Exists","effect":"NoSchedule"}},` +
+		`{"op":"add","path":"/spec/template/spec/nodeSelector","value":{"node-role.kubernetes.io/control-plane":""}}]`
+}
+
+// e2eKubeAgentBack takes e2eKubeAgentOnCP away again: the toleration at
+// index n, tested first, and the node selector.
+func e2eKubeAgentBack(n int) string {
+	return fmt.Sprintf(`[{"op":"test","path":"/spec/template/spec/tolerations/%[1]d/key","value":"node-role.kubernetes.io/control-plane"},`+
+		`{"op":"remove","path":"/spec/template/spec/tolerations/%[1]d"},{"op":"remove","path":"/spec/template/spec/nodeSelector"}]`, n)
+}
+
+// e2eKubeLink sets the network link of a QEMU machine through its human
+// monitor socket: on or off.
+func e2eKubeLink(monitor string, on bool) error {
+	c, err := net.DialTimeout("unix", monitor, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close() //nolint:errcheck // the command was sent or not; the caller reads the machine
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	state := "off"
+	if on {
+		state = "on"
+	}
+	if _, err := fmt.Fprintf(c, "set_link net0 %s\n", state); err != nil {
+		return err
+	}
+	// The monitor echoes the command and a prompt; an error is a line of
+	// its own after the echo.
+	r := bufio.NewReader(c)
+	var got []string
+	for i := 0; i < 8; i++ {
+		line, err := r.ReadString('\n')
+		got = append(got, strings.TrimSpace(line))
+		if err != nil {
+			break
+		}
+		if strings.Contains(line, "set_link net0") {
+			// Read what follows the echo, if anything, briefly.
+			_ = c.SetReadDeadline(time.Now().Add(time.Second))
+		}
+	}
+	for _, l := range got {
+		if strings.Contains(l, "not found") || strings.Contains(l, "Error") || strings.Contains(l, "unknown command") {
+			return fmt.Errorf("the monitor answered %q", l)
+		}
+	}
+	return nil
+}
+
+func e2eKube(t *testing.T, r *e2eKubeRun) {
+	t.Helper()
+	ctx := context.Background()
+	a, hub := r.a, r.hub
+	base := "/api/v1alpha1/clusters/" + r.clusterID
+	to, monitor := os.Getenv("MINOSD_E2E_KUBE_TO"), os.Getenv("MINOSD_E2E_KUBE_CUT")
+	if to == "" || monitor == "" {
+		t.Fatal("the Kubernetes phase needs MINOSD_E2E_KUBE_TO and MINOSD_E2E_KUBE_CUT")
+	}
+	if _, err := os.Stat(monitor); err != nil {
+		t.Fatalf("the worker's monitor socket: %v", err)
+	}
+	plan, err := a.BuildPlan(ctx)
+	if err != nil {
+		t.Fatalf("reading the machines: %v", err)
+	}
+	var cp, worker Node
+	for _, n := range plan.Facts.Nodes {
+		if n.ControlPlane && cp.Address == "" {
+			cp = n
+		}
+		if !n.ControlPlane && worker.Address == "" {
+			worker = n
+		}
+	}
+	if cp.Address == "" || worker.Address == "" || len(plan.Facts.Nodes) != 2 {
+		t.Fatalf("the Kubernetes phase needs one control plane and one worker; the stand has %d machines", len(plan.Facts.Nodes))
+	}
+	// kubelets reads each node's kubelet version, Ready and schedulable.
+	type nodeState struct{ version, ready, unschedulable string }
+	kubelets := func() map[string]nodeState {
+		t.Helper()
+		out := mustKubectl(t, a, nil, "get", "nodes", "-o",
+			`jsonpath={range .items[*]}{.metadata.name} {.status.nodeInfo.kubeletVersion} {range .status.conditions[?(@.type=="Ready")]}{.status}{end} {.spec.unschedulable}{"\n"}{end}`)
+		m := map[string]nodeState{}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			f := strings.Fields(line)
+			if len(f) < 3 {
+				continue
+			}
+			s := nodeState{version: f[1], ready: f[2]}
+			if len(f) > 3 {
+				s.unschedulable = f[3]
+			}
+			m[f[0]] = s
+		}
+		return m
+	}
+	// staticImages is the image of each control-plane static pod's mirror
+	// on the control plane: kube-apiserver, kube-controller-manager,
+	// kube-scheduler.
+	staticImages := func() map[string]string {
+		t.Helper()
+		m := map[string]string{}
+		for _, c := range []string{"kube-apiserver", "kube-controller-manager", "kube-scheduler"} {
+			out, err := a.kubectl(ctx, nil, "--namespace", "kube-system", "get", "pod", c+"-"+cp.Name, "-o", "jsonpath={.spec.containers[0].image}")
+			if err != nil {
+				m[c] = "unread"
+				continue
+			}
+			m[c] = strings.TrimSpace(string(out))
+		}
+		return m
+	}
+	start := kubelets()
+	from := start[cp.Name].version
+	if from == "" || start[worker.Name].version != from || !below(from, to) {
+		t.Fatalf("the Kubernetes phase needs both kubelets on one version below %s: %v", to, start)
+	}
+	t.Logf("the Kubernetes phase begins: control plane %s, worker %s, kubelets %s, to %s; static pods %v", cp.Address, worker.Address, from, to, staticImages())
+
+	observeAgain := func() error {
+		if _, err := a.kubectl(ctx, nil, "--namespace", Namespace, "delete", "rolebinding,role", "minosd-agent-manage", "--ignore-not-found"); err != nil {
+			return err
+		}
+		if _, err := a.kubectl(ctx, nil, "delete", "clusterrolebinding,clusterrole", "minosd-agent-manage", "--ignore-not-found"); err != nil {
+			return err
+		}
+		_, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "-f", r.out+"/"+FileAgent)
+		return err
+	}
+	tolerations := func() int {
+		out := mustKubectl(t, a, nil, "--namespace", Namespace, "get", "deployment", AgentName, "-o", "json")
+		var d struct {
+			Spec struct {
+				Template struct {
+					Spec struct {
+						Tolerations []json.RawMessage `json:"tolerations"`
+					} `json:"spec"`
+				} `json:"template"`
+			} `json:"spec"`
+		}
+		if err := json.Unmarshal(out, &d); err != nil {
+			t.Fatalf("reading the agent's Deployment: %v", err)
+		}
+		return len(d.Spec.Template.Spec.Tolerations)
+	}
+	moved := -1
+	agentBack := func() error {
+		if moved < 0 {
+			return nil
+		}
+		if _, err := a.kubectl(ctx, nil, "--namespace", Namespace, "patch", "deployment", AgentName, "--type=json", "-p", e2eKubeAgentBack(moved)); err != nil {
+			return err
+		}
+		moved = -1
+		return nil
+	}
+	done := false
+	r.cleanup.add(func() {
+		if done {
+			return
+		}
+		t.Log("cleaning up the Kubernetes phase: the worker's link on, the agent's placement and the observe mode back, every node schedulable")
+		if err := e2eKubeLink(monitor, true); err != nil {
+			t.Errorf("THE WORKER'S NETWORK LINK MAY STAY CUT: %v", err)
+		}
+		if err := agentBack(); err != nil {
+			t.Errorf("THE AGENT'S DEPLOYMENT MAY KEEP THE PHASE'S PLACEMENT: %v", err)
+		}
+		if err := observeAgain(); err != nil {
+			t.Errorf("THE AGENT MAY STILL BE IN THE MANAGE MODE: %v", err)
+		}
+		for _, n := range plan.Facts.Nodes {
+			if _, err := a.kubectl(ctx, nil, "uncordon", n.Name); err != nil {
+				t.Errorf("THE NODE %s MAY STAY CORDONED: %v", n.Name, err)
+			}
+		}
+	})
+
+	// The owner's switch, in the cluster, and the setting.
+	switched := time.Now()
+	if _, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "-f", r.out+"/"+FileManage); err != nil {
+		t.Fatalf("applying %s: %v", FileManage, err)
+	}
+	readCluster := func() client.Cluster {
+		t.Helper()
+		var c client.Cluster
+		if code := hub.call(http.MethodGet, base, nil, nil, &c); code != http.StatusOK {
+			t.Fatalf("reading the cluster: %d", code)
+		}
+		return c
+	}
+	for deadline := time.Now().Add(5 * time.Minute); readCluster().Attachment.Mode != client.Manage; time.Sleep(3 * time.Second) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the hub does not show the manage mode 5 minutes after manage.yaml.\nThe pods:\n%s\nThe agent's log:\n%s", r.pods(), r.agentLog())
+		}
+	}
+	t.Logf("the hub shows the manage mode %s after manage.yaml was applied", time.Since(switched).Round(time.Second))
+	if c := readCluster(); c.Apply == nil || *c.Apply != client.OnRequest {
+		var replaced client.Cluster
+		if code := hub.callWith(http.MethodPut, base, client.ClusterReplace{Name: c.Name, Description: c.Description, Labels: c.Labels, Apply: ptrTo(client.OnRequest)},
+			&replaced, "If-Match", `"`+c.Etag+`"`); code != http.StatusOK {
+			t.Fatalf("setting apply to onRequest: %d", code)
+		}
+	}
+
+	agentPod := func() (name, node string) {
+		out := mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace, "--selector", "app.kubernetes.io/name="+AgentName,
+			"-o", `jsonpath={range .items[*]}{.metadata.name} {.status.hostIP} {.status.phase} {.metadata.deletionTimestamp}{"\n"}{end}`)
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			f := strings.Fields(line)
+			if len(f) == 3 && f[2] == "Running" {
+				return f[0], f[1]
+			}
+		}
+		return "", ""
+	}
+	// placed waits for one running agent pod on the node of the address,
+	// with the manage mode shown again.
+	placed := func(what, addr string) {
+		t.Helper()
+		mustKubectl(t, a, nil, "--namespace", Namespace, "rollout", "status", "deployment/"+AgentName, "--timeout=300s")
+		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(3 * time.Second) {
+			if _, node := agentPod(); node == addr && readCluster().Attachment.Mode == client.Manage {
+				t.Logf("%s: the agent's pod runs on %s", what, addr)
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: no agent pod on %s 5 minutes after the rollout.\nThe pods:\n%s", what, addr, r.pods())
+			}
+		}
+	}
+
+	create := func(what string, drain bool) client.UpgradeRequest {
+		t.Helper()
+		body := client.UpgradeRequestCreate{Kind: client.UpgradeKindKubernetes, ToVersion: to, Drain: ptrTo(drain), DrainTimeoutSeconds: ptrTo(int32(300))}
+		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
+			var raw json.RawMessage
+			code := hub.callWith(http.MethodPost, base+"/upgrade-requests", body, &raw)
+			if code/100 == 2 {
+				var ur client.UpgradeRequest
+				if err := json.Unmarshal(raw, &ur); err != nil {
+					t.Fatalf("%s: the answer cannot be read", what)
+				}
+				t.Logf("%s: request %s to %s made", what, ur.Id, to)
+				return ur
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the request is refused with %d after 5 minutes: %s\nThe agent's log:\n%s\nThe hub's log:\n%s", what, code, raw, r.agentLog(), hub.logTail())
+			}
+		}
+	}
+	read := func(id string) client.UpgradeRequest {
+		t.Helper()
+		var ur client.UpgradeRequest
+		if code := hub.call(http.MethodGet, base+"/upgrade-requests/"+id, nil, nil, &ur); code != http.StatusOK {
+			t.Fatalf("reading the request: %d", code)
+		}
+		return ur
+	}
+	machine := func(ur client.UpgradeRequest, addr string) *client.MachineUpgradeProgress {
+		for i := range ur.Machines {
+			if ur.Machines[i].Machine == addr {
+				return &ur.Machines[i]
+			}
+		}
+		return nil
+	}
+	describe := func(ur client.UpgradeRequest) string {
+		var ms []string
+		for _, m := range ur.Machines {
+			reason, from := "", ""
+			if m.Reason != nil {
+				reason = " " + *m.Reason
+			}
+			if m.FromVersion != nil {
+				from = " from " + *m.FromVersion
+			}
+			ms = append(ms, fmt.Sprintf("%s (control plane %v) %s%s%s", m.Machine, m.ControlPlane, m.State, reason, from))
+		}
+		why := ""
+		if ur.Reason != nil {
+			why = " " + string(*ur.Reason)
+		}
+		return fmt.Sprintf("%s%s; %s", ur.State, why, strings.Join(ms, "; "))
+	}
+	watch := func(what, id string, limit time.Duration, on func(client.UpgradeRequest)) client.UpgradeRequest {
+		t.Helper()
+		began, last := time.Now(), ""
+		for deadline := began.Add(limit); ; time.Sleep(time.Second) {
+			ur := read(id)
+			if d := describe(ur); d != last {
+				t.Logf("%s, +%s: %s", what, time.Since(began).Round(time.Second), d)
+				last = d
+			}
+			if on != nil {
+				on(ur)
+			}
+			switch ur.State {
+			case client.UpgradeDone, client.UpgradeFailed, client.UpgradeCanceled:
+				return ur
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the request is %s after %s.\nThe pods:\n%s\nThe agent's log:\n%s\nThe hub's log:\n%s", what, ur.State, limit, r.pods(), r.agentLog(), hub.logTail())
+			}
+		}
+	}
+	healthy := func(what string, want map[string]string) {
+		t.Helper()
+		var last map[string]nodeState
+		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
+			last = kubelets()
+			ok := len(last) == 2
+			for name, s := range last {
+				if s.ready != "True" || s.unschedulable == "true" || (want[name] != "" && s.version != want[name]) {
+					ok = false
+				}
+			}
+			if ok {
+				t.Logf("%s: nodes %v", what, last)
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("%s: the nodes are not Ready, schedulable and on %v after 5 minutes: %v", what, want, last)
+				return
+			}
+		}
+	}
+
+	// 1. A gate that fails, with the agent on the control plane.
+	moved = tolerations()
+	mustKubectl(t, a, nil, "--namespace", Namespace, "patch", "deployment", AgentName, "--type=json", "-p", e2eKubeAgentOnCP())
+	placed("a gate that fails", cp.Address)
+	var cutAt, restoredAt time.Time
+	ur := create("a gate that fails", false)
+	ur = watch("a gate that fails", ur.Id, 40*time.Minute, func(ur client.UpgradeRequest) {
+		m := machine(ur, worker.Address)
+		switch {
+		case cutAt.IsZero() && m != nil && m.State == client.MachineUpgradeUpgradingKubelet:
+			// The state is said before the try is sent: the cut waits for
+			// the agent's line that it tries the worker's kubelet, and five
+			// seconds more, so that the try has reached the worker and its
+			// new kubelet cannot have passed three reads of the gates.
+			logs, _ := a.kubectl(ctx, nil, "--namespace", Namespace, "logs", "deployment/"+AgentName, "--since=30s")
+			tried := false
+			for _, line := range strings.Split(string(logs), "\n") {
+				if strings.Contains(line, "trying a field's change") && strings.Contains(line, worker.Address) && strings.Contains(line, "kubelet") {
+					tried = true
+				}
+			}
+			if !tried {
+				return
+			}
+			time.Sleep(5 * time.Second)
+			if err := e2eKubeLink(monitor, false); err != nil {
+				t.Fatalf("cutting the worker's link: %v", err)
+			}
+			cutAt = time.Now()
+			t.Logf("a gate that fails: the worker's link cut 5 seconds after the agent tried its kubelet")
+		case !cutAt.IsZero() && restoredAt.IsZero() && time.Since(cutAt) > 4*time.Minute+30*time.Second:
+			// The agent's gates give up a minute before the worker's
+			// five-minute window ends; Talos takes the try back at its
+			// end, which the agent waits for up to 90 seconds more.
+			if err := e2eKubeLink(monitor, true); err != nil {
+				t.Fatalf("restoring the worker's link: %v", err)
+			}
+			restoredAt = time.Now()
+			t.Logf("a gate that fails: the worker's link restored %s after the cut", restoredAt.Sub(cutAt).Round(time.Second))
+		}
+	})
+	if cutAt.IsZero() {
+		t.Error("a gate that fails: the worker's kubelet was never seen being changed")
+	}
+	if restoredAt.IsZero() {
+		if err := e2eKubeLink(monitor, true); err != nil {
+			t.Fatalf("restoring the worker's link: %v", err)
+		}
+		t.Errorf("a gate that fails: the request ended %s after the cut, before the gates could give up", time.Since(cutAt).Round(time.Second))
+	}
+	if ur.State != client.UpgradeFailed || ur.Reason == nil || *ur.Reason != client.UpgradeReasonGateFailed {
+		t.Errorf("a gate that fails: %s, want failed gateFailed", describe(ur))
+	}
+	if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradeFailed || m.Reason == nil || *m.Reason != "tryRolledBack" {
+		t.Errorf("a gate that fails: the worker did not end failed tryRolledBack: %s", describe(ur))
+	}
+	for c, image := range staticImages() {
+		if imageTag(image) != to {
+			t.Errorf("a gate that fails: %s runs %s on the control plane, want %s (moved before the worker's kubelet)", c, image, to)
+		}
+	}
+	healthy("after the gate that failed", map[string]string{cp.Name: from, worker.Name: from})
+	if err := agentBack(); err != nil {
+		t.Fatalf("moving the agent's pod back: %v", err)
+	}
+	placed("every machine", worker.Address)
+
+	// 2. Every machine, with the drain; the worker, the agent's own machine,
+	// last.
+	ur = create("every machine", true)
+	ur = watch("every machine", ur.Id, 40*time.Minute, nil)
+	if ur.State != client.UpgradeDone {
+		t.Errorf("every machine: %s, want done", describe(ur))
+	}
+	if len(ur.Machines) != 2 || ur.Machines[len(ur.Machines)-1].Machine != worker.Address {
+		t.Errorf("every machine: the agent's own machine %s is not last: %s", worker.Address, describe(ur))
+	}
+	for _, m := range ur.Machines {
+		if m.State != client.MachineUpgradeDone && m.State != client.MachineUpgradeAlreadyAt {
+			t.Errorf("every machine: %s ended %s", m.Machine, m.State)
+		}
+	}
+	healthy("after every machine", map[string]string{cp.Name: to, worker.Name: to})
+	for c, image := range staticImages() {
+		if imageTag(image) != to {
+			t.Errorf("every machine: %s runs %s, want %s", c, image, to)
+		}
+	}
+	plan, err = a.BuildPlan(ctx)
+	if err != nil {
+		t.Fatalf("reading the machines: %v", err)
+	}
+	if err := health(a, plan.Facts, false); err != nil {
+		t.Errorf("talosctl health after the request: %v", err)
+	}
+
+	// 3. talosctl upgrade-k8s, as the request's end tells the owner.
+	began := time.Now()
+	out, err := a.talosctl(ctx, []string{cp.Address}, "upgrade-k8s", "--to", strings.TrimPrefix(to, "v"))
+	var said []string
+	for _, line := range strings.Split(string(out), "\n") {
+		l := strings.TrimSpace(line)
+		// Its own words only: never a line of a manifest's diff.
+		// Lines about manifests (applied, skipped) are not printed: they
+		// name objects, a bootstrap token's Secret among them.
+		if (strings.HasPrefix(l, "> ") && !strings.HasPrefix(l, "> skipped") && !strings.HasPrefix(l, "> applied") && !strings.HasPrefix(l, "> created")) ||
+			strings.HasPrefix(l, "automatically detected") || strings.HasPrefix(l, "discovered") ||
+			strings.HasPrefix(l, "checking for removed") || strings.HasPrefix(l, "updating ") || strings.HasPrefix(l, "waiting for") ||
+			strings.HasPrefix(l, "update ") || strings.HasPrefix(l, "failed") || strings.HasPrefix(l, "error") {
+			said = append(said, l)
+		}
+	}
+	t.Logf("talosctl upgrade-k8s --to %s, %s, %d lines of its own (diffs not printed):\n%s", to, time.Since(began).Round(time.Second), len(said), strings.Join(said, "\n"))
+	// upgrade-k8s walks every component and kubelet whatever it runs (it
+	// patches the same image again and its waits return at once); what
+	// is checked is that it ends without an error and the nodes after it.
+	if err != nil {
+		t.Errorf("talosctl upgrade-k8s after the request: %v", err)
+	}
+	healthy("after upgrade-k8s", map[string]string{cp.Name: to, worker.Name: to})
+
+	switched = time.Now()
+	if err := observeAgain(); err != nil {
+		t.Errorf("THE AGENT MAY STILL BE IN THE MANAGE MODE: %v", err)
+	}
+	// The phase ends when the manage pod has gone and the hub shows the
+	// observe agent reporting: what runs after it (the restart of the
+	// agent's pod) must not find the manage pod still handing over.
+	for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(3 * time.Second) {
+		out := mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace, "--selector", "app.kubernetes.io/name="+AgentName,
+			"-o", `jsonpath={range .items[*]}{.metadata.name} {.status.phase} {.metadata.deletionTimestamp}{"\n"}{end}`)
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		c := readCluster()
+		if len(lines) == 1 && len(strings.Fields(lines[0])) == 2 && strings.Fields(lines[0])[1] == "Running" &&
+			c.Attachment.Mode == client.Observe && c.Attachment.State == client.AttachmentStateConnected &&
+			c.Attachment.LastSeenAt != nil && c.Attachment.LastSeenAt.After(switched) {
+			t.Logf("the hub shows the observe agent reporting %s after agent.yaml was applied again", time.Since(switched).Round(time.Second))
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the observe agent is not alone and reporting 5 minutes after agent.yaml was applied again.\nThe pods:\n%s\nThe agent's log:\n%s", r.pods(), r.agentLog())
+		}
+	}
+	done = true
+}
+
+// imageTag is the tag of an image reference, "" for none.
+func imageTag(image string) string {
+	if i := strings.LastIndex(image, ":"); i >= 0 && !strings.Contains(image[i:], "/") {
+		return image[i+1:]
+	}
+	return ""
+}
+
+// kubeChurn says whether a difference of two snapshots is what a
+// Kubernetes upgrade changes, and nothing more: a machine configuration
+// that differs only at image fields, the Talos static pods and manifests
+// (their versions), the mirrors and pods of the control plane's static
+// pods, a restarted kubelet's certificate request, and the kube-proxy and
+// CoreDNS objects upgrade-k8s syncs.
+func kubeChurn(u string) bool {
+	if rest, ok := strings.CutPrefix(u, "the configuration of "); ok {
+		_, at, ok := strings.Cut(rest, " differs at ")
+		if !ok {
+			return false
+		}
+		for _, f := range strings.Split(at, ", ") {
+			if !strings.HasSuffix(f, ".image") {
+				return false
+			}
+		}
+		return true
+	}
+	if strings.HasPrefix(u, "the Talos manifests or static pods of ") {
+		return true
+	}
+	// A restarted kubelet asks for its certificate again.
+	if strings.HasPrefix(u, "added: certificatesigningrequests.certificates.k8s.io /csr-") {
+		return true
+	}
+	for _, p := range []string{"pods kube-system/kube-apiserver-", "pods kube-system/kube-controller-manager-", "pods kube-system/kube-scheduler-",
+		"daemonsets.apps kube-system/kube-proxy", "controllerrevisions.apps kube-system/kube-proxy-",
+		"deployments.apps kube-system/coredns", "replicasets.apps kube-system/coredns-"} {
+		for _, verb := range []string{"changed: ", "added: ", "removed: "} {
+			if strings.HasPrefix(u, verb+p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestKubeChurn(t *testing.T) {
+	cases := map[string]bool{
+		"the configuration of 10.113.0.2 differs at .cluster.apiServer.image, .machine.kubelet.image":         true,
+		"the configuration of 10.113.0.2 differs at .cluster.apiServer.image, .cluster.apiServer.extraArgs.x": false,
+		"the configuration of 10.113.0.3 differs at [1].image":                                                true,
+		"changed: daemonsets.apps kube-system/kube-proxy at .spec.template.spec.containers[0].image":          true,
+		"changed: pods kube-system/kube-apiserver-minosd-q13-controlplane-1 at .spec.containers[0].image":     true,
+		"changed: daemonsets.apps kube-system/kube-flannel at .spec":                                          false,
+		"added: secrets kube-system/x":                                                  false,
+		"added: certificatesigningrequests.certificates.k8s.io /csr-268tq":              true,
+		"changed: certificatesigningrequests.certificates.k8s.io /csr-268tq at .status": false,
+	}
+	for u, want := range cases {
+		if got := kubeChurn(u); got != want {
+			t.Errorf("kubeChurn(%q) = %v, want %v", u, got, want)
+		}
+	}
+	if imageTag("registry.k8s.io/kube-apiserver:v1.37.3") != "v1.37.3" || imageTag("localhost:5000/x") != "" {
+		t.Error("imageTag")
+	}
+}

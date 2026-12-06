@@ -171,13 +171,16 @@ func TestStandEndToEnd(t *testing.T) {
 	// MINOSD_E2E_UPGRADE=1 (make stand-e2e-upgrade) adds upgrade requests
 	// through the API (standupgrade_test.go) after the first view.
 	upgrade := os.Getenv("MINOSD_E2E_UPGRADE") == "1"
+	// MINOSD_E2E_KUBE=1 (make stand-e2e-kube) adds upgrade requests of
+	// Kubernetes through the API (standkube_test.go) after the first view.
+	kube := os.Getenv("MINOSD_E2E_KUBE") == "1"
 	if plant == e2ePlantWipe && !wipe {
 		t.Fatal("STAND_PLANT=wipe is a plant of make stand-wipe")
 	}
 	for _, line := range lines {
 		t.Run(string(line), func(t *testing.T) {
 			a, _ := stand(t, line)
-			standEndToEnd(t, a, plant, faults, wipe, apply, upgrade)
+			standEndToEnd(t, a, plant, faults, wipe, apply, upgrade, kube)
 		})
 	}
 }
@@ -1033,7 +1036,7 @@ func runTool(timeout time.Duration, bin string, args ...string) (string, error) 
 	return out.String(), err
 }
 
-func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, upgrade bool) {
+func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, upgrade, kube bool) {
 	ctx := context.Background()
 	hubBin, minosctl := e2eEnv(t, "MINOSD_E2E_HUB"), e2eEnv(t, "MINOSD_E2E_MINOSCTL")
 	ko, koMain := e2eEnv(t, "MINOSD_E2E_KO"), e2eEnv(t, "MINOSD_E2E_AGENT_MAIN")
@@ -1069,6 +1072,14 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	}
 	if upgrade {
 		body += e2eUpgradeTime
+	}
+	if kube {
+		body += e2eKubeTime
+	}
+	// churn says whether a difference from the start is what a phase that
+	// reboots machines or upgrades Kubernetes changes, as Talos does it.
+	churn := func(u string) bool {
+		return ((upgrade || kube) && rebootChurn(u)) || (kube && kubeChurn(u))
 	}
 	stopGuard := cl.guard(t, body)
 	t.Cleanup(func() {
@@ -1148,8 +1159,8 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 			// kube-system are made again and the static pods' mirrors
 			// change, as after any reboot. Those are said, not failed;
 			// anything else still fails.
-			if upgrade && rebootChurn(u) {
-				t.Logf("at the end the stand differs from its start, as after a reboot: %s", u)
+			if churn(u) {
+				t.Logf("at the end the stand differs from its start, as after a reboot or an upgrade: %s", u)
 				continue
 			}
 			t.Errorf("at the end the stand differs from what it was before the test: %s", u)
@@ -1248,7 +1259,7 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	t.Logf("the agent's image is in the registry: %s", image)
 	// The manage mode's image, built the same way into the same registry.
 	manageImage := ""
-	if apply || upgrade {
+	if apply || upgrade || kube {
 		manageBuilt, err := os.ReadFile(e2eEnv(t, "MINOSD_E2E_MANAGE_DIGEST"))
 		if err != nil {
 			t.Fatalf("the digest of the manage image cannot be read: run make agent-manage-image-build")
@@ -1520,6 +1531,10 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 			}
 		}
 	}
+	// Upgrade requests of Kubernetes through the API (make stand-e2e-kube).
+	if kube {
+		e2eKube(t, &e2eKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
+	}
 	// Upgrade requests through the API (make stand-e2e-upgrade).
 	if upgrade {
 		e2eUpgrade(t, &e2eUpgradeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
@@ -1684,8 +1699,8 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 		t.Logf("stays, as the inventory says: %s", r)
 	}
 	for _, u := range unexpected {
-		if upgrade && rebootChurn(u) {
-			t.Logf("after detach the cluster differs from the snapshot before attach, as after a reboot: %s", u)
+		if churn(u) {
+			t.Logf("after detach the cluster differs from the snapshot before attach, as after a reboot or an upgrade: %s", u)
 			continue
 		}
 		t.Errorf("after detach the cluster differs from the snapshot before attach: %s", u)
