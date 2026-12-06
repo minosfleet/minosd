@@ -1046,7 +1046,15 @@ observe image says neither and takes no offer of either kind.
   keeps nothing but what it ran before the try, reads that field's gates
   and keeps it; the fields moved before it are only read. A session of
   another pod, which cannot know when the try was made, waits until Talos
-  takes it back and makes the change again. Any other configuration
+  takes it back and makes the change again. It recognises the try only by
+  the configuration the machine keeps: on a machine that keeps none since
+  its boot (its first change after a reboot, for example right after a
+  Talos upgrade) it refuses the machine (`tryPending`) at once, and the
+  request is asked again. The same pod makes a change Talos took back
+  again only when the machine keeps nothing but what it ran before the
+  try. The hub gives a run to another session only after about two
+  minutes without a report, so a kube-proxy try (a 150-second window) is
+  waited out and made again rather than adopted. Any other configuration
   pending refuses the machine (`tryPending`).
 - **Cordons.** With the drain, a machine's node is cordoned before its
   kubelet's change and uncordoned when the machine ends done. It is given

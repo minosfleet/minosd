@@ -672,6 +672,11 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 		if adopted != nil {
 			e.cfg.Log.Info("agent: upgrade: a change this process tried is still pending; its gates are read", "machine", en.addr, "field", ch.c.name)
 			rec = adopted
+			if ch.c == compKubelet {
+				// The kubelet runs the try: its node is not given back
+				// unless the try is kept or known never to have run.
+				en.rebootAsked = true
+			}
 			break
 		}
 		image, err := e.cfg.Images.Image(before, ch.c.name)
@@ -806,8 +811,17 @@ func (r *run) settled(ctx context.Context, cs Configs, en *entry, ch kubeChange)
 		case e.cfg.Images.Same(active, rec.sent):
 			return r.awaitRollback(ctx, cs, en, rec.before, rec.at.Add(rec.window+e.cfg.RollbackWait))
 		case e.cfg.Images.Same(active, rec.before):
-			// Talos took this process's try back; the machine keeps no
-			// configuration since its boot. The change is made again.
+			// Talos took this process's try back. The change is made
+			// again only when the machine keeps what it ran before the
+			// try, or nothing since its boot: a configuration staged
+			// since is not this run's, and the next apply would replace it.
+			stored, found, why := e.storedConfig(ctx, cs, en.addr)
+			if why != "" {
+				return nil, nil, why
+			}
+			if found && !e.cfg.Images.Same(stored, rec.before) {
+				return nil, nil, ReasonTryPending
+			}
 			e.forget(en.addr)
 			return active, nil, ""
 		}

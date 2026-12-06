@@ -137,6 +137,16 @@ describe("what a stopped upgrade leaves", () => {
       expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason }, "v1.37.3", "w-1", false, true)).toBeUndefined();
     }
   });
+  it("a control plane whose try did not stay may have failed before any cordon: its cordon is not said as a fact", () => {
+    for (const reason of ["tryRolledBack", "rollbackNotSeen"] as const) {
+      const l = leftOn({ machine: "10.0.0.7", controlPlane: true, state: "failed", reason }, "v1.37.3", "cp-1", true, true);
+      expect(l?.says).not.toContain("so its node stays cordoned");
+      expect(l?.says).toContain("If it was the kubelet");
+      expect(l?.commands).toEqual(["kubectl get node cp-1", "kubectl uncordon cp-1"]);
+    }
+    const w = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "tryRolledBack" }, "v1.37.3", "w-1", true, true);
+    expect(w?.says).toContain("so its node stays cordoned");
+  });
   it("a machine done whose node stays cordoned: give it back by its node's name", () => {
     for (const reason of ["nodeReplaced", "cordonKept"]) {
       const l = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "done", reason }, "v1.14.7", "w-1", false);

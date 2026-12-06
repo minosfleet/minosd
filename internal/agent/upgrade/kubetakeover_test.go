@@ -36,6 +36,16 @@ func (cc cutAt) Apply(ctx context.Context, node string, cfg []byte, try bool, wi
 // field on node, and returns its engine and the last report the hub took.
 func fencedAt(t *testing.T, c *cluster, own, node, field string) (*Engine, Report) {
 	t.Helper()
+	e, taken := fencedRun(t, c, own, node, field, kreq(k8sTo))
+	if len(taken) == 0 {
+		return e, Report{}
+	}
+	return e, taken[len(taken)-1]
+}
+
+// fencedRun is fencedAt for the request r, with every report the hub took.
+func fencedRun(t *testing.T, c *cluster, own, node, field string, r Request) (*Engine, []Report) {
+	t.Helper()
 	fence, cut := context.WithCancel(context.Background())
 	var once sync.Once
 	e := kubeEngine(t, c, own, func(cfg *Config) {
@@ -44,12 +54,12 @@ func fencedAt(t *testing.T, c *cluster, own, node, field string) (*Engine, Repor
 		}
 	})
 	var mu sync.Mutex
-	var last Report
-	e.Run(fence, kreq(k8sTo), Control{Fence: fence, Report: func(r Report) {
+	var taken []Report
+	e.Run(fence, r, Control{Fence: fence, Report: func(rp Report) {
 		mu.Lock()
 		defer mu.Unlock()
 		if fence.Err() == nil {
-			last = r
+			taken = append(taken, rp)
 		}
 	}})
 	if c.m(node).kc.prev == nil {
@@ -57,7 +67,7 @@ func fencedAt(t *testing.T, c *cluster, own, node, field string) (*Engine, Repor
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	return e, last
+	return e, taken
 }
 
 func (c *cluster) triedTimes(node, field string) int {
@@ -153,6 +163,83 @@ func TestKubernetesTakeoverRefusesAStagedConfiguration(t *testing.T) {
 	}
 	if len(c.written("keep")) != 0 {
 		t.Errorf("kept %v", c.written("keep"))
+	}
+}
+
+// Talos took back a worker's kubelet try that a session of this process
+// left pending, and someone staged a configuration since. The session that
+// takes over does not make the change again: its apply would replace the
+// staged configuration. The machine is refused, and what was staged stays.
+func TestKubernetesARolledBackTryWithAStagedConfigurationIsNotMadeAgain(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	setK8s(c, "10.0.0.10", k8sTo)
+	e, last := fencedAt(t, c, "10.0.0.10", "10.0.1.10", "kubelet")
+	w := c.m("10.0.1.10")
+	_ = c.sleep(context.Background(), DefaultWorkerWindow+time.Second)
+	if _, err := (fc{c}).Active(context.Background(), "10.0.1.10"); err != nil || w.kc.prev != nil {
+		t.Fatalf("Talos did not take the try back: %v", err)
+	}
+	c.mu.Lock()
+	w.kc.stored["other"] = "staged-by-the-owner"
+	c.mu.Unlock()
+	r := kreq(k8sTo)
+	r.Last = last.Machines
+	rep := e.Run(context.Background(), r, Control{})
+	if got := states(rep)["10.0.1.10"]; got != "failed/tryPending" {
+		t.Errorf("worker %s (end %q)", got, rep.End)
+	}
+	if n := c.triedTimes("10.0.1.10", "kubelet"); n != 1 {
+		t.Errorf("the kubelet tried %d times: %v", n, c.tries())
+	}
+	if got := w.kc.stored["other"]; got != "staged-by-the-owner" {
+		t.Errorf("the staged configuration was replaced: %q", got)
+	}
+}
+
+// A worker's kubelet try that a session of this process left pending is
+// adopted by the next session of the same process, whichever report of the
+// first session the hub holds last (its drain, or its kubelet's change);
+// its gates do not pass, Talos takes it back, and the node stays cordoned,
+// as after a try the session made itself.
+func TestKubernetesAnAdoptedKubeletTryKeepsItsCordon(t *testing.T) {
+	for _, held := range []string{"draining/", "upgradingKubelet/"} {
+		t.Run(strings.TrimSuffix(held, "/"), func(t *testing.T) {
+			c := newKubeCluster(1, 1, k8sFrom)
+			setK8s(c, "10.0.0.10", k8sTo)
+			w := c.m("10.0.1.10")
+			w.kc.staleNode, w.kc.nodeVersion = true, k8sFrom
+			r := kreq(k8sTo)
+			r.Drain, r.DrainTimeout = true, 10*time.Minute
+			e, taken := fencedRun(t, c, "10.0.0.10", "10.0.1.10", "kubelet", r)
+			var last Report
+			for _, rp := range taken {
+				if strings.HasPrefix(states(rp)["10.0.1.10"], held) {
+					last = rp
+				}
+			}
+			if last.Machines == nil {
+				t.Fatalf("no report of %s was taken: %d reports", held, len(taken))
+			}
+			var log bytes.Buffer
+			e.cfg.Log = slog.New(slog.NewTextHandler(&log, nil))
+			r.Last = last.Machines
+			rep := e.Run(context.Background(), r, Control{})
+			if got := states(rep)["10.0.1.10"]; got != "failed/tryRolledBack" {
+				t.Fatalf("worker %s (end %q)", got, rep.End)
+			}
+			if n := c.triedTimes("10.0.1.10", "kubelet"); n != 1 {
+				t.Errorf("the kubelet tried %d times, want the one adopted: %v", n, c.tries())
+			}
+			if !c.cordoned["10.0.1.10"] || len(c.written("uncordon")) != 0 {
+				t.Errorf("the node of an adopted kubelet taken back was given back: %v", c.written("uncordon"))
+			}
+			if !strings.Contains(log.String(), "a change this process tried is still pending") {
+				t.Errorf("the try was not adopted:\n%s", log.String())
+			}
+			if !strings.Contains(log.String(), "stays cordoned") {
+				t.Errorf("the log does not say the cordon stays:\n%s", log.String())
+			}
+		})
 	}
 }
 

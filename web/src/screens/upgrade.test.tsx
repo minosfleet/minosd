@@ -487,6 +487,27 @@ describe("an upgrade's page", () => {
     expect(left.textContent).not.toContain("10.0.0.7");
   });
 
+  it("a control plane that failed on its API server is not said to stay cordoned", async () => {
+    requests = [
+      up({
+        kind: "kubernetes",
+        toVersion: "v1.37.3",
+        drain: true,
+        state: "failed",
+        reason: "gateFailed",
+        endedAt: now,
+        machines: [mu("10.0.0.7", "mc-1", true, "failed", { reason: "tryRolledBack" }), mu("10.0.0.8", "mc-2", false, "pending")],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByRole("heading", { name: "Upgrade Kubernetes to v1.37.3" });
+    const left = screen.getByRole("region", { name: "Left to finish" });
+    expect(left.textContent).not.toContain("so its node stays cordoned");
+    expect(left.textContent).toContain("If it was the kubelet");
+    expect(left.textContent).toContain("kubectl get node");
+  });
+
   it("pending: Cancel; before any report the machines are said to come", async () => {
     requests = [up({})];
     hub();

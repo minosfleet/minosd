@@ -52,9 +52,15 @@ the end of their window.
   while a single API server restarted) reads the gates of that field and
   keeps the try while its window has the margin left and the machine keeps
   nothing but what it ran before the try; the fields the plan moved before
-  it are only read. A session of another pod waits until Talos takes the
-  request's try back and makes it again. Anything else pending is
-  refused.
+  it are only read. After Talos took such a try back, the same pod makes
+  the change again only when the machine keeps nothing but what it ran
+  before the try. A session of another pod waits until Talos takes the
+  request's try back and makes it again; it recognises the try only by
+  the configuration the machine keeps, so on a machine that keeps none
+  since its boot it refuses at once. The hub gives a run to another
+  session only after about two minutes without a report, so a kube-proxy
+  try (a 150-second window) is not adopted in practice: it is waited out
+  and made again. Anything else pending is refused.
 - **Cordons.** A node cordoned for a kubelet's change is given back when
   the machine ends done, and when Talos did not take the try (it refused
   it, or the configuration stayed locked). After a try Talos took back, or
@@ -79,6 +85,9 @@ the end of their window.
   the takeover once the API server answers and a pod holds the Lease
   again. A pod restarted at that moment cannot confirm its predecessor's
   try: the change is made again after Talos takes it back.
-- A machine that keeps no configuration since its boot and whose try was
-  taken back by Talos cannot be told clean by a new pod: the request is
-  refused there (`tryPending`) until a reboot or an apply that keeps.
+- A machine that keeps no configuration since its boot (its first change
+  after a reboot, for example right after a Talos upgrade) cannot be read
+  by another pod: a try pending there is not recognised as the request's,
+  and the machine is refused (`tryPending`) at once, also after Talos
+  took the try back, until a reboot or an apply that keeps. It fails
+  closed: the request is asked again.

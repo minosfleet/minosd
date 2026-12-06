@@ -102,7 +102,8 @@ Each release upgrades in place from the previous one. Every version has
   field and kubelets to a newer Kubernetes version of the same or the next
   minor, restarting them and draining nodes. A try left pending by a lost
   Lease is judged at its own field: kept by the same pod, waited out and
-  made again by another. With the drain, a node whose kubelet was tried
+  made again by another, which refuses a machine that keeps no
+  configuration since its boot (`tryPending`). With the drain, a node whose kubelet was tried
   and did not stay stays cordoned, and the agent's log names the
   `kubectl uncordon` command.
 - A restart, rollout or drain of the agent's pod no longer leaves the

@@ -537,6 +537,11 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
     return { says: "Its node may still be cordoned. Give it back once you have checked it.", commands: n ? [`kubectl uncordon ${n}`] : [] };
   }
   if (ended && drained && m.state === "failed" && (m.reason === "tryRolledBack" || m.reason === "rollbackNotSeen")) {
+    // A worker's only change is its kubelet, made on a cordoned node; a
+    // control plane may have failed on a static pod, before any cordon.
+    if (m.controlPlane) {
+      return { says: "A change was tried and did not stay. If it was the kubelet, its node stays cordoned: check, then uncordon it.", commands: n ? [`kubectl get node ${n}`, `kubectl uncordon ${n}`] : [] };
+    }
     return { says: "Its kubelet was tried and did not stay, so its node stays cordoned. Check the machine, then uncordon it.", commands: n ? [`kubectl uncordon ${n}`] : [] };
   }
   return undefined;
