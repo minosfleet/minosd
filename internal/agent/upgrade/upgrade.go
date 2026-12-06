@@ -187,8 +187,10 @@ const (
 	ReasonNodeReplaced Reason = "nodeReplaced"
 	// The machine runs the version and its node stays cordoned: the session
 	// taken over said that it cordoned the node and not which Node it was
-	// (an agent of an earlier release), so the run cannot tell it is the
-	// same Node and leaves it cordoned.
+	// (an agent of an earlier release), or said cordoning (the answer to
+	// its cordon was not heard), so the run cannot tell it is the
+	// request's cordon and leaves it. Said from the drain on, so that a
+	// next takeover keeps it too.
 	ReasonCordonKept Reason = "cordonKept"
 
 	// A Kubernetes upgrade's words (kube.go).

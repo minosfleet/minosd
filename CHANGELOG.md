@@ -20,11 +20,15 @@ Each release upgrades in place from the previous one. Every version has
   new session of the agent takes it over, still paused. Step mode needs an
   agent of this release (409 `agentCannotStep` otherwise).
 - Changed: a request that pauses after its first worker now ends there
-  (the next machine skipped, `unexpected`) when that worker ended done
-  with a cordon the agent could not give back (`cordonKept`,
+  (the next machine skipped, `unexpected`) when any machine of the
+  request keeps a cordon the agent could not give back (`cordonKept`,
   `nodeReplaced`), instead of pausing with the node cordoned: a pause
   holds no cordon. Uncordon the node by hand once checked and make the
   request again.
+- Changed: a node an agent finds cordoned after a takeover from a report
+  that said `cordoning` (the answer to the earlier cordon was not heard)
+  is said `cordonKept`, not `cordonedBefore`, so that a later takeover
+  leaves it cordoned and pauses with it nowhere.
 - The README, the concepts page, the FAQ, SECURITY.md and the API's own
   description said that minosd runs no Talos upgrade and changes a cluster
   only through an apply. In the manage mode the agent also runs Talos

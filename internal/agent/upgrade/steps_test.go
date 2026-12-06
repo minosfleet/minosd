@@ -806,3 +806,94 @@ func TestAKubernetesTakeoverRunsAStaticPodStepBeforeAControlPlaneNotBegun(t *tes
 		t.Errorf("a pause held %v", w.held)
 	}
 }
+
+// The mark of a cordon whose answer was not heard crosses a second
+// takeover: the session that found the node cordoned says it kept
+// (cordonKept) on the worker's step, while it drains and once done, and a
+// third session taken over from either report does not pause with the
+// node cordoned.
+func TestAnUnknownCordonIsSaidKeptAcrossASecondTakeover(t *testing.T) {
+	c := newCluster(1, 3)
+	c.m("10.0.0.10").version = target
+	c.cordoned["10.0.1.10"] = true
+	r := req()
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Cordoned, Reason: ReasonCordoning, FromVersion: from, Started: c.now()},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.1.12", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	var draining, done []MachineStep
+	for _, rep := range w.reps.all {
+		for _, m := range rep.Machines {
+			if m.Machine != "10.0.1.10" {
+				continue
+			}
+			if m.State == Draining && draining == nil {
+				draining = append([]MachineStep(nil), rep.Machines...)
+				if m.Reason != ReasonCordonKept {
+					t.Errorf("draining said %q, want %q", m.Reason, ReasonCordonKept)
+				}
+			}
+			if m.State == Done && done == nil {
+				done = append([]MachineStep(nil), rep.Machines...)
+				if m.Reason != ReasonCordonKept {
+					t.Errorf("done said %q, want %q", m.Reason, ReasonCordonKept)
+				}
+			}
+		}
+	}
+	if draining == nil || done == nil {
+		t.Fatalf("no draining or done report of the worker")
+	}
+	for name, last := range map[string][]MachineStep{"taken over while draining": draining, "taken over once done": done} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(1, 3)
+			c.m("10.0.0.10").version = target
+			c.cordoned["10.0.1.10"] = true
+			if name == "taken over once done" {
+				c.m("10.0.1.10").version = target
+			}
+			r := req()
+			r.Pauses = PausesEachStep
+			r.Last = last
+			w := &pauseWatch{pauses: PausesEachStep, c: c}
+			rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+			if len(w.at) > 0 || !c.cordoned["10.0.1.10"] {
+				t.Errorf("paused before %v; cordoned %v", stepsOf(w.at), c.cordoned)
+			}
+			if rep.End == "" {
+				t.Errorf("the run went on: %v", states(rep))
+			}
+		})
+	}
+}
+
+// A takeover from cordoning whose node is now the only one that takes
+// pods: the cordon is not asked again and not read; the step says it kept,
+// and the run does not pause with it.
+func TestAnUnknownCordonOnTheOnlyNodeIsSaidKept(t *testing.T) {
+	c := newCluster(1, 3)
+	c.m("10.0.0.10").version = target
+	c.cordoned["10.0.1.10"] = true
+	c.alone = map[string]bool{"10.0.1.10": true}
+	r := req()
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Cordoned, Reason: ReasonCordoning, FromVersion: from, Started: c.now()},
+		{Machine: "10.0.1.11", State: Pending},
+		{Machine: "10.0.1.12", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	rep := engine(t, c, "10.0.1.12").Run(context.Background(), r, w.control())
+	if len(w.at) > 0 {
+		t.Errorf("paused before %v with the node of 10.0.1.10 cordoned", stepsOf(w.at))
+	}
+	if got := states(rep)["10.0.1.10"]; got != "done/"+string(ReasonCordonKept) {
+		t.Errorf("the worker: %s", got)
+	}
+}

@@ -38,9 +38,9 @@ type entry struct {
 	// the machine's step: the answer to its cordon was not heard, so a
 	// node found cordoned may be the request's or someone else's.
 	takenCordoning bool
-	// unknownCordon says that the run found the node cordoned after such
-	// a step: it leaves it cordoned (cordonedBefore), and the run pauses
-	// with it at no step's boundary.
+	// unknownCordon says that the run took the node as kept cordoned
+	// (cordonKept) after such a step: it leaves it cordoned, and the run
+	// pauses with it at no step's boundary.
 	unknownCordon bool
 	// nodeUID is the UID of the Node the request cordoned (this run's
 	// cordon, or the one the session taken over said with cordonedByRun):

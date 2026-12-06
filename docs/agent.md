@@ -263,7 +263,10 @@ ClusterRole `minosd-agent-manage`:
   cordoned, which the hub keeps. A takeover by the next agent session
   uncordons a node only when the word is `cordonedByRun` and the step
   names the Node's UID; after `cordoning` it cannot tell, and leaves the
-  node cordoned (`kubectl uncordon NODE` when it was yours to give back).
+  node cordoned (`kubectl uncordon NODE` when it was yours to give back);
+  the machine then says `cordonKept`, also when the node was not read (a
+  machine found at the version, or the only node that takes pods), so
+  that the next takeover keeps it too.
 - **Only the Node it cordoned.** An uncordon, by the run, by the give-back
   when a machine ends before its reboot, or after a takeover, goes only to
   a Node of the UID the request cordoned. When the Node at the machine's
