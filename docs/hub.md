@@ -1725,7 +1725,8 @@ ended, `cancelRequested` for one a caller asked to cancel, and
 request in step mode already, and a run without pauses of a paused
 request, do not need it). While paused no node is cordoned by the
 request, no drain runs and no change is tried. Nothing times out while a
-request is paused, also while its agent is away; a new session of the
+request is paused, also while its agent is away, and after a resume or a
+run without pauses the ten minutes of `agentLost` count from that action; a new session of the
 agent takes it over still paused, and pauses again before its first step,
 so a resume may have to be given again. A paused request holds its
 cluster: no other upgrade request, apply request or agent update is made

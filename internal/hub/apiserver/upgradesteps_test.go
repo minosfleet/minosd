@@ -397,3 +397,73 @@ func TestAPauseAndARunWithoutPausesNeedTheAgentsWord(t *testing.T) {
 		t.Errorf("a run without pauses for an agent with the word: %+v", w)
 	}
 }
+
+// A request paused for longer than the bound of a quiet agent, its agent
+// away, then resumed or run without pauses: the bound counts from the
+// caller's action, so a new session of the agent a minute later is given
+// the request, and an agent that never comes back ends it agentLost one
+// bound after the action, not at once.
+func TestAResumeWithTheAgentAwayCountsFromTheResume(t *testing.T) {
+	for _, how := range []string{"resume", "runWithoutPauses"} {
+		act := func(f *stepFixture) {
+			switch how {
+			case "resume":
+				resp, err := f.s.ResumeUpgradeRequest(f.ctx, server.ResumeUpgradeRequestRequestObject{ClusterId: "cl-1", Id: f.id})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if v, ok := resp.(server.ResumeUpgradeRequest200JSONResponse); !ok || v.State != server.UpgradeRunning {
+					t.Fatalf("the resume: %+v", resp)
+				}
+			default:
+				resp, err := f.s.RunUpgradeRequestWithoutPauses(f.ctx, server.RunUpgradeRequestWithoutPausesRequestObject{ClusterId: "cl-1", Id: f.id})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if v, ok := resp.(server.RunUpgradeRequestWithoutPauses200JSONResponse); !ok || v.State != server.UpgradeRunning {
+					t.Fatalf("the run without pauses: %+v", resp)
+				}
+			}
+		}
+		t.Run(how+", the agent comes back", func(t *testing.T) {
+			f := newStepFixture(t)
+			f.paused()
+			f.clock = f.clock.Add(time.Hour)
+			f.sweep()
+			if v := f.view(); v.State != server.UpgradePaused {
+				t.Fatalf("after an hour paused: %+v", v)
+			}
+			act(f)
+			f.clock = f.clock.Add(time.Minute)
+			f.hello(true)
+			offer, _ := f.poll()
+			if r := f.row(); r.State == string(server.UpgradeFailed) {
+				t.Fatalf("the request failed %s a minute after the action", r.Reason.String)
+			}
+			if offer == nil {
+				t.Errorf("the new session was not given the request")
+			}
+		})
+		t.Run(how+", the agent stays away", func(t *testing.T) {
+			f := newStepFixture(t)
+			f.paused()
+			f.clock = f.clock.Add(time.Hour)
+			at := f.clock
+			act(f)
+			f.clock = f.clock.Add(ApplyLost - time.Second)
+			f.sweep()
+			if r := f.row(); r.State == string(server.UpgradeFailed) {
+				t.Fatalf("the request failed %s before the bound after the action", r.Reason.String)
+			}
+			f.clock = f.clock.Add(2 * time.Second)
+			f.sweep()
+			r := f.row()
+			if r.State != string(server.UpgradeFailed) || r.Reason.String != string(server.UpgradeReasonAgentLost) {
+				t.Fatalf("one bound after the action: %s %s", r.State, r.Reason.String)
+			}
+			if end := store.Time(r.EndedAt.Int64); !end.Equal(at.Add(ApplyLost)) {
+				t.Errorf("ended at %s, want %s", end, at.Add(ApplyLost))
+			}
+		})
+	}
+}

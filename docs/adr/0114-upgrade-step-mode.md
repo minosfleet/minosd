@@ -53,7 +53,8 @@ rebooted.
   its kubelet excepted. If anything is held, it does not pause: the next
   machine is skipped (`unexpected`) and the request ends.
 - **Nothing times out while paused.** The hub's ten-minute `agentLost`
-  rule skips a paused request unless a caller asked to cancel it. A new
+  rule skips a paused request unless a caller asked to cancel it; after a
+  resume or a run without pauses it counts from that action. A new
   agent session (a new pod, or the Lease taken by another) takes a paused
   request over after the usual two minutes of silence and pauses again
   before its first step, unless a machine is found in a step, which then
