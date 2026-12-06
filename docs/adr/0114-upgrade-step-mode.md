@@ -60,8 +60,11 @@ rebooted.
   agent session (a new pod, or the Lease taken by another) takes a paused
   request over after the usual two minutes of silence and pauses again
   before its first step, unless a machine is found in a step, which then
-  runs to its end and the pause comes after it; the resume may have to be
-  given again.
+  runs to its end first, whatever its place in the order, and the pause
+  comes after it; the resume may have to be given again. One exception
+  ends the request at the next pause instead (`unexpected`): the machine
+  found in a step is the one the new session's own pod runs on, which
+  always goes last.
 - **Only to an agent that says so.** The manage agent says
   `upgrade_steps` in its Hello. Step mode at creation, a pause of a
   request not in step mode yet and a run without pauses of a request that
