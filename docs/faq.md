@@ -232,13 +232,16 @@ In the manage mode, yes, because you allowed it. Only you switch it on, in
 the cluster, with `minosctl manage on` or by applying `manage.yaml` with
 your own kubeconfig; the hub cannot. An operator of the cluster in the hub
 can then ask for an apply of the cluster's intent, when the cluster's
-setting `apply` is `onRequest`. The agent changes only the fields Talos
+setting `apply` is `onRequest`. An apply changes only the fields Talos
 changes on a running machine without a reboot (node labels, annotations
 and taints, the kubelet, the network, registries, sysctls and others, and
 the extra arguments of the control plane's components), one machine at a
-time in Talos's try mode behind health gates; it refuses secrets, the
-machine's CAs, its own access, installs and upgrades. Whoever controls the
-hub can then change the cluster within those fields. `minosctl manage off`
+time in Talos's try mode behind health gates; an apply refuses secrets,
+the machine's CAs, its own access, installs and upgrades. The agent also
+runs Talos upgrade requests, which drain and reboot the machines one at a
+time ([upgrade requests](agent.md#upgrade-requests)), and updates itself
+to an image this project's release signed. Whoever controls the hub can
+then change the cluster within those fields and upgrade its Talos. `minosctl manage off`
 takes it back, also when the hub is gone, and so does detach. *Built*,
 experimental ([the agent's manage mode](agent.md#the-manage-mode),
 [apply requests](hub.md#apply-requests),
