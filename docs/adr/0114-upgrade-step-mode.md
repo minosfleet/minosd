@@ -71,7 +71,7 @@ rebooted.
   is not paused need that word in the agent's current session (409 `agentCannotStep` otherwise); an agent
   without it is never offered a request in step mode. A pause after the
   first worker needs no new word and is offered to every agent; an agent
-  of this release holds it to the same rule as every pause (below).
+  of this release holds it to the same rule as every pause (above).
 
 ## Consequences
 
