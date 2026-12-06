@@ -282,6 +282,10 @@ type Agent struct {
 	rightsUnread int
 	up           *upgradeRun
 	unread       time.Time
+	// upRevisions numbers the reports of upgrade requests: the counter of
+	// the request and session of the last run, which a run of the same
+	// request in the same session goes on with.
+	upRevisions *revisions
 	// applyWaits says that the hub of the session takes ApplyWait. words
 	// receives the epoch of a word the waiter heard, at most one held;
 	// woken says that a word of this session came and the next apply step

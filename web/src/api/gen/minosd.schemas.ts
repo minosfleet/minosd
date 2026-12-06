@@ -4369,6 +4369,14 @@ export interface UpgradeRequest {
   /** Present when state is failed or canceled. */
   readonly reason?: UpgradeRequestReason;
   /**
+     * Present when reason is pathRefused, signatureRefused or refused and the agent said why: the one
+     * word of the agent's closed list of a machine's reasons that refused the whole request before any
+     * machine changed, also when it was decided on no machine (the same words as a machine's reason).
+     * Absent for an agent of an earlier release, which does not say it.
+     * @pattern ^[a-zA-Z]{1,64}$
+     */
+  readonly refusedBecause?: string;
+  /**
      * A caller asked to cancel the request after it was given to the agent: the agent begins no
      * further machine, and ends the machine it is on before it stops.
      */

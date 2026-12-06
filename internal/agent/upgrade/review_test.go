@@ -106,7 +106,7 @@ func TestATakeoverWaitsForTheRebootAsked(t *testing.T) {
 	r := req()
 	r.Last = []MachineStep{
 		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
-		{Machine: "10.0.1.10", State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: began},
+		{Machine: "10.0.1.10", State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: began, NodeUID: c.m("10.0.1.10").uid()},
 	}
 	c.cordoned["10.0.1.10"] = true
 	rep := e.Run(context.Background(), r, Control{})
@@ -164,7 +164,7 @@ func TestAControlPlaneBootingAtATakeoverIsJudgedFirst(t *testing.T) {
 	r := req()
 	r.Last = []MachineStep{
 		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
-		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: c.clock.Add(-5 * time.Minute)},
+		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: c.clock.Add(-5 * time.Minute), NodeUID: c.m("10.0.0.11").uid()},
 	}
 	rep := e.Run(context.Background(), r, Control{})
 	if rep.End != "" || rep.Refused != "" || states(rep)["10.0.0.11"] != "done/" || c.cordoned["10.0.0.11"] {
@@ -232,7 +232,7 @@ func TestCordonOwnershipAtATakeover(t *testing.T) {
 		c.m("10.0.1.10").bootAt = c.clock
 		r := req()
 		r.Drain = tc.drain
-		r.Last = []MachineStep{{Machine: "10.0.1.10", State: tc.last, Reason: tc.why, FromVersion: from, Started: c.clock.Add(-time.Hour)}}
+		r.Last = []MachineStep{{Machine: "10.0.1.10", State: tc.last, Reason: tc.why, FromVersion: from, Started: c.clock.Add(-time.Hour), NodeUID: c.m("10.0.1.10").uid()}}
 		rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{})
 		if rep.End != "" || c.cordoned["10.0.1.10"] != tc.stays {
 			t.Errorf("last %s/%s, drain %v: ended %q, cordoned %v, want %v", tc.last, tc.why, tc.drain, rep.End, c.cordoned["10.0.1.10"], tc.stays)
@@ -525,7 +525,7 @@ func TestATakenOverCordonIsGivenBack(t *testing.T) {
 	taken := func(c *cluster, why Reason) Request {
 		c.cordoned["10.0.1.10"] = true
 		r := req()
-		r.Last = []MachineStep{{Machine: "10.0.1.10", State: Draining, Reason: why, FromVersion: from, InstalledDigest: digest}}
+		r.Last = []MachineStep{{Machine: "10.0.1.10", State: Draining, Reason: why, FromVersion: from, InstalledDigest: digest, NodeUID: c.m("10.0.1.10").uid()}}
 		return r
 	}
 	for _, tc := range []struct {

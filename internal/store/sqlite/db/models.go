@@ -384,6 +384,8 @@ type UpgradeRequest struct {
 	PauseHeld             bool
 	Schematic             sql.NullString
 	SchematicOverride     bool
+	Revision              int64
+	RefusedBecause        sql.NullString
 }
 
 type User struct {

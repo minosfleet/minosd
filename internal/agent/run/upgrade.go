@@ -119,10 +119,18 @@ type upgradeRun struct {
 	seq, took uint64
 	// deadline is when the run may change machines no more without
 	// another report taken: UpgradeFence after the last one taken was
-	// sent. timer cuts the fence then; dur is UpgradeFence.
+	// sent. timer cuts the fence then (expire), unless the deadline moved
+	// since it was set: gen counts the deadlines, and a timer's callback of
+	// an earlier one does nothing. dur is UpgradeFence.
 	deadline time.Time
 	timer    *time.Timer
+	gen      uint64
 	dur      time.Duration
+	// expired is called once a run is fenced for its silence; nil for
+	// nothing.
+	expired func()
+	// revs numbers the reports the reporter sends.
+	revs *revisions
 	// over says that the hub took the run's end.
 	over bool
 	// sessionLost says that the hub answered a report Fenced: the loop ends
@@ -175,11 +183,61 @@ func (r *upgradeRun) taken(seq uint64, sent time.Time, end bool) {
 	}
 	if end {
 		r.over = true
+		r.gen++
 		r.timer.Stop()
 		return
 	}
-	r.deadline = sent.Add(r.dur)
-	r.timer.Reset(time.Until(r.deadline))
+	r.setDeadline(sent.Add(r.dur))
+}
+
+// setDeadline moves the run's deadline to at, as a new generation: a call
+// of the timer's callback for an earlier deadline, also one Go runs after
+// this (an AfterFunc whose timer had fired already), does nothing. r.mu is
+// held.
+func (r *upgradeRun) setDeadline(at time.Time) {
+	r.deadline = at
+	r.gen++
+	gen := r.gen
+	if r.timer != nil {
+		r.timer.Stop()
+	}
+	r.timer = time.AfterFunc(time.Until(at), func() { r.expire(gen) })
+}
+
+// expire is the timer's callback for the deadline of generation gen: it
+// cuts the fence for the run's silence, judged under r.mu with the
+// renewal, only when gen is still the run's deadline and the run is not
+// over or fenced already.
+func (r *upgradeRun) expire(gen uint64) {
+	r.mu.Lock()
+	if gen != r.gen || r.over || r.fence.Err() != nil {
+		r.mu.Unlock()
+		return
+	}
+	r.cut(errFenceSilence)
+	r.mu.Unlock()
+	if r.expired != nil {
+		r.expired()
+	}
+}
+
+// revisions numbers the reports of one upgrade request in one session: a
+// run of the request given again in the same session goes on with its
+// numbers, so that the hub never takes one of its reports as older than
+// one of the run before.
+type revisions struct {
+	request string
+	epoch   uint64
+	mu      sync.Mutex
+	n       uint64
+}
+
+// next is the number of the next report sent.
+func (v *revisions) next() uint64 {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.n++
+	return v.n
 }
 
 // live says whether the run may still change machines by the clock: before
@@ -432,15 +490,18 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 	}
 	fence, cut := context.WithCancelCause(ctx)
 	runCtx, cancel := context.WithCancel(fence)
+	if v := a.upRevisions; v == nil || v.request != offer.Request || v.epoch != a.epoch {
+		// A new request, or a new session (a takeover): numbered from 1.
+		a.upRevisions = &revisions{request: offer.Request, epoch: a.epoch}
+	}
 	run := &upgradeRun{request: offer.Request, takeover: offer.Takeover, epoch: a.epoch, stream: a.stream, cancel: cancel, fence: fence, cut: cut, done: make(chan struct{}),
-		reporter: make(chan struct{}), wake: make(chan struct{}, 1), resumed: make(chan struct{}), dur: a.cfg.UpgradeFence}
-	run.deadline = began.Add(run.dur)
-	run.timer = time.AfterFunc(time.Until(run.deadline), func() {
-		if fence.Err() == nil && !run.isOver() {
-			cut(errFenceSilence)
-			a.log.Warn("agent: the hub has taken no report of the upgrade request in time; it changes no machine any more", "request", offer.Request, "fence", run.dur.String())
-		}
-	})
+		reporter: make(chan struct{}), wake: make(chan struct{}, 1), resumed: make(chan struct{}), dur: a.cfg.UpgradeFence, revs: a.upRevisions}
+	run.expired = func() {
+		a.log.Warn("agent: the hub has taken no report of the upgrade request in time; it changes no machine any more", "request", offer.Request, "fence", run.dur.String())
+	}
+	run.mu.Lock()
+	run.setDeadline(began.Add(run.dur))
+	run.mu.Unlock()
 	a.up = run
 	a.log.Info("agent: an upgrade request was taken; it changes no machine before the hub took a report of it", "request", offer.Request,
 		"toVersion", offer.ToVersion, "chosenMachines", len(offer.Machines), "drain", offer.Drain, "takeover", offer.Takeover, "lastMachines", len(offer.Last))
@@ -515,12 +576,16 @@ func (a *Agent) reportUpgrades(run *upgradeRun) {
 		}
 		end := p.Phase == linkclient.UpgradeEnded
 		sent := time.Now()
+		// Every report sent has a number of its own, also one sent again:
+		// a late copy of an earlier one is then never newer at the hub.
+		p.Revision = run.revs.next()
 		stop, err := a.cfg.Link.ReportUpgrade(run.fence, run.epoch, run.stream, p)
 		if errors.Is(err, linkclient.ErrRevoked) || errors.Is(err, linkclient.ErrUnknown) || errors.Is(err, linkclient.ErrCertificate) {
 			// As the loop's calls: an answer final for the certificate is
 			// asked once more on a fresh connection before it is taken.
 			a.cfg.Link.Close()
 			sent = time.Now()
+			p.Revision = run.revs.next()
 			stop, err = a.cfg.Link.ReportUpgrade(run.fence, run.epoch, run.stream, p)
 		}
 		if run.fence.Err() != nil {

@@ -87,3 +87,5 @@ emptied the request's machines.
 - Still no agent of this release says `upgrade_requests`.
 
 Later: 2026-12-04, the manage agent of this release says `upgrade_requests` and stops changing machines 90 s after its last taken report, or at once when its session or Lease is lost ([ADR-0107](0107-upgrade-wiring.md)).
+
+Later: 2026-12-06, [ADR-0109](0109-upgrade-reports-revision-and-node-uid.md): reports are numbered per session, and a report whose number is not higher than one taken changes nothing.

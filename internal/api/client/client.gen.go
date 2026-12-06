@@ -5550,6 +5550,12 @@ type UpgradeRequest struct {
 	// Reason Present when state is failed or canceled.
 	Reason *UpgradeRequestReason `json:"reason,omitempty"`
 
+	// RefusedBecause Present when reason is pathRefused, signatureRefused or refused and the agent said why: the one
+	// word of the agent's closed list of a machine's reasons that refused the whole request before any
+	// machine changed, also when it was decided on no machine (the same words as a machine's reason).
+	// Absent for an agent of an earlier release, which does not say it.
+	RefusedBecause *string `json:"refusedBecause,omitempty"`
+
 	// RequestedBy Who made the request.
 	RequestedBy Actor `json:"requestedBy"`
 

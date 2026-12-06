@@ -415,8 +415,8 @@ func TestATakeover(t *testing.T) {
 	r := req()
 	r.Last = []MachineStep{
 		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
-		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: began},
-		{Machine: "10.0.0.12", ControlPlane: true, State: Draining, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest},
+		{Machine: "10.0.0.11", ControlPlane: true, State: Rebooting, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, Started: began, NodeUID: c.m("10.0.0.11").uid()},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Draining, Reason: ReasonCordonedByRun, FromVersion: from, InstalledDigest: digest, NodeUID: c.m("10.0.0.12").uid()},
 	}
 	rep := engine(t, c, "10.0.1.11").Run(context.Background(), r, Control{})
 	if rep.End != "" {

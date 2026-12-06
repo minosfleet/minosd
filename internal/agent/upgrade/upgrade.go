@@ -169,6 +169,15 @@ const (
 	// nothing (a session it takes over may have). The agent's log says it;
 	// the request ends refused, or machineFailed after a takeover.
 	ReasonRights Reason = "rightsMissing"
+	// The machine runs the version and its node stays cordoned: the Node
+	// at its address is not the one the run cordoned (its UID differs: the
+	// Node was replaced), and the run never uncordons another Node.
+	ReasonNodeReplaced Reason = "nodeReplaced"
+	// The machine runs the version and its node stays cordoned: the session
+	// taken over said that it cordoned the node and not which Node it was
+	// (an agent of an earlier release), so the run cannot tell it is the
+	// same Node and leaves it cordoned.
+	ReasonCordonKept Reason = "cordonKept"
 )
 
 // Reasons are every word a machine's reason may be: the engine's closed
@@ -182,6 +191,7 @@ var Reasons = []Reason{
 	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked,
 	ReasonDrain, ReasonBootID, ReasonReboot, ReasonBootLost, ReasonRolledBack, ReasonOtherVersion, ReasonGates,
 	ReasonUncordon, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonResumedFailed, ReasonOnlyNode, ReasonRights,
+	ReasonNodeReplaced, ReasonCordonKept,
 }
 
 // End is why a run ended: the contract's closed list of the request's
@@ -251,6 +261,11 @@ type MachineStep struct {
 	FromVersion     string
 	Started, Ended  time.Time
 	InstalledDigest string
+	// NodeUID is the UID of the Kubernetes Node the run cordoned, said
+	// with the word cordonedByRun (and kept when the machine ends): the
+	// run, and a session that takes it over, uncordons only a Node of that
+	// UID. "" when the run cordoned no node.
+	NodeUID string
 }
 
 // Report is a run as it stands: the machines in the order of the run
@@ -348,6 +363,11 @@ type Machine struct {
 	Hostname string
 }
 
+// ErrNodeReplaced is Nodes.Uncordon's answer when the Node at the
+// machine's address is not the one the run cordoned: another UID. It is
+// never asked again.
+var ErrNodeReplaced = errors.New("upgrade: the Node at the machine's address is not the one the run cordoned")
+
 // ErrDrainTimeout is Nodes.Drain's answer when the drain did not end in its
 // time (a disruption budget, for one).
 var ErrDrainTimeout = errors.New("upgrade: the drain did not end in its time")
@@ -357,12 +377,17 @@ var ErrDrainTimeout = errors.New("upgrade: the drain did not end in its time")
 // Its errors are classes; their text never leaves the engine.
 type Nodes interface {
 	// Cordon marks the node unschedulable; already says that it was so
-	// before, and the engine then leaves it so after the upgrade.
-	Cordon(ctx context.Context, m Machine) (already bool, err error)
+	// before, and the engine then leaves it so after the upgrade. uid is
+	// the UID of the Node it marked, or found marked: the form Kubernetes
+	// gives it, never empty without an error.
+	Cordon(ctx context.Context, m Machine) (already bool, uid string, err error)
 	// Drain evicts the node's pods, respecting their disruption budgets,
 	// for at most timeout: ErrDrainTimeout when it did not end in it.
 	Drain(ctx context.Context, m Machine, timeout time.Duration) error
-	Uncordon(ctx context.Context, m Machine) error
+	// Uncordon makes the node schedulable again, only when the Node at the
+	// machine's address has the UID uid: ErrNodeReplaced when it has
+	// another, and nothing is changed.
+	Uncordon(ctx context.Context, m Machine, uid string) error
 	Ready(ctx context.Context, m Machine) (bool, error)
 	// Alone says whether the machine's node is the cluster's only node
 	// that is Ready and not cordoned: a drain would have nowhere to send

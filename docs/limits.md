@@ -31,6 +31,14 @@ built.
   On amd64 an image you built yourself without extensions (an overlay,
   kernel arguments, your own kernel) cannot be told from a stock one
   ([which installer](agent.md#upgrade-requests)).
+- **A node an upgrade request cordoned is uncordoned only when it is the
+  same Kubernetes Node, by its UID.** A Node made again at the machine's
+  address keeps its cordon (`nodeReplaced`), and so does a node an agent
+  of an earlier release cordoned in a run this release takes over
+  (`cordonKept`): uncordon it with `kubectl uncordon` once checked
+  ([upgrade requests](agent.md#upgrade-requests)). Reports of an agent of
+  an earlier release carry no number, and the hub takes them in the order
+  they come, as that release did.
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),
   [ADR-0011](adr/0011-sidero-link.md)).

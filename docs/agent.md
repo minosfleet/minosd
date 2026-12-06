@@ -236,18 +236,33 @@ ClusterRole `minosd-agent-manage`:
   machine's address (the node IP Talos gives the kubelet). No such node,
   or two, refuses the step: the node is never guessed by its name.
 - **Cordon** sets `spec.unschedulable` and nothing else, as `kubectl
-  cordon` does, by a merge patch that carries the `resourceVersion` it
-  decided on: a node someone else changed meanwhile is read again. No
+  cordon` does, by a merge patch that carries the `resourceVersion` and
+  the `uid` of the Node it decided on: a node someone else changed
+  meanwhile is read again. A Node whose UID is not of the form Kubernetes
+  gives is not cordoned (`cordonFailed`). No
   annotation is written; Talos's own cordon marks (`talos.dev/cordoned`,
   `talos.dev/client-cordoned`) are left to Talos. A node that was
   cordoned before the request is left cordoned after it, also when the
   machine fails.
 - **Who cordoned, in the report.** The machine's step says it from the
   cordon to the machine's end: `cordoning` before the call (the answer
-  not heard yet), then `cordonedByRun` or `cordonedBefore`. A takeover by
-  the next agent session uncordons a node only when the word is
-  `cordonedByRun`; after `cordoning` it cannot tell, and leaves the node
-  cordoned (`kubectl uncordon NODE` when it was yours to give back).
+  not heard yet), then `cordonedByRun` or `cordonedBefore`. With
+  `cordonedByRun` the step also carries the UID of the Node the request
+  cordoned, which the hub keeps. A takeover by the next agent session
+  uncordons a node only when the word is `cordonedByRun` and the step
+  names the Node's UID; after `cordoning` it cannot tell, and leaves the
+  node cordoned (`kubectl uncordon NODE` when it was yours to give back).
+- **Only the Node it cordoned.** An uncordon, by the run, by the give-back
+  when a machine ends before its reboot, or after a takeover, goes only to
+  a Node of the UID the request cordoned. When the Node at the machine's
+  address has another UID (it was deleted and made again, and someone
+  cordoned the new one), its cordon stays and the machine says
+  `nodeReplaced`. A step that says `cordonedByRun` without a UID (written
+  by an agent of an earlier release) keeps its cordon too, and the
+  machine says `cordonKept`. Either word is on the machine when it ends
+  done; a machine that ends before its reboot keeps its own reason, and
+  the agent's log says that the cordon stays, with the command
+  `kubectl uncordon NODE` to run once you have checked the node.
 - **Drain** works as `kubectl drain --ignore-daemonsets
   --delete-emptydir-data` without `--force`: every pod of the node is
   evicted through the Eviction API (`policy/v1`), so every
@@ -276,7 +291,7 @@ ClusterRole `minosd-agent-manage`:
   their environment values included, into the agent's memory; the agent
   uses their names, owners and phase, and nothing of them leaves it.
 - **Uncordon** sets `spec.unschedulable` back to false, only on a node the
-  request cordoned.
+  request cordoned, of the UID it cordoned.
 - **Limits.** The rule lets the agent patch every field of every Node; that
   it changes only `spec.unschedulable` of the machine it upgrades is held
   by its code, not by the cluster. `minosctl manage off` during a drain
@@ -309,6 +324,19 @@ and the drain above. The observe image holds none of it
   `machineFailed` when it took over a run that had changed a machine; the
   agent's log says `rightsMissing`). An agent switched to the manage mode
   by an earlier release needs `minosctl manage on` again.
+- **Why a request was refused.** A run refused before any machine
+  changed (`pathRefused`, `signatureRefused`, `refused`) sends the one
+  word that refused it, also when it was decided on no machine
+  (`chosenMachineGone`, `rightsMissing`, `busy` and the rest of the
+  refusals of the whole request); the hub shows it as the request's
+  `refusedBecause`.
+- **Numbered reports.** Each report of a request has a number of its own
+  in the session, from 1, one higher for every report sent, a report sent
+  again included; a request given again in the same session goes on with
+  the numbers of the run before. The hub takes a report only when its
+  number is higher than every one it took in that session, so that a late
+  copy of an older report never moves a machine back. A takeover's
+  session counts from 1 again.
 - **One run.** A request given in the reply of the agent's poll starts one
   run; the same request given again while it runs (an answer that was
   lost) is that run. Its own machine, the one its pod runs on, is the
@@ -358,6 +386,9 @@ and the drain above. The observe image holds none of it
   cordoned. The reports and the fence's clock run on their own, never
   behind the agent's reads of the cluster. The 30 seconds between the two
   bounds are for the calls the fence cuts to end on the agent's side.
+  A report taken and the fence's expiry are decided under one lock: the
+  timer of a deadline a later report moved does nothing when it fires
+  late, so a renewed run is never cut by an earlier deadline.
 - **The only node that takes pods is not drained.** A machine whose node
   is the cluster's only one that is Ready and not cordoned (a one-node
   cluster) is neither cordoned nor drained, and reboots as in a request

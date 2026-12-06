@@ -4,8 +4,8 @@ UPDATE clusters SET agent_upgrades = ?, agent_upgrades_epoch = ?, agent_upgrade_
 -- name: InsertUpgradeRequest :exec
 INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,
     cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at,
-    frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetUpgradeRequest :one
 SELECT * FROM upgrade_requests WHERE id = ?;
@@ -27,7 +27,7 @@ ORDER BY created_at, id;
 
 -- name: UpdateUpgradeRequest :execrows
 UPDATE upgrade_requests SET state = ?, reason = ?, cancel_requested = ?, canceled_by_kind = ?, canceled_by_id = ?, updated_at = ?, sent_at = ?, sent_epoch = ?, started_at = ?, heard_at = ?, ended_at = ?, machines = ?, resume_asked = ?, agent_ended = ?, cancel_at = ?,
-    frozen_machines = ?, resumed = ?, takeover_sent = ?, pause_held = ?
+    frozen_machines = ?, resumed = ?, takeover_sent = ?, pause_held = ?, revision = ?, refused_because = ?
 WHERE id = ?;
 
 -- name: DeleteUpgradeRequestsBeyond :many

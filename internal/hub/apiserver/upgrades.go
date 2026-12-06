@@ -318,6 +318,10 @@ type upgradeMachine struct {
 	// InstalledDigest is the digest of the installer the agent installed:
 	// public, as the image is.
 	InstalledDigest string `json:"installedDigest,omitempty"`
+	// NodeUID is the UID of the Kubernetes Node the run cordoned, said
+	// with the word cordonedByRun: given back in a takeover, so that the
+	// next session uncordons only that Node. Never shown by the API.
+	NodeUID string `json:"nodeUid,omitempty"`
 }
 
 // upgradeChosenOf is the addresses a request is limited to, in the order
@@ -438,6 +442,9 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 	}
 	if r.Reason.Valid {
 		out.Reason = ptr(server.UpgradeRequestReason(r.Reason.String))
+		if r.RefusedBecause.Valid && upgradeRefusalBefore[r.Reason.String] {
+			out.RefusedBecause = ptr(r.RefusedBecause.String)
+		}
 	}
 	if r.CanceledByKind.Valid {
 		out.CanceledBy = &server.Actor{Kind: server.ActorKind(r.CanceledByKind.String), Id: store.StringPtr(r.CanceledByID)}

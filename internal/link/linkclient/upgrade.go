@@ -3,6 +3,7 @@ package linkclient
 import (
 	"context"
 	"errors"
+	"math"
 	"net/netip"
 	"regexp"
 	"time"
@@ -78,6 +79,8 @@ var (
 	// upgradeWordForm is the form of a state or a reason; that it is of
 	// its closed list is the hub's to hold.
 	upgradeWordForm = regexp.MustCompile(`^[A-Za-z]{1,32}$`)
+	// nodeUIDForm is the UID Kubernetes gives a Node.
+	nodeUIDForm = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	// releaseForm is a version a machine ran, as a report carries it.
 	releaseForm = regexp.MustCompile(`^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-(alpha|beta|rc)\.(0|[1-9][0-9]{0,2}))?$`)
 )
@@ -97,12 +100,13 @@ func lastSteps(in []*linkv1alpha1.UpgradeMachineStep) ([]UpgradeMachineStep, boo
 			!upgradeWordForm.MatchString(m.GetState()) || (m.GetReason() != "" && !upgradeWordForm.MatchString(m.GetReason())) ||
 			(m.GetFromVersion() != "" && !releaseForm.MatchString(m.GetFromVersion())) ||
 			(m.GetInstalledDigest() != "" && !digestForm.MatchString(m.GetInstalledDigest())) ||
+			(m.GetNodeUid() != "" && !nodeUIDForm.MatchString(m.GetNodeUid())) ||
 			m.GetStartedMicros() < 0 || m.GetEndedMicros() < 0 {
 			return nil, false
 		}
 		seen[m.GetMachine()] = true
 		st := UpgradeMachineStep{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
-			FromVersion: m.GetFromVersion(), InstalledDigest: m.GetInstalledDigest()}
+			FromVersion: m.GetFromVersion(), InstalledDigest: m.GetInstalledDigest(), NodeUID: m.GetNodeUid()}
 		if us := m.GetStartedMicros(); us > 0 {
 			st.Started = time.UnixMicro(us).UTC()
 		}
@@ -178,16 +182,25 @@ type UpgradeMachineStep struct {
 	FromVersion     string
 	Started, Ended  time.Time
 	InstalledDigest string
+	// NodeUID is the UID of the Kubernetes Node the run cordoned; "" for
+	// none.
+	NodeUID string
 }
 
 // UpgradeProgress is a report of the upgrade request the agent runs.
 // Reason, only when Phase is UpgradeEnded, is "" when every machine runs the
-// version, or a word of the closed list.
+// version, or a word of the closed list. Refused, only with the ends
+// pathRefused, signatureRefused and refused, is the reason's word that
+// refused the whole request; "" when not said. Revision is the report's
+// number in its session, set by the sender: 1 for the first report of the
+// request in the session, one higher for each report sent after it.
 type UpgradeProgress struct {
 	Request  string
 	Phase    UpgradePhase
 	Machines []UpgradeMachineStep
 	Reason   string
+	Refused  string
+	Revision uint64
 }
 
 var upgradePhases = map[UpgradePhase]linkv1alpha1.UpgradePhase{
@@ -207,14 +220,19 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 		return false, err
 	}
 	phase, ok := upgradePhases[p.Phase]
-	if !ok || !upgradeForm.MatchString(p.Request) || (p.Reason != "" && (p.Phase != UpgradeEnded || !upgradeWordForm.MatchString(p.Reason))) {
+	if !ok || !upgradeForm.MatchString(p.Request) || (p.Reason != "" && (p.Phase != UpgradeEnded || !upgradeWordForm.MatchString(p.Reason))) ||
+		(p.Refused != "" && (p.Reason == "" || !upgradeWordForm.MatchString(p.Refused))) || p.Revision == 0 || p.Revision > math.MaxInt64 {
 		return false, ErrBadAnswer
 	}
-	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: epoch, Stream: stream, Request: p.Request, Phase: phase, Reason: p.Reason}
+	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: epoch, Stream: stream, Request: p.Request, Phase: phase, Reason: p.Reason,
+		Refused: p.Refused, Revision: p.Revision}
 	for _, m := range p.Machines {
+		if m.NodeUID != "" && !nodeUIDForm.MatchString(m.NodeUID) {
+			return false, ErrBadAnswer
+		}
 		req.Machines = append(req.Machines, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
-			InstalledDigest: m.InstalledDigest})
+			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.UpgradeProgress(ctx, connect.NewRequest(req))

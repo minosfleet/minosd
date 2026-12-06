@@ -286,8 +286,11 @@ func (r *run) machine(ctx context.Context, en *entry) (ok bool) {
 		// A node the session taken over cordoned keeps its word, so that
 		// a next takeover knows it is the request's.
 		s.Reason = ""
-		if en.uncordon {
+		switch {
+		case en.uncordon:
 			s.Reason = ReasonCordonedByRun
+		case en.kept != "":
+			s.Reason = en.kept
 		}
 	})
 	installed, ok := r.install(ctx, en)
@@ -318,7 +321,13 @@ func (r *run) finishMachine(ctx context.Context, en *entry) bool {
 		return false
 	}
 	why := Reason("")
-	if en.onlyNode {
+	switch {
+	case en.kept != "":
+		// Its node stays cordoned: the owner gives it back (the log names
+		// the command).
+		why = en.kept
+		r.keptCordon(en)
+	case en.onlyNode:
 		why = ReasonOnlyNode
 	}
 	r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Ended = Done, why, r.e.cfg.Now() })
@@ -429,19 +438,32 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 	}
 	r.set(en, func(s *MachineStep) { s.State, s.Reason = Cordoned, word })
 	cctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
-	already, err := e.cfg.Nodes.Cordon(cctx, m)
+	already, uid, err := e.cfg.Nodes.Cordon(cctx, m)
 	cancel()
 	if err != nil {
 		return r.giveUp(ctx, en, ReasonCordon)
 	}
 	// A node cordoned before the run is left cordoned; one the session
-	// taken over said it cordoned (cordonedByRun) is the run's own.
-	en.uncordon = !already || en.takenCordonedByRun
+	// taken over said it cordoned (cordonedByRun) is the run's own only
+	// when it is the same Node, by its UID. One the run cordons now is the
+	// run's, with the UID of the Node it marked.
 	who := ReasonCordonedBefore
-	if en.uncordon {
-		who = ReasonCordonedByRun
+	switch {
+	case !already || (en.takenCordonedByRun && en.nodeUID != "" && uid == en.nodeUID):
+		en.uncordon, en.nodeUID, en.kept, who = true, uid, "", ReasonCordonedByRun
+	case en.takenCordonedByRun && en.nodeUID == "":
+		en.uncordon, en.kept, who = false, ReasonCordonKept, ReasonCordonKept
+	case en.takenCordonedByRun:
+		en.uncordon, en.kept, who = false, ReasonNodeReplaced, ReasonNodeReplaced
+	default:
+		en.uncordon = false
 	}
-	r.set(en, func(s *MachineStep) { s.State, s.Reason = Draining, who })
+	r.set(en, func(s *MachineStep) {
+		s.State, s.Reason = Draining, who
+		if en.uncordon {
+			s.NodeUID = en.nodeUID
+		}
+	})
 	if ctx.Err() != nil || !r.live() {
 		return r.giveUp(ctx, en, ReasonCanceled)
 	}
@@ -491,13 +513,48 @@ func (r *run) giveBack() {
 	}
 	r.mu.Unlock()
 	for _, en := range held {
-		if r.uncordonTries(r.toEnd, en) {
+		switch done := r.uncordonTries(r.toEnd, en); {
+		case done:
 			en.uncordon = false
 			r.e.cfg.Log.Info("agent: upgrade: the machine ended before its reboot, and its node was uncordoned", "machine", en.addr)
-		} else {
+		case en.kept != "":
+			// Another Node at the address: the machine keeps its own reason,
+			// and the log says the cordon stays.
+			en.uncordon = false
+			r.keptCordon(en)
+		default:
 			r.e.cfg.Log.Warn("agent: upgrade: the machine ended before its reboot, and its node could not be uncordoned: it stays cordoned", "machine", en.addr)
 		}
 	}
+	// A cordon the session taken over made and did not say the Node of is
+	// kept too, and said.
+	r.mu.Lock()
+	var kept []*entry
+	for _, en := range r.entries {
+		if en.kept == ReasonCordonKept && !en.uncordon && !en.rebootAsked && en.step.State != Done {
+			kept = append(kept, en)
+		}
+	}
+	r.mu.Unlock()
+	for _, en := range kept {
+		r.keptCordon(en)
+	}
+}
+
+// keptCordon says in the agent's log that the machine's node stays
+// cordoned, why, and the command that gives it back once the owner checked
+// that it is the Node to give back.
+func (r *run) keptCordon(en *entry) {
+	name := en.hostname
+	if name == "" {
+		name = "<the Node at " + en.addr + ">"
+	}
+	why := "the session this run took over did not say which Node it cordoned"
+	if en.kept == ReasonNodeReplaced {
+		why = "the Node at the machine's address is not the one the run cordoned"
+	}
+	r.e.cfg.Log.Warn("agent: upgrade: the machine's node stays cordoned; uncordon it by hand once checked", "machine", en.addr,
+		"reason", string(en.kept), "why", why, "command", "kubectl uncordon "+name)
 }
 
 // reboot reboots the machine and waits for a new boot ID. The boot ID is
@@ -760,7 +817,7 @@ func (r *run) gatesOnce(ctx context.Context, en *entry, m Machine) bool {
 // uncordon makes the machine's node schedulable again, a few times when it
 // does not answer.
 func (r *run) uncordon(ctx context.Context, en *entry) bool {
-	if !r.uncordonTries(ctx, en) {
+	if !r.uncordonTries(ctx, en) && en.kept == "" {
 		return r.fail(en, Failed, r.cutBy(ReasonUncordon))
 	}
 	return true
@@ -776,20 +833,33 @@ func (r *run) cutBy(why Reason) Reason {
 	return why
 }
 
-// uncordonTries asks Nodes to uncordon the machine's node, up to
-// UncordonTries times: true when it did.
+// uncordonTries asks Nodes to uncordon the machine's node, the Node of the
+// UID the run cordoned, up to UncordonTries times: true when it did. A Node
+// of another UID is never asked again: kept says nodeReplaced, and its
+// cordon stays.
 func (r *run) uncordonTries(ctx context.Context, en *entry) bool {
 	e := r.e
 	m := Machine{Address: en.addr, Hostname: en.hostname}
+	if en.nodeUID == "" {
+		// Nothing says which Node the run cordoned: nothing is uncordoned.
+		if en.kept == "" {
+			en.kept = ReasonCordonKept
+		}
+		return false
+	}
 	for i := 0; ; i++ {
 		if ctx.Err() != nil || !r.live() {
 			return false
 		}
 		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
-		err := e.cfg.Nodes.Uncordon(rctx, m)
+		err := e.cfg.Nodes.Uncordon(rctx, m, en.nodeUID)
 		cancel()
 		if err == nil {
 			return true
+		}
+		if errors.Is(err, ErrNodeReplaced) {
+			en.kept = ReasonNodeReplaced
+			return false
 		}
 		if i+1 >= e.cfg.UncordonTries {
 			return false

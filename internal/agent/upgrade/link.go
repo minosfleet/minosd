@@ -26,7 +26,7 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 	r.Resumed = o.Resumed
 	for _, s := range o.Last {
 		r.Last = append(r.Last, MachineStep{Machine: s.Machine, ControlPlane: s.ControlPlane, State: State(s.State), Reason: Reason(s.Reason),
-			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest})
+			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest, NodeUID: s.NodeUID})
 	}
 	return r
 }
@@ -40,7 +40,8 @@ var phases = map[Phase]linkclient.UpgradePhase{
 
 // ProgressOf is a report of the run in the link's form, for the request
 // named. The run's end is its reason, "" when every machine runs the
-// version.
+// version; an end that refused the whole request before any machine
+// changed carries the reason that refused it.
 func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
 	p := linkclient.UpgradeProgress{Request: request, Phase: phases[rep.Phase]}
 	if p.Phase == 0 {
@@ -49,11 +50,14 @@ func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
 	}
 	if p.Phase == linkclient.UpgradeEnded {
 		p.Reason = string(rep.End)
+		if rep.End.refusal() && endOf(rep.Refused) == rep.End {
+			p.Refused = string(rep.Refused)
+		}
 	}
 	for _, m := range rep.Machines {
 		p.Machines = append(p.Machines, linkclient.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: string(m.State), Reason: string(m.Reason), FromVersion: m.FromVersion, Started: m.Started, Ended: m.Ended,
-			InstalledDigest: m.InstalledDigest})
+			InstalledDigest: m.InstalledDigest, NodeUID: m.NodeUID})
 	}
 	return p
 }

@@ -43,6 +43,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"regexp"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -108,6 +109,7 @@ var (
 	ErrRead             = errors.New("nodes: the Kubernetes API did not answer a read")
 	ErrPatch            = errors.New("nodes: the Kubernetes API refused the change of the node")
 	ErrChangedMeanwhile = errors.New("nodes: the node kept changing while it was being cordoned or uncordoned")
+	ErrNodeUID          = errors.New("nodes: the node has no UID of the form Kubernetes gives, or none was named: it is not changed")
 	ErrNotCordoned      = errors.New("nodes: the node is not cordoned: it is not drained")
 	ErrNoTimeout        = errors.New("nodes: a drain without a time bound")
 	ErrUnreplicated     = errors.New("nodes: a pod on the node has no controller that would make it again: it is not evicted, and the drain does not go on")
@@ -199,43 +201,58 @@ func readError(ctx context.Context, err error) error {
 	return ErrRead
 }
 
+// nodeUID is the form of the UID Kubernetes gives a Node.
+var nodeUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 // setUnschedulable sets the node's spec.unschedulable to to, unless it is
-// so already: was is what it was when the change was decided. The patch
-// carries the resourceVersion of that read: a node changed in between is
-// read again.
-func (n *Nodes) setUnschedulable(ctx context.Context, m upgrade.Machine, to bool) (was bool, err error) {
+// so already: was is what it was when the change was decided, uid the UID
+// of the Node it read. With want, only a Node of that UID is changed:
+// upgrade.ErrNodeReplaced for another. A Node whose UID is not of the form
+// Kubernetes gives is not changed (ErrNodeUID): nothing could tell it
+// apart later. The patch carries the resourceVersion and the UID of that
+// read: a node changed in between is read again.
+func (n *Nodes) setUnschedulable(ctx context.Context, m upgrade.Machine, to bool, want string) (was bool, uid string, err error) {
 	for range n.cfg.PatchTries {
 		node, err := n.node(ctx, m)
 		if err != nil {
-			return false, err
+			return false, "", err
+		}
+		uid := string(node.UID)
+		switch {
+		case !nodeUID.MatchString(uid):
+			return false, "", ErrNodeUID
+		case want != "" && uid != want:
+			return false, "", upgrade.ErrNodeReplaced
 		}
 		if node.Spec.Unschedulable == to {
-			return to, nil
+			return to, uid, nil
 		}
-		patch, err := unschedulablePatch(node.ResourceVersion, to)
+		patch, err := unschedulablePatch(node.ResourceVersion, uid, to)
 		if err != nil {
-			return false, ErrPatch
+			return false, "", ErrPatch
 		}
 		_, err = n.cfg.Client.CoreV1().Nodes().Patch(ctx, node.Name, types.MergePatchType, patch, metav1.PatchOptions{})
 		switch {
 		case err == nil:
-			return !to, nil
+			return !to, uid, nil
 		case apierrors.IsConflict(err):
 			continue
 		case ctx.Err() != nil:
-			return false, ctx.Err()
+			return false, "", ctx.Err()
 		default:
-			return false, ErrPatch
+			return false, "", ErrPatch
 		}
 	}
-	return false, ErrChangedMeanwhile
+	return false, "", ErrChangedMeanwhile
 }
 
 // unschedulablePatch is the merge patch of spec.unschedulable, with the
-// resourceVersion as its precondition.
-func unschedulablePatch(resourceVersion string, to bool) ([]byte, error) {
-	if resourceVersion == "" {
-		// Without it the patch would change a node read at any time.
+// resourceVersion as its precondition, and the UID of the Node read: the
+// API server refuses to change an object's UID, so a patch that reached
+// another Node of the same name would be refused too.
+func unschedulablePatch(resourceVersion, uid string, to bool) ([]byte, error) {
+	if resourceVersion == "" || uid == "" {
+		// Without them the patch would change a node read at any time.
 		return nil, ErrPatch
 	}
 	type spec struct {
@@ -243,23 +260,30 @@ func unschedulablePatch(resourceVersion string, to bool) ([]byte, error) {
 	}
 	type meta struct {
 		ResourceVersion string `json:"resourceVersion"`
+		UID             string `json:"uid"`
 	}
 	return json.Marshal(struct {
 		Metadata meta `json:"metadata"`
 		Spec     spec `json:"spec"`
-	}{meta{resourceVersion}, spec{to}})
+	}{meta{resourceVersion, uid}, spec{to}})
 }
 
 // Cordon marks the machine's node unschedulable; already says that it was
-// unschedulable before, and then nothing is changed.
-func (n *Nodes) Cordon(ctx context.Context, m upgrade.Machine) (already bool, err error) {
-	return n.setUnschedulable(ctx, m, true)
+// unschedulable before, and then nothing is changed. uid is the UID of the
+// Node it marked or found marked.
+func (n *Nodes) Cordon(ctx context.Context, m upgrade.Machine) (already bool, uid string, err error) {
+	return n.setUnschedulable(ctx, m, true, "")
 }
 
-// Uncordon makes the machine's node schedulable again. The engine asks it
-// only of a node its run cordoned.
-func (n *Nodes) Uncordon(ctx context.Context, m upgrade.Machine) error {
-	_, err := n.setUnschedulable(ctx, m, false)
+// Uncordon makes the machine's node schedulable again, only when it is the
+// Node of uid: upgrade.ErrNodeReplaced, and nothing changed, for a Node of
+// another UID at the machine's address. The engine asks it only of a node
+// its run cordoned.
+func (n *Nodes) Uncordon(ctx context.Context, m upgrade.Machine, uid string) error {
+	if uid == "" {
+		return ErrNodeUID
+	}
+	_, _, err := n.setUnschedulable(ctx, m, false, uid)
 	return err
 }
 

@@ -4,8 +4,8 @@ UPDATE clusters SET agent_upgrades = $1, agent_upgrades_epoch = $2, agent_upgrad
 -- name: InsertUpgradeRequest :exec
 INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,
     cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at,
-    frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35);
+    frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37);
 
 -- name: GetUpgradeRequest :one
 SELECT * FROM upgrade_requests WHERE id = $1;
@@ -27,8 +27,8 @@ ORDER BY created_at, id;
 
 -- name: UpdateUpgradeRequest :execrows
 UPDATE upgrade_requests SET state = $1, reason = $2, cancel_requested = $3, canceled_by_kind = $4, canceled_by_id = $5, updated_at = $6, sent_at = $7, sent_epoch = $8, started_at = $9, heard_at = $10, ended_at = $11, machines = $12, resume_asked = $13, agent_ended = $14, cancel_at = $15,
-    frozen_machines = $16, resumed = $17, takeover_sent = $18, pause_held = $19
-WHERE id = $20;
+    frozen_machines = $16, resumed = $17, takeover_sent = $18, pause_held = $19, revision = $20, refused_because = $21
+WHERE id = $22;
 
 -- name: DeleteUpgradeRequestsBeyond :many
 DELETE FROM upgrade_requests AS d
