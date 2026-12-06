@@ -18,6 +18,10 @@ import (
 // kubernetes (package upgrade, kube.go).
 const upgradesKubernetes = true
 
+// upgradeSteps: the manage build runs upgrade requests in steps (package
+// upgrade, steps.go).
+const upgradeSteps = true
+
 // buildKind names this build in the start line.
 const buildKind = "manage"
 

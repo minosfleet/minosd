@@ -178,6 +178,39 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 	if got, ok, err := clientOf(t, upgradeHub{resp: bad}).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
 		t.Errorf("a resume out of form: %+v %v %v", got, ok, err)
 	}
+	// A resume names the step its pause waits before, in its form.
+	namedResume := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: upgA,
+		Next: &linkv1alpha1.UpgradeStep{Machine: "10.5.0.3", Part: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES}}}}
+	if got, ok, err := clientOf(t, upgradeHub{resp: namedResume}).Poll(context.Background(), 1, "s1", true); err != nil || !ok || got.Resume == nil ||
+		got.Resume.Next == nil || *got.Resume.Next != (UpgradeStep{Machine: "10.5.0.3", Part: StepImages}) {
+		t.Errorf("a resume naming its step: %+v %v %v", got.Resume, ok, err)
+	}
+	for name, n := range map[string]*linkv1alpha1.UpgradeStep{
+		"no machine":       {Part: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE},
+		"not an address":   {Machine: "cp-1", Part: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE},
+		"no part":          {Machine: "10.5.0.3"},
+		"an unknown part":  {Machine: "10.5.0.3", Part: 9},
+		"an address zoned": {Machine: "fe80::1%eth0", Part: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE},
+	} {
+		r := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: upgA, Next: n}}}
+		if got, ok, err := clientOf(t, upgradeHub{resp: r}).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
+			t.Errorf("a resume naming a step of %s: %+v %v %v", name, got.Resume, ok, err)
+		}
+	}
+	// The offer says where the run pauses; a word this client does not
+	// know is not said.
+	for p, want := range map[linkv1alpha1.UpgradePauses]UpgradePauses{
+		linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_UNSPECIFIED: PausesUnsaid,
+		linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_AS_ASKED:    PausesAsAsked,
+		linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_EACH_STEP:   PausesEachStep,
+		linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_NONE:        PausesNone,
+		9: PausesUnsaid,
+	} {
+		got, ok, err := clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Pauses = p })}).Poll(context.Background(), 1, "s1", true)
+		if err != nil || !ok || got.Upgrade == nil || got.Upgrade.Pauses != want {
+			t.Errorf("pauses %v: %+v %v %v", p, got.Upgrade, ok, err)
+		}
+	}
 }
 
 // A takeover carries the last step of each machine and whether the pause
@@ -230,25 +263,28 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 // refusal that asks to stop come back to the agent.
 func TestAnUpgradeReport(t *testing.T) {
 	got := make(chan *linkv1alpha1.UpgradeProgressRequest, 4)
-	taken := &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Taken{Taken: &linkv1alpha1.UpgradeProgressTaken{Stop: true}}}
+	taken := &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Taken{Taken: &linkv1alpha1.UpgradeProgressTaken{Stop: true,
+		Pauses: linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_EACH_STEP}}}
 	cl := clientOf(t, upgradeHub{report: taken, got: got})
 	started := time.UnixMicro(1_800_000_000_000_000)
 	uid := "0f0e0d0c-0b0a-4908-8706-050403020100"
 	p := UpgradeProgress{Request: upgA, Phase: UpgradePaused, Revision: 7, Machines: []UpgradeMachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "done",
-		FromVersion: "v1.13.12", Started: started, InstalledDigest: "sha256:" + strings.Repeat("a", 64), NodeUID: uid}}}
-	stop, err := cl.ReportUpgrade(context.Background(), 3, "s1", p)
-	if err != nil || !stop {
-		t.Fatalf("taken with stop: %v %v", stop, err)
+		FromVersion: "v1.13.12", Started: started, InstalledDigest: "sha256:" + strings.Repeat("a", 64), NodeUID: uid}},
+		Next: &UpgradeStep{Machine: "10.5.0.3", Part: StepKubelet}}
+	stop, pauses, err := cl.ReportUpgrade(context.Background(), 3, "s1", p)
+	if err != nil || !stop || pauses != PausesEachStep {
+		t.Fatalf("taken with stop: %v %v %v", stop, pauses, err)
 	}
 	req := <-got
 	if req.GetEpoch() != 3 || req.GetStream() != "s1" || req.GetRequest() != upgA || req.GetPhase() != linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED ||
 		len(req.GetMachines()) != 1 || req.GetMachines()[0].GetFromVersion() != "v1.13.12" || req.GetMachines()[0].GetStartedMicros() != started.UnixMicro() ||
 		!req.GetMachines()[0].GetControlPlane() || req.GetMachines()[0].GetInstalledDigest() != "sha256:"+strings.Repeat("a", 64) ||
-		req.GetRevision() != 7 || req.GetMachines()[0].GetNodeUid() != uid {
+		req.GetRevision() != 7 || req.GetMachines()[0].GetNodeUid() != uid ||
+		req.GetNext().GetMachine() != "10.5.0.3" || req.GetNext().GetPart() != linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET {
 		t.Errorf("sent: %v", req)
 	}
 	end := UpgradeProgress{Request: upgA, Phase: UpgradeEnded, Reason: "refused", Refused: "schematicUnknown", Revision: 8}
-	if _, err := cl.ReportUpgrade(context.Background(), 3, "s1", end); err != nil {
+	if _, _, err := cl.ReportUpgrade(context.Background(), 3, "s1", end); err != nil {
 		t.Fatal(err)
 	}
 	if req := <-got; req.GetRefused() != "schematicUnknown" || req.GetReason() != "refused" || req.GetRevision() != 8 {
@@ -264,18 +300,20 @@ func TestAnUpgradeReport(t *testing.T) {
 		"a refusal word alone":        {Request: upgA, Phase: UpgradeEnded, Refused: "busy", Revision: 1},
 		"a refusal word of free text": {Request: upgA, Phase: UpgradeEnded, Reason: "refused", Refused: "not one", Revision: 1},
 		"a Node UID not one":          {Request: upgA, Phase: UpgradeRunning, Revision: 1, Machines: []UpgradeMachineStep{{Machine: "10.5.0.2", State: "draining", NodeUID: "node-1"}}},
+		"a step while it runs":        {Request: upgA, Phase: UpgradeRunning, Revision: 1, Next: &UpgradeStep{Machine: "10.5.0.2", Part: StepMachine}},
+		"a step of no part":           {Request: upgA, Phase: UpgradePaused, Revision: 1, Next: &UpgradeStep{Machine: "10.5.0.2", Part: "etcd"}},
 	} {
-		if _, err := cl.ReportUpgrade(context.Background(), 3, "s1", bad); !errors.Is(err, ErrBadAnswer) {
+		if _, _, err := cl.ReportUpgrade(context.Background(), 3, "s1", bad); !errors.Is(err, ErrBadAnswer) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	unknown := &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Unknown{Unknown: &linkv1alpha1.UpgradeUnknown{}}}
-	if stop, err := clientOf(t, upgradeHub{report: unknown, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning, Revision: 1}); !errors.Is(err, ErrUpgradeUnknown) || !stop {
+	if stop, _, err := clientOf(t, upgradeHub{report: unknown, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning, Revision: 1}); !errors.Is(err, ErrUpgradeUnknown) || !stop {
 		t.Errorf("unknown: %v %v", stop, err)
 	}
 	refusal := connect.NewError(connect.CodeInvalidArgument, errors.New("report"))
 	refusal.Meta().Set(UpgradeStopHeader, "1")
-	if stop, err := clientOf(t, upgradeHub{err: refusal, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning, Revision: 1}); err == nil || !stop {
+	if stop, _, err := clientOf(t, upgradeHub{err: refusal, got: got}).ReportUpgrade(context.Background(), 3, "s1", UpgradeProgress{Request: upgA, Phase: UpgradeRunning, Revision: 1}); err == nil || !stop {
 		t.Errorf("a refusal that asks to stop: %v %v", stop, err)
 	}
 }
@@ -328,7 +366,7 @@ func TestUpgradesAreSaidOnlyInTheManageMode(t *testing.T) {
 	hub.StartTLS()
 	defer hub.Close()
 	mem := &MemoryStore{}
-	cl, err := New(Config{HubURL: hub.URL, HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem, UpgradesKubernetes: true})
+	cl, err := New(Config{HubURL: hub.URL, HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem, UpgradesKubernetes: true, UpgradeSteps: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,19 +386,21 @@ func TestUpgradesAreSaidOnlyInTheManageMode(t *testing.T) {
 		if err != nil || !sess.UpgradeRequests {
 			t.Fatalf("hello: %+v %v", sess, err)
 		}
-		if got := <-said; got.GetUpgradeRequests() != manage || got.GetUpgradeSchematic() != manage || got.GetUpgradeKubernetes() != manage {
-			t.Errorf("manage %v: said upgrade_requests %v, upgrade_schematic %v, upgrade_kubernetes %v", manage, got.GetUpgradeRequests(), got.GetUpgradeSchematic(), got.GetUpgradeKubernetes())
+		if got := <-said; got.GetUpgradeRequests() != manage || got.GetUpgradeSchematic() != manage || got.GetUpgradeKubernetes() != manage || got.GetUpgradeSteps() != manage {
+			t.Errorf("manage %v: said upgrade_requests %v, upgrade_schematic %v, upgrade_kubernetes %v, upgrade_steps %v", manage, got.GetUpgradeRequests(),
+				got.GetUpgradeSchematic(), got.GetUpgradeKubernetes(), got.GetUpgradeSteps())
 		}
 	}
-	// A build that does not run them never says upgrade_kubernetes.
-	cl.kubernetes = false
+	// A build that does not run them never says upgrade_kubernetes, nor
+	// upgrade_steps.
+	cl.kubernetes, cl.steps = false, false
 	hh := base
 	hh.Manage = true
 	if _, err := cl.Hello(context.Background(), hh); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-said; !got.GetUpgradeRequests() || got.GetUpgradeKubernetes() {
-		t.Errorf("a build without them said upgrade_kubernetes %v", got.GetUpgradeKubernetes())
+	if got := <-said; !got.GetUpgradeRequests() || got.GetUpgradeKubernetes() || got.GetUpgradeSteps() {
+		t.Errorf("a build without them said upgrade_kubernetes %v, upgrade_steps %v", got.GetUpgradeKubernetes(), got.GetUpgradeSteps())
 	}
 }
 

@@ -11,6 +11,8 @@ import (
 // session left in a step were judged (inflight): the control planes one at
 // a time, a first worker alone, the pause when the request
 // asks for it, the workers in batches, and the agent's own machine last.
+// In the step mode (Pauses) the run pauses after every step that ended
+// done, before the next, and workers go one at a time.
 // The first machine that does not end done stops the run there: the ones
 // after it are skipped.
 func (r *run) execute(ctx context.Context) Report {
@@ -24,6 +26,16 @@ func (r *run) execute(ctx context.Context) Report {
 			// agent's own machine (done by the session taken over).
 			if en.step.State == Done {
 				workersDone++
+			}
+		}
+		switch en.step.State {
+		case Pending, NotChosen, AlreadyAt:
+		default:
+			// A step of the session taken over ended, or was left: the
+			// step mode pauses before this run's first step that is not in
+			// flight.
+			if en.chosen {
+				r.stepped = true
 			}
 		}
 		switch {
@@ -40,33 +52,32 @@ func (r *run) execute(ctx context.Context) Report {
 	// pauses before it changes any machine, control planes included: a
 	// control plane left pending (the earlier agent's own machine, which
 	// goes last) waits for the resume as the workers do.
-	left := len(cps) > 0 || len(workers) > 0 || own != nil
-	if len(r.req.Last) > 0 && workersDone > 0 && left && !r.pause(ctx) {
-		return r.finish()
+	if len(r.req.Last) > 0 && workersDone > 0 {
+		r.firstDue = true
 	}
 	if r.req.Kind == KindKubernetes && !r.kubeFirst(ctx) {
 		return r.finish()
 	}
 	for _, en := range cps {
-		if !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
+		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
 			return r.finish()
 		}
 	}
 	// A first worker done already (by the session taken over, or judged
 	// done just before the plan) is the pause's moment, when machines are
 	// left.
-	if workersDone > 0 && (len(workers) > 0 || own != nil) && !r.pause(ctx) {
-		return r.finish()
+	if workersDone > 0 {
+		r.firstDue = true
 	}
 	size := r.req.batchSize(chosenWorkers)
 	for at := 0; at < len(workers); {
 		n := size
-		if workersDone == 0 {
-			// The first worker goes alone.
+		if workersDone == 0 || r.pauses() == PausesEachStep {
+			// The first worker goes alone, and in the step mode each.
 			n = 1
 		}
 		group := workers[at:min(at+n, len(workers))]
-		if !r.begin(ctx, group[0]) || !r.before(ctx, group[0]) {
+		if !r.hold(ctx, group[0]) || !r.begin(ctx, group[0]) || !r.before(ctx, group[0]) {
 			return r.finish()
 		}
 		if !r.batch(ctx, group) {
@@ -81,36 +92,100 @@ func (r *run) execute(ctx context.Context) Report {
 				workersDone++
 			}
 		}
-		if first && workersDone > 0 && (at < len(workers) || own != nil) && !r.pause(ctx) {
-			return r.finish()
+		if first && workersDone > 0 {
+			r.firstDue = true
 		}
 	}
 	if own != nil {
-		if !r.begin(ctx, own) || !r.before(ctx, own) || !r.machine(ctx, own) {
+		if !r.hold(ctx, own) || !r.begin(ctx, own) || !r.before(ctx, own) || !r.machine(ctx, own) {
 			return r.finish()
 		}
 	}
 	return r.finish()
 }
 
-// pause stops the run after its first worker, when the request asks for it
-// and it was not resumed already, until Resume says it may go on. false
+// pauses is where the run pauses now: as whoever follows the run says it,
+// else as the request said it.
+func (r *run) pauses() Pauses {
+	if r.ctl.Pauses != nil {
+		return r.ctl.Pauses()
+	}
+	return r.req.Pauses
+}
+
+// partOf is the step of the run that en's next step is.
+func (r *run) partOf(en *entry) Part {
+	switch {
+	case r.req.Kind != KindKubernetes:
+		return PartMachine
+	case !en.cp, en.imagesDone:
+		return PartKubelet
+	}
+	return PartMachine
+}
+
+// inFlight says whether en is in a step already (left so by the session
+// taken over): it goes on to its end without a pause. A control plane
+// whose static pods this run moved before the kubelets waits for its
+// kubelet's step.
+func (r *run) inFlight(en *entry) bool {
+	if en.imagesDone {
+		return false
+	}
+	s := r.state(en)
+	return s != Pending && !s.final()
+}
+
+// hold pauses the run before the step of en, part, when it is due: after
+// each step that ended done in the step mode, or after the first worker
+// when the request asks for it, it was not resumed and the run pauses as
+// asked. Never before a step in flight: the pause comes after it. false
 // stops the run.
-func (r *run) pause(ctx context.Context) bool {
-	if !r.req.PauseAfterFirstWorker || r.req.Resumed {
+func (r *run) hold(ctx context.Context, en *entry) bool {
+	return r.holdPart(ctx, en, r.partOf(en))
+}
+
+func (r *run) holdPart(ctx context.Context, en *entry, part Part) bool {
+	if r.inFlight(en) {
 		return true
+	}
+	first, stepped := r.firstDue, r.stepped
+	r.firstDue, r.stepped = false, true
+	p := r.pauses()
+	switch {
+	case p == PausesEachStep && stepped:
+	case first && p == PausesAsAsked && r.req.PauseAfterFirstWorker && !r.req.Resumed:
+	default:
+		return true
+	}
+	// While the run is paused no node is the run's to give back, no try
+	// is pending and no machine is in a step: otherwise it does not pause.
+	if who := r.holding(); who != nil {
+		r.e.cfg.Log.Error("agent: upgrade: the run cannot pause: a machine is still in a step or keeps the run's cordon", "machine", who.addr)
+		if r.state(en) == Pending {
+			r.skip(en, ReasonUnexpected)
+		} else {
+			r.fail(en, Failed, ReasonUnexpected)
+		}
+		return false
 	}
 	r.mu.Lock()
 	r.phase = PhasePaused
+	r.next = &Step{Machine: en.addr, Part: part}
 	r.mu.Unlock()
 	r.report()
-	r.e.cfg.Log.Info("agent: upgrade: paused after the first worker")
+	if p == PausesEachStep {
+		r.e.cfg.Log.Info("agent: upgrade: paused before the next step", "machine", en.addr, "part", string(part))
+	} else {
+		r.e.cfg.Log.Info("agent: upgrade: paused after the first worker", "machine", en.addr, "part", string(part))
+	}
 	err := errors.New("no resume")
 	if r.ctl.Resume != nil {
 		err = r.ctl.Resume(ctx)
 	}
 	r.mu.Lock()
 	r.phase = PhaseRunning
+	r.next = nil
 	r.mu.Unlock()
 	if err != nil || ctx.Err() != nil {
 		r.stopAll(ReasonCanceled)
@@ -119,6 +194,37 @@ func (r *run) pause(ctx context.Context) bool {
 	r.req.Resumed = true
 	r.report()
 	return true
+}
+
+// holding is a machine that keeps something of the run a pause must not
+// hold: a try of its configuration not seen kept or taken back; a node the
+// run cordoned and has not ended done, or a cordon it keeps; a step begun
+// and not ended (a control plane whose static pods were moved before the
+// kubelets waits between two steps). nil for none.
+func (r *run) holding() *entry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, en := range r.entries {
+		s := en.step.State
+		switch {
+		case r.e.triedOn(en.addr) != nil,
+			en.uncordon && s != Done,
+			en.kept != "",
+			s != Pending && !s.final() && !(en.imagesDone && between(s)):
+			return en
+		}
+	}
+	return nil
+}
+
+// between are the states a control plane is left in once its static pods
+// and kube-proxy were moved and kept, before its kubelet's step.
+func between(s State) bool {
+	switch s {
+	case PullingImages, UpgradingAPIServer, UpgradingControllerManager, UpgradingScheduler, SettingKubeProxy:
+		return true
+	}
+	return false
 }
 
 // begin says whether the next machine, or batch, may begin: the run is not

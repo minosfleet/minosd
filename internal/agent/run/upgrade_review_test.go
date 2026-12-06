@@ -36,7 +36,7 @@ func (h *hubLike) with(fn func(h *hubLike)) {
 	fn(h)
 }
 
-func (h *hubLike) ReportUpgrade(_ context.Context, epoch uint64, _ string, p linkclient.UpgradeProgress) (bool, error) {
+func (h *hubLike) ReportUpgrade(_ context.Context, epoch uint64, _ string, p linkclient.UpgradeProgress) (bool, linkclient.UpgradePauses, error) {
 	h.scripted.mu.Lock()
 	cur := h.scripted.epoch
 	h.scripted.note("upgraded epoch=%d phase=%d reason=%s", epoch, p.Phase, p.Reason)
@@ -45,21 +45,21 @@ func (h *hubLike) ReportUpgrade(_ context.Context, epoch uint64, _ string, p lin
 	defer h.hmu.Unlock()
 	switch {
 	case h.quiet:
-		return false, errors.New("the hub did not answer")
+		return false, linkclient.PausesUnsaid, errors.New("the hub did not answer")
 	case h.lost:
 		h.lost = false
-		return false, linkclient.ErrFenced
+		return false, linkclient.PausesUnsaid, linkclient.ErrFenced
 	case epoch != cur:
 		h.stale++
-		return false, linkclient.ErrFenced
+		return false, linkclient.PausesUnsaid, linkclient.ErrFenced
 	case h.refuseCanceled && p.Phase == linkclient.UpgradeEnded && p.Reason == "canceled":
 		h.refusedEnds++
-		return true, linkclient.ErrReportRefused
+		return true, linkclient.PausesUnsaid, linkclient.ErrReportRefused
 	}
 	h.scripted.mu.Lock()
 	h.scripted.upgraded = append(h.scripted.upgraded, p)
 	h.scripted.mu.Unlock()
-	return false, nil
+	return false, linkclient.PausesUnsaid, nil
 }
 
 func (h *hubLike) Poll(ctx context.Context, epoch uint64, stream string, upgrades bool) (linkclient.ApplyOffer, bool, error) {

@@ -17,6 +17,7 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 		Drain: o.Drain, DrainTimeout: o.DrainTimeout,
 		PauseAfterFirstWorker: o.PauseAfterFirstWorker, AllowTwoControlPlanes: o.AllowTwoControlPlanes,
 		Schematic: o.Schematic, SchematicOverride: o.SchematicOverride,
+		Pauses: PausesOf(o.Pauses),
 	}
 	if o.Kubernetes {
 		r.Kind = KindKubernetes
@@ -57,10 +58,25 @@ func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
 			p.Refused = string(rep.Refused)
 		}
 	}
+	if p.Phase == linkclient.UpgradePaused && rep.Next != nil {
+		p.Next = &linkclient.UpgradeStep{Machine: rep.Next.Machine, Part: linkclient.UpgradeStepPart(rep.Next.Part)}
+	}
 	for _, m := range rep.Machines {
 		p.Machines = append(p.Machines, linkclient.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: string(m.State), Reason: string(m.Reason), FromVersion: m.FromVersion, Started: m.Started, Ended: m.Ended,
 			InstalledDigest: m.InstalledDigest, NodeUID: m.NodeUID})
 	}
 	return p
+}
+
+// PausesOf is the engine's word for where the hub says the run pauses: a
+// hub that does not say it gives the request's own pauses.
+func PausesOf(p linkclient.UpgradePauses) Pauses {
+	switch p {
+	case linkclient.PausesEachStep:
+		return PausesEachStep
+	case linkclient.PausesNone:
+		return PausesNone
+	}
+	return PausesAsAsked
 }

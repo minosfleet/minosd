@@ -129,6 +129,9 @@ type scripted struct {
 	upgradePolls    int
 	upgraded        []linkclient.UpgradeProgress
 	upgradeAnswer   func(p linkclient.UpgradeProgress) (stop bool, err error)
+	// upgradePauses is the pauses each taken upgrade report is answered
+	// with.
+	upgradePauses linkclient.UpgradePauses
 }
 
 func (s *scripted) Binding() string {

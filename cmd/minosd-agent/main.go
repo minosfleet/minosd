@@ -155,10 +155,10 @@ func start(args []string, stdout, stderr io.Writer) int {
 
 // linkConfig is the link's configuration: the hub, its CA, the cluster,
 // where the identity is kept, and whether this build says that it runs
-// upgrade requests of kind kubernetes.
+// upgrade requests of kind kubernetes, and in steps.
 func linkConfig(o options, pin []byte, store linkclient.IdentityStore) linkclient.Config {
 	return linkclient.Config{HubURL: o.hubURL, HubCAPEM: pin, ClusterID: o.clusterID, Store: store,
-		UpgradesKubernetes: upgradesKubernetes}
+		UpgradesKubernetes: upgradesKubernetes, UpgradeSteps: upgradeSteps}
 }
 
 // serve puts the agent together and runs it until ctx ends.

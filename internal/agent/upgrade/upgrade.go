@@ -329,6 +329,44 @@ type Report struct {
 	// machine changed; also the reason of the machine it was decided on,
 	// when there is one.
 	Refused Reason
+	// Next is, while the run is paused, the step that waits for the
+	// resume; nil otherwise.
+	Next *Step
+}
+
+// Pauses is where a run pauses, as whoever follows the run says it.
+type Pauses int
+
+const (
+	// PausesAsAsked: as the request was made, after its first worker when
+	// it asks for that.
+	PausesAsAsked Pauses = iota
+	// PausesEachStep: after every step that ended done, before the next;
+	// workers one at a time.
+	PausesEachStep
+	// PausesNone: never; a pause after the first worker included.
+	PausesNone
+)
+
+// Part is what a step of a run changes.
+type Part string
+
+const (
+	// PartMachine is one machine taken whole: a machine of a Talos
+	// upgrade, and a control plane of a Kubernetes upgrade whose static
+	// pods are not moved before the kubelets.
+	PartMachine Part = "machine"
+	// PartImages is a control plane's static pods and kube-proxy, moved
+	// before any kubelet.
+	PartImages Part = "controlPlaneImages"
+	// PartKubelet is one machine's kubelet, with its drain and uncordon.
+	PartKubelet Part = "kubelet"
+)
+
+// Step is one step of a run: the machine and what of it changes.
+type Step struct {
+	Machine string
+	Part    Part
 }
 
 // Kind is what a request upgrades.
@@ -362,6 +400,9 @@ type Request struct {
 	DrainTimeout time.Duration
 	// PauseAfterFirstWorker stops after the first worker until Resume.
 	PauseAfterFirstWorker bool
+	// Pauses is where the run pauses when Control.Pauses is nil, and the
+	// word the run begins with.
+	Pauses Pauses
 	// AllowTwoControlPlanes lets the run go on two control planes.
 	AllowTwoControlPlanes bool
 	// Last is the last report of a run another session began (a takeover):
@@ -394,10 +435,14 @@ type Control struct {
 	// error stops the run there (the machines not begun are skipped,
 	// canceled). nil asks nothing.
 	Proceed func(context.Context) error
-	// Resume is asked when the run pauses after the first worker: it
+	// Resume is asked when the run pauses (after the first worker, or after
+	// a step in the step mode), with the report that says so given: it
 	// blocks until the run may go on (nil) or must stop (an error). nil,
-	// with a request that pauses, stops the run there.
+	// with a run that pauses, stops the run there.
 	Resume func(context.Context) error
+	// Pauses is where the run pauses, as whoever follows it says it now:
+	// read at each step's boundary. nil is the request's word.
+	Pauses func() Pauses
 	// Taken is asked after a machine was reported rebooting and before it
 	// is asked to reboot: it blocks until a report given after the call
 	// began was taken by whoever follows the run, without a stop. An
@@ -752,7 +797,8 @@ func (r Request) valid() bool {
 		len(r.Machines) > 256, len(r.Last) > 256,
 		r.Schematic != "" && !schematicForm.MatchString(r.Schematic), r.Schematic == "" && r.SchematicOverride,
 		r.Kind != KindTalos && r.Kind != KindKubernetes,
-		r.Kind == KindKubernetes && r.Schematic != "":
+		r.Kind == KindKubernetes && r.Schematic != "",
+		r.Pauses != PausesAsAsked && r.Pauses != PausesEachStep && r.Pauses != PausesNone:
 		return false
 	}
 	seen := map[string]bool{}

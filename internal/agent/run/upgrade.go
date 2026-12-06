@@ -38,8 +38,14 @@ type UpgradeControl struct {
 	Proceed, Taken func(context.Context) error
 	// Resume returns when the hub gave the resume of the run's pause,
 	// also one given before the run came to it; an error when the run was
-	// called off first.
+	// called off first. The pause is the one the last report (Paused)
+	// named: a resume that names another step is dropped, and while the
+	// run pauses after each step a resume must name it.
 	Resume func(context.Context) error
+	// Pauses is where the run pauses, as the hub said it last: in the
+	// offer, then in the answer to each report taken. A report taken since
+	// Proceed began has said it.
+	Pauses func() linkclient.UpgradePauses
 	// Fence ends when this process may change no machine any more.
 	Fence context.Context
 	// Live is false once the fence's deadline has passed by the clock,
@@ -136,9 +142,14 @@ type upgradeRun struct {
 	// sessionLost says that the hub answered a report Fenced: the loop ends
 	// the session.
 	sessionLost bool
-	// resumed is closed once the hub gave the run's resume.
-	resumed    chan struct{}
-	resumeOnce sync.Once
+	// pauses is where the run pauses, as the hub said it last.
+	pauses linkclient.UpgradePauses
+	// resume is the last resume the hub gave and the run did not use yet;
+	// resumeGot says there is one. resumeCh is closed, and made again, at
+	// each resume.
+	resume    *linkclient.UpgradeStep
+	resumeGot bool
+	resumeCh  chan struct{}
 
 	// Used by the loop only: the session was ended for this run's silence.
 	ended0 bool
@@ -169,11 +180,16 @@ func (r *upgradeRun) report() (p linkclient.UpgradeProgress, has, changed bool, 
 	return p, r.has, r.changed, r.seq
 }
 
-// taken records that the hub took the report made at seq, sent at sent:
-// the fence moves to UpgradeFence after sent; an end taken stops it.
-func (r *upgradeRun) taken(seq uint64, sent time.Time, end bool) {
+// taken records that the hub took the report made at seq, sent at sent,
+// answering with pauses: the fence moves to UpgradeFence after sent; an
+// end taken stops it. The pauses are kept before the report counts as
+// taken, so that a Proceed that returns has them.
+func (r *upgradeRun) taken(seq uint64, sent time.Time, end bool, pauses linkclient.UpgradePauses) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if pauses != linkclient.PausesUnsaid {
+		r.pauses = pauses
+	}
 	if seq == r.seq {
 		r.changed = false
 	}
@@ -284,16 +300,56 @@ func (r *upgradeRun) mark() uint64 {
 	return seq
 }
 
-// resume latches the hub's resume of the run's pause: a resume that comes
-// before the engine reaches its pause is kept for it.
-func (r *upgradeRun) resume() { r.resumeOnce.Do(func() { close(r.resumed) }) }
+// gotResume latches the hub's resume of the run's pause: a resume that
+// comes before the engine reaches its pause is kept for it, until the next
+// resume replaces it.
+func (r *upgradeRun) gotResume(next *linkclient.UpgradeStep) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.resume, r.resumeGot = next, true
+	close(r.resumeCh)
+	r.resumeCh = make(chan struct{})
+}
 
+func (r *upgradeRun) getPauses() linkclient.UpgradePauses {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pauses
+}
+
+// resumes says whether a resume naming got ends the pause that waits before
+// want: one that names that step; one that names none only while the run
+// does not pause after each step (a hub that names no step gives no step
+// mode).
+func resumes(got, want *linkclient.UpgradeStep, steps bool) bool {
+	if got == nil {
+		return !steps
+	}
+	return want != nil && *got == *want
+}
+
+// waitResume returns once a resume of the pause the last report named was
+// given, also before the run came to it; a resume of another pause is used
+// up and dropped. Each resume ends one pause.
 func (r *upgradeRun) waitResume(ctx context.Context) error {
-	select {
-	case <-r.resumed:
-		return ctx.Err()
-	case <-ctx.Done():
-		return ctx.Err()
+	for {
+		r.mu.Lock()
+		want, steps := r.last.Next, r.pauses == linkclient.PausesEachStep
+		if r.resumeGot {
+			got := r.resume
+			r.resume, r.resumeGot = nil, false
+			if resumes(got, want, steps) {
+				r.mu.Unlock()
+				return ctx.Err()
+			}
+		}
+		ch := r.resumeCh
+		r.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 }
 
@@ -442,8 +498,8 @@ func (a *Agent) upgradeStep(ctx context.Context, woken bool) (wait time.Duration
 	}
 	switch {
 	case offer.Resume != nil && offer.Resume.Request == run.request:
-		a.log.Info("agent: the hub gave the resume of the upgrade request's pause", "request", run.request)
-		run.resume()
+		a.log.Info("agent: the hub gave the resume of the upgrade request's pause", "request", run.request, "step", stepWords(offer.Resume.Next))
+		run.gotResume(offer.Resume.Next)
 	case offer.Upgrade != nil && offer.Upgrade.Request == run.request:
 		// The same request given again: the answer that took it may have
 		// been lost. It is the run that goes on, never a second one.
@@ -495,7 +551,8 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 		a.upRevisions = &revisions{request: offer.Request, epoch: a.epoch}
 	}
 	run := &upgradeRun{request: offer.Request, takeover: offer.Takeover, epoch: a.epoch, stream: a.stream, cancel: cancel, fence: fence, cut: cut, done: make(chan struct{}),
-		reporter: make(chan struct{}), wake: make(chan struct{}, 1), resumed: make(chan struct{}), dur: a.cfg.UpgradeFence, revs: a.upRevisions}
+		reporter: make(chan struct{}), wake: make(chan struct{}, 1), resumeCh: make(chan struct{}), dur: a.cfg.UpgradeFence, revs: a.upRevisions,
+		pauses: offer.Pauses}
 	run.expired = func() {
 		a.log.Warn("agent: the hub has taken no report of the upgrade request in time; it changes no machine any more", "request", offer.Request, "fence", run.dur.String())
 	}
@@ -505,7 +562,8 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 	a.up = run
 	a.log.Info("agent: an upgrade request was taken; it changes no machine before the hub took a report of it", "request", offer.Request,
 		"toVersion", offer.ToVersion, "chosenMachines", len(offer.Machines), "drain", offer.Drain, "takeover", offer.Takeover, "lastMachines", len(offer.Last))
-	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: run.waitResume, Fence: fence, Live: run.live}
+	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: run.waitResume, Pauses: run.getPauses,
+		Fence: fence, Live: run.live}
 	go a.reportUpgrades(run)
 	go func() {
 		defer close(run.done)
@@ -579,14 +637,14 @@ func (a *Agent) reportUpgrades(run *upgradeRun) {
 		// Every report sent has a number of its own, also one sent again:
 		// a late copy of an earlier one is then never newer at the hub.
 		p.Revision = run.revs.next()
-		stop, err := a.cfg.Link.ReportUpgrade(run.fence, run.epoch, run.stream, p)
+		stop, pauses, err := a.cfg.Link.ReportUpgrade(run.fence, run.epoch, run.stream, p)
 		if errors.Is(err, linkclient.ErrRevoked) || errors.Is(err, linkclient.ErrUnknown) || errors.Is(err, linkclient.ErrCertificate) {
 			// As the loop's calls: an answer final for the certificate is
 			// asked once more on a fresh connection before it is taken.
 			a.cfg.Link.Close()
 			sent = time.Now()
 			p.Revision = run.revs.next()
-			stop, err = a.cfg.Link.ReportUpgrade(run.fence, run.epoch, run.stream, p)
+			stop, pauses, err = a.cfg.Link.ReportUpgrade(run.fence, run.epoch, run.stream, p)
 		}
 		if run.fence.Err() != nil {
 			return
@@ -600,7 +658,7 @@ func (a *Agent) reportUpgrades(run *upgradeRun) {
 				run.cancel()
 			}
 			sentAt = sent
-			run.taken(seq, sent, end)
+			run.taken(seq, sent, end, pauses)
 			if end {
 				return
 			}
@@ -662,4 +720,12 @@ func (a *Agent) endUpgrade() {
 	case <-t.C:
 		a.log.Info("agent: the upgrade request's run has not ended yet as this term ends; it changes no machine", "request", run.request)
 	}
+}
+
+// stepWords is a step as the log says it: its part and machine, or "none".
+func stepWords(n *linkclient.UpgradeStep) string {
+	if n == nil {
+		return "none"
+	}
+	return string(n.Part) + " " + n.Machine
 }

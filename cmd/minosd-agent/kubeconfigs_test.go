@@ -75,3 +75,11 @@ func TestTheManageBuildSaysItUpgradesKubernetes(t *testing.T) {
 		t.Error("the manage build does not say upgrade_kubernetes")
 	}
 }
+
+// The manage build says on the link that it runs upgrade requests in
+// steps.
+func TestTheManageBuildSaysItRunsSteps(t *testing.T) {
+	if !linkConfig(options{}, nil, nil).UpgradeSteps {
+		t.Error("the manage build does not say upgrade_steps")
+	}
+}

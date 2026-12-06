@@ -1101,7 +1101,7 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 		return true
 	}
 	for _, en := range cps {
-		if !r.begin(ctx, en) || !r.before(ctx, en) {
+		if !r.holdPart(ctx, en, PartImages) || !r.begin(ctx, en) || !r.before(ctx, en) {
 			return false
 		}
 		r.set(en, func(s *MachineStep) {
@@ -1113,9 +1113,10 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 		if !r.pull(ctx, en) || !r.kubeComponents(ctx, en) {
 			return false
 		}
-		// The machine is taken again in its turn: its moved fields are read
-		// to run, its kube-proxy field and its kubelet moved.
+		// The machine is taken again in its turn, its kubelet's step: its
+		// moved fields are read to run, its kubelet moved.
 		en.begun = false
+		en.imagesDone = true
 	}
 	return true
 }
