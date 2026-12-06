@@ -25,12 +25,15 @@ chart=charts/minosd
 bad=0
 fail() { echo "refs-check: $*" >&2; bad=1; }
 
-# Every tracked text file where a reference can be written, without
-# generated code and installed packages.
+# Every tracked text file a release publishes or builds from, where a
+# reference can be written: without generated code, installed packages and
+# tests. Tests hold wrong names on purpose (a parser's refusals), and no
+# test reaches an owner.
 files=()
 while IFS= read -r f; do files+=("$f"); done < <(
   git ls-files -- '*.md' '*.go' '*.ts' '*.tsx' '*.tsp' '*.yaml' '*.yml' '*.json' '*.sh' '*.tpl' Makefile |
-    grep -v -E '^(web/src/api/gen/|api/openapi|internal/api/(server|client)/|internal/intent/validate/schemas/)' || true)
+    grep -v -E '^(web/src/api/gen/|api/openapi|internal/api/(server|client)/|internal/intent/validate/schemas/)' |
+    grep -v -E '(_test\.go|\.test\.tsx?|\.spec\.ts)$|^web/e2e/' || true)
 
 # 1. Only the three images and the chart under the project's registry.
 while IFS= read -r hit; do
