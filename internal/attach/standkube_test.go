@@ -458,37 +458,65 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		}
 	}
 	healthy("after the gate that failed", map[string]string{cp.Name: from, worker.Name: from})
-	if err := agentBack(); err != nil {
-		t.Fatalf("moving the agent's pod back: %v", err)
-	}
-	placed("every machine", worker.Address)
+	placed("every machine", cp.Address)
 
-	// 2. Every machine, with the drain, in steps; the worker, the agent's
-	// own machine, last. The request pauses after the control plane, before
-	// the worker's kubelet. During a long pause, with the agent's pod
-	// deleted, no node is cordoned and the request stays paused; a new pod
-	// takes it over, still paused, and a resume lets the worker run.
+	// 2. Every machine, with the drain, in steps, the agent on the control
+	// plane, its own machine, last: the control plane's static pods, a
+	// pause before the worker's kubelet, a pause before the control plane's
+	// kubelet. During the first pause, five minutes long, the agent's pod is
+	// deleted: no node is cordoned and the request stays paused; a new pod
+	// takes it over, still paused, and a resume (given again after the
+	// takeover) lets exactly one step run, the worker's kubelet. At the
+	// second pause the rest runs without pauses.
 	ur = create("every machine", true, true)
-	var pausedAt, deletedAt time.Time
-	resumes := 0
+	var pausedAt, deletedAt, secondAt time.Time
+	resumes, without := 0, false
 	const longPause = 5 * time.Minute
-	ur = watch("every machine", ur.Id, 50*time.Minute, func(ur client.UpgradeRequest) {
-		if ur.State != client.UpgradePaused {
-			if !pausedAt.IsZero() && time.Since(pausedAt) < longPause && resumes == 0 {
-				t.Fatalf("every machine: the pause ended by itself %s after it began: %s", time.Since(pausedAt).Round(time.Second), describe(ur))
-			}
-			return
-		}
-		if ur.NextStep == nil || ur.NextStep.Machine != worker.Address || ur.NextStep.Part != client.UpgradeStepKubelet {
-			t.Fatalf("every machine: paused before %+v, want the kubelet of %s", ur.NextStep, worker.Address)
-		}
+	noCordon := func(ur client.UpgradeRequest) {
 		for name, n := range kubelets() {
 			if n.unschedulable == "true" {
 				t.Fatalf("every machine: node %s is cordoned while the request is paused: %s", name, describe(ur))
 			}
 		}
-		if m := machine(ur, cp.Address); m == nil || m.State != client.MachineUpgradeDone {
-			t.Fatalf("every machine: paused before the control plane ended done: %s", describe(ur))
+	}
+	ur = watch("every machine", ur.Id, 50*time.Minute, func(ur client.UpgradeRequest) {
+		if ur.State != client.UpgradePaused {
+			if !pausedAt.IsZero() && resumes == 0 {
+				t.Fatalf("every machine: the pause ended %s after it began, nobody resumed it: %s", time.Since(pausedAt).Round(time.Second), describe(ur))
+			}
+			return
+		}
+		noCordon(ur)
+		if ur.NextStep == nil || ur.NextStep.Part != client.UpgradeStepKubelet {
+			t.Fatalf("every machine: paused before %+v, want a kubelet: %s", ur.NextStep, describe(ur))
+		}
+		if ur.NextStep.Machine == cp.Address {
+			// The second pause: the resume ran exactly one step.
+			if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradeDone {
+				t.Fatalf("every machine: paused before the control plane's kubelet with the worker not done: %s", describe(ur))
+			}
+			if m := machine(ur, cp.Address); m == nil || m.State == client.MachineUpgradeDone {
+				t.Fatalf("every machine: the control plane ended before its own step: %s", describe(ur))
+			}
+			if secondAt.IsZero() {
+				secondAt = time.Now()
+				t.Logf("every machine: paused before the control plane's kubelet; the resume ran one step")
+			}
+			if !without && time.Since(secondAt) > 30*time.Second {
+				var raw json.RawMessage
+				if code := hub.callWith(http.MethodPost, base+"/upgrade-requests/"+ur.Id+"/run-without-pauses", nil, &raw); code != http.StatusOK {
+					t.Fatalf("every machine: run without pauses answered %d: %s", code, raw)
+				}
+				without = true
+				t.Logf("every machine: the rest runs without pauses")
+			}
+			return
+		}
+		if ur.NextStep.Machine != worker.Address {
+			t.Fatalf("every machine: paused before %+v", ur.NextStep)
+		}
+		if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradePending {
+			t.Fatalf("every machine: the worker moved before its step: %s", describe(ur))
 		}
 		switch {
 		case pausedAt.IsZero():
@@ -503,10 +531,8 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			deletedAt = time.Now()
 			t.Logf("every machine: the agent's pod %s deleted during the pause", pod)
 		case !deletedAt.IsZero() && time.Since(pausedAt) > longPause && time.Since(deletedAt) > 3*time.Minute:
-			// The resume; a takeover after it pauses again, and is resumed
-			// once more.
 			if resumes > 3 {
-				t.Fatalf("every machine: still paused after %d resumes: %s", resumes, describe(ur))
+				t.Fatalf("every machine: still paused before the worker after %d resumes: %s", resumes, describe(ur))
 			}
 			var raw json.RawMessage
 			if code := hub.callWith(http.MethodPost, base+"/upgrade-requests/"+ur.Id+"/resume", nil, &raw); code != http.StatusOK {
@@ -515,17 +541,18 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			}
 			resumes++
 			t.Logf("every machine: resumed (%d) %s after the pause began", resumes, time.Since(pausedAt).Round(time.Second))
-			time.Sleep(20 * time.Second)
+			time.Sleep(30 * time.Second)
 		}
 	})
-	if pausedAt.IsZero() || deletedAt.IsZero() || resumes == 0 {
-		t.Errorf("every machine: paused %v, the pod deleted %v, resumed %d times", !pausedAt.IsZero(), !deletedAt.IsZero(), resumes)
+	if pausedAt.IsZero() || deletedAt.IsZero() || resumes == 0 || secondAt.IsZero() || !without {
+		t.Errorf("every machine: paused %v, the pod deleted %v, resumed %d times, paused again %v, ran without pauses %v",
+			!pausedAt.IsZero(), !deletedAt.IsZero(), resumes, !secondAt.IsZero(), without)
 	}
 	if ur.State != client.UpgradeDone {
 		t.Errorf("every machine: %s, want done", describe(ur))
 	}
-	if len(ur.Machines) != 2 || ur.Machines[len(ur.Machines)-1].Machine != worker.Address {
-		t.Errorf("every machine: the agent's own machine %s is not last: %s", worker.Address, describe(ur))
+	if len(ur.Machines) != 2 || ur.Machines[len(ur.Machines)-1].Machine != cp.Address {
+		t.Errorf("every machine: the agent's own machine %s is not last: %s", cp.Address, describe(ur))
 	}
 	for _, m := range ur.Machines {
 		if m.State != client.MachineUpgradeDone && m.State != client.MachineUpgradeAlreadyAt {
@@ -533,6 +560,10 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		}
 	}
 	healthy("after every machine", map[string]string{cp.Name: to, worker.Name: to})
+	if err := agentBack(); err != nil {
+		t.Fatalf("moving the agent's pod back: %v", err)
+	}
+	placed("after every machine", worker.Address)
 	for c, image := range staticImages() {
 		if imageTag(image) != to {
 			t.Errorf("every machine: %s runs %s, want %s", c, image, to)
