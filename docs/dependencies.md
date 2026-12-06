@@ -332,6 +332,32 @@ to v1.0.2 (2026-09-04), `grpc-ecosystem/grpc-gateway/v2` v2.30.0 to v2.32.0
 `google.golang.org/genproto/googleapis/api` of 2026-10-14 and 2026-10-12.
 gRPC stays at v1.84.0.
 
+The sync of the bootstrap manifests at the end of a Kubernetes upgrade
+([ADR-0115](adr/0115-kubernetes-manifests-sync.md)), linked into the manage
+agent only (`TestTheObserveBinaryLinksNoWriteCall` holds the observe binary
+free of it):
+
+| Name | Version (released) | Licence | Why | Health |
+|---|---|---|---|---|
+| `github.com/siderolabs/go-kubernetes` (`kubernetes/manifests`, `kubernetes/ssa`, `kubernetes/upgrade`) | v0.2.41 (2026-07-15) | MPL-2.0 | The code `talosctl upgrade-k8s` itself runs: reads the manifests Talos renders, applies them with server-side apply under the field manager and inventory Talos uses, prunes what Talos no longer renders, waits for readiness; and the checks of a minor step (removed APIs and flags). Using it, not our own copy, is what makes a later `talosctl upgrade-k8s` find nothing to change | Read 2026-12-07: 5 stars, last push 2026-11-26, four committers since June, all at Sidero Labs. **One vendor**: it fails "beyond a single vendor" as the Talos machinery does, and is taken under the same exception, because it is the reference of what Talos's own tool applies. |
+| `github.com/fluxcd/pkg/ssa`, `github.com/fluxcd/cli-utils` | v0.77.0, v1.2.2 (2026-06-29) | Apache-2.0 | Server-side apply and the readiness reader under go-kubernetes' `ssa` | Flux (CNCF graduated); `fluxcd/pkg` last push 2026-11-30. |
+| `sigs.k8s.io/controller-runtime` | v0.24.1 (2026-05-11) | Apache-2.0 | Its client, under fluxcd's apply; its logger is silenced by the agent | Kubernetes SIG project, 3,004 stars, last push 2026-11-26. |
+| `k8s.io/klog/v2` | v2.140.0 (2026-03-03) | Apache-2.0 | Was in the graph through client-go; now named so that the agent sends its output nowhere (it prints request addresses) | Kubernetes project. |
+
+Modules newly linked into the manage agent with them, with the licences read
+from their licence files (2026-12-07): `k8s.io/kubectl`, `cli-runtime`,
+`component-base` (v0.37.2), `sigs.k8s.io/kustomize/api` and `kyaml`
+(v0.21.1), `spf13/cobra`, `google/btree`, `moby/term` (Apache-2.0);
+`siderolabs/go-retry` v0.3.3 (MPL-2.0, last release 2023, used by
+go-kubernetes for its retries; its error logging is silenced with the
+standard logger); `evanphx/json-patch/v5`, `chai2010/gettext-go`,
+`liggitt/tabwriter`, `spf13/pflag` (BSD-3-Clause);
+`russross/blackfriday/v2` (BSD-2-Clause); `MakeNowJust/heredoc`,
+`exponent-io/jsonpath`, `go-errors/errors`, `mitchellh/go-wordwrap`,
+`monochromegane/go-gitignore`, `neticdk/go-stdlib`, `peterbourgon/diskv`,
+the four `tidwall` modules, `wI2L/jsondiff`, `xlab/treeprint` (MIT). None is
+under the Business Source License, and none comes from the Omni repository.
+
 ## The web interface
 
 Pinned exactly in `web/package.json`, installed with `npm ci

@@ -56,6 +56,7 @@ const (
 	maxNodeUID = 36
 	// maxUpgradeProgressBytes is the largest body of a report: every
 	// machine at its bounds with its framing, and the rest of the request.
+	// The manifests step is within the rest's 4096.
 	maxUpgradeProgressBytes = maxApplyMachines*(maxApplyMachine+2*maxApplyWord+maxUpgradeVersion+maxUpgradeDigest+maxNodeUID+48) + 4096
 )
 
@@ -114,6 +115,14 @@ func upgradeProgressForm(req *linkv1alpha1.UpgradeProgressRequest) bool {
 			return false
 		}
 	}
+	// The manifests step, whole: its words in their form, a machine in its
+	// bound, its times not before the epoch.
+	if m := req.GetManifests(); m != nil {
+		if !wordRE.MatchString(m.GetState()) || (m.GetReason() != "" && !wordRE.MatchString(m.GetReason())) ||
+			len(m.GetMachine()) > maxApplyMachine || m.GetStartedMicros() < 0 || m.GetEndedMicros() < 0 {
+			return false
+		}
+	}
 	for _, m := range req.GetMachines() {
 		if m.GetMachine() == "" || len(m.GetMachine()) > maxApplyMachine || !wordRE.MatchString(m.GetState()) ||
 			(m.GetReason() != "" && !wordRE.MatchString(m.GetReason())) || m.GetStartedMicros() < 0 || m.GetEndedMicros() < 0 ||
@@ -132,7 +141,7 @@ func upgradeStepForm(n *linkv1alpha1.UpgradeStep) bool {
 	}
 	switch n.GetPart() {
 	case linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE, linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES,
-		linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET:
+		linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET, linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MANIFESTS:
 		return true
 	}
 	return false

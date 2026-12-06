@@ -44,7 +44,8 @@ func TestTheStoresUpgradeWordsAreTheContracts(t *testing.T) {
 	for _, d := range []string{"sqlite", "postgres"} {
 		for typ, c := range map[string]struct{ file, re string }{
 			"UpgradeRequestState":  {"00027_upgrade_requests.sql", `state +TEXT NOT NULL CHECK \(state IN \(([^)]*)\)\)`},
-			"UpgradeRequestReason": {"00029_upgrade_link.sql", `CHECK \(reason IN \(([^)]*)\)\)`},
+			"UpgradeRequestReason": {"00035_upgrade_manifests.sql", `CHECK \(reason IN \(([^)]*)\)\)`},
+			"UpgradeStepPart":      {"00035_upgrade_manifests.sql", `CHECK \(next_part IS NULL OR next_part IN \(([^)]*)\)\)`},
 			"UpgradeKind":          {"00033_upgrade_kubernetes.sql", `CHECK \(kind IN \(([^)]*)\)\)`},
 		} {
 			text, err := os.ReadFile("../../store/" + d + "/migrations/" + c.file)
@@ -399,8 +400,15 @@ func TestNothingElseIsGivenWhileAnUpgradeIsOpen(t *testing.T) {
 // The reasons a report may give a machine are the agent's: the closed list
 // of its upgrade engine (internal/agent/upgrade, Reasons), read from its
 // source so that neither package imports the other. A tree without the
-// engine's file fails: the list would then be held to nothing.
+// engine's file fails: the list would then be held to nothing. The same
+// holds for the reasons of the sync of the manifests (ManifestsReasons).
 func TestTheMachineReasonsAreTheEngines(t *testing.T) {
+	for list, hub := range map[string]map[string]bool{"Reasons": machineUpgradeReasons, "ManifestsReasons": manifestsReasons} {
+		t.Run(list, func(t *testing.T) { engineListIsHubs(t, list, hub) })
+	}
+}
+
+func engineListIsHubs(t *testing.T, listName string, hub map[string]bool) {
 	const engine = "../../agent/upgrade/upgrade.go"
 	src, err := os.ReadFile(engine)
 	if err != nil {
@@ -431,15 +439,15 @@ func TestTheMachineReasonsAreTheEngines(t *testing.T) {
 							values[n.Name] = strings.Trim(lit.Value, `"`)
 						}
 					}
-				case g.Tok == token.VAR && n.Name == "Reasons" && i < len(v.Values):
+				case g.Tok == token.VAR && n.Name == listName && i < len(v.Values):
 					c, ok := v.Values[i].(*ast.CompositeLit)
 					if !ok {
-						t.Fatalf("%s: Reasons is not a list", engine)
+						t.Fatalf("%s: %s is not a list", engine, listName)
 					}
 					for _, el := range c.Elts {
 						id, ok := el.(*ast.Ident)
 						if !ok {
-							t.Fatalf("%s: an element of Reasons is not a constant's name", engine)
+							t.Fatalf("%s: an element of %s is not a constant's name", engine, listName)
 						}
 						list = append(list, id.Name)
 					}
@@ -448,23 +456,23 @@ func TestTheMachineReasonsAreTheEngines(t *testing.T) {
 		}
 	}
 	if len(list) == 0 {
-		t.Fatalf("%s: no list Reasons", engine)
+		t.Fatalf("%s: no list %s", engine, listName)
 	}
 	want := map[string]bool{}
 	for _, name := range list {
 		v, ok := values[name]
 		if !ok {
-			t.Fatalf("%s: Reasons names %s, which is not a constant of type Reason there", engine, name)
+			t.Fatalf("%s: %s names %s, which is not a constant of type Reason there", engine, listName, name)
 		}
 		want[v] = true
 	}
-	if !maps.Equal(machineUpgradeReasons, want) {
+	if !maps.Equal(hub, want) {
 		for w := range want {
-			if !machineUpgradeReasons[w] {
+			if !hub[w] {
 				t.Errorf("the engine's reason %q is not the hub's", w)
 			}
 		}
-		for w := range machineUpgradeReasons {
+		for w := range hub {
 			if !want[w] {
 				t.Errorf("the hub's reason %q is not the engine's", w)
 			}

@@ -133,6 +133,7 @@ func TestTheStepModeOfAKubernetesRun(t *testing.T) {
 	}
 	eq(t, "paused before", stepsOf(w.at), []string{
 		"controlPlaneImages 10.0.0.11", "kubelet 10.0.0.10", "kubelet 10.0.0.11", "kubelet 10.0.1.10", "kubelet 10.0.1.11",
+		"manifests 10.0.0.10",
 	})
 	if len(w.held) > 0 {
 		t.Errorf("a pause held: %v", w.held)
@@ -192,7 +193,7 @@ func TestAPauseAskedMidStepLetsTheStepFinish(t *testing.T) {
 		if rep.End != "" {
 			t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
 		}
-		eq(t, "paused before", stepsOf(w.at), []string{"kubelet 10.0.1.11", "kubelet 10.0.1.12"})
+		eq(t, "paused before", stepsOf(w.at), []string{"kubelet 10.0.1.11", "kubelet 10.0.1.12", "manifests 10.0.0.10"})
 		if len(w.held) > 0 {
 			t.Errorf("a pause held: %v", w.held)
 		}

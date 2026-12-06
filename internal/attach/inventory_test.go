@@ -497,10 +497,12 @@ func TestTheManageSwitch(t *testing.T) {
 					t.Errorf("%s: the manage RoleBinding is %v %v", line, d["roleRef"], d["subjects"])
 				}
 			case "ClusterRole":
-				// The drain of an upgrade, and nothing else: no delete, no
-				// update, no other kind, no Node status.
-				if fmt.Sprint(d["rules"]) != "[map[apiGroups:[] resources:[nodes] verbs:[list patch]] map[apiGroups:[] resources:[pods] verbs:[list]] map[apiGroups:[] resources:[pods/eviction] verbs:[create]]]" {
-					t.Errorf("%s: the manage ClusterRole allows %v; only list and patch of Nodes, list of Pods and create of pods/eviction", line, d["rules"])
+				// The drain of an upgrade (no Node status, no delete of a
+				// Node or a Pod), then the sync of the bootstrap manifests:
+				// the kinds Talos renders, and what the readiness and the
+				// checks of a minor step list. Nothing else.
+				if fmt.Sprint(d["rules"]) != manageClusterRules {
+					t.Errorf("%s: the manage ClusterRole allows %v; want %s", line, d["rules"], manageClusterRules)
 				}
 				if _, ok := d["aggregationRule"]; ok {
 					t.Errorf("%s: the manage ClusterRole aggregates others", line)
@@ -616,6 +618,15 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 		"groups=[] resources=[nodes] names=<nil> verbs=[list patch]",
 		"groups=[] resources=[pods] names=<nil> verbs=[list]",
 		"groups=[] resources=[pods/eviction] names=<nil> verbs=[create]",
+		"groups=[] resources=[configmaps secrets serviceaccounts services] names=<nil> verbs=[get list create patch update delete]",
+		"groups=[] resources=[namespaces] names=<nil> verbs=[get]",
+		"groups=[apps] resources=[deployments daemonsets] names=<nil> verbs=[get list create patch update delete]",
+		"groups=[apps] resources=[replicasets] names=<nil> verbs=[list]",
+		"groups=[rbac.authorization.k8s.io] resources=[clusterroles clusterrolebindings] names=<nil> verbs=[get list create patch update delete]",
+		"groups=[rbac.authorization.k8s.io] resources=[clusterroles] names=<nil> verbs=[escalate bind]",
+		"groups=[apiextensions.k8s.io] resources=[customresourcedefinitions] names=<nil> verbs=[get list create patch update delete]",
+		"groups=[resource.k8s.io] resources=[podschedulingcontexts] names=<nil> verbs=[list]",
+		"groups=[scheduling.k8s.io] resources=[workloads podgroups] names=<nil> verbs=[list]",
 		"binding map[apiGroup:rbac.authorization.k8s.io kind:ClusterRole name:" + ManageRBAC + "] to [map[kind:ServiceAccount name:" + AgentName + " namespace:" + Namespace + "]]",
 	}
 	if strings.Join(cluster, "\n") != strings.Join(wantCluster, "\n") {
@@ -632,3 +643,14 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 		t.Errorf("the observe mode's Deployment:\n%s", obs)
 	}
 }
+
+// manageClusterRules are the rules of the manage mode's ClusterRole, as
+// fmt prints them: the drain of an upgrade, then the sync of the bootstrap
+// manifests. The agent's own test holds the same list to the rights its
+// code asks the cluster for.
+const manageClusterRules = "[map[apiGroups:[] resources:[nodes] verbs:[list patch]] map[apiGroups:[] resources:[pods] verbs:[list]] map[apiGroups:[] resources:[pods/eviction] verbs:[create]] " +
+	"map[apiGroups:[] resources:[configmaps secrets serviceaccounts services] verbs:[get list create patch update delete]] map[apiGroups:[] resources:[namespaces] verbs:[get]] " +
+	"map[apiGroups:[apps] resources:[deployments daemonsets] verbs:[get list create patch update delete]] map[apiGroups:[apps] resources:[replicasets] verbs:[list]] " +
+	"map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles clusterrolebindings] verbs:[get list create patch update delete]] map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles] verbs:[escalate bind]] " +
+	"map[apiGroups:[apiextensions.k8s.io] resources:[customresourcedefinitions] verbs:[get list create patch update delete]] " +
+	"map[apiGroups:[resource.k8s.io] resources:[podschedulingcontexts] verbs:[list]] map[apiGroups:[scheduling.k8s.io] resources:[workloads podgroups] verbs:[list]]]"

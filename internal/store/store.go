@@ -393,6 +393,13 @@ type UpgradeRequest struct {
 	// when the agent named none. The resume names it back.
 	NextMachine sql.NullString
 	NextPart    sql.NullString
+	// Manifests is the step of a request of kind kubernetes that syncs the
+	// cluster's bootstrap manifests, as its agent last reported it: JSON
+	// {state, reason?, machine?, startedAt?, endedAt?} of closed-list
+	// words, a control plane's address and times. NULL for a request of
+	// kind talos, or before the agent reported the step. Nothing of a
+	// manifest is kept.
+	Manifests sql.NullString
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store

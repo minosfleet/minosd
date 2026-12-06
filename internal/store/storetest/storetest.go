@@ -1157,6 +1157,7 @@ func Run(t *testing.T, d Dialect) {
 			return q.InsertUpgradeRequest(ctx, stepped)
 		})
 		stepped.State, stepped.WithoutPauses, stepped.NextMachine, stepped.NextPart = "paused", true, ns("10.5.0.3"), ns("controlPlaneImages")
+		stepped.Manifests = ns(`{"state":"pending"}`)
 		write(t, s, func(q store.Queries) error {
 			ok, err := q.UpdateUpgradeRequest(ctx, stepped)
 			if !ok && err == nil {
@@ -1169,6 +1170,23 @@ func Run(t *testing.T, d Dialect) {
 			same(t, "a request in steps, paused before a step", got, stepped)
 			return err
 		})
+		// Paused before the sync of the bootstrap manifests, then ended
+		// with the sync failed.
+		for _, c := range []func(){
+			func() { stepped.NextPart, stepped.Manifests = ns("manifests"), ns(`{"state":"pending","machine":"10.5.0.3"}`) },
+			func() {
+				stepped.State, stepped.Reason, stepped.NextMachine, stepped.NextPart = "failed", ns("manifestsSyncFailed"), sql.NullString{}, sql.NullString{}
+				stepped.Manifests = ns(`{"state":"failed","reason":"manifestsNotReady","machine":"10.5.0.3"}`)
+			},
+		} {
+			c()
+			write(t, s, func(q store.Queries) error { _, err := q.UpdateUpgradeRequest(ctx, stepped); return err })
+			read(t, s, func(q store.Queries) error {
+				got, err := q.GetUpgradeRequest(ctx, "up-steps")
+				same(t, "a request with its manifests step", got, stepped)
+				return err
+			})
+		}
 		for name, bad := range map[string]func(r *store.UpgradeRequest){
 			"another part":   func(r *store.UpgradeRequest) { r.NextPart = ns("etcd") },
 			"an empty part":  func(r *store.UpgradeRequest) { r.NextPart = ns("") },

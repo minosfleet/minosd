@@ -24,9 +24,14 @@ on   applies what manage.yaml holds: the Role and RoleBinding
      Events there and get and patch its own Deployment by its name, and
      the ClusterRole and ClusterRoleBinding minosd-agent-manage, which let
      it list and patch Nodes, list Pods and evict Pods, for the drain
-     of an upgrade (each read back, and the cluster asked that the agent
-     still may not create Secrets or Leases), then the agent's Deployment
-     with the manage image and --mode=manage.
+     of an upgrade, and read, create, change and delete ConfigMaps,
+     Secrets, ServiceAccounts, Services, Deployments, DaemonSets,
+     ClusterRoles, ClusterRoleBindings and CustomResourceDefinitions, and
+     escalate and bind ClusterRoles, for the sync of the bootstrap
+     manifests that ends a Kubernetes upgrade, as talosctl upgrade-k8s
+     does. THESE RIGHTS ARE CLOSE TO CLUSTER-ADMIN: whoever controls
+     minosd can then change anything in this cluster. Each is read back,
+     then the agent's Deployment with the manage image and --mode=manage.
 off  deletes that RoleBinding, Role, ClusterRoleBinding and ClusterRole by
      name (only with attach's mark), then applies the agent's Deployment
      as agent.yaml writes it, with the observe image.

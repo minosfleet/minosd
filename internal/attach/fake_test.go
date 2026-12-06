@@ -1503,8 +1503,9 @@ func (f *fakeCluster) review(stdin []byte) ([]byte, error) {
 	if r.Spec.User != "system:serviceaccount:"+Namespace+":"+AgentName || strings.Join(r.Spec.Groups, " ") != strings.Join(wantGroups, " ") {
 		f.t.Fatalf("the review does not ask about the agent's account: %s", stdin)
 	}
-	drain := q.Namespace == "" && q.Group == "" && ((q.Resource == "nodes" && q.Verb == "patch" && q.Subresource == "") ||
-		(q.Resource == "pods" && q.Verb == "create" && q.Subresource == "eviction"))
+	drain := q.Namespace == "" && ((q.Group == "" && q.Resource == "nodes" && q.Verb == "patch" && q.Subresource == "") ||
+		(q.Group == "" && q.Resource == "pods" && q.Verb == "create" && q.Subresource == "eviction") ||
+		(q.Group == "rbac.authorization.k8s.io" && q.Resource == "clusterrolebindings" && q.Verb == "create" && q.Subresource == ""))
 	if !drain && q.Namespace != Namespace {
 		f.t.Fatalf("the review does not ask about the agent's namespace: %s", stdin)
 	}
@@ -1521,16 +1522,18 @@ func (f *fakeCluster) review(stdin []byte) ([]byte, error) {
 	var whole map[string]any
 	_ = json.Unmarshal(stdin, &whole)
 	spec, _ = whole["spec"].(map[string]any)
-	allowed := f.agentMay(q.Verb, q.Resource)
+	// The manage mode's ClusterRole counts while its binding is there: it
+	// lets the agent create Secrets in every namespace (for the sync of the
+	// bootstrap manifests), so in its own namespace as well.
+	cr, crb := false, false
+	for _, e := range f.clusterObjs {
+		cr = cr || e.Kind == "ClusterRole"
+		crb = crb || e.Kind == "ClusterRoleBinding"
+	}
+	allowed := f.agentMay(q.Verb, q.Resource) || (q.Resource == "secrets" && q.Verb == "create" && cr && crb)
 	if drain {
-		// The manage mode's ClusterRole counts while its binding is there;
-		// alsoMayCreate["nodes"] or ["pods/eviction"] stands for a grant of
-		// someone else's.
-		cr, crb := false, false
-		for _, e := range f.clusterObjs {
-			cr = cr || e.Kind == "ClusterRole"
-			crb = crb || e.Kind == "ClusterRoleBinding"
-		}
+		// alsoMayCreate["nodes"], ["pods/eviction"] or
+		// ["clusterrolebindings"] stands for a grant of someone else's.
 		key := q.Resource
 		if q.Subresource != "" {
 			key += "/" + q.Subresource

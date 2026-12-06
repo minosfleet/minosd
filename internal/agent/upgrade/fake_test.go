@@ -102,6 +102,12 @@ type cluster struct {
 	// node, by address; aloneFails fails the question.
 	alone      map[string]bool
 	aloneFails bool
+	// Manifests: the syncs and pre-checks asked, and the words they give
+	// (syncWords by control plane, the first word of a sync otherwise).
+	syncs, checks []string
+	syncWord      Reason
+	syncWords     map[string]Reason
+	checkWord     Reason
 }
 
 func newCluster(cps, workers int) *cluster {

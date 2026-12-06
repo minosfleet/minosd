@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/minosfleet/minosd/internal/agent/kube"
+	"github.com/minosfleet/minosd/internal/agent/msync"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/run"
@@ -26,10 +27,20 @@ import (
 // manage mode only: the engine of package upgrade, on the Talos API
 // through the credential the cluster mounts, the image factory's registry
 // read anonymously, the factory's signature checked offline, and the nodes
-// cordoned and drained on the rights of the manage mode's ClusterRole. The
-// agent says that it runs upgrade requests only while Ready says so.
+// cordoned and drained on the rights of the manage mode's ClusterRole, a
+// Kubernetes upgrade ended by the sync of the bootstrap manifests on the
+// rights of the same ClusterRole. The agent says that it runs upgrade
+// requests only while Ready says so.
 func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 	client, err := nodes.InClusterClient()
+	if err != nil {
+		return nil, err
+	}
+	kubeCfg, err := msync.InCluster()
+	if err != nil {
+		return nil, err
+	}
+	syncer, err := msync.New(msync.Config{TalosConfig: observe.MountedTalosConfig, Kube: kubeCfg, Log: log})
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +52,8 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 	if err != nil {
 		return nil, err
 	}
-	u := &upgrader{log: log, allowed: func(ctx context.Context) error { return nodes.Allowed(ctx, client) }}
+	u := &upgrader{log: log, allowed: func(ctx context.Context) error { return nodes.Allowed(ctx, client) },
+		syncAllowed: func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, msync.Rights) }}
 	u.own, u.ownErr = podFromEnv(os.Getenv)
 	var n upgrade.Nodes
 	if u.ownErr == nil {
@@ -54,7 +66,7 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 		// which its Role lets it read.
 		_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
 		return err
-	}, log)
+	}, syncer, log)
 	u.address = func(ctx context.Context) (string, error) { return nodes.OwnAddress(ctx, client, u.own) }
 	return u, nil
 }
@@ -62,7 +74,7 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 // upgradeConfig is the engine's configuration as the command makes it,
 // from what only a pod has: the nodes, the installer's signature checker
 // and the Kubernetes API's answer.
-func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, answers func(context.Context) error, log *slog.Logger) upgrade.Config {
+func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, answers func(context.Context) error, manifests upgrade.Manifests, log *slog.Logger) upgrade.Config {
 	return upgrade.Config{
 		Open: func(ctx context.Context) (upgrade.Talos, error) {
 			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "")
@@ -77,6 +89,8 @@ func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, answers func(conte
 		// the apply engine's client and builder.
 		OpenConfigs: openConfigs,
 		Images:      images{},
+		// It ends with the sync of the bootstrap manifests.
+		Manifests: manifests,
 	}
 }
 
@@ -109,6 +123,10 @@ type upgrader struct {
 	// allowed asks the API server whether the agent's account has the
 	// rights of the manage mode's ClusterRole (nodes.Allowed).
 	allowed func(ctx context.Context) error
+	// syncAllowed asks it whether the account has the rights of the
+	// manifests sync (msync.Rights): asked at the start of a Kubernetes
+	// upgrade only, so that a Talos upgrade does not need them.
+	syncAllowed func(ctx context.Context) error
 	// rightsPause is the pause between two questions of the rights that
 	// got no answer; zero for 10 s.
 	rightsPause time.Duration
@@ -142,8 +160,12 @@ func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, c
 		// The rights are asked again: the ClusterRole may have gone since
 		// the Hello. A review that got no answer is asked again, at most
 		// rightsTries times; a refusal is a no at once.
-		if err := u.rightsNow(ctx); err != nil {
+		if err := u.rightsNow(ctx, u.allowed); err != nil {
 			why = upgrade.ReasonRights
+		} else if offer.Kubernetes {
+			if u.syncAllowed == nil || u.rightsNow(ctx, u.syncAllowed) != nil {
+				why = upgrade.ReasonRights
+			}
 		}
 	}
 	if why != "" {
@@ -169,7 +191,7 @@ func controlOf(request string, ctl run.UpgradeControl) upgrade.Control {
 
 // rightsNow asks for the rights, again after a pause while the review gets
 // no answer, at most rightsTries times.
-func (u *upgrader) rightsNow(ctx context.Context) error {
+func (u *upgrader) rightsNow(ctx context.Context, allowed func(context.Context) error) error {
 	pause := u.rightsPause
 	if pause <= 0 {
 		pause = 10 * time.Second
@@ -186,7 +208,7 @@ func (u *upgrader) rightsNow(ctx context.Context) error {
 			}
 		}
 		actx, cancel := context.WithTimeout(ctx, rightsRead)
-		err = u.allowed(actx)
+		err = allowed(actx)
 		cancel()
 		if !errors.Is(err, nodes.ErrRightUnread) {
 			return err

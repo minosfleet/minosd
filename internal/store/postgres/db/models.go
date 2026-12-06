@@ -392,6 +392,7 @@ type UpgradeRequest struct {
 	WithoutPauses         bool
 	NextMachine           sql.NullString
 	NextPart              sql.NullString
+	Manifests             sql.NullString
 }
 
 type User struct {

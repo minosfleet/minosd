@@ -100,6 +100,8 @@ type run struct {
 	phase   Phase
 	// next is, while the run is paused, the step that waits.
 	next *Step
+	// manifests is a Kubernetes upgrade's last step (msync.go).
+	manifests ManifestsStep
 	// stepped says that a step ended done before the next one, in this run
 	// or in the session taken over: in the step mode the run pauses before
 	// the next. firstDue says that the pause after the first worker is due
@@ -129,7 +131,7 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	if ctl.Fence != nil {
 		defer context.AfterFunc(ctl.Fence, endAll)()
 	}
-	r := &run{e: e, req: req, ctl: ctl, phase: PhaseRunning, toEnd: toEnd}
+	r := &run{e: e, req: req, ctl: ctl, phase: PhaseRunning, toEnd: toEnd, manifests: ManifestsStep{State: Pending}}
 	defer func() {
 		// A panic is contained; its value is never printed. A machine in a
 		// step is failed, every one not begun skipped.
@@ -143,6 +145,12 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 				case !en.step.State.final():
 					en.step.State, en.step.Reason, en.step.Ended = Failed, ReasonUnexpected, e.cfg.Now()
 				}
+			}
+			switch r.manifests.State {
+			case Pending:
+				r.manifests.State, r.manifests.Reason = Skipped, ReasonUnexpected
+			case SyncingManifests:
+				r.manifests.State, r.manifests.Reason, r.manifests.Ended = Failed, ReasonUnexpected, e.cfg.Now()
 			}
 			r.mu.Unlock()
 			rep = r.end(EndMachineFailed, "")
@@ -415,6 +423,9 @@ func (r *run) end(end End, refused Reason) Report {
 			en.step.State, en.step.Reason = Skipped, ReasonHalted
 		}
 	}
+	if r.manifests.State == Pending {
+		r.manifests.State, r.manifests.Reason = Skipped, ReasonHalted
+	}
 	r.phase = PhaseEnded
 	r.mu.Unlock()
 	return r.give(func(rep *Report) { rep.End, rep.Refused = end, refused })
@@ -455,6 +466,10 @@ func (r *run) snapshot() Report {
 	}
 	if own != nil {
 		rep.Machines = append(rep.Machines, own.step)
+	}
+	if r.req.Kind == KindKubernetes {
+		m := r.manifests
+		rep.Manifests = &m
 	}
 	return rep
 }

@@ -172,11 +172,20 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
   and nothing else. The rule covers the whole Deployment; the agent's code
   changes only its image,
   reads them back (each must hold what `manage.yaml` says and nothing
-  else) and asks the cluster that the agent's account still may not
-  create Secrets or Leases; then the ClusterRole and ClusterRoleBinding
+  else); then the ClusterRole and ClusterRoleBinding
   `minosd-agent-manage`, of no namespace, which let the agent list and
-  patch Nodes, list Pods in every namespace and create evictions of Pods,
-  and nothing else ([the drain of an upgrade](#the-drain-of-an-upgrade)).
+  patch Nodes, list Pods in every namespace and create evictions of Pods
+  ([the drain of an upgrade](#the-drain-of-an-upgrade)), and get, list,
+  create, patch, update and delete ConfigMaps, Secrets, ServiceAccounts,
+  Services, Deployments, DaemonSets, ClusterRoles, ClusterRoleBindings and
+  CustomResourceDefinitions in every namespace, escalate and bind
+  ClusterRoles, get Namespaces, and list ReplicaSets and the objects of
+  API versions a minor step removes (the sync of the bootstrap manifests,
+  [ADR-0115](adr/0115-kubernetes-manifests-sync.md)). **These rights are
+  close to cluster-admin**: an account that may write ClusterRoles and
+  their bindings can grant itself any right. It then asks the cluster that
+  the agent's account still may not create Leases in `minosd-system`
+  (Secrets it may now, through the ClusterRole).
   The two roles are applied and read back first, their bindings after, so
   that no binding names a role that holds more than `manage.yaml` says;
   when anything fails, what the run created is deleted again. Then the
@@ -190,7 +199,7 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
   attach's mark; one of their names without it stops the switch), waits
   until they are gone, applies the Deployment as `agent.yaml` writes it,
   with the observe image, then asks the cluster that the agent's account
-  may now neither patch Nodes nor evict Pods: a grant of someone else's
+  may now not patch Nodes, evict Pods or create ClusterRoleBindings: a grant of someone else's
   ends the switch with an error that says how to find it (the agent
   observes by then). When a delete is refused, it stops before the
   Deployment: the agent stays in the manage mode, and running `off` again
@@ -338,8 +347,12 @@ and the drain above. The observe image holds none of it
   the rights are asked once more the same way, and a run without them is
   refused before any machine changes (the request ends `refused`, or
   `machineFailed` when it took over a run that had changed a machine; the
-  agent's log says `rightsMissing`). An agent switched to the manage mode
-  by an earlier release needs `minosctl manage on` again.
+  agent's log says `rightsMissing`). A Kubernetes request also needs the
+  rights of the sync of the bootstrap manifests (above), asked at its
+  start only, the same way, one review each: without them it is refused
+  `rightsMissing` before any machine changes, while Talos requests still
+  run. An agent switched to the manage mode by an earlier release needs
+  `minosctl manage on` again.
 - **Why a request was refused.** A run refused before any machine
   changed (`pathRefused`, `signatureRefused`, `refused`) sends the one
   word that refused it, also when it was decided on no machine
@@ -1001,8 +1014,9 @@ An upgrade request of kind `kubernetes` is run by the same engine
 (`internal/agent/upgrade/kube.go`, [ADR-0113](adr/0113-kubernetes-upgrade-engine.md)),
 with the reports, the fence and the takeover above. It installs nothing and
 reboots nothing: it moves the image fields of each machine's configuration,
-as `talosctl upgrade-k8s` patches them, and leaves the bootstrap manifests
-(kube-proxy's DaemonSet, CoreDNS, the network) as they are. The manage
+as `talosctl upgrade-k8s` patches them, then syncs the bootstrap manifests
+(kube-proxy's DaemonSet, CoreDNS, the network, their RBAC) as
+`talosctl upgrade-k8s` ends ([ADR-0115](adr/0115-kubernetes-manifests-sync.md)). The manage
 agent says `upgrade_kubernetes` in its Hello with `upgrade_requests`; the
 observe image says neither and takes no offer of either kind.
 
@@ -1017,9 +1031,16 @@ observe image says neither and takes no offer of either kind.
   (`imagePinned`), and is set (`imageNotSet`; a kube-proxy field that is
   not set is left alone); the change of each field is built once on the
   machine's configuration (`imageNotBuilt`); and the machine keeps what it
-  runs: no try or staged change pending (`tryPending`). Objects of APIs the
-  version removes, and flags it removes, are not checked: `talosctl
-  upgrade-k8s --to <version> --dry-run` shows them.
+  runs: no try or staged change pending (`tryPending`). Every member runs
+  Talos 1.13 or later (`talosTooOld`), and the manifests a control plane
+  renders and the entries of Talos's inventory are of the kinds the sync
+  applies (`manifestsOutsideSync`, `manifestsUnread`; below). On a minor
+  step, the checks `talosctl upgrade-k8s` runs, through the same library:
+  flags and admission plugins the version removes, on the control planes'
+  static pods (`removedFlagsInUse`) and the kubelets
+  (`removedKubeletFlagsInUse`), and objects of API versions it removes
+  (`removedApisInUse`); a check that cannot be read refuses
+  (`preCheckUnread`), and a step the library does not know is `pathRefused`.
 - **Per machine**, control planes one at a time and each whole, a first
   worker alone, workers in batches, the agent's own machine last: the
   target's images are pulled (`pullingImages`; a control plane's into the
@@ -1028,7 +1049,8 @@ observe image says neither and takes no offer of either kind.
   (`upgradingApiServer`, `upgradingControllerManager`,
   `upgradingScheduler`), each waited on until its static pod runs the
   target and is Ready; then the kube-proxy field (`settingKubeProxy`; it
-  changes nothing in the cluster until the manifests are synced); then,
+  changes nothing in the cluster until the manifests are synced, at the
+  request's end); then,
   after a check that every control plane's API server runs at least the
   target, its patch included (`apiServerBehind`), a cordon and a drain when the request
   asks for them, and the kubelet (`upgradingKubelet`), waited on until
@@ -1087,14 +1109,49 @@ observe image says neither and takes no offer of either kind.
   whose end is not seen (`rollbackNotSeen`), the node stays cordoned: the
   kubelet is not known to be healthy. The agent's log says so, with the
   command: `kubectl uncordon <node>` once you checked it.
-- **The end.** A request that moved every machine ends `done`: the
-  components and kubelets run the version, and the bootstrap manifests are
-  not synced until the owner runs `talosctl upgrade-k8s --to <version>`.
-  The signatures of the Kubernetes images are not checked.
+- **The sync of the bootstrap manifests** is the last step, once every
+  machine ended done or at the version (`internal/agent/msync`). The agent
+  reads the manifests Talos renders on a control plane that runs the
+  target in every component and whose rendered kube-proxy DaemonSet names
+  the target (otherwise the next control plane; none: `proxyNotOnTarget` or
+  `noControlPlaneOnTarget`), and applies them as `talosctl upgrade-k8s`
+  does, with Sidero Labs' go-kubernetes library: server-side apply under
+  Talos's field manager `talos`, the inventory in the ConfigMap
+  `kube-system/talos-bootstrap-manifests-inventory` (an object no inventory
+  holds is adopted), ConfigMaps and Secrets first, a prune of what the
+  inventory holds and Talos no longer renders; then it waits up to five
+  minutes for what it created or changed to be ready (`manifestsNotApplied`,
+  `manifestsNotReady`). The report's `manifests` carries the step's state,
+  the control plane and a word; in step mode the run pauses before it. A
+  call-off before it begins skips it; once begun it runs to its end; a
+  takeover runs it again. A sync that fails ends the request `failed`
+  `manifestsSyncFailed` with every machine done: `talosctl upgrade-k8s --to
+  <version>` finishes it. A request that stopped earlier syncs nothing.
+  - The first sync brings everything Talos changed since the last one, not
+    only the version: on a cluster whose Talos was upgraded without
+    `upgrade-k8s`, a newer flannel image and the architecture affinity taken
+    from kube-proxy and CoreDNS, which restarts their pods.
+  - A field Talos sets that was changed by hand (CoreDNS's `replicas`) is
+    taken back to Talos's value; a field Talos does not set is left alone.
+  - The prune deletes what Talos no longer renders; with Talos API access
+    off that would include the CRD `serviceaccounts.talos.dev`, which an
+    attached cluster in the manage mode has on.
+- **The end.** A request that moved every machine and synced the manifests
+  ends `done`: nothing is left for `talosctl upgrade-k8s --to <version>`,
+  whose dry run shows no difference. The signatures of the Kubernetes
+  images are not checked.
 - **Nothing of a configuration leaves the agent**, as for an apply: the
   engine keeps the configurations it tried in memory only, and its log and
-  reports carry the machine, the field and a word of the closed list. It
-  reads no `Manifest` or `StaticPod` resource and asks Talos for no
+  reports carry the machine, the field and a word of the closed list. The
+  image steps read no `Manifest` or `StaticPod` resource; the sync reads the
+  `Manifest` and `StaticPod` resources and the `KubeletSpec`, through the
+  library, and nothing else of Talos. What it reads holds the kubelet
+  bootstrap token and whatever the owner's inline manifests hold: it stays
+  in the agent's memory. The library's own logging and printing are
+  silenced (the standard logger, klog, controller-runtime's logger, the API
+  server's warnings); the agent's log says counts, kinds, namespaces and
+  names, never a Secret's name, a value, a diff or the text of an error
+  (`TestNothingOfASecretLeavesTheSync`). The agent asks Talos for no
   kubeconfig.
 
 ### Removals

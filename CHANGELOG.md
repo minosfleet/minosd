@@ -5,6 +5,40 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+- A Kubernetes upgrade request now ends as `talosctl upgrade-k8s` ends:
+  once every machine is done, the manage agent syncs the cluster's
+  bootstrap manifests (kube-proxy, CoreDNS, flannel, their RBAC, the
+  kubelet bootstrap token) from a control plane that runs the target, by
+  server-side apply with Talos's field manager and inventory, pruning what
+  Talos no longer renders, and waits for them to be ready. A later
+  `talosctl upgrade-k8s --to <version>` finds nothing to apply. The
+  request shows the step as `manifests`; in step mode it pauses before it
+  (`nextStep.part` `manifests`). A sync that fails leaves the machines
+  upgraded and ends the request `failed` with the new reason
+  `manifestsSyncFailed`; `talosctl upgrade-k8s --to <version>` finishes it.
+  The first sync brings everything Talos changed since the last one (a
+  newer flannel image, for example, which restarts its pods), takes back
+  fields Talos sets that were changed by hand (CoreDNS's replicas), and
+  deletes what Talos no longer renders.
+- Before any machine changes, a Kubernetes request is refused when a
+  member runs Talos older than 1.13 (`talosTooOld`), when the manifests or
+  Talos's inventory hold objects of other kinds or namespaces than the
+  sync applies (`manifestsOutsideSync`: an inline manifest of a CNI, for
+  one; upgrade such a cluster with `talosctl upgrade-k8s`), and, on a
+  minor step, when the target removes flags, admission plugins or API
+  versions the cluster uses (`removedFlagsInUse`,
+  `removedKubeletFlagsInUse`, `removedApisInUse`), the checks of
+  `talosctl upgrade-k8s`. The step from 1.37 to 1.38 is refused
+  (`pathRefused`) until the agent's library knows it.
+- The manage mode's ClusterRole grants what the sync needs: ConfigMaps,
+  Secrets, ServiceAccounts, Services, Deployments, DaemonSets, ClusterRoles,
+  ClusterRoleBindings and CRDs in every namespace, and escalate and bind on
+  ClusterRoles. These rights are close to cluster-admin; `minosctl manage
+  on` says so. `minosctl manage off` and detach remove them as before.
+- API: `UpgradeRequest.manifests` (read-only), the step part `manifests`,
+  the reason `manifestsSyncFailed`, and new words for machines and
+  refusals; all additions to open enums.
+
 - Upgrade requests can run in steps. Made with `pauseAfterEachStep`, a
   request pauses after every step that ended done and names the next one
   (`nextStep`); `resume` lets exactly one step run. A step is one machine
@@ -21,15 +55,16 @@ Each release upgrades in place from the previous one. Every version has
   agent of this release (409 `agentCannotStep` otherwise).
 - The console upgrades Kubernetes as well as Talos: the upgrade wizard
   asks what to upgrade first, offers the Kubernetes versions the hub
-  gives, says what nobody in minosd checks (removed APIs and flags, with
-  the `talosctl upgrade-k8s --dry-run` command, and the images'
-  signatures), and leaves out the options of a Talos upgrade. Its Options
+  gives, says which checks the agent runs (removed APIs and flags on a
+  minor step) and what nobody in minosd checks (the images' signatures),
+  and leaves out the options of a Talos upgrade. Its Options
   step chooses the pauses: none, after the first worker, or after every
   step. An upgrade's page has Pause after this machine (after this step
   for Kubernetes), Continue, which names the step it runs, and Run the
   rest without pauses; a request paused between steps says that no node is
   cordoned and nothing is under way. A Kubernetes request that ended done
-  shows the `talosctl upgrade-k8s --to` command that syncs the manifests.
+  without the agent's sync of the manifests (an agent of an earlier
+  release) shows the `talosctl upgrade-k8s --to` command that syncs them.
   A machine that says `cordonKept` is shown as a node that may be left
   cordoned, with `kubectl get node` and `kubectl uncordon`.
 - Changed: a request that pauses after its first worker now ends there
@@ -159,6 +194,15 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
+- The manage agent of this release needs `minosctl manage on` again (or
+  the manage manifest applied again) for its wider ClusterRole before it
+  runs a Kubernetes upgrade request; until then such a request is refused
+  `rightsMissing` before any machine changes. Talos upgrades do not need
+  it. Update the hub before the agent: a hub of an earlier release refuses
+  the agent's reports that carry the manifests step.
+- The store's schema moves to version 35 at the hub's start (the table of
+  upgrade requests gains the manifests step and two words, which SQLite
+  does by copying the table).
 - The store's schema moves to version 34 at the hub's start (two columns
   of upgrade requests; the kind of an upgrade request may be `kubernetes`,
   which SQLite does by copying the table of upgrade requests; a column of

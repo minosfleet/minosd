@@ -24,7 +24,7 @@ var ClusterWide = []Object{
 	{"rbac.authorization.k8s.io/v1", "ClusterRoleBinding", "", ManageRBAC, "attach",
 		"only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: gives the ClusterRole below to the agent's service account. It belongs to no namespace: `minosctl manage off` and detach delete it by its name"},
 	{"rbac.authorization.k8s.io/v1", "ClusterRole", "", ManageRBAC, "attach",
-		"only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: lets the agent list and patch Nodes, list Pods in every namespace, and create evictions of Pods, nothing else, so that an upgrade request with a drain can cordon a machine's node (`spec.unschedulable`), evict its pods through the Eviction API, which every PodDisruptionBudget holds, and uncordon it. The rule covers every field of every Node; the agent's code changes only `spec.unschedulable`, of the node of the machine it upgrades, and evicts no DaemonSet pod, no mirror pod and not itself. The list of Pods reads whole pod objects, their environment values included, into the agent's memory; nothing of them leaves it. No delete: a pod a budget protects is waited for, never removed. It belongs to no namespace: `minosctl manage off` and detach delete it by its name"},
+		"only in the manage mode, from `manage.yaml`, which `minosctl manage on` applies: lets the agent list and patch Nodes, list Pods in every namespace, and create evictions of Pods, so that an upgrade request with a drain can cordon a machine's node (`spec.unschedulable`), evict its pods through the Eviction API, which every PodDisruptionBudget holds, and uncordon it. The rule covers every field of every Node; the agent's code changes only `spec.unschedulable`, of the node of the machine it upgrades, and evicts no DaemonSet pod, no mirror pod and not itself. The list of Pods reads whole pod objects, their environment values included, into the agent's memory; nothing of them leaves it. No delete of a Pod: a pod a budget protects is waited for, never removed. It also lets the agent get, list, create, patch, update and delete ConfigMaps, Secrets, ServiceAccounts, Services, Deployments, DaemonSets, ClusterRoles, ClusterRoleBindings and CustomResourceDefinitions in every namespace, escalate and bind ClusterRoles, get Namespaces, and list ReplicaSets and the objects of API versions a minor step removes, so that a Kubernetes upgrade request ends with the sync of the bootstrap manifests as `talosctl upgrade-k8s` does ([ADR-0115](adr/0115-kubernetes-manifests-sync.md)); the agent's code applies only what Talos renders, of those kinds, in `kube-system` or of no namespace. **These rights are close to cluster-admin.** It belongs to no namespace: `minosctl manage off` and detach delete it by its name"},
 }
 
 // clusterResource is how kubectl is told the kinds of ClusterWide.
@@ -246,20 +246,24 @@ func (a *Access) deleteManageRights() string {
 		" and " + a.command(append([]string{"delete", "clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io"}, markedOnly...)...)
 }
 
-// drainRights are the rights of the manage mode's ClusterRole that write:
-// the agent's account must hold neither outside the manage mode.
-var drainRights = []struct{ verb, resource, subresource, words string }{
-	{"patch", "nodes", "", "patch Nodes"},
-	{"create", "pods", "eviction", "evict Pods"},
+// drainRights are rights of the manage mode's ClusterRole that write, one
+// of the drain's for each kind it changes and one of the sync of the
+// bootstrap manifests: the agent's account must hold none of them outside
+// the manage mode.
+var drainRights = []struct{ verb, group, resource, subresource, words string }{
+	{"patch", "", "nodes", "", "patch Nodes"},
+	{"create", "", "pods", "eviction", "evict Pods"},
+	{"create", "rbac.authorization.k8s.io", "clusterrolebindings", "", "create ClusterRoleBindings"},
 }
 
 // refuseDrainRights asks the cluster, for a request of no namespace,
-// whether the agent's account may patch Nodes or evict Pods, and refuses
+// whether the agent's account may patch Nodes, evict Pods or create
+// ClusterRoleBindings, and refuses
 // when it may: outside the manage mode nothing gives it those rights. what
 // says what was done and what stays, for the refusal.
 func (a *Access) refuseDrainRights(ctx context.Context, what string) error {
 	for _, q := range drainRights {
-		may, err := a.agentMayIn(ctx, "", q.verb, "", q.resource, q.subresource)
+		may, err := a.agentMayIn(ctx, "", q.verb, q.group, q.resource, q.subresource)
 		if err != nil {
 			return fmt.Errorf("asking the cluster whether the agent's account may %s: %w. %s", q.words, err, what)
 		}

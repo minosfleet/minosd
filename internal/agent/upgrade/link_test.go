@@ -84,7 +84,7 @@ func TestThePausesAndTheNextStepCrossTheLink(t *testing.T) {
 	if (Request{ToVersion: target, Pauses: Pauses(7)}).valid() {
 		t.Error("a request of an unknown pauses word is valid")
 	}
-	for _, part := range []Part{PartMachine, PartImages, PartKubelet} {
+	for _, part := range []Part{PartMachine, PartImages, PartKubelet, PartManifests} {
 		rep := Report{Phase: PhasePaused, Next: &Step{Machine: "10.0.1.10", Part: part}}
 		p := ProgressOf("up-000000000000000000000001", rep)
 		if p.Next == nil || p.Next.Machine != "10.0.1.10" || string(p.Next.Part) != string(part) {
@@ -96,9 +96,25 @@ func TestThePausesAndTheNextStepCrossTheLink(t *testing.T) {
 		}
 	}
 	// The engine's parts are the link's words.
-	for e, l := range map[Part]linkclient.UpgradeStepPart{PartMachine: linkclient.StepMachine, PartImages: linkclient.StepImages, PartKubelet: linkclient.StepKubelet} {
+	for e, l := range map[Part]linkclient.UpgradeStepPart{PartMachine: linkclient.StepMachine, PartImages: linkclient.StepImages, PartKubelet: linkclient.StepKubelet, PartManifests: linkclient.StepManifests} {
 		if string(e) != string(l) {
 			t.Errorf("part %q is %q on the link", e, l)
 		}
+	}
+}
+
+// The manifests step goes over the link as it stands, words and times; a
+// Talos run carries none.
+func TestProgressCarriesTheManifestsStep(t *testing.T) {
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	rep := Report{Phase: PhaseEnded, End: EndManifests, Manifests: &ManifestsStep{State: Failed, Reason: ReasonManifestsNotReady,
+		Machine: "10.0.0.10", Started: at, Ended: at.Add(time.Minute)}}
+	p := ProgressOf("up-000000000000000000000001", rep)
+	if p.Reason != "manifestsSyncFailed" || p.Refused != "" || p.Manifests == nil ||
+		*p.Manifests != (linkclient.UpgradeManifestsStep{State: "failed", Reason: "manifestsNotReady", Machine: "10.0.0.10", Started: at, Ended: at.Add(time.Minute)}) {
+		t.Errorf("%+v %+v", p, p.Manifests)
+	}
+	if p := ProgressOf("up-000000000000000000000001", Report{Phase: PhaseEnded}); p.Manifests != nil {
+		t.Errorf("a run without manifests carries %+v", p.Manifests)
 	}
 }

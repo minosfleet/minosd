@@ -238,7 +238,7 @@ func TestTheModeSwitchRefuses(t *testing.T) {
 				}
 			}
 		}, "does not carry attach's mark"},
-		{"the agent's account may create Secrets", func(f *fakeCluster) { f.alsoMayCreate["secrets"] = true }, "may create secrets"},
+		{"the agent's account may create Leases", func(f *fakeCluster) { f.alsoMayCreate["leases"] = true }, "may create leases"},
 		{"a Role that holds more after the apply", func(f *fakeCluster) {
 			f.entries = append(f.entries, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "Role", Name: ManageRBAC, PartOf: PartOf, Labels: marked,
 				Body: map[string]any{"rules": []any{}, "extra": "left by someone"}})

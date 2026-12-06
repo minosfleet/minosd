@@ -112,12 +112,16 @@ const (
 	StepImages UpgradeStepPart = "controlPlaneImages"
 	// StepKubelet: one machine's kubelet, with its drain and uncordon.
 	StepKubelet UpgradeStepPart = "kubelet"
+	// StepManifests: a Kubernetes request's bootstrap manifests sync, read
+	// from the control plane named first.
+	StepManifests UpgradeStepPart = "manifests"
 )
 
 var stepParts = map[UpgradeStepPart]linkv1alpha1.UpgradeStepPart{
-	StepMachine: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE,
-	StepImages:  linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES,
-	StepKubelet: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET,
+	StepMachine:   linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE,
+	StepImages:    linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES,
+	StepKubelet:   linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET,
+	StepManifests: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MANIFESTS,
 }
 
 // UpgradeStep names one step of a run: the machine by its address and what
@@ -276,6 +280,15 @@ type UpgradeMachineStep struct {
 	NodeUID string
 }
 
+// UpgradeManifestsStep is a Kubernetes request's bootstrap manifests
+// sync: its state and reason are words of closed lists; Machine is the
+// control plane read, "" before one was.
+type UpgradeManifestsStep struct {
+	State, Reason  string
+	Machine        string
+	Started, Ended time.Time
+}
+
 // UpgradeProgress is a report of the upgrade request the agent runs.
 // Reason, only when Phase is UpgradeEnded, is "" when every machine runs the
 // version, or a word of the closed list. Refused, only with the ends
@@ -293,6 +306,9 @@ type UpgradeProgress struct {
 	// Next, only with UpgradePaused, is the step the pause waits before;
 	// nil for none named.
 	Next *UpgradeStep
+	// Manifests, only for a request of kind kubernetes, is its manifests
+	// sync; nil for none.
+	Manifests *UpgradeManifestsStep
 }
 
 var upgradePhases = map[UpgradePhase]linkv1alpha1.UpgradePhase{
@@ -325,6 +341,18 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 			return false, PausesUnsaid, ErrBadAnswer
 		}
 		req.Next = &linkv1alpha1.UpgradeStep{Machine: p.Next.Machine, Part: part}
+	}
+	if m := p.Manifests; m != nil {
+		if !upgradeWordForm.MatchString(m.State) || (m.Reason != "" && !upgradeWordForm.MatchString(m.Reason)) {
+			return false, PausesUnsaid, ErrBadAnswer
+		}
+		if m.Machine != "" {
+			if a, err := netip.ParseAddr(m.Machine); err != nil || a.Zone() != "" || a.String() != m.Machine {
+				return false, PausesUnsaid, ErrBadAnswer
+			}
+		}
+		req.Manifests = &linkv1alpha1.UpgradeManifestsStep{State: m.State, Reason: m.Reason, Machine: m.Machine,
+			StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended)}
 	}
 	for _, m := range p.Machines {
 		if m.NodeUID != "" && !nodeUIDForm.MatchString(m.NodeUID) {

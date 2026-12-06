@@ -61,6 +61,10 @@ func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
 	if p.Phase == linkclient.UpgradePaused && rep.Next != nil {
 		p.Next = &linkclient.UpgradeStep{Machine: rep.Next.Machine, Part: linkclient.UpgradeStepPart(rep.Next.Part)}
 	}
+	if m := rep.Manifests; m != nil {
+		p.Manifests = &linkclient.UpgradeManifestsStep{State: string(m.State), Reason: string(m.Reason), Machine: m.Machine,
+			Started: m.Started, Ended: m.Ended}
+	}
 	for _, m := range rep.Machines {
 		p.Machines = append(p.Machines, linkclient.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: string(m.State), Reason: string(m.Reason), FromVersion: m.FromVersion, Started: m.Started, Ended: m.Ended,

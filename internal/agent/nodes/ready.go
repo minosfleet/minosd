@@ -62,10 +62,15 @@ var Rights = []authorizationv1.ResourceAttributes{
 // cannot be read (a timeout, a 5xx, the network), which is asked again.
 // Every authenticated account may ask this of itself.
 func Allowed(ctx context.Context, client kubernetes.Interface) error {
+	return AllowedOf(ctx, client, Rights)
+}
+
+// AllowedOf is Allowed of the rights named.
+func AllowedOf(ctx context.Context, client kubernetes.Interface, rights []authorizationv1.ResourceAttributes) error {
 	if client == nil {
 		return ErrRightUnread
 	}
-	for _, r := range Rights {
+	for _, r := range rights {
 		attrs := r
 		review, err := client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx,
 			&authorizationv1.SelfSubjectAccessReview{Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &attrs}},

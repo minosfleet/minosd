@@ -59,7 +59,7 @@ func TestTheKubernetesConfigsUseTheApplyModes(t *testing.T) {
 // configurations through the apply engine's client and its images through
 // the apply engine's builder.
 func TestTheUpgradeConfigReachesConfigurations(t *testing.T) {
-	cfg := upgradeConfig(nil, nil, nil, nil)
+	cfg := upgradeConfig(nil, nil, nil, nil, nil)
 	if cfg.OpenConfigs == nil {
 		t.Error("no way to a machine's configuration: a Kubernetes upgrade cannot run")
 	}

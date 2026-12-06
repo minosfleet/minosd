@@ -97,3 +97,8 @@ answers 404.
 Later: the agent's engine for the kind is built
 ([ADR-0113](0113-kubernetes-upgrade-engine.md)); objects of removed APIs
 are checked by nobody in minosd, as removed flags.
+
+Later: 2026-12-07, a request of kind kubernetes ends with the sync of the
+bootstrap manifests, done by the agent as `talosctl upgrade-k8s` does it,
+and is refused before any machine when a minor step's pre-checks fail
+([ADR-0115](0115-kubernetes-manifests-sync.md)).
