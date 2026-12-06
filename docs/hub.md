@@ -1651,8 +1651,9 @@ kubelet would be newer than an apiserver). `schematic`,
 whole: `wouldDowngrade` and `skipsMinor` count every machine, reached by
 the request or not, so a request moves the cluster from its lowest
 version, and a machine more than one minor behind the others cannot be
-moved alone. Bring such machines together with `talosctl upgrade-k8s`
-first.
+moved alone. Bring such machines within one minor of each other first,
+outside minosd (for example by changing the lagging machines' kubelet
+image with `talosctl patch`).
 
 **Making one.** `POST /api/v1alpha1/clusters/{clusterId}/upgrade-requests`
 with `{"kind": "talos", "toVersion": "v1.14.7"}` and an `Idempotency-Key`

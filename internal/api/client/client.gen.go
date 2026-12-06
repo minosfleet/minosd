@@ -5692,8 +5692,8 @@ type UpgradeRequestCreate struct {
 	// cluster runs (skipsMinor), one the Talos of a machine the request reaches does not support
 	// (talosNotSupported), and any request while it cannot read those versions from the cluster's view
 	// or the view names no control plane (versionsUnknown). A request moves the cluster from its
-	// lowest version: machines more than one minor apart are brought together with talosctl
-	// upgrade-k8s first.
+	// lowest version: machines more than one minor apart are brought within one minor of each other
+	// first, outside minosd (for example the lagging machines' kubelet image changed with talosctl).
 	ToVersion string `json:"toVersion"`
 
 	// WorkersAtOnce How many workers go at once after the first worker passed: a number of machines from 1 to 50
