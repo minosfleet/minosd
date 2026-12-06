@@ -453,6 +453,10 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined): s
       return "The agent cannot install a chosen schematic: update it, or choose Automatic.";
     case "agentCannotUpgradeKubernetes":
       return "The agent does not upgrade Kubernetes: update the agent, or use talosctl upgrade-k8s.";
+    case "agentCannotStep":
+      return "The agent does not run upgrades step by step: update the agent first.";
+    case "cancelRequested":
+      return "A stop was asked already: the request is ending.";
     default:
       return c ? `The hub refused it (${c}).` : "The hub refused it.";
   }
