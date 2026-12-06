@@ -496,7 +496,7 @@ cannot be read nobody is served (503, `unavailable`).
 | `busy` | a `Hello` while a live session belongs to another stream; the answer is `Busy`, not an error | 200 |
 | `overload` | a ninth enrolment while eight are at work (a request whose body has not arrived holds none of the eight places), a chunk while the snapshots being assembled hold all the hub keeps, or a second chunk of a cluster while one is being taken | 503 |
 | `size` | a snapshot that holds more than the hub takes of one: bytes, machines, fields or paths | 400 |
-| `fenced` | a chunk or a `Leave` that is not of the active session of its cluster; answered in the call, not as an error | 200 |
+| `fenced` | a chunk, a `Leave` or a `HandOver` that is not of the active session of its cluster; answered in the call, not as an error | 200 |
 | `report` | a chunk that carries what a snapshot may not | 400 |
 | `unavailable` | the hub's record could not be read or written, so nothing was decided | 503 |
 
@@ -594,7 +594,8 @@ at most 16 KiB (1 MiB for a chunk of a snapshot). gRPC, gRPC-Web, JSON and compr
 
 Deltas and heartbeats are not built: every report is a full snapshot, a
 session is kept alive by a chunk or a new `Hello` and ended at once by a
-`Leave`, and `Hello` always
+`Leave` (the goodbye) or a `HandOver` (a pod that gives up the agent's
+Lease without one), and `Hello` always
 answers "send a snapshot" ([Limits](#limits)).
 
 The rules of `Hello` come from the protocol's model

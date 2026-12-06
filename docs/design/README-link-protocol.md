@@ -390,8 +390,10 @@ loop has stopped and before it gives the Lease up. It is not a goodbye.
    stream was granted, never ends that later session.
 2. Otherwise, read under the lock of the cluster's session and with
    nothing written: the session timer forgets the session of that epoch,
-   and the assembly of the cluster, if any, is dropped. The session ends
-   as it does when the timeout passes. The attachment, the epoch, the
+   and the assembly of the cluster, if any, is dropped, as a goodbye
+   drops it (a timeout keeps the assembly for a later chunk of the same
+   session; the sender of a hand-over sends none). For the model the
+   session ends as at a timeout. The attachment, the epoch, the
    binding, the marks and the view stay as they are, and nothing is
    announced. The same hand-over again is answered `HandedOver` and
    changes nothing more.

@@ -340,6 +340,9 @@ func (s *scripted) Leave(ctx context.Context, epoch uint64, stream string) error
 	s.note("leave epoch=%d stream=%s", epoch, stream)
 	hangs, err := s.leaveHangs, s.leaveErr
 	s.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err() // the real client sends nothing on a done context
+	}
 	if hangs {
 		<-ctx.Done()
 		return ctx.Err()
@@ -352,6 +355,9 @@ func (s *scripted) HandOver(ctx context.Context, epoch uint64, stream string) er
 	s.note("handover epoch=%d stream=%s", epoch, stream)
 	hangs, err := s.handOverHangs, s.handOverErr
 	s.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err() // the real client sends nothing on a done context
+	}
 	if hangs {
 		<-ctx.Done()
 		return ctx.Err()
