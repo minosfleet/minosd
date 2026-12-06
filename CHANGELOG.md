@@ -3,6 +3,13 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+- Fixes for code scanning: `minosctl attach` writes the join token's
+  Secret with the JSON encoder (the bytes are the same for every name it
+  is given); a line number in an intent's refusal is bounded; the console writes
+  every "%" of a batch size with its space.
+
 ## 0.2.0-alpha.7
 
 A pre-release that lets the manage agent upgrade machines installed

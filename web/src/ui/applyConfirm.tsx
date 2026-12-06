@@ -187,7 +187,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
       {AT_ONCE.map((v) => (
         <label key={v}>
           <input type="radio" name={batches} checked={atOnce === v} onChange={() => setAtOnce(v)} />
-          {v.replace("%", " %")}
+          {v.replaceAll("%", " %")}
         </label>
       ))}
     </div>
