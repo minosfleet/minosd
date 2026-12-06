@@ -388,6 +388,9 @@ func TestAValueOfTheViewIsTheAPIsValue(t *testing.T) {
 	if err := checkValue("a value", "machine.type", apiValue(d)); err != nil {
 		t.Errorf("the hub's own net refuses the digest: %v", err)
 	}
+	if apiValue(&linkv1alpha1.ObservedValue{Form: &linkv1alpha1.ObservedValue_Digest{Digest: make([]byte, 33)}}) != nil {
+		t.Error("a digest that is not 32 bytes has a form in the API")
+	}
 	if apiValue(nil) != nil || apiValue(&linkv1alpha1.ObservedValue{Form: &linkv1alpha1.ObservedValue_Withheld{Withheld: linkv1alpha1.Withheld_WITHHELD_SECRET}}) != nil {
 		t.Error("an absent or a withheld value has a form in the API")
 	}

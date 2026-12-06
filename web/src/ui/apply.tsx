@@ -604,7 +604,7 @@ function phases(r: ApplyRequest): { title: string; ms: { m: MachineApplyProgress
   const all = r.machines.map((m, i) => ({ m, i }));
   const cps = all.filter((x) => x.m.controlPlane);
   const ws = all.filter((x) => !x.m.controlPlane);
-  const at = r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace("%", " %")} at once` : "one at a time";
+  const at = r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replaceAll("%", " %")} at once` : "one at a time";
   return [
     { title: "Control planes, one at a time", ms: cps },
     { title: "First worker, alone", ms: ws.slice(0, 1) },

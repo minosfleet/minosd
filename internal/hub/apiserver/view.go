@@ -142,6 +142,10 @@ func apiValue(v *linkv1alpha1.ObservedValue) *server.ObservedValue {
 		}
 		doc = append(append(append(make([]byte, 0, len(text)+24), `{"kind":"clear","text":`...), text...), '}')
 	case *linkv1alpha1.ObservedValue_Digest:
+		// HMAC-SHA256: 32 bytes, as the link takes it.
+		if len(f.Digest) != 32 {
+			return nil
+		}
 		doc = make([]byte, 0, 64+2*len(f.Digest))
 		doc = append(doc, `{"digest":{"algorithm":"hmac-sha256","hex":"`...)
 		doc = hex.AppendEncode(doc, f.Digest)

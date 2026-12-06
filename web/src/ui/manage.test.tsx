@@ -240,7 +240,7 @@ describe("the management slider", () => {
     hub();
     show("/clusters/cl-a/attachment?manage=on");
     const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
-    await within(panel).findByText(new RegExp(`--agent-manage-image ${MIMG.replace(/[.]/g, "\\.")}$`));
+    await within(panel).findByText(new RegExp(`--agent-manage-image ${MIMG.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}$`));
     expect(within(panel).queryByText(/started without/)).toBeNull();
     cleanup();
     images = { agentImage: IMG };

@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"math"
 	"reflect"
 	"regexp"
 	"slices"
@@ -139,7 +140,7 @@ type checker struct {
 }
 
 func (c *checker) refuse(line int, path string, reason Reason) {
-	part := Part{Line: int32(max(line, 1)), Reason: reason}
+	part := Part{Line: int32(min(max(line, 1), math.MaxInt32)), Reason: reason}
 	if path != "" && len(path) <= maxPathBytes {
 		part.Path = &path
 	}
@@ -162,7 +163,9 @@ func (c *checker) run(text string) {
 		if err != nil {
 			line := 1
 			if m := lineOf.FindStringSubmatch(err.Error()); m != nil {
-				line, _ = strconv.Atoi(m[1])
+				if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && n <= math.MaxInt32 {
+					line = n
+				}
 			}
 			c.refuse(line, "", ReasonNotYaml)
 			return
