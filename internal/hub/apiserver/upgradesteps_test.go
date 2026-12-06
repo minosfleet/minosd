@@ -405,7 +405,7 @@ func TestAPauseAndARunWithoutPausesNeedTheAgentsWord(t *testing.T) {
 // bound after the action, not at once.
 func TestAResumeWithTheAgentAwayCountsFromTheResume(t *testing.T) {
 	for _, how := range []string{"resume", "runWithoutPauses"} {
-		act := func(f *stepFixture) {
+		act := func(t *testing.T, f *stepFixture) {
 			switch how {
 			case "resume":
 				resp, err := f.s.ResumeUpgradeRequest(f.ctx, server.ResumeUpgradeRequestRequestObject{ClusterId: "cl-1", Id: f.id})
@@ -433,7 +433,7 @@ func TestAResumeWithTheAgentAwayCountsFromTheResume(t *testing.T) {
 			if v := f.view(); v.State != server.UpgradePaused {
 				t.Fatalf("after an hour paused: %+v", v)
 			}
-			act(f)
+			act(t, f)
 			f.clock = f.clock.Add(time.Minute)
 			f.hello(true)
 			offer, _ := f.poll()
@@ -449,7 +449,7 @@ func TestAResumeWithTheAgentAwayCountsFromTheResume(t *testing.T) {
 			f.paused()
 			f.clock = f.clock.Add(time.Hour)
 			at := f.clock
-			act(f)
+			act(t, f)
 			f.clock = f.clock.Add(ApplyLost - time.Second)
 			f.sweep()
 			if r := f.row(); r.State == string(server.UpgradeFailed) {
