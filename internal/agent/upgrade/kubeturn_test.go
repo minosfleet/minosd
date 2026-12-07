@@ -52,6 +52,11 @@ func TestAControlPlanesKubeletTurnSaysNoStaticPod(t *testing.T) {
 				break
 			}
 		}
+		// Its kubelet's turn begins with a word of its own, so the page can
+		// tell the control plane at work from those that wait.
+		if p := slices.Index(s, PreparingKubelet); p != last+1 {
+			t.Errorf("%s did not say preparingKubelet right after its kube-proxy field: %v", addr, s)
+		}
 	}
 }
 

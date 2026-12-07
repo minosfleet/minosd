@@ -3573,6 +3573,7 @@ export const MachineUpgradeState = {
   MachineUpgradeUpgradingScheduler: 'upgradingScheduler',
   MachineUpgradeSettingKubeProxy: 'settingKubeProxy',
   MachineUpgradeUpgradingKubelet: 'upgradingKubelet',
+  MachineUpgradePreparingKubelet: 'preparingKubelet',
 } as const;
 
 /**

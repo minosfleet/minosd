@@ -1981,6 +1981,7 @@ const (
 	MachineUpgradeInstalling                 MachineUpgradeState = "installing"
 	MachineUpgradeNotChosen                  MachineUpgradeState = "notChosen"
 	MachineUpgradePending                    MachineUpgradeState = "pending"
+	MachineUpgradePreparingKubelet           MachineUpgradeState = "preparingKubelet"
 	MachineUpgradePullingImages              MachineUpgradeState = "pullingImages"
 	MachineUpgradeRebooting                  MachineUpgradeState = "rebooting"
 	MachineUpgradeRolledBackByTalos          MachineUpgradeState = "rolledBackByTalos"
@@ -2016,6 +2017,8 @@ func (e MachineUpgradeState) Valid() bool {
 	case MachineUpgradeNotChosen:
 		return true
 	case MachineUpgradePending:
+		return true
+	case MachineUpgradePreparingKubelet:
 		return true
 	case MachineUpgradePullingImages:
 		return true

@@ -29,7 +29,10 @@ Each release upgrades in place from the previous one. Every version has
 - In a Kubernetes upgrade, a control plane in its kubelet's turn no longer
   reports its static pods' steps again ("scheduler tried"): the page
   showed the steps going back after every control plane had moved its
-  static pods. It now waits for its kubelet until the kubelet is tried.
+  static pods. Its kubelet's turn has a state of its own,
+  `preparingKubelet`, so the page marks the control plane the agent is at
+  work on and shows the others waiting for their kubelet. A field Talos
+  rolled back and the agent tries again is said again.
 - An upgrade request called off while Talos pulls the installer, or while
   a machine's node is cordoned, now ends `canceled`, not `failed` with
   `pullFailed` or `cordonFailed`. A cordon whose answer the call-off cut
@@ -40,6 +43,9 @@ Each release upgrades in place from the previous one. Every version has
 - The hub's database gains one column (schema 36). The hub before this
   one ignores the agent's hand-over of a request and gives it to the
   standby after two quiet minutes, as before.
+- A machine's upgrade state gains the value `preparingKubelet`. Upgrade
+  the hub before its agents: a hub before this one refuses a report that
+  carries it (the agent takes the hub's image, so this is the usual order).
 
 ## 0.2.0-alpha.8
 

@@ -332,6 +332,7 @@ func TestWhatAPauseMustNotHold(t *testing.T) {
 		{"pending", entry{step: MachineStep{State: Pending}}, false, false},
 		{"done, its node given back", entry{uncordon: true, step: MachineStep{State: Done}}, false, false},
 		{"between its static pods and its kubelet", entry{cp: true, imagesDone: true, step: MachineStep{State: SettingKubeProxy}}, false, false},
+		{"in its kubelet's turn, before the drain or the try", entry{cp: true, imagesDone: true, step: MachineStep{State: PreparingKubelet}}, false, false},
 		{"a try pending", entry{step: MachineStep{State: Done}}, true, true},
 		{"cordoned by the run, not done", entry{uncordon: true, step: MachineStep{State: Failed}}, false, true},
 		{"a cordon kept", entry{kept: ReasonNodeReplaced, step: MachineStep{State: Done}}, false, true},
