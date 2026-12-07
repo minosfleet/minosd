@@ -357,6 +357,9 @@ func TestTheUpdateRefusals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newUpdFixture(t, tc.dep)
+			if tc.dep != nil {
+				f.podImage = tc.dep.Spec.Template.Spec.Containers[0].Image
+			}
 			f.u.Manage = tc.manage
 			f.sig.refuse = tc.sig
 			if got := update(f, tc.image); got != tc.want {
@@ -393,6 +396,39 @@ func TestTheUpdateRefusals(t *testing.T) {
 			}
 			if len(f.writes()) != 0 {
 				t.Errorf("writes: %v", f.writes())
+			}
+		})
+	}
+}
+
+// The update is the pod's to make only when its Deployment names the image
+// the pod runs: a Deployment that names another (a rollout under way, a
+// change by someone else), the offered one included, is refused
+// deploymentChanged, and a pod image that cannot be read decides nothing.
+// Nothing is written.
+func TestTheUpdateRefusesWhenThePodRunsAnotherImage(t *testing.T) {
+	for _, tc := range []struct {
+		name, dep string
+		pod       func(context.Context) (string, error)
+		want      string
+	}{
+		{"the Deployment names a newer image", updFrom, func(context.Context) (string, error) { return strings.Replace(updFrom, "1111", "3333", 1), nil }, UpdateDeploymentChanged},
+		{"the Deployment names the offered image already", updTo, func(context.Context) (string, error) { return updFrom, nil }, UpdateDeploymentChanged},
+		{"the pod image unreadable", updFrom, func(context.Context) (string, error) { return "", ErrOwnPodImage }, UpdateUnreadable},
+		{"the pod list refused", updFrom, func(context.Context) (string, error) { return "", ErrNoRight }, UpdateNoRight},
+		{"no pod image reader", updFrom, nil, UpdateUnreadable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newUpdFixture(t, agentDeployment(tc.dep))
+			f.u.PodImage = tc.pod
+			if got := update(f, updTo); got != tc.want {
+				t.Errorf("refused %q, want %q", got, tc.want)
+			}
+			if len(f.writes()) != 0 {
+				t.Errorf("writes: %v", f.writes())
+			}
+			if got := f.image(t); got != tc.dep {
+				t.Errorf("the image after a refusal: %s", got)
 			}
 		})
 	}
@@ -471,6 +507,7 @@ func TestAnImageOwnedElsewhereIsNotTakenOver(t *testing.T) {
 	if _, err := f.cs.AppsV1().Deployments(namespace).Update(context.Background(), edited, metav1.UpdateOptions{FieldManager: "kubectl-edit"}); err != nil {
 		t.Fatal(err)
 	}
+	f.podImage = edited.Spec.Template.Spec.Containers[0].Image // its pods run it
 	if got := update(f, updTo); got != UpdateOwnedElsewhere {
 		t.Errorf("an image written by another: refused %q, want %q", got, UpdateOwnedElsewhere)
 	}
@@ -666,6 +703,26 @@ func TestTheImageSaidIsThePods(t *testing.T) {
 	f = newUpdFixture(t, nil)
 	if got, err := f.u.Image(context.Background()); err == nil || got != "" {
 		t.Errorf("no Deployment: %q, %v", got, err)
+	}
+}
+
+// RunsManage says whether the agent's own Deployment still tells its
+// container the manage mode; a Deployment not read as attach's decides
+// nothing.
+func TestRunsManageReadsTheMode(t *testing.T) {
+	f := newUpdFixture(t, agentDeployment(updFrom))
+	if yes, err := f.u.RunsManage(context.Background()); err != nil || !yes {
+		t.Errorf("the manage Deployment: %v, %v", yes, err)
+	}
+	observe := agentDeployment(updFrom)
+	observe.Spec.Template.Spec.Containers[0].Args = []string{"--hub-url=https://hub.example:8443", "--cluster-id=cl-1"}
+	f = newUpdFixture(t, observe)
+	if yes, err := f.u.RunsManage(context.Background()); err != nil || yes {
+		t.Errorf("the observe Deployment: %v, %v", yes, err)
+	}
+	f = newUpdFixture(t, nil)
+	if _, err := f.u.RunsManage(context.Background()); err == nil {
+		t.Error("no Deployment decided the mode")
 	}
 }
 

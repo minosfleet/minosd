@@ -221,6 +221,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		Log:             log,
 		Apply:           applier,
 		Update:          updater,
+		Template:        templateOf(updater),
 		Upgrade:         upgrader,
 	})
 	if err != nil {
@@ -239,6 +240,9 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		Client: leases, Name: kube.Lease, Identity: identity,
 		OnWaiting: waitingLog(log),
 		OnLost:    lostLog(log),
+		// A pod that no longer runs what its Deployment says (the mode was
+		// switched, or it took an agent update) gives the Lease up for good.
+		Retired: agent.Retired,
 	}
 	learner := newLearner(agent.Status, log)
 	return runPod(ctx, learner.Run, holder, func(leading context.Context) {
@@ -322,6 +326,17 @@ func upgraderFor(mode string, build func() (run.Upgrader, error)) (run.Upgrader,
 		return nil, nil
 	}
 	return build()
+}
+
+// templateOf is the agent's read of its own Deployment's mode: the
+// manage build's updater reads it; nothing in the observe mode.
+func templateOf(updater run.Updater) func(context.Context) (bool, error) {
+	if m, ok := updater.(interface {
+		RunsManage(context.Context) (bool, error)
+	}); ok {
+		return m.RunsManage
+	}
+	return nil
 }
 
 // reporter is what a term of the Lease runs: *run.Agent.

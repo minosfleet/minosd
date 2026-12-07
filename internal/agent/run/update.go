@@ -10,11 +10,12 @@ import (
 
 // Updater is the agent update of the manage build (cmd/minosd-agent,
 // manage_on.go, over internal/agent/apply): it reads the image of the
-// agent's own container, and changes it to an image the hub offers, or
+// agent's own pod, and changes the image of its own container to an image the hub offers, or
 // refuses with a word of a closed list. The observe build has none: its
 // agent says no image and takes no update.
 type Updater interface {
-	// Image reads the image the agent runs from its own Deployment.
+	// Image reads the image the agent runs: its own pod's, once its
+	// Deployment is read as attach's.
 	Image(ctx context.Context) (string, error)
 	// Update changes the image of the agent's own container to image,
 	// whose signature bundle the hub relayed; refused is "" when the change
@@ -57,7 +58,7 @@ func (a *Agent) ownImage(ctx context.Context) string {
 	defer cancel()
 	image, err := a.cfg.Update.Image(rctx)
 	if err != nil {
-		a.log.Warn("agent: the image of the agent's own Deployment could not be read; the hub is told none and offers no update", "error", err.Error())
+		a.log.Warn("agent: the image of the agent's own pod could not be read; the hub is told none and offers no update", "error", err.Error())
 		return ""
 	}
 	return image
@@ -70,17 +71,20 @@ func (a *Agent) update(ctx context.Context, offer linkclient.UpdateOffer) {
 		refused = a.cfg.Update.Update(ctx, offer.Image, offer.Bundle)
 	}
 	if refused == "" || refused == UpdateUnknown {
-		// This process is replaced: from now on it says no image, takes no
-		// update and asks for no apply request, so that neither its word
-		// nor a run of its own outlives the change.
+		// This process serves no more: it takes no update and asks for no
+		// apply request, and once its report is taken or dropped it ends
+		// its term and gives the Lease up for good (retireDue), so that
+		// neither its word nor a run of its own outlives the change and a
+		// pod of the Deployment's current template, or one of the old image
+		// still running, serves.
 		a.updated = true
 	}
 	switch refused {
 	case UpdateUnknown:
-		a.log.Warn("agent: an agent update was asked of the cluster and whether the image changed is not known (its answer was lost or not the one expected), so nothing is reported and nothing more is taken until this pod is replaced or restarted", "request", offer.Request, "image", offer.Image)
+		a.log.Warn("agent: an agent update was asked of the cluster and whether the image changed is not known (its answer was lost or not the one expected), so nothing is reported, nothing more is taken, and this pod gives the agent's Lease up for good to another pod", "request", offer.Request, "image", offer.Image)
 		return
 	case "":
-		a.log.Info("agent: an agent update was taken: the image of the agent's own Deployment was changed, and this pod is replaced by one of the new image", "request", offer.Request, "image", offer.Image)
+		a.log.Info("agent: an agent update was taken: the image of the agent's own Deployment was changed; this pod serves no more and the pods are replaced by ones of the new image", "request", offer.Request, "image", offer.Image)
 	default:
 		a.log.Warn("agent: an agent update was refused; nothing was changed", "request", offer.Request, "image", offer.Image, "refused", refused)
 	}
