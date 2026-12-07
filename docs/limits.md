@@ -65,7 +65,11 @@ virtual machines; larger clusters only in tests.
 - A revert makes a new version and removes a value from the machines
   only in narrow cases.
 - An apply request ends failed when the agent's pod running it stops; ask
-  again. Upgrade requests are taken over.
+  again. Upgrade requests are taken over: when the agent cannot report
+  for a while (a control plane's API server restarting under its pod),
+  its session stops the run at a fence and the next session takes it over
+  from its last report, about three minutes later. The agent's log says
+  "stopped at its fence", not that the request ended.
 
 ## What leaves a cluster
 

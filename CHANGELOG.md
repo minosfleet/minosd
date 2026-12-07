@@ -23,6 +23,9 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- The agent's log no longer says an upgrade request ended (canceled)
+  when its session stopped the run at a fence; it says so, and the next
+  session takes the request over.
 - An upgrade request called off while Talos pulls the installer, or while
   a machine's node is cordoned, now ends `canceled`, not `failed` with
   `pullFailed` or `cordonFailed`. A cordon whose answer the call-off cut
