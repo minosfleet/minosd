@@ -185,8 +185,8 @@ type talosClient struct {
 // file at path. The file is read once: the certificate in it is short-lived
 // and renewed by the cluster, so a reader is opened for one pass and closed
 // after it. The file is never written or created. The reader reaches
-// Talos through the context's own endpoints and, beside them, the control
-// planes' addresses learned (ClientOptions); learned may be nil.
+// Talos through the context's own endpoints and, beside them, the
+// API servers' addresses learned (ClientOptions); learned may be nil.
 func OpenTalos(ctx context.Context, path, contextName string, learned *TalosEndpoints) (TalosReader, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {

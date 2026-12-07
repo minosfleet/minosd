@@ -112,7 +112,7 @@ func TestEveryTalosClientDialsTheLearnedAddresses(t *testing.T) {
 		"client.New": 4,
 	}
 	got := map[string]int{}
-	var learnerSet, syncSet, learnerRuns bool
+	var learnerSet, syncSet, learnerRuns, learnerFollows bool
 	for _, wf := range files {
 		pkg := filepath.Base(filepath.Dir(wf.name))
 		if filepath.Dir(wf.name) == "." {
@@ -148,6 +148,9 @@ func TestEveryTalosClientDialsTheLearnedAddresses(t *testing.T) {
 				if name == "runPod" && pkg == "minosd-agent" {
 					learnerRuns = len(n.Args) > 1 && text(n.Args[1]) == "learner.Run"
 				}
+				if name == "newLearner" && pkg == "minosd-agent" {
+					learnerFollows = len(n.Args) > 0 && text(n.Args[0]) == "agent.Status"
+				}
 			case *ast.CompositeLit:
 				for _, e := range n.Elts {
 					kv, ok := e.(*ast.KeyValueExpr)
@@ -182,6 +185,9 @@ func TestEveryTalosClientDialsTheLearnedAddresses(t *testing.T) {
 	}
 	if !learnerRuns {
 		t.Error("the pod does not run the learner (runPod is not given learner.Run)")
+	}
+	if !learnerFollows {
+		t.Error("the learner does not follow this process's agent (newLearner is not given agent.Status)")
 	}
 }
 
