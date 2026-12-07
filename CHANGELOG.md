@@ -5,469 +5,189 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
-- A Kubernetes upgrade's try that clearly cannot run is now taken back
-  before the end of its window (ten minutes on a control plane, five on a
-  worker's kubelet), where the agent can still act: the controller
-  manager, the scheduler and the kubelet on any cluster, and the API
-  server on a cluster with several control planes. On a single control
-  plane the API server's change still waits for Talos's window: the agent
-  loses its Lease about 20 seconds after the API goes down, before a
-  crash can be read, and a fenced agent changes nothing. While a try is
-  pending the manage agent reads from Talos a closed list of signals of
-  the changed component, each of this try: a static pod's container of
-  the target image restarted at least twice, its last exit failed,
-  waiting with `CrashLoopBackOff` or `RunContainerError`; one waiting
-  with `InvalidImageName` or `ErrImageNeverPull`; the kubelet service
-  `Failed` on two reads in a row after its image changed. On one, it
-  applies the machine's configuration from before the try without a
-  reboot and the machine ends `failed` with the new reason
-  `rolledBackEarly` (the request `gateFailed`). When Talos does not take
-  that apply, the machine is read again and, if it is not running its
-  configuration from before, the try's window is waited out: seen back
-  during the wait it ends `tryRolledBack`, otherwise the new reason
-  `rollbackUnconfirmed`. A machine read running its configuration from
-  before ends `configChanged` when it keeps another one. A signal already
-  present at the watch's first read counts only when it grows, so an
-  adopted try may wait for the window. Pull errors, a pod that is not
-  Ready, or a status Talos stopped refreshing still wait for the window.
-  Only the API server on a single control plane (the case not covered) and
-  a worker's kubelet were tried on a stand.
-- A Kubernetes upgrade request now ends as `talosctl upgrade-k8s` ends:
-  once every machine is done, the manage agent syncs the cluster's
-  bootstrap manifests (kube-proxy, CoreDNS, flannel, their RBAC, the
-  kubelet bootstrap token) from a control plane that runs the target, by
-  server-side apply with Talos's field manager and inventory, pruning what
-  Talos no longer renders, and waits for them to be ready. A later
-  `talosctl upgrade-k8s --to <version>` finds nothing to apply. The
-  request shows the step as `manifests`; in step mode it pauses before it
-  (`nextStep.part` `manifests`). A sync that fails leaves the machines
-  upgraded and ends the request `failed` with the new reason
-  `manifestsSyncFailed`; `talosctl upgrade-k8s --to <version>` finishes it.
-  The first sync brings everything Talos changed since the last one (a
-  newer flannel image, for example, which restarts its pods), takes back
-  fields Talos sets that were changed by hand (CoreDNS's replicas), and
-  deletes what Talos no longer renders and carries Talos's inventory
-  annotation, never a CustomResourceDefinition. An object in the inventory
-  without the annotation (Talos itself lists existing objects so on
-  clusters born before Talos 1.13) is kept and ends the request with
-  `manifestsNotOwned`; `talosctl upgrade-k8s --to <version>` deletes it,
-  and keeps it with `--manifests-no-prune`. What a sync
-  leaves (Talos's annotation and field manager on the objects it took
-  over, the inventory ConfigMap, a kube-proxy image set where it was
-  unset) stays after detach, as after `talosctl upgrade-k8s`.
-- A control plane whose kube-proxy image is not set in its configuration
-  now gets it set to `registry.k8s.io/kube-proxy` at the target, as
-  `talosctl upgrade-k8s` sets it (it was left alone, so Talos kept
-  rendering kube-proxy at its own default version and the sync could not
-  run); a configuration that disables kube-proxy is left alone.
-- Before any machine changes, a Kubernetes request is refused when a
-  member runs Talos older than 1.13 (`talosTooOld`), when the manifests or
-  Talos's inventory hold objects of other kinds or namespaces than the
-  sync applies (`manifestsOutsideSync`: an inline manifest of a CNI, for
-  one; upgrade such a cluster with `talosctl upgrade-k8s`), when the
-  sync would delete a CustomResourceDefinition (also
-  `manifestsOutsideSync`), when the control planes render different
-  objects (`manifestsDiffer`: one without the Talos API access document,
-  for one), and, on a
-  minor step, when the target removes flags, admission plugins or API
-  versions the cluster uses (`removedFlagsInUse`,
-  `removedKubeletFlagsInUse`, `removedApisInUse`), the checks of
-  `talosctl upgrade-k8s`. The step from 1.37 to 1.38 is refused
-  (`pathRefused`) until the agent's library knows it.
-- The manage mode grants what the sync needs and no more: its ClusterRole
-  writes ClusterRoles and ClusterRoleBindings (with escalate and bind) and
-  CRDs (never deletes one), and a new Role and RoleBinding
-  `minosd-agent-manage` in `kube-system` write ConfigMaps, Secrets,
-  ServiceAccounts, Services, Deployments and DaemonSets there and update
-  Talos's inventory ConfigMap alone. These rights are close to
-  cluster-admin; the plan of `minosctl manage on` and the console say so
-  before the owner answers. `minosctl manage off` and detach remove all of
-  them, the bindings first; a `manage on` whose Deployment fails, cannot
-  be read back or reads back otherwise takes back the rights it created
-  and puts back those it changed. A detach by an earlier `minosctl` leaves
-  the Role and RoleBinding in `kube-system`: `kubectl --context
-  KUBE_CONTEXT -n kube-system delete rolebinding,role -l
-  app.kubernetes.io/managed-by=minosctl --field-selector
-  metadata.name=minosd-agent-manage` removes them.
-- API: `UpgradeRequest.manifests` (read-only), the step part `manifests`,
-  the reason `manifestsSyncFailed`, and new words for machines and
-  refusals; all additions to open enums.
+### Upgrades
 
-- Upgrade requests can run in steps. Made with `pauseAfterEachStep`, a
-  request pauses after every step that ended done and names the next one
-  (`nextStep`); `resume` lets exactly one step run. A step is one machine
-  for a Talos upgrade; for Kubernetes, one machine's kubelet with its
-  drain and uncordon, and, where the control planes' static pods move
-  first, one step per control plane for them. Workers go one at a time in
-  step mode. `POST .../upgrade-requests/{id}/pause` pauses a running
-  request after the step under way, before the next begins, and
-  `POST .../upgrade-requests/{id}/run-without-pauses` runs the rest
-  without pauses. While paused no node is cordoned by the request and no
-  change is under way, and nothing ends a pause by time: a paused request
-  no longer fails `agentLost` ten minutes after its agent went quiet; a
-  new session of the agent takes it over, still paused. Step mode needs an
-  agent of this release (409 `agentCannotStep` otherwise).
-- The console upgrades Kubernetes as well as Talos: the upgrade wizard
-  asks what to upgrade first, offers the Kubernetes versions the hub
-  gives, says which checks the agent runs (removed APIs and flags on a
-  minor step, and the images' signatures),
-  and leaves out the options of a Talos upgrade. Its Options
-  step chooses the pauses: none, after the first worker, or after every
-  step. An upgrade's page has Pause after this machine (after this step
-  for Kubernetes), Continue, which names the step it runs, and Run the
-  rest without pauses; a request paused between steps says that no node is
-  cordoned and nothing is under way. A Kubernetes request that ended done
-  without the agent's sync of the manifests (an agent of an earlier
-  release) shows the `talosctl upgrade-k8s --to` command that syncs them.
-  A machine that says `cordonKept` is shown as a node that may be left
-  cordoned, with `kubectl get node` and `kubectl uncordon`.
+- Kubernetes upgrades from the hub: an upgrade request of kind
+  `kubernetes` moves each machine's API server, controller manager,
+  scheduler, kube-proxy field and kubelet to a newer patch or the next
+  minor, control planes first, each change in Talos's try mode and kept
+  only after its health gates pass. Nothing is installed or rebooted.
+- In the manage mode, whoever controls the hub can now also move a
+  cluster's Kubernetes components to a newer version, restarting them and
+  draining nodes.
+- A Kubernetes request ends as `talosctl upgrade-k8s` does: the agent
+  syncs the bootstrap manifests (kube-proxy, CoreDNS, flannel, their
+  RBAC), and a later `talosctl upgrade-k8s --to <version>` finds nothing
+  to apply. If the sync fails, the machines stay upgraded and that command
+  finishes it.
+- The sync brings Talos's changes since the last sync (a newer flannel
+  restarts its pods), takes back hand edits to fields Talos sets (CoreDNS
+  replicas), and deletes only objects that carry Talos's inventory
+  annotation, never a CustomResourceDefinition. What it leaves stays after
+  detach, as after `talosctl upgrade-k8s`.
+- A control plane with no kube-proxy image set gets
+  `registry.k8s.io/kube-proxy` at the target, as `talosctl upgrade-k8s`
+  sets it.
+- A Kubernetes request is refused before any machine changes when a
+  member runs Talos older than 1.13, when the manifests hold objects the
+  sync does not apply (an inline CNI manifest, for one: use `talosctl
+  upgrade-k8s`), when control planes render different objects, or when the
+  target removes flags, admission plugins or APIs the cluster uses. The
+  step from 1.37 to 1.38 is refused for now.
+- Before any machine changes, the agent checks the signature of every
+  Kubernetes image: `registry.k8s.io` images signed by the Kubernetes
+  release, the kubelet from `ghcr.io/siderolabs/kubelet` signed by Sidero
+  Labs. Images from another repository (a mirror path, a private registry)
+  are refused, with no override; upgrade such clusters with `talosctl
+  upgrade-k8s`.
+- Limit: the check proves each tag resolves upstream to a signed digest.
+  It does not bind what a machine pulls (through its registry mirrors,
+  which an apply request can change), and an older signed image served
+  under the new tag would pass.
+- A Kubernetes try that clearly cannot run (a crash-looping component, a
+  bad image name, a failed kubelet) is taken back before Talos's window
+  ends. The API server of a single control plane still waits for the
+  window.
+- Step mode: a request made with `pauseAfterEachStep` pauses after every
+  step and names the next; Continue runs one step. A running request can
+  be paused, or told to run the rest without pauses. While paused nothing
+  is cordoned or under way, and a pause never times out.
 - Changed: a request that pauses after its first worker now ends there
-  (the next machine skipped, `unexpected`) when any machine of the
-  request keeps a cordon the agent could not give back (`cordonKept`,
-  `nodeReplaced`), instead of pausing with the node cordoned: a pause
-  holds no cordon. Uncordon the node by hand once checked and make the
-  request again.
-- Changed: a node an agent finds cordoned after a takeover from a report
-  that said `cordoning` (the answer to the earlier cordon was not heard)
-  is said `cordonKept`, not `cordonedBefore`, so that a later takeover
-  leaves it cordoned and pauses with it nowhere. On a machine found at
-  the version and on the only node that takes pods the node is not read,
-  and `cordonKept` may name a node that is not cordoned.
-- Changed: a new session of the agent that takes a request over now runs
-  every machine the earlier session left in a step to its end first,
-  before any machine not begun, whatever its place in the order; also in
-  requests without pauses. The agent's own machine stays last: when it is
-  the one left in a step, a request with pauses ends at its next pause
-  (`unexpected`).
-- The README, the concepts page, the FAQ, SECURITY.md and the API's own
-  description said that minosd runs no Talos upgrade and changes a cluster
-  only through an apply. In the manage mode the agent also runs Talos
-  upgrade requests, which drain and reboot machines, and updates itself:
-  the texts now say so.
-- `minosctl detach` said only that a copied agent certificate works for at
-  most six hours; it now also says that in that time it can make
-  credentials that last much longer, and to treat the cluster as
-  compromised.
-- Fixes for code scanning: `minosctl attach` writes the join token's
-  Secret with the JSON encoder (the bytes are the same for every name it
-  is given); a line number in an intent's refusal is bounded; the
-  console writes every "%" of a batch size with its space.
-- The manage agent reads a control plane's etcd and the other control
-  planes again right before it reboots it, after the hub took the report
-  that it is rebooting: a member that fell ill during that wait stops the
-  machine installed and not rebooted.
-- A reboot whose answer was lost is never asked again: the agent waits for
-  the machine's new boot. A reboot Talos refused is asked once more, and a
-  machine whose every reboot was refused gets its node back.
-- The agent numbers its reports of an upgrade request in each session, and
-  the hub keeps a report only when its number is higher than every one it
-  took: a late copy of an older report no longer moves a machine back (a
-  machine `rebooting` back to `installed` would be installed again by the
-  session that takes the run over).
-- A request the agent refused before any machine changed says why: the
-  API gives the agent's word as `refusedBecause` (a read-only field), also
-  when the refusal was decided on no machine, and the console says it.
-- The agent uncordons only the Kubernetes Node it cordoned, by its UID. A
-  Node made again at the machine's address keeps its cordon
-  (`nodeReplaced`), and so does one an earlier agent cordoned in a run this
-  one takes over (`cordonKept`); the console names the `kubectl uncordon`
-  to run once checked.
-- A late call of the fence's timer no longer cuts an upgrade run that a
-  report taken had just renewed.
-- The hub brings its own agent images: a hub of a release hands out
-  `ghcr.io/minosfleet/minosd-agent` and `minosd-agent-manage` of its own
-  version, by digest, once it has resolved their tags and checked their
-  signatures itself with the agent's checks (this project's release
-  workflow at that tag, the signed name and version). Until then it makes
-  no attach link and offers no agent update, and says why. The settings
-  `agent-image` and `agent-manage-image` now override; a new
-  `agent-registry` names a mirror. An override of an older release than
-  the hub is handed out and warned about in the log and on the console's
-  Agent card.
-- The chart of a release no longer names the agent images; the new value
-  `hub.agentRegistry` names a mirror.
-- `GET /api/v1alpha1/agent-images` has a new read-only field,
-  `olderSettings`.
-- Upgrade requests have a second kind, `kubernetes`: it changes the image
-  fields of each machine (the kubelet, and on a control plane the
-  apiserver, controller manager and scheduler), installs nothing and
-  reboots nothing, and leaves the bootstrap manifests to `talosctl
-  upgrade-k8s --to <version>`. The manage agent of this release runs it;
-  the hub refuses such a request with the conflict
-  `agentCannotUpgradeKubernetes` for an agent that has not said it runs
-  them, and never gives one to it. The hub
-  judges one from the cluster's view first, with the new rules
-  `versionsUnknown`, `wouldDowngrade`, `skipsMinor`, `talosNotSupported`
-  and `controlPlanesFirst`, and refuses the options of kind talos for it
-  (`talosOnly`).
-- `GET .../upgrade-targets?kind=kubernetes` lists at most two Kubernetes
-  versions (the newest patch of the next minor and of the running one),
-  from the Kubernetes project's release markers (`source: release`) or
-  the versions file, with the same checks read for that kind; the answer
-  says its `kind`. New words in open enums: `talosOnly` and the rules
-  above, `agentCannotUpgradeKubernetes`, `skipsMinor`, `release`,
-  `removedApis`, `removedFlags`, `imageSignatures`.
-- The link's Hello has a new field, `upgrade_kubernetes`, which the
-  manage agent of this release sets.
-- The manage agent runs upgrade requests of kind `kubernetes`. It checks
-  the whole request first (every machine's Talos supports the version,
-  one minor at most from the lowest version any component or kubelet
-  runs, no machine runs a newer one, a control plane left out of the
-  request already runs it, each image named by a version tag). Then, per
-  machine, control planes first and the agent's own machine last, it
-  pulls the images and moves the API server, the controller manager, the
-  scheduler, the kube-proxy field and the kubelet, each as one change of
-  the machine's configuration in the field it holds, keeping the image's
-  registry and repository and a kubelet's `-fat` or `-slim`. Each change
-  is tried in Talos's try mode and kept only after its static pod, or the
-  kubelet and its Node, run the version and every health gate passed; a
-  gate that does not pass leaves the change to Talos, which takes it back,
-  and the request ends `gateFailed`. New machine states: `pullingImages`,
-  `upgradingApiServer`, `upgradingControllerManager`,
-  `upgradingScheduler`, `settingKubeProxy`, `upgradingKubelet`; new
-  reasons: `controlPlanesFirst`, `configUnread`, `imageNotSet`,
-  `imagePinned`, `imageNotBuilt`, `tryPending`, `configChanged`,
-  `configLocked`, `applyRefused`, `tryRolledBack`, `rollbackNotSeen`,
-  `apiServerBehind`. A machine's `fromVersion` in such a request is its
-  lowest Kubernetes version. Objects of APIs the version removes are not
-  checked (the upgrade targets' `notChecked` said the agent would). In the
-  manage mode whoever controls the hub can now also move a cluster's control-plane static pods, kube-proxy
-  field and kubelets to a newer Kubernetes version of the same or the next
-  minor, restarting them and draining nodes. A try left pending by a lost
-  Lease is judged at its own field: kept by the same pod, waited out and
-  made again by another, which refuses a machine that keeps no
-  configuration since its boot (`tryPending`). With the drain, a node whose kubelet was tried
-  and did not stay stays cordoned, and the agent's log names the
-  `kubectl uncordon` command.
+  when a node keeps a cordon the agent could not give back. Uncordon it by
+  hand once checked, and make the request again.
+- Changed: an agent that takes a request over finishes the machines left
+  mid-step first. Its own machine still goes last.
+- The agent uncordons only the Node it cordoned, by its UID. A Node made
+  again at the same address, or one an earlier agent cordoned, stays
+  cordoned, and the console names the `kubectl uncordon` to run.
+- A request refused before any machine changed now says why, in the API
+  (`refusedBecause`) and the console.
+- The upgrade and apply gates ask each control plane's API server
+  (`/readyz`) instead of trusting Talos's pod status, which goes stale
+  while the API server is down. The agent's token goes only to a
+  control-plane Node presenting the API server's certificate.
+- A control plane's etcd is read again right before its reboot; a reboot
+  whose answer was lost is never asked again.
+
+### The agent
+
+- The agent runs as two pods on one Lease: one reports, the other stands
+  by and takes over through a reboot or drain of one machine. They prefer
+  different machines and control planes and tolerate the control-plane
+  taint; there is no PodDisruptionBudget, so the agent never blocks a
+  drain. An apply request whose pod ends fails; ask again.
 - A restart, rollout or drain of the agent's pod no longer leaves the
-  cluster without reports for about 90 seconds: a pod that gives up the
-  agent's Lease without a goodbye ends its session at the hub with a new
-  link call, `HandOver`, and the next pod is granted a session at once.
-  It is not a goodbye; the cluster is shown as it was.
-- Before any machine changes, the manage agent checks the signature of
-  every Kubernetes image a request sets, offline against the Sigstore
-  root built into it: kube-apiserver, kube-controller-manager,
-  kube-scheduler and kube-proxy from `registry.k8s.io` signed by the
-  Kubernetes project's release identity, the kubelet from
-  `ghcr.io/siderolabs/kubelet` signed by Sidero Labs, each resolved to its
-  digest and the signature tied to that digest. An image of another
-  repository (a mirror's path or a private registry in the machine's
-  configuration) is refused `imageRepositoryNotChecked`; a tag the
-  registry does not have `imageNotFound`; a registry that does not answer
-  within a minute `imageRegistryUnreachable`; and a signature that is
-  missing, does not verify, is another identity's or names another image
-  `imageSignatureMissing`, `imageSignatureInvalid`, `imageSignerOther` or
-  `imageSignatureOtherImage`, which end the request `signatureRefused`.
-  Every distinct image the plan names is checked, also a field already at
-  the target, and so is the kube-proxy image of every control plane the
-  manifests sync may read (one the request leaves out, one done before a
-  takeover, and each of a request that only syncs); a field's change
-  applies only an image the check passed, and the sync refuses a rendered
-  kube-proxy image the check did not pass (`imageRepositoryNotChecked`,
-  a new value of the sync's reasons). A call-off during the check ends
-  the request `canceled`; every answer of a registry is cut at 128 KiB
-  whatever size it says. There is no override; `talosctl upgrade-k8s`
-  upgrades such a cluster. The seven words are new values of the machine
-  reasons' open enum. Two limits follow: a
-  request with a machine already at the target whose image is of another
-  repository (a mirror's path) is refused whole, and a request that only
-  syncs the manifests (every machine at the target) needs the registries
-  too. What this proves: the request names only the five upstream
-  repositories and each tag resolves upstream to a digest signed by the
-  Kubernetes release or Sidero Labs. It does not tie
-  what a machine pulls to that digest: the machine pulls the tag, through
-  its configuration's registry mirrors (which an apply request in the
-  manage mode can change) and Talos's `ImageVerificationConfig`, off by
-  default. A signature binds a digest, not a version, so an older signed
-  image served under the new tag passes, and the static pods' gates read
-  only the image's name. Every takeover checks again: a registry or its
-  signatures away then ends a half-done rollout `machineFailed` (a
-  machine not begun is skipped, the one the word is on with the word,
-  the others `halted`; a worker in its kubelet step ends failed `halted`;
-  the word reaches `refusedBecause` only when nothing had changed, and is
-  otherwise in the agent's log). The upgrade targets' `notChecked`
-  `imageSignatures` is now the agent's.
-- The gates of an upgrade request no longer take a control plane's API
-  server as up because Talos's status of its static pod says Ready:
-  Talos keeps that status when it cannot read a new one, which happens
-  while the API server is down. The manage agent now asks the API server
-  itself, `GET /readyz` at the address it names the machine by and the
-  port of its configuration, with its service account token and the
-  cluster CA; only a 200 passes, and the status can still refuse. The
-  token goes only to a machine whose Node carries the label
-  `node-role.kubernetes.io/control-plane` and to a certificate with the
-  API server's subject (`CN=kube-apiserver, O=kube-master`), both
-  checked before anything is sent. Its log names the class of an answer
-  that is not ready, never what the server sent: `refused` (nothing
-  listens), `timeout` (no answer in time), `unreachable` (any other
-  failure to connect, such as a host-unreachable or administratively
-  prohibited ICMP message; a port-unreachable reject or a reset gives
-  `refused`), `tls` (the certificate does not chain to the cluster CA or
-  does not name the address, or the peer speaks no TLS), `notAPIServer` (a certificate of
-  the cluster CA for the address whose subject is not the API server's),
-  `notControlPlaneNode` (no Node with the control-plane role has the
-  address as its InternalIP, or the Nodes could not be read),
-  `status <code>` (any answer but 200), `portUnread`, `canceled`,
-  `address` and `unknown`.
-- The gates of an apply request now read a control plane's API server
-  the same way: Talos's status of its static pod Ready and `GET /readyz`
-  answering 200 at the address the agent names the machine by and the
-  port of its configuration, the Node's control-plane role read first and
-  the certificate's subject checked, with the same classes in the log
-  (`apply:` instead of `upgrade:`). A failure keeps its gate,
-  `apiServerNotReady`.
-- The agent reaches Talos while the cluster's DNS is down. Each of its
-  pods, whether or not it holds the Lease, reads the API servers'
-  addresses from Talos at its start and every three minutes (the
-  resource `Endpoints.kubernetes.talos.dev` `kube-apiserver` only, never
-  the members, which are each machine's own words), and every Talos
-  client of the agent dials them beside `talos.default`, at port 50000,
-  and spreads its calls over all that answer; the agent's client verifies
-  each against the Talos CA of its credential, by the address dialled.
-  They stay in the pod's memory; a read that fails keeps them; a stopped
-  agent reads none.
-  Before, a cluster whose CoreDNS pods were all on one unreachable machine
-  showed its agent stale although every control plane answered. A pod that
+  cluster without reports for about 90 seconds.
+- The agent reaches Talos while the cluster's DNS is down, at the API
+  servers' addresses on port 50000 beside `talos.default`. A pod that
   starts while DNS is already down still waits for it.
+- The manage mode now holds rights close to cluster-admin, for the
+  manifests sync: ClusterRoles and bindings (with escalate and bind),
+  CRDs (never deleted), and a Role in `kube-system`. `minosctl manage on`
+  and the console say so first; `manage off` and detach remove all of it.
+- A manage agent whose Deployment no longer runs the manage mode stops
+  acting in it within about 30 seconds.
+- An agent update ends done only when a pod of the new image reports; a
+  new pod counts as available after 30 seconds; an update is refused when
+  the Deployment names another image than the agent's pod runs.
+
+### The hub
+
+- The hub hands out the agent images of its own release, by digest, after
+  checking their signatures. Until then it makes no attach link and offers
+  no agent update, and says why. The image settings are now overrides; an
+  override older than the hub is warned about in the log and the console.
+- New setting `agent-registry` (chart: `hub.agentRegistry`) names a mirror
+  for the agent images. The chart no longer names the images.
+- `GET .../upgrade-targets?kind=kubernetes` lists at most two Kubernetes
+  versions, from the Kubernetes release markers or the versions file.
+
+### The console
+
+- The upgrade wizard upgrades Kubernetes as well as Talos, says which
+  checks the agent runs, and chooses the pauses: none, after the first
+  worker, or after every step.
+- An upgrade's page has Pause after this machine, Continue and Run the
+  rest without pauses. A node that may be left cordoned is shown with the
+  `kubectl get node` and `kubectl uncordon` commands.
+- A Kubernetes request done by an earlier agent, without the manifests
+  sync, shows the `talosctl upgrade-k8s --to` command that finishes it.
+- After a failed agent update, the command that puts the previous image
+  back is shown also when the cluster is connected.
+
+### minosctl
+
+- `minosctl manage on` and `manage off` wait up to five minutes until every
+  agent pod runs the new template; otherwise they fail and name what is
+  left and the `kubectl` commands to look.
+- `minosctl detach` says that a copied agent certificate can mint
+  credentials that last much longer than six hours: treat the cluster as
+  compromised.
+
+### API
+
+- New: upgrade request kind `kubernetes`, `pauseAfterEachStep`, `nextStep`,
+  the `pause` and `run-without-pauses` actions, `manifests`,
+  `refusedBecause`, and `olderSettings` on `GET /agent-images`. All new
+  words are additions to open enums.
+
+### Fixes
+
+- A late copy of an older upgrade report no longer moves a machine back,
+  and a late fence timer no longer cuts a run that was just renewed.
 - After a Busy answer the agent says Hello again within 10 seconds, not
-  30: a pod that took the Lease from one that stopped hard gets its
-  session sooner after the old one ends.
-- The agent runs as two pods of one identity: the one that holds the
-  agent's Lease reports, the other stands by and reads only the API
-  servers' addresses from Talos. When the holder ends, the next pod to ask
-  takes the Lease, so the agent keeps reporting through a reboot or a
-  drain of one machine. The Deployment updates with a rolling update (a
-  new pod before an old one goes) instead of Recreate, prefers to put the
-  two pods on different machines and on control planes, and tolerates a
-  control plane's taint `node-role.kubernetes.io/control-plane` in both
-  modes. These are preferences read when a pod is placed: nothing spreads
-  the pods again later, and both can end on one machine. There is no
-  PodDisruptionBudget, so the agent never blocks a drain. An apply request
-  whose pod ends does not survive the hand-over: it fails, and you ask
-  again. A stopped agent (revoked, its certificate ended) stops both pods.
-- An agent says the image of its own pod in its Hello, not the image of
-  its Deployment: during a rolling update an old pod that takes the Lease
-  says the old image, so an agent update ends `done` only when a pod of
-  the new image reports.
-- A new agent pod counts as available after it has run for 30 seconds
-  (`minReadySeconds`), so an image that ends soon after its start leaves
-  the old pods running.
-- A manage agent whose Deployment no longer runs the manage mode
-  (`minosctl manage off`, or `agent.yaml` applied by hand) stops acting in
-  that mode within about 30 seconds: it takes no request, ends its runs as
-  at a stop, and gives the agent's Lease up to a pod of the new template.
-  The pod that made an agent update does the same once it has reported.
-- `minosctl manage on` and `manage off` wait, at most five minutes, until
-  every agent pod runs the template they wrote and no pod of an earlier one
-  is left, and say the switch is done only then; otherwise they fail,
-  naming what is left and the `kubectl` commands to look and to wait.
-- An agent update is refused `deploymentChanged` when the agent's
-  Deployment names another image than the agent's own pod runs (a rollout
-  under way, or a change of yours).
-- After an update that failed because no agent of the new image came back,
-  the console shows the command that puts the previous image back also
-  when the cluster is connected: the old pods run on and report.
+  30.
+- Code scanning findings fixed in `minosctl attach`, intent refusals and
+  the console.
+
+### Documentation
+
+- The README, the FAQ, SECURITY.md and the API description no longer say
+  that minosd runs no upgrades: in the manage mode the agent upgrades
+  Talos and Kubernetes, drains and reboots machines, and updates itself.
+- The user documentation is rewritten short: README and six pages
+  (install, attach, manage, hub, limits, faq); docs/agent.md moved to
+  docs/manage.md.
 
 ### Upgrade notes
 
+- Update every hub process before the agents. An earlier hub refuses this
+  agent's new reports, does not know the hand-over between pods, and on
+  schema 33 fails every apply poll while a Kubernetes request is pending.
+  Run every hub of one store on this release before you use step mode.
+- The store's schema moves to version 35 at the hub's start.
+- Run `minosctl manage on` with this release's `minosctl` on every cluster
+  in the manage mode before you update its agent from the console.
+  Without it, Kubernetes requests are refused `rightsMissing`, an agent
+  update ends `imageUnknown` or `notBack`, and on a cluster switched to
+  the manage mode before its ClusterRole existed every apply request
+  stops with `notControlPlaneNode`.
 - An attached cluster keeps one agent pod until its Deployment is applied
-  again: run `minosctl attach` again on a cluster in the observe mode, or
-  `minosctl manage on` on one in the manage mode (or apply `agent.yaml` or
-  `manage.yaml` again with `kubectl apply --server-side
-  --field-manager=minosctl`). An agent update from the console changes
-  only the image and keeps one pod.
-- A manage agent reads its own pod to say its image, by the pod's name
-  and UID that its Deployment gives it, on the manage ClusterRole's right
-  to list pods. On a cluster switched to the manage mode before that
-  ClusterRole or those names existed, the agent says no image and an
-  agent update from the console is refused `imageUnknown` until
-  `minosctl manage on` is run again.
-- Run `minosctl manage on` with this release's `minosctl` before you
-  update a manage agent from the console to this release. A Deployment
-  switched to the manage mode by an earlier `minosctl` lacks the pod's
-  name and UID (or the ClusterRole's right to list pods): the new agent
-  then says no image, and the update ends `failed` (`notBack`) although
-  its pods run the new image.
-- "Apply `agent.yaml` or `manage.yaml` again" means the files this
-  release's `minosctl attach` writes, with this release's images. An
-  earlier agent image written into the new manifest runs earlier code as
-  two pods, which that code was not made for.
-- The agent now also connects to the API servers' addresses on port
-  50000, beside the Service `talos.default` (whose backends Talos takes
-  from the same resource). An egress rule of your own for the agent's pods that allows
-  only the Service must allow these too; otherwise the agent works as
-  before and still needs the cluster's DNS.
-
-- The manage agent's pod must reach every control plane, at the address
-  the agent names it by, on the API server's port (6443 unless the
-  configuration says otherwise) for its upgrade and apply gates, and each
-  control plane's Node must carry the label
-  `node-role.kubernetes.io/control-plane`; otherwise every upgrade and
-  apply request stops before any machine changes, and the agent's log
-  names the class (a firewall that rejects gives `unreachable` or
-  `refused`, one that drops `timeout`). An upgrade request, or an apply
-  request with a control plane to change, ends its first machine
-  `notHealthyBefore` (an apply with the gate `apiServerNotReady`); an
-  apply request with only workers to change skips them
-  `controlPlanesUnhealthy`.
-- A cluster switched to the manage mode before the ClusterRole
-  `minosd-agent-manage` existed, whose agent was then updated from the
-  hub, has no right to list Nodes: with this release every apply request
-  stops before any machine changes, and the agent's log says
-  `notControlPlaneNode`. Run `minosctl manage on` again (or apply the
-  manage manifest again).
-- The manage agent's pod must reach `registry.k8s.io` (which redirects
-  to Google's Artifact Registry) and `ghcr.io` anonymously over HTTPS for
-  a Kubernetes upgrade request; an egress list that does not allow them
-  refuses every such request `imageRegistryUnreachable`.
-- The manage agent of this release needs `minosctl manage on` again (or
-  the manage manifest applied again) for its wider ClusterRole before it
-  runs a Kubernetes upgrade request; until then such a request is refused
-  `rightsMissing` before any machine changes. Talos upgrades do not need
-  it. Update the hub before the agent: a hub of an earlier release refuses
-  the agent's reports that carry the manifests step.
-- The store's schema moves to version 35 at the hub's start (the table of
-  upgrade requests gains the manifests step and two words, which SQLite
-  does by copying the table).
-- The store's schema moves to version 34 at the hub's start (two columns
-  of upgrade requests; the kind of an upgrade request may be `kubernetes`,
-  which SQLite does by copying the table of upgrade requests; a column of
-  clusters; then four columns of upgrade requests for step mode and a
-  column of clusters).
-- A hub process of an earlier release on schema 34 knows nothing of step
-  mode: a request it gives to the agent runs without the step mode's
-  pauses, and it ends a paused request `agentLost` ten minutes after its
-  agent went quiet. Run every hub process of one store on this release
-  before you use step mode.
-- Update every hub process before the agent: this release's manage agent
-  runs upgrades of Kubernetes, and a hub of an earlier release refuses its
-  reports that name the new states and reasons. A hub process of an earlier release on schema 33
-  fails every apply poll of a cluster while a request of kind
-  `kubernetes` is pending or sent there.
-- The hub reads `https://dl.k8s.io/release/stable-1.N.txt` (HTTPS) when
-  someone reads the Kubernetes upgrade targets: an egress rule of your own
-  must let it, or set `--kubernetes-release-url` to a mirror, or give the
-  hub `--talos-versions-file` as an object with a `kubernetes` list.
-  `--talos-versions-file` as a plain array still works and gives no
-  Kubernetes targets.
-- Update the hub before the agent. A hub of an earlier release refuses a
-  report of this agent that names a machine `nodeReplaced` or `cordonKept`:
-  the agent then calls the run off, no further machine is begun, and the
-  request ends `agentLost`. This hub takes the reports of an earlier agent
-  in the order they come, as before. A node an earlier agent cordoned in a run that an
-  agent of this release takes over stays cordoned (`cordonKept`).
-- An agent of this release talking to a hub of an earlier one: the hub
-  does not know the hand-over, and the next pod waits for its session
-  timeout, as before. Update the hub first.
+  again: `minosctl attach` again in the observe mode, `minosctl manage on`
+  in the manage mode, or this release's `agent.yaml` or `manage.yaml` with
+  `kubectl apply --server-side --field-manager=minosctl`. Never put an
+  earlier agent image into the new manifest.
+- A detach by an earlier `minosctl` leaves the manage Role and RoleBinding
+  in `kube-system`. Remove them with `kubectl --context KUBE_CONTEXT -n
+  kube-system delete rolebinding,role -l
+  app.kubernetes.io/managed-by=minosctl --field-selector
+  metadata.name=minosd-agent-manage`.
+- Egress of the agent's pods: the API servers' addresses on port 50000.
+  The manage agent also needs every control plane on the API server's port
+  (6443 unless configured otherwise), and `registry.k8s.io` and `ghcr.io`
+  over HTTPS for Kubernetes upgrades. Each control plane's Node must carry
+  `node-role.kubernetes.io/control-plane`, or every upgrade and apply
+  request stops before any machine changes.
+- Egress of the hub: `ghcr.io` at start (or name a mirror with
+  `hub.agentRegistry`, or set both images), and
+  `https://dl.k8s.io/release/stable-1.N.txt` for Kubernetes targets (or
+  set `--kubernetes-release-url`, or give `--talos-versions-file` an
+  object with a `kubernetes` list; a plain array still works and gives no
+  Kubernetes targets).
 - Leave `hub.agentImage` and `hub.agentManageImage` (or `agent-image` and
-  `agent-manage-image`) empty to hand out the images of the hub's release.
-  An upgrade with `--reuse-values` keeps the values of an earlier chart,
-  which named the agent images of its own release: the hub then hands out
-  those older images and warns. Upgrade with `--reset-then-reuse-values`,
-  and clear the two values if you set them yourself.
-- The hub now reads `ghcr.io` at its start (HTTPS): an egress rule of
-  your own must let it, or name a mirror with `hub.agentRegistry`, or set
-  the two images.
+  `agent-manage-image`) empty to hand out the hub's own images.
+  `--reuse-values` keeps an earlier chart's images: upgrade with
+  `--reset-then-reuse-values`, and clear the two values if you set them.
 
 ## 0.2.0-alpha.7
 
@@ -1014,7 +734,7 @@ The API is `v1alpha1` and may change between pre-releases.
 - Secrets are removed in the cluster with Talos's own redaction; other
   values leave in clear only on a reviewed allow-list generated from the
   Talos machinery's types, and otherwise as keyed digests whose key stays
-  in the cluster ([how minosd works](docs/concepts.md)).
+  in the cluster ([how minosd works](README.md#how-it-works)).
 - The hub checks every report and refuses one that holds key material. It
   keeps the history of changes of each cluster, and shows a silent agent as
   stale after two minutes and disconnected after three.
@@ -1040,7 +760,7 @@ The API is `v1alpha1` and may change between pre-releases.
 - The owner switches it on and off in the cluster, with `minosctl manage
   on` and `off` or with `manage.yaml`; the hub cannot. It runs a separate
   agent image; the observe image holds no code that applies a
-  configuration ([the manage mode](docs/agent.md#the-manage-mode)).
+  configuration ([the manage mode](docs/manage.md)).
 - An apply request applies the current intent to every machine or to
   chosen ones, when the cluster's setting `apply` is `onRequest`. The agent
   builds each configuration from the one the machine holds, applies it in

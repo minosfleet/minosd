@@ -19,7 +19,7 @@ func TestRepositoryLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A walk that found nothing would pass without checking anything.
-	for _, want := range []string{"README.md", "docs/README.md", "docs/concepts.md", "api/README.md", "web/README.md"} {
+	for _, want := range []string{"README.md", "docs/attach.md", "docs/hub.md", "api/README.md", "web/README.md"} {
 		found := false
 		for _, f := range res.Files {
 			found = found || f == want

@@ -99,7 +99,7 @@ The stand tests run attach, detach and the manage mode on real Talos
 clusters made for the purpose. They are not part of `make check`; the
 targets `stand-check`, `stand-e2e` and `stand-e2e-apply` in the
 [Makefile](Makefile) say what each needs, and
-[the stand test in CI](docs/design/stand-ci.md) runs one on a cluster in
+the stand test in CI (`build/stand/ci.sh`) runs one on a cluster in
 Docker when started by hand.
 
 - **Tests for every change.** A change in behaviour comes with a test that
@@ -134,7 +134,7 @@ and the table in `docs/adr/README.md` says so.
 | Path | What |
 |---|---|
 | [README.md](README.md) | What minosd is, its status and its main limits |
-| [docs/README.md](docs/README.md) | The documentation for the people who run the clusters, and the reference |
+| [docs/](docs/) | The documentation for the people who run the clusters |
 | [docs/limits.md](docs/limits.md) | Every stated limit, in one place |
 | [docs/adr](docs/adr/README.md) | Why minosd is built the way it is |
 | [docs/dependencies.md](docs/dependencies.md) | Every dependency, with its licence and health |

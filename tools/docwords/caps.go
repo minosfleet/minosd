@@ -1,0 +1,30 @@
+package docwords
+
+// Caps are the word caps of the documentation: about a fifth over each
+// page's size when the documentation was cut. A new page gets one here.
+// A page that grows past its cap is shortened, or its cap raised in a
+// reviewed change that says why.
+var Caps = map[string]int{
+	".github/pull_request_template.md":           100,   // 78 words
+	"CONTRIBUTING.md":                            1500,  // 1249 words
+	"README.md":                                  600,   // 491 words
+	"SECURITY.md":                                1400,  // 1129 words
+	"api/README.md":                              400,   // 297 words
+	"api/baseline/accepted-breaks.md":            350,   // 291 words
+	"deploy/helm/minosd/README.md":               1650,  // 1361 words
+	"docs/adr/README.md":                         5700,  // 4713 words
+	"docs/agent.md":                              50,    // 8 words
+	"docs/attach.md":                             2400,  // 1981 words
+	"docs/brand/README.md":                       300,   // 246 words
+	"docs/dependencies.md":                       2650,  // 2181 words
+	"docs/design/README-link-protocol.md":        21300, // 17733 words
+	"docs/design/agent-observe.md":               5100,  // 4215 words
+	"docs/faq.md":                                1100,  // 911 words
+	"docs/hub.md":                                2750,  // 2288 words
+	"docs/install.md":                            2500,  // 2054 words
+	"docs/limits.md":                             1400,  // 1149 words
+	"docs/manage.md":                             2750,  // 2263 words
+	"docs/release.md":                            600,   // 468 words
+	"internal/intent/validate/schemas/README.md": 200,   // 153 words
+	"web/README.md":                              400,   // 316 words
+}

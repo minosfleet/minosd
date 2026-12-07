@@ -25,6 +25,7 @@
 #                      a tag, or the built interface carries the development server
 #   make docs-links    fail if a relative link or #anchor in a Markdown file of the
 #                      repository does not resolve
+#   make docs-words    fail if a Markdown file is over its word cap or has none
 #   make ci-changes-test
 #                      the table test of tools/ci-changes.sh, which says which
 #                      groups of check a change needs
@@ -155,7 +156,7 @@ tar -xzf $(@D)/download.tar.gz -C $(@D) $(@F) || exit 1; \
 rm -f $(@D)/download.tar.gz
 endef
 
-.PHONY: check api-gen api-check api-lint api-breaking test test-tagged test-norace test-one test-pkg ci-lint docs-links
+.PHONY: check api-gen api-check api-lint api-breaking test test-tagged test-norace test-one test-pkg ci-lint docs-links docs-words
 
 # make check is the whole set, in five groups. CI runs each group as a job
 # of its own, in parallel, and tools/ci-changes.sh says which groups a change
@@ -184,7 +185,7 @@ CHECK_GROUPS := check-contract check-go check-stores check-web check-hub
 .PHONY: $(CHECK_GROUPS) ci-changes-test go-shard-test check-go-static check-go-tests check-go-shard print-go-shard-targets
 check: $(CHECK_GROUPS)
 
-check-contract: api-check api-lint api-breaking ci-lint docs-links ci-changes-test go-shard-test
+check-contract: api-check api-lint api-breaking ci-lint docs-links docs-words ci-changes-test go-shard-test
 
 # Node tools come from the committed lock file only, without install scripts.
 $(NODE_STAMP): $(API_DIR)/package.json $(API_DIR)/package-lock.json
@@ -353,6 +354,12 @@ test-pkg:
 docs-links:
 	go test -count=1 ./tools/doclinks
 
+# docs-words: fail when a Markdown file of the repository is over its word
+# cap or has none (tools/docwords/caps.go; ADRs after the cut: 360 words).
+# The generated attach inventory and CHANGELOG.md are not counted.
+docs-words:
+	go test -count=1 ./tools/docwords
+
 $(ACTIONLINT):
 	$(call fetch-tool,$(ACTIONLINT_URL),$(ACTIONLINT_SHA256))
 
@@ -466,7 +473,7 @@ commit-cost:
 	MINOSD_COMMIT_COST=1 go test -count=1 -v -run '^TestPublicationCost$$' ./internal/hub
 
 # A measurement, not a check: many clusters publishing snapshots at once into
-# one store under MINOSD_COMMIT_COST_DIR, the hub's capacity (docs/hub.md).
+# one store under MINOSD_COMMIT_COST_DIR, the hub's capacity.
 .PHONY: publish-load
 publish-load:
 	@df -T "$${MINOSD_COMMIT_COST_DIR:-$${TMPDIR:-/tmp}}" 2>/dev/null || df "$${MINOSD_COMMIT_COST_DIR:-$${TMPDIR:-/tmp}}"
@@ -1407,8 +1414,7 @@ stand-upgrade-after-detach:
 #
 #   make stand-faults STAND_114=<dir> TALOSCTL_114=<talosctl 1.14.x> [STAND_E2E=1.14] [KUBECTL=<binary>]
 #     the same run with three faults from outside between the first view
-#     and the detach (internal/attach/stande2e_faults_test.go,
-#     docs/design/faults-stand.md): the agent's pod deleted with no grace
+#     and the detach (internal/attach/stande2e_faults_test.go): the agent's pod deleted with no grace
 #     period, the hub stopped past the agent's longest backoff and started
 #     on the same store, the hub frozen with SIGSTOP. Each is followed by
 #     the checks that the view never went back, the agent enrolled once,
@@ -1417,8 +1423,7 @@ stand-upgrade-after-detach:
 #
 #   make stand-wipe STAND_114=<dir> TALOSCTL_114=<talosctl 1.14.x> [STAND_E2E=1.14] [KUBECTL=<binary>]
 #     the same run with the hub's store lost twice between the first view
-#     and the detach (internal/attach/stande2e_wipe_test.go,
-#     docs/design/wipe-stand.md): once with the link CA's files kept, once
+#     and the detach (internal/attach/stande2e_wipe_test.go): once with the link CA's files kept, once
 #     with them lost too. Each time the hub starts on an empty store, the
 #     cluster is detached with the owner's record and attached to the new
 #     hub, and the view the API shows must be the view before the loss,
@@ -1454,8 +1459,7 @@ E2E_KUBE_TO ?= v1.37.3
 E2E_KUBE_CUT ?=
 E2E_MINUTES := 60
 
-# The same run on a cluster made for it, for CI (build/stand/ci.sh,
-# docs/design/stand-ci.md):
+# The same run on a cluster made for it, for CI (build/stand/ci.sh):
 #   make stand-ci [STAND_CI_RUN=<id>] [STAND_PLANT=<plant>]
 #     creates the Talos cluster minosd-ci-<id> in Docker (talosctl 1.14 of
 #     this Makefile, the Talos image below by digest, one control plane and
@@ -1562,7 +1566,7 @@ stand-e2e: build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE)$(E2E_KUBE),ag
 
 # ---------------------------------------------------------------------------
 # Releases: the binaries, archives, checksums and SBOMs, built by goreleaser
-# (build/release/goreleaser.yaml, see docs/release.md).
+# (build/release/goreleaser.yaml).
 #
 #   make release-snapshot      build minosd, minosctl and
 #                              minosd-agent for linux/amd64, linux/arm64 and
@@ -1641,8 +1645,7 @@ release-reproducible: $(GORELEASER) $(SYFT) $(WEB_STAMP)
 release-publish: $(GORELEASER) $(SYFT) $(COSIGN) web-build
 	GORELEASER=$(CURDIR)/$(GORELEASER) SYFT=$(CURDIR)/$(SYFT) COSIGN=$(CURDIR)/$(COSIGN) build/release/goreleaser.sh publish
 
-# The images and the chart of a release (build/release/images.sh,
-# docs/release.md).
+# The images and the chart of a release (build/release/images.sh).
 #
 #   make release-images-snapshot  build the hub's image and both agent images
 #                                 (checked as image-build and agent-image-build

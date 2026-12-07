@@ -284,7 +284,7 @@ jobs:
 
   # Builds the release archives and SBOMs twice, the second time with an
   # empty Go build cache, and fails when they differ: the check behind the
-  # word "reproducible" in docs/release.md. Nothing is signed or published.
+  # word "reproducible". Nothing is signed or published.
   # It runs when the hub's group does: the archives hold the binaries.
   release-reproducible:
     name: make release-reproducible
@@ -297,7 +297,7 @@ jobs:
         with:
           persist-credentials: false
           # The history and the tags: the snapshot version is
-          # "<last tag>-snapshot.<commit>", as docs/release.md says.
+          # "<last tag>-snapshot.<commit>".
           fetch-depth: 0
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

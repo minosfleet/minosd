@@ -1,6 +1,6 @@
 # The end-to-end stand test: a Talos cluster in Docker made for the run, the
 # hub and the agent's own image from attach to detach, and the cluster
-# destroyed afterwards (make stand-ci; docs/design/stand-ci.md). It makes a
+# destroyed afterwards (make stand-ci; build/stand/ci.sh). It makes a
 # cluster on the project's machine each time (about four minutes there), so
 # it runs only when started by hand, before a merge that needs it.
 name: stand
