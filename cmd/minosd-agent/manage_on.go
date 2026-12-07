@@ -8,7 +8,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/minosfleet/minosd/internal/agent/apigate"
 	"github.com/minosfleet/minosd/internal/agent/apply"
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
@@ -33,60 +32,86 @@ const buildKind = "manage"
 // agent create, and the gates' read of a control plane's API server, asked
 // at its machine's address (readyz) once its Node is read as a control
 // plane's on the rights of the manage mode's ClusterRole. It runs the
-// apply requests the hub offers.
+// apply requests the hub offers. It is one call, held to that form by
+// TestNewEngineIsTheTestedConfig, so that what reaches the engine is what
+// engineConfig makes.
 func newEngine(log *slog.Logger) (run.Applier, error) {
-	// The gates' read of a control plane's API server, first, the same as
-	// the upgrade engine's: a test holds the command to it.
-	api, err := apiServerOf()
-	if err != nil {
-		return nil, err
-	}
+	return requestsOf(engineConfig(inClusterPod, log))
+}
+
+// enginePod is what only a pod gives the engine: the Events recorder, the
+// Kubernetes API's answer to the agent's own account, and the Nodes'
+// roles.
+type enginePod struct {
+	events  apply.Events
+	answers func(context.Context) error
+	roles   apply.Roles
+}
+
+// inClusterPod is the enginePod of the pod this process runs in.
+func inClusterPod() (enginePod, error) {
 	events, err := apply.InClusterEvents()
 	if err != nil {
-		return nil, err
+		return enginePod{}, err
 	}
 	clients, err := kube.InCluster()
 	if err != nil {
-		return nil, err
+		return enginePod{}, err
 	}
 	client, err := nodes.InClusterClient()
 	if err != nil {
-		return nil, err
+		return enginePod{}, err
 	}
 	roles, err := nodes.NewRoles(client)
 	if err != nil {
-		return nil, err
+		return enginePod{}, err
 	}
-	requests, err := apply.NewRequests(engineConfig(events, func(ctx context.Context) error {
+	return enginePod{events: events, roles: roles, answers: func(ctx context.Context) error {
 		// One authenticated request as the agent's account: its own Lease,
 		// which its Role lets it read.
 		_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
 		return err
-	}, api, roles, log))
-	if err != nil {
-		return nil, err
-	}
-	return requests, nil
+	}}, nil
 }
 
 // engineConfig is the apply engine's configuration as the command makes
-// it, from what only a pod has: the Events, the Kubernetes API's answer,
-// the read of a control plane's API server and the Nodes' roles
+// it: the gates' read of a control plane's API server first, the same as
+// the upgrade engine's (apiServerOf), then what only a pod has
 // (TestTheEngineAsksTheAPIServersThroughReadyz).
-func engineConfig(events apply.Events, answers func(context.Context) error, api apigate.Reader, roles apply.Roles, log *slog.Logger) apply.Config {
+func engineConfig(pod func() (enginePod, error), log *slog.Logger) (apply.Config, error) {
+	api, err := apiServerOf()
+	if err != nil {
+		return apply.Config{}, err
+	}
+	p, err := pod()
+	if err != nil {
+		return apply.Config{}, err
+	}
 	return apply.Config{
 		Open: func(ctx context.Context) (apply.Talos, error) {
 			return apply.OpenTalos(ctx, observe.MountedTalosConfig, "")
 		},
-		Events:     events,
-		APIAnswers: answers,
+		Events:     p.events,
+		APIAnswers: p.answers,
 		// A control plane's API server is asked at its machine's address
 		// (readyz, the gates), after its Node is read as a control plane's.
 		APIServer:   api,
-		Roles:       roles,
+		Roles:       p.roles,
 		Log:         log,
 		MaxMachines: run.MaxMachines,
+	}, nil
+}
+
+// requestsOf is the engine of cfg, or err.
+func requestsOf(cfg apply.Config, err error) (run.Applier, error) {
+	if err != nil {
+		return nil, err
 	}
+	requests, err := apply.NewRequests(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return requests, nil
 }
 
 // newUpdater is the agent update as the command runs it, in the manage

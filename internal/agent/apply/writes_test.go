@@ -179,7 +179,7 @@ func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 	}
 }
 
-// Talos, the engine's way to a machine, is observe's reads, four reads of
+// Talos, the engine's way to a machine, is observe's reads, five reads of
 // its own and Apply.
 func TestTheEnginesTalosIsTheReadsAndApply(t *testing.T) {
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedTypes | packages.NeedName, Dir: "."}, ".")

@@ -3,6 +3,8 @@
 // and reads whether it is Ready. It implements upgrade.Nodes, in the manage
 // build of the agent only, on the rights of the manage mode's ClusterRole:
 // nodes list and patch; pods list; pods/eviction create. Nothing more.
+// Roles is its read of a control plane's role for the gates of both
+// engines, the apply engine's included (nodes list only).
 //
 // A machine's node is the one Node whose InternalIP addresses hold the
 // machine's address (the node IP Talos gives the kubelet): no node, or more

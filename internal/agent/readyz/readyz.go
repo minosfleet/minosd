@@ -4,7 +4,8 @@
 // the cluster's CA that the pod mounts. Only the status code is read; the
 // body is never kept, logged or returned.
 //
-// It is in the manage build only: the upgrade engine's gates read it.
+// It is in the manage build only: the gates of the upgrade and apply
+// engines read it.
 package readyz
 
 import (
