@@ -21,7 +21,9 @@
 # memory; nothing of them leaves it) and evict Pods, so that an upgrade request with a drain can cordon the node
 # of the machine it upgrades (spec.unschedulable, no annotation), evict its
 # pods through the Eviction API, which every PodDisruptionBudget holds, and
-# uncordon it. The rule covers every field of every Node; the agent's code
+# uncordon it. The list of Nodes also tells the gates of applies and
+# upgrades which machine is a control plane before the agent asks its API
+# server for /readyz. The rule covers every field of every Node; the agent's code
 # changes only spec.unschedulable, and evicts no DaemonSet pod, no mirror
 # pod and not itself. It deletes no pod.
 #

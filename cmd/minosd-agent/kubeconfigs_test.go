@@ -5,6 +5,9 @@ package main
 import (
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"log/slog"
 	"os"
 	"testing"
@@ -129,31 +132,80 @@ func TestTheUpgraderAsksTheAPIServersThroughReadyz(t *testing.T) {
 }
 
 // The apply engine's gates ask the API servers through the same reader as
-// the upgrade engine's, made first, and the engine is given that reader
-// and the Nodes' roles the command made, not others.
+// the upgrade engine's, asked before anything of the pod, and the engine's
+// configuration carries that reader and the Nodes' roles the pod gave, not
+// others. newEngine is held to passing that configuration on unchanged by
+// TestNewEngineIsTheTestedConfig.
 func TestTheEngineAsksTheAPIServersThroughReadyz(t *testing.T) {
 	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
 		t.Skip("runs in a pod")
 	}
-	asked := false
 	saved := apiServerOf
 	defer func() { apiServerOf = saved }()
 	refusal := errors.New("no reader")
+	asked := false
 	apiServerOf = func() (upgrade.APIServer, error) { asked = true; return nil, refusal }
 	if _, err := newEngine(slog.New(slog.DiscardHandler)); !asked || !errors.Is(err, refusal) {
 		t.Errorf("newEngine: asked %v, %v", asked, err)
 	}
+	podAsked := false
+	if _, err := engineConfig(func() (enginePod, error) { podAsked = true; return enginePod{}, nil }, slog.New(slog.DiscardHandler)); !errors.Is(err, refusal) || podAsked {
+		t.Errorf("a refused reader: %v, the pod asked %v", err, podAsked)
+	}
 	api, roles := &stubReader{}, &stubRoles{}
-	cfg := engineConfig(&apply.KubeEvents{}, func(context.Context) error { return nil }, api, roles, slog.New(slog.DiscardHandler))
+	apiServerOf = func() (upgrade.APIServer, error) { return api, nil }
+	cfg, err := engineConfig(func() (enginePod, error) {
+		return enginePod{events: &apply.KubeEvents{}, answers: func(context.Context) error { return nil }, roles: roles}, nil
+	}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if r, ok := cfg.APIServer.(*stubReader); !ok || r != api {
 		t.Errorf("the engine's reader is %T, not the one the command made", cfg.APIServer)
 	}
 	if r, ok := cfg.Roles.(*stubRoles); !ok || r != roles {
-		t.Errorf("the engine's roles are %T, not the ones the command made", cfg.Roles)
+		t.Errorf("the engine's roles are %T, not the ones the pod gave", cfg.Roles)
 	}
-	if _, err := apply.New(cfg); err != nil {
+	if _, err := requestsOf(cfg, nil); err != nil {
 		t.Errorf("the command's config makes no engine: %v", err)
 	}
+}
+
+// newEngine is one call, requestsOf(engineConfig(inClusterPod, log)): it
+// cannot change the configuration the test above holds before the engine
+// is made.
+func TestNewEngineIsTheTestedConfig(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "manage_on.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fn *ast.FuncDecl
+	for _, d := range f.Decls {
+		if d, ok := d.(*ast.FuncDecl); ok && d.Name.Name == "newEngine" {
+			fn = d
+		}
+	}
+	if fn == nil {
+		t.Fatal("no newEngine in manage_on.go")
+	}
+	ok := false
+	if len(fn.Body.List) == 1 {
+		if ret, isRet := fn.Body.List[0].(*ast.ReturnStmt); isRet && len(ret.Results) == 1 {
+			if outer, isCall := ret.Results[0].(*ast.CallExpr); isCall && isIdent(outer.Fun, "requestsOf") && len(outer.Args) == 1 {
+				if inner, isCall := outer.Args[0].(*ast.CallExpr); isCall && isIdent(inner.Fun, "engineConfig") && len(inner.Args) == 2 && isIdent(inner.Args[0], "inClusterPod") {
+					ok = true
+				}
+			}
+		}
+	}
+	if !ok {
+		t.Error("newEngine is not the one statement return requestsOf(engineConfig(inClusterPod, log))")
+	}
+}
+
+func isIdent(e ast.Expr, name string) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == name
 }
 
 type stubReader struct{ upgrade.APIServer }

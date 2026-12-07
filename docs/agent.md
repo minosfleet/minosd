@@ -866,14 +866,16 @@ label layers, then the machine's own layer, each rank by position and id.
   the gates (`gatesFailed`, gate `nodeNotShown`), and the window takes the
   try back. Then the gates below, without the settling time; the try's
   window is the same. Any other leaf in the change, a taint among them,
-  keeps the settling time: taints are not in `NodeStatus`, and reading the
-  Node from Kubernetes would need a right the agent does not have. So does a
+  keeps the settling time: taints are not in `NodeStatus`, and the wait
+  does not read the Node from Kubernetes (the agent lists Nodes only for
+  a control plane's role, in the gates). So does a
   label whose value two documents of the change give differently.
   "The Node shows the change" is a comparison of states: each key the change
   sets has that value on the Node, each key it removes is absent; a value
   that was already there before the try counts as shown.
   - **The gates do not see what a label or annotation does to workloads.**
-    They read Talos and the kubelet. A label that a DaemonSet's
+    They read Talos, the kubelet, the API servers' `/readyz` and the
+    control planes' Node roles. A label that a DaemonSet's
     `nodeSelector` stops matching, an annotation a load balancer reads to
     leave the node out, a workload that moves: none of that fails a gate,
     with the wait for the Node or with the settling time. That is why

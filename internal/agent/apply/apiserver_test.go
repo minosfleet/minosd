@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -49,6 +50,74 @@ func TestAControlPlanesAPIServerIsAskedForReadyz(t *testing.T) {
 	c.asks = nil
 	if g := gateOf(t, c, "worker-c", nil); g != "" || len(c.asks) != 0 {
 		t.Errorf("a worker: %s, asked %v", g, c.asks)
+	}
+}
+
+// Each control plane is asked for its own API server: with only the
+// second one's /readyz down, its gate fails and the first one's passes.
+func TestEachControlPlaneIsAskedForItsOwnAPIServer(t *testing.T) {
+	c := newCluster(t, "1.14", "cp", "cp", "worker")
+	c.byHost("cp-b").readyzDown = true
+	if g := gateOf(t, c, "cp-b", nil); g != GateAPIServer {
+		t.Errorf("cp-b, its API server down: %q", g)
+	}
+	if want := []string{"role " + c.byHost("cp-b").addr, "readyz " + c.byHost("cp-b").addr + ":6443"}; !slices.Equal(c.asks, want) {
+		t.Errorf("cp-b: asked %v, want %v", c.asks, want)
+	}
+	c.asks = nil
+	if g := gateOf(t, c, "cp-a", nil); g != "" {
+		t.Errorf("cp-a, its API server up: %q", g)
+	}
+}
+
+// A control plane that fails the API server's gate stops a request before
+// any machine changes: with a control plane to change, that control plane
+// is refused notHealthyBefore with the gate and the failing machine in its
+// log, and the rest are skipped halted; with only workers to change, they
+// are skipped controlPlanesUnhealthy and no machine records a gate.
+func TestAnAPIServerDownStopsARequestBeforeAnyChange(t *testing.T) {
+	c := newCluster(t, "1.14", "cp", "cp", "worker")
+	c.byHost("cp-b").readyzDown = true
+	logs := map[string][]LogStep{}
+	var mu sync.Mutex
+	e := c.engineWith(t, &events{}, func(cfg *Config) {
+		cfg.Steps = func(m string, steps []LogStep, _ int) {
+			mu.Lock()
+			defer mu.Unlock()
+			logs[m] = slices.Clone(steps)
+		}
+	})
+	r := e.Run(context.Background(), leaves(t, labels["1.14"]))
+	wantOutcome(t, c, r, "cp-a refused notHealthyBefore", "cp-b skipped halted", "worker-c skipped halted")
+	if len(c.applies) != 0 {
+		t.Errorf("applied: %v", c.applies)
+	}
+	steps := logs[c.byHost("cp-a").addr]
+	if len(steps) == 0 || steps[len(steps)-1].Gate != GateAPIServer || steps[len(steps)-1].GateMachine != c.byHost("cp-b").addr {
+		t.Errorf("cp-a's log: %+v", steps)
+	}
+
+	c = newCluster(t, "1.14", "cp", "cp", "worker")
+	c.byHost("cp-b").readyzDown = true
+	logs = map[string][]LogStep{}
+	e = c.engineWith(t, &events{}, func(cfg *Config) {
+		cfg.Steps = func(m string, steps []LogStep, _ int) {
+			mu.Lock()
+			defer mu.Unlock()
+			logs[m] = slices.Clone(steps)
+		}
+	})
+	r = e.RunGated(context.Background(), leaves(t, labels["1.14"]), []string{c.byHost("worker-c").addr}, nil)
+	wantOutcome(t, c, r, "cp-a notChosen", "cp-b notChosen", "worker-c skipped controlPlanesUnhealthy")
+	if len(c.applies) != 0 {
+		t.Errorf("applied: %v", c.applies)
+	}
+	for m, steps := range logs {
+		for _, s := range steps {
+			if s.Gate != "" {
+				t.Errorf("%s recorded the gate %s", m, s.Gate)
+			}
+		}
 	}
 }
 

@@ -324,10 +324,19 @@ Each release upgrades in place from the previous one. Every version has
   configuration says otherwise) for its upgrade and apply gates, and each
   control plane's Node must carry the label
   `node-role.kubernetes.io/control-plane`; otherwise every upgrade and
-  apply request stops before its first machine
-  (`notHealthyBefore`), and the agent's log names the class (a firewall
-  that rejects gives `unreachable` or `refused`, one that drops
-  `timeout`).
+  apply request stops before any machine changes, and the agent's log
+  names the class (a firewall that rejects gives `unreachable` or
+  `refused`, one that drops `timeout`). An upgrade request, or an apply
+  request with a control plane to change, ends its first machine
+  `notHealthyBefore` (an apply with the gate `apiServerNotReady`); an
+  apply request with only workers to change skips them
+  `controlPlanesUnhealthy`.
+- A cluster switched to the manage mode before the ClusterRole
+  `minosd-agent-manage` existed, whose agent was then updated from the
+  hub, has no right to list Nodes: with this release every apply request
+  stops before any machine changes, and the agent's log says
+  `notControlPlaneNode`. Run `minosctl manage on` again (or apply the
+  manage manifest again).
 - The manage agent's pod must reach `registry.k8s.io` (which redirects
   to Google's Artifact Registry) and `ghcr.io` anonymously over HTTPS for
   a Kubernetes upgrade request; an egress list that does not allow them

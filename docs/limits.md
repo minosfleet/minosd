@@ -130,11 +130,21 @@ built.
 - **The upgrade and apply gates ask each control plane's API server
   where it runs.** The agent asks `/readyz` at the address it names the
   machine by and the API server's port of the machine's configuration
-  ([upgrade requests](agent.md#upgrade-requests)). Each of these makes
-  every control plane fail its gates, so that every upgrade and apply
-  request stops before its first machine (`notHealthyBefore`) and one
-  already running stops at its next gate (an apply's try then goes back
-  at the end of its window):
+  ([upgrade requests](agent.md#upgrade-requests)). Each of the causes
+  below makes every control plane fail its gates (gate
+  `apiServerNotReady` on an apply), and a new request stops before any
+  machine changes:
+  - an upgrade request, and an apply request with a control plane to
+    change, end their first machine `notHealthyBefore`; an apply records
+    the gate `apiServerNotReady` and the control plane that failed it in
+    that machine's log, and skips the rest (`halted`);
+  - an apply request with no control plane to change (only workers
+    chosen, or the control planes already at the intent) skips every
+    worker `controlPlanesUnhealthy`, and no machine records a gate;
+  - a request already running stops at its next gate (an apply's try then
+    goes back at the end of its window).
+
+  The causes:
   - an egress policy or a host firewall that keeps the agent's pod from
     that port (the log says `timeout` for one that drops, `unreachable`
     or `refused` for one that rejects);

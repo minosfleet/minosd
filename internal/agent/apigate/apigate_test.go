@@ -1,6 +1,7 @@
 package apigate
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -50,8 +51,10 @@ func TestReadPortFailsClosed(t *testing.T) {
 		t.Errorf("a configuration without a port: %d, %v", p, err)
 	}
 	for name, c := range map[string]configs{
-		"unread":    {err: errors.New("no")},
-		"too large": {raw: make([]byte, observe.MaxConfigBytes+1)},
+		"unread": {err: errors.New("no")},
+		// A configuration that gives a port, made too large by a comment:
+		// read whole it would answer 7443.
+		"too large": {raw: append([]byte("version: v1alpha1\nmachine:\n  type: controlplane\ncluster:\n  controlPlane:\n    localAPIServerPort: 7443\n# "), bytes.Repeat([]byte("x"), observe.MaxConfigBytes)...)},
 		"no port":   {raw: []byte("{{")},
 	} {
 		if p, err := ReadPort(context.Background(), c, "10.0.0.1"); err == nil || p != 0 {
@@ -95,6 +98,11 @@ func TestAsk(t *testing.T) {
 	if c := Ask(context.Background(), r, "10.0.0.1", 6443, time.Second); c != "refused" {
 		t.Errorf("a classed failure: %q", c)
 	}
+	// A failure whose class is empty is a failure, never a ready.
+	r = &reader{err: classed("")}
+	if c := Ask(context.Background(), r, "10.0.0.1", 6443, time.Second); c != ClassUnknown {
+		t.Errorf("a failure with an empty class: %q", c)
+	}
 	r = &reader{err: errors.New("body: secret-looking text")}
 	if c := Ask(context.Background(), r, "10.0.0.1", 6443, time.Second); c != ClassUnknown || strings.Contains(c, "secret") {
 		t.Errorf("a failure without a class: %q", c)
@@ -134,9 +142,8 @@ func TestSaidSaysChanges(t *testing.T) {
 
 const module = "github.com/minosfleet/minosd"
 
-// Only the engines of the manage build, and the manage build's command
-// that gives them their reader, import this package, so the observe build
-// never reaches it.
+// Only the engines of the manage build import this package, so the
+// observe build never reaches it.
 func TestOnlyTheEnginesImportIt(t *testing.T) {
 	for _, tags := range []string{"", "manage"} {
 		// The tags are the loop's alone: GOFLAGS of the environment would
@@ -160,9 +167,6 @@ func TestOnlyTheEnginesImportIt(t *testing.T) {
 		}
 		slices.Sort(got)
 		want := []string{module + "/internal/agent/apply", module + "/internal/agent/upgrade"}
-		if tags == "manage" {
-			want = append([]string{module + "/cmd/minosd-agent"}, want...)
-		}
 		if !slices.Equal(got, want) {
 			t.Errorf("with tags %q the package is imported by %v, want %v", tags, got, want)
 		}
