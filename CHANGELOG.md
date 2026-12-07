@@ -34,11 +34,16 @@ Each release upgrades in place from the previous one. Every version has
   `removedKubeletFlagsInUse`, `removedApisInUse`), the checks of
   `talosctl upgrade-k8s`. The step from 1.37 to 1.38 is refused
   (`pathRefused`) until the agent's library knows it.
-- The manage mode's ClusterRole grants what the sync needs: ConfigMaps,
-  Secrets, ServiceAccounts, Services, Deployments, DaemonSets, ClusterRoles,
-  ClusterRoleBindings and CRDs in every namespace, and escalate and bind on
-  ClusterRoles. These rights are close to cluster-admin; `minosctl manage
-  on` says so. `minosctl manage off` and detach remove them as before.
+- The manage mode grants what the sync needs and no more: its ClusterRole
+  writes ClusterRoles and ClusterRoleBindings (with escalate and bind) and
+  CRDs (never deletes one), and a new Role and RoleBinding
+  `minosd-agent-manage` in `kube-system` write ConfigMaps, Secrets,
+  ServiceAccounts, Services, Deployments and DaemonSets there and update
+  Talos's inventory ConfigMap alone. These rights are close to
+  cluster-admin; the plan of `minosctl manage on` and the console say so
+  before the owner answers. `minosctl manage off` and detach remove all of
+  them, the bindings first; a `manage on` whose Deployment fails takes back
+  the rights it created.
 - API: `UpgradeRequest.manifests` (read-only), the step part `manifests`,
   the reason `manifestsSyncFailed`, and new words for machines and
   refusals; all additions to open enums.

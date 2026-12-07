@@ -74,17 +74,30 @@ already holds the cluster's secrets in memory there.
   (`removedFlagsInUse`, `removedKubeletFlagsInUse`, `removedApisInUse`,
   `preCheckUnread`, or `pathRefused` for a step the library does not know).
   A patch step runs no pre-check.
-- **Rights.** The manage mode's ClusterRole `minosd-agent-manage` gains:
-  get, list, create, patch, update and delete on those nine kinds; escalate
-  and bind on ClusterRoles; get on Namespaces (the inventory's namespace is
-  read, never created); list on ReplicaSets (readiness); list on the
-  objects of API versions a supported minor step removes
-  (`podschedulingcontexts.resource.k8s.io`, `workloads` and `podgroups` of
-  `scheduling.k8s.io`). These are close to cluster-admin and are said so in
-  the template, in `minosctl manage on` and in the docs. One ClusterRole
-  keeps one object to remove: `manage off` and detach remove it as before.
-  The agent asks for these rights at the start of a Kubernetes request
-  only; a Talos request does not need them.
+- **Rights, exactly what the library calls.** A test runs the sync through
+  the agent's own constructor against an API server that records every
+  request, and holds the requests and the rights equal, both ways.
+  - A Role and RoleBinding `minosd-agent-manage` in `kube-system`: get,
+    create, patch and delete of ConfigMaps, Secrets, ServiceAccounts,
+    Services, Deployments and DaemonSets (a server-side apply that creates
+    an object is also a create); list of the kinds whose readiness is
+    waited on and of ReplicaSets; update of the ConfigMap
+    `talos-bootstrap-manifests-inventory` alone.
+  - The manage mode's ClusterRole: get, list, create, patch and delete of
+    ClusterRoles and ClusterRoleBindings; escalate and bind on
+    ClusterRoles; get, list, create and patch of CRDs (no delete: the sync
+    never prunes one); get of the namespace `kube-system` alone; list of
+    the objects of API versions a supported minor step removes
+    (`podschedulingcontexts.resource.k8s.io`, `workloads` and `podgroups`
+    of `scheduling.k8s.io`).
+  - These are close to cluster-admin (escalate and bind let the account
+    grant itself any right) and are said so in the template, in the plan
+    `minosctl manage on` asks yes to, in its help, in the console and in
+    the docs. `manage off` and detach remove the Role and RoleBinding with
+    the ClusterRole and its binding, the bindings first; detach removes
+    them before the objects of the agent's namespace. The agent asks for
+    these rights at the start of a Kubernetes request only; a Talos
+    request does not need them.
 - **Nothing of an object leaves the sync.** The library's logger and its
   printing are never used; the agent silences the standard logger (the
   library's retry writes errors there), klog and controller-runtime's
