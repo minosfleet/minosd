@@ -104,6 +104,10 @@ Each release upgrades in place from the previous one. Every version has
 
 ### The console
 
+- An upgrade request's page shows every machine's steps from the start
+  (done, now, failed, to come), its role, and says "waits for kubelet" for a
+  control plane whose images are done; before, such a control plane was
+  shown at work beside the one the agent was on.
 - The upgrade wizard upgrades Kubernetes as well as Talos, says which
   checks the agent runs, and chooses the pauses: none, after the first
   worker, or after every step.

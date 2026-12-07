@@ -557,6 +557,201 @@ export function machineStep(state: string): string {
   }
 }
 
+/** A machine state in which the agent is at work on the machine (machineStep says what it does). */
+function active(state: string): boolean {
+  return machineStep(state) !== "";
+}
+
+/**
+ * A control plane of a Kubernetes request whose API server, controller
+ * manager, scheduler and kube-proxy field are done and that waits for its
+ * kubelet, which goes after every control plane's images. The agent has no
+ * word for it: the machine stays settingKubeProxy until its kubelet begins.
+ * It waits when the request is paused (nothing is in flight then), when
+ * another machine is at work in any other state, or when a control plane
+ * later in the agent's order is in settingKubeProxy too (the agent reached
+ * that one since). On a final request nothing waits.
+ */
+export function waitsForKubelet(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "kind" | "state" | "machines">): boolean {
+  if (r.kind !== "kubernetes" || !m.controlPlane || m.state !== "settingKubeProxy" || !upgradeOpen(r)) {
+    return false;
+  }
+  if (r.state === "paused") {
+    return true;
+  }
+  const i = r.machines.indexOf(m);
+  return r.machines.some((o, j) => o !== m && (o.state === "settingKubeProxy" ? o.controlPlane && j > i : active(o.state)));
+}
+
+/** The machines the agent is at work on now, in its order: none while the request is final or paused between steps. */
+export function liveMachines(r: Pick<UpgradeRequest, "kind" | "state" | "machines">): MachineUpgradeProgress[] {
+  return upgradeOpen(r) ? r.machines.filter((m) => active(m.state) && !waitsForKubelet(m, r)) : [];
+}
+
+/** A step of a machine as its chip shows it: done, being done now, where the machine failed, or still to come. */
+export type ChipState = "done" | "now" | "fail" | "todo";
+
+/** The steps a machine goes through in a request of this kind, in order; drain: the request cordons and drains. */
+export function stepNames(kind: UpgradeKind | string, controlPlane: boolean, drain: boolean): string[] {
+  if (kind === "kubernetes") {
+    // A control plane's kubelet step takes its drain and uncordon with it.
+    return controlPlane ? ["pull", "apiserver", "controller-manager", "scheduler", "kube-proxy field", "kubelet"] : ["pull", ...(drain ? ["drain"] : []), "kubelet", ...(drain ? ["uncordon"] : [])];
+  }
+  return ["install", ...(drain ? ["cordon", "drain"] : []), "reboot", "check", ...(drain ? ["uncordon"] : [])];
+}
+
+/** The step of a state the agent is at work in, by the step's name. */
+function stepOf(state: string, kind: string, controlPlane: boolean): string {
+  switch (state) {
+    case "installing":
+      return "install";
+    case "cordoned":
+    case "draining":
+      // A control plane of a Kubernetes request drains within its kubelet step.
+      return kind === "kubernetes" && controlPlane ? "kubelet" : "drain";
+    case "rebooting":
+      return "reboot";
+    case "checking":
+      return "check";
+    case "pullingImages":
+      return "pull";
+    case "upgradingApiServer":
+      return "apiserver";
+    case "upgradingControllerManager":
+      return "controller-manager";
+    case "upgradingScheduler":
+      return "scheduler";
+    case "settingKubeProxy":
+      return "kube-proxy field";
+    case "upgradingKubelet":
+      return "kubelet";
+    default:
+      return "";
+  }
+}
+
+/**
+ * The step a machine that failed failed on, from its reason; "" when the
+ * reason does not tell. Only reasons that name one step are read: a
+ * Kubernetes change tried and not kept (tryRolledBack and its kin) is the
+ * kubelet on a worker, whose only change it is, and may be any component
+ * on a control plane, so there it tells nothing.
+ */
+function failedStep(reason: string | undefined, kind: string, controlPlane: boolean): string {
+  const kube = kind === "kubernetes";
+  switch (reason) {
+    case "pullFailed":
+      return kube ? "pull" : "install";
+    case "installFailed":
+    case "installNotAnswered":
+    case "installerNotFound":
+    case "otherInstaller":
+      return "install";
+    case "cordonFailed":
+    case "cordoning":
+      return kube ? (controlPlane ? "kubelet" : "drain") : "cordon";
+    case "drainBlocked":
+    case "drainFailed":
+      return kube && controlPlane ? "kubelet" : "drain";
+    case "bootIDUnread":
+    case "rebootNotSeen":
+    case "machineNotBack":
+      return "reboot";
+    case "versionUnexpected":
+    case "gatesFailed":
+    case "rolledBackByTalos":
+      return "check";
+    case "uncordonFailed":
+      return kube && controlPlane ? "kubelet" : "uncordon";
+    case "apiServerBehind":
+      return "kubelet";
+    case "tryRolledBack":
+    case "rollbackNotSeen":
+    case "rolledBackEarly":
+    case "rollbackUnconfirmed":
+      return kube && !controlPlane ? "kubelet" : "";
+    default:
+      return "";
+  }
+}
+
+/**
+ * A machine's steps as chips, from the request's own data: every step of
+ * the machine from the start, those before the one it is on done. The
+ * contract says where a machine is, not which steps it went through, so
+ * this assumes the agent's order: a machine at a step has done every step
+ * before it. A machine done has done them all (one whose node was the only
+ * one to take pods was not cordoned or drained; its reason says so). A
+ * failed machine is marked red on the step its reason names, the steps
+ * before it done; a reason that names no step leaves every chip still to
+ * come, and the state and reason say the rest. Rolled back by Talos fails
+ * the check after the reboot; installed and not rebooted has done its
+ * install only. Not chosen and already at the version have no steps.
+ */
+export function machineChips(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "kind" | "drain" | "state" | "machines">): { name: string; state: ChipState }[] {
+  if (m.state === "notChosen" || m.state === "alreadyAt") {
+    return [];
+  }
+  const names = stepNames(r.kind, m.controlPlane, r.drain);
+  const chips = (at: number, how: ChipState) => names.map((name, i) => ({ name, state: i < at ? "done" : i === at ? how : "todo" }) as { name: string; state: ChipState });
+  switch (m.state) {
+    case "done":
+      return chips(names.length, "todo");
+    case "installed":
+    case "installedNotRebooted":
+      // Installed: the next step is under way, or about to be.
+      return chips(1, m.state === "installed" ? "now" : "todo");
+    case "rolledBackByTalos":
+      return chips(names.indexOf("check"), "fail");
+    case "failed": {
+      const at = names.indexOf(failedStep(m.reason, r.kind, m.controlPlane));
+      return chips(at < 0 ? 0 : at, at < 0 ? "todo" : "fail");
+    }
+  }
+  if (waitsForKubelet(m, r)) {
+    return chips(names.indexOf("kubelet"), "todo");
+  }
+  const at = names.indexOf(stepOf(m.state, r.kind, m.controlPlane));
+  return chips(at < 0 ? 0 : at, at < 0 ? "todo" : "now");
+}
+
+/**
+ * A machine's state as its row says it: tone, word, and whether the agent is
+ * at work on it now (live, with a spinner). A machine not reached yet
+ * waits; one at work runs (rebooting is said as such); a control plane
+ * that waits for its kubelet says so and is not live; other states keep
+ * their mark.
+ */
+export function machineState(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "kind" | "state" | "machines">): { tone: string; word: string; live: boolean } {
+  if (waitsForKubelet(m, r)) {
+    return { tone: "off", word: "waits for kubelet", live: false };
+  }
+  if (m.state === "pending") {
+    return { tone: "off", word: "waiting", live: false };
+  }
+  const [tone, word] = machineMark(m.state);
+  if (active(m.state) && upgradeOpen(r)) {
+    return { tone: "acc", word: m.state === "rebooting" ? "rebooting" : "running", live: true };
+  }
+  return { tone, word, live: false };
+}
+
+/**
+ * The line of a running request: the machine the agent is at work on and
+ * its step, how many more are at work with it, and how many machines are
+ * done. For Kubernetes, while a control plane's images are still to move,
+ * that the kubelets come after the last control plane.
+ */
+export function runningWords(r: Pick<UpgradeRequest, "kind" | "state" | "machines">, name: (m: MachineUpgradeProgress) => string): string {
+  const live = liveMachines(r);
+  const first = live[0];
+  const pr = upgradeProgress(r.machines);
+  const on = first ? `${name(first)}: ${machineStep(first.state)}${live.length > 1 ? `, and ${count(live.length - 1)} more` : ""}. ` : "";
+  const images = ["pending", "pullingImages", "upgradingApiServer", "upgradingControllerManager", "upgradingScheduler", "settingKubeProxy"];
+  const kubelets = r.kind === "kubernetes" && r.machines.some((m) => m.controlPlane && images.includes(m.state)) ? "; kubelets go after the last control plane" : "";
+  return `${on}${count(pr.done)} of ${plural(pr.n, "machine")} done${kubelets}.`;
+}
+
 /** A machine's reason, one word of the agent's list, in plain words. */
 const MACHINE_REASON: Record<string, string> = {
   busy: "the agent was busy with another request",

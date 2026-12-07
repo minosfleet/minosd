@@ -2,7 +2,9 @@
 // the contract has its words, for each kind; a version that fails a check
 // cannot be picked; the plan's order; where a paused request waits and
 // what Continue runs; what a stopped upgrade leaves with its commands; and
-// what a Kubernetes upgrade leaves to its owner.
+// what a Kubernetes upgrade leaves to its owner; the steps of each machine
+// as chips, a control plane that waits for its kubelet, and the line that
+// names the machine the agent is at work on.
 
 import { describe, expect, it } from "vitest";
 
@@ -17,8 +19,11 @@ import {
   CHECKS,
   failing,
   leftOn,
+  liveMachines,
+  machineChips,
   machineMark,
   machineReasonWords,
+  machineState,
   manifestsLeft,
   manifestsMark,
   notCheckedRow,
@@ -27,6 +32,7 @@ import {
   plan,
   requestReasonWords,
   requestWhy,
+  runningWords,
   stepWords,
   upgradeBlocked,
   upgradeConflictWords,
@@ -348,5 +354,90 @@ describe("who may start", () => {
     expect(upgradeBlocked(c, false)).toContain("views only");
     expect(upgradeBlocked({ ...(c as object), attachment: { state: "connected", mode: "observe" } } as never, true)).toContain("Management on");
     expect(upgradeBlocked({ ...(c as object), apply: "report" } as never, true)).toContain("paused");
+  });
+});
+
+describe("the steps of a machine", () => {
+  const m = (machine: string, controlPlane: boolean, state: string, reason?: string): MachineUpgradeProgress =>
+    ({ machine, controlPlane, state, ...(reason ? { reason } : {}) }) as MachineUpgradeProgress;
+  const req = (kind: string, machines: MachineUpgradeProgress[], over: Record<string, unknown> = {}) => ({ kind, drain: true, state: "running", machines, ...over }) as never;
+  const line = (cs: { name: string; state: string }[]) => cs.map((c) => `${c.name}:${c.state}`).join(" ");
+
+  it("Talos: install, cordon, drain, reboot, check, uncordon; cordon, drain and uncordon only with a drain", () => {
+    const x = m("10.0.0.7", true, "rebooting");
+    expect(line(machineChips(x, req("talos", [x])))).toBe("install:done cordon:done drain:done reboot:now check:todo uncordon:todo");
+    expect(line(machineChips(x, req("talos", [x], { drain: false })))).toBe("install:done reboot:now check:todo");
+    const p = m("10.0.0.8", false, "pending");
+    expect(machineChips(p, req("talos", [p])).every((c) => c.state === "todo")).toBe(true);
+    const d = m("10.0.0.8", false, "done");
+    expect(machineChips(d, req("talos", [d])).every((c) => c.state === "done")).toBe(true);
+    const i = m("10.0.0.8", false, "installed");
+    expect(line(machineChips(i, req("talos", [i])))).toBe("install:done cordon:now drain:todo reboot:todo check:todo uncordon:todo");
+    expect(line(machineChips(i, req("talos", [i], { drain: false })))).toBe("install:done reboot:now check:todo");
+    expect(machineChips(m("a", false, "notChosen"), req("talos", []))).toEqual([]);
+    expect(machineChips(m("a", false, "alreadyAt"), req("talos", []))).toEqual([]);
+  });
+
+  it("Kubernetes: a control plane's components then its kubelet; a worker's pull, drain, kubelet, uncordon, the drain's only with a drain", () => {
+    const cp = m("10.0.0.7", true, "upgradingScheduler");
+    expect(line(machineChips(cp, req("kubernetes", [cp])))).toBe("pull:done apiserver:done controller-manager:done scheduler:now kube-proxy field:todo kubelet:todo");
+    expect(line(machineChips(cp, req("kubernetes", [cp], { drain: false })))).toBe("pull:done apiserver:done controller-manager:done scheduler:now kube-proxy field:todo kubelet:todo");
+    const cpd = m("10.0.0.7", true, "draining");
+    expect(line(machineChips(cpd, req("kubernetes", [cpd])))).toBe("pull:done apiserver:done controller-manager:done scheduler:done kube-proxy field:done kubelet:now");
+    const w = m("10.0.0.8", false, "draining");
+    expect(line(machineChips(w, req("kubernetes", [w])))).toBe("pull:done drain:now kubelet:todo uncordon:todo");
+    const wk = m("10.0.0.8", false, "upgradingKubelet");
+    expect(line(machineChips(wk, req("kubernetes", [wk], { drain: false })))).toBe("pull:done kubelet:now");
+  });
+
+  it("a failed machine is red on the step its reason names, the steps before it done; a reason that names none marks nothing", () => {
+    const t = m("10.0.0.8", false, "failed", "drainBlocked");
+    expect(line(machineChips(t, req("talos", [t])))).toBe("install:done cordon:done drain:fail reboot:todo check:todo uncordon:todo");
+    const rb = m("10.0.0.8", false, "rolledBackByTalos", "rolledBackByTalos");
+    expect(line(machineChips(rb, req("talos", [rb], { state: "failed" })))).toBe("install:done cordon:done drain:done reboot:done check:fail uncordon:todo");
+    const w = m("10.0.0.8", false, "failed", "tryRolledBack");
+    expect(line(machineChips(w, req("kubernetes", [w], { state: "failed" })))).toBe("pull:done drain:done kubelet:fail uncordon:todo");
+    const cp = m("10.0.0.7", true, "failed", "tryRolledBack");
+    expect(machineChips(cp, req("kubernetes", [cp], { state: "failed" })).every((c) => c.state === "todo")).toBe(true);
+    const n = m("10.0.0.8", false, "installedNotRebooted", "canceled");
+    expect(line(machineChips(n, req("talos", [n], { state: "canceled" })))).toBe("install:done cordon:todo drain:todo reboot:todo check:todo uncordon:todo");
+  });
+
+  // Seen on a cluster: controlplane-1 finished its kube-proxy field and the
+  // agent moved to controlplane-2's API server; the page kept controlplane-1
+  // at work on its kube-proxy field and named it in the line.
+  it("a control plane whose kube-proxy field is done while another is at work waits for its kubelet: not at work, its kubelet still to come, not named", () => {
+    const cp1 = m("10.0.0.7", true, "settingKubeProxy");
+    const cp2 = m("10.0.0.8", true, "upgradingApiServer");
+    const cp3 = m("10.0.0.9", true, "pending");
+    const r = req("kubernetes", [cp1, cp2, cp3]);
+    expect(machineState(cp1, r)).toEqual({ tone: "off", word: "waits for kubelet", live: false });
+    expect(line(machineChips(cp1, r))).toBe("pull:done apiserver:done controller-manager:done scheduler:done kube-proxy field:done kubelet:todo");
+    expect(machineState(cp2, r)).toEqual({ tone: "acc", word: "running", live: true });
+    expect(liveMachines(r)).toEqual([cp2]);
+    const names = (x: MachineUpgradeProgress) => x.machine;
+    expect(runningWords(r, names)).toBe("10.0.0.8: API server tried, waiting for it. 0 of 3 machines done; kubelets go after the last control plane.");
+    // A later control plane in its kube-proxy field: the earlier one waits.
+    const cp2b = m("10.0.0.8", true, "settingKubeProxy");
+    const r2 = req("kubernetes", [cp1, cp2b, cp3]);
+    expect(liveMachines(r2)).toEqual([cp2b]);
+    expect(machineState(cp1, r2).word).toBe("waits for kubelet");
+    // The first control plane's kubelet: every other control plane waits.
+    const cp1k = m("10.0.0.7", true, "upgradingKubelet");
+    const r3 = req("kubernetes", [cp1k, m("10.0.0.8", true, "settingKubeProxy"), m("10.0.0.9", true, "settingKubeProxy")]);
+    expect(liveMachines(r3)).toEqual([cp1k]);
+    // Paused between steps: nothing is at work.
+    expect(liveMachines(req("kubernetes", [cp1, cp3], { state: "paused" }))).toEqual([]);
+    expect(machineState(cp1, req("kubernetes", [cp1, cp3], { state: "paused" })).word).toBe("waits for kubelet");
+    // Alone in its kube-proxy field, it is at work on it; Talos has no such wait.
+    expect(machineState(cp1, req("kubernetes", [cp1, cp3])).live).toBe(true);
+    expect(machineState(m("a", true, "rebooting"), req("talos", [])).word).toBe("rebooting");
+  });
+
+  it("the line names the machine at work, how many more, and how many are done", () => {
+    const names = (x: MachineUpgradeProgress) => x.machine;
+    const r = req("talos", [m("cp-1", true, "done"), m("w-1", false, "draining"), m("w-2", false, "rebooting"), m("w-3", false, "pending")]);
+    expect(runningWords(r, names)).toBe("w-1: draining the node, and 1 more. 1 of 4 machines done.");
+    expect(runningWords(req("talos", [m("cp-1", true, "pending")]), names)).toBe("0 of 1 machine done.");
   });
 });

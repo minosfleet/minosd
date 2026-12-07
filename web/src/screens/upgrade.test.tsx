@@ -489,7 +489,7 @@ describe("the wizard", () => {
 });
 
 describe("an upgrade's page", () => {
-  it("running: the machine it is on and its step, Stop after this machine sends a cancel", async () => {
+  it("running: the machine it is on and its step, every machine's steps as chips, Stop after this machine sends a cancel", async () => {
     requests = [
       up({
         state: "running",
@@ -507,13 +507,54 @@ describe("an upgrade's page", () => {
     expect(table.textContent).toContain("alpha-cp-1");
     expect(table.textContent).toContain("v1.14.5 → v1.14.7");
     expect(table.textContent).toContain("4 min 10 s");
-    expect(table.textContent).toContain("reboot, waiting for the new boot");
-    expect(screen.getByText("On alpha-w-1.")).toBeTruthy();
+    expect(screen.getByText("alpha-w-1: reboot, waiting for the new boot. 1 of 3 machines done.")).toBeTruthy();
+    const row = (host: string) => within(table).getByText(host).closest("tr") as HTMLElement;
+    const chips = (host: string) => Array.from(row(host).querySelectorAll(".cs .c")).map((c) => `${c.textContent?.replace(/,.*$/, "").replace("✓", "")}:${c.classList[1]}`).join(" ");
+    expect(chips("alpha-cp-1")).toBe("install:done cordon:done drain:done reboot:done check:done uncordon:done");
+    expect(chips("alpha-w-1")).toBe("install:done cordon:done drain:done reboot:now check:todo uncordon:todo");
+    expect(chips("alpha-w-2")).toBe("install:todo cordon:todo drain:todo reboot:todo check:todo uncordon:todo");
+    expect(row("alpha-w-1").className).toBe("now");
+    expect(row("alpha-w-1").textContent).toContain("rebooting");
+    expect(row("alpha-w-2").textContent).toContain("waiting");
     expect(screen.getAllByText(/Stop is not a rollback/)).toHaveLength(1);
     next("Stop after this machine");
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/cancel`));
     await screen.findByText(/Stopping: the agent ends alpha-w-1/);
     expect(screen.queryByRole("button", { name: "Stop after this machine" })).toBeNull();
+  });
+
+  it("Kubernetes running: a control plane whose kube-proxy field is done while the next one is at work waits for its kubelet, and the line names the one at work", async () => {
+    requests = [
+      up({
+        kind: "kubernetes",
+        toVersion: "v1.37.2",
+        state: "running",
+        startedAt: now,
+        drain: false,
+        machines: [
+          mu("10.0.0.7", "mc-1", true, "settingKubeProxy", { startedAt: now, fromVersion: "v1.36.3" }),
+          mu("10.0.0.8", "mc-2", true, "upgradingApiServer", { startedAt: now, fromVersion: "v1.36.3" }),
+          mu("10.0.0.9", "mc-3", false, "pending", { fromVersion: "v1.36.3" }),
+        ],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    expect(screen.getByText("alpha-w-1: API server tried, waiting for it. 0 of 3 machines done; kubelets go after the last control plane.")).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "Kubelet" })).toBeTruthy();
+    const waits = within(table).getByText("alpha-cp-1").closest("tr") as HTMLElement;
+    expect(waits.className).not.toBe("now");
+    expect(waits.textContent).toContain("waits for kubelet");
+    expect(waits.querySelector(".sw .spin")).toBeNull();
+    expect(waits.querySelector(".c.now")).toBeNull();
+    expect(waits.querySelector(".tm")?.textContent).toBe("–");
+    expect(Array.from(waits.querySelectorAll(".c.done")).map((c) => c.textContent?.replace(/,.*$/, "").replace("✓", ""))).toEqual(["pull", "apiserver", "controller-manager", "scheduler", "kube-proxy field"]);
+    const on = within(table).getByText("alpha-w-1").closest("tr") as HTMLElement;
+    expect(on.className).toBe("now");
+    expect(on.querySelector(".c.now")?.textContent).toContain("apiserver");
+    const w = within(table).getByText("alpha-w-2").closest("tr") as HTMLElement;
+    expect(Array.from(w.querySelectorAll(".c")).map((c) => c.textContent)).toEqual(["pull", "kubelet"]);
   });
 
   it("paused after the first worker: Continue sends a resume, Cancel stays, no Run the rest; a viewer gets no button", async () => {
@@ -547,11 +588,11 @@ describe("an upgrade's page", () => {
     };
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("On alpha-cp-1.");
+    await screen.findByText("alpha-cp-1: pulling and installing, no reboot yet. 0 of 2 machines done.");
     expect(screen.queryByRole("button", { name: "Run the rest without pauses" })).toBeNull();
     next("Pause after this machine");
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/pause`));
-    await screen.findByText("On alpha-cp-1. It pauses after this step.");
+    await screen.findByText("alpha-cp-1: pulling and installing, no reboot yet. 0 of 2 machines done. It pauses after this step.");
     expect(screen.queryByRole("button", { name: "Pause after this machine" })).toBeNull();
     expect(screen.getByRole("button", { name: "Run the rest without pauses" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Details" }).textContent).toContain("after every step");
@@ -560,7 +601,7 @@ describe("an upgrade's page", () => {
     requests = [up({ state: "running", startedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "installing", { startedAt: now })] })];
     answer = () => json(409, { title: "Conflict", status: 409, conflict: "agentCannotStep" });
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("On alpha-cp-1.");
+    await screen.findByText("alpha-cp-1: pulling and installing, no reboot yet. 0 of 1 machine done.");
     next("Pause after this machine");
     await screen.findByText("The agent does not run upgrades step by step: update the agent first.");
   });
@@ -595,7 +636,7 @@ describe("an upgrade's page", () => {
     expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`);
     next("Run the rest without pauses");
     await waitFor(() => expect(sent[1]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/run-without-pauses`));
-    await screen.findByText("Running.");
+    await screen.findByText("0 of 2 machines done; kubelets go after the last control plane.");
     expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Run the rest without pauses" })).toBeNull();
     expect(screen.getByRole("button", { name: "Pause after this step" })).toBeTruthy();
