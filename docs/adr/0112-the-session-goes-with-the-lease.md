@@ -58,3 +58,10 @@ that leaves is shown as left, not failed (ADR-0047).
   flight before that can do it.
 - With several hub processes on one database, a hand-over ends the
   session timer only in the process that answers it, as a goodbye does.
+
+Later: 2026-12-07. A call of the session that was in flight when its
+hand-over was taken, or sent late, no longer undoes it: the hub process
+that took the hand-over remembers its epoch until it grants a `Hello` of
+the cluster, and answers every later call of that epoch but the same
+hand-over `Fenced`, writing nothing and keeping no timer alive. A hub that
+starts again in between has forgotten it, and the old window stays there.

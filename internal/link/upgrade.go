@@ -176,7 +176,7 @@ func (s *Server) upgradeProgress(ctx context.Context, id pki.AgentIdentity, req 
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		known, stop, pauses, announce = false, false, linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_UNSPECIFIED, nil
-		if refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		known, stop, pauses, announce, err = s.upgrade.Progress(ctx, q, id.ClusterID, req, now)

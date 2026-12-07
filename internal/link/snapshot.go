@@ -309,6 +309,23 @@ func holdChunk(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *
 	return a, nil
 }
 
+// holdChunk holds a chunk against the record as the function holdChunk
+// does, and then against the hand-over: a chunk of an epoch this
+// process took a HandOver for is Fenced although the store still names
+// that epoch (S17, callSession). Every other answer of the rules, the
+// acknowledgement of a late copy and Stale included, is a sign of life of
+// the session, which a session handed over no longer gives.
+func (s *Server) holdChunk(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *linkv1alpha1.SnapshotChunkRequest, withPrevious bool) (chunkAnswer, error) {
+	a, err := holdChunk(ctx, q, id, req, withPrevious)
+	if err != nil || a.refusal != "" || a.fenced {
+		return a, err
+	}
+	if s.sessions.handedOver(id.ClusterID, int64(req.GetEpoch())) {
+		return chunkAnswer{fenced: true}, nil
+	}
+	return a, nil
+}
+
 // errUndeclaredJump: a snapshot that moves the view within its stream and
 // does not say why. The gap marker would have no reason.
 var errUndeclaredJump = errors.New("a snapshot that jumps within its stream declares why")
@@ -416,7 +433,7 @@ func (s *Server) snapshotChunk(ctx context.Context, id pki.AgentIdentity, req *l
 
 	var held chunkAnswer
 	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
-		held, err = holdChunk(ctx, q, id, req, true)
+		held, err = s.holdChunk(ctx, q, id, req, true)
 		return err
 	}); err != nil {
 		return nil, s.unavailable(ctx, "a chunk could not be held against the record", id.ClusterID, remote, err)
@@ -600,7 +617,7 @@ func (s *Server) snapshotChunk(ctx context.Context, id pki.AgentIdentity, req *l
 		announce = nil
 		var err error
 		// The same rules once more, in the transaction that publishes.
-		if again, err = holdChunk(ctx, q, id, req, false); err != nil || again.decided() {
+		if again, err = s.holdChunk(ctx, q, id, req, false); err != nil || again.decided() {
 			return err
 		}
 		// What was derived was derived against the view that was read. The

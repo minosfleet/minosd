@@ -166,7 +166,7 @@ func (s *Server) applyWait(ctx context.Context, id pki.AgentIdentity, req *linkv
 	)
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		var err error
-		refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream())
+		refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream())
 		return err
 	})
 	// The lock is not held while the call waits: every other call of the

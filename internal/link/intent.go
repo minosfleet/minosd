@@ -112,7 +112,7 @@ func (s *Server) intent(ctx context.Context, id pki.AgentIdentity, req *linkv1al
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		var err error
 		set, texts, layers = nil, nil, false
-		if refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		set, texts, layers, err = read(ctx, q, id.ClusterID)
@@ -225,7 +225,7 @@ func (s *Server) intentReportAnswer(ctx context.Context, id pki.AgentIdentity, r
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		changed, announce = false, nil
-		if refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		changed, announce, err = write(ctx, q)

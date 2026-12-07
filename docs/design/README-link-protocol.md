@@ -399,18 +399,44 @@ loop has stopped and before it gives the Lease up. It is not a goodbye.
    changes nothing more.
 3. A later `Hello` of any stream is granted at once (H1.4), as after a
    timeout.
+4. The process that took the hand-over remembers its epoch, in memory,
+   one per cluster, until it grants a `Hello` of the cluster. Every
+   later call of that epoch but the hand-over itself (a chunk, an apply
+   poll, report or wait, an intent read or report, an update or upgrade
+   report) is `Fenced`, although the store still names the epoch as the
+   active session: it writes nothing and the timer does not hear of the
+   session (S17). The check is made under the lock of the cluster's
+   session, which the hand-over holds too, so a call is wholly before the
+   hand-over or wholly after it. The same hand-over again is still
+   answered `HandedOver` (rule 2). A goodbye does not forget the epoch:
+   a late call of it after a goodbye is `Fenced` too.
 
-A hub without the call answers it as unimplemented, and the session ends
-by its timeout. The known window of the goodbye holds here too: a chunk of
-the same session already on its way is taken and makes the timer hear of
-the session again; the next `Hello` then waits for the timeout.
+So a call of the pod that handed over, sent before its hand-over and
+taken after it, or sent late (the agent cancels its wait for apply words
+and its upgrade reports as its term ends, but does not wait for every
+call in flight to come back), cannot make the timer hear of the session
+again and keep the next pod out until the timeout. A hub without the
+call answers it as unimplemented, and the session ends by its timeout.
+
+What remains: the epoch is remembered by one process only. A hub that
+starts again between a hand-over and a late call of the old pod has
+forgotten it; that call is taken as before, and the next `Hello` waits
+for the timeout. With several hub processes on one database (not offered
+for the link, see Known limits), a late call that reaches another process
+than the one that took the hand-over arms only that process's timer, as
+timers are per process already.
 
 The model needs no change, for the reason given for `Leave`: a hand-over
 that is taken is the session timer firing early, and a refused one is a
-refusal. It writes nothing, so it touches no variable of the model. The
-tests are `TestAHandOverOfTheActiveSessionEndsIt`,
+refusal. It writes nothing, so it touches no variable of the model. A
+call fenced by rule 4 is a refusal too and changes nothing (S16); the
+agent of that epoch has ended its term, and the answer it would read is
+the one it gets once a later `Hello` was granted. The tests are
+`TestAHandOverOfTheActiveSessionEndsIt`,
 `TestAHandOverOfAnotherSessionChangesNothing`,
-`TestALateHandOverNeverEndsANewerSession` and the seed
+`TestALateHandOverNeverEndsANewerSession`,
+`TestACallAfterTheHandOverIsFenced`, `TestAHelloAfterTheHandOverForgetsIt`,
+`TestOnlyATakenHandOverMarksAndOnlyAGrantForgets` and the seed
 `AHandOverEndsTheSession` of `FuzzTheLink` (internal/link).
 
 **Intent and IntentReport, the owner's intent (in the code, not
@@ -840,6 +866,13 @@ the network, the owner and a lying holder of the key do.
 | S15 | The agent is never made to send a snapshot while the hub could go on from the agent's buffer: a repeated, duplicated or reordered request, or a reply that arrives late, costs no snapshot and no gap. It speaks of the behaviours in which no holder of the key lies |
 | S16 | A refusal changes nothing: `Busy`, `Fenced`, `Unknown` and `Revoked` leave the hub's record and its session timer as they were |
 
+One more holds in the code and is not a property of the model, because
+the model has no hand-over:
+
+| Id | What it says |
+|---|---|
+| S17 | After a hub process took a `HandOver`, no call of that epoch but the hand-over itself writes anything or makes that process's session timer hear of the session, until the process grants a `Hello` of the cluster |
+
 How they are checked: the variable `audit` holds one flag per property.
 Every reply, every grant of a session and every commit recomputes its
 flags from the request and the state before it, in words of its own and
@@ -976,6 +1009,7 @@ a property, or the half of one, that speaks only of them has no test yet.
 | S14 | `TestALiveSessionIsNotGivenToAnotherStream`, `TestTheSessionsOwnStreamTakesItOverAtOnce`, `TestEverySessionHasANewEpoch`, `TestTheSessionTimerHearsOnlyOfACommittedHello`, `TestAPodThatStartsAgainKeepsItsIdentity`, `FuzzTheLink` | heartbeats |
 | S15 | `TestTheSnapshotPublishedLastIsAcknowledgedAgain`, `TestAChunkWhoseAnswerDidNotComeIsSentAgain`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged` | `Duplicate`, `Resend` and the late replies of deltas |
 | S16 | `TestBusyIsNoSignOfLife`, `TestHelloHoldsTheBindingAgainstTheRecordItself`, `TestAChunkOfABindingThatIsNotActiveIsRefused`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestARevokedBindingIsRevokedOnlyForItsOwnCluster`, `TestAHandOverOfAnotherSessionChangesNothing`, `FuzzTheLink` | heartbeats |
+| S17 (code only) | `TestACallAfterTheHandOverIsFenced`, `TestAHelloAfterTheHandOverForgetsIt`, `TestOnlyATakenHandOverMarksAndOnlyAGrantForgets` | heartbeats |
 
 `FuzzTheLink` (`internal/link/link_fuzz_test.go`) is a stateful fuzzer
 built on Go's native fuzzing. It decodes its input into operations on one
@@ -1148,7 +1182,8 @@ which these tests do not exercise.
   close it against a holder of the key.
 - **Several hub processes on one database are not modelled.** The session
   timer is in the memory of one process, and H1.2, H4.2 and S14 rest on
-  it: two processes would each have a timer of their own. Running the hub
+  it: two processes would each have a timer of their own, and so a
+  remembered hand-over (S17) of its own. Running the hub
   as several processes, as a highly available installation on PostgreSQL
   would, needs a design of its own before it is offered.
 - **Not modelled:** time (that the session timeout is longer than the

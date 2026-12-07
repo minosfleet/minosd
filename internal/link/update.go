@@ -86,7 +86,7 @@ func (s *Server) agentUpdateReport(ctx context.Context, id pki.AgentIdentity, re
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		known, announce = false, nil
-		if refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		known, announce, err = s.update.Report(ctx, q, id.ClusterID, int64(req.GetEpoch()), req.GetRequest(), req.GetRefused(), now)
