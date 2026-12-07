@@ -110,6 +110,9 @@ type fm struct {
 	apiPortFails bool
 	readyz       int
 	apiDownAfter bool // its API server refuses after the machine's reboot
+	// Its Node: without the control-plane role label, or unreadable.
+	nodeNoCPRole bool
+	nodeCPFails  bool
 }
 
 type targetReads struct {
@@ -611,6 +614,16 @@ func (n fn) Kubelet(_ context.Context, m Machine) (KubeletState, error) {
 		}
 	}
 	return k, nil
+}
+
+func (n fn) ControlPlane(_ context.Context, m Machine) (bool, error) {
+	n.c.mu.Lock()
+	defer n.c.mu.Unlock()
+	fm := n.c.m(m.Address)
+	if fm == nil || fm.nodeCPFails {
+		return false, errFake
+	}
+	return fm.cp && !fm.nodeNoCPRole, nil
 }
 
 func (n fn) Ready(_ context.Context, m Machine) (bool, error) {

@@ -305,6 +305,22 @@ func (n *Nodes) Ready(ctx context.Context, m upgrade.Machine) (bool, error) {
 	return false, nil
 }
 
+// ControlPlaneRole is the label of a control plane's Node. NodeRestriction
+// forbids a kubelet to set a node-role.kubernetes.io label on its own Node.
+const ControlPlaneRole = "node-role.kubernetes.io/control-plane"
+
+// ControlPlane says whether the machine's Node carries the label
+// ControlPlaneRole, whatever its value. The one Nodes list of node() is
+// the read.
+func (n *Nodes) ControlPlane(ctx context.Context, m upgrade.Machine) (bool, error) {
+	node, err := n.node(ctx, m)
+	if err != nil {
+		return false, err
+	}
+	_, ok := node.Labels[ControlPlaneRole]
+	return ok, nil
+}
+
 // Kubelet reads the machine's Node as its kubelet last said it: its
 // kubeletVersion, whether its Ready condition is true, and that
 // condition's last heartbeat. The one Nodes list of node() is the read.

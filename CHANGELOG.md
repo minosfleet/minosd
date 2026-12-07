@@ -288,22 +288,38 @@ Each release upgrades in place from the previous one. Every version has
   otherwise in the agent's log). The upgrade targets' `notChecked`
   `imageSignatures` is now the agent's.
 - The gates of an upgrade request no longer take a control plane's API
-  server as up because Talos's status of its static pod says Ready: Talos
-  keeps that status when it cannot read a new one, which happens while
-  the API server is down. The manage agent now asks the API server itself,
-  `GET /readyz` at the machine's node IP and the port of its
-  configuration, with its service account token and the cluster CA; only
-  a 200 passes, and the status can still refuse. Its log names the class
-  of an answer that is not ready (`refused`, `timeout`, `tls`, a status
-  code), never what the server sent.
+  server as up because Talos's status of its static pod says Ready:
+  Talos keeps that status when it cannot read a new one, which happens
+  while the API server is down. The manage agent now asks the API server
+  itself, `GET /readyz` at the address it names the machine by and the
+  port of its configuration, with its service account token and the
+  cluster CA; only a 200 passes, and the status can still refuse. The
+  token goes only to a machine whose Node carries the label
+  `node-role.kubernetes.io/control-plane` and to a certificate with the
+  API server's subject (`CN=kube-apiserver, O=kube-master`), both
+  checked before anything is sent. Its log names the class of an answer
+  that is not ready, never what the server sent: `refused` (nothing
+  listens), `timeout` (no answer in time), `unreachable` (any other
+  failure to connect, which is what a firewall that rejects with an ICMP
+  message gives; one that resets the connection gives `refused`), `tls`
+  (the certificate does not chain to the cluster CA or does not name the
+  address, or the peer speaks no TLS), `notAPIServer` (a certificate of
+  the cluster CA for the address whose subject is not the API server's),
+  `notControlPlaneNode` (no Node with the control-plane role has the
+  address as its InternalIP, or the Nodes could not be read),
+  `status <code>` (any answer but 200), `portUnread`, `canceled`,
+  `address` and `unknown`.
 
 ### Upgrade notes
 
-- The manage agent's pod must reach every control plane's node IP on the
-  API server's port (6443 unless the configuration says otherwise) for
-  its upgrade gates; an egress policy or a host firewall that blocks it
-  stops every upgrade request before its first machine
-  (`notHealthyBefore`).
+- The manage agent's pod must reach every control plane, at the address
+  the agent names it by, on the API server's port (6443 unless the
+  configuration says otherwise) for its upgrade gates, and each control
+  plane's Node must carry the label `node-role.kubernetes.io/control-plane`;
+  otherwise every upgrade request stops before its first machine
+  (`notHealthyBefore`), and the agent's log names the class (a firewall
+  that rejects gives `unreachable` or `refused`, one that drops
+  `timeout`).
 - The manage agent's pod must reach `registry.k8s.io` (which redirects
   to Google's Artifact Registry) and `ghcr.io` anonymously over HTTPS for
   a Kubernetes upgrade request; an egress list that does not allow them

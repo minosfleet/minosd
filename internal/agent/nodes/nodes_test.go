@@ -411,6 +411,30 @@ func TestReady(t *testing.T) {
 	}
 }
 
+// A control plane is a Node with the role's label, whatever its value; a
+// Node without it, an address no Node has as its InternalIP (an external
+// address, a virtual IP) and an address two Nodes share are not.
+func TestControlPlaneByTheNodesRole(t *testing.T) {
+	cp := node("cp-1", "10.0.0.10", false)
+	cp.Labels = map[string]string{ControlPlaneRole: ""}
+	worker := node("worker-1", "10.0.1.11", false)
+	worker.Labels = map[string]string{"node-role.kubernetes.io/worker": ""}
+	worker.Status.Addresses = append(worker.Status.Addresses, corev1.NodeAddress{Type: corev1.NodeExternalIP, Address: "10.0.9.9"})
+	twinA := node("twin-a", "10.0.2.2", false)
+	twinA.Labels = map[string]string{ControlPlaneRole: ""}
+	twinB := node("twin-b", "10.0.2.2", false)
+	twinB.Labels = map[string]string{ControlPlaneRole: ""}
+	n := newNodes(t, newCluster(t, cp, worker, twinA, twinB))
+	if got, err := n.ControlPlane(context.Background(), upgrade.Machine{Address: "10.0.0.10"}); err != nil || !got {
+		t.Errorf("the control plane: %v %v", got, err)
+	}
+	for _, addr := range []string{"10.0.1.11", "10.0.9.9", "10.0.0.99", "10.0.2.2", "cp-1"} {
+		if got, err := n.ControlPlane(context.Background(), upgrade.Machine{Address: addr}); got {
+			t.Errorf("%s: a control plane (%v)", addr, err)
+		}
+	}
+}
+
 // The drain evicts what kubectl drain --ignore-daemonsets
 // --delete-emptydir-data evicts, and leaves the agent's own pod, known by
 // its namespace and name, never by its labels.

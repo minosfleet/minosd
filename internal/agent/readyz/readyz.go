@@ -47,7 +47,53 @@ const (
 	ClassUnreachable = "unreachable" // any other failure to reach it
 	ClassCanceled    = "canceled"    // the caller called the read off
 	ClassAddress     = "address"     // the address or the port is not one the reader asks
+	// ClassNotAPIServer is a certificate the cluster's CA signed for the
+	// address whose subject is not the API server's: refused in the
+	// handshake, before the request.
+	ClassNotAPIServer = "notAPIServer"
 )
+
+// The subject of the API server's serving certificate as Talos issues it
+// (KubernetesDynamicCertsController, the same in Talos 1.13 and 1.14):
+// CommonName kube-apiserver, Organization kube-master. Another certificate
+// the cluster's CA signs for a node's address, a kubelet's serving
+// certificate (system:node:<name>, system:nodes) above all, does not carry
+// it: the token goes only to a server that does.
+const (
+	APIServerCommonName   = "kube-apiserver"
+	APIServerOrganization = "kube-master"
+)
+
+// errNotAPIServer is the handshake's refusal of such a certificate.
+var errNotAPIServer = errors.New("readyz: the certificate is not the API server's")
+
+// verifyAPIServer is the check of the subject, after the chain and the
+// address were verified: exactly the API server's CommonName and only its
+// Organization.
+func verifyAPIServer(cs tls.ConnectionState) error {
+	if len(cs.VerifiedChains) == 0 || len(cs.VerifiedChains[0]) == 0 {
+		return errNotAPIServer
+	}
+	sub := cs.VerifiedChains[0][0].Subject
+	if sub.CommonName != APIServerCommonName || len(sub.Organization) != 1 || sub.Organization[0] != APIServerOrganization {
+		return errNotAPIServer
+	}
+	return nil
+}
+
+// transport is the one request's transport: straight to the machine,
+// never through a proxy of the environment, no connection kept, the
+// certificate held to the API server's subject.
+func transport(tlsCfg *tls.Config) *http.Transport {
+	tlsCfg.VerifyConnection = verifyAPIServer
+	return &http.Transport{
+		Proxy:                  nil,
+		DialContext:            (&net.Dialer{}).DialContext,
+		TLSClientConfig:        tlsCfg,
+		DisableKeepAlives:      true,
+		MaxResponseHeaderBytes: 64 << 10,
+	}
+}
 
 // Error is a read that did not end in 200: its class, or the status code
 // the server answered ("status 503").
@@ -68,12 +114,15 @@ type Reader struct {
 	base *rest.Config
 }
 
+// ErrNotInPod is InCluster's answer outside a pod with a service account.
+var ErrNotInPod = errors.New("readyz: this process does not run in a pod with a service account")
+
 // InCluster is a reader with the pod's service account token and the
 // cluster's CA, as Kubernetes mounts them into the pod.
 func InCluster() (*Reader, error) {
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
-		return nil, errors.New("readyz: this process does not run in a pod with a service account")
+		return nil, ErrNotInPod
 	}
 	return New(cfg)
 }
@@ -102,9 +151,11 @@ func New(cfg *rest.Config) (*Reader, error) {
 }
 
 // Ready asks https://<addr>:<port>/readyz once: nil only for an answer
-// 200; an *Error with the class otherwise. addr is an IP address, and the
-// server's certificate must name it (Talos puts every node address in the
-// API server's certificate). Redirects are not followed.
+// 200; an *Error with the class otherwise. addr is an IP address; the
+// server's certificate must chain to the cluster's CA, name addr (Talos
+// puts every node address in the API server's certificate) and carry the
+// API server's subject, all checked in the handshake before anything of
+// the request is sent. Redirects are not followed.
 func (r *Reader) Ready(ctx context.Context, addr string, port int) error {
 	a, err := netip.ParseAddr(addr)
 	if err != nil || a.Zone() != "" || a.String() != addr || port < 1 || port > 65535 {
@@ -119,15 +170,7 @@ func (r *Reader) Ready(ctx context.Context, addr string, port int) error {
 		// The CA could not be read: nothing is asked without it.
 		return &Error{ClassTLS}
 	}
-	tr := &http.Transport{
-		// Straight to the machine: never through a proxy of the
-		// environment, never a connection kept for another machine.
-		Proxy:                  nil,
-		DialContext:            (&net.Dialer{}).DialContext,
-		TLSClientConfig:        tlsCfg,
-		DisableKeepAlives:      true,
-		MaxResponseHeaderBytes: 64 << 10,
-	}
+	tr := transport(tlsCfg)
 	defer tr.CloseIdleConnections()
 	rt, err := rest.HTTPWrappersForConfig(cfg, tr)
 	if err != nil {
@@ -170,6 +213,8 @@ func classOf(ctx context.Context, err error) string {
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled):
 		return ClassCanceled
+	case errors.Is(err, errNotAPIServer):
+		return ClassNotAPIServer
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return ClassRefused
 	case errors.As(err, &verr), errors.As(err, &uaerr), errors.As(err, &herr), errors.As(err, &cierr),

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 )
 
 // gateOf is one control plane's check on a cluster of one control plane,
@@ -38,6 +39,8 @@ func TestTheAPIServerGateAsksTheAPIServer(t *testing.T) {
 		{"a Ready status and 503", func(m *fm) { m.readyz = 503 }, false},
 		{"200 and a status that is not Ready", func(m *fm) { m.podNotReady = map[string]bool{"apiServer": true} }, false},
 		{"200 and a port that cannot be read", func(m *fm) { m.apiPortFails = true }, false},
+		{"200 and a Node without the control-plane role", func(m *fm) { m.nodeNoCPRole = true }, false},
+		{"200 and a Node that cannot be read", func(m *fm) { m.nodeCPFails = true }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCluster(1, 0)
@@ -157,5 +160,59 @@ func TestTheAPIServerPortIsTheConfigurations(t *testing.T) {
 		if got := configuredAPIPort([]byte(tc.raw)); got != tc.want {
 			t.Errorf("%s: %d, want %d", name, got, tc.want)
 		}
+	}
+}
+
+// The token goes to no machine whose Node is not a control plane's: a
+// member that says it is a control plane (discovery is each member's own
+// word) is not asked when its Node lacks the role, nor when the Node
+// cannot be read; the log says notControlPlaneNode.
+func TestAMachineWithoutAControlPlaneNodeIsNotAsked(t *testing.T) {
+	for name, set := range map[string]func(*fm){
+		"no role":  func(m *fm) { m.nodeNoCPRole = true },
+		"not read": func(m *fm) { m.nodeCPFails = true },
+	} {
+		c := newCluster(1, 0)
+		set(c.m("10.0.0.10"))
+		var buf bytes.Buffer
+		if gateOf(t, c, &buf) {
+			t.Errorf("%s: the gate passed", name)
+		}
+		eq(t, name+": asked", c.readyzAsked, nil)
+		if !strings.Contains(buf.String(), `class=notControlPlaneNode`) {
+			t.Errorf("%s: the log does not say notControlPlaneNode:\n%s", name, buf.String())
+		}
+	}
+}
+
+// deadlineOf records how long the read was given.
+type deadlineOf struct{ left *time.Duration }
+
+func (d deadlineOf) Ready(ctx context.Context, _ string, _ int) error {
+	if dl, ok := ctx.Deadline(); ok {
+		*d.left = time.Until(dl)
+	}
+	return nil
+}
+
+// One read of /readyz is bounded by ReadyzTimeout, inside the gate's read
+// timeout.
+func TestTheReadyzReadIsBounded(t *testing.T) {
+	c := newCluster(1, 0)
+	var left time.Duration
+	e := engine(t, c, "10.0.0.10", func(cfg *Config) {
+		cfg.APIServer = deadlineOf{&left}
+		cfg.ReadyzTimeout = 2 * time.Second
+		cfg.ReadTimeout = time.Minute
+	})
+	en := &entry{addr: "10.0.0.10", hostname: "cp-1", cp: true}
+	if !e.check(context.Background(), ft{c}, en, []*entry{en}) {
+		t.Fatal("the gate failed")
+	}
+	if left <= 0 || left > 2*time.Second {
+		t.Errorf("the read was given %v, want at most 2s", left)
+	}
+	if e2 := engine(t, c, "10.0.0.10"); e2.cfg.ReadyzTimeout != DefaultReadyzTimeout || DefaultReadyzTimeout >= DefaultReadTimeout {
+		t.Errorf("the default: %v (read timeout %v)", e2.cfg.ReadyzTimeout, DefaultReadTimeout)
 	}
 }

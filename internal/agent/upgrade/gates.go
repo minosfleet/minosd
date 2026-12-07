@@ -14,7 +14,8 @@ import (
 // a leader, no error and no alarm, and the API server answers.
 //
 // The API server passes only when it answers 200 to /readyz, asked now at
-// the machine's own address and the port its configuration gives
+// the address the agent names the machine by and the port its
+// configuration gives, on a machine whose Node is a control plane's
 // (apiServerReady). Talos's StaticPodStatus is no proof that it runs:
 // Talos keeps the last status it read when its read through the kubelet
 // fails, and that read fails while the API server is down (the kubelet
@@ -67,12 +68,22 @@ func (e *Engine) check(ctx context.Context, t Talos, en *entry, cps []*entry) bo
 	return ready && e.apiServerReady(rctx, t, en)
 }
 
-// apiServerReady asks the control plane's API server at the machine's
-// own address (en.addr, its node IP) and the port of its configuration
-// whether it is ready: true only for an answer 200. A port that cannot be
-// read fails, as does every answer that is not 200. The log says the
+// apiServerReady asks the control plane's API server at the address the
+// agent names the machine by (en.addr) and the port of its configuration
+// whether it is ready: true only for an answer 200. The machine's Node
+// must carry the control-plane role first (notControlPlaneNode), and the
+// reader sends the request only to a certificate with the API server's
+// subject (notAPIServer). A Node or a port that cannot be read fails, as
+// does every answer that is not 200. The log says the
 // class of a failure when it changes, never the answer's body.
 func (e *Engine) apiServerReady(ctx context.Context, t Talos, en *entry) bool {
+	// The machine says itself that it is a control plane (discovery): its
+	// Node must say so too, by a label its kubelet cannot set, before the
+	// agent's token goes to it.
+	if cp, err := e.cfg.Nodes.ControlPlane(ctx, Machine{Address: en.addr, Hostname: en.hostname}); err != nil || !cp {
+		e.saidAPIServer(en.addr, "notControlPlaneNode")
+		return false
+	}
 	port, err := t.APIServerPort(ctx, en.addr)
 	if err != nil {
 		e.saidAPIServer(en.addr, "portUnread")

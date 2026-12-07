@@ -381,26 +381,43 @@ and the drain above. The observe image holds none of it
   reads the gates of a control plane (before a machine is begun, right
   before its reboot, after it, and in a Kubernetes upgrade before a change
   is kept), its API server passes only when it answers `200` to
-  `GET /readyz`, asked then at the machine's own node IP (the address the
-  request names the machine by, which Talos puts in the API server's
-  certificate) and at the API server's port in the machine's configuration
-  (`apiPort` of `KubeAPIServerConfig` on Talos 1.14,
+  `GET /readyz`, asked then at the address the agent names the machine by
+  and at the API server's port in the machine's configuration (`apiPort`
+  of `KubeAPIServerConfig` on Talos 1.14,
   `cluster.controlPlane.localAPIServerPort` before, 6443 when neither is
   set). The request carries the agent's service account token
   (Kubernetes lets every signed-in account read `/readyz`; no right is
-  added) and checks the server's certificate against the cluster CA the
-  pod mounts. It never goes to the cluster's endpoint, a virtual IP or the
+  added), so it goes only where both of these hold, checked before any
+  byte of it is sent:
+  - the machine's Node, the one whose InternalIP is that address, carries
+    the label `node-role.kubernetes.io/control-plane`, which a kubelet
+    cannot set on itself (a machine's own word that it is a control plane
+    is not enough);
+  - the server's certificate chains to the cluster CA the pod mounts,
+    names the address, and has the subject Talos gives the API server's
+    certificate, `CN=kube-apiserver, O=kube-master` (a kubelet's serving
+    certificate, which some clusters sign with the same CA, does not).
+
+  It never goes to the cluster's endpoint, a virtual IP or the
   `kubernetes` Service, which can answer from another machine's API
-  server, never through a proxy, and does not follow a redirect. A refused
-  connection, no answer within 3 seconds, a TLS error and every other
-  status fail the gate. Talos's status of the API server's static pod
-  must still say Ready, but alone it passes nothing: Talos keeps the last
-  status it read when it cannot read a new one, and it reads it through
-  the kubelet, which asks the API server, so the status can stay Ready
-  over an API server that is down. The agent's log says the class of an
-  answer that is not ready (`refused`, `timeout`, `tls`, `status 503`,
-  `portUnread`) when it changes, and when the API server answers ready
-  again; never what the server sent.
+  server, never through a proxy, keeps no connection, and does not follow
+  a redirect. Every other outcome fails the gate. Talos's status of the
+  API server's static pod must still say Ready, but alone it passes
+  nothing: Talos keeps the last status it read when it cannot read a new
+  one, and it reads it through the kubelet, which asks the API server, so
+  the status can stay Ready over an API server that is down. The agent's
+  log says the class of an answer that is not ready when it changes, and
+  when the API server answers ready again; never what the server sent.
+  The classes: `refused` (nothing listens), `timeout` (no answer in time),
+  `unreachable` (any other failure to connect, which is what a firewall
+  that rejects with an ICMP message gives; one that resets the connection
+  gives `refused`), `tls` (the certificate does not chain to the cluster
+  CA or does not name the address, or the peer speaks no TLS),
+  `notAPIServer` (a certificate of the cluster CA for the address whose
+  subject is not the API server's), `notControlPlaneNode` (no Node with
+  the control-plane role has the address as its InternalIP, or the Nodes
+  could not be read), `status <code>` (any answer but 200), `portUnread`,
+  `canceled`, `address` and `unknown`.
 - **One run.** A request given in the reply of the agent's poll starts one
   run; the same request given again while it runs (an answer that was
   lost) is that run. Its own machine, the one its pod runs on, is the

@@ -5,10 +5,13 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/apply"
+	"github.com/minosfleet/minosd/internal/agent/readyz"
 	"github.com/minosfleet/minosd/internal/agent/signature"
 	"github.com/minosfleet/minosd/internal/agent/upgrade"
 )
@@ -102,5 +105,25 @@ func TestTheManageBuildSaysItUpgradesKubernetes(t *testing.T) {
 func TestTheManageBuildSaysItRunsSteps(t *testing.T) {
 	if !linkConfig(options{}, nil, nil).UpgradeSteps {
 		t.Error("the manage build does not say upgrade_steps")
+	}
+}
+
+// The upgrader the command makes reads the API servers through readyz:
+// outside a pod that reader cannot be made and says so, and newUpgrader
+// asks for it before anything else and stops on its refusal.
+func TestTheUpgraderAsksTheAPIServersThroughReadyz(t *testing.T) {
+	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+		t.Skip("runs in a pod")
+	}
+	if _, err := apiServerOf(); !errors.Is(err, readyz.ErrNotInPod) {
+		t.Errorf("the reader the command makes: %v, want readyz's", err)
+	}
+	asked := false
+	saved := apiServerOf
+	defer func() { apiServerOf = saved }()
+	refusal := errors.New("no reader")
+	apiServerOf = func() (upgrade.APIServer, error) { asked = true; return nil, refusal }
+	if _, err := newUpgrader(slog.New(slog.DiscardHandler)); !asked || !errors.Is(err, refusal) {
+		t.Errorf("newUpgrader: asked %v, %v", asked, err)
 	}
 }

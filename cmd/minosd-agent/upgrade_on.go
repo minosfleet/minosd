@@ -34,6 +34,12 @@ import (
 // rights of the same ClusterRole. The agent says that it runs upgrade
 // requests only while Ready says so.
 func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
+	// The gates' read of a control plane's API server, first: a test holds
+	// the command to it.
+	api, err := apiServerOf()
+	if err != nil {
+		return nil, err
+	}
 	client, err := nodes.InClusterClient()
 	if err != nil {
 		return nil, err
@@ -63,10 +69,6 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 			return nil, err
 		}
 	}
-	api, err := readyz.InCluster()
-	if err != nil {
-		return nil, err
-	}
 	u.cfg, err = upgradeConfig(n, checker, api, func(ctx context.Context) error {
 		// One authenticated request as the agent's account: its own Lease,
 		// which its Role lets it read.
@@ -79,6 +81,11 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 	u.address = func(ctx context.Context) (string, error) { return nodes.OwnAddress(ctx, client, u.own) }
 	return u, nil
 }
+
+// apiServerOf is the read of a control plane's API server the command
+// gives the engine: the pod's token and the cluster's CA
+// (TestTheUpgraderAsksTheAPIServersThroughReadyz).
+var apiServerOf = func() (upgrade.APIServer, error) { return readyz.InCluster() }
 
 // upgradeConfig is the engine's configuration as the command makes it,
 // from what only a pod has: the nodes, the installer's signature checker,
