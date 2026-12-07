@@ -573,4 +573,7 @@ func TestACallOffDuringThePullIsACancel(t *testing.T) {
 	if len(c.written("install")) != 0 {
 		t.Errorf("installed %v", c.written("install"))
 	}
+	if rep.End != EndCanceled || states(rep)["10.0.1.10"] != "skipped/"+string(ReasonHalted) {
+		t.Errorf("ended %q, %v; want canceled with the worker halted", rep.End, states(rep))
+	}
 }
