@@ -83,8 +83,11 @@ turns anonymous requests off (401), so the agent's own token is needed.
   (`status 403`) make every gate fail: requests stop before their first
   machine. This is stated in the limits.
 - A machine that holds a worker's configuration and says it is a control
-  plane gets no token: its Node has no role label, and a kubelet's
-  certificate does not pass the subject check.
+  plane gets no token: a kubelet's certificate does not pass the subject
+  check. That check is the one that holds. The Node check is a second
+  line against a plain claim in discovery only: whoever may label a Node
+  or write a Node's addresses (cluster admins, node controllers, network
+  agents, a kubelet for its own Node) can pass it.
 - Only the address the agent names the machine by is checked; a virtual
   IP or another address of the machine is not.
 - The apply engine's gates still read the API server from the static pod's

@@ -79,7 +79,9 @@ func (e *Engine) check(ctx context.Context, t Talos, en *entry, cps []*entry) bo
 func (e *Engine) apiServerReady(ctx context.Context, t Talos, en *entry) bool {
 	// The machine says itself that it is a control plane (discovery): its
 	// Node must say so too, by a label its kubelet cannot set, before the
-	// agent's token goes to it.
+	// agent's token goes to it. This is a second line against a claim in
+	// discovery alone; the certificate subject checked by the reader is
+	// the check that holds against anyone who may write Nodes.
 	if cp, err := e.cfg.Nodes.ControlPlane(ctx, Machine{Address: en.addr, Hostname: en.hostname}); err != nil || !cp {
 		e.saidAPIServer(en.addr, "notControlPlaneNode")
 		return false
