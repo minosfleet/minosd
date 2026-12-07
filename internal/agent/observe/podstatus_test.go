@@ -46,7 +46,11 @@ func TestAStaticPodStatusKeepsOnlyTheSignals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := s.Containers[0].Waiting; (got == reason) != kept || (!kept && got != "") {
+		want := ""
+		if kept {
+			want = reason
+		}
+		if got := s.Containers[0].Waiting; got != want {
 			t.Errorf("the reason %q: kept %q", reason, got)
 		}
 	}
