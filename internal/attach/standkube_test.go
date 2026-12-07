@@ -353,6 +353,9 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		if ur.Reason != nil {
 			why = " " + string(*ur.Reason)
 		}
+		if ur.RefusedBecause != nil {
+			why += " (" + *ur.RefusedBecause + ")"
+		}
 		if mf := ur.Manifests; mf != nil {
 			r := ""
 			if mf.Reason != nil {
@@ -454,6 +457,10 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			t.Fatalf("restoring the worker's link: %v", err)
 		}
 		t.Errorf("a gate that fails: the request ended %s after the cut, before the gates could give up", time.Since(cutAt).Round(time.Second))
+	}
+	if ur.Reason != nil && *ur.Reason == client.UpgradeReasonRefused {
+		// Refused before any machine: nothing after it can be judged.
+		t.Fatalf("a gate that fails: %s, want failed gateFailed.\nThe agent's log:\n%s", describe(ur), r.agentLog())
 	}
 	if ur.State != client.UpgradeFailed || ur.Reason == nil || *ur.Reason != client.UpgradeReasonGateFailed {
 		t.Errorf("a gate that fails: %s, want failed gateFailed", describe(ur))
