@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/siderolabs/go-kubernetes/kubernetes/ssa"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/rest"
@@ -378,5 +379,108 @@ func TestTheSyncCallsAreItsRights(t *testing.T) {
 		if !used[r] && r.Verb != "escalate" && r.Verb != "bind" {
 			t.Errorf("a right of the sync that no call used: %+v", r)
 		}
+	}
+}
+
+// The guard on deletes is wired into the manager New makes, not only into
+// the test's: through it, the library's prune deletes, of the stale
+// objects an inventory lists, only one that fits the sync's kinds and
+// carries Talos's mark. A stale CRD and an object of a kind the sync never
+// touches (each marked, so that only kind and namespace refuse them) and
+// an unmarked ConfigMap stay; the sync says the last with its own word.
+func TestNewHoldsTheLibrarysDeletes(t *testing.T) {
+	api := &fakeAPI{objs: map[string]map[string]any{}}
+	api.objs[api.key("", "namespaces", "", "kube-system")] = map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": "kube-system"}}
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	s, err := New(Config{TalosConfig: "/nonexistent/talosconfig", Kube: &rest.Config{Host: srv.URL, ContentType: "application/json"},
+		Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs := rendered("v1.37.2")
+	s.read = func(context.Context, string) ([]*unstructured.Unstructured, error) {
+		out := make([]*unstructured.Unstructured, 0, len(objs))
+		for _, o := range objs {
+			out = append(out, o.DeepCopy())
+		}
+		return out, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1); why != "" {
+		t.Fatalf("the first sync against the fake API: %q", why)
+	}
+	type st struct{ group, resource, kind, ns, name, mark string }
+	add := func(list ...st) {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		inv := api.key("", "configmaps", "kube-system", InventoryName)
+		data, _ := api.objs[inv]["data"].(map[string]any)
+		if data == nil {
+			data = map[string]any{}
+			api.objs[inv]["data"] = data
+		}
+		for _, o := range list {
+			data[o.ns+"_"+o.name+"_"+o.group+"_"+o.kind] = ""
+			m := map[string]any{"name": o.name}
+			if o.mark != "" {
+				m["annotations"] = map[string]any{"config.k8s.io/owning-inventory": o.mark}
+			}
+			if o.ns != "" {
+				m["namespace"] = o.ns
+			}
+			gv := "v1"
+			if o.group != "" {
+				gv = o.group + "/v1"
+			}
+			api.objs[api.key(o.group, o.resource, o.ns, o.name)] = map[string]any{"apiVersion": gv, "kind": o.kind, "metadata": m}
+		}
+	}
+	there := func(o st) bool {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		_, ok := api.objs[api.key(o.group, o.resource, o.ns, o.name)]
+		return ok
+	}
+	crdStale := st{"apiextensions.k8s.io", "customresourcedefinitions", "CustomResourceDefinition", "", "olds.example.com", InventoryName}
+	pod := st{"", "pods", "Pod", "default", "someones-pod", InventoryName}
+	unmarked := st{"", "configmaps", "ConfigMap", "kube-system", "owners-own", ""}
+	talos := st{"", "configmaps", "ConfigMap", "kube-system", "talos-stale", InventoryName}
+	add(crdStale, pod, unmarked, talos)
+
+	// The manager New makes, called as the sync calls it, past the checks
+	// that refuse the first two before any apply.
+	m, err := s.manager(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := s.read(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Apply(ctx, in, ssa.ApplyOptions{InventoryPolicy: ssa.InventoryPolicyAdoptIfNoInventory}); err == nil {
+		t.Error("the apply refused a delete and said nothing")
+	}
+	for _, o := range []st{crdStale, pod, unmarked} {
+		if !there(o) {
+			t.Errorf("the manager New makes deleted %s %s", o.kind, o.name)
+		}
+	}
+	if there(talos) {
+		t.Error("Talos's own stale ConfigMap was not deleted")
+	}
+
+	// The sync itself, with only the unmarked object stale: its own word.
+	api.mu.Lock()
+	inv := api.key("", "configmaps", "kube-system", InventoryName)
+	api.objs[inv]["data"] = map[string]any{}
+	api.mu.Unlock()
+	add(unmarked)
+	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1); why != "manifestsNotOwned" {
+		t.Errorf("the sync, an unmarked stale object: %q", why)
+	}
+	if !there(unmarked) {
+		t.Error("the sync deleted an object Talos's inventory does not own")
 	}
 }

@@ -32,7 +32,13 @@ built.
   `registry.k8s.io/kube-proxy` at the target, as `talosctl upgrade-k8s`
   sets it, and left alone where the configuration disables kube-proxy.
   A control plane's change waits on its static pod; workloads are not
-  read; the sync waits for what it changed to be ready.
+  read; the sync waits for what it changed to be ready. The sync deletes
+  only what carries Talos's inventory annotation, which `talosctl
+  upgrade-k8s` does not require: a stale object of the inventory without
+  it is kept and ends the request `manifestsNotOwned`; delete it, or run
+  `talosctl upgrade-k8s`, which deletes it. What a sync leaves (the
+  annotation, the field manager `talos`, the inventory ConfigMap, a
+  kube-proxy image set where it was unset) stays after detach.
 - **Upgrades through the manage mode only.** The manage mode applies
   only what Talos changes on a running machine without a reboot
   ([the manage mode](agent.md#the-manage-mode)). Talos upgrades, with their

@@ -144,6 +144,14 @@ already holds the cluster's secrets in memory there.
   refused, and the delete the library calls refuses a CRD and anything
   outside the sync's kinds as well. Such a cluster is synced by its owner
   with `talosctl upgrade-k8s`.
+- **Only Talos's own objects are deleted.** The library deletes an object
+  of the inventory that carries no inventory annotation (it adopts
+  objects no inventory holds). The delete the library calls refuses an
+  object whose `config.k8s.io/owning-inventory` is not Talos's inventory:
+  an object of the owner's with a name Talos once rendered stays, the
+  agent logs its kind, namespace and name (no name for a Secret), and the
+  request ends `manifestsSyncFailed` with `manifestsNotOwned`. This is
+  stricter than `talosctl upgrade-k8s`, which the owner runs to delete it.
 - A cluster with inline or extra manifests of other kinds or namespaces
   (a CNI installed that way, a Namespace) is refused before any machine;
   its owner upgrades it with `talosctl upgrade-k8s`.

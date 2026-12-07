@@ -7,7 +7,23 @@ or annotations on your own objects, no admission webhooks, and no
 CustomResourceDefinition of ours. Attach creates no cluster-wide role; the
 manage mode, when you switch it on, creates exactly two objects of no
 namespace, the ClusterRole and ClusterRoleBinding `minosd-agent-manage`,
-which `minosctl manage off` and detach delete.
+and a Role and RoleBinding of that name in `kube-system`, which `minosctl
+manage off` and detach delete.
+
+A Kubernetes upgrade request in the manage mode ends with the sync of the
+bootstrap manifests, as `talosctl upgrade-k8s` does, and what it does is
+Talos's, not the attach's: it takes over objects that have the names of
+the objects Talos renders (kube-proxy, CoreDNS, flannel, their RBAC, the
+bootstrap token's Secret), setting the fields Talos sets with Talos's
+field manager `talos` and Talos's inventory annotation
+`config.k8s.io/owning-inventory`, and keeps the ConfigMap
+`kube-system/talos-bootstrap-manifests-inventory`. Where the
+configuration left kube-proxy's image unset, it is now set
+(`cluster.proxy.image`). All of this stays after detach, as it would after
+`talosctl upgrade-k8s`. The sync deletes only an object that carries
+Talos's inventory annotation: one of yours with a name Talos once
+rendered is kept, and the request ends `manifestsSyncFailed` with the
+reason `manifestsNotOwned`.
 
 The lists below are generated from the code that attaches and detaches
 (`internal/attach/inventory.go`). A test fails when this page and the code

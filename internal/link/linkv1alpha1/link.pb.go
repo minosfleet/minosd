@@ -5568,7 +5568,8 @@ type UpgradeProgressRequest struct {
 	Next *UpgradeStep `protobuf:"bytes,9,opt,name=next,proto3" json:"next,omitempty"`
 	// Only for a request of kind kubernetes: its last step, the bootstrap
 	// manifests sync talosctl upgrade-k8s ends with. Empty from an agent of an
-	// earlier release, which does not sync them. With reason
+	// earlier release, which does not sync them: the hub takes no done from
+	// such an agent, and the request ends agentLost. With reason
 	// manifestsSyncFailed it says why the sync did not end done.
 	Manifests     *UpgradeManifestsStep `protobuf:"bytes,10,opt,name=manifests,proto3" json:"manifests,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -5689,8 +5690,8 @@ type UpgradeManifestsStep struct {
 	// One word of the agent's closed list of the sync's reasons, or empty:
 	// noControlPlaneOnTarget, manifestsUnread, manifestsOutsideSync,
 	// manifestsDiffer, proxyNotOnTarget, manifestsNotApplied,
-	// manifestsNotReady, canceled, halted, unexpected, rightsMissing,
-	// requestNotValid.
+	// manifestsNotOwned, manifestsNotReady, canceled, halted, unexpected,
+	// rightsMissing, requestNotValid.
 	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The address of the control plane whose Manifest resources were read,
 	// as in a snapshot; empty before one was.

@@ -55,6 +55,13 @@ func secret(name, value string) *unstructured.Unstructured {
 		"stringData": map[string]any{"token-id": strings.TrimPrefix(name, "bootstrap-token-"), "token-secret": value}})
 }
 
+// marked is o with the annotation of the inventory id: what an apply
+// through that inventory leaves on the objects it applies.
+func marked(o *unstructured.Unstructured, id string) *unstructured.Unstructured {
+	o.SetAnnotations(map[string]string{ssa.InventoryAnnotationKey: id})
+	return o
+}
+
 func proxy(tag string) *unstructured.Unstructured {
 	return obj("apps/v1", "DaemonSet", "kube-system", "kube-proxy", map[string]any{"spec": map[string]any{"template": map[string]any{
 		"spec": map[string]any{"containers": []any{map[string]any{"name": "kube-proxy", "image": "registry.k8s.io/kube-proxy:" + tag}}}}}})
@@ -149,7 +156,7 @@ func (f *fakeRM) WaitForSetWithContext(_ context.Context, set fluxobj.ObjMetadat
 
 func (f *fakeRM) Get(_ context.Context, m fluxobj.ObjMetadata) (*unstructured.Unstructured, error) {
 	if m.Name == oldSecret {
-		return secret(oldSecret, oldValue), nil
+		return marked(secret(oldSecret, oldValue), InventoryName), nil
 	}
 	return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "x"}, m.Name)
 }
@@ -211,7 +218,7 @@ func newHarness(t *testing.T, tag string) *harness {
 	}
 	h.s.inventory = func(context.Context) ([]fluxobj.ObjMetadata, error) { return h.inv.set, nil }
 	h.s.manager = func(context.Context) (Manager, error) {
-		return mgr{ssa.NewCustomManager(holdDeletes(h.rm), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
+		return mgr{ssa.NewCustomManager(holdDeletes(h.rm, h.s.log), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
 	}
 	h.s.checks = func(context.Context, *upgrade.Path, []string, []string) error { h.checked++; return h.checkErr }
 	return h
@@ -478,12 +485,13 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	h = newHarness(t, "v1.37.2")
 	foreign := obj("v1", "Secret", "prod", "db-password", nil)
 	live := map[string]*unstructured.Unstructured{}
-	for _, o := range []*unstructured.Unstructured{crdOf(h), foreign} {
+	// Both carry Talos's mark: the kind and the namespace refuse them.
+	for _, o := range []*unstructured.Unstructured{marked(crdOf(h), InventoryName), marked(foreign, InventoryName)} {
 		m := fluxobj.UnstructuredToObjMetadata(o)
 		h.inv.set = append(h.inv.set, m)
 		live[m.String()] = o
 	}
-	m := ssa.NewCustomManager(holdDeletes(getRM{h.rm, live}), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})
+	m := ssa.NewCustomManager(holdDeletes(getRM{h.rm, live}, h.s.log), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})
 	_, err := m.Apply(ctx, withoutCRD(h), ssa.ApplyOptions{InventoryPolicy: ssa.InventoryPolicyAdoptAll})
 	if err == nil {
 		t.Error("the apply pruned with a refused delete and said nothing")
@@ -495,6 +503,57 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	}
 	if len(h.rm.deleted) != 1 || !strings.Contains(h.rm.deleted[0], oldSecret) {
 		t.Errorf("deleted %v, want the older token's Secret alone", h.rm.deleted)
+	}
+}
+
+// The sync deletes, of what Talos's inventory lists and Talos no longer
+// renders, only an object that carries the mark of Talos's inventory: an
+// object of the owner's with a name Talos once rendered stays, and the
+// sync says so with its own word. One marked by another inventory the
+// library itself refuses before it deletes anything.
+func TestTheSyncDeletesOnlyWhatTalosInventoryOwns(t *testing.T) {
+	ctx := context.Background()
+	cps := []string{"10.0.0.10"}
+	run := func(objs ...*unstructured.Unstructured) (*harness, agentupgrade.Reason) {
+		h := newHarness(t, "v1.37.2")
+		live := map[string]*unstructured.Unstructured{}
+		for _, o := range objs {
+			m := fluxobj.UnstructuredToObjMetadata(o)
+			h.inv.set = append(h.inv.set, m)
+			live[m.String()] = o
+		}
+		h.s.manager = func(context.Context) (Manager, error) {
+			return mgr{ssa.NewCustomManager(holdDeletes(getRM{h.rm, live}, h.s.log), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
+		}
+		return h, h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3)
+	}
+	h, why := run(marked(obj("v1", "ConfigMap", "kube-system", "talos-stale", nil), InventoryName),
+		obj("v1", "ConfigMap", "kube-system", "owners-own", nil))
+	if why != agentupgrade.ReasonManifestsNotOwned {
+		t.Errorf("the sync, an object of the inventory that is not Talos's: %q", why)
+	}
+	deleted := strings.Join(h.rm.deleted, " ")
+	for _, want := range []string{"talos-stale", oldSecret} {
+		if !strings.Contains(deleted, want) {
+			t.Errorf("%s, Talos's own and no longer rendered, was not deleted: %v", want, h.rm.deleted)
+		}
+	}
+	if strings.Contains(deleted, "owners-own") {
+		t.Errorf("an object not Talos's was deleted: %v", h.rm.deleted)
+	}
+	if len(h.rm.applied) == 0 {
+		t.Error("nothing was applied")
+	}
+	if !strings.Contains(h.logs.String(), `"name":"owners-own"`) {
+		t.Errorf("the log does not name the object kept: %s", h.logs.String())
+	}
+
+	h, why = run(marked(obj("v1", "ConfigMap", "kube-system", "other-inventory", nil), "someone-elses-inventory"))
+	if why == "" {
+		t.Error("the sync ended well with an object of another inventory listed")
+	}
+	if strings.Contains(strings.Join(h.rm.deleted, " "), "other-inventory") {
+		t.Errorf("an object of another inventory was deleted: %v", h.rm.deleted)
 	}
 }
 
