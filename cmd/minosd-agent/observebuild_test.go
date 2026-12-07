@@ -91,7 +91,7 @@ func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
 	// nodes, the registry reads and the manifests sync: the manage binary
 	// only.
 	for _, what := range []string{module + "/internal/agent/signature.", "github.com/sigstore/sigstore-go/",
-		module + "/internal/agent/upgrade.", module + "/internal/agent/nodes.", module + "/internal/ocisig.",
+		module + "/internal/agent/upgrade.", module + "/internal/agent/nodes.", module + "/internal/ocisig.", module + "/internal/agent/readyz.",
 		"github.com/google/go-containerregistry/pkg/v1/remote.",
 		// The manifests sync, its server-side apply and its checks.
 		module + "/internal/agent/msync.", "github.com/siderolabs/go-kubernetes/", "github.com/fluxcd/",

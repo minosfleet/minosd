@@ -116,3 +116,5 @@ Later: 2026-12-04, a machine with no schematic and no system extension (installe
 Later: 2026-12-04, an upgrade request may name the schematic of every machine's installer, acknowledged where it is not a machine's own ([ADR-0108](0108-upgrade-schematic.md)).
 
 Later: 2026-12-06, a control plane's gates are read again right before its reboot, after the hub took the report that it reboots; a Reboot whose answer was not heard is never asked again (the boot ID decides), only one Talos refused before acting (FailedPrecondition, PermissionDenied, InvalidArgument, Unimplemented); a machine whose every call was refused gets its node back.
+
+Later: 2026-12-07, a control plane's API server passes the gates only when it answers 200 to `/readyz` at the machine's node IP and the port of its configuration; Talos's static pod status can only refuse ([ADR-0118](0118-apiserver-gate-readyz.md)).

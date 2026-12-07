@@ -39,6 +39,7 @@ var agentPackages = map[string]string{
 	"internal/agent/signature":                       "the check of an update's, an installer's and the Kubernetes images' signatures, offline against the Sigstore root built in: only in the build with the tag manage, imported by the engines' packages only",
 	"internal/agent/upgrade":                         "the upgrade engine: only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild), built there only with --mode=manage (TestTheObserveModeBuildsNoUpgrader); its three Talos calls that write to a machine are held by its own test, TestTheEngineUsesTheListedTalosCalls, and its fourth, Configs.Apply, is the apply engine's client (kubeconfigs_on.go, TestTheKubernetesConfigsUseTheApplyModes)",
 	"internal/agent/nodes":                           "the cordon and drain of the upgrade engine, on the manage mode's ClusterRole: only in the build with the tag manage; its two writes are held by its own test, TestTheNodesUseTheListedKubernetesCalls",
+	"internal/agent/readyz":                          "the upgrade engine's read of a control plane's API server: one GET of /readyz at the machine's own address, as the agent's account, the certificate checked against the cluster's CA; only in the build with the tag manage",
 	"internal/agent/msync":                           "the sync of the bootstrap manifests that ends a Kubernetes upgrade, and its checks before one: only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild); it reads Talos's Manifest, StaticPod and KubeletSpec resources and applies the manifests through go-kubernetes's server-side apply, on the manage mode's ClusterRole",
 	"internal/ocisig":                                "the bounded read of an image's digest and signatures from its registry, for the upgrade engine's installer and Kubernetes images: only in the build with the tag manage",
 	"internal/intent":                                "the paths of an intent, the table of kinds and the fixed messages, shared with the hub; it reaches nothing",
@@ -70,7 +71,7 @@ var reaches = []struct {
 	// The Kubernetes API: the digest key Secret in observe, the Secret for
 	// the hub and the Lease in kube, the Events of the engine, the nodes
 	// of the upgrade engine.
-	{"k8s.io/client-go", "the Kubernetes client", []string{"internal/agent/observe", "internal/agent/kube", "internal/agent/apply", "internal/agent/nodes", "internal/agent/msync"}, false},
+	{"k8s.io/client-go", "the Kubernetes client", []string{"internal/agent/observe", "internal/agent/kube", "internal/agent/apply", "internal/agent/nodes", "internal/agent/msync", "internal/agent/readyz"}, false},
 	// The server-side apply of the manifests sync and what it is built on:
 	// in package msync only, which the manage build alone holds.
 	{"github.com/siderolabs/go-kubernetes", "the manifests sync's library", []string{"internal/agent/msync"}, false},
@@ -78,16 +79,19 @@ var reaches = []struct {
 	{"sigs.k8s.io/controller-runtime", "controller-runtime", []string{"internal/agent/msync"}, false},
 	{"k8s.io/klog", "klog", []string{"internal/agent/msync"}, false},
 	// The network: the link's client, and the generated client it uses;
-	// the upgrade engine's read of the image factory's registry.
-	{"net/http", "HTTP", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect", "internal/agent/upgrade"}, false},
+	// the upgrade engine's read of the image factory's registry; the read
+	// of a control plane's API server.
+	{"net/http", "HTTP", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect", "internal/agent/upgrade", "internal/agent/readyz"}, false},
 	{"github.com/google/go-containerregistry", "a registry", []string{"internal/agent/upgrade", "internal/ocisig"}, false},
 	{"connectrpc.com/connect", "the link's RPC", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect"}, false},
 	// Dialling and TLS: the link's client, which pins the hub; package
 	// observe names the type of an address and of a network error, and is
 	// held to that by its own test; pki makes and reads certificates.
 	// The allow-list parses the form of a hardware address and dials nothing.
-	{"net", "the network", []string{"internal/link/linkclient", "internal/agent/observe", "internal/pki", "internal/agent/allowlist"}, true},
-	{"crypto/tls", "TLS", []string{"internal/link/linkclient", "internal/pki"}, true},
+	// readyz dials a control plane's API server and checks its certificate
+	// against the cluster's CA.
+	{"net", "the network", []string{"internal/link/linkclient", "internal/agent/observe", "internal/pki", "internal/agent/allowlist", "internal/agent/readyz"}, true},
+	{"crypto/tls", "TLS", []string{"internal/link/linkclient", "internal/pki", "internal/agent/readyz"}, true},
 	// Sigstore: the signature check of an agent update, in the manage
 	// build only. sigstore-go links an HTTP client (its TUF client, the
 	// Rekor and CT clients), which the verify path does not call
@@ -133,7 +137,7 @@ func check(pkgs map[string][]string) (bad []string) {
 		// The engine is in the manage build only; whether it is there is
 		// TestTheEngineIsOnlyInTheManageBuild's to say.
 		switch rel {
-		case "internal/agent/apply", "internal/agent/signature", "internal/agent/upgrade", "internal/agent/nodes", "internal/ocisig", "internal/agent/msync":
+		case "internal/agent/apply", "internal/agent/signature", "internal/agent/upgrade", "internal/agent/nodes", "internal/ocisig", "internal/agent/msync", "internal/agent/readyz":
 			continue
 		}
 		if _, ok := pkgs[module+"/"+rel]; !ok {
@@ -312,7 +316,7 @@ func TestTheObserveModeBuildsNoUpgrader(t *testing.T) {
 func TestTheEngineIsOnlyInTheManageBuild(t *testing.T) {
 	observe := modulePackages(t, ".", ".")
 	manage := modulePackagesTagged(t, ".", ".", "manage")
-	for _, engine := range []string{"/internal/agent/apply", "/internal/agent/upgrade", "/internal/agent/nodes", "/internal/ocisig", "/internal/agent/msync"} {
+	for _, engine := range []string{"/internal/agent/apply", "/internal/agent/upgrade", "/internal/agent/nodes", "/internal/ocisig", "/internal/agent/msync", "/internal/agent/readyz"} {
 		if _, ok := observe[module+engine]; ok {
 			t.Errorf("the observe build holds %s", engine)
 		}

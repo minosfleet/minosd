@@ -376,6 +376,31 @@ and the drain above. The observe image holds none of it
   number is higher than every one it took in that session, so that a late
   copy of an older report never moves a machine back. A takeover's
   session counts from 1 again.
+- **A control plane's API server is asked, not read from Talos**
+  ([ADR-0118](adr/0118-apiserver-gate-readyz.md)). Wherever a request
+  reads the gates of a control plane (before a machine is begun, right
+  before its reboot, after it, and in a Kubernetes upgrade before a change
+  is kept), its API server passes only when it answers `200` to
+  `GET /readyz`, asked then at the machine's own node IP (the address the
+  request names the machine by, which Talos puts in the API server's
+  certificate) and at the API server's port in the machine's configuration
+  (`apiPort` of `KubeAPIServerConfig` on Talos 1.14,
+  `cluster.controlPlane.localAPIServerPort` before, 6443 when neither is
+  set). The request carries the agent's service account token
+  (Kubernetes lets every signed-in account read `/readyz`; no right is
+  added) and checks the server's certificate against the cluster CA the
+  pod mounts. It never goes to the cluster's endpoint, a virtual IP or the
+  `kubernetes` Service, which can answer from another machine's API
+  server, never through a proxy, and does not follow a redirect. A refused
+  connection, no answer within 3 seconds, a TLS error and every other
+  status fail the gate. Talos's status of the API server's static pod
+  must still say Ready, but alone it passes nothing: Talos keeps the last
+  status it read when it cannot read a new one, and it reads it through
+  the kubelet, which asks the API server, so the status can stay Ready
+  over an API server that is down. The agent's log says the class of an
+  answer that is not ready (`refused`, `timeout`, `tls`, `status 503`,
+  `portUnread`) when it changes, and when the API server answers ready
+  again; never what the server sent.
 - **One run.** A request given in the reply of the agent's poll starts one
   run; the same request given again while it runs (an answer that was
   lost) is that run. Its own machine, the one its pod runs on, is the

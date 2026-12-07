@@ -155,7 +155,7 @@ func TestTheRightsAreReadNotAssumed(t *testing.T) {
 	u = &upgrader{log: slog.New(slog.DiscardHandler), allowed: func(context.Context) error { return nodes.ErrNoRight },
 		address: func(context.Context) (string, error) { return "10.0.0.1", nil },
 		cfg: upgrade.Config{Open: func(context.Context) (upgrade.Talos, error) { opened = true; return nil, errors.New("no") },
-			Nodes: stubNodes{}, Registry: stubRegistry{}, Verifier: stubVerifier{}, APIAnswers: func(context.Context) error { return nil },
+			Nodes: stubNodes{}, Registry: stubRegistry{}, Verifier: stubVerifier{}, APIAnswers: func(context.Context) error { return nil }, APIServer: stubAPIServer{},
 			Log: slog.New(slog.DiscardHandler)}}
 	p := u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", ToVersion: "v1.14.7"}, run.UpgradeControl{})
 	if p.Phase != linkclient.UpgradeEnded || p.Reason != "refused" || opened {
@@ -188,6 +188,7 @@ func TestTheRightsAreReadNotAssumed(t *testing.T) {
 type stubNodes struct{ upgrade.Nodes }
 type stubRegistry struct{ upgrade.Registry }
 type stubVerifier struct{ upgrade.Verifier }
+type stubAPIServer struct{ upgrade.APIServer }
 
 // The engine reads where the run pauses from the loop, as the hub said it
 // last, and gives its paused report, with the step that waits, to the loop.
@@ -228,7 +229,7 @@ func TestTheSyncRightsAreAskedForKubernetesOnly(t *testing.T) {
 		syncAllowed: func(context.Context) error { return nodes.ErrNoRight },
 		address:     func(context.Context) (string, error) { return "10.0.0.1", nil },
 		cfg: upgrade.Config{Open: func(context.Context) (upgrade.Talos, error) { opened = true; return nil, errors.New("no") },
-			Nodes: stubNodes{}, Registry: stubRegistry{}, Verifier: stubVerifier{}, APIAnswers: func(context.Context) error { return nil },
+			Nodes: stubNodes{}, Registry: stubRegistry{}, Verifier: stubVerifier{}, APIAnswers: func(context.Context) error { return nil }, APIServer: stubAPIServer{},
 			Log: slog.New(slog.DiscardHandler)}}
 	p := u.Upgrade(context.Background(), linkclient.UpgradeOffer{Request: "up-000000000000000000000001", Kubernetes: true, ToVersion: "v1.37.2"}, run.UpgradeControl{})
 	if p.Phase != linkclient.UpgradeEnded || p.Reason != "refused" || p.Refused != string(upgrade.ReasonRights) || opened {

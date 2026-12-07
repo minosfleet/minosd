@@ -622,6 +622,19 @@ var ErrNodeReplaced = errors.New("upgrade: the Node at the machine's address is 
 // time (a disruption budget, for one).
 var ErrDrainTimeout = errors.New("upgrade: the drain did not end in its time")
 
+// APIServer reads a control plane's API server where it runs: an HTTPS
+// GET of /readyz at the machine's own address (its node IP, which the API
+// server's certificate names) and the port of its configuration, as the
+// agent's service account, the certificate checked against the cluster's
+// CA. Never the cluster's endpoint, a virtual IP or the kubernetes
+// Service, which can reach another machine's API server.
+type APIServer interface {
+	// Ready is nil only when the API server answered 200. An error may
+	// say its class (Class() string): refused, timeout, tls, a status
+	// code; never what the server sent.
+	Ready(ctx context.Context, addr string, port int) error
+}
+
 // Nodes is what the engine does to the Kubernetes nodes of the machines:
 // cordon, drain by eviction, uncordon, and read whether a node is Ready.
 // Its errors are classes; their text never leaves the engine.
@@ -691,6 +704,9 @@ type Talos interface {
 	// a learner.
 	EtcdMemberHealthy(ctx context.Context, node string) (bool, error)
 	StaticPodStatuses(ctx context.Context, node string) ([]observe.StaticPodStatus, error)
+	// APIServerPort is the port the machine's configuration gives its API
+	// server (Talos's default, 6443, when it gives none).
+	APIServerPort(ctx context.Context, node string) (int, error)
 	// KubeletImage is the image of the machine's kubelet.
 	KubeletImage(ctx context.Context, node string) (string, error)
 	// Source reads where the machine's installer comes from; tag is the
@@ -780,11 +796,16 @@ type Config struct {
 	// sets, before any machine changes (kubeimages.go); a request of that
 	// kind is refused without it.
 	KubeImages ImageChecker
+	// APIServer asks a control plane's API server, at the machine's own
+	// address and port, whether it is ready: the gates' read of it
+	// (gates.go).
+	APIServer APIServer
 
 	// Seams for tests; zero means the defaults.
 	Now           func() time.Time
 	Sleep         func(ctx context.Context, d time.Duration) error
 	ReadTimeout   time.Duration // one read
+	ReadyzTimeout time.Duration // one read of an API server's /readyz, inside ReadTimeout
 	FetchTimeout  time.Duration // one read of the registry
 	PullTimeout   time.Duration // one pull
 	InstallTime   time.Duration // one install
@@ -822,7 +843,10 @@ type Config struct {
 
 // The defaults.
 const (
-	DefaultReadTimeout   = 10 * time.Second
+	DefaultReadTimeout = 10 * time.Second
+	// A control plane's API server answers /readyz within milliseconds,
+	// and refuses the connection at once while it is down.
+	DefaultReadyzTimeout = 3 * time.Second
 	DefaultFetchTimeout  = 30 * time.Second
 	DefaultPullTimeout   = 10 * time.Minute
 	DefaultInstallTime   = 15 * time.Minute
@@ -866,12 +890,17 @@ type Engine struct {
 	// confirms its own try from them (kube.go). Held in memory only.
 	triesMu sync.Mutex
 	tries   map[string]*tried
+	// apiSaid is the last class the log said of each control plane's API
+	// server, by address, so that a gate read every few seconds logs a
+	// change, not every read.
+	apiMu   sync.Mutex
+	apiSaid map[string]string
 }
 
 // New checks cfg and fills its defaults.
 func New(cfg Config) (*Engine, error) {
-	if cfg.Open == nil || cfg.Nodes == nil || cfg.Registry == nil || cfg.Verifier == nil || cfg.APIAnswers == nil || cfg.Log == nil {
-		return nil, errors.New("upgrade: an engine needs the Talos API, the nodes, the registry, the verifier, the Kubernetes API's answer and a log")
+	if cfg.Open == nil || cfg.Nodes == nil || cfg.Registry == nil || cfg.Verifier == nil || cfg.APIAnswers == nil || cfg.APIServer == nil || cfg.Log == nil {
+		return nil, errors.New("upgrade: an engine needs the Talos API, the nodes, the registry, the verifier, the Kubernetes API's answer, the API servers' read and a log")
 	}
 	if a, err := netip.ParseAddr(cfg.Own); err != nil || a.Zone() != "" || a.String() != cfg.Own {
 		return nil, errors.New("upgrade: an engine needs the address of its own machine")
@@ -888,6 +917,7 @@ func New(cfg Config) (*Engine, error) {
 		}
 	}
 	def(&cfg.ReadTimeout, DefaultReadTimeout)
+	def(&cfg.ReadyzTimeout, DefaultReadyzTimeout)
 	def(&cfg.FetchTimeout, DefaultFetchTimeout)
 	def(&cfg.PullTimeout, DefaultPullTimeout)
 	def(&cfg.InstallTime, DefaultInstallTime)
