@@ -175,7 +175,9 @@ change, or be overwritten.
 
 An upgrade request moves Talos (kind `talos`) or Kubernetes (kind
 `kubernetes`) to a version: control planes one at a time, one worker
-alone, then the rest. The agent's own machine goes last. A cluster of two
+alone, then the rest. Before a step on the machine the agent runs on, the
+agent hands the request to its standby pod on another node, which goes on
+in the same order; with no standby ready, that machine goes last. A cluster of two
 control planes needs `allowTwoControlPlanes`. Only one upgrade, apply or
 agent update is open per cluster.
 
