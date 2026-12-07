@@ -318,7 +318,7 @@ export function byMinor(ts: readonly UpgradeTarget[]): VersionGroup[] {
 export function groupLine(g: VersionGroup, kind: UpgradeKind): string {
   const t = g.versions[0]!;
   const k: CheckName = t.checks.path.result === "fail" ? "path" : "kubernetes";
-  return `${checkSays(k, t.checks[k], t.version, kind)}${k === "path" ? viaWords(t) : ""}`;
+  return `${checkName(k, kind)}: ${checkSays(k, t.checks[k], t.version, kind)}${k === "path" ? viaWords(t) : ""}`;
 }
 
 /** The checks the same for every version that fail: no version can be picked while one does. */

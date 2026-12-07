@@ -210,14 +210,14 @@ describe("the wizard", () => {
     show("/clusters/cl-a/upgrades/new?step=version");
     const group = await screen.findByRole("radiogroup", { name: "Talos versions, newest first" });
     const radios = within(group).getAllByRole("radio") as HTMLInputElement[];
-    expect(radios.map((r) => r.value)).toEqual(["v1.15.1", "v1.14.7", "v1.14.6"]);
-    expect(radios[0]?.disabled).toBe(true);
-    expect(group.textContent).toContain("Kubernetes: The Kubernetes of 4 machines is not supported by Talos v1.15.1.");
+    // A minor none of whose versions can be picked is one line with its reason, no radio.
+    expect(radios.map((r) => r.value)).toEqual(["v1.14.7", "v1.14.6"]);
+    expect(group.textContent).toContain("v1.15Kubernetes: The Kubernetes of 4 machines is not supported by Talos v1.15.1.1 version");
     expect(group.textContent).toContain("next minor");
     expect(group.textContent).toContain("newest patch");
     expect(group.textContent).toContain("1 warn");
     expect((screen.getByRole("button", { name: "Next: checks" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(radios[1] as HTMLInputElement);
+    fireEvent.click(radios[0] as HTMLInputElement);
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?step=version&to=v1.14.7"));
     expect((screen.getByRole("button", { name: "Next: checks" }) as HTMLButtonElement).disabled).toBe(false);
   });
