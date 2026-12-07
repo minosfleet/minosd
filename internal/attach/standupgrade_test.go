@@ -437,7 +437,7 @@ spec:
 	}
 
 	// 3. Every machine to the second version: the control plane, then the
-	// worker that runs the agent's pod, last. When the control plane is
+	// worker. When the control plane is
 	// installed, the agent's pod is deleted with no grace period (unless
 	// step 2 did it): the next pod takes the run over. The worker's reboot
 	// ends the agent's pod; the next one comes back to the cordoned worker
