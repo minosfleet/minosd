@@ -64,7 +64,7 @@ import (
 // or ends within its first 30 seconds, the rollout stops there and the old
 // pods run on, and the hub fails the update when no agent of the new image
 // comes back. minosd does not roll back; the owner does it with minosctl or
-// kubectl (docs/agent.md).
+// kubectl (docs/manage.md).
 //
 // What the agent says it runs (Image) is its own pod's image, not the
 // Deployment's: while a rollout is under way the Deployment names the new

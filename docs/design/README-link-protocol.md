@@ -1078,7 +1078,7 @@ built, as far as it is built:
   `TestBusyIsNoSignOfLife`.
 
 Faults of the hub's store and of the network under the link are
-injected by the tests listed in [faults.md](faults.md).
+injected by the tests of `internal/faults`.
 
 The crashes of the hub that the model allows are held for the
 publication of a snapshot by a test that kills a hub process and starts

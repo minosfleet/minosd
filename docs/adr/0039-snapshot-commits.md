@@ -298,7 +298,7 @@ while a turn was held about 8 ms and the store's writer was waited for
 0.1 ms. Runs on that machine differ by about a third (an earlier one: 661
 ms for a publication at the 95th percentile). The wait's 95th percentile
 above 1 s, a queue about a second long, is the first limit of the hub's
-capacity ([the hub](../hub.md#capacity)).
+capacity ([the hub](../hub.md)).
 
 Later (2026-11-24): the hub no longer computes differences between the
 machines of a role; the grouping, its bounds and its notes are gone

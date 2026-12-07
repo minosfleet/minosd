@@ -5,7 +5,7 @@
 # Pushing the tag is the decision to release, and publishing the draft is a
 # second one, made only after both jobs are green. The images and the chart
 # are in the registry as soon as the first job ends; whether anyone can pull
-# them is the packages' visibility, set on GitHub (docs/release.md).
+# them is the packages' visibility, set on GitHub.
 #
 # Signing and attestations need the repository to be public: keyless cosign
 # writes the workflow's identity, which names the repository, into the public

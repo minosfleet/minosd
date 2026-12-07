@@ -43,7 +43,7 @@ page it links to, with the tests that hold it.
   value leaves in clear only when it is on a reviewed allow-list and has
   the form the list names; anything else leaves as a keyed digest whose
   key never leaves the cluster
-  ([how minosd works](docs/concepts.md#what-leaves-a-cluster-and-what-never-does),
+  ([how minosd works](README.md#how-it-works),
   [what the agent observes](docs/design/agent-observe.md)).
 - **The hub refuses key material it is given.** It refuses an agent's
   report whole when it holds a value in clear at a path named like a
@@ -56,33 +56,33 @@ page it links to, with the tests that hold it.
   and stays in the agent's pod and its Secret in `minosd-system`; the link
   to the hub has no field for it. Neither does the agent send its own link
   key, the digest key, or a machine configuration as the machine holds it
-  ([the agent](docs/agent.md#what-it-may-do),
-  [how minosd works](docs/concepts.md#the-agents-talos-credential-never-leaves-the-cluster)).
+  ([the agent](docs/manage.md),
+  [how minosd works](README.md#how-it-works)).
 - **The agent dials out; the hub never connects to a cluster.** The hub
   does not speak the Talos API and holds no `talosconfig` or `kubeconfig`
   of a cluster. The agent trusts only the hub's own CA given at attach
-  ([how minosd works](docs/concepts.md#the-agent),
+  ([how minosd works](README.md#how-it-works),
   [the hub](docs/hub.md#the-agent-link)).
 - **The observe image cannot change a machine.** It is built without the
   apply engine, refuses `--mode=manage`, and its Kubernetes account may
   create nothing. Tests hold its reading package to reads, the rest of the
   binary to no Talos client at all, and the built binary to no symbol of
-  the engine ([the agent](docs/agent.md#what-it-may-do)).
+  the engine ([the agent](docs/manage.md)).
 - **Only the owner switches the manage mode on, in the cluster.** The mode
   is the image and the argument of the agent's Deployment, which the owner
   sets with `minosctl manage on` or by applying `manage.yaml` with their
   own credentials. The agent takes no mode from the hub, and the hub has
   no right in the cluster to set one. An apply runs only when the agent is
   in the manage mode and the cluster's setting `apply` is `onRequest`
-  ([the agent's manage mode](docs/agent.md#the-manage-mode),
-  [apply requests](docs/hub.md#apply-requests)).
+  ([the agent's manage mode](docs/manage.md),
+  [apply requests](docs/manage.md)).
 - **In the manage mode, nothing of a configuration leaves the agent.** The
   agent builds each configuration from the one the machine holds, applies
   it inside the cluster, and refuses a change that adds, removes or
   changes a value Talos counts as a secret, or a field outside the list it
   may change. Its reports, Events and logs carry addresses, paths, states
   and reasons from closed lists, never a value and never Talos's own
-  messages ([the agent's manage mode](docs/agent.md#the-manage-mode)).
+  messages ([the agent's manage mode](docs/manage.md)).
 - **Sign-in and permissions.** People sign in with OpenID Connect; a
   person the hub does not know can do nothing until a role binding names
   them or a group they are in. Reading needs `viewer`, changing a
@@ -91,7 +91,7 @@ page it links to, with the tests that hold it.
   never grants more than its creator holds at the moment of use. Tokens,
   join tokens, attach links and sessions are stored as hashes only
   ([roles and tokens](docs/hub.md#roles-and-tokens),
-  [how minosd works](docs/concepts.md#who-may-do-what)).
+  [how minosd works](docs/hub.md)).
 - **The hub's settings hold no secret values.** Every secret it needs (the
   identity provider's client secret, the TLS key, a database connection
   string) is a file, and the setting is its path

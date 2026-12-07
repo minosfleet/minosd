@@ -187,7 +187,8 @@ Weighed:
 - Built: the package `internal/pki` and its tests. Not used by the hub
   yet: the link, the hub's settings for the CA files and the records that
   hold a binding come with the link. The details and the tests that hold
-  each rule are in [the link's certificates](../design/link-certificates.md).
+  each rule were in a design note, `docs/design/link-certificates.md`,
+  removed on 2026-12-07 and kept in the git history.
 
 Later (2026-11-23): the hub's link listener uses the CA. When the hub
 creates it, which settings name its files and how the chart keeps them are

@@ -9,8 +9,7 @@ decisions are [ADR-0015](../adr/0015-allow-list-and-digests.md),
 fixed while building it, [ADR-0025](../adr/0025-agent-observation.md).
 
 Not on this page: the link to the hub, which is on
-[the link protocol](README-link-protocol.md) and
-[the link's certificates](link-certificates.md). The observation hands the link a `Snapshot` through the `Sink` interface
+[the link protocol](README-link-protocol.md). The observation hands the link a `Snapshot` through the `Sink` interface
 and sends nothing by itself.
 
 ## Where the code is
@@ -50,7 +49,7 @@ never sent
 Nothing else is called. The agent of the observe mode has no call that
 changes a machine, and one call that writes to Kubernetes: filling its own,
 empty digest key Secret (below). The manage mode is another image, built
-with the tag `manage`, and is described in [the agent](../agent.md#the-manage-mode).
+with the tag `manage`, and is described in [the agent](../manage.md).
 
 A pass has limits of its own. All reads of one machine share a deadline
 (30 seconds unless the collector is told otherwise), so a machine that
@@ -221,7 +220,7 @@ things outside this package, and all three are built:
   `update` on that one Secret by name and nothing else, and its RoleBinding;
 - all three are in the published [attach inventory](../attach.md);
 - `make stand-check` and `make stand-e2e` find none of them after detach
-  ([how this is checked](../attach.md#how-this-is-checked)).
+  ([how this is checked](../attach.md)).
 
 Without a key there is no snapshot.
 

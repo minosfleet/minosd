@@ -102,8 +102,8 @@ hub:
     # the API listener speaks TLS with it. Empty: plain HTTP, for a proxy in
     # front that terminates TLS.
     existingSecret: ""
-  # The Talos versions the console's upgrade wizard offers (docs/hub.md,
-  # "Upgrade targets"). factoryURL is the image factory whose list of
+  # The Talos versions the console's upgrade wizard offers (docs/manage.md,
+  # "Upgrades"). factoryURL is the image factory whose list of
   # versions (GET <url>/versions) the hub reads when the wizard first asks,
   # and keeps for an hour; empty: no list from a factory. A hub with no way
   # to the factory reads the list from versionsConfigMap instead: a
