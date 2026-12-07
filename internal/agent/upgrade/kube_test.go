@@ -229,26 +229,35 @@ func setField(c *cluster, addr, field, value string) {
 	m.kc.stored = maps.Clone(m.kc.active)
 }
 
-// disableProxyAfter disables kube-proxy on node, active and kept, right
-// after its scheduler's change is kept.
+// disableProxyAfter disables kube-proxy on node, active and kept, once
+// its scheduler's change is kept and read back: right after the read of
+// what is kept that ends the scheduler's step.
 type disableProxyAfter struct {
 	fc
-	node string
+	node  string
+	armed *bool
 }
 
 func (d disableProxyAfter) Apply(ctx context.Context, node string, cfg []byte, try bool, window time.Duration) error {
 	err := d.fc.Apply(ctx, node, cfg, try, window)
-	if !try && node == d.node && decodeCfg(cfg)["scheduler"] == "registry.k8s.io/kube-scheduler:"+k8sTo {
-		d.c.mu.Lock()
-		k := d.c.m(node).kc
-		if k.active["proxyDisabled"] == "" {
-			k.active["proxyDisabled"] = "true"
-			k.stored = maps.Clone(k.active)
-			k.version++
-		}
-		d.c.mu.Unlock()
+	if !try && node == d.node && decodeCfg(cfg)["scheduler"] == "registry.k8s.io/kube-scheduler:"+k8sTo && decodeCfg(cfg)["proxyDisabled"] == "" {
+		*d.armed = true
 	}
 	return err
+}
+
+func (d disableProxyAfter) Stored(ctx context.Context, node string) ([]byte, bool, error) {
+	raw, found, err := d.fc.Stored(ctx, node)
+	if node == d.node && *d.armed {
+		*d.armed = false
+		d.c.mu.Lock()
+		k := d.c.m(node).kc
+		k.active["proxyDisabled"] = "true"
+		k.stored = maps.Clone(k.active)
+		k.version++
+		d.c.mu.Unlock()
+	}
+	return raw, found, err
 }
 
 // A machine on the target already is not touched; its state says so.
@@ -691,13 +700,15 @@ func TestAnUnsetKubeProxyIsSetAsTalosctlSetsIt(t *testing.T) {
 	})
 	t.Run("disabled after the plan", func(t *testing.T) {
 		// The plan reads the field unset with kube-proxy on; once the
-		// scheduler is kept, the owner disables kube-proxy beside the
-		// request. The field is not set: the machine ends configChanged.
+		// scheduler is kept and read back, the owner disables kube-proxy
+		// beside the request. The field is not set: the machine ends
+		// configChanged at kube-proxy's step.
 		c := newKubeCluster(1, 1, k8sFrom)
 		setField(c, "10.0.0.10", "kubeProxy", "")
 		c.m("10.0.0.10").kc.run(c.m("10.0.0.10"), c.clock)
 		e := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
-			cfg.OpenConfigs = func(context.Context) (Configs, error) { return disableProxyAfter{fc{c}, "10.0.0.10"}, nil }
+			armed := new(bool)
+			cfg.OpenConfigs = func(context.Context) (Configs, error) { return disableProxyAfter{fc{c}, "10.0.0.10", armed}, nil }
 		})
 		rep := e.Run(context.Background(), kreq(k8sTo), Control{})
 		if got := states(rep)["10.0.0.10"]; got != "failed/configChanged" {
