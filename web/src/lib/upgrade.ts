@@ -601,7 +601,8 @@ const MACHINE_REASON: Record<string, string> = {
   manifestsDiffer: "the control planes render different bootstrap manifests",
   noControlPlaneOnTarget: "no control plane runs the version",
   proxyNotOnTarget: "the rendered kube-proxy is not of the version",
-  manifestsNotApplied: "the bootstrap manifests were not applied",
+  manifestsNotApplied: "not all the bootstrap manifests were applied",
+  manifestsNotOwned: "an object Talos no longer renders is not Talos's and was not deleted",
   manifestsNotReady: "the bootstrap manifests were not ready in time",
 };
 

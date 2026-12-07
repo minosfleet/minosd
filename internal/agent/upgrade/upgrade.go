@@ -273,8 +273,15 @@ const (
 	// applied.
 	ReasonProxyNotOnTarget Reason = "proxyNotOnTarget"
 	// Kubernetes refused the apply, or it did not end: objects may have
-	// been applied, nothing was pruned.
+	// been applied, and objects of the inventory that Talos no longer
+	// renders may have been deleted before the one that failed.
 	ReasonManifestsNotApplied Reason = "manifestsNotApplied"
+	// The manifests were applied, and an object the inventory lists and
+	// Talos no longer renders was not deleted: it does not carry the
+	// inventory's annotation, so it is not Talos's (an object of the
+	// owner's of the same name). Others may have been deleted. talosctl
+	// upgrade-k8s would delete it; the owner decides.
+	ReasonManifestsNotOwned Reason = "manifestsNotOwned"
 	// The objects were applied and pruned and did not become ready in
 	// time.
 	ReasonManifestsNotReady Reason = "manifestsNotReady"
@@ -301,7 +308,7 @@ var Reasons = []Reason{
 // ManifestsReasons are every word the manifests sync's reason may be.
 var ManifestsReasons = []Reason{
 	ReasonNoCPOnTarget, ReasonManifestsUnread, ReasonManifestsOutside, ReasonManifestsDiffer, ReasonProxyNotOnTarget, ReasonManifestsNotApplied,
-	ReasonManifestsNotReady, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonRights, ReasonBadRequest,
+	ReasonManifestsNotOwned, ReasonManifestsNotReady, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonRights, ReasonBadRequest,
 }
 
 // End is why a run ended: the contract's closed list of the request's

@@ -119,23 +119,46 @@ type Manager interface {
 }
 
 // holdDeletes is rm held by guarded: what the library's manager is made on.
-func holdDeletes(rm ssa.ResourceManager) ssa.ResourceManager { return guarded{rm} }
+func holdDeletes(rm ssa.ResourceManager, log *slog.Logger) ssa.ResourceManager {
+	return guarded{ResourceManager: rm, log: log}
+}
 
 // guarded is the resource manager the library's apply deletes through when
 // it prunes: it deletes no CustomResourceDefinition (deleting one deletes
-// every object of its kind) and nothing outside Kinds, whatever the
-// inventory the library read held. The checks before the apply (Check,
-// Sync) refuse such a prune with a word; this holds the delete itself.
-type guarded struct{ ssa.ResourceManager }
+// every object of its kind), nothing outside Kinds, whatever the inventory
+// the library read held, and no object that does not carry the
+// annotation of Talos's inventory. The checks before the apply (Check,
+// Sync) refuse a prune of the first two with a word; this holds the
+// delete itself. The third is stricter than talosctl upgrade-k8s, which
+// deletes an object of no inventory: an object of the owner's that has
+// the name of one Talos once rendered, and never carried the mark, is not
+// Talos's to delete.
+type guarded struct {
+	ssa.ResourceManager
+	log *slog.Logger
+}
 
 // errDeleteRefused names no object: what the library makes of it may be
 // logged nowhere but as a class.
 var errDeleteRefused = errors.New("msync: the sync deletes no object of this kind")
 
+// errDeleteNotOwned names no object either: the guard logs which.
+var errDeleteNotOwned = errors.New("msync: the sync deletes no object Talos's inventory does not own")
+
 func (g guarded) Delete(ctx context.Context, o *unstructured.Unstructured, ops fluxssa.DeleteOptions) (*fluxssa.ChangeSetEntry, error) {
 	gk := o.GroupVersionKind().GroupKind()
 	if gk == crd || !fits(gk, o.GetNamespace()) {
 		return nil, errDeleteRefused
+	}
+	if o.GetAnnotations()[ssa.InventoryAnnotationKey] != InventoryName {
+		name := o.GetName()
+		if gk.Kind == "Secret" {
+			// A bootstrap token's Secret is named by the token's id.
+			name = ""
+		}
+		g.log.Warn("agent: upgrade: the sync does not delete an object Talos's inventory lists and does not own",
+			"kind", gk.String(), "namespace", o.GetNamespace(), "name", name)
+		return nil, errDeleteNotOwned
 	}
 	return g.ResourceManager.Delete(ctx, o, ops)
 }
@@ -376,6 +399,10 @@ func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []
 		CustomStageKinds: map[schema.GroupKind]struct{}{{Kind: "ConfigMap"}: {}, {Kind: "Secret"}: {}},
 	})
 	s.logChanges(changes)
+	if errors.Is(err, errDeleteNotOwned) {
+		s.log.Warn("agent: upgrade: the bootstrap manifests were applied, and an object they no longer hold was not deleted: it is not Talos's")
+		return agentupgrade.ReasonManifestsNotOwned
+	}
 	if err != nil {
 		s.log.Warn("agent: upgrade: the bootstrap manifests were not all applied", "class", classOf(err))
 		return agentupgrade.ReasonManifestsNotApplied

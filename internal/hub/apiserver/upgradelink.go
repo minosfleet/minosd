@@ -587,7 +587,7 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 var manifestsReasons = map[string]bool{
 	"canceled": true, "halted": true, "unexpected": true, "rightsMissing": true, "requestNotValid": true,
 	"noControlPlaneOnTarget": true, "manifestsUnread": true, "manifestsOutsideSync": true, "manifestsDiffer": true, "proxyNotOnTarget": true,
-	"manifestsNotApplied": true, "manifestsNotReady": true,
+	"manifestsNotApplied": true, "manifestsNotOwned": true, "manifestsNotReady": true,
 }
 
 // ManifestsReasons is the agent's closed list of the reasons of the sync

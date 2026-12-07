@@ -104,7 +104,7 @@ func New(cfg Config) (*Syncer, error) {
 		}
 		return out, nil
 	}
-	s.manager = func(ctx context.Context) (Manager, error) { return newManager(kube) }
+	s.manager = func(ctx context.Context) (Manager, error) { return newManager(kube, cfg.Log) }
 	s.checks = func(ctx context.Context, path *upgrade.Path, cps, workers []string) error {
 		c, err := openTalos(ctx, cfg.TalosConfig)
 		if err != nil {
@@ -125,7 +125,7 @@ func New(cfg Config) (*Syncer, error) {
 // manager as Talos's field manager, and Talos's inventory ConfigMap), but
 // with the resource manager held by guarded, which NewManager does not let
 // a caller do.
-func newManager(kube *rest.Config) (*ssa.Manager, error) {
+func newManager(kube *rest.Config, log *slog.Logger) (*ssa.Manager, error) {
 	httpClient, err := rest.HTTPClientFor(kube)
 	if err != nil {
 		return nil, errors.New("msync: no HTTP client can be made from the agent's account")
@@ -151,7 +151,7 @@ func newManager(kube *rest.Config) (*ssa.Manager, error) {
 	inventory := func(ctx context.Context) (ssa.Inventory, error) {
 		return ssa.GetInventory(ctx, cs, InventoryNamespace, InventoryName)
 	}
-	return ssa.NewCustomManager(holdDeletes(rm), inventory, httpClient, mapper), nil
+	return ssa.NewCustomManager(holdDeletes(rm, log), inventory, httpClient, mapper), nil
 }
 
 // withGet is flux's resource manager with the Get by an object's identity

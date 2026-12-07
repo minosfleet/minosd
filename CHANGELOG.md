@@ -19,7 +19,12 @@ Each release upgrades in place from the previous one. Every version has
   The first sync brings everything Talos changed since the last one (a
   newer flannel image, for example, which restarts its pods), takes back
   fields Talos sets that were changed by hand (CoreDNS's replicas), and
-  deletes what Talos no longer renders, never a CustomResourceDefinition.
+  deletes what Talos no longer renders and marked as its own, never a
+  CustomResourceDefinition; an object of the inventory without Talos's
+  mark is kept and ends the request with `manifestsNotOwned`. What a sync
+  leaves (Talos's annotation and field manager on the objects it took
+  over, the inventory ConfigMap, a kube-proxy image set where it was
+  unset) stays after detach, as after `talosctl upgrade-k8s`.
 - A control plane whose kube-proxy image is not set in its configuration
   now gets it set to `registry.k8s.io/kube-proxy` at the target, as
   `talosctl upgrade-k8s` sets it (it was left alone, so Talos kept
@@ -47,8 +52,13 @@ Each release upgrades in place from the previous one. Every version has
   Talos's inventory ConfigMap alone. These rights are close to
   cluster-admin; the plan of `minosctl manage on` and the console say so
   before the owner answers. `minosctl manage off` and detach remove all of
-  them, the bindings first; a `manage on` whose Deployment fails takes back
-  the rights it created.
+  them, the bindings first; a `manage on` whose Deployment fails, cannot
+  be read back or reads back otherwise takes back the rights it created
+  and puts back those it changed. A detach by an earlier `minosctl` leaves
+  the Role and RoleBinding in `kube-system`: `kubectl --context
+  KUBE_CONTEXT -n kube-system delete rolebinding,role -l
+  app.kubernetes.io/managed-by=minosctl --field-selector
+  metadata.name=minosd-agent-manage` removes them.
 - API: `UpgradeRequest.manifests` (read-only), the step part `manifests`,
   the reason `manifestsSyncFailed`, and new words for machines and
   refusals; all additions to open enums.
