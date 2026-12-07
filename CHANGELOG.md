@@ -3,7 +3,14 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.8
+
+A pre-release that upgrades Kubernetes from the hub: the manage agent
+moves each machine's Kubernetes images in Talos's try mode, checks the
+images' signatures first, and ends with the manifests sync of `talosctl
+upgrade-k8s`. Upgrades can pause after every step, the agent runs as two
+pods that hand over, and the user documentation is rewritten short. The
+contract's breaking-change check against 0.2.0-alpha.7 finds no break.
 
 ### Upgrades
 
