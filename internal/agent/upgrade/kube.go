@@ -757,7 +757,12 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 			"machine", en.addr, "field", ch.c.name)
 		return r.fail(en, Failed, ReasonImageRepository)
 	}
-	r.set(en, func(s *MachineStep) { s.State = ch.c.state })
+	if !en.imagesDone || ch.c == compKubelet {
+		// A control plane's static pods, moved before the kubelets, are
+		// read again in its kubelet's turn: nothing of them is tried
+		// then, and the report keeps saying the turn's own step.
+		r.set(en, func(s *MachineStep) { s.State = ch.c.state })
+	}
 	cs, err := e.openConfigs(ctx)
 	if err != nil {
 		return r.fail(en, Failed, r.calledOffOr(ctx, ReasonConfigUnread))
@@ -773,6 +778,7 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 		}
 		if adopted != nil {
 			e.cfg.Log.Info("agent: upgrade: a change this process tried is still pending; its gates are read", "machine", en.addr, "field", ch.c.name)
+			r.set(en, func(s *MachineStep) { s.State = ch.c.state })
 			rec = adopted
 			if ch.c == compKubelet {
 				// The kubelet runs the try: its node is not given back
@@ -837,6 +843,8 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 		if ctx.Err() != nil || !r.live() {
 			return r.fail(en, Failed, ReasonCanceled)
 		}
+		// The field is tried: the report says it, also on a re-read.
+		r.set(en, func(s *MachineStep) { s.State = ch.c.state })
 		rec = &tried{field: ch.c.name, before: before, sent: sent, at: e.cfg.Now(), window: window, heartbeat: hb}
 		if ch.c == compKubelet {
 			// From the kubelet's try on, the node's cordon is given back
