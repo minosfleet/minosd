@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -475,6 +476,62 @@ func saysTheAgent(t *testing.T, err error, deployment string) {
 		if strings.Contains(msg, untrue) {
 			t.Errorf("the error says %q:\n%s", untrue, msg)
 		}
+	}
+}
+
+// Each of the manage mode's objects that was there before a manage on and
+// that the run changed is put back as it was when the Deployment fails:
+// the Role and RoleBinding in attach's namespace and in kube-system, and
+// the ClusterRoleBinding (the ClusterRole has a test of its own above).
+func TestAFailedManageOnPutsBackEachObjectItChanged(t *testing.T) {
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	narrowRules := []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"events"}, "verbs": []any{"create"}}}
+	otherSubjects := []any{map[string]any{"kind": "ServiceAccount", "name": "someone-else", "namespace": Namespace}}
+	for _, tc := range []struct {
+		kind, ns string
+		field    string
+		was      []any
+	}{
+		{"Role", "", "rules", narrowRules},
+		{"RoleBinding", "", "subjects", otherSubjects},
+		{"Role", OutsideNamespace, "rules", narrowRules},
+		{"RoleBinding", OutsideNamespace, "subjects", otherSubjects},
+		{"ClusterRoleBinding", "", "subjects", otherSubjects},
+	} {
+		t.Run(tc.kind+" "+tc.ns, func(t *testing.T) {
+			f, a, _, _ := attached(t, "v1.14.5")
+			a.Confirm = func(*ChangePlan) error { return nil }
+			if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			// The one object as an earlier minosctl left it.
+			list := &f.clusterObjs
+			if tc.ns == "" && tc.kind != "ClusterRoleBinding" {
+				list = &f.entries
+			}
+			pick := func() *obj {
+				for i := range *list {
+					e := &(*list)[i]
+					if e.Kind == tc.kind && e.Name == ManageRBAC && e.InNamespace == tc.ns {
+						return e
+					}
+				}
+				t.Fatalf("no %s %q in %q after manage on", tc.kind, ManageRBAC, tc.ns)
+				return nil
+			}
+			e := pick()
+			body := maps.Clone(e.Body)
+			body[tc.field] = tc.was
+			e.Body = body
+			a.Runner = &failApply{fakeCluster: f, holding: "\nkind: Deployment\n"}
+			err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "put back as it was before: ") {
+				t.Fatalf("on again with the Deployment refused: %v", err)
+			}
+			if got := pick().Body[tc.field]; !reflect.DeepEqual(got, tc.was) {
+				t.Errorf("the %s holds %s %v, not what it held before", tc.kind, tc.field, got)
+			}
+		})
 	}
 }
 
