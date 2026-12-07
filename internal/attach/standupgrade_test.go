@@ -442,7 +442,6 @@ spec:
 	// ends the agent's pod; the next one comes back to the cordoned worker
 	// (the manage Deployment tolerates a cordon), takes the run over and
 	// gives the node back.
-	_, agentNode := agentPod()
 	ur := create("every machine", second, 600)
 	kill := func(ur client.UpgradeRequest) bool {
 		if killed != "" || os.Getenv("MINOSD_E2E_UPGRADE_KILL") == "0" {
@@ -463,19 +462,50 @@ spec:
 		}
 		return false
 	}
-	ur = watch("every machine", ur.Id, 60*time.Minute, kill)
+	// Each machine's begin, with the node the Lease's holder ran on then:
+	// read before the kill, so a holder replaced by it is not counted.
+	var begins []upgradeBegin
+	seen := map[string]bool{}
+	record := func(ur client.UpgradeRequest) {
+		var pending []string
+		for _, m := range ur.Machines {
+			if m.State == client.MachineUpgradePending {
+				pending = append(pending, m.Machine)
+			}
+		}
+		for _, m := range ur.Machines {
+			switch m.State {
+			case client.MachineUpgradePending, client.MachineUpgradeNotChosen, client.MachineUpgradeAlreadyAt, client.MachineUpgradeChecking:
+				continue
+			}
+			if seen[m.Machine] {
+				continue
+			}
+			seen[m.Machine] = true
+			_, holder := agentPod()
+			begins = append(begins, upgradeBegin{machine: m.Machine, holder: holder, pending: pending})
+			t.Logf("every machine: %s began (%s) with the agent's holder on %q and %v pending", m.Machine, m.State, holder, pending)
+		}
+	}
+	ur = watch("every machine", ur.Id, 60*time.Minute, func(ur client.UpgradeRequest) bool {
+		record(ur)
+		kill(ur)
+		return false
+	})
 	if killed == "" && os.Getenv("MINOSD_E2E_UPGRADE_KILL") != "0" {
 		t.Error("the agent's pod was never deleted while the control plane was installed")
 	}
 	if ur.State != client.UpgradeDone {
 		t.Errorf("every machine: %s, want done", describe(ur))
 	}
-	// The last machine is the own machine of the session that sent the
-	// last report: with two pods the Lease may have moved to the other
-	// machine during the run, and the session that took the request over
-	// puts its own machine last.
-	if _, lastNode := agentPod(); len(ur.Machines) != 2 || (ur.Machines[len(ur.Machines)-1].Machine != agentNode && ur.Machines[len(ur.Machines)-1].Machine != lastNode) {
-		t.Errorf("every machine: neither the agent's machine at the start (%s) nor the one at the end (%s) is last: %s", agentNode, lastNode, describe(ur))
+	// The holder's own machine goes last, judged at each begin against the
+	// node the holder ran on then: with two pods the Lease may move during
+	// the run, and the session that takes it over puts its own machine last.
+	if len(ur.Machines) != 2 || len(begins) != 2 {
+		t.Errorf("every machine: %d machines, %d begins seen: %s", len(ur.Machines), len(begins), describe(ur))
+	}
+	if err := ownMachineLast(begins); err != nil {
+		t.Errorf("every machine: %v", err)
 	}
 	for _, m := range ur.Machines {
 		if m.State != client.MachineUpgradeDone || m.InstalledDigest == nil || !strings.HasPrefix(*m.InstalledDigest, "sha256:") ||

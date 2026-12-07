@@ -1115,8 +1115,8 @@ func (a *Access) askDelete(ctx context.Context, e Entry) error {
 }
 
 // maxFollowerDeletes bounds how many ReplicaSets and pods of the agent one
-// run of detach asks the cluster to delete. Attach's Deployment makes one
-// pod, and Kubernetes keeps at most ten ReplicaSets of earlier revisions
+// run of detach asks the cluster to delete. Attach's Deployment makes two
+// pods (three for a moment while it rolls out), and Kubernetes keeps at most ten ReplicaSets of earlier revisions
 // besides the current one: a run that has asked for this many deletes and
 // still finds another is not removing what attach left, it is deleting what
 // something makes again.

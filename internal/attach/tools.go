@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 // Runner does what a kubectl or a talosctl command says. NativeRunner does
@@ -59,6 +60,10 @@ type Access struct {
 	// will leave as it is, a machine the owner's record file does not
 	// name. When nil, these go with the rest.
 	Notices io.Writer
+
+	// RolloutWait, when set, replaces the five minutes a switch of the mode
+	// waits for the agent's pods to run the template it wrote.
+	RolloutWait time.Duration
 }
 
 // notices returns where Apply writes what must be seen.
