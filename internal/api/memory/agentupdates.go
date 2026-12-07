@@ -114,7 +114,7 @@ func (s *Server) CreateAgentUpdate(_ context.Context, req server.CreateAgentUpda
 	case c.Attachment.Mode != server.Manage:
 		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent observes: an agent in the observe mode is updated by running minosctl attach again", server.AgentUpdateConflictAgentObserves)), nil
 	case from == "":
-		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent has not said in its session which image it runs: an agent of an earlier version, or one whose Role lacks the rule to read its own Deployment (the manage mode switched on by an older minosctl); run minosctl manage on again", server.AgentUpdateConflictImageUnknown)), nil
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent has not said in its session which image it runs: an agent of an earlier version, or one whose rights do not let it read its own Deployment or list its own pod (the manage mode switched on by an older minosctl); run minosctl manage on again", server.AgentUpdateConflictImageUnknown)), nil
 	case agentimage.Digest(from) == agentimage.Digest(target):
 		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent runs the hub's manage image already", server.AgentUpdateConflictSameImage)), nil
 	case agentimage.Repository(from) != agentimage.Repository(target):

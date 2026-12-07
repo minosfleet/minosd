@@ -185,10 +185,12 @@ enum AgentUpdateReason {
  * manage agent, made by its release workflow at a release tag, of a version higher than the agent's
  * own; it checks that itself, offline, against the Sigstore trusted root built into it.
  *
- * The agent's Deployment is Recreate: the old pod goes before the new one starts. If the new image
- * does not start, the cluster has no agent and is shown disconnected, and minosd cannot roll back;
- * the owner puts the previous image back with `minosctl manage on` (fromImage) or
- * `kubectl rollout undo`. Talos and Kubernetes are untouched.
+ * The agent's Deployment runs two pods with a rolling update that starts a new pod before an old one
+ * goes. If the new image does not start, the rollout stops there and the old pods run on: the one
+ * that took the update asks for no apply request until it is replaced, and the update fails notBack
+ * when no agent of the new image comes back. minosd does not roll back; the owner puts the previous
+ * image back with `minosctl manage on` (fromImage) or `kubectl rollout undo`. Talos and Kubernetes
+ * are untouched.
  */
 model AgentUpdate {
   /** Identifier assigned by the server; never given to another object. */
@@ -263,8 +265,8 @@ enum AgentUpdateConflict {
 
   /**
    * The cluster's agent has not said in its session which image it runs: an agent of an earlier
-   * version, or one whose Role lacks the rule to read its own Deployment (the manage mode switched on
-   * by an older minosctl). Run `minosctl manage on` again.
+   * version, or one whose rights do not let it read its own Deployment or list its own pod (the
+   * manage mode switched on by an older minosctl). Run `minosctl manage on` again.
    */
   imageUnknown,
 

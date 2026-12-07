@@ -21,8 +21,8 @@ package apply
 //   - an image last written by another manager is not taken over
 //     (ownedElsewhere);
 //   - with the rule the image changes, nothing else, the image stays
-//     minosctl's, and a pod of the new image runs (the Deployment is
-//     Recreate);
+//     minosctl's, and pods of the new image run (the Deployment's rolling
+//     update);
 //   - the way back, minosctl's apply of the previous Deployment without
 //     force, meets no conflict;
 //   - the rule reaches no other Deployment.
@@ -132,7 +132,10 @@ func TestStandSelfUpdate(t *testing.T) {
 	time.Sleep(2 * time.Second) // the authorizer's cache
 
 	sig := &sigs{version: "v9.9.9"}
-	u := &SelfUpdate{Manage: true, Deployments: agent.AppsV1().Deployments(namespace), Events: agent.CoreV1().Events(namespace), Signatures: sig, Version: "v0.2.0", Now: time.Now}
+	u := &SelfUpdate{Manage: true, Deployments: agent.AppsV1().Deployments(namespace), Events: agent.CoreV1().Events(namespace), Signatures: sig, Version: "v0.2.0", Now: time.Now,
+		// The pod's own image is read by OwnPodImage, held by its own test;
+		// here the Deployment's alone is under test.
+		PodImage: func(context.Context) (string, error) { return standFrom, nil }}
 	current := func() *appsv1.Deployment {
 		t.Helper()
 		d, err := admin.AppsV1().Deployments(namespace).Get(ctx, deployment, metav1.GetOptions{})
