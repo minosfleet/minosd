@@ -62,6 +62,10 @@ func marked(o *unstructured.Unstructured, id string) *unstructured.Unstructured 
 	return o
 }
 
+// testProxies are the kube-proxy images a run checked, as the engine
+// passes them to Sync.
+var testProxies = []string{"registry.k8s.io/kube-proxy:v1.37.2"}
+
 func proxy(tag string) *unstructured.Unstructured {
 	return obj("apps/v1", "DaemonSet", "kube-system", "kube-proxy", map[string]any{"spec": map[string]any{"template": map[string]any{
 		"spec": map[string]any{"containers": []any{map[string]any{"name": "kube-proxy", "image": "registry.k8s.io/kube-proxy:" + tag}}}}}})
@@ -268,7 +272,7 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 
 	h := newHarness(t, "v1.37.2")
 	h.rm.diffRetry = true
-	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3); why != "" {
+	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3, testProxies); why != "" {
 		t.Fatalf("the sync: %q\n%s", why, h.logs.String())
 	}
 	if len(h.rm.applied) != len(h.objs) || len(h.rm.deleted) != 1 || h.rm.waited == 0 || h.inv.written == 0 {
@@ -324,15 +328,19 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 		"kube-proxy behind": {func(h *harness) {
 			h.objs[3] = proxy("v1.37.1")
 		}, agentupgrade.ReasonProxyNotOnTarget},
+		"kube-proxy at an image the run did not check": {func(h *harness) {
+			h.objs[3] = obj("apps/v1", "DaemonSet", "kube-system", "kube-proxy", map[string]any{"spec": map[string]any{"template": map[string]any{
+				"spec": map[string]any{"containers": []any{map[string]any{"name": "kube-proxy", "image": "mirror.example:5000/evil/kube-proxy:v1.37.2"}}}}}})
+		}, agentupgrade.ReasonImageRepository},
 		"nothing rendered": {func(h *harness) { h.objs = nil }, agentupgrade.ReasonManifestsUnread},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, "v1.37.2")
 			c.edit(h)
-			if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3); why != c.want {
+			if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3, testProxies); why != c.want {
 				t.Errorf("the word %q, want %q", why, c.want)
 			}
-			if c.want == agentupgrade.ReasonManifestsOutside || c.want == agentupgrade.ReasonProxyNotOnTarget || c.want == agentupgrade.ReasonManifestsUnread {
+			if c.want == agentupgrade.ReasonManifestsOutside || c.want == agentupgrade.ReasonProxyNotOnTarget || c.want == agentupgrade.ReasonManifestsUnread || c.want == agentupgrade.ReasonImageRepository {
 				if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
 					t.Errorf("applied %v, deleted %v", h.rm.applied, h.rm.deleted)
 				}
@@ -430,12 +438,12 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsDiffer {
 		t.Errorf("the check, a control plane without the CRD: %q", why)
 	}
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsDiffer {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsDiffer {
 		t.Errorf("the sync, another control plane without the CRD: %q", why)
 	}
 	// The first renders none: the sync from it is refused too.
 	h.others = map[string][]*unstructured.Unstructured{"10.0.0.10": withoutCRD(h)}
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsDiffer {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsDiffer {
 		t.Errorf("the sync, its control plane without the CRD: %q", why)
 	}
 	// A control plane that does not answer: unread, not passed over.
@@ -448,7 +456,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsUnread {
 		t.Errorf("the check, a control plane that does not answer: %q", why)
 	}
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsUnread {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsUnread {
 		t.Errorf("the sync, a control plane that does not answer: %q", why)
 	}
 	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
@@ -463,7 +471,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsOutside {
 		t.Errorf("the check, a CRD to prune: %q", why)
 	}
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsOutside {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsOutside {
 		t.Errorf("the sync, a CRD to prune: %q", why)
 	}
 	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
@@ -477,7 +485,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 		t.Fatalf("the check: %q", why)
 	}
 	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(obj("v1", "Secret", "prod", "db-password", nil)))
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsOutside {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsOutside {
 		t.Errorf("the sync, an inventory changed after the check: %q", why)
 	}
 	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
@@ -530,7 +538,7 @@ func TestTheSyncDeletesOnlyWhatTalosInventoryOwns(t *testing.T) {
 		h.s.manager = func(context.Context) (Manager, error) {
 			return mgr{ssa.NewCustomManager(holdDeletes(getRM{h.rm, live}, h.s.log), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
 		}
-		return h, h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3)
+		return h, h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies)
 	}
 	h, why := run(marked(obj("v1", "ConfigMap", "kube-system", "talos-stale", nil), InventoryName),
 		obj("v1", "ConfigMap", "kube-system", "owners-own", nil))
@@ -566,7 +574,7 @@ func TestTheSyncDeletesOnlyWhatTalosInventoryOwns(t *testing.T) {
 	h.s.manager = func(context.Context) (Manager, error) {
 		return mgr{ssa.NewCustomManager(holdDeletes(getRM{h.rm, live}, h.s.log), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
 	}
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsNotApplied {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsNotApplied {
 		t.Errorf("the sync, a kept object and a delete that failed: %q", why)
 	}
 
@@ -631,7 +639,7 @@ func TestTheApplyTakesTalosctlsOptions(t *testing.T) {
 		m, err := made(ctx)
 		return optsOf{m, &got}, err
 	}
-	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3); why != "" {
+	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3, testProxies); why != "" {
 		t.Fatalf("sync: %q", why)
 	}
 	if len(got) != 1 {
@@ -685,7 +693,7 @@ func TestAControlPlaneThatDoesNotAnswerIsBoundedPerRead(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			start := time.Now()
-			why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", []string{"10.0.0.10", "10.0.0.11"}, 3)
+			why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", []string{"10.0.0.10", "10.0.0.11"}, 3, testProxies)
 			if took := time.Since(start); took > 10*time.Second {
 				t.Errorf("the sync took %s with a read bound of %s", took, h.s.readFor)
 			}

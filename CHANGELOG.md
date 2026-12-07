@@ -232,20 +232,33 @@ Each release upgrades in place from the previous one. Every version has
   `imageSignatureMissing`, `imageSignatureInvalid`, `imageSignerOther` or
   `imageSignatureOtherImage`, which end the request `signatureRefused`.
   Every distinct image the plan names is checked, also a field already at
-  the target, and a field's change applies only an image the check
-  passed; a call-off during the check ends the request `canceled`; every
-  answer of a registry is cut at 128 KiB whatever size it says. There is
-  no override; `talosctl upgrade-k8s` upgrades such a cluster. The seven
-  words are new values of the machine reasons' open enum. What this
-  proves: the request names only the five upstream repositories and each
-  tag resolves upstream to a digest the project signed. It does not tie
+  the target, and so is the kube-proxy image of every control plane the
+  manifests sync may read (one the request leaves out, one done before a
+  takeover, and each of a request that only syncs); a field's change
+  applies only an image the check passed, and the sync refuses a rendered
+  kube-proxy image the check did not pass (`imageRepositoryNotChecked`,
+  a new value of the sync's reasons). A call-off during the check ends
+  the request `canceled`; every answer of a registry is cut at 128 KiB
+  whatever size it says. There is no override; `talosctl upgrade-k8s`
+  upgrades such a cluster. The seven words are new values of the machine
+  reasons' open enum. Two requests that passed before are now refused: a
+  request with a machine already at the target whose image is of another
+  repository (a mirror's path) is refused whole, and a request that only
+  syncs the manifests (every machine at the target) needs the registries
+  too. What this proves: the request names only the five upstream
+  repositories and each tag resolves upstream to a digest signed by the
+  Kubernetes release or Sidero Labs. It does not tie
   what a machine pulls to that digest: the machine pulls the tag, through
   its configuration's registry mirrors (which an apply request in the
   manage mode can change) and Talos's `ImageVerificationConfig`, off by
   default. A signature binds a digest, not a version, so an older signed
   image served under the new tag passes, and the static pods' gates read
-  only the image's name. Every takeover checks again: a registry away
-  then ends a half-done rollout refused. The upgrade targets' `notChecked`
+  only the image's name. Every takeover checks again: a registry or its
+  signatures away then ends a half-done rollout `machineFailed` (a
+  machine not begun is skipped, the one the word is on with the word,
+  the others `halted`; a worker in its kubelet step ends failed `halted`;
+  the word reaches `refusedBecause` only when nothing had changed, and is
+  otherwise in the agent's log). The upgrade targets' `notChecked`
   `imageSignatures` is now the agent's.
 
 ### Upgrade notes

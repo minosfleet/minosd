@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -50,10 +51,12 @@ type Manifests interface {
 	// ready: "" when it did; otherwise one word of ManifestsReasons.
 	// ReasonManifestsUnread, ReasonManifestsOutside,
 	// ReasonManifestsDiffer and ReasonProxyNotOnTarget say that nothing
-	// was applied. kube-proxy is applied only as the target version. nodes
+	// was applied. kube-proxy is applied only as the target version and as
+	// one of proxies, the kube-proxy images whose signatures the run
+	// checked: another says ReasonImageRepository, nothing applied. nodes
 	// is how many members the cluster has: the wait for what changed to be
 	// ready grows with it.
-	Sync(ctx context.Context, node, target string, controlPlanes []string, nodes int) Reason
+	Sync(ctx context.Context, node, target string, controlPlanes []string, nodes int, proxies []string) Reason
 }
 
 // setManifests changes the manifests step and reports the run, as set does
@@ -160,7 +163,7 @@ func (r *run) syncManifests(ctx context.Context) {
 		// What is begun runs to its end whatever a call-off says, and
 		// ends with the fence.
 		sctx, cancel := context.WithTimeout(r.toEnd, r.e.cfg.SyncTimeout+time.Duration(len(r.entries))*r.e.cfg.SyncPerNode)
-		why = r.e.cfg.Manifests.Sync(sctx, cp.addr, r.req.ToVersion, addrs, len(r.entries))
+		why = r.e.cfg.Manifests.Sync(sctx, cp.addr, r.req.ToVersion, addrs, len(r.entries), slices.Clone(r.proxies))
 		cancel()
 		if why != ReasonProxyNotOnTarget && why != ReasonManifestsUnread {
 			break

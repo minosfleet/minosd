@@ -271,9 +271,9 @@ type callOffInSync struct {
 	cancel func()
 }
 
-func (f callOffInSync) Sync(ctx context.Context, node, target string, cps []string, nodes int) Reason {
+func (f callOffInSync) Sync(ctx context.Context, node, target string, cps []string, nodes int, proxies []string) Reason {
 	f.cancel()
-	return f.fms.Sync(ctx, node, target, cps, nodes)
+	return f.fms.Sync(ctx, node, target, cps, nodes, proxies)
 }
 
 // In the step mode the run pauses before the sync as before a step, and
@@ -459,7 +459,7 @@ type fenceInSync struct {
 	ended chan bool
 }
 
-func (f fenceInSync) Sync(ctx context.Context, node, target string, cps []string, nodes int) Reason {
+func (f fenceInSync) Sync(ctx context.Context, node, target string, cps []string, nodes int, _ []string) Reason {
 	f.lose()
 	select {
 	case <-ctx.Done():

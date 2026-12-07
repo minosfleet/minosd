@@ -150,9 +150,10 @@ func signatureReadError(err error) error {
 }
 
 // MaxKubeResponse is the most the Kubernetes images' check reads of any
-// one answer of a registry: twice the largest it takes of a manifest, a
-// referrers list or a bundle (64 KiB each), whatever size the registry
-// says, a HEAD's included.
+// one answer of a registry, whatever size the registry says, a HEAD's
+// included: twice the 64 KiB the readers above take of a manifest or a
+// bundle. A referrers list has no bound of its own (go-containerregistry
+// reads it whole): this is its bound.
 const MaxKubeResponse = 128 << 10
 
 // ErrResponseTooLarge is an answer of a registry longer than its bound.
@@ -188,11 +189,14 @@ type boundedBody struct {
 
 func (b *boundedBody) Read(p []byte) (int, error) {
 	if b.left <= 0 {
+		// One byte past the bound tells a longer answer from one that
+		// ends exactly there; nothing more is read.
 		var one [1]byte
-		if n, _ := b.rc.Read(one[:]); n > 0 {
+		n, err := b.rc.Read(one[:])
+		if n > 0 {
 			return 0, ErrResponseTooLarge
 		}
-		return b.rc.Read(p)
+		return 0, err
 	}
 	if int64(len(p)) > b.left {
 		p = p[:b.left]

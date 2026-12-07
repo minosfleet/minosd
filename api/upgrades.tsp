@@ -1277,10 +1277,11 @@ enum UpgradeNotChecked {
   removedFlags,
 
   /**
-   * Kind kubernetes: the signatures of the Kubernetes images the request sets. The agent checks
-   * them before any machine changes: each image of its own repository on registry.k8s.io or
-   * ghcr.io/siderolabs/kubelet, its tag resolved to a digest signed by the project's release
-   * identity, and refuses the request otherwise. An agent of an earlier release does not check them.
+   * Kind kubernetes: the signatures of the Kubernetes images the request sets, and of the
+   * kube-proxy image of every control plane the manifests sync may read. The agent checks them
+   * before any machine changes: each image of its own repository on registry.k8s.io or
+   * ghcr.io/siderolabs/kubelet, its tag resolved to a digest signed by the Kubernetes release's
+   * identity (registry.k8s.io) or Sidero Labs' (the kubelet), and refuses the request otherwise.
    */
   imageSignatures,
 }

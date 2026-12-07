@@ -410,8 +410,10 @@ func (s *Syncer) fit(objs []*unstructured.Unstructured) agentupgrade.Reason {
 
 // Sync reads the manifests of the control plane at node, which runs
 // target, holds them, every other control plane's and the inventory as
-// Check does, again, right before it applies them.
-func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []string, nodes int) agentupgrade.Reason {
+// Check does, again, right before it applies them. The kube-proxy they
+// render must be one of proxies, the images whose signatures the run
+// checked.
+func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []string, nodes int, proxies []string) agentupgrade.Reason {
 	objs, err := s.readOne(ctx, node)
 	if err != nil || len(objs) == 0 {
 		s.log.Warn("agent: upgrade: the control plane did not give its bootstrap manifests", "machine", node, "class", classOf(err))
@@ -425,6 +427,12 @@ func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []
 		// the target yet: syncing it would move kube-proxy back.
 		s.log.Warn("agent: upgrade: the control plane renders kube-proxy at another version", "machine", node)
 		return agentupgrade.ReasonProxyNotOnTarget
+	}
+	if !proxyChecked(objs, proxies) {
+		// kube-proxy at an image no check of the run passed: a control
+		// plane the request left out, or one changed beside the request.
+		s.log.Warn("agent: upgrade: the control plane renders a kube-proxy image the run did not check", "machine", node)
+		return agentupgrade.ReasonImageRepository
 	}
 	if !slices.Contains(controlPlanes, node) {
 		controlPlanes = append(slices.Clone(controlPlanes), node)
@@ -554,6 +562,32 @@ func proxyOn(objs []*unstructured.Unstructured, target string) bool {
 			}
 			image, _ := m["image"].(string)
 			if tagOf(image) != target {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// proxyChecked says that every image of the kube-proxy DaemonSet the
+// manifests hold, if any, is one of proxies.
+func proxyChecked(objs []*unstructured.Unstructured, proxies []string) bool {
+	for _, o := range objs {
+		if o.GroupVersionKind().GroupKind() != (schema.GroupKind{Group: "apps", Kind: "DaemonSet"}) ||
+			o.GetNamespace() != InventoryNamespace || o.GetName() != "kube-proxy" {
+			continue
+		}
+		cs, found, err := unstructured.NestedSlice(o.Object, "spec", "template", "spec", "containers")
+		if err != nil || !found || len(cs) == 0 {
+			return false
+		}
+		for _, c := range cs {
+			m, ok := c.(map[string]any)
+			if !ok {
+				return false
+			}
+			image, _ := m["image"].(string)
+			if !slices.Contains(proxies, image) {
 				return false
 			}
 		}

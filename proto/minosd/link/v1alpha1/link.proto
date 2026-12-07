@@ -1239,7 +1239,7 @@ message UpgradeManifestsStep {
   // noControlPlaneOnTarget, manifestsUnread, manifestsOutsideSync,
   // manifestsDiffer, proxyNotOnTarget, manifestsNotApplied,
   // manifestsNotOwned, manifestsNotReady, canceled, halted, unexpected,
-  // rightsMissing, requestNotValid.
+  // rightsMissing, requestNotValid, imageRepositoryNotChecked.
   string reason = 2;
   // The address of the control plane whose Manifest resources were read,
   // as in a snapshot; empty before one was.

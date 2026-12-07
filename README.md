@@ -50,7 +50,7 @@ any management system. It can also move the control planes' static pods
 every kubelet to another Kubernetes version, of the same or the next
 minor and never a lower one, restarting them and draining nodes; the
 agent takes only images of the upstream repositories whose tag names a
-digest the project signed. A compromised hub
+digest signed by the Kubernetes release (registry.k8s.io) or Sidero Labs (the kubelet). A compromised hub
 can then change it. The cluster's secrets still never leave it. The owner takes the grant
 back with one command, `minosctl manage off`, also when the hub is gone.
 In the observe mode a compromised hub can change nothing.

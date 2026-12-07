@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -191,5 +192,43 @@ func TestTheImageCheckOverHTTP(t *testing.T) {
 				t.Errorf("%d bytes read of the answers", k.served)
 			}
 		})
+	}
+}
+
+// stutter gives its data, then one empty read, then more data.
+type stutter struct {
+	data  []byte
+	at    int
+	empty bool
+}
+
+func (s *stutter) Read(p []byte) (int, error) {
+	if s.at == 8 && !s.empty {
+		s.empty = true
+		return 0, nil
+	}
+	if s.at >= len(s.data) {
+		return 0, io.EOF
+	}
+	n := copy(p[:min(len(p), 8-s.at%8)], s.data[s.at:])
+	s.at += n
+	return n, nil
+}
+
+func (s *stutter) Close() error { return nil }
+
+// The body's bound gives nothing past it, also when the read of the probe
+// byte comes back empty: an answer exactly at the bound ends, a longer one
+// is refused.
+func TestABoundedBodyGivesNothingPastItsBound(t *testing.T) {
+	for _, tc := range []struct {
+		size int
+		err  error
+	}{{8, nil}, {200, ErrResponseTooLarge}} {
+		b := &boundedBody{rc: &stutter{data: bytes.Repeat([]byte("x"), tc.size)}, left: 8}
+		got, err := io.ReadAll(b)
+		if len(got) > 8 || !errors.Is(err, tc.err) {
+			t.Errorf("a body of %d: read %d bytes, %v", tc.size, len(got), err)
+		}
 	}
 }

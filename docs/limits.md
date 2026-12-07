@@ -41,16 +41,20 @@ built.
   kube-proxy image set where it was unset) stays after detach.
 - **A Kubernetes upgrade moves only to images whose signatures the agent
   checks, and checks the upstream registry, not what the machine pulls.**
-  Every image a request sets must be of `registry.k8s.io` (the API
+  Every image a request sets, and the kube-proxy image of every control
+  plane the manifests sync may read, must be of `registry.k8s.io` (the API
   server, controller manager, scheduler and kube-proxy) or
-  `ghcr.io/siderolabs/kubelet`, signed by the Kubernetes project's or
+  `ghcr.io/siderolabs/kubelet`, signed by the Kubernetes release's or
   Sidero Labs' release identity; anything else is refused before any
   machine changes, with no override
   ([the images' signatures](agent.md#upgrades-of-kubernetes)). A cluster
   whose images come from a private repository or another registry's path
-  is upgraded with `talosctl upgrade-k8s`. Every takeover of a running
+  is upgraded with `talosctl upgrade-k8s`, also when only one machine
+  already at the version, or a control plane the request leaves out,
+  names such an image; a request that only syncs the manifests needs the
+  registries too. Every takeover of a running
   request checks the images again, so a registry or its signatures away
-  then ends a rollout that is half done; the word reaches the API
+  then ends a rollout that is half done (`machineFailed`); the word reaches the API
   (`refusedBecause`) only when the request ends refused. A signature binds
   a digest, not a version: an older signed image served upstream under
   the new tag passes, and the static pods' gates read only the image's
@@ -136,7 +140,7 @@ not switch it on in production yet.
   (and by the signature check of any update), not by the cluster. A
   Kubernetes upgrade request names only the five upstream repositories
   and is refused unless each tag resolves upstream to a digest the
-  Kubernetes project or Sidero Labs signed; what a machine then pulls is
+  Kubernetes release or Sidero Labs signed; what a machine then pulls is
   governed by the tag, by the registry mirrors of its configuration
   (which an apply request in the manage mode can change, as it can
   `machine.kubelet.image`) and by Talos's `ImageVerificationConfig`. The
