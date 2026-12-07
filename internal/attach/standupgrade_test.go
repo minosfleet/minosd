@@ -467,6 +467,39 @@ spec:
 	if !onCP {
 		t.Fatal("every machine: the agent's holder could not be moved to the control plane")
 	}
+	// A standby must be Ready on the worker before the request: a pod
+	// replaced while the holder moved may have been placed beside it.
+	standbyOnWorker := func() (ok bool, seen string) {
+		holder, _ := agentPod()
+		out := mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace, "--selector", "app.kubernetes.io/name="+AgentName,
+			"-o", `jsonpath={range .items[*]}{.metadata.name} {.status.hostIP} {.status.conditions[?(@.type=="Ready")].status} {.metadata.deletionTimestamp}{"\n"}{end}`)
+		seen = strings.Join(outLines(out), "; ")
+		for _, l := range outLines(out) {
+			if f := strings.Fields(l); len(f) == 3 && f[0] != holder && f[1] == worker.Address && f[2] == "True" {
+				return true, seen
+			}
+		}
+		return false, seen
+	}
+	for end := time.Now().Add(6 * time.Minute); ; time.Sleep(5 * time.Second) {
+		ok, seen := standbyOnWorker()
+		if ok {
+			t.Logf("every machine: a standby is Ready on the worker: %s", seen)
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("every machine: no standby Ready on the worker: %s", seen)
+		}
+		// A standby beside the holder is moved: the anti-affinity places
+		// its replacement on the worker.
+		holder, _ := agentPod()
+		for _, l := range outLines([]byte(strings.ReplaceAll(seen, "; ", "\n"))) {
+			if f := strings.Fields(l); len(f) == 3 && f[0] != holder && f[1] == cp.Address && f[2] == "True" {
+				mustKubectl(t, a, nil, "--namespace", Namespace, "delete", "pod", f[0])
+				t.Logf("every machine: the standby %s beside the holder on the control plane deleted", f[0])
+			}
+		}
+	}
 	ur := create("every machine", second, 600)
 	kill := func(ur client.UpgradeRequest) bool {
 		if killed != "" || os.Getenv("MINOSD_E2E_UPGRADE_KILL") == "0" {
