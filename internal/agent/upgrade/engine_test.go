@@ -577,3 +577,19 @@ func TestACallOffDuringThePullIsACancel(t *testing.T) {
 		t.Errorf("ended %q, %v; want canceled with the worker halted", rep.End, states(rep))
 	}
 }
+
+// A call-off during the cordon, after the install, ends the machine
+// installedNotRebooted and canceled, not cordonFailed; nothing reboots.
+func TestACallOffDuringTheCordonIsACancel(t *testing.T) {
+	c := newCluster(1, 1)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	c.onCordon = stop
+	rep := engine(t, c, "10.0.1.10").Run(ctx, req(), Control{})
+	if got := states(rep)["10.0.0.10"]; got != string(InstalledNotRebooted)+"/"+string(ReasonCanceled) {
+		t.Errorf("the control plane called off in its cordon: %s (%v)", got, states(rep))
+	}
+	if rep.End != EndCanceled || len(c.written("reboot")) != 0 {
+		t.Errorf("ended %q, reboots %v", rep.End, c.written("reboot"))
+	}
+}

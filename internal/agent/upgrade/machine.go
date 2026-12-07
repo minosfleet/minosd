@@ -674,7 +674,7 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 		alone, err := e.cfg.Nodes.Alone(actx, m)
 		cancel()
 		if err != nil {
-			return r.giveUp(ctx, en, ReasonCordon)
+			return r.giveUp(ctx, en, r.calledOffOr(ctx, ReasonCordon))
 		}
 		if alone {
 			en.onlyNode = true
@@ -707,7 +707,18 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 	already, uid, err := e.cfg.Nodes.Cordon(cctx, m)
 	cancel()
 	if err != nil {
-		return r.giveUp(ctx, en, ReasonCordon)
+		why := r.calledOffOr(ctx, ReasonCordon)
+		if why == ReasonCanceled {
+			// The call-off cut the cordon's answer: the patch may have
+			// reached the node, and nothing gives it back.
+			name := m.Hostname
+			if name == "" {
+				name = "<the Node at " + en.addr + ">"
+			}
+			e.cfg.Log.Warn("agent: upgrade: the run was called off while the machine's node was being cordoned; it may stay cordoned: uncordon it by hand once checked", "machine", en.addr,
+				"command", "kubectl uncordon "+name)
+		}
+		return r.giveUp(ctx, en, why)
 	}
 	// A node cordoned before the run is left cordoned; one the session
 	// taken over said it cordoned (cordonedByRun) is the run's own only

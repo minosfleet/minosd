@@ -130,6 +130,9 @@ type cluster struct {
 	// onPull, when set, runs in each Pull of an installer, which then
 	// fails as a pull cut by a call-off does.
 	onPull func()
+	// onCordon, when set, runs in each Cordon, which then fails as one
+	// cut by a call-off does.
+	onCordon func()
 	// Registry.
 	unreachable, notFound, noSig bool
 	resolved                     string
@@ -563,6 +566,10 @@ func (n fn) Cordon(_ context.Context, m Machine) (bool, string, error) {
 	n.c.write("cordon %s", m.Address)
 	if n.c.m(m.Address).cordonFails {
 		return false, "", errFake
+	}
+	if n.c.onCordon != nil {
+		n.c.onCordon()
+		return false, "", context.Canceled
 	}
 	already := n.c.cordoned[m.Address] || n.c.m(m.Address).cordonedYet
 	n.c.cordoned[m.Address] = true
