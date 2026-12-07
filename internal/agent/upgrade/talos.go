@@ -13,7 +13,6 @@ import (
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
-	"github.com/siderolabs/talos/pkg/machinery/config/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
@@ -22,6 +21,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/minosfleet/minosd/internal/agent/apigate"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
@@ -216,62 +216,10 @@ func configuredKubelet(raw []byte) (image string) {
 }
 
 // APIServerPort is the port the machine's configuration gives its API
-// server: KubeAPIServerConfig's apiPort on Talos 1.14, or
-// cluster.controlPlane.localAPIServerPort of the earlier contract, read
-// through the machinery as Talos itself reads it, with Talos's default
-// (6443) when the configuration gives none. The configuration is read, the
-// one number taken, and nothing else of it kept.
+// server, read as the apply engine reads it (apigate.ReadPort): Talos's
+// default (6443) when the configuration gives none.
 func (t *talos) APIServerPort(ctx context.Context, node string) (int, error) {
-	raw, err := t.MachineConfig(ctx, node)
-	if err != nil || len(raw) > observe.MaxConfigBytes {
-		return 0, errors.New("upgrade: the machine's configuration cannot be read")
-	}
-	if port := configuredAPIPort(raw); port > 0 {
-		return port, nil
-	}
-	return 0, errors.New("upgrade: the machine's configuration gives its API server no port")
-}
-
-// configuredAPIPort is the API server's port of a machine configuration,
-// as Talos reads it: 6443 when the configuration names none, whatever the
-// machine's role (a worker's configuration gives 6443 too; the gates read
-// it only for a control plane). 0 for a configuration that does not load,
-// that holds neither a v1alpha1 configuration nor a KubeAPIServerConfig,
-// or whose port is out of range.
-func configuredAPIPort(raw []byte) (port int) {
-	defer func() {
-		if recover() != nil {
-			port = 0
-		}
-	}()
-	c, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
-	if err != nil {
-		return 0
-	}
-	// As Talos's container answers K8sAPIServerConfig (an unvalidated
-	// container answers none of its accessors): the document of its own
-	// first, else the one of the v1alpha1 configuration.
-	var a, legacy config.K8sAPIServerConfig
-	for _, d := range c.Documents() {
-		switch v := d.(type) {
-		case *v1alpha1.Config:
-			legacy = v.K8sAPIServerConfig()
-		case config.K8sAPIServerConfig:
-			if a == nil {
-				a = v
-			}
-		}
-	}
-	if a == nil {
-		a = legacy
-	}
-	if a == nil {
-		return 0
-	}
-	if p := a.APIPort(); p >= 1 && p <= 65535 {
-		return p
-	}
-	return 0
+	return apigate.ReadPort(ctx, t, node)
 }
 
 // factoryOfAuthor is the factory's address in the author of the schematic

@@ -541,10 +541,10 @@ func TestTheGatesStartPastThePolls(t *testing.T) {
 	if DefaultGrace < 50*time.Second || GraceMargin < 30*time.Second || DefaultMonitorPeriod < 5*time.Second || DefaultSettle < 80*time.Second {
 		t.Errorf("the gates start %s after the try; at least 80 s, 30 s past Kubernetes' default node-monitor grace period of 50 s", DefaultSettle)
 	}
-	if _, err := New(Config{Open: (&cluster{}).open, Events: &events{}, Log: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), APIAnswers: (&cluster{}).apiAnswers}); err != nil {
+	if _, err := New(Config{Open: (&cluster{}).open, Events: &events{}, Log: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), APIAnswers: (&cluster{}).apiAnswers, APIServer: &cluster{}, Roles: &cluster{}}); err != nil {
 		t.Errorf("the defaults do not fit the window: %v", err)
 	}
-	if _, err := New(Config{Open: (&cluster{}).open, Events: &events{}, Log: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), APIAnswers: (&cluster{}).apiAnswers, Settle: 110 * time.Second}); err == nil {
+	if _, err := New(Config{Open: (&cluster{}).open, Events: &events{}, Log: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), APIAnswers: (&cluster{}).apiAnswers, APIServer: &cluster{}, Roles: &cluster{}, Settle: 110 * time.Second}); err == nil {
 		t.Error("a settling time past the margin is taken")
 	}
 }
@@ -732,7 +732,7 @@ func TestEachWindowMustFit(t *testing.T) {
 		{RestartMargin: 5 * time.Minute},
 		{RestartWindow: 90 * time.Second},
 	} {
-		cfg.Open, cfg.Events, cfg.Log, cfg.APIAnswers = (&cluster{}).open, &events{}, log, (&cluster{}).apiAnswers
+		cfg.Open, cfg.Events, cfg.Log, cfg.APIAnswers, cfg.APIServer, cfg.Roles = (&cluster{}).open, &events{}, log, (&cluster{}).apiAnswers, &cluster{}, &cluster{}
 		if _, err := New(cfg); err == nil {
 			t.Errorf("a long try that does not fit is taken: %+v", cfg)
 		}

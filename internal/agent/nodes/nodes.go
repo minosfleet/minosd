@@ -163,12 +163,17 @@ func sleep(ctx context.Context, d time.Duration) error {
 // node returns the one node whose InternalIP addresses hold the machine's
 // address.
 func (n *Nodes) node(ctx context.Context, m upgrade.Machine) (*corev1.Node, error) {
-	want, err := netip.ParseAddr(m.Address)
+	return nodeAt(ctx, n.cfg.Client, m.Address)
+}
+
+// nodeAt returns the one node whose InternalIP addresses hold addr.
+func nodeAt(ctx context.Context, client kubernetes.Interface, addr string) (*corev1.Node, error) {
+	want, err := netip.ParseAddr(addr)
 	if err != nil {
 		return nil, ErrBadAddress
 	}
 	want = want.Unmap()
-	list, err := n.cfg.Client.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	list, err := client.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, readError(ctx, err)
 	}
@@ -313,12 +318,41 @@ const ControlPlaneRole = "node-role.kubernetes.io/control-plane"
 // ControlPlaneRole, whatever its value. The one Nodes list of node() is
 // the read.
 func (n *Nodes) ControlPlane(ctx context.Context, m upgrade.Machine) (bool, error) {
-	node, err := n.node(ctx, m)
+	return controlPlaneAt(ctx, n.cfg.Client, m.Address)
+}
+
+// controlPlaneAt says whether the Node at addr carries ControlPlaneRole.
+func controlPlaneAt(ctx context.Context, client kubernetes.Interface, addr string) (bool, error) {
+	node, err := nodeAt(ctx, client, addr)
 	if err != nil {
 		return false, err
 	}
 	_, ok := node.Labels[ControlPlaneRole]
 	return ok, nil
+}
+
+// Roles reads whether a machine's Node is a control plane's, as
+// Nodes.ControlPlane does, without the agent's own pod: the apply engine's
+// gates ask it before they send the agent's token to a machine's API
+// server. It needs the right to list nodes, which the manage mode's
+// ClusterRole gives.
+type Roles struct {
+	client kubernetes.Interface
+}
+
+// NewRoles is the Roles of the client.
+func NewRoles(client kubernetes.Interface) (*Roles, error) {
+	if client == nil {
+		return nil, ErrNoClient
+	}
+	return &Roles{client: client}, nil
+}
+
+// ControlPlane says whether the Node whose InternalIP is addr carries the
+// label ControlPlaneRole, whatever its value. No such Node, two of them, or
+// a list that fails is an error, never a yes.
+func (r *Roles) ControlPlane(ctx context.Context, addr string) (bool, error) {
+	return controlPlaneAt(ctx, r.client, addr)
 }
 
 // Kubelet reads the machine's Node as its kubelet last said it: its

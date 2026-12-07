@@ -141,8 +141,8 @@ func TestARequestTellsItsWholeRolloutFirst(t *testing.T) {
 	c := newCluster(t, "1.13", "cp", "worker", "worker")
 	cfg := Config{
 		Open: c.open, Events: &events{}, Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)),
-		APIAnswers: c.apiAnswers,
-		Now:        c.clock.Now, Sleep: c.clock.Sleep,
+		APIAnswers: c.apiAnswers, APIServer: c, Roles: c,
+		Now: c.clock.Now, Sleep: c.clock.Sleep,
 	}
 	long(&cfg)
 	r, err := NewRequests(cfg)

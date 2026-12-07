@@ -2,8 +2,9 @@ package upgrade
 
 import (
 	"context"
-	"errors"
 	"strings"
+
+	"github.com/minosfleet/minosd/internal/agent/apigate"
 )
 
 // check is one read of the gates of a machine, as the apply engine reads
@@ -83,48 +84,26 @@ func (e *Engine) apiServerReady(ctx context.Context, t Talos, en *entry) bool {
 	// discovery alone; the certificate subject checked by the reader is
 	// the check that holds against anyone who may write Nodes.
 	if cp, err := e.cfg.Nodes.ControlPlane(ctx, Machine{Address: en.addr, Hostname: en.hostname}); err != nil || !cp {
-		e.saidAPIServer(en.addr, "notControlPlaneNode")
+		e.saidAPIServer(en.addr, apigate.ClassNotControlPlaneNode)
 		return false
 	}
 	port, err := t.APIServerPort(ctx, en.addr)
 	if err != nil {
-		e.saidAPIServer(en.addr, "portUnread")
+		e.saidAPIServer(en.addr, apigate.ClassPortUnread)
 		return false
 	}
-	actx, cancel := context.WithTimeout(ctx, e.cfg.ReadyzTimeout)
-	defer cancel()
-	if err := e.cfg.APIServer.Ready(actx, en.addr, port); err != nil {
-		class := "unknown"
-		var c interface{ Class() string }
-		if errors.As(err, &c) {
-			class = c.Class()
-		}
-		e.saidAPIServer(en.addr, class)
-		return false
-	}
-	e.saidAPIServer(en.addr, "")
-	return true
+	class := apigate.Ask(ctx, e.cfg.APIServer, en.addr, port, e.cfg.ReadyzTimeout)
+	e.saidAPIServer(en.addr, class)
+	return class == ""
 }
-
-// maxAPISaid bounds the classes kept for the log: more addresses than a
-// cluster has control planes only after machines were replaced.
-const maxAPISaid = 64
 
 // saidAPIServer logs the class of a control plane's API server's answer
 // ("" for ready) when it differs from the last one logged for that
 // address. A first ready is not logged.
 func (e *Engine) saidAPIServer(addr, class string) {
-	e.apiMu.Lock()
-	last, seen := e.apiSaid[addr]
-	if seen && last == class || !seen && class == "" {
-		e.apiMu.Unlock()
+	if !e.apiSaid.Changed(addr, class) {
 		return
 	}
-	if e.apiSaid == nil || len(e.apiSaid) >= maxAPISaid {
-		e.apiSaid = map[string]string{}
-	}
-	e.apiSaid[addr] = class
-	e.apiMu.Unlock()
 	if class == "" {
 		e.cfg.Log.Info("upgrade: a control plane's API server answers ready again", "machine", addr)
 		return

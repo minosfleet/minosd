@@ -429,14 +429,37 @@ func TestControlPlaneByTheNodesRole(t *testing.T) {
 	twinA.Labels = map[string]string{ControlPlaneRole: ""}
 	twinB := node("twin-b", "10.0.2.2", false)
 	twinB.Labels = map[string]string{ControlPlaneRole: ""}
-	n := newNodes(t, newCluster(t, cp, worker, twinA, twinB))
+	c := newCluster(t, cp, worker, twinA, twinB)
+	n := newNodes(t, c)
+	// Roles, the apply engine's read, is the same read without the
+	// agent's own pod.
+	r, err := NewRoles(c)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got, err := n.ControlPlane(context.Background(), upgrade.Machine{Address: "10.0.0.10"}); err != nil || !got {
 		t.Errorf("the control plane: %v %v", got, err)
+	}
+	if got, err := r.ControlPlane(context.Background(), "10.0.0.10"); err != nil || !got {
+		t.Errorf("roles, the control plane: %v %v", got, err)
 	}
 	for _, addr := range []string{"10.0.1.11", "10.0.9.9", "10.0.0.99", "10.0.2.2", "cp-1"} {
 		if got, err := n.ControlPlane(context.Background(), upgrade.Machine{Address: addr}); got {
 			t.Errorf("%s: a control plane (%v)", addr, err)
 		}
+		if got, err := r.ControlPlane(context.Background(), addr); got {
+			t.Errorf("roles, %s: a control plane (%v)", addr, err)
+		}
+	}
+	// A list the API refuses is an error, never a yes.
+	c.PrependReactor("list", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("refused")
+	})
+	if got, err := r.ControlPlane(context.Background(), "10.0.0.10"); got || err == nil {
+		t.Errorf("roles, an unread list: %v %v", got, err)
+	}
+	if _, err := NewRoles(nil); !errors.Is(err, ErrNoClient) {
+		t.Errorf("roles without a client: %v", err)
 	}
 }
 

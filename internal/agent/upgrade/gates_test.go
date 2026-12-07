@@ -141,28 +141,6 @@ func TestAControlPlaneWhoseAPIServerStaysDownFailsTheRun(t *testing.T) {
 	}
 }
 
-// The port is the one Talos gives its API server: the 1.14 document's
-// apiPort, the earlier contract's localAPIServerPort, 6443 when the
-// configuration gives none; nothing for a configuration that does not
-// load.
-func TestTheAPIServerPortIsTheConfigurations(t *testing.T) {
-	for name, tc := range map[string]struct {
-		raw  string
-		want int
-	}{
-		"the earlier contract":          {"version: v1alpha1\nmachine:\n  type: controlplane\ncluster:\n  controlPlane:\n    endpoint: https://cp.example.test:6443\n    localAPIServerPort: 7443\n", 7443},
-		"the earlier contract, no port": {"version: v1alpha1\nmachine:\n  type: controlplane\ncluster:\n  controlPlane:\n    endpoint: https://cp.example.test:6443\n", 6443},
-		"the 1.14 document":             {"version: v1alpha1\nmachine:\n  type: controlplane\n---\napiVersion: v1alpha1\nkind: KubeAPIServerConfig\napiPort: 8443\n", 8443},
-		"the 1.14 document, no port":    {"version: v1alpha1\nmachine:\n  type: controlplane\n---\napiVersion: v1alpha1\nkind: KubeAPIServerConfig\nimage: registry.k8s.io/kube-apiserver:v1.36.0\n", 6443},
-		"out of range":                  {"version: v1alpha1\nmachine:\n  type: controlplane\ncluster:\n  controlPlane:\n    localAPIServerPort: 70000\n", 0},
-		"not a configuration":           {"{{", 0},
-	} {
-		if got := configuredAPIPort([]byte(tc.raw)); got != tc.want {
-			t.Errorf("%s: %d, want %d", name, got, tc.want)
-		}
-	}
-}
-
 // The token goes to no machine whose Node is not a control plane's: a
 // member that says it is a control plane (discovery is each member's own
 // word) is not asked when its Node lacks the role, nor when the Node

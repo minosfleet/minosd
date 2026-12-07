@@ -127,13 +127,14 @@ built.
   with `talosctl patch machineconfig`.
   That path is held by tests only, not tried on a stand
   ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)).
-- **The upgrade gates ask each control plane's API server where it
-  runs.** The agent asks `/readyz` at the address it names the machine by
-  and the API server's port of the machine's configuration
+- **The upgrade and apply gates ask each control plane's API server
+  where it runs.** The agent asks `/readyz` at the address it names the
+  machine by and the API server's port of the machine's configuration
   ([upgrade requests](agent.md#upgrade-requests)). Each of these makes
-  every control plane fail its gates, so that every upgrade request stops
-  before its first machine (`notHealthyBefore`) and one already running
-  stops at its next gate:
+  every control plane fail its gates, so that every upgrade and apply
+  request stops before its first machine (`notHealthyBefore`) and one
+  already running stops at its next gate (an apply's try then goes back
+  at the end of its window):
   - an egress policy or a host firewall that keeps the agent's pod from
     that port (the log says `timeout` for one that drops, `unreachable`
     or `refused` for one that rejects);
@@ -150,8 +151,11 @@ built.
   The address checked is the one the agent names the machine by; a
   virtual IP or another address among the machine's own is not checked.
   The other classes the log can say are `tls`, `status <code>`,
-  `portUnread`, `canceled`, `address` and `unknown`. The apply engine's
-  gates still read the API server from Talos's status of its static pod.
+  `portUnread`, `canceled`, `address` and `unknown`. A manage agent
+  updated from the hub on a cluster whose manage mode was switched on
+  before the ClusterRole `minosd-agent-manage` existed cannot list Nodes:
+  its gates fail `notControlPlaneNode` until `minosctl manage on` is run
+  again.
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),
   [ADR-0011](adr/0011-sidero-link.md)).

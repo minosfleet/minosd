@@ -95,3 +95,11 @@ turns anonymous requests off (401), so the agent's own token is needed.
 - Not tried on a stand: Talos 1.13 (the earlier contract on 1.14 runs the
   same code), and a cluster of several control planes with KubePrism,
   where the status is not expected to freeze.
+
+Later: 2026-12-07, the apply engine's gates ask a control plane's API
+server for `/readyz` the same way, through the same reader, after the same
+Node check, with the same port and bound, under its gate
+`apiServerNotReady`; the consequence "The apply engine's gates still read
+the API server from the static pod's status" no longer holds. The port,
+the bounded read and the log's memory are one package both engines use
+(`internal/agent/apigate`), in the manage build only.

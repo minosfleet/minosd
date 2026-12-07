@@ -204,3 +204,10 @@ headers, the components' environments, the authorizer's and scheduler's
 configuration): stored and compared, not applied, until each is tried on a
 stand. A CRI fragment is applied only when the agent finds every key on the
 reviewed list ([ADR-0101](0101-owner-text.md)).
+
+Later: 2026-12-07. A control plane's API server passes the gates only when
+Talos's status of its static pod says Ready and it answers 200 to
+`/readyz` at the address the engine names the machine by and the port of
+its configuration, asked only once the machine's Node carries the
+control-plane role and only of a certificate with the API server's subject
+([ADR-0118](0118-apiserver-gate-readyz.md)).

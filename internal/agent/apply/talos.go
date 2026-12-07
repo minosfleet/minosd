@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/minosfleet/minosd/internal/agent/apigate"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
@@ -34,7 +35,7 @@ const (
 )
 
 // Talos is what the engine asks of the Talos API: the observe mode's reads,
-// three reads of its own, and Apply, the one call of the agent that changes
+// four reads of its own, and Apply, the one call of the agent that changes
 // a machine.
 type Talos interface {
 	observe.TalosReader
@@ -56,6 +57,9 @@ type Talos interface {
 	// EtcdMemberHealthy asks the etcd member of a control plane, now, for
 	// its status and the cluster's alarms: no error, a leader, no alarm.
 	EtcdMemberHealthy(ctx context.Context, node string) (bool, error)
+	// APIServerPort is the port the machine's active configuration gives
+	// its API server (apigate.ReadPort): 6443 when it gives none.
+	APIServerPort(ctx context.Context, node string) (int, error)
 	// Apply sends a whole machine configuration to one machine. The error
 	// is ErrLocked when the machine was applying another configuration,
 	// and otherwise carries nothing Talos said.
@@ -252,6 +256,12 @@ func (t *talos) StaticPods(ctx context.Context, node string) ([]PodReading, erro
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// APIServerPort reads the machine's active configuration and takes the one
+// number; nothing else of it is kept.
+func (t *talos) APIServerPort(ctx context.Context, node string) (int, error) {
+	return apigate.ReadPort(ctx, t, node)
 }
 
 func (t *talos) EtcdMemberHealthy(ctx context.Context, node string) (bool, error) {

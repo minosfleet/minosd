@@ -175,7 +175,8 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
   else); then the ClusterRole and ClusterRoleBinding
   `minosd-agent-manage`, of no namespace, which let the agent list and
   patch Nodes, list Pods in every namespace and create evictions of Pods
-  ([the drain of an upgrade](#the-drain-of-an-upgrade)), and get, list,
+  ([the drain of an upgrade](#the-drain-of-an-upgrade); the gates of
+  applies and upgrades list Nodes for a control plane's role), and get, list,
   create, patch and delete ClusterRoles and ClusterRoleBindings, escalate
   and bind ClusterRoles, get, list, create and patch
   CustomResourceDefinitions, get the namespace `kube-system`, and list the
@@ -380,7 +381,8 @@ and the drain above. The observe image holds none of it
   ([ADR-0118](adr/0118-apiserver-gate-readyz.md)). Wherever a request
   reads the gates of a control plane (before a machine is begun, right
   before its reboot, after it, and in a Kubernetes upgrade before a change
-  is kept), its API server passes only when it answers `200` to
+  is kept; the gates of an apply request the same way), its API server
+  passes only when it answers `200` to
   `GET /readyz`, asked then at the address the agent names the machine by
   and at the API server's port in the machine's configuration (`apiPort`
   of `KubeAPIServerConfig` on Talos 1.14,
@@ -902,8 +904,14 @@ label layers, then the machine's own layer, each rank by position and id.
   healthy. On a control plane also: etcd is running, lists every control
   plane as a member and none as a learner; every member, asked now for its
   own status, has no error, a leader and no alarm; the API server's pod is
-  Ready; and one request to the Kubernetes API as the agent's own account
-  (it reads its own Lease) succeeds. A static pod the change restarts (the API server, the controller
+  Ready, and the API server answers `200` to `GET /readyz`, asked then at
+  the address the engine names the machine by and the port of its
+  configuration, only once the machine's Node is read as a control
+  plane's, as in [upgrade requests](#upgrade-requests)
+  ([ADR-0118](adr/0118-apiserver-gate-readyz.md)): the pod's status alone
+  passes nothing, and the log says the class of an answer that is not
+  ready when it changes; and one request to the Kubernetes API as the
+  agent's own account (it reads its own Lease) succeeds. A static pod the change restarts (the API server, the controller
   manager or the scheduler, for a change of its arguments) counts only once
   its status changed after the try.
 - Before a worker is confirmed, the workers confirmed in the batch before

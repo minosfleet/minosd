@@ -88,10 +88,10 @@ func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
 		t.Error("the manage binary holds no symbol of the agent update: the check is not looking")
 	}
 	// The signature check and sigstore-go with it, the upgrade engine, its
-	// nodes, the registry reads and the manifests sync: the manage binary
-	// only.
+	// nodes, the registry reads, the gates' read of the API servers and the
+	// manifests sync: the manage binary only.
 	for _, what := range []string{module + "/internal/agent/signature.", "github.com/sigstore/sigstore-go/",
-		module + "/internal/agent/upgrade.", module + "/internal/agent/nodes.", module + "/internal/ocisig.", module + "/internal/agent/readyz.",
+		module + "/internal/agent/upgrade.", module + "/internal/agent/nodes.", module + "/internal/ocisig.", module + "/internal/agent/readyz.", module + "/internal/agent/apigate.",
 		"github.com/google/go-containerregistry/pkg/v1/remote.",
 		// The manifests sync, its server-side apply and its checks.
 		module + "/internal/agent/msync.", "github.com/siderolabs/go-kubernetes/", "github.com/fluxcd/",

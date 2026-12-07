@@ -179,7 +179,7 @@ func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 	}
 }
 
-// Talos, the engine's way to a machine, is observe's reads, three reads of
+// Talos, the engine's way to a machine, is observe's reads, four reads of
 // its own and Apply.
 func TestTheEnginesTalosIsTheReadsAndApply(t *testing.T) {
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedTypes | packages.NeedName, Dir: "."}, ".")
@@ -192,7 +192,7 @@ func TestTheEnginesTalosIsTheReadsAndApply(t *testing.T) {
 		got = append(got, iface.Method(i).Name())
 	}
 	sort.Strings(got)
-	want := []string{"ActiveVersion", "Apply", "BootTime", "Close", "EtcdMemberHealthy", "EtcdMembers", "EtcdStatus", "KernelRelease", "KubeletImage", "MachineConfig", "MachineStatus", "Members", "NodeIP", "Services", "StaticPodStatuses", "StaticPods", "StoredConfig", "Version"}
+	want := []string{"APIServerPort", "ActiveVersion", "Apply", "BootTime", "Close", "EtcdMemberHealthy", "EtcdMembers", "EtcdStatus", "KernelRelease", "KubeletImage", "MachineConfig", "MachineStatus", "Members", "NodeIP", "Services", "StaticPodStatuses", "StaticPods", "StoredConfig", "Version"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Talos has %v, want %v", got, want)
 	}
