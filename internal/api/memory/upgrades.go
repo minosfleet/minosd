@@ -161,6 +161,20 @@ var machineUpgradeReasons = map[string]bool{
 	"manifestsOutsideSync": true, "manifestsUnread": true, "manifestsDiffer": true,
 }
 
+// ManifestsReasons is the agent's closed list of the manifests sync's
+// reasons, as the in-memory server holds a report to it, sorted.
+func ManifestsReasons() []string {
+	return slices.Sorted(maps.Keys(upgradeManifestsReasons))
+}
+
+// upgradeManifestsReasons are the words of the agent's closed list of the
+// manifests sync's reasons, as the hub holds them.
+var upgradeManifestsReasons = map[string]bool{
+	"canceled": true, "halted": true, "unexpected": true, "rightsMissing": true, "requestNotValid": true,
+	"noControlPlaneOnTarget": true, "manifestsUnread": true, "manifestsOutsideSync": true, "manifestsDiffer": true, "proxyNotOnTarget": true,
+	"manifestsNotApplied": true, "manifestsNotOwned": true, "manifestsNotReady": true,
+}
+
 // upgradeUntouched are the states of a machine the run has not changed.
 var upgradeUntouched = map[server.MachineUpgradeState]bool{
 	server.MachineUpgradePending: true, server.MachineUpgradeNotChosen: true, server.MachineUpgradeAlreadyAt: true, server.MachineUpgradeSkipped: true,
@@ -265,6 +279,7 @@ var agentUpgradeEnds = map[server.UpgradeRequestReason]bool{
 	"": true, server.UpgradeReasonMachineFailed: true, server.UpgradeReasonRolledBackByTalos: true,
 	server.UpgradeReasonDrainBlocked: true, server.UpgradeReasonGateFailed: true, server.UpgradeReasonPathRefused: true,
 	server.UpgradeReasonSignatureRefused: true, server.UpgradeReasonRefused: true, server.UpgradeReasonCanceled: true,
+	server.UpgradeReasonManifestsSyncFailed: true,
 }
 
 // talosRelease is the version a machine reports, in the form Talos
@@ -516,6 +531,29 @@ func (s *Server) upgradeEndOf(r *server.UpgradeRequest, reason server.UpgradeReq
 	in := func(m server.MachineUpgradeProgress, states ...server.MachineUpgradeState) bool {
 		return slices.Contains(states, m.State)
 	}
+	// The manifests sync ends a Kubernetes request, by the hub's rule: a
+	// run that upgraded every machine is done only with the sync done; a
+	// run that ended on the sync ended it failed or skipped; a run that
+	// stopped on a machine has no sync done or running.
+	kube := r.Kind == server.UpgradeKindKubernetes
+	var sync server.ManifestsSyncState
+	if r.Manifests != nil {
+		sync = r.Manifests.State
+	}
+	switch reason {
+	case server.UpgradeReasonManifestsSyncFailed:
+		if !kube || (sync != server.ManifestsSyncFailed && sync != server.ManifestsSyncSkipped) {
+			return "", errors.New("a run that ended with the manifests sync failed, whose sync did not fail")
+		}
+	case "":
+		if kube && sync != server.ManifestsSyncDone {
+			return "", errors.New("the end of a run that upgraded every machine, with a manifests sync that is not done")
+		}
+	default:
+		if sync == server.ManifestsSyncDone || sync == server.ManifestsSyncSyncing {
+			return "", errors.New("an end of a run that stopped on a machine, with a manifests sync done or running")
+		}
+	}
 	switch reason {
 	case "":
 		if len(machines) == 0 {
@@ -548,6 +586,32 @@ func (s *Server) upgradeEndOf(r *server.UpgradeRequest, reason server.UpgradeReq
 		}
 	}
 	return server.UpgradeFailed, nil
+}
+
+// ReportUpgradeManifests stands in for the agent's report of the
+// manifests sync that ends a Kubernetes upgrade request, as the hub takes
+// it: only of a request of kind kubernetes that is running, in a state of
+// the list and with a reason of the agent's list.
+func (s *Server) ReportUpgradeManifests(id string, step server.UpgradeManifestsStep) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.upgradeRequests[id]
+	switch {
+	case !ok:
+		return errors.New("no upgrade request " + id)
+	case r.Kind != server.UpgradeKindKubernetes:
+		return errors.New("a manifests sync of a request that is not of Kubernetes")
+	case upgradeFinal(r.State) || r.State == server.UpgradePending:
+		return errors.New("a manifests sync of a request that is not running")
+	case !step.State.Valid():
+		return errors.New("a manifests state that is not one of the list")
+	case step.Reason != nil && !upgradeManifestsReasons[*step.Reason]:
+		return errors.New("a manifests reason that is not one of the agent's list")
+	}
+	r.Manifests = &step
+	r.UpdatedAt = s.now()
+	s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
+	return nil
 }
 
 // CreateUpgradeRequest records an upgrade request, pending.

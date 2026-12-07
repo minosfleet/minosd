@@ -676,6 +676,47 @@ func (s *storedHub) ReportUpgradeStep(id string, phase memory.UpgradePhase, reas
 	return nil
 }
 
+// ReportUpgradeManifests reports the manifests sync of a running request
+// over the link, in a running report that names no machine.
+func (s *storedHub) ReportUpgradeManifests(id string, step server.UpgradeManifestsStep) error {
+	ctx := context.Background()
+	var r store.UpgradeRequest
+	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		r, err = q.GetUpgradeRequest(ctx, id)
+		return err
+	}); err != nil {
+		return err
+	}
+	m := &linkv1alpha1.UpgradeManifestsStep{State: string(step.State)}
+	if step.Reason != nil {
+		m.Reason = *step.Reason
+	}
+	if step.Machine != nil {
+		m.Machine = *step.Machine
+	}
+	if step.StartedAt != nil {
+		m.StartedMicros = step.StartedAt.UnixMicro()
+	}
+	if step.EndedAt != nil {
+		m.EndedMicros = step.EndedAt.UnixMicro()
+	}
+	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(s.upgradeEpoch), Stream: "s", Request: id,
+		Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING, Manifests: m}
+	link := s.upgradeLink()
+	known := false
+	if err := s.storedWrite(func(q store.Queries) (func(), error) {
+		k, _, _, announce, err := link.Progress(ctx, q, r.ClusterID, req, s.upgradeNow())
+		known = k
+		return announce, err
+	}); err != nil {
+		return err
+	}
+	if !known {
+		return errors.New("the upgrade request is not known")
+	}
+	return nil
+}
+
 // ReportApply drives the hub's side of the link as the agent would: the
 // request is offered, and the machines are reported, running or ended.
 func (s *storedHub) ReportApply(id string, state server.ApplyRequestState, reason *server.ApplyRequestReason, machines []server.MachineApplyProgress) error {

@@ -397,6 +397,10 @@ type backend interface {
 	// ReportUpgradeStep is ReportUpgrade with the step a pause waits
 	// before, which the agent names only with a pause.
 	ReportUpgradeStep(id string, phase memory.UpgradePhase, reason server.UpgradeRequestReason, machines []server.MachineUpgradeProgress, next *server.UpgradeStep) error
+	// ReportUpgradeManifests stands in for the agent's report of the
+	// manifests sync of a running Kubernetes request: a report that names
+	// no machine, with the sync step as given.
+	ReportUpgradeManifests(id string, step server.UpgradeManifestsStep) error
 	// SetAgentUpgrades stands in for the Hello of a new session of the
 	// agent saying, in the mode it said last, whether it runs upgrade
 	// requests.
