@@ -143,8 +143,8 @@ var Remains = []Remain{
 	{"EndpointSlices of the Service `default/talos` (seen: `default/talos-ipv4`)", "the control plane machines behind that Service"},
 	{"IPAddress of the Service `default/talos`", "the cluster address Kubernetes allocated for it"},
 	{"key `" + RemainInventoryKey + "` in ConfigMap `kube-system/talos-bootstrap-manifests-inventory`", "Talos's own record that it created the kind; the ConfigMap is Talos's"},
-	{"after a Kubernetes upgrade request in the manage mode: the annotation `config.k8s.io/owning-inventory: talos-bootstrap-manifests-inventory` on each object of the bootstrap manifests, their entries in the ConfigMap `kube-system/talos-bootstrap-manifests-inventory`, and `talos` as the field manager of their fields",
-		"what `talosctl upgrade-k8s` leaves on the objects it applies: the agent applies them as Talos's field manager, so that the next `talosctl upgrade-k8s` takes them as its own"},
+	{"bootstrap manifests: annotation `config.k8s.io/owning-inventory`, inventory entries, field manager `talos`",
+		"left by a Kubernetes upgrade in the manage mode, as `talosctl upgrade-k8s` leaves them, so that its next run takes the objects as its own"},
 	{"the stored configuration file of each control plane machine, rewritten", "any change through the Talos API rewrites the file: its comments are gone, and empty lists may be added or dropped. The configuration itself is the same as before attach"},
 }
 

@@ -1138,10 +1138,11 @@ const WIZARD_CAPS: Record<string, { view: number; fold?: number }> = {
   // The remove states: one minosctl detach command with the four fields in place of the commands by hand
   // (which went to the documentation, one fold away); the counts of that change, lower than the mock-up's
   // 74 + 35 of the commands by hand. The fold names the agent's objects in kube-system, and since the
-  // manage mode's drain the ClusterRole and ClusterRoleBinding of no namespace (two words each): 81 + 4.
-  "rm-cmd": { view: 92, fold: 85 },
-  "rm-ok": { view: 90, fold: 85 },
-  "rm-silent": { view: 101, fold: 85 },
+  // manage mode's drain the ClusterRole and ClusterRoleBinding of no namespace (two words each): 81 + 4;
+  // since the manage mode's manifests sync, what a sync leaves on the bootstrap manifests: + 9.
+  "rm-cmd": { view: 92, fold: 94 },
+  "rm-ok": { view: 90, fold: 94 },
+  "rm-silent": { view: 101, fold: 94 },
   "rm-gone": { view: 43, fold: 9 }, // 39 + 10%; the undo of Add's commands one fold away
   "rm-pending": { view: 43, fold: 9 }, // as the cluster that is gone
 };
