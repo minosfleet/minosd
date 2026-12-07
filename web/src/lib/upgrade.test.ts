@@ -408,6 +408,18 @@ describe("the steps of a machine", () => {
   // Seen on a cluster: controlplane-1 finished its kube-proxy field and the
   // agent moved to controlplane-2's API server; the page kept controlplane-1
   // at work on its kube-proxy field and named it in the line.
+  it("in the kubelet turn the control plane preparing its kubelet is the one at work; the others wait for theirs", () => {
+    const cp1 = m("10.0.0.7", true, "settingKubeProxy");
+    const cp2 = m("10.0.0.8", true, "preparingKubelet");
+    const cp3 = m("10.0.0.9", true, "settingKubeProxy");
+    const r = req("kubernetes", [cp1, cp2, cp3]);
+    expect(liveMachines(r)).toEqual([cp2]);
+    expect(machineState(cp2, r)).toEqual({ tone: "acc", word: "running", live: true });
+    expect(line(machineChips(cp2, r))).toBe("pull:done apiserver:done controller-manager:done scheduler:done kube-proxy field:done kubelet:now");
+    expect(machineState(cp1, r).word).toBe("waits for kubelet");
+    expect(machineState(cp3, r).word).toBe("waits for kubelet");
+  });
+
   it("a control plane whose kube-proxy field is done while another is at work waits for its kubelet: not at work, its kubelet still to come, not named", () => {
     const cp1 = m("10.0.0.7", true, "settingKubeProxy");
     const cp2 = m("10.0.0.8", true, "upgradingApiServer");

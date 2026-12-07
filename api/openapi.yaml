@@ -10596,6 +10596,7 @@ components:
         - upgradingScheduler
         - settingKubeProxy
         - upgradingKubelet
+        - preparingKubelet
       description: Where a machine is in an upgrade, as the agent says.
       x-enum-varnames:
         - MachineUpgradePending
@@ -10618,6 +10619,7 @@ components:
         - MachineUpgradeUpgradingScheduler
         - MachineUpgradeSettingKubeProxy
         - MachineUpgradeUpgradingKubelet
+        - MachineUpgradePreparingKubelet
     MachineVersions:
       type: object
       required:

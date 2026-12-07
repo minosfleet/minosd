@@ -613,6 +613,10 @@ func (r *run) kubeMachine(ctx context.Context, en *entry) (ok bool) {
 			s.Started = e.cfg.Now()
 		}
 		s.Reason = ""
+		if en.cp && en.imagesDone && between(s.State) {
+			// Its kubelet's turn begins: the page shows it at work on it.
+			s.State = PreparingKubelet
+		}
 		switch {
 		case en.uncordon:
 			s.Reason = ReasonCordonedByRun
@@ -675,8 +679,8 @@ func (r *run) pull(ctx context.Context, en *entry) bool {
 	e := r.e
 	if !en.imagesDone {
 		// A control plane in its kubelet's turn, its static pods moved,
-		// keeps saying it waits for its kubelet: the page shows no step
-		// it has passed as come again.
+		// says preparingKubelet: the page shows no step it has passed as
+		// come again.
 		r.set(en, func(s *MachineStep) { s.State = PullingImages })
 	}
 	t, err := e.cfg.Open(ctx)
@@ -765,7 +769,7 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 	if !en.imagesDone || ch.c == compKubelet {
 		// A control plane's static pods, moved before the kubelets, are
 		// read again in its kubelet's turn: nothing of them is tried
-		// then, and the report keeps saying the turn's own step.
+		// then, and the report keeps saying preparingKubelet.
 		r.set(en, func(s *MachineStep) { s.State = ch.c.state })
 	}
 	cs, err := e.openConfigs(ctx)

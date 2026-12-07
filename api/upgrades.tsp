@@ -186,7 +186,8 @@ enum UpgradeRequestReason {
     "MachineUpgradeUpgradingControllerManager",
     "MachineUpgradeUpgradingScheduler",
     "MachineUpgradeSettingKubeProxy",
-    "MachineUpgradeUpgradingKubelet"
+    "MachineUpgradeUpgradingKubelet",
+    "MachineUpgradePreparingKubelet"
   ]
 )
 enum MachineUpgradeState {
@@ -249,6 +250,14 @@ enum MachineUpgradeState {
 
   /** Kubernetes only: the kubelet's image is being tried, waited on and kept. */
   upgradingKubelet,
+
+  /**
+   * Kubernetes only: a control plane whose static pods moved before the kubelets, in its kubelet's
+   * turn: the kubelet's image is pulled and the moved fields are read again, before the drain or
+   * the kubelet's try. Until its turn such a control plane stays in the state its static pods ended
+   * with.
+   */
+  preparingKubelet,
 }
 
 /** One machine of an upgrade, as the agent last reported it. */

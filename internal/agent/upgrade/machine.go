@@ -482,7 +482,7 @@ func (r *run) holding() *entry {
 // and kube-proxy were moved and kept, before its kubelet's step.
 func between(s State) bool {
 	switch s {
-	case PullingImages, UpgradingAPIServer, UpgradingControllerManager, UpgradingScheduler, SettingKubeProxy:
+	case PullingImages, UpgradingAPIServer, UpgradingControllerManager, UpgradingScheduler, SettingKubeProxy, PreparingKubelet:
 		return true
 	}
 	return false

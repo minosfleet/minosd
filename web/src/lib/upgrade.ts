@@ -552,6 +552,7 @@ export function machineMark(state: string): [string, string] {
     case "settingKubeProxy":
       return ["acc", "kube-proxy field"];
     case "upgradingKubelet":
+    case "preparingKubelet":
       return ["acc", "kubelet"];
     default:
       return ["off", state];
@@ -585,6 +586,8 @@ export function machineStep(state: string): string {
       return "kube-proxy image field";
     case "upgradingKubelet":
       return "kubelet tried, waiting for its node";
+    case "preparingKubelet":
+      return "its kubelet's turn: pulling and reading, before the try";
     default:
       return "";
   }
@@ -598,8 +601,9 @@ function active(state: string): boolean {
 /**
  * A control plane of a Kubernetes request whose API server, controller
  * manager, scheduler and kube-proxy field are done and that waits for its
- * kubelet, which goes after every control plane's images. The agent has no
- * word for it: the machine stays settingKubeProxy until its kubelet begins.
+ * kubelet, which goes after every control plane's images. The machine stays
+ * settingKubeProxy until its kubelet's turn begins (preparingKubelet; an
+ * older agent has no word for that turn and goes on to upgradingKubelet).
  * It waits when the request is paused (nothing is in flight then), when
  * another machine is at work in any other state, or when a control plane
  * later in the agent's order is in settingKubeProxy too (the agent reached
@@ -657,6 +661,7 @@ function stepOf(state: string, kind: string, controlPlane: boolean): string {
     case "settingKubeProxy":
       return "kube-proxy field";
     case "upgradingKubelet":
+    case "preparingKubelet":
       return "kubelet";
     default:
       return "";

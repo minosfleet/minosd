@@ -73,6 +73,10 @@ const (
 	UpgradingScheduler         State = "upgradingScheduler"
 	SettingKubeProxy           State = "settingKubeProxy"
 	UpgradingKubelet           State = "upgradingKubelet"
+	// PreparingKubelet: a control plane in its kubelet's turn, its static
+	// pods moved before the kubelets: its kubelet's image pulled, its
+	// moved fields read again, before its drain or its kubelet's try.
+	PreparingKubelet State = "preparingKubelet"
 	// The manifests sync of a Kubernetes upgrade (ManifestsStep): its state
 	// while it runs. Its other states are pending, done, failed and
 	// skipped.
@@ -85,7 +89,7 @@ var ManifestsStates = []State{Pending, SyncingManifests, Done, Failed, Skipped}
 // States are the states above.
 var States = []State{Pending, Installing, Installed, Cordoned, Draining, Rebooting, Checking, Done, Failed,
 	RolledBackByTalos, InstalledNotRebooted, Skipped, NotChosen, AlreadyAt,
-	PullingImages, UpgradingAPIServer, UpgradingControllerManager, UpgradingScheduler, SettingKubeProxy, UpgradingKubelet}
+	PullingImages, UpgradingAPIServer, UpgradingControllerManager, UpgradingScheduler, SettingKubeProxy, UpgradingKubelet, PreparingKubelet}
 
 // final says whether a machine's state is one it ends in.
 func (s State) final() bool {
