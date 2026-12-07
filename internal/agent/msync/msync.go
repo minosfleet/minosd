@@ -52,15 +52,23 @@ const (
 	InventoryName      = "talos-bootstrap-manifests-inventory"
 )
 
-// The bounds of the sync, as talosctl upgrade-k8s's defaults: a stage of
-// the apply waits for its objects (CRDs, ClusterRoles) at most applyWait;
-// the readiness of what was created or changed is waited on at most
-// readyWait, read every readyEvery, and a failed object ends it at once.
+// The bounds of the sync: a stage of the apply waits for its objects
+// (CRDs, ClusterRoles) at most applyWait, as talosctl upgrade-k8s does; the
+// readiness of what was created or changed is waited on at most readyWait
+// and readyPerNode for every member of the cluster (kube-proxy and flannel
+// roll their pods one node at a time; talosctl waits five minutes
+// whatever the size), read every readyEvery, and a failed object ends it
+// at once.
 const (
-	applyWait  = 5 * time.Minute
-	readyWait  = 5 * time.Minute
-	readyEvery = 2 * time.Second
+	applyWait    = 5 * time.Minute
+	readyWait    = 5 * time.Minute
+	readyPerNode = 15 * time.Second
+	readyEvery   = 2 * time.Second
 )
+
+// readyFor is the bound of the readiness wait in a cluster of nodes
+// members.
+func readyFor(nodes int) time.Duration { return readyWait + time.Duration(max(nodes, 0))*readyPerNode }
 
 // A kind the sync applies: its group and kind, and whether it is of a
 // namespace (then only of InventoryNamespace) or of none.
@@ -329,7 +337,7 @@ func (s *Syncer) fit(objs []*unstructured.Unstructured) agentupgrade.Reason {
 // Sync reads the manifests of the control plane at node, which runs
 // target, holds them, every other control plane's and the inventory as
 // Check does, again, right before it applies them.
-func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []string) agentupgrade.Reason {
+func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []string, nodes int) agentupgrade.Reason {
 	objs, err := s.read(ctx, node)
 	if err != nil || len(objs) == 0 {
 		s.log.Warn("agent: upgrade: the control plane did not give its bootstrap manifests", "machine", node, "class", classOf(err))
@@ -373,7 +381,7 @@ func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []
 		return agentupgrade.ReasonManifestsNotApplied
 	}
 	wait := waitSet(changes)
-	if err := m.Wait(ctx, wait, ssa.WaitOptions{Interval: readyEvery, Timeout: readyWait, FailFast: true}); err != nil {
+	if err := m.Wait(ctx, wait, ssa.WaitOptions{Interval: readyEvery, Timeout: readyFor(nodes), FailFast: true}); err != nil {
 		s.log.Warn("agent: upgrade: the bootstrap manifests did not become ready", "objects", len(wait), "class", classOf(err))
 		return agentupgrade.ReasonManifestsNotReady
 	}

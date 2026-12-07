@@ -112,9 +112,13 @@ func TestTheSyncTakesTheNextControlPlaneOnTarget(t *testing.T) {
 	if got := manifestsOf(rep); got != "done/ 10.0.0.12" {
 		t.Errorf("manifests %s", got)
 	}
-	// Each sync holds the rendering it applies to every control plane's.
-	if fmt.Sprint(c.syncCPs) != "[3 3 3]" {
-		t.Errorf("control planes given to each sync: %v, want every one", c.syncCPs)
+	// Each sync holds the rendering it applies to every control plane's,
+	// and is told the cluster's size: its bound grows with it.
+	if fmt.Sprint(c.syncCPs) != "[3 3 3]" || fmt.Sprint(c.syncNodes) != "[4 4 4]" {
+		t.Errorf("control planes given to each sync: %v, members %v, want every one", c.syncCPs, c.syncNodes)
+	}
+	if want := DefaultSyncTimeout + 4*DefaultSyncPerNode; c.syncBound > want || c.syncBound < want-time.Minute {
+		t.Errorf("the sync's bound %s, want %s", c.syncBound, want)
 	}
 	// Two control planes that render different objects: the sync stops
 	// there; another control plane's rendering is not tried.
@@ -266,9 +270,9 @@ type callOffInSync struct {
 	cancel func()
 }
 
-func (f callOffInSync) Sync(ctx context.Context, node, target string, cps []string) Reason {
+func (f callOffInSync) Sync(ctx context.Context, node, target string, cps []string, nodes int) Reason {
 	f.cancel()
-	return f.fms.Sync(ctx, node, target, cps)
+	return f.fms.Sync(ctx, node, target, cps, nodes)
 }
 
 // In the step mode the run pauses before the sync as before a step, and

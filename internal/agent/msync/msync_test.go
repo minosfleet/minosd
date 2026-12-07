@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	fluxobj "github.com/fluxcd/cli-utils/pkg/object"
 	fluxssa "github.com/fluxcd/pkg/ssa"
@@ -86,6 +87,8 @@ type fakeRM struct {
 	waited    int
 	// waitedOn is every object the waits were given.
 	waitedOn fluxobj.ObjMetadataSet
+	// waitFor is the bound the last wait was given.
+	waitFor time.Duration
 }
 
 func (f *fakeRM) Apply(context.Context, *unstructured.Unstructured, fluxssa.ApplyOptions) (*fluxssa.ChangeSetEntry, error) {
@@ -135,11 +138,12 @@ func (f *fakeRM) Diff(_ context.Context, o *unstructured.Unstructured, _ fluxssa
 		Subject: fluxutils.FmtUnstructured(o), Action: fluxssa.ConfiguredAction}, live, o.DeepCopy(), nil
 }
 
-func (f *fakeRM) WaitForSetWithContext(_ context.Context, set fluxobj.ObjMetadataSet, _ fluxssa.WaitOptions) error {
+func (f *fakeRM) WaitForSetWithContext(_ context.Context, set fluxobj.ObjMetadataSet, ops fluxssa.WaitOptions) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.waited++
 	f.waitedOn = append(f.waitedOn, set...)
+	f.waitFor = ops.Timeout
 	return f.waitErr
 }
 
@@ -252,7 +256,7 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 
 	h := newHarness(t, "v1.37.2")
 	h.rm.diffRetry = true
-	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil); why != "" {
+	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3); why != "" {
 		t.Fatalf("the sync: %q\n%s", why, h.logs.String())
 	}
 	if len(h.rm.applied) != len(h.objs) || len(h.rm.deleted) != 1 || h.rm.waited == 0 || h.inv.written == 0 {
@@ -270,6 +274,11 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 	}
 	if kinds["Secret"] || kinds["ConfigMap"] || !kinds["DaemonSet"] || !kinds["ServiceAccount"] {
 		t.Errorf("waited on the kinds %v", kinds)
+	}
+	// The wait grows with the cluster's size: 5 minutes and 15 seconds a
+	// member, here 3.
+	if h.rm.waitFor != 5*time.Minute+45*time.Second {
+		t.Errorf("the wait's bound %s", h.rm.waitFor)
 	}
 	logs := h.logs.String()
 	if !strings.Contains(logs, `"name":"coredns"`) || !strings.Contains(logs, `"kind":"Secret"`) || !strings.Contains(logs, "actions") {
@@ -308,7 +317,7 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, "v1.37.2")
 			c.edit(h)
-			if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil); why != c.want {
+			if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3); why != c.want {
 				t.Errorf("the word %q, want %q", why, c.want)
 			}
 			if c.want == agentupgrade.ReasonManifestsOutside || c.want == agentupgrade.ReasonProxyNotOnTarget || c.want == agentupgrade.ReasonManifestsUnread {
@@ -409,12 +418,12 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsDiffer {
 		t.Errorf("the check, a control plane without the CRD: %q", why)
 	}
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsDiffer {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsDiffer {
 		t.Errorf("the sync, another control plane without the CRD: %q", why)
 	}
 	// The first renders none: the sync from it is refused too.
 	h.others = map[string][]*unstructured.Unstructured{"10.0.0.10": withoutCRD(h)}
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsDiffer {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsDiffer {
 		t.Errorf("the sync, its control plane without the CRD: %q", why)
 	}
 	// A control plane that does not answer: unread, not passed over.
@@ -427,7 +436,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsUnread {
 		t.Errorf("the check, a control plane that does not answer: %q", why)
 	}
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsUnread {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsUnread {
 		t.Errorf("the sync, a control plane that does not answer: %q", why)
 	}
 	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
@@ -442,7 +451,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsOutside {
 		t.Errorf("the check, a CRD to prune: %q", why)
 	}
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsOutside {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsOutside {
 		t.Errorf("the sync, a CRD to prune: %q", why)
 	}
 	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
@@ -456,7 +465,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 		t.Fatalf("the check: %q", why)
 	}
 	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(obj("v1", "Secret", "prod", "db-password", nil)))
-	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsOutside {
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsOutside {
 		t.Errorf("the sync, an inventory changed after the check: %q", why)
 	}
 	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
