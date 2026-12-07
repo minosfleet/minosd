@@ -18,7 +18,7 @@ import "../styles/apply.css";
 import "../styles/upgrade.css";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { ApiError } from "../api/fetcher";
@@ -27,6 +27,7 @@ import type { Cluster, Machine, UpgradeCreateProblem, UpgradeKind, UpgradeProble
 import { AT_ONCE, canOperate, failure, type AtOnce } from "../lib/applyStart";
 import { plural, utc } from "../lib/format";
 import {
+  byMinor,
   CHECKS,
   checkName,
   checkSays,
@@ -34,6 +35,7 @@ import {
   clusterBlock,
   DRAIN_MINUTES,
   failing,
+  groupLine,
   kindName,
   notCheckedRow,
   type Pauses,
@@ -295,9 +297,26 @@ function Version({
           </Alert>
         )}
         <div className="vlist" role="radiogroup" aria-label={`${kindName(kind)} versions, newest first`}>
-          {t.versions.map((v) => (
-            <VersionRow key={v.version} v={v} kind={kind} name={name} on={v.version === to} pick={pick} />
-          ))}
+          {byMinor(t.versions).map((g) =>
+            g.closed ? (
+              <div key={g.minor} className="vg no">
+                <span className="mono">{g.minor}</span>
+                <span className="cl">{groupLine(g, kind)}</span>
+                <span className="n">{plural(g.versions.length, "version")}</span>
+              </div>
+            ) : (
+              <Fragment key={g.minor}>
+                <div className="vg">
+                  <span className="mono">{g.minor}</span>
+                  <span />
+                  <span className="n">{plural(g.versions.length, "version")}</span>
+                </div>
+                {g.versions.map((v) => (
+                  <VersionRow key={v.version} v={v} kind={kind} name={name} on={v.version === to} pick={pick} />
+                ))}
+              </Fragment>
+            ),
+          )}
         </div>
       </>
     );
@@ -335,7 +354,7 @@ function VersionRow({ v, kind, name, on, pick }: { v: UpgradeTarget; kind: Upgra
           </span>
         ))}
       </span>
-      <span className={bad ? "cl crit" : "cl dim"}>{checksLine(v, kind)}</span>
+      <span className="cl dim">{checksLine(v, kind)}</span>
     </label>
   );
 }

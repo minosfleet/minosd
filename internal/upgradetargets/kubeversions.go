@@ -242,11 +242,31 @@ func (r *Release) answer(minors []Minor, now time.Time) (List, error) {
 			l.Stale = true
 		}
 		if e.version != "" {
-			l.Versions = append(l.Versions, e.version)
+			l.Versions = append(l.Versions, Patches(e.version)...)
 		}
 	}
 	SortNewestFirst(l.Versions)
 	return l, nil
+}
+
+// Patches are the stable versions of v's minor up to v: v1.37.0 to v1.37.3
+// for v1.37.3. Kubernetes numbers its patches without a gap (the
+// registry holds v1.X.0 to the marker's patch for every minor since 1.28),
+// so the marker of a minor names all of them. A patch that were ever
+// withdrawn is refused by the agent's signature check before any machine
+// changes. At most MaxTargets, the newest; v itself when it is not a
+// stable version.
+func Patches(v string) []string {
+	p, ok := parse(v)
+	if !ok || p.pre || !stable.MatchString(v) {
+		return []string{v}
+	}
+	low := max(0, p.patch-MaxTargets+1)
+	out := make([]string, 0, p.patch-low+1)
+	for n := p.patch; n >= low; n-- {
+		out = append(out, fmt.Sprintf("v%d.%d.%d", p.major, p.minor, n))
+	}
+	return out
 }
 
 // read reads the marker of m once and records what came of it.

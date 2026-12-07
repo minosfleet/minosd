@@ -998,7 +998,8 @@ enum TalosVersionSource {
   /**
    * Kind kubernetes: the Kubernetes project's published release markers (the hub's
    * kubernetes-release-url, `stable-<major>.<minor>.txt` under it), one per minor, each the newest
-   * stable patch of its minor; read by the hub and kept for an hour.
+   * stable patch of its minor, which lists that patch and every earlier one of the minor; read by the
+   * hub and kept for an hour.
    */
   release,
 }
@@ -1232,6 +1233,14 @@ model UpgradeTarget {
   newestPatch: boolean;
 
   checks: UpgradeTargetChecks;
+
+  /**
+   * When the path check fails with skipsMinor or notSupported: the newest version of the list older
+   * than this one whose path check passes, the first step on the way to it. Absent otherwise, and
+   * when the list has no such version.
+   */
+  @maxLength(64)
+  via?: string;
 }
 
 /** What the hub does not check before a request, and the agent checks when it runs one. */
@@ -1314,11 +1323,12 @@ model UpgradeTargets {
   /**
    * Kind talos: the stable versions of the list newer than the oldest Talos version a machine of the
    * cluster runs (every stable version of the list when no machine's version is known), newest first,
-   * at most 100 (truncated says when more qualified). Kind kubernetes: at most two, the newest stable
-   * patch of the minor of the lowest Kubernetes a machine runs, when it is newer, and the newest of the
-   * next minor; never a later minor; none when no machine's Kubernetes is known. A version older than
-   * some machine's is listed with path fail (wouldDowngrade). Empty when every machine runs the
-   * newest. Pre-releases are left out: a request names one with allowPreRelease.
+   * at most 100 (truncated says when more qualified). Kind kubernetes: every stable version of the list newer
+   * than the lowest Kubernetes a machine runs, newest first, at most 100; with the release markers,
+   * every patch of that minor and of the five after it that have a stable release; none when no
+   * machine's Kubernetes is known. A version a request may not name now is listed with the check
+   * that fails: path (wouldDowngrade, skipsMinor, notSupported) with via where there is a step on
+   * the way, or kubernetes. Empty when every machine runs the newest. Pre-releases are left out: a request names one with allowPreRelease.
    */
   @maxItems(100)
   versions: UpgradeTarget[];

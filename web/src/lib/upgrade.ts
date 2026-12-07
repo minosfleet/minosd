@@ -270,12 +270,17 @@ export function failing(t: UpgradeTarget): CheckName[] {
   return CHECKS.filter((k) => t.checks[k].result === "fail");
 }
 
+/** The version to go through first, in words, when the path fails on the way: "" otherwise. */
+export function viaWords(t: UpgradeTarget): string {
+  return t.via && t.checks.path.result === "fail" ? ` Go through ${t.via} first.` : "";
+}
+
 /** A version's checks in one short line: "all pass", "1 warn", or the first that fails. */
 export function checksLine(t: UpgradeTarget, kind: UpgradeKind = "talos"): string {
   const bad = failing(t);
   const first = bad[0];
   if (first) {
-    return `${checkName(first, kind)}: ${checkSays(first, t.checks[first], t.version, kind)}`;
+    return `${checkName(first, kind)}: ${checkSays(first, t.checks[first], t.version, kind)}${first === "path" ? viaWords(t) : ""}`;
   }
   const warn = CHECKS.filter((k) => t.checks[k].result === "warn").length;
   const unknown = CHECKS.filter((k) => t.checks[k].result === "unknown").length;
@@ -286,6 +291,34 @@ export function checksLine(t: UpgradeTarget, kind: UpgradeKind = "talos"): strin
 /** The marks of a version: patch or next minor, and the newest patch of its minor. */
 export function versionMarks(t: UpgradeTarget): string[] {
   return [t.relation === "patch" ? "patch" : t.relation === "nextMinor" ? "next minor" : "", t.newestPatch ? "newest patch" : ""].filter(Boolean);
+}
+
+/** The versions of one minor, newest first; closed when none can be picked for a reason of its own (path or kubernetes). */
+export type VersionGroup = { minor: string; versions: UpgradeTarget[]; closed: boolean };
+
+/** The versions by minor, newest first, in the order of the read. */
+export function byMinor(ts: readonly UpgradeTarget[]): VersionGroup[] {
+  const out: VersionGroup[] = [];
+  for (const t of ts) {
+    const minor = t.version.split(".").slice(0, 2).join(".");
+    const last = out[out.length - 1];
+    if (last && last.minor === minor) {
+      last.versions.push(t);
+    } else {
+      out.push({ minor, versions: [t], closed: false });
+    }
+  }
+  for (const g of out) {
+    g.closed = g.versions.every((t) => t.checks.path.result === "fail" || t.checks.kubernetes.result === "fail");
+  }
+  return out;
+}
+
+/** A closed minor in one line: why its newest version cannot be picked, and the step on the way. */
+export function groupLine(g: VersionGroup, kind: UpgradeKind): string {
+  const t = g.versions[0]!;
+  const k: CheckName = t.checks.path.result === "fail" ? "path" : "kubernetes";
+  return `${checkSays(k, t.checks[k], t.version, kind)}${k === "path" ? viaWords(t) : ""}`;
 }
 
 /** The checks the same for every version that fail: no version can be picked while one does. */

@@ -93,8 +93,9 @@ func runningOf(c Cluster) running {
 func KubernetesAnswer(clusterID string, l List, c Cluster) server.UpgradeTargets {
 	a := server.UpgradeTargets{
 		ClusterId: clusterID, Kind: server.UpgradeKindKubernetes, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
-		Versions: KubernetesTargets(l.Versions, c), NotChecked: slices.Clone(KubeNotChecked),
+		NotChecked: slices.Clone(KubeNotChecked),
 	}
+	a.Versions, a.Truncated = kubernetesTargets(l.Versions, c)
 	if !c.ObservedAt.IsZero() {
 		at := c.ObservedAt.UTC()
 		a.ObservedAt = &at
@@ -102,57 +103,91 @@ func KubernetesAnswer(clusterID string, l List, c Cluster) server.UpgradeTargets
 	return a
 }
 
-// KubernetesMinors are the minors whose newest patch the Kubernetes targets
-// of c offer: the minor of the lowest Kubernetes it runs and the next; none
-// when no version is known.
+// MinorsAhead is how many minors after the lowest Kubernetes a cluster runs
+// its targets read the release markers of: the wizard shows them, the ones
+// a request may not name yet greyed. A minor with no stable release yet
+// answers 404 and offers nothing.
+const MinorsAhead = 5
+
+// KubernetesMinors are the minors whose markers the Kubernetes targets of c
+// read: the minor of the lowest Kubernetes it runs and the MinorsAhead
+// after it; none when no version is known.
 func KubernetesMinors(c Cluster) []Minor {
 	r := runningOf(c)
 	if !r.known {
 		return nil
 	}
-	return []Minor{{r.low.major, r.low.minor}, {r.low.major, r.low.minor + 1}}
+	out := make([]Minor, 0, MinorsAhead+1)
+	for n := 0; n <= MinorsAhead; n++ {
+		out = append(out, Minor{r.low.major, r.low.minor + n})
+	}
+	return out
 }
 
-// KubernetesTargets returns at most two versions of the list, newest first:
-// the newest of the next minor after the lowest Kubernetes c runs, and the
-// newest of its minor when it is newer than that version; none when no
-// version is known. Never a later minor, never a pre-release.
+// KubernetesTargets returns the stable versions of the list newer than the
+// lowest Kubernetes c runs, newest first, at most MaxTargets, each with its
+// checks and, where its path fails on the way, via; none when no version
+// is known. Never a pre-release.
 func KubernetesTargets(versions []string, c Cluster) []server.UpgradeTarget {
+	out, _ := kubernetesTargets(versions, c)
+	return out
+}
+
+// kubernetesTargets is KubernetesTargets, and whether versions were left
+// out by the bound.
+func kubernetesTargets(versions []string, c Cluster) ([]server.UpgradeTarget, bool) {
 	r := runningOf(c)
 	out := []server.UpgradeTarget{}
 	if !r.known {
-		return out
+		return out, false
 	}
+	var vs []string
 	newest := map[Minor]string{}
 	for _, v := range versions {
 		p, ok := parse(v)
-		if !ok || p.pre || !stable.MatchString(v) {
+		if !ok || p.pre || !stable.MatchString(v) || compare(p, r.low) <= 0 || slices.Contains(vs, v) {
 			continue
 		}
+		vs = append(vs, v)
 		m := Minor{p.major, p.minor}
 		if cur, ok := newest[m]; !ok || compare(p, mustParse(cur)) > 0 {
 			newest[m] = v
 		}
 	}
+	SortNewestFirst(vs)
 	etcd, agent, open := etcdCheck(c, server.UpgradeKindKubernetes), KubernetesAgentCheck(c), OpenCheck(c)
-	for _, w := range []struct {
-		minor    Minor
-		relation server.UpgradeRelation
-	}{
-		{Minor{r.low.major, r.low.minor + 1}, server.UpgradeRelationNextMinor},
-		{Minor{r.low.major, r.low.minor}, server.UpgradeRelationPatch},
-	} {
-		v, ok := newest[w.minor]
-		if !ok || (w.relation == server.UpgradeRelationPatch && compare(mustParse(v), r.low) <= 0) {
-			continue
+	for _, v := range vs {
+		if len(out) == MaxTargets {
+			return withVia(out), true
 		}
+		p := mustParse(v)
 		out = append(out, server.UpgradeTarget{
-			Version: v, Relation: w.relation, NewestPatch: true,
+			Version: v, Relation: relation(p, r.low, true), NewestPatch: newest[Minor{p.major, p.minor}] == v,
 			Checks: server.UpgradeTargetChecks{
 				Path: KubernetesPathCheck(v, c), Kubernetes: TalosSupportsCheck(v, c, nil),
 				Etcd: etcd, Agent: agent, Open: open,
 			},
 		})
+	}
+	return withVia(out), false
+}
+
+// withVia sets via on each target of out (newest first) whose path fails
+// with skipsMinor or notSupported: the newest older target whose path
+// passes.
+func withVia(out []server.UpgradeTarget) []server.UpgradeTarget {
+	for i := range out {
+		pc := out[i].Checks.Path
+		if pc.Result != server.UpgradeCheckFail || (pc.Reason != server.UpgradeCheckReasonSkipsMinor && pc.Reason != server.UpgradeCheckReasonNotSupported) {
+			continue
+		}
+		for _, o := range out[i+1:] {
+			if o.Checks.Path.Result == server.UpgradeCheckPass {
+				v := o.Version
+				out[i].Via = &v
+				break
+			}
+		}
 	}
 	return out
 }

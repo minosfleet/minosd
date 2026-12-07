@@ -47,6 +47,22 @@ func TestParseMarker(t *testing.T) {
 	}
 }
 
+func TestPatches(t *testing.T) {
+	for v, want := range map[string][]string{
+		"v1.37.3":      {"v1.37.3", "v1.37.2", "v1.37.1", "v1.37.0"},
+		"v1.37.0":      {"v1.37.0"},
+		"v1.37.0-rc.1": {"v1.37.0-rc.1"},
+		"not one":      {"not one"},
+	} {
+		if got := Patches(v); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", v, got, want)
+		}
+	}
+	if got := Patches("v1.37.999999999"); len(got) != MaxTargets || got[0] != "v1.37.999999999" || got[MaxTargets-1] != "v1.37.999999900" {
+		t.Errorf("a huge patch: %d versions, %s..%s", len(got), got[0], got[len(got)-1])
+	}
+}
+
 // markers serves release markers and counts the reads per path.
 type markers struct {
 	srv   *httptest.Server
@@ -104,13 +120,13 @@ func TestReleaseKeepsEachMarkerForAnHour(t *testing.T) {
 	ctx := context.Background()
 
 	l, err := src.KubernetesVersions(ctx, []Minor{{1, 36}, {1, 37}})
-	if err != nil || !slices.Equal(l.Versions, []string{"v1.37.3", "v1.36.7"}) || l.Source != server.TalosVersionSourceRelease || !l.ListedAt.Equal(now) || l.Stale {
+	if err != nil || !slices.Equal(l.Versions, append(Patches("v1.37.3"), Patches("v1.36.7")...)) || l.Source != server.TalosVersionSourceRelease || !l.ListedAt.Equal(now) || l.Stale {
 		t.Fatalf("first read: %+v %v", l, err)
 	}
 	// A minor with no stable release yet is a 404: it offers nothing, and
 	// is held like any answer.
 	l, err = src.KubernetesVersions(ctx, []Minor{{1, 37}, {1, 38}})
-	if err != nil || !slices.Equal(l.Versions, []string{"v1.37.3"}) || m.count("/release/stable-1.38.txt") != 1 || m.count("/release/stable-1.37.txt") != 1 {
+	if err != nil || !slices.Equal(l.Versions, Patches("v1.37.3")) || m.count("/release/stable-1.38.txt") != 1 || m.count("/release/stable-1.37.txt") != 1 {
 		t.Errorf("a minor with no release: %+v %v, reads 1.38 %d 1.37 %d", l, err, m.count("/release/stable-1.38.txt"), m.count("/release/stable-1.37.txt"))
 	}
 	now = now.Add(KeepFor - time.Second)
@@ -123,7 +139,7 @@ func TestReleaseKeepsEachMarkerForAnHour(t *testing.T) {
 	m.set("/release/stable-1.37.txt", "503")
 	now = now.Add(2 * time.Second)
 	l, err = src.KubernetesVersions(ctx, []Minor{{1, 37}})
-	if err != nil || !l.Stale || !slices.Equal(l.Versions, []string{"v1.37.3"}) || m.count("/release/stable-1.37.txt") != 2 {
+	if err != nil || !l.Stale || !slices.Equal(l.Versions, Patches("v1.37.3")) || m.count("/release/stable-1.37.txt") != 2 {
 		t.Errorf("after the hour, the marker down: %+v %v, %d reads", l, err, m.count("/release/stable-1.37.txt"))
 	}
 	now = now.Add(RetryAfter - time.Second)
@@ -133,7 +149,7 @@ func TestReleaseKeepsEachMarkerForAnHour(t *testing.T) {
 	m.set("/release/stable-1.37.txt", "v1.37.4")
 	now = now.Add(2 * time.Second)
 	l, err = src.KubernetesVersions(ctx, []Minor{{1, 37}})
-	if err != nil || l.Stale || !slices.Equal(l.Versions, []string{"v1.37.4"}) || !l.ListedAt.Equal(now) {
+	if err != nil || l.Stale || !slices.Equal(l.Versions, Patches("v1.37.4")) || !l.ListedAt.Equal(now) {
 		t.Errorf("the marker back: %+v %v", l, err)
 	}
 }
@@ -219,7 +235,7 @@ func TestReleaseRedirects(t *testing.T) {
 		}
 		return src.KubernetesVersions(context.Background(), []Minor{{1, 37}})
 	}
-	if l, err := read(srv.URL+"/same", nil); err != nil || !slices.Equal(l.Versions, []string{"v1.37.3"}) {
+	if l, err := read(srv.URL+"/same", nil); err != nil || !slices.Equal(l.Versions, Patches("v1.37.3")) {
 		t.Errorf("a redirect on the same host: %+v %v", l, err)
 	}
 	if _, err := read(srv.URL+"/other", nil); !errors.Is(err, ErrNoList) || other.count("/stable-1.37.txt") != 0 {

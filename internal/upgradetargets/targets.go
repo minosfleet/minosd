@@ -86,7 +86,8 @@ func counted(result server.UpgradeCheckResult, reason server.UpgradeCheckReason,
 
 // Targets returns the versions of the list (stable, newest first) newer than
 // the oldest Talos version a machine runs, every one of them when no
-// machine's version is known, each with its checks; at most MaxTargets.
+// machine's version is known, each with its checks and, where its path
+// fails on the way, via; at most MaxTargets.
 func Targets(versions []string, c Cluster) []server.UpgradeTarget {
 	out, _ := targets(versions, c)
 	return out
@@ -118,7 +119,7 @@ func targets(versions []string, c Cluster) ([]server.UpgradeTarget, bool) {
 			continue
 		}
 		if len(out) == MaxTargets {
-			return out, true
+			return withVia(out), true
 		}
 		out = append(out, server.UpgradeTarget{
 			Version:     v,
@@ -130,7 +131,7 @@ func targets(versions []string, c Cluster) ([]server.UpgradeTarget, bool) {
 			},
 		})
 	}
-	return out, false
+	return withVia(out), false
 }
 
 func mustParse(s string) version {
