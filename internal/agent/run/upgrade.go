@@ -600,6 +600,14 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 		}
 		p.Phase = linkclient.UpgradeEnded
 		run.progress(p)
+		if run.fence.Err() != nil {
+			// The fence, not the hub, ended the run here (a stop cancels the
+			// run, never the fence): the request is not over, whatever the
+			// engine's word for a cut run.
+			a.log.Warn("agent: this session stopped the upgrade request at its fence, not at its end; the hub decides its end, and a later session takes it over from its last report unless the hub ended it", "request", offer.Request,
+				"why", context.Cause(run.fence).Error())
+			return
+		}
 		a.log.Info("agent: the upgrade request ended", "request", offer.Request, "reason", p.Reason)
 	}()
 }

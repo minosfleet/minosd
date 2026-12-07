@@ -204,6 +204,9 @@ func TestNoSilenceWarningAfterADoneRun(t *testing.T) {
 	})
 	time.Sleep(500 * time.Millisecond)
 	f.end()
+	if logs := f.logs.String(); !strings.Contains(logs, "the upgrade request ended") || strings.Contains(logs, "at its fence") {
+		t.Errorf("a run that ended done is not logged as ended:\n%s", logs)
+	}
 	if strings.Contains(f.logs.String(), "has taken no report of the upgrade request in time") {
 		t.Errorf("after a run that ended done and was reported, the log warns that the hub took no report in time")
 	}
@@ -326,6 +329,10 @@ func TestASilenceFenceEndsTheSessionAndReportsNoEnd(t *testing.T) {
 				if p.Phase == linkclient.UpgradeEnded {
 					t.Errorf("the end of a fenced run was reported: %+v", p)
 				}
+			}
+			// The log says the fence stopped it here, not that the request ended.
+			if logs := f.logs.String(); !strings.Contains(logs, "stopped the upgrade request at its fence") || strings.Contains(logs, "the upgrade request ended") {
+				t.Errorf("the log of a fenced run does not say the fence:\n%s", logs)
 			}
 			if refused != 0 {
 				t.Errorf("%d ends were sent and refused", refused)
