@@ -213,8 +213,7 @@ describe("the wizard", () => {
     // A minor none of whose versions can be picked is one line with its reason, no radio.
     expect(radios.map((r) => r.value)).toEqual(["v1.14.7", "v1.14.6"]);
     expect(group.textContent).toContain("v1.15Kubernetes: The Kubernetes of 4 machines is not supported by Talos v1.15.1.1 version");
-    expect(group.textContent).toContain("next minor");
-    expect(group.textContent).toContain("newest patch");
+    expect(group.textContent).toContain("v1.14v1.14.7patchnewest patch");
     expect(group.textContent).toContain("1 warn");
     expect((screen.getByRole("button", { name: "Next: checks" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(radios[0] as HTMLInputElement);
