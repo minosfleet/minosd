@@ -241,7 +241,7 @@ Each release upgrades in place from the previous one. Every version has
   the request `canceled`; every answer of a registry is cut at 128 KiB
   whatever size it says. There is no override; `talosctl upgrade-k8s`
   upgrades such a cluster. The seven words are new values of the machine
-  reasons' open enum. Two requests that passed before are now refused: a
+  reasons' open enum. Two limits follow: a
   request with a machine already at the target whose image is of another
   repository (a mirror's path) is refused whole, and a request that only
   syncs the manifests (every machine at the target) needs the registries

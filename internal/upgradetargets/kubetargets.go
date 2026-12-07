@@ -19,7 +19,7 @@ import (
 // KubeNotChecked is what the hub does not check of a Kubernetes target,
 // said in every answer of kind kubernetes: disruption budgets hold the
 // agent's drain when the request drains; nobody in minosd checks removed
-// APIs, removed flags or the images' signatures.
+// APIs or removed flags (the agent checks the images' signatures).
 var KubeNotChecked = []server.UpgradeNotChecked{
 	server.UpgradeNotCheckedRemovedApis, server.UpgradeNotCheckedDisruptionBudgets,
 	server.UpgradeNotCheckedRemovedFlags, server.UpgradeNotCheckedImageSignatures,

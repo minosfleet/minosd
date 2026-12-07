@@ -1110,10 +1110,11 @@ observe image says neither and takes no offer of either kind.
   request that only syncs needs the registries too. Each takeover checks
   again, so a registry or its signatures away then ends a rollout that is
   half done `machineFailed`: a machine not begun is skipped (the one the
-  word is on with the word, the others `halted`), a worker in its kubelet
-  step ends failed `halted`, the machines done stay done, and the word is
-  only in the agent's log (`refusedBecause` carries it only when nothing
-  had changed). There is no override:
+  word is on with the word, the others `halted`), a machine taken over in
+  a step ends failed `halted`, the machines done stay done, and the word
+  is not in `refusedBecause` (which carries it only when nothing had
+  changed): it is the reason of the machine it is on when that machine
+  was not begun, otherwise only in the agent's log. There is no override:
   the hub relays the request, and could send one. The log names the
   field, the machine and the word, never the image or anything of a
   signature. What the check proves is that the upstream tag names a
