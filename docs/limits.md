@@ -244,9 +244,9 @@ not switch it on in production yet.
   built yourself, without a release version, takes no update; an image
   last set by `kubectl apply` without `--server-side` or by an edit is not
   taken over. In each case `minosctl manage on` updates the agent. If the
-  new image does not start, the cluster has no agent until the owner puts
-  the previous image back: the Deployment is Recreate, and there is no
-  hand-over between two agent pods.
+  new image does not start, the rollout stops and the old pods run on, but
+  the pod that made the change takes no apply request until it is replaced:
+  the owner puts the previous image back.
 - **The update is not tested end to end on a stand.** Its parts are: the
   check against the real signatures of the v0.2.0-alpha.4 images, the
   server-side apply against a Kubernetes API server (by hand, on a kind
@@ -299,6 +299,11 @@ not switch it on in production yet.
   scalar and no machine held it before the apply; otherwise it is left and
   said so. The new version is applied like any other
   ([the revert of an apply](hub.md#the-revert-of-an-apply)).
+- **An apply request does not survive a hand-over between the agent's
+  pods.** When the pod that runs it stops in the middle (its machine
+  rebooted, the pod deleted or evicted), the request ends `failed`; the
+  pod that takes the Lease next does not take it over. Ask again. Upgrade
+  requests are taken over.
 
 ## Not built yet
 
@@ -609,7 +614,9 @@ In this version:
   50000 of the API servers' addresses as well as `talos.default`;
   otherwise they need the cluster's DNS as before
   ([the agent](agent.md#what-it-may-do),
-  [ADR-0119](adr/0119-talos-without-cluster-dns.md)).
+  [ADR-0119](adr/0119-talos-without-cluster-dns.md)). The standby pod has
+  learned the addresses before it takes over; what remains is both pods
+  starting while DNS is down.
 
 ## Attach and detach
 
@@ -678,6 +685,12 @@ In this version:
 - **Used and expired attach links stay in the store**, like join tokens,
   until their cluster is deleted.
 - **Further limits of attach and detach** are on [the attach page](attach.md#limits).
+- **The agent's two pods can end on one machine.** They are placed apart
+  and on control planes first only as preferences, read when a pod is
+  placed; after a reboot, a drain or a deleted pod both may run on one
+  machine, and nothing spreads them again. That machine's loss stops both
+  until Kubernetes makes new pods. `kubectl rollout restart` places them
+  anew. No PodDisruptionBudget: the agent never holds a drain.
 
 ## The hub's data
 

@@ -146,3 +146,5 @@ manage agent from those.
 Later: [ADR-0110](0110-agent-images-from-the-hubs-version.md): the hub's
 manage image is that of its own release, resolved and its signature
 checked by the hub, unless `agent-manage-image` overrides it.
+
+Later: 2026-12-07, [ADR-0120](0120-two-agent-pods.md): the Deployment is no longer Recreate. It runs two pods on one Lease with a rolling update (`maxUnavailable: 0`, `maxSurge: 1`), and each agent says the image of its own pod, not of the Deployment, so an update is `done` only when a pod of the new image reports. If the new image does not start, the old pods run on and the update ends `notBack`.

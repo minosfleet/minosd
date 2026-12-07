@@ -387,7 +387,7 @@ func TestAManageOnWhoseDeploymentFailsTakesItsRightsBack(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "applying the agent's Deployment for the manage mode") || !strings.Contains(err.Error(), "asked to be deleted again") {
 			t.Fatalf("on with the Deployment refused: %v", err)
 		}
-		saysTheAgent(t, err, "The agent's Deployment, read back, runs the image "+testImage+" in the observe mode, and its pod tolerates nothing")
+		saysTheAgent(t, err, "The agent's Deployment, read back, runs the image "+testImage+" in the observe mode, and its pod tolerates a control plane's taint")
 		if k := f.clusterKinds(); k != "" {
 			t.Errorf("outside the namespace after the refusal: %q", k)
 		}
@@ -446,7 +446,7 @@ func TestAFailedManageOnPutsBackWhatItChanged(t *testing.T) {
 	}
 	// The earlier Deployment stays, in the manage mode, with the rights
 	// put back: the error does not say the agent left that mode.
-	saysTheAgent(t, err, "The agent's Deployment, read back, runs the image "+manageImage+" in the manage mode, and its pod tolerates a cordoned node")
+	saysTheAgent(t, err, "The agent's Deployment, read back, runs the image "+manageImage+" in the manage mode, and its pod tolerates a control plane's taint and a cordoned node")
 	for _, e := range f.clusterObjs {
 		if e.InNamespace == OutsideNamespace {
 			t.Errorf("the run's %s in %s stays", e.Kind, OutsideNamespace)
@@ -575,7 +575,7 @@ func TestAManageOnThatCannotTellTheAgentRunsItTakesItsRightsBack(t *testing.T) {
 			} else {
 				// The asked image and mode were read back; only the
 				// tolerations differ.
-				saysTheAgent(t, err, "The agent's Deployment, read back, runs the image "+manageImage+" in the manage mode, and its pod tolerates more than a cordoned node")
+				saysTheAgent(t, err, "The agent's Deployment, read back, runs the image "+manageImage+" in the manage mode, and its pod tolerates more than a control plane's taint and a cordoned node")
 			}
 			if k := f.clusterKinds(); k != "" {
 				t.Errorf("outside the namespace after the refusal: %q", k)

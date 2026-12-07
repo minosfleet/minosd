@@ -8,14 +8,18 @@ import (
 	"testing"
 )
 
-// The manage mode's Deployment tolerates a cordoned node, and nothing
-// else: the agent's own machine goes last in an upgrade with its node
-// cordoned, and the next agent pod must come back to it to finish the
-// request. The observe Deployment, whatever writes it, tolerates nothing.
+// The agent's pods tolerate a control plane's taint in both modes, so that
+// they may run there. The manage mode's Deployment tolerates a cordoned
+// node too, and nothing else: the agent's own machine goes last in an
+// upgrade with its node cordoned, and the next agent pod must be able to
+// come back to it to finish the request. The observe Deployment, whatever
+// writes it, tolerates no cordon.
 func TestOnlyTheManageDeploymentToleratesACordon(t *testing.T) {
 	const manageImage = "registry.example/minosd/minosd-agent-manage:v1@sha256:" +
 		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	want := []any{map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}}
+	controlPlane := map[string]any{"key": "node-role.kubernetes.io/control-plane", "operator": "Exists", "effect": "NoSchedule"}
+	observeWant := []any{controlPlane}
+	want := []any{controlPlane, map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}}
 	tolerations := func(what string, file []byte) any {
 		t.Helper()
 		found := 0
@@ -40,8 +44,8 @@ func TestOnlyTheManageDeploymentToleratesACordon(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := tolerations("agent.yaml", m.file(FileAgent)); got != nil {
-			t.Errorf("%s: the observe Deployment of agent.yaml tolerates %v", line, got)
+		if got := tolerations("agent.yaml", m.file(FileAgent)); !reflect.DeepEqual(got, observeWant) {
+			t.Errorf("%s: the observe Deployment of agent.yaml tolerates %v, want %v", line, got, observeWant)
 		}
 		if got := tolerations("manage.yaml", m.file(FileManage)); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: the Deployment of manage.yaml tolerates %v, want %v", line, got, want)
@@ -51,8 +55,8 @@ func TestOnlyTheManageDeploymentToleratesACordon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := tolerations("manage off", observe); got != nil {
-		t.Errorf("manage off writes a Deployment that tolerates %v", got)
+	if got := tolerations("manage off", observe); !reflect.DeepEqual(got, observeWant) {
+		t.Errorf("manage off writes a Deployment that tolerates %v, want %v", got, observeWant)
 	}
 	_, manage, err := renderMode("cl-1", "https://hub.example:8443", manageImage, true)
 	if err != nil {
@@ -65,27 +69,31 @@ func TestOnlyTheManageDeploymentToleratesACordon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := tolerations("the served manifest", served); got != nil {
-		t.Errorf("the manifest the hub serves tolerates %v", got)
+	if got := tolerations("the served manifest", served); !reflect.DeepEqual(got, observeWant) {
+		t.Errorf("the manifest the hub serves tolerates %v, want %v", got, observeWant)
 	}
 }
 
 // The switch reads the pod's tolerations back: manage off fails when the
 // toleration of the manage mode stays on the Deployment (another field
-// manager holds it), and manage on when it is missing.
+// manager holds it), manage on when it is missing, and either when the
+// control plane's toleration is missing or another one was added.
 func TestTheSwitchReadsTheTolerationBack(t *testing.T) {
 	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
-	keep := func(on bool) func(string, map[string]any) {
+	cordon := map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}
+	controlPlane := map[string]any{"key": "node-role.kubernetes.io/control-plane", "operator": "Exists", "effect": "NoSchedule"}
+	other := map[string]any{"key": "example.com/dedicated", "operator": "Exists", "effect": "NoSchedule"}
+	set := func(tolerations ...any) func(string, map[string]any) {
 		return func(key string, doc map[string]any) {
 			if key != "Deployment/"+AgentName {
 				return
 			}
 			spec := doc["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
-			if on {
-				spec["tolerations"] = []any{map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}}
-			} else {
+			if len(tolerations) == 0 {
 				delete(spec, "tolerations")
+				return
 			}
+			spec["tolerations"] = tolerations
 		}
 	}
 	f, a, _, _ := attached(t, "v1.14.5")
@@ -97,13 +105,28 @@ func TestTheSwitchReadsTheTolerationBack(t *testing.T) {
 	if err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &out); err != nil {
 		t.Fatalf("off: %v\n%s", err, out.String())
 	}
-	f.beforeStore = keep(true)
-	if err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &out); err == nil || !strings.Contains(err.Error(), "tolerations") {
-		t.Errorf("off with the toleration left: %v", err)
-	}
-	f.beforeStore = keep(false)
-	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &out); err == nil || !strings.Contains(err.Error(), "tolerations") {
-		t.Errorf("on without the toleration: %v", err)
+	for _, tc := range []struct {
+		name        string
+		manage      bool
+		tolerations []any
+	}{
+		{"off with the cordon's toleration left", false, []any{controlPlane, cordon}},
+		{"off without the control plane's", false, nil},
+		{"off with another toleration", false, []any{controlPlane, other}},
+		{"on without the cordon's toleration", true, []any{controlPlane}},
+		{"on without the control plane's", true, []any{cordon}},
+		{"on with another toleration", true, []any{controlPlane, cordon, other}},
+		{"on with the cordon's twice", true, []any{controlPlane, cordon, cordon}},
+		{"off with the control plane's twice", false, []any{controlPlane, controlPlane}},
+	} {
+		f.beforeStore = set(tc.tolerations...)
+		image := testImage
+		if tc.manage {
+			image = manageImage
+		}
+		if err := a.SwitchMode(context.Background(), tc.manage, "c-7f3a9d2e", image, &out); err == nil || !strings.Contains(err.Error(), "tolerations") {
+			t.Errorf("%s: %v", tc.name, err)
+		}
 	}
 }
 
@@ -120,7 +143,10 @@ func TestManageOffSaysALeftTolerationAndAGrant(t *testing.T) {
 	f.beforeStore = func(key string, doc map[string]any) {
 		if key == "Deployment/"+AgentName {
 			spec := doc["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
-			spec["tolerations"] = []any{map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}}
+			spec["tolerations"] = []any{
+				map[string]any{"key": "node-role.kubernetes.io/control-plane", "operator": "Exists", "effect": "NoSchedule"},
+				map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"},
+			}
 		}
 	}
 	err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &bytes.Buffer{})

@@ -535,17 +535,21 @@ func TestTheManageSwitch(t *testing.T) {
 				if fmt.Sprint(c["env"]) != "[map[name:MINOSD_POD_NAME valueFrom:map[fieldRef:map[fieldPath:metadata.name]]] map[name:MINOSD_POD_NAMESPACE valueFrom:map[fieldRef:map[fieldPath:metadata.namespace]]] map[name:MINOSD_POD_UID valueFrom:map[fieldRef:map[fieldPath:metadata.uid]]]]" {
 					t.Errorf("%s: manage.yaml's agent's env is %v", line, c["env"])
 				}
-				// The pod tolerates a cordoned node, and only that
+				// The pod tolerates a control plane's taint, as the
+				// observe pod does, and a cordoned node, and only those
 				// (TestOnlyTheManageDeploymentToleratesACordon).
 				podSpec := at(t, d, "spec", "template", "spec").(map[string]any)
-				if fmt.Sprint(podSpec["tolerations"]) != "[map[effect:NoSchedule key:node.kubernetes.io/unschedulable operator:Exists]]" {
+				tols, _ := podSpec["tolerations"].([]any)
+				if fmt.Sprint(tols) != "[map[effect:NoSchedule key:node-role.kubernetes.io/control-plane operator:Exists] map[effect:NoSchedule key:node.kubernetes.io/unschedulable operator:Exists]]" {
 					t.Errorf("%s: manage.yaml's pod tolerates %v", line, podSpec["tolerations"])
 				}
 				// Otherwise the Deployment of agent.yaml.
 				c["image"] = testImage
 				c["args"] = args[:len(args)-1]
 				delete(c, "env")
-				delete(podSpec, "tolerations")
+				if len(tols) > 0 {
+					podSpec["tolerations"] = tols[:len(tols)-1]
+				}
 				if !reflect.DeepEqual(d, agentDeployment) {
 					t.Errorf("%s: manage.yaml's Deployment differs from agent.yaml's beyond the image and the mode", line)
 				}

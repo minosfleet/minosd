@@ -254,10 +254,16 @@ metadata:
     app.kubernetes.io/part-of: minosd
     app.kubernetes.io/managed-by: minosctl
 spec:
-  replicas: 1
-  # One agent at a time: the old pod is gone before the new one starts.
+  # Two pods: the one that holds the agent's Lease reports, the other stands
+  # by; when the first stops, the next pod to ask takes the Lease. The
+  # Lease, not the strategy, keeps one agent at a time, so a rollout starts
+  # the new pod before an old one goes.
+  replicas: 2
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: minosd-agent
@@ -270,6 +276,31 @@ spec:
       serviceAccountName: minosd-agent
       automountServiceAccountToken: true
       enableServiceLinks: false
+      # The two pods are placed apart when the scheduler can, on control
+      # planes first; both are preferences, read only when a pod is placed,
+      # and nothing moves a pod afterwards. No PodDisruptionBudget: nothing
+      # of the agent ever holds your drain.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: minosd-agent
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 50
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: Exists
+      tolerations:
+        # A control plane's own taint, so that a pod may run there.
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
       # An agent that is told to end while the hub answers its enrolment
       # carries the call to its end (30 s at most), writes the identity to
       # its Secret (20 s at most) and gives its Lease up (20 s at most).

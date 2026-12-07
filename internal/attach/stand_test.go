@@ -90,6 +90,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -1446,23 +1447,28 @@ func standAttachDetach(t *testing.T, a *Access, rec *recorder, line Line, priorN
 		t.Errorf("the dry run carries the forged lines")
 	}
 
-	// The agent's pod, when nothing owns it any more: it is held by a
-	// finalizer of the owner's, and its Deployment and its ReplicaSet go
-	// without it, in one of two ways, by the prior form.
+	// The agent's two pods, when nothing owns them any more: each is held
+	// by a finalizer of the owner's, and their Deployment and their
+	// ReplicaSet go without them, in one of two ways, by the prior form.
+	mustKubectl(t, a, nil, "--namespace", Namespace, "rollout", "status", "deployment/"+AgentName, "--timeout=300s")
 	pods, sets := attachs(namesOf(t, a, "pods")), attachs(namesOf(t, a, "replicasets.apps"))
-	if len(pods) != 1 || len(sets) != 1 || !strings.HasPrefix(pods[0], AgentName+"-") {
+	if len(pods) != 2 || len(sets) != 1 || !strings.HasPrefix(pods[0], AgentName+"-") || !strings.HasPrefix(pods[1], AgentName+"-") {
 		t.Fatalf("attached, the agent has the pods %v and the ReplicaSets %v", pods, sets)
 	}
-	mustKubectl(t, a, nil, "patch", "pods", pods[0], "--namespace", Namespace, "--type=merge", "-p", `{"metadata":{"finalizers":["`+podHold+`"]}}`)
+	for _, p := range pods {
+		mustKubectl(t, a, nil, "patch", "pods", p, "--namespace", Namespace, "--type=merge", "-p", `{"metadata":{"finalizers":["`+podHold+`"]}}`)
+	}
 	if priorName == priorDisabled || priorName == priorLists {
 		// Deleted without their dependents, as the commands of an earlier
 		// detach let an owner do: the pod runs on, and names no owner.
 		mustKubectl(t, a, nil, "delete", "deployments.apps", AgentName, "--namespace", Namespace, "--cascade=orphan", "--wait=true", "--timeout=120s")
 		mustKubectl(t, a, nil, "delete", "replicasets.apps", sets[0], "--namespace", Namespace, "--cascade=orphan", "--wait=true", "--timeout=120s")
-		if state := string(mustKubectl(t, a, nil, "get", "pods", pods[0], "--namespace", Namespace, "-o", "jsonpath={.status.phase}/{.metadata.deletionTimestamp}")); state != "Running/" {
-			t.Fatalf("the orphaned pod is not running: %q: the test tests nothing", state)
+		for _, p := range pods {
+			if state := string(mustKubectl(t, a, nil, "get", "pods", p, "--namespace", Namespace, "-o", "jsonpath={.status.phase}/{.metadata.deletionTimestamp}")); state != "Running/" {
+				t.Fatalf("the orphaned pod %s is not running: %q: the test tests nothing", p, state)
+			}
 		}
-		t.Logf("orphaned the agent's pod %s: it runs, a finalizer holds it, and its Deployment and ReplicaSet were deleted without it", pods[0])
+		t.Logf("orphaned the agent's pods %v: they run, a finalizer holds each, and their Deployment and ReplicaSet were deleted without them", pods)
 	} else {
 		// A plain "kubectl delete deployment": the ReplicaSet goes with it,
 		// and the pod is being deleted, held, and names a ReplicaSet that is
@@ -1475,10 +1481,12 @@ func standAttachDetach(t *testing.T, a *Access, rec *recorder, line Line, priorN
 			}
 			time.Sleep(time.Second)
 		}
-		if state := string(mustKubectl(t, a, nil, "get", "pods", pods[0], "--namespace", Namespace, "-o", "jsonpath={.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}/{.metadata.finalizers[0]}")); state != "ReplicaSet/"+sets[0]+"/"+podHold {
-			t.Fatalf("the pod is not left as the test needs it: %q", state)
+		for _, p := range pods {
+			if state := string(mustKubectl(t, a, nil, "get", "pods", p, "--namespace", Namespace, "-o", "jsonpath={.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}/{.metadata.finalizers[0]}")); state != "ReplicaSet/"+sets[0]+"/"+podHold {
+				t.Fatalf("the pod %s is not left as the test needs it: %q", p, state)
+			}
 		}
-		t.Logf("orphaned the agent's pod %s: a finalizer holds it, and the ReplicaSet it names as its owner went with the Deployment", pods[0])
+		t.Logf("orphaned the agent's pods %v: a finalizer holds each, and the ReplicaSet they name as their owner went with the Deployment", pods)
 	}
 	if left := attachs(append(namesOf(t, a, "deployments.apps"), namesOf(t, a, "replicasets.apps")...)); len(left) != 0 {
 		t.Fatalf("the Deployment or the ReplicaSet is still there: %v", left)
@@ -1489,8 +1497,8 @@ func standAttachDetach(t *testing.T, a *Access, rec *recorder, line Line, priorN
 		t.Fatal(err)
 	}
 	for _, e := range plan.Foreign {
-		if e.Kind == "Pod" && e.Name == pods[0] {
-			t.Errorf("the dry run calls the agent's pod, which nothing owns, someone else's")
+		if e.Kind == "Pod" && slices.Contains(pods, e.Name) {
+			t.Errorf("the dry run calls the agent's pod %s, which nothing owns, someone else's", e.Name)
 		}
 	}
 	// The first run of detach: it must leave the pod, say that the agent
@@ -1509,7 +1517,7 @@ func standAttachDetach(t *testing.T, a *Access, rec *recorder, line Line, priorN
 	if strings.Count(report.String(), "THE AGENT MAY STILL BE RUNNING") < 2 {
 		t.Error("detach does not say, at the step and at its end, that the agent may still be running")
 	}
-	if got := attachs(namesOf(t, a, "pods")); len(got) != 1 || got[0] != pods[0] {
+	if got := attachs(namesOf(t, a, "pods")); !slices.Equal(got, pods) {
 		t.Errorf("the pods after detach: %v", got)
 	}
 	// What is left of attach's is the agent's pod and nothing of the
@@ -1565,8 +1573,12 @@ func standAttachDetach(t *testing.T, a *Access, rec *recorder, line Line, priorN
 	// namespace. The hub is still in it: the second run removes what is
 	// left of attach, touches nothing of the hub, keeps the namespace, and
 	// does not end as if it were done.
-	mustKubectl(t, a, nil, "patch", "pods", pods[0], "--namespace", Namespace, "--type=merge", "-p", `{"metadata":{"finalizers":null}}`)
-	mustKubectl(t, a, nil, "wait", "--for=delete", "pods/"+pods[0], "--namespace", Namespace, "--timeout=120s")
+	for _, p := range pods {
+		mustKubectl(t, a, nil, "patch", "pods", p, "--namespace", Namespace, "--type=merge", "-p", `{"metadata":{"finalizers":null}}`)
+	}
+	for _, p := range pods {
+		mustKubectl(t, a, nil, "wait", "--for=delete", "pods/"+p, "--namespace", Namespace, "--timeout=120s")
+	}
 	mustKubectl(t, a, nil, "delete", "configmaps", victimConfigMap, "--namespace", Namespace)
 	mustKubectl(t, a, nil, "delete", "clusterroles.rbac.authorization.k8s.io", victimClusterRole)
 	mustKubectl(t, a, nil, "delete", "namespaces", victimNamespace, "--wait=true", "--timeout=120s")

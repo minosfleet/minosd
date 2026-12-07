@@ -312,14 +312,19 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 		}
 		t.Logf("%s: nodes %s", what, strings.TrimSpace(string(out)))
 	}
+	// agentPod is the pod of the agent that holds its Lease, of the two it
+	// runs as, and the address of its machine; empty when none is read.
 	agentPod := func() (name, node string) {
+		holder := strings.TrimSpace(string(mustKubectl(t, a, nil, "get", "leases.coordination.k8s.io", AgentName, "--namespace", Namespace,
+			"-o", "jsonpath={.spec.holderIdentity}")))
 		out := mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace, "--selector", "app.kubernetes.io/name="+AgentName,
 			"-o", `jsonpath={range .items[*]}{.metadata.name} {.status.hostIP}{"\n"}{end}`)
-		f := strings.Fields(strings.TrimSpace(string(out)))
-		if len(f) < 2 {
-			return "", ""
+		for _, l := range outLines(out) {
+			if f := strings.Fields(l); len(f) == 2 && holder != "" && strings.HasPrefix(holder, f[0]+"_") {
+				return f[0], f[1]
+			}
 		}
-		return f[0], f[1]
+		return "", ""
 	}
 
 	killed := ""
@@ -465,8 +470,12 @@ spec:
 	if ur.State != client.UpgradeDone {
 		t.Errorf("every machine: %s, want done", describe(ur))
 	}
-	if len(ur.Machines) != 2 || ur.Machines[len(ur.Machines)-1].Machine != agentNode {
-		t.Errorf("every machine: the agent's own machine %s is not last: %s", agentNode, describe(ur))
+	// The last machine is the own machine of the session that sent the
+	// last report: with two pods the Lease may have moved to the other
+	// machine during the run, and the session that took the request over
+	// puts its own machine last.
+	if _, lastNode := agentPod(); len(ur.Machines) != 2 || (ur.Machines[len(ur.Machines)-1].Machine != agentNode && ur.Machines[len(ur.Machines)-1].Machine != lastNode) {
+		t.Errorf("every machine: neither the agent's machine at the start (%s) nor the one at the end (%s) is last: %s", agentNode, lastNode, describe(ur))
 	}
 	for _, m := range ur.Machines {
 		if m.State != client.MachineUpgradeDone || m.InstalledDigest == nil || !strings.HasPrefix(*m.InstalledDigest, "sha256:") ||

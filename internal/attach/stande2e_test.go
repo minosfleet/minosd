@@ -23,8 +23,12 @@ package attach
 //     "minosctl attach --apply";
 //   - waits until the API shows what the agent observed, and holds it
 //     against what talosctl and kubectl read from the cluster directly;
-//   - deletes the agent's pod and holds that the hub does not show the
-//     cluster detached (a restart says no goodbye), until a new pod reports;
+//   - holds that the agent runs as two pods on different machines; deletes
+//     the pod that holds the Lease, at least five times and on each
+//     machine, and holds that the hub does not show the cluster detached
+//     (a restart says no goodbye) and shows the next pod's report within
+//     15 s (standtwo_test.go); with MINOSD_E2E_DRAIN=1 reboots a worker
+//     with talosctl's drain, which nothing of the agent may hold;
 //   - runs "minosctl detach" with the record file of the attach, holds that
 //     the hub shows the cluster detached within 30 s of its end (the
 //     agent's goodbye), and checks what TestStandAttachDetach checks after a
@@ -51,6 +55,7 @@ package attach
 //	MINOSD_E2E_WIPE           "1": the hub loses its store twice before the detach (stande2e_wipe_test.go)
 //	MINOSD_E2E_DNS            "1": CoreDNS is scaled to no pod for four minutes after the first view, and the
 //	                          agent must keep reporting (standdns_test.go)
+//	MINOSD_E2E_DRAIN          "1": a worker is rebooted with talosctl's drain before the detach (standtwo_test.go)
 //
 // A run that is told to end (an interrupt, SIGTERM, SIGHUP) or that comes
 // within twelve minutes of its -test.timeout tries to clean up first and
@@ -1084,11 +1089,15 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	if dns {
 		body += e2eDNSTime
 	}
+	drain := drainRun()
+	if drain {
+		body += e2eDrainTime
+	}
 	// churn says whether a difference from the start is what a phase that
 	// reboots machines or upgrades Kubernetes changes, as Talos does it, or
 	// what CoreDNS going and coming changes.
 	churn := func(u string) bool {
-		return ((upgrade || kube) && rebootChurn(u)) || (kube && kubeChurn(u)) || (dns && dnsChurn(u))
+		return ((upgrade || kube || drain) && rebootChurn(u)) || (kube && kubeChurn(u)) || (dns && dnsChurn(u))
 	}
 	stopGuard := cl.guard(t, body)
 	t.Cleanup(func() {
@@ -1484,7 +1493,10 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 		}
 	}
 	seen := time.Now()
-	// Where the agent's pod ran: that machine pulled the image.
+	// The agent runs as two pods, placed on different machines.
+	two := &twoPodsRun{a: a, hub: hub, clusterID: cluster.Id, facts: facts, cleanup: cl, pods: pods, agentLog: agentLog, show: show}
+	twoPodsPlacedApart(t, two)
+	// Where the agent's pods ran: those machines pulled the image.
 	agentNodes = strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 		"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}")))
 	if len(agentNodes) == 0 {
@@ -1603,58 +1615,28 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 		}
 	}
 
-	// A restart of the agent's pod says no goodbye: its Deployment stays.
-	// The pod is deleted with its grace period, as a drain does; the hub
-	// must not show the cluster detached, and the new pod reports. The pod
-	// that goes hands its session over, so the new pod is granted one at
-	// once: the hub shows its report within handOverBound of the delete,
-	// not after the hub's session timeout.
 	readCluster := func(what string) {
 		t.Helper()
 		if code := hub.call(http.MethodGet, "/api/v1alpha1/clusters/"+cluster.Id, nil, nil, &cluster); code != http.StatusOK {
 			t.Fatalf("reading the cluster %s: %d", what, code)
 		}
 	}
-	oldPod := strings.TrimSpace(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
-		"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[0].metadata.name}")))
-	restarted := time.Now()
-	mustKubectl(t, a, nil, "delete", "pod", oldPod, "--namespace", Namespace, "--wait=true", "--timeout=120s")
-	readCluster("after the agent's pod was deleted")
-	if cluster.Attachment.State == client.AttachmentStateDetached {
-		t.Errorf("after a restart of the agent's pod the hub shows the cluster detached: the agent said goodbye while its Deployment stays")
+	// The pod that holds the Lease is deleted, gracefully, as a drain or a
+	// rollout does, again and again: a restart says no goodbye, and the
+	// pod that goes hands its session over, so the next pod (the standby
+	// or a new one) is granted one at once: the hub shows its report
+	// within handOverBound of the delete, not after the hub's session
+	// timeout.
+	twoPodsHandOvers(t, two)
+	// The owner's own reboot of a worker with talosctl's drain (make
+	// stand-e2e-drain): nothing of the agent holds it.
+	if drain {
+		twoPodsDrain(t, two)
 	}
-	for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(2 * time.Second) {
-		readCluster("after the restart")
-		if cluster.Attachment.State == client.AttachmentStateDetached {
-			t.Fatalf("after a restart of the agent's pod the hub shows the cluster detached")
+	for _, p := range two.list() {
+		if !contains(agentNodes, p.address) {
+			agentNodes = append(agentNodes, p.address)
 		}
-		if cluster.Attachment.State == client.AttachmentStateConnected && cluster.Attachment.LastSeenAt != nil && cluster.Attachment.LastSeenAt.After(restarted) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no report of a new agent pod within 5 minutes of the restart of %s.\nThe pods and events:\n%s\nThe agent's log:\n%s\nThe hub's log:\n%s",
-				oldPod, pods(), agentLog(), hub.logTail())
-		}
-	}
-	reported := cluster.Attachment.LastSeenAt.Sub(restarted)
-	t.Logf("the agent's pod %s was deleted and said no goodbye; a new pod reported %s after the delete began", oldPod, reported.Round(100*time.Millisecond))
-	// The report is the new pod's, not one the old pod sent before it was
-	// told to end: the hub took the old pod's hand-over after the delete
-	// began, granted the next session after that, and the report came in it.
-	handedOver, granted := hub.handOverAfter(restarted)
-	switch {
-	case handedOver.IsZero():
-		t.Errorf("the hub's log has no hand-over after the delete of %s began: the old pod did not end its session", oldPod)
-	case granted.IsZero():
-		t.Errorf("the hub's log has no session granted after the hand-over of %s", oldPod)
-	case cluster.Attachment.LastSeenAt.Before(granted):
-		t.Errorf("the report the test read (%s) came before the next session was granted (%s): it is not the new pod's", cluster.Attachment.LastSeenAt.Format(time.RFC3339Nano), granted.Format(time.RFC3339Nano))
-	default:
-		t.Logf("the hub took the hand-over %s and granted the next session %s after the delete began", handedOver.Sub(restarted).Round(100*time.Millisecond), granted.Sub(restarted).Round(100*time.Millisecond))
-	}
-	if reported > handOverBound {
-		t.Errorf("a new agent pod reported %s after the delete of %s began, above %s: the old pod did not hand its session over, and the next one waited for the hub's session timeout.\nThe agent's log:\n%s\nThe hub's log:\n%s",
-			reported.Round(100*time.Millisecond), oldPod, handOverBound, agentLog(), hub.logTail())
 	}
 
 	// Detach, with the owner's record file.

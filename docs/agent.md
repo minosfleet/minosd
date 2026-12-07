@@ -72,11 +72,11 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
   Two limits: a Deployment deleted with `--cascade=orphan` is gone while
   its pods run on, so a pod ended later says goodbye, and a pod made again
   for it (by a Deployment applied anew) says Hello and shows the cluster
-  joined again; and with more than one replica, set by hand, a pod that is
-  not the one reporting holds no session and says nothing, while the one
-  that reports says goodbye for all; a second pod that is told to end
-  later may take the Lease in between and say Hello, which shows the
-  cluster connected again until its own goodbye or the silence.
+  joined again; and of the agent's two pods, the one that is not
+  reporting holds no session and says nothing, while the one that reports
+  says goodbye for both; the other pod, told to end later, may take the
+  Lease in between and say Hello, which shows the cluster connected again
+  until its own goodbye or the silence.
 - **It hands its session over when it gives up the Lease.** A pod that
   stops while its Deployment stays (a restart, a rollout, a drain), and a
   pod that lost the Lease to another or could not renew it, ends its
@@ -89,6 +89,39 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
   timeout, as before. A pod that stops dead (its machine lost power or
   hangs) hands nothing over: the next pod takes the Lease after 30 seconds
   and the session after the hub's 90.
+- **It runs as two pods; one reports.** The Deployment runs two pods of
+  the same image and identity. The one that holds the Lease reports; the
+  other stands by, sends nothing, reads only the API servers' addresses
+  from Talos, and takes the Lease when the first stops. Most often a pod
+  the Deployment makes new takes it first: it asks at its start, the
+  standby every 4 seconds. A rolling update starts a new pod before an old
+  one goes; the Lease, not the strategy, keeps one agent at a time. No
+  PodDisruptionBudget holds them: a drain evicts the agent's pods as it
+  evicts any other.
+  - **Where the pods run.** The scheduler is asked to put them on
+    different machines and on control planes first (the Deployment
+    tolerates a control plane's taint in both modes). Both are
+    preferences, read only when a pod is placed: after a reboot, a drain or
+    a deleted pod both may end on one machine, and nothing spreads them
+    again later. The loss of that machine then stops both until Kubernetes
+    makes new pods elsewhere. `kubectl rollout restart deployment/minosd-agent
+    -n minosd-system` (with an explicit `--context`) places them anew.
+  - **A stopped agent stays stopped.** An agent the hub answered `revoked`
+    or `unknown` keeps the Lease, so the standby never takes over from it;
+    and both pods hold the same identity, from the same Secret, so the
+    standby would be answered the same. Both say in their log why.
+  - **The standby already knows where Talos is.** It learned the API
+    servers' addresses while it stood by, so it reaches Talos when the
+    cluster's DNS is down. A pod that starts while DNS is down, and has
+    not learned them yet, waits for DNS
+    ([limits](limits.md#the-agents-credential)); that remains when both
+    pods start during an outage.
+  - **An apply request does not survive a hand-over.** A run of an apply
+    request belongs to the pod that took it: when that pod stops in the
+    middle (its machine rebooted, the pod deleted), the request ends
+    `failed` and the next pod does not take it over; ask again. Upgrade
+    requests are taken over by the next pod
+    ([upgrade requests](#upgrade-requests)).
 - **It reads one list outside its namespace**: the Deployments and
   DaemonSets of `kube-system`, only as Tables without the objects, through
   the Role attach creates there. An agent of this version without that Role
@@ -450,7 +483,10 @@ and the drain above. The observe image holds none of it
 - **One run.** A request given in the reply of the agent's poll starts one
   run; the same request given again while it runs (an answer that was
   lost) is that run. Its own machine, the one its pod runs on, is the
-  node address of its pod (`status.hostIP`), read once.
+  node address of its pod (`status.hostIP`), read once: a pod never moves.
+  The pod that holds the Lease is not always on the same machine: when
+  another pod takes the request over, its own machine goes last in its
+  run, and a machine the earlier pod left in a step goes first.
 - **Nothing changes before the hub follows.** Before each machine (and
   each batch of workers) the run waits until a report of it, made after
   that moment, was taken by the hub in the session the request was given
@@ -469,10 +505,11 @@ and the drain above. The observe image holds none of it
   tolerates a cordoned node (`node.kubernetes.io/unschedulable`,
   `NoSchedule`, as a DaemonSet pod does), so that the next pod can come
   back to that machine while the request still holds its node cordoned;
-  the observe Deployment tolerates nothing. The toleration lets the agent's
-  pod land on any cordoned node, also one you are draining yourself: the
-  drain of `kubectl drain` evicts it like any pod, and the scheduler may
-  place its replacement there again.
+  the observe Deployment tolerates no cordon. With two pods the standby
+  on another machine can take the request over meanwhile. The toleration
+  lets the agent's pod land on any cordoned node, also one you are
+  draining yourself: the drain of `kubectl drain` evicts it like any pod,
+  and the scheduler may place its replacement there again.
 - **The resume** of a pause comes in the reply of the agent's poll, which
   the agent sends every 30 seconds while it runs a request; a resume that
   comes before the run reaches its pause is kept for it. A paused report
@@ -685,14 +722,18 @@ itself:
   reports nothing: if no new pod comes, the update fails after ten minutes
   and that pod stays connected without taking apply requests until you
   restart it (`kubectl rollout restart deployment/minosd-agent -n
-  minosd-system` with an explicit `--context`); its log says so. The Deployment is Recreate: the old pod
-  stops before the new one starts. If the new image does not start, the
-  cluster has no agent and is shown disconnected; Talos and Kubernetes are
-  untouched, and the update fails after ten minutes. minosd cannot roll
-  back without an agent: put the previous image back yourself, with the
-  command the console shows when an update failed because the agent did not
-  come back and the cluster is disconnected (whether or not the agent
-  reported the change: a report can be lost with the old pod),
+  minosd-system` with an explicit `--context`); its log says so. The
+  Deployment's rolling update starts a pod of the new image before an old
+  one goes. If the new image does not start, the rollout stops there and
+  the old pods run on: the one that made the change reports but takes no
+  apply request until it is replaced, and the update fails after ten
+  minutes; Talos and Kubernetes are untouched. Each pod says the image of
+  its own pod, not the Deployment's, so a pod of the old image that takes
+  the Lease during the rollout is not counted as the new one. minosd does
+  not roll back: put the previous image back yourself, with the command
+  the console shows when an update failed because the agent did not come
+  back (whether or not the agent reported the change: a report can be lost
+  with the old pod),
 
   ```sh
   minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \

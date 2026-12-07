@@ -53,13 +53,19 @@ type runningAgent struct {
 	clusterID, hubURL, image string
 	manage                   bool
 	// toleratesCordon says that its pod tolerates a cordoned node, as the
-	// manage mode's does; otherTolerations that it tolerates anything else.
-	toleratesCordon, otherTolerations bool
+	// manage mode's does; toleratesControlPlane that it tolerates a control
+	// plane's taint, as the pod of both modes does; otherTolerations that it
+	// tolerates anything else.
+	toleratesCordon, toleratesControlPlane, otherTolerations bool
 }
 
 // cordonTaint is the taint of a cordoned node, which the manage mode's pod
-// tolerates.
-const cordonTaint = "node.kubernetes.io/unschedulable"
+// tolerates; controlPlaneTaint the taint of a control plane, which the pod
+// of both modes tolerates.
+const (
+	cordonTaint       = "node.kubernetes.io/unschedulable"
+	controlPlaneTaint = "node-role.kubernetes.io/control-plane"
+)
 
 // readRunningAgent reads the agent's Deployment: it must be attach's (its
 // mark), have one container, and name one cluster id and one hub address of
@@ -104,9 +110,14 @@ func (a *Access) readRunningAgent(ctx context.Context) (*runningAgent, error) {
 	c := d.Spec.Template.Spec.Containers[0]
 	r := &runningAgent{image: c.Image}
 	for _, tol := range d.Spec.Template.Spec.Tolerations {
-		if tol.Key == cordonTaint && tol.Operator == "Exists" && tol.Value == "" && tol.Effect == "NoSchedule" {
+		switch {
+		case tol.Operator != "Exists" || tol.Value != "" || tol.Effect != "NoSchedule":
+			r.otherTolerations = true
+		case tol.Key == cordonTaint && !r.toleratesCordon:
 			r.toleratesCordon = true
-		} else {
+		case tol.Key == controlPlaneTaint && !r.toleratesControlPlane:
+			r.toleratesControlPlane = true
+		default:
 			r.otherTolerations = true
 		}
 	}
@@ -351,12 +362,12 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		}
 		return fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back it does not say so (its image or its mode differs): look at it", mode)
 	}
-	// The manage mode's pod tolerates a cordoned node, the observe mode's
-	// nothing: one left behind would let the observe agent sit on a node
-	// someone cordoned.
+	// The pod of both modes tolerates a control plane's taint; the manage
+	// mode's also a cordoned node, the observe mode's not: one left behind
+	// would let the observe agent sit on a node someone cordoned.
 	var tolerations error
-	if now.toleratesCordon != manage || now.otherTolerations {
-		tolerations = fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back its pod's tolerations are not that mode's (the manage mode tolerates only %s, the observe mode nothing): look at it", mode, cordonTaint)
+	if now.toleratesCordon != manage || !now.toleratesControlPlane || now.otherTolerations {
+		tolerations = fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back its pod's tolerations are not that mode's (both modes tolerate %s, the manage mode also %s, and nothing else): look at it", mode, controlPlaneTaint, cordonTaint)
 		if manage {
 			return undoRights(tolerations, agentNow(now, nil))
 		}
@@ -389,9 +400,13 @@ func agentNow(now *runningAgent, err error) string {
 	tol := "tolerates nothing"
 	switch {
 	case now.otherTolerations:
-		tol = "tolerates more than a cordoned node"
+		tol = "tolerates more than a control plane's taint and a cordoned node"
+	case now.toleratesCordon && now.toleratesControlPlane:
+		tol = "tolerates a control plane's taint and a cordoned node"
 	case now.toleratesCordon:
 		tol = "tolerates a cordoned node"
+	case now.toleratesControlPlane:
+		tol = "tolerates a control plane's taint"
 	}
 	return fmt.Sprintf("The agent's Deployment, read back, runs the image %s in the %s mode, and its pod %s", now.image, mode, tol)
 }

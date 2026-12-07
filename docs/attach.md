@@ -175,7 +175,7 @@ used at all: the cluster is then treated as one without a record.
 | Object | Created by | What it is for |
 |---|---|---|
 | `Namespace minosd-system` | attach | holds everything else attach creates; enforces the Pod Security Standard "restricted" |
-| `Deployment.apps minosd-system/minosd-agent` | attach | the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself. In the manage mode its pod also tolerates a cordoned node (`node.kubernetes.io/unschedulable`, `NoSchedule`, as a DaemonSet pod does), so that after the upgrade of the machine it runs on, which goes last with its node cordoned, it comes back to that machine and the request is finished; the observe Deployment tolerates nothing |
+| `Deployment.apps minosd-system/minosd-agent` | attach | the agent: two pods, non-root, read-only root filesystem, no capabilities; the one that holds the agent's Lease reports and the other stands by. Rolling update, the new pod before an old one goes; the two placed on different machines and on control planes first when the scheduler can (preferences, read only when a pod is placed: nothing spreads them again later); both modes tolerate a control plane's taint `node-role.kubernetes.io/control-plane`. No PodDisruptionBudget. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself. In the manage mode its pod also tolerates a cordoned node (`node.kubernetes.io/unschedulable`, `NoSchedule`, as a DaemonSet pod does), so that after the upgrade of the machine it runs on, which goes last with its node cordoned, it can come back to that machine and the request is finished; the observe Deployment tolerates no cordon |
 | `RoleBinding.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: gives the Role below to the agent's service account |
 | `Role.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name: the rule covers the whole Deployment, and the agent's code changes only the image of its container, to the hub's manage image, a signed release newer than its own; nothing else |
 | `NetworkPolicy.networking.k8s.io minosd-system/minosd-agent` | attach | allows no connection into the agent's pod: its list of rules is written out empty, and attach reads it back. It does not limit connections out |
@@ -193,7 +193,7 @@ used at all: the cluster is then treated as one without a record.
 | `ServiceAccount minosd-system/minosd-agent` | attach | the Kubernetes identity of the agent |
 | `ConfigMap minosd-system/minosd-attach-record` | attach | the record of `minosctl attach --apply`: the form in which the configuration of every control plane machine held the Talos feature before attach. Detach puts each machine back to it, then removes it; it stays, with the namespace, while a machine could not be put back. It holds no key, certificate or token |
 | `ReplicaSet.apps minosd-system/minosd-agent-*` | Kubernetes | made for the Deployment, as `minosd-agent-<hash>`. Detach knows it by that generated name together with the labels attach's Deployment gives the agent's pods and `pod-template-hash` equal to the hash in the name. It deletes it after the Deployment and waits until it is gone, also when nothing owns it any more. Any other ReplicaSet whose name begins with `minosd-agent-` is not attach's and is left |
-| `Pod minosd-system/minosd-agent-*` | Kubernetes | the agent's pod, made for the Deployment, as `minosd-agent-<hash>-<5 characters>`. Detach knows it as it knows the ReplicaSet, deletes it after the Deployment and waits until it is gone, also when nothing owns it any more. Any other pod whose name begins with `minosd-agent-` is not attach's and is left |
+| `Pod minosd-system/minosd-agent-*` | Kubernetes | the agent's pods (two; three for a moment during a rollout), made for the Deployment, as `minosd-agent-<hash>-<5 characters>`. Detach knows them as it knows the ReplicaSet, deletes them after the Deployment and waits until they are gone, also when nothing owns them any more. Any other pod whose name begins with `minosd-agent-` is not attach's and is left |
 | `ConfigMap minosd-system/kube-root-ca.crt` | Kubernetes | made in every namespace; goes with the namespace |
 | `ServiceAccount minosd-system/default` | Kubernetes | made in every namespace; goes with the namespace |
 | `Event minosd-system/*` | Kubernetes | records about the objects above, and in the manage mode the agent's record of each step of an apply on a machine (its reason is the state, its message the machine, the state and the reason) and of each agent update (its message the image before and after); expire after the cluster's time to live for Events, an hour by default, and go with the namespace |
@@ -232,7 +232,7 @@ used at all: the cluster is then treated as one without a record.
 | Object | Created by | What it is for |
 |---|---|---|
 | `Namespace minosd-system` | attach | holds everything else attach creates; enforces the Pod Security Standard "restricted" |
-| `Deployment.apps minosd-system/minosd-agent` | attach | the agent: one pod, non-root, read-only root filesystem, no capabilities. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself. In the manage mode its pod also tolerates a cordoned node (`node.kubernetes.io/unschedulable`, `NoSchedule`, as a DaemonSet pod does), so that after the upgrade of the machine it runs on, which goes last with its node cordoned, it comes back to that machine and the request is finished; the observe Deployment tolerates nothing |
+| `Deployment.apps minosd-system/minosd-agent` | attach | the agent: two pods, non-root, read-only root filesystem, no capabilities; the one that holds the agent's Lease reports and the other stands by. Rolling update, the new pod before an old one goes; the two placed on different machines and on control planes first when the scheduler can (preferences, read only when a pod is placed: nothing spreads them again later); both modes tolerate a control plane's taint `node-role.kubernetes.io/control-plane`. No PodDisruptionBudget. In the manage mode `manage.yaml` writes it again with the manage image and `--mode=manage`, and the agent may change the image of its own container, and nothing else of it, to the hub's manage image of the same repository, pinned by digest, when the owner asks through the hub, and only to a release of the manage agent newer than its own, by a signature the agent checks itself. In the manage mode its pod also tolerates a cordoned node (`node.kubernetes.io/unschedulable`, `NoSchedule`, as a DaemonSet pod does), so that after the upgrade of the machine it runs on, which goes last with its node cordoned, it can come back to that machine and the request is finished; the observe Deployment tolerates no cordon |
 | `RoleBinding.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: gives the Role below to the agent's service account |
 | `Role.rbac.authorization.k8s.io minosd-system/minosd-agent-manage` | attach | only in the manage mode, from `manage.yaml`, which the owner applies: lets the agent create Events in this namespace, its record of each step of an apply on a machine and of an agent update, and get and patch its own Deployment, by its name: the rule covers the whole Deployment, and the agent's code changes only the image of its container, to the hub's manage image, a signed release newer than its own; nothing else |
 | `NetworkPolicy.networking.k8s.io minosd-system/minosd-agent` | attach | allows no connection into the agent's pod: its list of rules is written out empty, and attach reads it back. It does not limit connections out |
@@ -250,7 +250,7 @@ used at all: the cluster is then treated as one without a record.
 | `ServiceAccount minosd-system/minosd-agent` | attach | the Kubernetes identity of the agent |
 | `ConfigMap minosd-system/minosd-attach-record` | attach | the record of `minosctl attach --apply`: the form in which the configuration of every control plane machine held the Talos feature before attach. Detach puts each machine back to it, then removes it; it stays, with the namespace, while a machine could not be put back. It holds no key, certificate or token |
 | `ReplicaSet.apps minosd-system/minosd-agent-*` | Kubernetes | made for the Deployment, as `minosd-agent-<hash>`. Detach knows it by that generated name together with the labels attach's Deployment gives the agent's pods and `pod-template-hash` equal to the hash in the name. It deletes it after the Deployment and waits until it is gone, also when nothing owns it any more. Any other ReplicaSet whose name begins with `minosd-agent-` is not attach's and is left |
-| `Pod minosd-system/minosd-agent-*` | Kubernetes | the agent's pod, made for the Deployment, as `minosd-agent-<hash>-<5 characters>`. Detach knows it as it knows the ReplicaSet, deletes it after the Deployment and waits until it is gone, also when nothing owns it any more. Any other pod whose name begins with `minosd-agent-` is not attach's and is left |
+| `Pod minosd-system/minosd-agent-*` | Kubernetes | the agent's pods (two; three for a moment during a rollout), made for the Deployment, as `minosd-agent-<hash>-<5 characters>`. Detach knows them as it knows the ReplicaSet, deletes them after the Deployment and waits until they are gone, also when nothing owns them any more. Any other pod whose name begins with `minosd-agent-` is not attach's and is left |
 | `ConfigMap minosd-system/kube-root-ca.crt` | Kubernetes | made in every namespace; goes with the namespace |
 | `ServiceAccount minosd-system/default` | Kubernetes | made in every namespace; goes with the namespace |
 | `Event minosd-system/*` | Kubernetes | records about the objects above, and in the manage mode the agent's record of each step of an apply on a machine (its reason is the state, its message the machine, the state and the reason) and of each agent update (its message the image before and after); expire after the cluster's time to live for Events, an hour by default, and go with the namespace |
@@ -608,7 +608,7 @@ mode:
   of its own, and cannot create, replace or delete it.
 - **In the observe mode the agent's Kubernetes account can create
   nothing.** The Secret for its
-  own key and certificate for the hub and the Lease that keeps one pod
+  own key and certificate for the hub and the Lease that keeps one of its two pods
   working at a time are created by `agent.yaml` too, the Secret empty and
   the Lease held by nobody. The Role `minosd-agent` allows `get` and
   `update` on those two objects by their names, and `get` on its own
@@ -1346,10 +1346,10 @@ namespace does not go.
   agent's Secret gets an owner reference whose name is written as lines of
   a listing that name a ClusterRole, a Namespace and a ConfigMap of the
   test's own as attach's; after detach all three must be there, unchanged.
-  Then the agent's pod is held by a finalizer and its Deployment and
-  ReplicaSet are deleted without it (with two of the forms so that the pod
-  runs on and names no owner, with the others so that it names a
-  ReplicaSet that is gone): detach must say that the agent may be running
+  Then each of the agent's two pods is held by a finalizer and their
+  Deployment and ReplicaSet are deleted without them (with two of the
+  forms so that the pods run on and name no owner, with the others so that
+  they name a ReplicaSet that is gone): detach must say that the agent may be running
   and end with an error, with everything else of attach removed and the
   Talos configuration back. The test has also put objects of a hub, with
   the labels of the hub's chart, into `minosd-system`, and two workloads
@@ -1400,9 +1400,19 @@ namespace does not go.
   agent observed and holds it against what `talosctl` and `kubectl` read
   directly: the machines with their addresses and roles, the Talos version
   of each, the kubelet's and the Kubernetes version, readiness, the health
-  after `talosctl health` passed, and the number of etcd members. Then it
-  deletes the agent's pod: the hub must not show the cluster detached (a
-  restart says no goodbye) until a new pod reports. Then `minosctl
+  after `talosctl health` passed, and the number of etcd members. Then the
+  agent's Deployment must be two pods of a rolling update, both running,
+  on different machines. Then it deletes the pod that holds the agent's
+  Lease at least five times, at least twice on each machine (cordoning
+  the holder's machine for the delete in the observe mode, so that the
+  replacement goes to the other one): the hub must never show the cluster
+  detached (a restart says no goodbye), and must show a report of the
+  new holder within 15 seconds of each delete. With `make
+  stand-e2e-drain`, a worker that runs one of the agent's pods is then
+  rebooted with `talosctl reboot --drain`: the reboot must not wait on the
+  agent's pods, the hub must show the cluster connected throughout, a
+  report must come within two minutes of the reboot, and the two pods
+  must run again. Then `minosctl
   detach` runs with the record file, the hub must show the cluster
   detached within 30 seconds of its end (the agent's goodbye), and the
   checks of
