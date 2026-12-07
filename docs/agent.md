@@ -1143,7 +1143,10 @@ observe image says neither and takes no offer of either kind.
   minutes and 15 seconds for each member of the cluster for what it
   created or changed, but Secrets and ConfigMaps, to be ready
   (`manifestsNotApplied`, `manifestsNotReady`); the whole sync is bounded
-  to ten minutes and 15 seconds a member. The report's `manifests` carries the step's state,
+  to ten minutes and 15 seconds a member. The library's wait for the CRDs
+  and ClusterRoles it applies first does not heed that bound, nor the end
+  of the agent's Lease: the sync can end up to five minutes later, reading
+  those objects in that time and writing nothing. The report's `manifests` carries the step's state,
   the control plane and a word; in step mode the run pauses before it. A
   call-off before it begins skips it; once begun it runs to its end; a
   takeover runs it again. A sync that fails ends the request `failed`

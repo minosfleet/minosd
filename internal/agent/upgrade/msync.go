@@ -104,7 +104,11 @@ func (r *run) manifestsDue() bool {
 // syncManifests is the run's last step. The step mode pauses before it as
 // before a machine; the pause after the first worker does not. A call-off
 // before it begins skips it; once begun it runs to its end, bounded by
-// SyncTimeout and SyncPerNode for each member, unless the fence ends first. Each control plane is read
+// SyncTimeout and SyncPerNode for each member, unless the fence ends first.
+// Neither bound reaches the library's wait for the CRDs and ClusterRoles
+// it applied first (it waits on a context of its own, up to five
+// minutes): the sync can end that much after the bound or the fence,
+// reading those objects and writing nothing. Each control plane is read
 // again to run the target in every component before its Manifest
 // resources are read; one that renders kube-proxy at another version, or
 // whose resources cannot be read, is passed over for the next, since
