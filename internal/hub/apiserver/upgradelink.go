@@ -679,7 +679,7 @@ var machineUpgradeReasons = map[string]bool{
 	// A Kubernetes request's.
 	"controlPlanesFirst": true, "configUnread": true, "imageNotSet": true, "imagePinned": true, "imageNotBuilt": true,
 	"tryPending": true, "configChanged": true, "configLocked": true, "applyRefused": true, "tryRolledBack": true,
-	"rollbackNotSeen": true, "apiServerBehind": true,
+	"rollbackNotSeen": true, "apiServerBehind": true, "rolledBackEarly": true, "rollbackUnconfirmed": true,
 	"removedFlagsInUse": true, "removedKubeletFlagsInUse": true, "removedApisInUse": true, "preCheckUnread": true,
 	"manifestsOutsideSync": true, "manifestsUnread": true, "manifestsDiffer": true,
 	"imageRepositoryNotChecked": true, "imageNotFound": true, "imageRegistryUnreachable": true, "imageSignatureMissing": true,

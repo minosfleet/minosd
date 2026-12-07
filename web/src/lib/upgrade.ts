@@ -628,6 +628,8 @@ const MACHINE_REASON: Record<string, string> = {
   applyRefused: "Talos refused the change",
   tryRolledBack: "a health gate did not pass, and Talos took the change back",
   rollbackNotSeen: "the change was not seen kept or taken back",
+  rolledBackEarly: "the change could not run, and the agent put the configuration from before back at once",
+  rollbackUnconfirmed: "the change could not run, and the configuration from before was not seen back",
   apiServerBehind: "a control plane's API server is older than the version",
   removedFlagsInUse: "a control-plane component uses a flag the version removes",
   removedKubeletFlagsInUse: "a kubelet uses a flag the version removes",
@@ -783,7 +785,16 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
   if (ended && (m.reason === "cordoning" || m.reason === "uncordonFailed") && m.state !== "done") {
     return { says: "Its node may still be cordoned. Give it back once you have checked it.", commands: n ? [`kubectl uncordon ${n}`] : [] };
   }
-  if (ended && drained && m.state === "failed" && (m.reason === "tryRolledBack" || m.reason === "rollbackNotSeen")) {
+  if (ended && m.state === "failed" && m.reason === "rollbackUnconfirmed") {
+    // Talos refused the agent's apply of the configuration from before, and
+    // on some Talos lines that refusal also ends the try's timer.
+    const uncordon = drained && n ? [`kubectl uncordon ${n}`] : [];
+    return {
+      says: "It may still run the change that could not run, with nothing left to take it back. Check what it runs, and apply its configuration from before with talosctl apply-config." + (drained ? " Its node stays cordoned until you give it back." : ""),
+      commands: [...t("get staticpodstatus"), ...t("service kubelet"), ...uncordon],
+    };
+  }
+  if (ended && drained && m.state === "failed" && (m.reason === "tryRolledBack" || m.reason === "rollbackNotSeen" || m.reason === "rolledBackEarly")) {
     // A worker's only change is its kubelet, made on a cordoned node; a
     // control plane may have failed on a static pod, before any cordon.
     if (m.controlPlane) {
