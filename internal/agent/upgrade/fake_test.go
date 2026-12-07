@@ -109,6 +109,7 @@ type cluster struct {
 	// how many members; syncBound the time the last one was given.
 	syncCPs, syncNodes []int
 	syncBound          time.Duration
+	checkBound         time.Duration
 	syncWord           Reason
 	syncWords          map[string]Reason
 	checkWord          Reason

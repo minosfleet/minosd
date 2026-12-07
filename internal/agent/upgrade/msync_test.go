@@ -384,3 +384,88 @@ func TestNoManifestsNoKubernetesUpgrade(t *testing.T) {
 		t.Fatalf("end %q (%q), tries %v", rep.End, rep.Refused, c.tries())
 	}
 }
+
+// The check before any machine is bounded as reads are, by the cluster's
+// size: a control plane or a pre-check that does not answer refuses the
+// request in that time and changes nothing.
+func TestTheCheckBeforeTheRunIsBounded(t *testing.T) {
+	c := newKubeCluster(3, 2, k8sFrom)
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.End != "" {
+		t.Fatalf("end %q (%q)", rep.End, rep.Refused)
+	}
+	// Three control planes, five members, two more reads: ten reads.
+	if want := 10 * DefaultReadTimeout; c.checkBound <= want-time.Second || c.checkBound > want {
+		t.Errorf("the check was given %v, want %v", c.checkBound, want)
+	}
+
+	c = newKubeCluster(1, 1, k8sFrom)
+	e := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
+		cfg.ReadTimeout = 20 * time.Millisecond
+		cfg.Manifests = hangingCheck{fms{c}}
+	})
+	done := make(chan Report, 1)
+	go func() { done <- e.Run(context.Background(), kreq(k8sTo), Control{}) }()
+	select {
+	case rep := <-done:
+		if rep.End != EndRefused || rep.Refused != ReasonManifestsUnread {
+			t.Errorf("end %q (%q)", rep.End, rep.Refused)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a check that does not answer held the run")
+	}
+	if len(c.syncs) != 0 {
+		t.Errorf("synced %v", c.syncs)
+	}
+}
+
+type hangingCheck struct{ fms }
+
+func (hangingCheck) Check(ctx context.Context, _, _ string, _, _ []string) Reason {
+	<-ctx.Done()
+	return ReasonManifestsUnread
+}
+
+// A sync begun ends with the fence: its context is the run's to-the-end
+// one, which the fence ends, so a sync waiting on Kubernetes stops there
+// and the step ends failed.
+func TestTheFenceEndsABegunSync(t *testing.T) {
+	c := newKubeCluster(1, 0, k8sFrom)
+	fence, lose := context.WithCancel(context.Background())
+	defer lose()
+	ended := make(chan bool, 1)
+	e := kubeEngine(t, c, "10.0.0.10", func(cfg *Config) {
+		cfg.Manifests = fenceInSync{fms{c}, lose, ended}
+	})
+	done := make(chan Report, 1)
+	go func() { done <- e.Run(fence, kreq(k8sTo), Control{Fence: fence}) }()
+	select {
+	case rep := <-done:
+		if !<-ended {
+			t.Error("the sync's context did not end with the fence")
+		}
+		if manifestsOf(rep) != "failed/manifestsNotApplied 10.0.0.10" {
+			t.Errorf("end %q, %s", rep.End, manifestsOf(rep))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the fence did not end the sync")
+	}
+}
+
+type fenceInSync struct {
+	fms
+	lose  func()
+	ended chan bool
+}
+
+func (f fenceInSync) Sync(ctx context.Context, node, target string, cps []string, nodes int) Reason {
+	f.lose()
+	select {
+	case <-ctx.Done():
+		f.ended <- true
+		return ReasonManifestsNotApplied
+	case <-time.After(5 * time.Second):
+		f.ended <- false
+		return ""
+	}
+}

@@ -537,3 +537,50 @@ func TestNewSilencesTheLibrariesLoggers(t *testing.T) {
 		t.Errorf("after New the standard logger wrote %q and klog %q", std.String(), kl.String())
 	}
 }
+
+// The apply runs with talosctl upgrade-k8s's options: it adopts objects
+// that carry no inventory annotation (a cluster bootstrapped before the
+// inventory, or an object made by hand under the same name) and refuses
+// those another inventory owns; it stages ConfigMaps and Secrets first.
+func TestTheApplyTakesTalosctlsOptions(t *testing.T) {
+	h := newHarness(t, "v1.37.2")
+	var got []ssa.ApplyOptions
+	made := h.s.manager
+	h.s.manager = func(ctx context.Context) (Manager, error) {
+		m, err := made(ctx)
+		return optsOf{m, &got}, err
+	}
+	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3); why != "" {
+		t.Fatalf("sync: %q", why)
+	}
+	if len(got) != 1 {
+		t.Fatalf("%d applies", len(got))
+	}
+	o := got[0]
+	if o.InventoryPolicy != ssa.InventoryPolicyAdoptIfNoInventory {
+		t.Errorf("inventory policy %v", o.InventoryPolicy)
+	}
+	if o.WaitTimeout != applyWait {
+		t.Errorf("wait %v", o.WaitTimeout)
+	}
+	if _, ok := o.CustomStageKinds[schema.GroupKind{Kind: "ConfigMap"}]; !ok || len(o.CustomStageKinds) != 2 {
+		t.Errorf("stages %v", o.CustomStageKinds)
+	}
+	if _, ok := o.CustomStageKinds[schema.GroupKind{Kind: "Secret"}]; !ok {
+		t.Errorf("stages %v", o.CustomStageKinds)
+	}
+	if o.Force || o.NoPrune {
+		t.Errorf("force %v, no prune %v", o.Force, o.NoPrune)
+	}
+}
+
+// optsOf records the options of each apply.
+type optsOf struct {
+	Manager
+	got *[]ssa.ApplyOptions
+}
+
+func (m optsOf) Apply(ctx context.Context, objs []*unstructured.Unstructured, ops ssa.ApplyOptions) ([]ssa.Change, error) {
+	*m.got = append(*m.got, ops)
+	return m.Manager.Apply(ctx, objs, ops)
+}
