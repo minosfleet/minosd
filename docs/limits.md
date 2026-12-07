@@ -69,7 +69,10 @@ built.
   too: the kubelet is not known to be healthy
   ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)). Reports of an agent of
   an earlier release carry no number, and the hub takes them in the order
-  they come, as that release did.
+  they come, as that release did. A step-mode Kubernetes request taken
+  over by a new agent session once every machine is done pauses before
+  the manifests sync and shows it `pending`, though the earlier session
+  may have begun it: the resume runs the sync again.
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),
   [ADR-0011](adr/0011-sidero-link.md)).

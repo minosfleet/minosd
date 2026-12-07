@@ -426,7 +426,10 @@ and the drain above. The observe image holds none of it
   request ends. A pause asked while a step runs lets it end whole. Nothing
   in the agent ends a pause by time; a new session that takes a paused
   request over pauses again before its first step, after finishing one it
-  finds under way.
+  finds under way. A session that takes over, in step mode, a Kubernetes
+  request whose machines are all done pauses before the manifests sync
+  and shows it `pending`, even when the session taken over had begun it;
+  the resume runs it again from the start.
 - **The fence.** A run changes no machine from 90 seconds after the last
   report the hub took was sent, until the hub takes another; at once when
   the session the request was given in is over, or this pod loses the

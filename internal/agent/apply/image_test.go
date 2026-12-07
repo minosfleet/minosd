@@ -169,3 +169,53 @@ func TestProxyOn(t *testing.T) {
 		t.Error("a configuration with no v1alpha1 and no kube-proxy document was read")
 	}
 }
+
+// A kube-proxy field that is not set is set by BuildImage, as the upgrade
+// engine sets it, on the configuration Talos generates for each line with
+// that field taken out: the v1alpha1 field (1.13) or the KubeProxyConfig
+// document's (1.14). The result loads and says the image.
+func TestBuildImageSetsAnUnsetKubeProxy(t *testing.T) {
+	line := "kube-proxy:v" + constants.DefaultKubernetesVersion
+	want := "registry.k8s.io/kube-proxy:v99.0.1"
+	for _, v := range []string{"1.13", "1.14"} {
+		t.Run(v, func(t *testing.T) {
+			gen := string(node(t, v, machine.TypeControlPlane, ""))
+			var kept []string
+			cut := 0
+			for _, l := range strings.SplitAfter(gen, "\n") {
+				if strings.Contains(l, "image:") && strings.Contains(l, line) {
+					cut++
+					continue
+				}
+				kept = append(kept, l)
+			}
+			if cut != 1 {
+				t.Fatalf("%d kube-proxy image lines in the generated configuration", cut)
+			}
+			raw := []byte(strings.Join(kept, ""))
+			if got, err := ImageOf(raw, ImageProxy); err != nil || got != "" {
+				t.Fatalf("the field taken out reads %q %v", got, err)
+			}
+			if on, err := ProxyOn(raw); err != nil || !on {
+				t.Fatalf("kube-proxy on: %v %v", on, err)
+			}
+			out, err := BuildImage(raw, ImageProxy, want)
+			if err != nil {
+				t.Fatalf("an unset kube-proxy was not set: %v", err)
+			}
+			if got, _ := ImageOf(out, ImageProxy); got != want {
+				t.Errorf("set to %q", got)
+			}
+			for _, other := range []string{ImageAPIServer, ImageControllerManager, ImageScheduler, ImageKubelet} {
+				a, _ := ImageOf(raw, other)
+				b, _ := ImageOf(out, other)
+				if a != b {
+					t.Errorf("%s moved too", other)
+				}
+			}
+			if _, err := configloader.NewFromBytes(out); err != nil {
+				t.Errorf("the result does not load: %v", err)
+			}
+		})
+	}
+}
