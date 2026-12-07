@@ -80,12 +80,46 @@ const maxKernelRelease = 64
 
 // StaticPodStatus is what is read of one static pod: its id, as Talos
 // names the resource ("<namespace>/<pod name>"), whether its Ready
-// condition is true, and the images of its containers. Nothing else of the
-// status is read, its messages and reasons least of all.
+// condition is true, the images of its containers, and of each container
+// the few facts that say it cannot start (Containers). Nothing else of the
+// status is read, its messages least of all; a waiting reason only when it
+// is one of the closed list below.
 type StaticPodStatus struct {
 	ID     string
 	Ready  bool
 	Images []string
+	// Containers are the pod's containers, in the order of Images. They
+	// stay in the agent: no snapshot carries them.
+	Containers []ContainerStatus
+}
+
+// ContainerStatus is what is read of one container of a static pod.
+type ContainerStatus struct {
+	Image string
+	// Restarts is the kubelet's restart count of the container.
+	Restarts int
+	// Waiting is the reason the container waits, only when it is one of
+	// the Waiting* words below; "" for any other reason or none.
+	Waiting string
+	// LastFailed says that the container's last termination ended with an
+	// exit code that is not 0. The code itself is not kept.
+	LastFailed bool
+}
+
+// The waiting reasons a container's status keeps: the kubelet's words for
+// a container that cannot start. Any other reason is dropped where the
+// status is read.
+const (
+	WaitingCrashLoop         = "CrashLoopBackOff"
+	WaitingRunContainerError = "RunContainerError"
+	WaitingInvalidImageName  = "InvalidImageName"
+	WaitingErrImageNeverPull = "ErrImageNeverPull"
+)
+
+// waitingKept is the closed list of waiting reasons a container's status
+// keeps.
+var waitingKept = map[string]bool{
+	WaitingCrashLoop: true, WaitingRunContainerError: true, WaitingInvalidImageName: true, WaitingErrImageNeverPull: true,
 }
 
 // Member is a machine of the cluster.
@@ -335,15 +369,55 @@ func (t *talosClient) MachineConfig(ctx context.Context, node string) ([]byte, e
 
 // podStatus is the part of a pod's status the agent reads. Talos keeps the
 // whole status of the pod as Kubernetes reports it; everything else in it,
-// messages and reasons included, is never decoded.
+// messages included, is never decoded.
 type podStatus struct {
 	Conditions []struct {
 		Type   string `json:"type"`
 		Status string `json:"status"`
 	} `json:"conditions"`
 	ContainerStatuses []struct {
-		Image string `json:"image"`
+		Image        string `json:"image"`
+		RestartCount int32  `json:"restartCount"`
+		State        struct {
+			Waiting *struct {
+				Reason string `json:"reason"`
+			} `json:"waiting"`
+		} `json:"state"`
+		LastState struct {
+			Terminated *struct {
+				ExitCode int32 `json:"exitCode"`
+			} `json:"terminated"`
+		} `json:"lastState"`
 	} `json:"containerStatuses"`
+}
+
+// decodePodStatus is the agent's reading of a static pod's status, given as
+// JSON: the condition Ready, and per container its image, restart count,
+// a waiting reason of the closed list, and whether its last termination
+// failed.
+func decodePodStatus(id string, raw []byte) (StaticPodStatus, error) {
+	var st podStatus
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return StaticPodStatus{}, errors.New("observe: a static pod status cannot be read")
+	}
+	s := StaticPodStatus{ID: id}
+	for _, c := range st.Conditions {
+		if c.Type == "Ready" {
+			s.Ready = c.Status == "True"
+		}
+	}
+	for _, c := range st.ContainerStatuses {
+		s.Images = append(s.Images, c.Image)
+		cs := ContainerStatus{Image: c.Image, Restarts: int(max(c.RestartCount, 0))}
+		if w := c.State.Waiting; w != nil && waitingKept[w.Reason] {
+			cs.Waiting = w.Reason
+		}
+		if t := c.LastState.Terminated; t != nil && t.ExitCode != 0 {
+			cs.LastFailed = true
+		}
+		s.Containers = append(s.Containers, cs)
+	}
+	return s, nil
 }
 
 func (t *talosClient) StaticPodStatuses(ctx context.Context, node string) ([]StaticPodStatus, error) {
@@ -357,18 +431,9 @@ func (t *talosClient) StaticPodStatuses(ctx context.Context, node string) ([]Sta
 		if err != nil {
 			return nil, errors.New("observe: a static pod status cannot be read")
 		}
-		var st podStatus
-		if err := json.Unmarshal(raw, &st); err != nil {
-			return nil, errors.New("observe: a static pod status cannot be read")
-		}
-		s := StaticPodStatus{ID: r.Metadata().ID()}
-		for _, c := range st.Conditions {
-			if c.Type == "Ready" {
-				s.Ready = c.Status == "True"
-			}
-		}
-		for _, c := range st.ContainerStatuses {
-			s.Images = append(s.Images, c.Image)
+		s, err := decodePodStatus(r.Metadata().ID(), raw)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, s)
 	}
