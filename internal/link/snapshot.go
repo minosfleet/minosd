@@ -225,6 +225,7 @@ func (as *assemblies) grow(clusterID string, a *assembly, n int64) bool {
 type chunkAnswer struct {
 	refusal Refusal // H0
 	fenced  bool    // H2.1, H2.2
+	over    bool    // fenced because this process took the session's hand-over (S17)
 	last    bool    // H2.3: a chunk of the snapshot published last
 	stale   bool    // H2.4
 	mark    int64
@@ -250,10 +251,10 @@ func (a chunkAnswer) comparable(keyGeneration string) bool {
 // decided says whether a rule has answered.
 func (a chunkAnswer) decided() bool { return a.refusal != "" || a.fenced || a.last || a.stale }
 
-// holdChunk holds a chunk against the record, on the view of the store
+// holdChunkRecord holds a chunk against the record, on the view of the store
 // that q gives: H2.0 to H2.4. withPrevious asks for what the view holds as
 // well, when the chunk is a last one that may be held against it.
-func holdChunk(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *linkv1alpha1.SnapshotChunkRequest, withPrevious bool) (chunkAnswer, error) {
+func holdChunkRecord(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *linkv1alpha1.SnapshotChunkRequest, withPrevious bool) (chunkAnswer, error) {
 	var a chunkAnswer
 	var err error
 	// H2.0 (H0).
@@ -309,19 +310,19 @@ func holdChunk(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *
 	return a, nil
 }
 
-// holdChunk holds a chunk against the record as the function holdChunk
-// does, and then against the hand-over: a chunk of an epoch this
+// holdChunk holds a chunk against the record (holdChunkRecord), and then
+// against the hand-over: a chunk of an epoch this
 // process took a HandOver for is Fenced although the store still names
 // that epoch (S17, callSession). Every other answer of the rules, the
 // acknowledgement of a late copy and Stale included, is a sign of life of
 // the session, which a session handed over no longer gives.
 func (s *Server) holdChunk(ctx context.Context, q store.Queries, id pki.AgentIdentity, req *linkv1alpha1.SnapshotChunkRequest, withPrevious bool) (chunkAnswer, error) {
-	a, err := holdChunk(ctx, q, id, req, withPrevious)
+	a, err := holdChunkRecord(ctx, q, id, req, withPrevious)
 	if err != nil || a.refusal != "" || a.fenced {
 		return a, err
 	}
 	if s.sessions.handedOver(id.ClusterID, int64(req.GetEpoch())) {
-		return chunkAnswer{fenced: true}, nil
+		return chunkAnswer{fenced: true, over: true}, nil
 	}
 	return a, nil
 }
@@ -695,7 +696,7 @@ func (s *Server) answerHeld(ctx context.Context, held chunkAnswer, id pki.AgentI
 		return nil, s.refusedError(ctx, held.refusal, id.ClusterID, remote), true
 	case held.fenced:
 		s.refused(RefusedFenced)
-		s.log.InfoContext(ctx, "link: a chunk was answered Fenced: it is not of the active session", "reason", string(RefusedFenced), "cluster", id.ClusterID, "remote", remote)
+		s.log.InfoContext(ctx, "link: a chunk was answered Fenced: "+fencedWhy(held.over), "reason", string(RefusedFenced), "cluster", id.ClusterID, "remote", remote)
 		return &linkv1alpha1.SnapshotChunkResponse{Reply: &linkv1alpha1.SnapshotChunkResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil, true
 	case held.last:
 		// The snapshot published last is this session's too once it is

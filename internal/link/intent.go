@@ -79,9 +79,19 @@ func (s *Server) unimplemented() error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("not implemented"))
 }
 
-func (s *Server) fencedIntent(ctx context.Context, what, clusterID, remote string) {
+func (s *Server) fencedIntent(ctx context.Context, what, clusterID, remote string, over bool) {
 	s.refused(RefusedFenced)
-	s.log.InfoContext(ctx, "link: "+what+" was answered Fenced: it is not of the active session", "reason", string(RefusedFenced), "cluster", clusterID, "remote", remote)
+	s.log.InfoContext(ctx, "link: "+what+" was answered Fenced: "+fencedWhy(over), "reason", string(RefusedFenced), "cluster", clusterID, "remote", remote)
+}
+
+// fencedWhy is why a call of a session was answered Fenced, for the log:
+// its session is not the active one, or it is the active session in the
+// store and this process took its hand-over (S17).
+func fencedWhy(over bool) string {
+	if over {
+		return "its session was handed over"
+	}
+	return "it is not of the active session"
 }
 
 // intent answers an Intent of the verified identity: its own cluster's
@@ -101,6 +111,7 @@ func (s *Server) intent(ctx context.Context, id pki.AgentIdentity, req *linkv1al
 	var (
 		refusal Refusal
 		fenced  bool
+		over    bool
 		set     *linkv1alpha1.ClusterIntent
 		texts   []string
 		layers  bool
@@ -112,7 +123,7 @@ func (s *Server) intent(ctx context.Context, id pki.AgentIdentity, req *linkv1al
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		var err error
 		set, texts, layers = nil, nil, false
-		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		set, texts, layers, err = read(ctx, q, id.ClusterID)
@@ -124,7 +135,7 @@ func (s *Server) intent(ctx context.Context, id pki.AgentIdentity, req *linkv1al
 	case refusal != "":
 		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
 	case fenced:
-		s.fencedIntent(ctx, "a read of the intent", id.ClusterID, remote)
+		s.fencedIntent(ctx, "a read of the intent", id.ClusterID, remote, over)
 		return &linkv1alpha1.IntentResponse{Reply: &linkv1alpha1.IntentResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
 	s.sessions.hear(id.ClusterID, heard{epoch: int64(req.GetEpoch()), at: s.now()})
@@ -219,13 +230,14 @@ func (s *Server) intentReportAnswer(ctx context.Context, id pki.AgentIdentity, r
 	var (
 		refusal  Refusal
 		fenced   bool
+		over     bool
 		changed  bool
 		announce func()
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		changed, announce = false, nil
-		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		changed, announce, err = write(ctx, q)
@@ -239,7 +251,7 @@ func (s *Server) intentReportAnswer(ctx context.Context, id pki.AgentIdentity, r
 	case refusal != "":
 		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
 	case fenced:
-		s.fencedIntent(ctx, "a comparison", id.ClusterID, remote)
+		s.fencedIntent(ctx, "a comparison", id.ClusterID, remote, over)
 		return &linkv1alpha1.IntentReportResponse{Reply: &linkv1alpha1.IntentReportResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
 	s.sessions.hear(id.ClusterID, heard{epoch: int64(req.GetEpoch()), at: now})

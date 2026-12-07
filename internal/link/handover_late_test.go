@@ -237,21 +237,91 @@ func TestAHelloAfterTheHandOverForgetsIt(t *testing.T) {
 	s.fenced("a chunk of the epoch handed over", a.id, chunkOf(e, "s1", "snap-b", 1, 1, 1, member("10.0.0.1", true)))
 }
 
-// A Hello that is answered Busy grants nothing and forgets no hand-over;
-// a hand-over Fenced (of another session) marks nothing.
-func TestOnlyATakenHandOverMarksAndOnlyAGrantForgets(t *testing.T) {
+// Only a taken hand-over marks its epoch: one Fenced (of an older epoch,
+// or of the active epoch on another stream) marks nothing, and the active
+// session's calls are still taken after it. A taken one fences that epoch
+// and the next pod is granted at once.
+func TestOnlyATakenHandOverMarks(t *testing.T) {
 	s := newStand(t)
 	a, e := s.joined("cl-1", "s1")
 	e2 := s.granted("the stream's second Hello", a.id, "s1")
 	if resp, reason := s.handOver(a.id, e, "s1"); reason != "" || resp.GetFenced() == nil {
 		t.Fatalf("a hand-over of the older epoch: %v, refused %q; want Fenced", resp, reason)
 	}
-	s.acked("a chunk of the active session after a refused hand-over", a.id, chunkOf(e2, "s1", "snap-a", 0, 1, 1, member("10.0.0.1", true)))
+	if resp, reason := s.handOver(a.id, e2, "s2"); reason != "" || resp.GetFenced() == nil {
+		t.Fatalf("a hand-over of the active epoch on another stream: %v, refused %q; want Fenced", resp, reason)
+	}
+	s.acked("a chunk of the active session after the refused hand-overs", a.id, chunkOf(e2, "s1", "snap-a", 0, 1, 1, member("10.0.0.1", true)))
 	s.busy("another stream", a.id, "s2")
-	// Taken, then a Hello of another stream: granted at once.
 	if resp, reason := s.handOver(a.id, e2, "s1"); reason != "" || resp.GetHandedOver() == nil {
 		t.Fatalf("the hand-over: %v, refused %q", resp, reason)
 	}
 	s.fenced("a chunk of the epoch handed over", a.id, chunkOf(e2, "s1", "snap-b", 1, 1, 1, member("10.0.0.1", true)))
 	s.granted("the next pod", a.id, "s2")
+}
+
+// A goodbye of the session handed over is a late call of it like any
+// other: Fenced, no goodbye recorded or announced, the attachment as it
+// was. It does not end the hand-over either: a later chunk of that epoch
+// is still Fenced, and the next pod is granted at once.
+func TestAGoodbyeAfterTheHandOverIsFenced(t *testing.T) {
+	s := newStand(t)
+	a, e := s.joined("cl-1", "s1")
+	s.acked("a snapshot", a.id, chunkOf(e, "s1", "snap-a", 0, 1, 1, member("10.0.0.1", true)))
+	s.setAttachment("cl-1", "connected")
+	told, goodbyes := s.left(), s.goodbyes()
+	if resp, reason := s.handOver(a.id, e, "s1"); reason != "" || resp.GetHandedOver() == nil {
+		t.Fatalf("the hand-over: %v, refused %q", resp, reason)
+	}
+	s.advance(time.Second)
+	s.still("a goodbye after the hand-over", a.id, func() {
+		if resp, reason := s.leave(a.id, e, "s1"); reason != "" || resp.GetFenced() == nil {
+			t.Errorf("a goodbye of the epoch handed over: %v, refused %q; want Fenced", resp, reason)
+		}
+	})
+	if got := s.attachment("cl-1"); got != "connected" || len(*told) != 0 || *goodbyes != 0 {
+		t.Errorf("after the goodbye: attachment %q, %d announcements, %d goodbyes; want connected, none, none", got, len(*told), *goodbyes)
+	}
+	s.still("a chunk after the goodbye", a.id, func() {
+		s.fenced("a chunk of the epoch handed over, after the goodbye", a.id, chunkOf(e, "s1", "snap-b", 1, 1, 1, member("10.0.0.1", true)))
+	})
+	s.granted("the next pod", a.id, "s2")
+}
+
+// A chunk of the session handed over that is below the mark of its
+// stream is Fenced, not answered Stale: Stale would be a sign of life.
+func TestAStaleChunkAfterTheHandOverIsFenced(t *testing.T) {
+	s := newStand(t)
+	a, e := s.joined("cl-1", "s1")
+	s.acked("a snapshot at 5", a.id, chunkOf(e, "s1", "snap-a", 5, 1, 1, member("10.0.0.1", true)))
+	if resp, reason := s.handOver(a.id, e, "s1"); reason != "" || resp.GetHandedOver() == nil {
+		t.Fatalf("the hand-over: %v, refused %q", resp, reason)
+	}
+	s.advance(time.Second)
+	s.still("a chunk below the mark after the hand-over", a.id, func() {
+		s.fenced("a chunk below the mark, of the epoch handed over", a.id, chunkOf(e, "s1", "snap-old", 3, 1, 1, member("10.0.0.1", true)))
+	})
+	s.granted("the next pod", a.id, "s2")
+}
+
+// The binding is held first (H0): a binding revoked after the hand-over is
+// told Revoked, not Fenced, by a chunk, a poll and a goodbye.
+func TestARevokedBindingAfterTheHandOverIsRevoked(t *testing.T) {
+	s := newStand(t)
+	s.withUpgrades()
+	a, _ := s.joined("cl-1", "s1")
+	e := s.helloAll(a.id, "s1")
+	if resp, reason := s.handOver(a.id, e, "s1"); reason != "" || resp.GetHandedOver() == nil {
+		t.Fatalf("the hand-over: %v, refused %q", resp, reason)
+	}
+	s.revokeBinding("cl-1")
+	if resp, reason, _ := s.chunk(a.id, chunkOf(e, "s1", "snap-b", 1, 1, 1, member("10.0.0.1", true))); reason != RefusedRevoked {
+		t.Errorf("a chunk: %v, refused %q; want %q", resp, reason, RefusedRevoked)
+	}
+	if resp, reason, err := s.poll(a.id, e, "s1"); reason != RefusedRevoked {
+		t.Errorf("a poll: %v, refused %q, %v; want %q", resp, reason, err, RefusedRevoked)
+	}
+	if resp, reason := s.leave(a.id, e, "s1"); reason != RefusedRevoked {
+		t.Errorf("a goodbye: %v, refused %q; want %q", resp, reason, RefusedRevoked)
+	}
 }
