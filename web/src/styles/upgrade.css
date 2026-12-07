@@ -62,6 +62,17 @@
 
 /* An upgrade's page: what a stopped upgrade left, with its commands. */
 .mr .phase th { text-align: left; }
+.um .w-ust { width: 150px; }
+.um .sw .spin { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+/* A machine's steps: a chip each, its mark in a slot of its own so that a
+   chip keeps its width as it changes. */
+.cs { display: flex; flex-wrap: wrap; gap: 4px; }
+.cs .c { display: inline-flex; align-items: center; font: 11.5px var(--mono); border: 1px solid var(--line-2); border-radius: var(--r); padding: 0 6px 0 2px; color: var(--fg-3); white-space: nowrap; }
+.cs .c > i { display: inline-grid; place-items: center; width: 13px; font-style: normal; }
+.cs .c .spin { width: 8px; height: 8px; border-width: 2px; }
+.cs .c.done { color: var(--ok); border-color: var(--ok-line); }
+.cs .c.now { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
+.cs .c.fail { color: var(--err); border-color: var(--err-line); }
 .fhint.ufoot { margin: 0; padding: 10px 16px; }
 .left { display: grid; gap: 14px; padding: 12px 16px; }
 .left p { margin: 0 0 6px; }

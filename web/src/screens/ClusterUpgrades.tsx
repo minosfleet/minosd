@@ -36,9 +36,11 @@ import { ago, count, plural, utc } from "../lib/format";
 import {
   kindName,
   leftOn,
+  liveMachines,
+  machineChips,
   machineMark,
   machineReasonWords,
-  machineStep,
+  machineState,
   manifestsLeft,
   manifestsMark,
   pausedWords,
@@ -46,6 +48,7 @@ import {
   requestMark,
   requestReasonWords,
   requestWhy,
+  runningWords,
   stepWords,
   type UpgradeAction,
   upgradeBlocked,
@@ -251,14 +254,43 @@ function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[
   const ws = reached.filter((m) => !m.controlPlane);
   const at = r.pauseAfterEachStep ? "one at a time, a pause after each" : r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace(/%$/, " %")} at once` : "one at a time";
   return [
-    { title: "Control planes, one at a time", ms: cps },
-    { title: "First worker, alone", ms: ws.slice(0, 1) },
+    { title: r.kind === "kubernetes" && cps.length > 1 ? "Control planes, one at a time, kubelets last" : "Control planes, one at a time", ms: cps },
+    { title: pausesOf(r) === "first" ? "First worker, then a pause" : "First worker, alone", ms: ws.slice(0, 1) },
     { title: `Workers, ${at}`, ms: ws.slice(1) },
     { title: "Not chosen", ms: r.machines.filter((m) => m.state === "notChosen") },
   ].filter((g) => g.ms.length > 0);
 }
 
-const dotOf: Record<string, string> = { ok: "ok", crit: "crit", warn: "crit", acc: "now", off: "" };
+/** The columns of the machines' table, after the phases' rows. */
+const COLS = 6;
+
+/** A machine's steps as chips: done in green with a tick, the current one with a spinner, a failed one in red, the rest grey; each keeps its place so that nothing moves as they change. */
+function Chips({ chips }: { chips: { name: string; state: string }[] }) {
+  if (!chips.length) {
+    return <span data-row>–</span>;
+  }
+  return (
+    <span className="cs" data-row>
+      {chips.map((c) => (
+        <span key={c.name} className={`c ${c.state}`}>
+          <i aria-hidden="true">{c.state === "done" ? "✓" : c.state === "fail" ? "✕" : c.state === "now" ? <span className="spin" /> : ""}</i>
+          {c.name}
+          {c.state !== "todo" && <span className="vh">, {c.state === "now" ? "now" : c.state === "fail" ? "failed" : "done"}</span>}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A state word, with a spinner while the agent is at work on it. */
+function StateWord({ tone, word, live }: { tone: string; word: string; live: boolean }) {
+  return (
+    <b className={`sw ${tone}`}>
+      {live && <span className="spin" aria-hidden="true" />}
+      {word}
+    </b>
+  );
+}
 
 /** The last step of a Kubernetes request, under the machines: its state, why, and the control plane its manifests came from. */
 function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: string; name: string | undefined; open: boolean }) {
@@ -272,16 +304,11 @@ function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: stri
   return (
     <>
       <tr className="phase">
-        <th colSpan={5} scope="colgroup">
+        <th colSpan={COLS} scope="colgroup">
           Bootstrap manifests, after every machine
         </th>
       </tr>
       <tr className={live ? "now" : tone === "crit" ? "bad" : undefined}>
-        <td className="ic">
-          <span className={`dot ${live ? "now" : (dotOf[tone] ?? "")}`} aria-hidden="true">
-            {tone === "ok" ? "✓" : tone === "crit" ? "✕" : ""}
-          </span>
-        </td>
         <td className="host">
           <b data-row>{name ?? "–"}</b>
           <span className="mono dim" data-row>
@@ -289,9 +316,17 @@ function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: stri
             {from}
           </span>
         </td>
+        <td>
+          <span className="dim" data-row>
+            cluster
+          </span>
+        </td>
         <td className="rsn">
-          <b className={`sw ${tone}`}>{word}</b>
+          <StateWord tone={tone} word={word} live={live} />
           {why && <span className={tone === "crit" ? "wy crit" : "wy dim"}> {why}</span>}
+        </td>
+        <td>
+          <Chips chips={[{ name: "sync", state: s.state === "done" ? "done" : live ? "now" : tone === "crit" ? "fail" : "todo" }]} />
         </td>
         <td className="mono">
           <span data-row>{s.state === "done" ? to : "–"}</span>
@@ -341,7 +376,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   const canResume = mayAct && paused;
   const canRest = mayAct && r.pauseAfterEachStep;
   const next = paused && r.nextStep ? stepWords(r.nextStep, name(r.nextStep)) : undefined;
-  const at = r.machines.find((m) => machineStep(m.state) !== "");
+  const at = liveMachines(r)[0];
   const left = useMemo(
     () =>
       r.machines.flatMap((m) => {
@@ -350,7 +385,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
       }),
     [r, hosts, byAddress, open],
   );
-  const line = stateLine(r, at ? name(at) : undefined, next);
+  const line = stateLine(r, at ? name(at) : undefined, next, name);
   const chosen = r.machineIds?.length;
   const finish = manifestsLeft(r);
   const ms = r.manifests;
@@ -403,7 +438,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
       )}
       <section className="panel prog" aria-label="Progress" ref={head} tabIndex={-1}>
         <div className="hd">
-          {pr.n > 0 && (
+          {pr.n > 0 && r.state !== "running" && (
             <b className="big" data-row>
               {r.state === "done" ? `Done on ${plural(pr.n, "machine")}` : `${count(pr.done)} of ${count(pr.n)} done`}
             </b>
@@ -430,59 +465,65 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
             ) : (
               <table className="t mr um" aria-label="Machines, in the order the agent takes them">
                 <colgroup>
-                  <col className="w-ic" />
                   <col className="w-host" />
+                  <col className="w-role" />
+                  <col className="w-ust" />
                   <col />
                   <col className="w-ver" />
                   <col className="w-took" />
                 </colgroup>
-                <thead className="vh">
+                <thead>
                   <tr>
-                    <th>State</th>
                     <th>Machine</th>
-                    <th>Step</th>
-                    <th>Version</th>
-                    <th>Time</th>
+                    <th>Role</th>
+                    <th>State</th>
+                    <th>Steps</th>
+                    <th>{kube ? "Kubelet" : "Talos"}</th>
+                    <th>Took</th>
                   </tr>
                 </thead>
                 <tbody>
                   {phases(r).map((g) => (
                     <Fragment key={g.title}>
                       <tr className="phase">
-                        <th colSpan={5} scope="colgroup">
+                        <th colSpan={COLS} scope="colgroup">
                           {g.title}
                         </th>
                       </tr>
                       {g.ms.map((m) => {
-                        const [tone, word] = machineMark(m.state);
-                        const step = machineStep(m.state);
-                        const live = open && step !== "";
+                        const st = machineState(m, r);
                         const isNext = paused && r.nextStep?.machine === m.machine;
-                        const why = isNext && next ? `next: ${next}` : step || machineReasonWords(m.reason);
+                        // The step is in the chips and the line above; the reason is said once the agent is not at work on it.
+                        const why = isNext && next ? `next: ${next}` : st.live ? "" : machineReasonWords(m.reason);
                         const shown = name(m);
                         return (
-                          <tr key={m.machine} className={live ? "now" : tone === "crit" || tone === "warn" ? "bad" : undefined}>
-                            <td className="ic">
-                              <span className={`dot ${live ? "now" : (dotOf[tone] ?? "")}`} aria-hidden="true">
-                                {tone === "ok" ? "✓" : tone === "crit" || tone === "warn" ? "✕" : ""}
-                              </span>
-                            </td>
+                          <tr key={m.machine} className={st.live ? "now" : st.tone === "crit" || st.tone === "warn" ? "bad" : undefined}>
                             <td className="host">
                               <b data-row>{shown}</b>
-                              <span className="mono dim" data-row>
-                                {shown !== m.machine ? `${m.machine} · ` : ""}
+                              {shown !== m.machine && (
+                                <span className="mono dim" data-row>
+                                  {m.machine}
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <span className="dim" data-row>
                                 {m.controlPlane ? "control plane" : "worker"}
                               </span>
                             </td>
                             <td className="rsn">
-                              <b className={`sw ${tone}`}>{word}</b>
-                              {why && <span className={tone === "crit" ? "wy crit" : "wy dim"}> {why}</span>}
+                              <StateWord {...st} />
+                              {why && <span className={st.tone === "crit" ? "wy crit" : "wy dim"}> {why}</span>}
+                            </td>
+                            <td>
+                              <Chips chips={machineChips(m, r)} />
                             </td>
                             <td className="mono">
                               <span data-row>{m.state === "done" ? `${m.fromVersion ? `${m.fromVersion} → ` : ""}${r.toVersion}` : m.state === "alreadyAt" ? r.toVersion : (m.fromVersion ?? "–")}</span>
                             </td>
                             <td className="tm">
-                              <span data-row>{m.endedAt ? took(m.startedAt, m.endedAt) || "–" : live && m.startedAt ? clock(underFor(m.startedAt, now)) : "–"}</span>
+                              {/* A control plane that waits for its kubelet is not at work: its clock stops (the contract keeps no time for where it stopped). */}
+                              <span data-row>{m.endedAt ? took(m.startedAt, m.endedAt) || "–" : st.live && m.startedAt ? clock(underFor(m.startedAt, now)) : "–"}</span>
                             </td>
                           </tr>
                         );
@@ -556,7 +597,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
 }
 
 /** What the request does now, first; next is the step a paused request runs on Continue, in words. */
-function stateLine(r: UpgradeRequest, on: string | undefined, next: string | undefined): { tone: string; text: string } {
+function stateLine(r: UpgradeRequest, on: string | undefined, next: string | undefined, name: (m: MachineUpgradeProgress) => string): { tone: string; text: string } {
   if (upgradeOpen(r) && r.cancelRequested) {
     return { tone: "warn", text: on ? `Stopping: the agent ends ${on}, then begins no other machine.` : "Stopping: the agent begins no other machine." };
   }
@@ -566,7 +607,7 @@ function stateLine(r: UpgradeRequest, on: string | undefined, next: string | und
     case "sent":
       return { tone: "", text: r.kind === "kubernetes" ? "The agent took it: it checks the path, each machine's Talos and the images' signatures first." : "The agent took it: it checks the path and the installer's signature first." };
     case "running":
-      return { tone: "", text: (on ? `On ${on}.` : "Running.") + (r.pauseAfterEachStep ? " It pauses after this step." : "") };
+      return { tone: "", text: runningWords(r, name) + (r.pauseAfterEachStep ? " It pauses after this step." : "") };
     case "paused":
       return { tone: "warn", text: pausedWords(r, next) };
     case "done":

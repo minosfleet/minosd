@@ -1026,7 +1026,9 @@ describe("the word budget of upgrading", () => {
     // machine; a pause between steps says the cluster is whole and what
     // Continue runs; a Kubernetes request done by an older agent, what is
     // left to finish; one the agent synced, nothing.
-    list: 37, pending: 51, running: 59, paused: 64, done: 51, failed: 108, stopped: 114, "step-paused": 80, "k-step-paused": 89, "k-done": 77, "k-done-synced": 77,
+    // The machines' table names its columns and each machine's role, as
+    // the chosen mock-up of the running page does.
+    list: 37, pending: 51, running: 69, paused: 70, done: 57, failed: 114, stopped: 120, "step-paused": 86, "k-step-paused": 97, "k-done": 85, "k-done-synced": 77,
   };
   const manage = { ...alpha, apply: "onRequest", attachment: { ...alpha.attachment, mode: "manage" } };
   const mu = (addr: string, id: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: addr, machineId: id, controlPlane: true, state, fromVersion: "v1.14.5", startedAt: now, ...extra });

@@ -1040,9 +1040,10 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
 
   // The agent's reports arrive over the event stream: the machine it is on, its step.
   await step("take");
-  await expect(line).toHaveText("On prod-us-ml-cp-1.");
+  await expect(line).toHaveText("prod-us-ml-cp-1: pulling and installing, no reboot yet. 0 of 14 machines done.");
   const machines = page.getByRole("table", { name: "Machines, in the order the agent takes them" });
-  await expect(machines.locator("tbody tr.now")).toContainText("pulling and installing");
+  await expect(machines.locator("tbody tr.now")).toContainText("running");
+  await expect(machines.locator("tbody tr.now .c.now")).toContainText("install");
   await page.getByRole("button", { name: "Stop after this machine" }).click();
   await expect(line).toContainText("Stopping");
   await expect(page.getByRole("button", { name: "Stop after this machine" })).toHaveCount(0);
