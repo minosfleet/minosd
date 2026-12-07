@@ -564,7 +564,7 @@ function stateLine(r: UpgradeRequest, on: string | undefined, next: string | und
     case "pending":
       return { tone: "", text: "Waiting for the agent to take it." };
     case "sent":
-      return { tone: "", text: r.kind === "kubernetes" ? "The agent took it: it checks the path and each machine's Talos first." : "The agent took it: it checks the path and the installer's signature first." };
+      return { tone: "", text: r.kind === "kubernetes" ? "The agent took it: it checks the path, each machine's Talos and the images' signatures first." : "The agent took it: it checks the path and the installer's signature first." };
     case "running":
       return { tone: "", text: (on ? `On ${on}.` : "Running.") + (r.pauseAfterEachStep ? " It pauses after this step." : "") };
     case "paused":

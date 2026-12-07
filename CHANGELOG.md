@@ -83,7 +83,7 @@ Each release upgrades in place from the previous one. Every version has
 - The console upgrades Kubernetes as well as Talos: the upgrade wizard
   asks what to upgrade first, offers the Kubernetes versions the hub
   gives, says which checks the agent runs (removed APIs and flags on a
-  minor step) and what nobody in minosd checks (the images' signatures),
+  minor step, and the images' signatures),
   and leaves out the options of a Talos upgrade. Its Options
   step chooses the pauses: none, after the first worker, or after every
   step. An upgrade's page has Pause after this machine (after this step
@@ -203,9 +203,8 @@ Each release upgrades in place from the previous one. Every version has
   `configLocked`, `applyRefused`, `tryRolledBack`, `rollbackNotSeen`,
   `apiServerBehind`. A machine's `fromVersion` in such a request is its
   lowest Kubernetes version. Objects of APIs the version removes are not
-  checked (the upgrade targets' `notChecked` said the agent would), nor
-  are the images' signatures: in the manage mode whoever controls the hub
-  can now also move a cluster's control-plane static pods, kube-proxy
+  checked (the upgrade targets' `notChecked` said the agent would). In the
+  manage mode whoever controls the hub can now also move a cluster's control-plane static pods, kube-proxy
   field and kubelets to a newer Kubernetes version of the same or the next
   minor, restarting them and draining nodes. A try left pending by a lost
   Lease is judged at its own field: kept by the same pod, waited out and
@@ -232,8 +231,22 @@ Each release upgrades in place from the previous one. Every version has
   missing, does not verify, is another identity's or names another image
   `imageSignatureMissing`, `imageSignatureInvalid`, `imageSignerOther` or
   `imageSignatureOtherImage`, which end the request `signatureRefused`.
-  There is no override; `talosctl upgrade-k8s` upgrades such a cluster.
-  The seven words are new values of the machine reasons' open enum.
+  Every distinct image the plan names is checked, also a field already at
+  the target, and a field's change applies only an image the check
+  passed; a call-off during the check ends the request `canceled`; every
+  answer of a registry is cut at 128 KiB whatever size it says. There is
+  no override; `talosctl upgrade-k8s` upgrades such a cluster. The seven
+  words are new values of the machine reasons' open enum. What this
+  proves: the request names only the five upstream repositories and each
+  tag resolves upstream to a digest the project signed. It does not tie
+  what a machine pulls to that digest: the machine pulls the tag, through
+  its configuration's registry mirrors (which an apply request in the
+  manage mode can change) and Talos's `ImageVerificationConfig`, off by
+  default. A signature binds a digest, not a version, so an older signed
+  image served under the new tag passes, and the static pods' gates read
+  only the image's name. Every takeover checks again: a registry away
+  then ends a half-done rollout refused. The upgrade targets' `notChecked`
+  `imageSignatures` is now the agent's.
 
 ### Upgrade notes
 

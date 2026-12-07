@@ -1276,7 +1276,12 @@ enum UpgradeNotChecked {
    */
   removedFlags,
 
-  /** Kind kubernetes: the signatures of the Kubernetes images. Checked by nobody in minosd. */
+  /**
+   * Kind kubernetes: the signatures of the Kubernetes images the request sets. The agent checks
+   * them before any machine changes: each image of its own repository on registry.k8s.io or
+   * ghcr.io/siderolabs/kubelet, its tag resolved to a digest signed by the project's release
+   * identity, and refuses the request otherwise. An agent of an earlier release does not check them.
+   */
   imageSignatures,
 }
 
@@ -1319,9 +1324,9 @@ model UpgradeTargets {
 
   /**
    * What the hub does not check, so that a client says so instead of showing them as passed: for
-   * kind talos installer and disruptionBudgets; for kind kubernetes removedApis, removedFlags and
-   * disruptionBudgets (the agent checks them; removed APIs and flags on a minor step) and
-   * imageSignatures (nobody does).
+   * kind talos installer and disruptionBudgets; for kind kubernetes removedApis, removedFlags,
+   * imageSignatures and disruptionBudgets (the agent checks them; removed APIs and flags on a minor
+   * step).
    */
   notChecked: UpgradeNotChecked[];
 }

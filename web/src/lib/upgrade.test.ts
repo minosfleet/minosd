@@ -69,13 +69,13 @@ describe("the words of each closed list", () => {
       "Talos supports it: The Talos of 3 machines does not support Kubernetes v1.38.1: upgrade Talos first.",
     );
   });
-  it("what the hub does not check: each has its words and who checks it; removed APIs and flags are the agent's", () => {
+  it("what the hub does not check: each has its words and who checks it; removed APIs, flags and image signatures are the agent's", () => {
     for (const k of Object.values(UpgradeNotChecked)) {
       expect(notCheckedRow(k).says, k).not.toBe("Not checked by the hub.");
     }
     expect(notCheckedRow("removedApis")).toEqual({ by: "AGENT", name: "Removed APIs", says: "Checked on a minor step." });
     expect(notCheckedRow("removedFlags")).toEqual({ by: "AGENT", name: "Removed flags", says: "Checked on a minor step." });
-    expect(notCheckedRow("imageSignatures").by).toBe("NOT CHECKED");
+    expect(notCheckedRow("imageSignatures")).toEqual({ by: "AGENT", name: "Image signatures", says: "Checked by the agent before any machine changes." });
     expect(notCheckedRow("installer").by).toBe("AGENT");
   });
   it("counts the machines a reason is about", () => {

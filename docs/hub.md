@@ -1895,11 +1895,11 @@ whether the Talos of every machine supports the version (`supported`,
 rebooted), and `agent` also needs the agent's word for this kind
 (`agentCannotUpgradeKubernetes`). `notChecked` names
 `disruptionBudgets`, which hold the agent's drain when the request drains,
-and `removedApis`, `removedFlags` and `imageSignatures`, which nobody in
-minosd checks: objects of APIs the version removes (the agent has no right
-to list every kind of object), flags of the configuration that the version
-removed, and the signatures of the Kubernetes images. `talosctl upgrade-k8s
---to <version> --dry-run` shows the first two.
+and `removedApis`, `removedFlags` and `imageSignatures`, which the agent
+checks before any machine changes: objects of APIs the version removes and
+flags of the configuration that it removed (on a minor step, as `talosctl
+upgrade-k8s --to <version> --dry-run` does), and the signatures of the
+Kubernetes images the request sets (see [agent.md](agent.md)).
 
 ## A cluster's settings
 

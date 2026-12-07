@@ -1070,8 +1070,10 @@ observe image says neither and takes no offer of either kind.
   (`preCheckUnread`), and a step the library does not know is `pathRefused`.
 - **The images' signatures**, last of the checks before any machine
   changes ([ADR-0116](adr/0116-kubernetes-image-signatures.md)). Every
-  image the request sets (each field whose image changes) must be of its
-  field's repository: `registry.k8s.io/kube-apiserver`,
+  distinct image the plan names, a field already at the target included
+  (at a takeover it may run under a try the session would keep; a
+  kube-proxy field at the target is what the sync rolls out), must be of
+  its field's repository: `registry.k8s.io/kube-apiserver`,
   `registry.k8s.io/kube-controller-manager`,
   `registry.k8s.io/kube-scheduler`, `registry.k8s.io/kube-proxy`, and
   `ghcr.io/siderolabs/kubelet` (with or without `-fat` or `-slim`);
@@ -1095,10 +1097,21 @@ observe image says neither and takes no offer of either kind.
   image: `imageSignatureOtherImage`. These refuse the request
   `signatureRefused`; the others `refused`. A registry that does not
   answer is asked again every five seconds for up to a minute, each check
-  bounded to 30 seconds, then refuses `imageRegistryUnreachable`. Every
-  read is anonymous and bounded in size. There is no override: the hub
-  relays the request, and could send one. The log names the field, the
-  machine and the word, never the image or anything of a signature.
+  bounded to 30 seconds, then refuses `imageRegistryUnreachable`; a
+  call-off during the check ends it `canceled`. Every read is anonymous
+  and every answer of a registry is cut at 128 KiB, whatever size it says.
+  A field's change applies only an image this run's check passed. Each
+  takeover checks again, so a registry or its signatures away then ends a
+  rollout that is half done (the request ends refused, its word in
+  `refusedBecause`; the machines done stay done). There is no override:
+  the hub relays the request, and could send one. The log names the
+  field, the machine and the word, never the image or anything of a
+  signature. What the check proves is that the upstream tag names a
+  digest the project signed; what a machine then pulls is the tag,
+  through the registry mirrors of its configuration (which the manage
+  mode's apply can change) and Talos's `ImageVerificationConfig`; a
+  signature binds a digest, not a version, and the static pods' gates
+  read only the image's name.
 - **Per machine**, control planes one at a time and each whole, a first
   worker alone, workers in batches, the agent's own machine last: the
   target's images are pulled (`pullingImages`; a control plane's into the
@@ -1215,8 +1228,7 @@ observe image says neither and takes no offer of either kind.
     `talosctl upgrade-k8s --to <version> --manifests-no-prune`.
 - **The end.** A request that moved every machine and synced the manifests
   ends `done`: nothing is left for `talosctl upgrade-k8s --to <version>`,
-  whose dry run shows no difference. The signatures of the Kubernetes
-  images are not checked.
+  whose dry run shows no difference.
 - **Nothing of a configuration leaves the agent**, as for an apply: the
   engine keeps the configurations it tried in memory only, and its log and
   reports carry the machine, the field and a word of the closed list. The
