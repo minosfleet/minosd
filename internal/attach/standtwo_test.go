@@ -85,14 +85,20 @@ func (r *twoPodsRun) list() []twoPod {
 func (r *twoPodsRun) running(what string) []twoPod {
 	r.t.Helper()
 	for deadline := time.Now().Add(twoPodsPlaced); ; time.Sleep(2 * time.Second) {
-		var up []twoPod
+		var up, live []twoPod
 		all := r.list()
 		for _, p := range all {
+			// A pod that ended (its machine rebooted under it: an upgrade
+			// earlier in the run) stays listed as Succeeded or Failed and
+			// runs nothing.
+			if p.phase != "Succeeded" && p.phase != "Failed" {
+				live = append(live, p)
+			}
 			if p.phase == "Running" && p.ready && !p.going {
 				up = append(up, p)
 			}
 		}
-		if len(up) == 2 && len(all) == 2 {
+		if len(up) == 2 && len(live) == 2 {
 			return up
 		}
 		if time.Now().After(deadline) {
