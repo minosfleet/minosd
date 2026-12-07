@@ -673,7 +673,12 @@ func (r *run) kubeComponents(ctx context.Context, en *entry) bool {
 // changed.
 func (r *run) pull(ctx context.Context, en *entry) bool {
 	e := r.e
-	r.set(en, func(s *MachineStep) { s.State = PullingImages })
+	if !en.imagesDone {
+		// A control plane in its kubelet's turn, its static pods moved,
+		// keeps saying it waits for its kubelet: the page shows no step
+		// it has passed as come again.
+		r.set(en, func(s *MachineStep) { s.State = PullingImages })
+	}
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
 		return r.fail(en, Failed, r.calledOffOr(ctx, ReasonPull))
@@ -840,11 +845,11 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 		if !e.cfg.Images.Same(before, again) {
 			return r.fail(en, Failed, ReasonConfigChanged)
 		}
+		// The field is tried: the report says it, also on a re-read.
+		r.set(en, func(s *MachineStep) { s.State = ch.c.state })
 		if ctx.Err() != nil || !r.live() {
 			return r.fail(en, Failed, ReasonCanceled)
 		}
-		// The field is tried: the report says it, also on a re-read.
-		r.set(en, func(s *MachineStep) { s.State = ch.c.state })
 		rec = &tried{field: ch.c.name, before: before, sent: sent, at: e.cfg.Now(), window: window, heartbeat: hb}
 		if ch.c == compKubelet {
 			// From the kubelet's try on, the node's cordon is given back
