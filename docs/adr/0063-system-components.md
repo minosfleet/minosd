@@ -102,3 +102,9 @@ running and healthy; healthy when none of that; unknown when the service
 was not read or its health check has not answered yet, and for a member
 no control plane names, or two do, or that an older agent reported. A
 learner is shown with its tag and judged the same way.
+
+Later (2026-12-07): the manage build of the agent reads `Manifests`, and
+`StaticPods` and `KubeletSpec` through the pre-checks of `talosctl upgrade-k8s`, to sync the bootstrap
+manifests at the end of a Kubernetes upgrade request
+([ADR-0115](0115-kubernetes-manifests-sync.md)); nothing of them leaves
+the cluster. The observe build still never reads them.
