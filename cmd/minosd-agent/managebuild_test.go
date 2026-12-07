@@ -5,21 +5,28 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/agent/msync"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/run"
 	"github.com/minosfleet/minosd/internal/agent/upgrade"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
+	authorizationv1 "k8s.io/api/authorization/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 )
 
 // The manage build makes the engine only inside a pod; outside one it says
@@ -231,5 +238,39 @@ func TestTheSyncRightsAreAskedForKubernetesOnly(t *testing.T) {
 		run.UpgradeControl{Report: func(linkclient.UpgradeProgress) {}})
 	if !opened {
 		t.Error("a Talos run was refused for the sync's rights")
+	}
+}
+
+// The rights of the sync are many reviews, asked one at a time through a
+// client with client-go's default rate limit: one ask of them all, as the
+// agent makes it, is answered within its bound by an API server that
+// allows every review at once.
+func TestTheSyncRightsAreReadWithinTheirBound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews" {
+			http.Error(w, "not a review", http.StatusNotFound)
+			return
+		}
+		// Every review is allowed; what it asks is not read.
+		review := authorizationv1.SelfSubjectAccessReview{Status: authorizationv1.SubjectAccessReviewStatus{Allowed: true}}
+		review.APIVersion, review.Kind = "authorization.k8s.io/v1", "SelfSubjectAccessReview"
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(&review)
+	}))
+	defer srv.Close()
+	client, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &upgrader{log: slog.New(slog.DiscardHandler), rightsPause: time.Millisecond}
+	asked := 0
+	start := time.Now()
+	err = u.rightsNow(context.Background(), func(ctx context.Context) error {
+		asked++
+		return nodes.AllowedOf(ctx, client, msync.Rights)
+	}, rightsBound(len(msync.Rights)))
+	if err != nil || asked != 1 {
+		t.Errorf("the sync's %d rights, all allowed: %v after %d asks and %s", len(msync.Rights), err, asked, time.Since(start).Round(time.Millisecond))
 	}
 }

@@ -105,12 +105,20 @@ func podFromEnv(getenv func(string) string) (nodes.Pod, error) {
 	return p, nil
 }
 
-// rightsRead bounds one question of the rights at the start of a run;
+// rightsRead bounds one question of the rights at the start of a run,
+// and rightsEach adds to it for every review the question asks: the
+// reviews go one at a time through a client that sends at most five
+// requests a second after its first ten (client-go's default), so the
+// sixty-odd reviews of the sync take about ten seconds by themselves.
 // rightsTries is how many times one that got no answer is asked.
 const (
 	rightsRead  = 10 * time.Second
+	rightsEach  = 250 * time.Millisecond
 	rightsTries = 3
 )
+
+// rightsBound bounds one question of n reviews.
+func rightsBound(n int) time.Duration { return rightsRead + time.Duration(n)*rightsEach }
 
 // upgrader is the manage build's run.Upgrader.
 type upgrader struct {
@@ -160,10 +168,10 @@ func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, c
 		// The rights are asked again: the ClusterRole may have gone since
 		// the Hello. A review that got no answer is asked again, at most
 		// rightsTries times; a refusal is a no at once.
-		if err := u.rightsNow(ctx, u.allowed); err != nil {
+		if err := u.rightsNow(ctx, u.allowed, rightsBound(len(nodes.Rights))); err != nil {
 			why = upgrade.ReasonRights
 		} else if offer.Kubernetes {
-			if u.syncAllowed == nil || u.rightsNow(ctx, u.syncAllowed) != nil {
+			if u.syncAllowed == nil || u.rightsNow(ctx, u.syncAllowed, rightsBound(len(msync.Rights))) != nil {
 				why = upgrade.ReasonRights
 			}
 		}
@@ -190,8 +198,8 @@ func controlOf(request string, ctl run.UpgradeControl) upgrade.Control {
 }
 
 // rightsNow asks for the rights, again after a pause while the review gets
-// no answer, at most rightsTries times.
-func (u *upgrader) rightsNow(ctx context.Context, allowed func(context.Context) error) error {
+// no answer, at most rightsTries times, each ask bounded by bound.
+func (u *upgrader) rightsNow(ctx context.Context, allowed func(context.Context) error, bound time.Duration) error {
 	pause := u.rightsPause
 	if pause <= 0 {
 		pause = 10 * time.Second
@@ -207,7 +215,7 @@ func (u *upgrader) rightsNow(ctx context.Context, allowed func(context.Context) 
 			case <-t.C:
 			}
 		}
-		actx, cancel := context.WithTimeout(ctx, rightsRead)
+		actx, cancel := context.WithTimeout(ctx, bound)
 		err = allowed(actx)
 		cancel()
 		if !errors.Is(err, nodes.ErrRightUnread) {
