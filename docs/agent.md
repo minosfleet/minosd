@@ -1032,9 +1032,14 @@ observe image says neither and takes no offer of either kind.
   not set is left alone); the change of each field is built once on the
   machine's configuration (`imageNotBuilt`); and the machine keeps what it
   runs: no try or staged change pending (`tryPending`). Every member runs
-  Talos 1.13 or later (`talosTooOld`), and the manifests a control plane
-  renders and the entries of Talos's inventory are of the kinds the sync
-  applies (`manifestsOutsideSync`, `manifestsUnread`; below). On a minor
+  Talos 1.13 or later (`talosTooOld`); every control plane gives its
+  manifests (`manifestsUnread`) and all render the same objects
+  (`manifestsDiffer`: Talos API access, for one, is a document of each
+  control plane's configuration, and one without it renders no
+  `serviceaccounts.talos.dev`); what they render and the entries of
+  Talos's inventory are of the kinds the sync applies, and what the sync
+  would prune holds no CustomResourceDefinition (`manifestsOutsideSync`;
+  below). On a minor
   step, the checks `talosctl upgrade-k8s` runs, through the same library:
   flags and admission plugins the version removes, on the control planes'
   static pods (`removedFlagsInUse`) and the kubelets
@@ -1133,9 +1138,14 @@ observe image says neither and takes no offer of either kind.
     from kube-proxy and CoreDNS, which restarts their pods.
   - A field Talos sets that was changed by hand (CoreDNS's `replicas`) is
     taken back to Talos's value; a field Talos does not set is left alone.
-  - The prune deletes what Talos no longer renders; with Talos API access
-    off that would include the CRD `serviceaccounts.talos.dev`, which an
-    attached cluster in the manage mode has on.
+  - The prune deletes what Talos no longer renders, never a
+    CustomResourceDefinition and nothing outside the sync's kinds: the
+    rendering of every control plane and the inventory are read again right
+    before the apply, and a prune of a CRD (`serviceaccounts.talos.dev`,
+    which Talos renders only where Talos API access is on), control planes
+    that render different objects (`manifestsDiffer`) or an inventory entry
+    of another kind or namespace refuse the sync before anything is applied;
+    the delete itself refuses such an object too.
 - **The end.** A request that moved every machine and synced the manifests
   ends `done`: nothing is left for `talosctl upgrade-k8s --to <version>`,
   whose dry run shows no difference. The signatures of the Kubernetes

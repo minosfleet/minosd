@@ -241,10 +241,11 @@ func (f fms) Check(_ context.Context, from, to string, cps, workers []string) Re
 	return f.c.checkWord
 }
 
-func (f fms) Sync(ctx context.Context, node, target string) Reason {
+func (f fms) Sync(ctx context.Context, node, target string, cps []string) Reason {
 	f.c.mu.Lock()
 	defer f.c.mu.Unlock()
 	f.c.syncs = append(f.c.syncs, node+" "+target)
+	f.c.syncCPs = append(f.c.syncCPs, len(cps))
 	if w, ok := f.c.syncWords[node]; ok {
 		return w
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -174,6 +175,9 @@ type harness struct {
 	inv  *fakeInv
 	logs bytes.Buffer
 	objs []*unstructured.Unstructured
+	// others are what the control planes other than 10.0.0.10 render;
+	// the same as objs when not set.
+	others map[string][]*unstructured.Unstructured
 	// checkErr is what the pre-checks end with; checked counts them.
 	checkErr error
 	checked  int
@@ -184,16 +188,20 @@ func newHarness(t *testing.T, tag string) *harness {
 	h := &harness{rm: &fakeRM{}, objs: rendered(tag)}
 	h.inv = &fakeInv{set: fluxobj.ObjMetadataSet{fluxobj.UnstructuredToObjMetadata(secret(oldSecret, oldValue))}}
 	h.s = &Syncer{log: slog.New(slog.NewJSONHandler(&h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
-	h.s.read = func(context.Context, string) ([]*unstructured.Unstructured, error) {
-		out := make([]*unstructured.Unstructured, 0, len(h.objs))
-		for _, o := range h.objs {
+	h.s.read = func(_ context.Context, node string) ([]*unstructured.Unstructured, error) {
+		objs := h.objs
+		if o, ok := h.others[node]; ok {
+			objs = o
+		}
+		out := make([]*unstructured.Unstructured, 0, len(objs))
+		for _, o := range objs {
 			out = append(out, o.DeepCopy())
 		}
 		return out, nil
 	}
 	h.s.inventory = func(context.Context) ([]fluxobj.ObjMetadata, error) { return h.inv.set, nil }
 	h.s.manager = func(context.Context) (Manager, error) {
-		return mgr{ssa.NewCustomManager(h.rm, func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
+		return mgr{ssa.NewCustomManager(holdDeletes(h.rm), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
 	}
 	h.s.checks = func(context.Context, *upgrade.Path, []string, []string) error { h.checked++; return h.checkErr }
 	return h
@@ -238,7 +246,7 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 
 	h := newHarness(t, "v1.37.2")
 	h.rm.diffRetry = true
-	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2"); why != "" {
+	if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil); why != "" {
 		t.Fatalf("the sync: %q\n%s", why, h.logs.String())
 	}
 	if len(h.rm.applied) != len(h.objs) || len(h.rm.deleted) != 1 || h.rm.waited == 0 || h.inv.written == 0 {
@@ -284,7 +292,7 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, "v1.37.2")
 			c.edit(h)
-			if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2"); why != c.want {
+			if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil); why != c.want {
 				t.Errorf("the word %q, want %q", why, c.want)
 			}
 			if c.want == agentupgrade.ReasonManifestsOutside || c.want == agentupgrade.ReasonProxyNotOnTarget || c.want == agentupgrade.ReasonManifestsUnread {
@@ -348,6 +356,120 @@ func TestTheCheckBeforeAnyMachine(t *testing.T) {
 	h.objs = nil
 	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsUnread {
 		t.Errorf("nothing rendered: %q", why)
+	}
+}
+
+// getRM is the fake resource manager whose Get finds the objects of live,
+// so that the library's prune deletes them.
+type getRM struct {
+	*fakeRM
+	live map[string]*unstructured.Unstructured
+}
+
+func (g getRM) Get(ctx context.Context, m fluxobj.ObjMetadata) (*unstructured.Unstructured, error) {
+	if o, ok := g.live[m.String()]; ok {
+		return o.DeepCopy(), nil
+	}
+	return g.fakeRM.Get(ctx, m)
+}
+
+// A control plane that renders less than another (one whose configuration
+// lacks the Talos API access document renders no Talos ServiceAccount
+// CRD), an inventory whose prune would delete a CRD, and an inventory that
+// changed after the check to hold an object outside the sync's kinds: each
+// is refused before anything is applied or deleted, by the check before
+// any machine and again by the sync right before its apply; and the
+// delete itself refuses a CRD and an object outside the kinds whatever
+// the library read.
+func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
+	cps := []string{"10.0.0.10", "10.0.0.11"}
+	ctx := context.Background()
+	crdOf := func(h *harness) *unstructured.Unstructured { return h.objs[5] }
+	withoutCRD := func(h *harness) []*unstructured.Unstructured { return slices.Clone(h.objs[:5]) }
+
+	// The second control plane renders no CRD.
+	h := newHarness(t, "v1.37.2")
+	h.others = map[string][]*unstructured.Unstructured{"10.0.0.11": withoutCRD(h)}
+	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsDiffer {
+		t.Errorf("the check, a control plane without the CRD: %q", why)
+	}
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsDiffer {
+		t.Errorf("the sync, another control plane without the CRD: %q", why)
+	}
+	// The first renders none: the sync from it is refused too.
+	h.others = map[string][]*unstructured.Unstructured{"10.0.0.10": withoutCRD(h)}
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsDiffer {
+		t.Errorf("the sync, its control plane without the CRD: %q", why)
+	}
+	// A control plane that does not answer: unread, not passed over.
+	h.s.read = func(_ context.Context, node string) ([]*unstructured.Unstructured, error) {
+		if node == "10.0.0.11" {
+			return nil, errors.New("unreachable")
+		}
+		return h.objs, nil
+	}
+	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsUnread {
+		t.Errorf("the check, a control plane that does not answer: %q", why)
+	}
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsUnread {
+		t.Errorf("the sync, a control plane that does not answer: %q", why)
+	}
+	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
+		t.Fatalf("applied %v, deleted %v", h.rm.applied, h.rm.deleted)
+	}
+
+	// Every control plane renders no CRD and the inventory holds it: the
+	// prune would delete it.
+	h = newHarness(t, "v1.37.2")
+	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(crdOf(h)))
+	h.objs = withoutCRD(h)
+	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsOutside {
+		t.Errorf("the check, a CRD to prune: %q", why)
+	}
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsOutside {
+		t.Errorf("the sync, a CRD to prune: %q", why)
+	}
+	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
+		t.Fatalf("a CRD to prune: applied %v, deleted %v", h.rm.applied, h.rm.deleted)
+	}
+
+	// The check passed; the inventory then gained an object of another
+	// namespace: the sync reads it again and refuses.
+	h = newHarness(t, "v1.37.2")
+	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != "" {
+		t.Fatalf("the check: %q", why)
+	}
+	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(obj("v1", "Secret", "prod", "db-password", nil)))
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps); why != agentupgrade.ReasonManifestsOutside {
+		t.Errorf("the sync, an inventory changed after the check: %q", why)
+	}
+	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
+		t.Fatalf("an inventory changed after the check: applied %v, deleted %v", h.rm.applied, h.rm.deleted)
+	}
+
+	// The delete itself: the library's apply, given an inventory that
+	// holds a CRD and a Secret of another namespace, both found, prunes
+	// neither and fails; the older token's Secret is still pruned.
+	h = newHarness(t, "v1.37.2")
+	foreign := obj("v1", "Secret", "prod", "db-password", nil)
+	live := map[string]*unstructured.Unstructured{}
+	for _, o := range []*unstructured.Unstructured{crdOf(h), foreign} {
+		m := fluxobj.UnstructuredToObjMetadata(o)
+		h.inv.set = append(h.inv.set, m)
+		live[m.String()] = o
+	}
+	m := ssa.NewCustomManager(holdDeletes(getRM{h.rm, live}), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})
+	_, err := m.Apply(ctx, withoutCRD(h), ssa.ApplyOptions{InventoryPolicy: ssa.InventoryPolicyAdoptAll})
+	if err == nil {
+		t.Error("the apply pruned with a refused delete and said nothing")
+	}
+	for _, d := range h.rm.deleted {
+		if strings.Contains(d, "serviceaccounts.talos.dev") || strings.Contains(d, "prod") {
+			t.Errorf("the delete went through: %v", h.rm.deleted)
+		}
+	}
+	if len(h.rm.deleted) != 1 || !strings.Contains(h.rm.deleted[0], oldSecret) {
+		t.Errorf("deleted %v, want the older token's Secret alone", h.rm.deleted)
 	}
 }
 

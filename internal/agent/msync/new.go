@@ -10,7 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fluxcd/cli-utils/pkg/kstatus/polling"
 	fluxobj "github.com/fluxcd/cli-utils/pkg/object"
+	fluxssa "github.com/fluxcd/pkg/ssa"
 	"github.com/go-logr/logr"
 	"github.com/siderolabs/go-kubernetes/kubernetes/manifests"
 	"github.com/siderolabs/go-kubernetes/kubernetes/ssa"
@@ -18,11 +20,16 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/restmapper"
 	"k8s.io/klog/v2"
+	crclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
@@ -97,9 +104,7 @@ func New(cfg Config) (*Syncer, error) {
 		}
 		return out, nil
 	}
-	s.manager = func(ctx context.Context) (Manager, error) {
-		return ssa.NewManager(ctx, kube, FieldManager, InventoryNamespace, InventoryName)
-	}
+	s.manager = func(ctx context.Context) (Manager, error) { return newManager(kube) }
 	s.checks = func(ctx context.Context, path *upgrade.Path, cps, workers []string) error {
 		c, err := openTalos(ctx, cfg.TalosConfig)
 		if err != nil {
@@ -113,6 +118,61 @@ func New(cfg Config) (*Syncer, error) {
 		return checks.Run(ctx)
 	}
 	return s, nil
+}
+
+// newManager is go-kubernetes's ssa.Manager made as its NewManager makes
+// it (the same discovery, mapper, clients, status poller, flux resource
+// manager as Talos's field manager, and Talos's inventory ConfigMap), but
+// with the resource manager held by guarded, which NewManager does not let
+// a caller do.
+func newManager(kube *rest.Config) (*ssa.Manager, error) {
+	httpClient, err := rest.HTTPClientFor(kube)
+	if err != nil {
+		return nil, errors.New("msync: no HTTP client can be made from the agent's account")
+	}
+	dc, err := discovery.NewDiscoveryClientForConfigAndClient(kube, httpClient)
+	if err != nil {
+		return nil, errors.New("msync: no discovery client can be made from the agent's account")
+	}
+	mapper := restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(dc))
+	kc, err := crclient.New(kube, crclient.Options{HTTPClient: httpClient, Mapper: mapper})
+	if err != nil {
+		return nil, errors.New("msync: no Kubernetes client can be made from the agent's account")
+	}
+	cs, err := kubernetes.NewForConfigAndClient(kube, httpClient)
+	if err != nil {
+		return nil, errors.New("msync: no Kubernetes client can be made from the agent's account")
+	}
+	rm := withGet{
+		ResourceManager: fluxssa.NewResourceManager(kc, polling.NewStatusPoller(kc, mapper, polling.Options{}), fluxssa.Owner{Field: FieldManager}),
+		client:          kc,
+		mapper:          mapper,
+	}
+	inventory := func(ctx context.Context) (ssa.Inventory, error) {
+		return ssa.GetInventory(ctx, cs, InventoryNamespace, InventoryName)
+	}
+	return ssa.NewCustomManager(holdDeletes(rm), inventory, httpClient, mapper), nil
+}
+
+// withGet is flux's resource manager with the Get by an object's identity
+// that go-kubernetes's manager asks of it (before it prunes an object).
+type withGet struct {
+	*fluxssa.ResourceManager
+	client crclient.Client
+	mapper meta.RESTMapper
+}
+
+func (r withGet) Get(ctx context.Context, m fluxobj.ObjMetadata) (*unstructured.Unstructured, error) {
+	mapping, err := r.mapper.RESTMapping(m.GroupKind)
+	if err != nil {
+		return nil, err
+	}
+	o := &unstructured.Unstructured{}
+	o.SetGroupVersionKind(mapping.GroupVersionKind)
+	if err := r.client.Get(ctx, crclient.ObjectKey{Namespace: m.Namespace, Name: m.Name}, o); err != nil {
+		return nil, err
+	}
+	return o, nil
 }
 
 // openTalos is a Talos client of the mounted credential; its errors say

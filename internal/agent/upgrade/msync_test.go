@@ -3,6 +3,7 @@ package upgrade
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -111,6 +112,19 @@ func TestTheSyncTakesTheNextControlPlaneOnTarget(t *testing.T) {
 	if got := manifestsOf(rep); got != "done/ 10.0.0.12" {
 		t.Errorf("manifests %s", got)
 	}
+	// Each sync holds the rendering it applies to every control plane's.
+	if fmt.Sprint(c.syncCPs) != "[3 3 3]" {
+		t.Errorf("control planes given to each sync: %v, want every one", c.syncCPs)
+	}
+	// Two control planes that render different objects: the sync stops
+	// there; another control plane's rendering is not tried.
+	c = newKubeCluster(3, 1, k8sFrom)
+	c.syncWords = map[string]Reason{"10.0.0.10": ReasonManifestsDiffer}
+	rep = kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.End != EndManifests || manifestsOf(rep) != "failed/manifestsDiffer 10.0.0.10" {
+		t.Errorf("control planes that differ: end %q, %s", rep.End, manifestsOf(rep))
+	}
+	eq(t, "syncs", c.syncs, []string{"10.0.0.10 " + k8sTo})
 
 	c = newKubeCluster(2, 1, k8sTo)
 	c.syncWords = map[string]Reason{"10.0.0.10": ReasonProxyNotOnTarget}
@@ -252,9 +266,9 @@ type callOffInSync struct {
 	cancel func()
 }
 
-func (f callOffInSync) Sync(ctx context.Context, node, target string) Reason {
+func (f callOffInSync) Sync(ctx context.Context, node, target string, cps []string) Reason {
 	f.cancel()
-	return f.fms.Sync(ctx, node, target)
+	return f.fms.Sync(ctx, node, target, cps)
 }
 
 // In the step mode the run pauses before the sync as before a step, and

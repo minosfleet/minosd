@@ -5688,8 +5688,9 @@ type UpgradeManifestsStep struct {
 	State string `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
 	// One word of the agent's closed list of the sync's reasons, or empty:
 	// noControlPlaneOnTarget, manifestsUnread, manifestsOutsideSync,
-	// proxyNotOnTarget, manifestsNotApplied, manifestsNotReady, canceled,
-	// halted, unexpected, rightsMissing, requestNotValid.
+	// manifestsDiffer, proxyNotOnTarget, manifestsNotApplied,
+	// manifestsNotReady, canceled, halted, unexpected, rightsMissing,
+	// requestNotValid.
 	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The address of the control plane whose Manifest resources were read,
 	// as in a snapshot; empty before one was.

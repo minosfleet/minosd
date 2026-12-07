@@ -54,12 +54,16 @@ already holds the cluster's secrets in memory there.
   the sync is reported failed or skipped, and an end `done` only with the
   sync done, or with none from an agent of an earlier release.
 - **Checks before any machine changes**, on every Kubernetes request: every
-  member runs Talos 1.13 or later (`talosTooOld`); the manifests a control
-  plane renders now and the entries of Talos's inventory are of the kinds
-  the sync applies (ConfigMap, Secret, ServiceAccount, Service, Deployment
-  and DaemonSet in `kube-system`; ClusterRole, ClusterRoleBinding and
-  CustomResourceDefinition), or the request is refused
-  `manifestsOutsideSync`; on a minor step the library's pre-checks pass
+  member runs Talos 1.13 or later (`talosTooOld`); every control plane
+  gives its manifests (`manifestsUnread`) and all render the same objects
+  by kind, namespace and name (`manifestsDiffer`); what they render and
+  the entries of Talos's inventory are of the kinds the sync applies
+  (ConfigMap, Secret, ServiceAccount, Service, Deployment and DaemonSet in
+  `kube-system`; ClusterRole, ClusterRoleBinding and
+  CustomResourceDefinition), and what the sync would prune holds no
+  CustomResourceDefinition, or the request is refused
+  `manifestsOutsideSync`. The sync reads all of it again right before its
+  apply and refuses the same way. On a minor step the library's pre-checks pass
   (`removedFlagsInUse`, `removedKubeletFlagsInUse`, `removedApisInUse`,
   `preCheckUnread`, or `pathRefused` for a step the library does not know).
   A patch step runs no pre-check.
@@ -105,9 +109,16 @@ already holds the cluster's secrets in memory there.
   (CoreDNS's `replicas`) is taken back to Talos's value; fields Talos does
   not set are left as they are.
 - **The prune** deletes what Talos's inventory holds and Talos no longer
-  renders. On a cluster whose Talos API access is off, that includes the
-  CRD `serviceaccounts.talos.dev` (an attached cluster in the manage mode
-  has the access on, and Talos renders it).
+  renders, never a CustomResourceDefinition: deleting one deletes every
+  object of its kind. Talos API access is a document of each control
+  plane's configuration, and Talos renders the CRD
+  `serviceaccounts.talos.dev` only where it is on; a control plane without
+  it would have the CRD, and every Talos ServiceAccount with the agent's own
+  credential, pruned. So the renderings of all control planes must be the
+  same (`manifestsDiffer` otherwise), a prune that would delete a CRD is
+  refused, and the delete the library calls refuses a CRD and anything
+  outside the sync's kinds as well. Such a cluster is synced by its owner
+  with `talosctl upgrade-k8s`.
 - A cluster with inline or extra manifests of other kinds or namespaces
   (a CNI installed that way, a Namespace) is refused before any machine;
   its owner upgrades it with `talosctl upgrade-k8s`.

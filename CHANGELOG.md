@@ -19,12 +19,16 @@ Each release upgrades in place from the previous one. Every version has
   The first sync brings everything Talos changed since the last one (a
   newer flannel image, for example, which restarts its pods), takes back
   fields Talos sets that were changed by hand (CoreDNS's replicas), and
-  deletes what Talos no longer renders.
+  deletes what Talos no longer renders, never a CustomResourceDefinition.
 - Before any machine changes, a Kubernetes request is refused when a
   member runs Talos older than 1.13 (`talosTooOld`), when the manifests or
   Talos's inventory hold objects of other kinds or namespaces than the
   sync applies (`manifestsOutsideSync`: an inline manifest of a CNI, for
-  one; upgrade such a cluster with `talosctl upgrade-k8s`), and, on a
+  one; upgrade such a cluster with `talosctl upgrade-k8s`), when the
+  sync would delete a CustomResourceDefinition (also
+  `manifestsOutsideSync`), when the control planes render different
+  objects (`manifestsDiffer`: one without the Talos API access document,
+  for one), and, on a
   minor step, when the target removes flags, admission plugins or API
   versions the cluster uses (`removedFlagsInUse`,
   `removedKubeletFlagsInUse`, `removedApisInUse`), the checks of

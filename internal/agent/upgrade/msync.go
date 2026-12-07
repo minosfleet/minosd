@@ -34,21 +34,24 @@ import (
 // Manifests runs a Kubernetes upgrade's pre-checks and its manifests sync.
 // Its words are closed lists; nothing Talos or Kubernetes says leaves it.
 type Manifests interface {
-	// Check holds the manifests of the first control plane that answers to
-	// what the sync applies, and runs the pre-checks of a minor step from
+	// Check holds the manifests of every control plane to one set of
+	// objects and to what the sync applies, and what the sync would prune
+	// to what it may delete, and runs the pre-checks of a minor step from
 	// the version from to the version to, on the machines named by their
 	// addresses: "" when all pass; ReasonManifestsOutside,
-	// ReasonManifestsUnread, ReasonRemovedFlags, ReasonRemovedKubeletFlags,
+	// ReasonManifestsUnread, ReasonManifestsDiffer, ReasonRemovedFlags, ReasonRemovedKubeletFlags,
 	// ReasonRemovedAPIs, ReasonPath (a step the checks do not know) or
 	// ReasonPreCheckUnread.
 	Check(ctx context.Context, from, to string, controlPlanes, workers []string) Reason
-	// Sync reads the Manifest resources of the control plane at node and
-	// applies them, prunes what Talos's inventory holds and they do not,
-	// and waits for what changed to be ready: "" when it did; otherwise
-	// one word of ManifestsReasons. ReasonManifestsUnread,
-	// ReasonManifestsOutside and ReasonProxyNotOnTarget say that nothing
+	// Sync reads the Manifest resources of the control plane at node,
+	// holds them as Check does (with those of every control plane of
+	// controlPlanes) right before it applies them, prunes what Talos's
+	// inventory holds and they do not, and waits for what changed to be
+	// ready: "" when it did; otherwise one word of ManifestsReasons.
+	// ReasonManifestsUnread, ReasonManifestsOutside,
+	// ReasonManifestsDiffer and ReasonProxyNotOnTarget say that nothing
 	// was applied. kube-proxy is applied only as the target version.
-	Sync(ctx context.Context, node, target string) Reason
+	Sync(ctx context.Context, node, target string, controlPlanes []string) Reason
 }
 
 // setManifests changes the manifests step and reports the run, as set does
@@ -126,6 +129,10 @@ func (r *run) syncManifests(ctx context.Context) {
 		return
 	}
 	r.setManifests(func(m *ManifestsStep) { m.State, m.Started = SyncingManifests, r.e.cfg.Now() })
+	addrs := make([]string, 0, len(cps))
+	for _, cp := range cps {
+		addrs = append(addrs, cp.addr)
+	}
 	why := ReasonNoCPOnTarget
 	for _, cp := range cps {
 		if !r.onTarget(cp) {
@@ -140,7 +147,7 @@ func (r *run) syncManifests(ctx context.Context) {
 		// What is begun runs to its end whatever a call-off says, and
 		// ends with the fence.
 		sctx, cancel := context.WithTimeout(r.toEnd, r.e.cfg.SyncTimeout)
-		why = r.e.cfg.Manifests.Sync(sctx, cp.addr, r.req.ToVersion)
+		why = r.e.cfg.Manifests.Sync(sctx, cp.addr, r.req.ToVersion, addrs)
 		cancel()
 		if why != ReasonProxyNotOnTarget && why != ReasonManifestsUnread {
 			break

@@ -158,7 +158,7 @@ var machineUpgradeReasons = map[string]bool{
 	"tryPending": true, "configChanged": true, "configLocked": true, "applyRefused": true, "tryRolledBack": true,
 	"rollbackNotSeen": true, "apiServerBehind": true,
 	"removedFlagsInUse": true, "removedKubeletFlagsInUse": true, "removedApisInUse": true, "preCheckUnread": true,
-	"manifestsOutsideSync": true, "manifestsUnread": true,
+	"manifestsOutsideSync": true, "manifestsUnread": true, "manifestsDiffer": true,
 }
 
 // upgradeUntouched are the states of a machine the run has not changed.

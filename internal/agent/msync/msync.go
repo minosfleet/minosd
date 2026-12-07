@@ -31,6 +31,7 @@ import (
 	"time"
 
 	fluxobj "github.com/fluxcd/cli-utils/pkg/object"
+	fluxssa "github.com/fluxcd/pkg/ssa"
 	"github.com/siderolabs/go-kubernetes/kubernetes/ssa"
 	"github.com/siderolabs/go-kubernetes/kubernetes/upgrade"
 	"golang.org/x/mod/semver"
@@ -109,6 +110,28 @@ type Manager interface {
 	Close()
 }
 
+// holdDeletes is rm held by guarded: what the library's manager is made on.
+func holdDeletes(rm ssa.ResourceManager) ssa.ResourceManager { return guarded{rm} }
+
+// guarded is the resource manager the library's apply deletes through when
+// it prunes: it deletes no CustomResourceDefinition (deleting one deletes
+// every object of its kind) and nothing outside Kinds, whatever the
+// inventory the library read held. The checks before the apply (Check,
+// Sync) refuse such a prune with a word; this holds the delete itself.
+type guarded struct{ ssa.ResourceManager }
+
+// errDeleteRefused names no object: what the library makes of it may be
+// logged nowhere but as a class.
+var errDeleteRefused = errors.New("msync: the sync deletes no object of this kind")
+
+func (g guarded) Delete(ctx context.Context, o *unstructured.Unstructured, ops fluxssa.DeleteOptions) (*fluxssa.ChangeSetEntry, error) {
+	gk := o.GroupVersionKind().GroupKind()
+	if gk == crd || !fits(gk, o.GetNamespace()) {
+		return nil, errDeleteRefused
+	}
+	return g.ResourceManager.Delete(ctx, o, ops)
+}
+
 // Syncer is the engine's agentupgrade.Manifests in the manage build.
 type Syncer struct {
 	log *slog.Logger
@@ -126,16 +149,40 @@ type Syncer struct {
 var _ agentupgrade.Manifests = (*Syncer)(nil)
 
 // Check holds what the sync will apply and prune to Kinds, read now from
-// the first control plane that answers and from the inventory, and runs the
-// pre-checks of a minor step from from to to.
+// every control plane and from the inventory, and runs the pre-checks of a
+// minor step from from to to. Every control plane must give its manifests,
+// and all must render the same objects: the sync applies one control
+// plane's rendering and prunes what the inventory holds beyond it, so a
+// control plane that renders less (one whose configuration lacks a
+// document another has, such as the Talos API access that renders Talos's
+// ServiceAccount CRD) would have the others' objects deleted.
 func (s *Syncer) Check(ctx context.Context, from, to string, controlPlanes, workers []string) agentupgrade.Reason {
-	objs, why := s.readAny(ctx, controlPlanes)
+	objs, why := s.readAll(ctx, controlPlanes, "", nil)
 	if why != "" {
 		return why
 	}
 	if why := s.fit(objs); why != "" {
 		return why
 	}
+	if why := s.holdPrune(ctx, objs); why != "" {
+		return why
+	}
+	if semver.MajorMinor(from) == semver.MajorMinor(to) {
+		return ""
+	}
+	path, err := upgrade.NewPath(from, to)
+	if err != nil || !path.IsSupported() {
+		return agentupgrade.ReasonPath
+	}
+	return checkReason(s.checks(ctx, path, controlPlanes, workers), s.log)
+}
+
+// holdPrune reads the inventory now and holds it, and what the sync would
+// prune from it beside objs, to what the sync may touch: every entry of a
+// kind and a namespace of Kinds, and no CustomResourceDefinition to prune
+// (deleting one deletes every object of its kind: Talos's ServiceAccounts,
+// the agent's own credential among them). Nothing is written.
+func (s *Syncer) holdPrune(ctx context.Context, objs []*unstructured.Unstructured) agentupgrade.Reason {
 	inv, err := s.inventory(ctx)
 	if err != nil {
 		s.log.Warn("agent: upgrade: the inventory of the bootstrap manifests cannot be read", "class", classOf(err))
@@ -148,14 +195,39 @@ func (s *Syncer) Check(ctx context.Context, from, to string, controlPlanes, work
 			return agentupgrade.ReasonManifestsOutside
 		}
 	}
-	if semver.MajorMinor(from) == semver.MajorMinor(to) {
-		return ""
+	for _, m := range prunes(inv, objs) {
+		if m.GroupKind == crd {
+			s.log.Warn("agent: upgrade: the sync would delete a CustomResourceDefinition no control plane renders any more",
+				"kind", m.GroupKind.String())
+			return agentupgrade.ReasonManifestsOutside
+		}
 	}
-	path, err := upgrade.NewPath(from, to)
-	if err != nil || !path.IsSupported() {
-		return agentupgrade.ReasonPath
+	return ""
+}
+
+// crd is the kind the sync never deletes.
+var crd = schema.GroupKind{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition"}
+
+// prunes is what the library's apply deletes after it applied objs: every
+// entry of the inventory that no object of objs is, an object of no
+// namespace matched by its kind and name alone, as the library matches
+// them (go-kubernetes ssa, calculatePruneObjects).
+func prunes(inv []fluxobj.ObjMetadata, objs []*unstructured.Unstructured) []fluxobj.ObjMetadata {
+	var out []fluxobj.ObjMetadata
+	for _, m := range inv {
+		found := false
+		for _, o := range objs {
+			if o.GroupVersionKind().GroupKind() == m.GroupKind && o.GetName() == m.Name &&
+				(o.GetNamespace() == m.Namespace || m.Namespace == "") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			out = append(out, m)
+		}
 	}
-	return checkReason(s.checks(ctx, path, controlPlanes, workers), s.log)
+	return out
 }
 
 // checkReason is the word of the pre-checks' end.
@@ -190,19 +262,55 @@ func checkReason(err error, log *slog.Logger) agentupgrade.Reason {
 	return agentupgrade.ReasonPreCheckUnread
 }
 
-// readAny reads the manifests of the first control plane that answers.
-func (s *Syncer) readAny(ctx context.Context, controlPlanes []string) ([]*unstructured.Unstructured, agentupgrade.Reason) {
-	for _, n := range controlPlanes {
-		objs, err := s.read(ctx, n)
-		if err == nil && len(objs) > 0 {
-			return objs, ""
-		}
-		if ctx.Err() != nil {
-			break
+// readAll reads the manifests of every control plane and holds them to
+// one set of objects (by kind, namespace and name; their content may
+// differ, as the kube-proxy image does while the upgrade runs): the
+// rendering of first, or of the first control plane when first is "",
+// with its objects in have when it was read already.
+func (s *Syncer) readAll(ctx context.Context, controlPlanes []string, first string, have []*unstructured.Unstructured) ([]*unstructured.Unstructured, agentupgrade.Reason) {
+	if len(controlPlanes) == 0 {
+		s.log.Warn("agent: upgrade: no control plane to read the bootstrap manifests of")
+		return nil, agentupgrade.ReasonManifestsUnread
+	}
+	if first == "" {
+		first = controlPlanes[0]
+	}
+	objs := have
+	if objs == nil {
+		var err error
+		if objs, err = s.read(ctx, first); err != nil || len(objs) == 0 {
+			s.log.Warn("agent: upgrade: a control plane did not give its bootstrap manifests", "machine", first, "class", classOf(err))
+			return nil, agentupgrade.ReasonManifestsUnread
 		}
 	}
-	s.log.Warn("agent: upgrade: no control plane gave its bootstrap manifests")
-	return nil, agentupgrade.ReasonManifestsUnread
+	want := idsOf(objs)
+	for _, n := range controlPlanes {
+		if n == first {
+			continue
+		}
+		other, err := s.read(ctx, n)
+		if err != nil || len(other) == 0 {
+			s.log.Warn("agent: upgrade: a control plane did not give its bootstrap manifests", "machine", n, "class", classOf(err))
+			return nil, agentupgrade.ReasonManifestsUnread
+		}
+		if !slices.Equal(idsOf(other), want) {
+			// Counts only: a Secret's name holds the bootstrap token's id.
+			s.log.Warn("agent: upgrade: two control planes render different bootstrap manifests",
+				"machine", first, "objects", len(objs), "other", n, "otherObjects", len(other))
+			return nil, agentupgrade.ReasonManifestsDiffer
+		}
+	}
+	return objs, ""
+}
+
+// idsOf is the sorted kinds, namespaces and names of objs.
+func idsOf(objs []*unstructured.Unstructured) []string {
+	out := make([]string, 0, len(objs))
+	for _, o := range objs {
+		out = append(out, o.GroupVersionKind().GroupKind().String()+"/"+o.GetNamespace()+"/"+o.GetName())
+	}
+	slices.Sort(out)
+	return out
 }
 
 // fit holds every object to Kinds.
@@ -219,8 +327,9 @@ func (s *Syncer) fit(objs []*unstructured.Unstructured) agentupgrade.Reason {
 }
 
 // Sync reads the manifests of the control plane at node, which runs
-// target, and applies them.
-func (s *Syncer) Sync(ctx context.Context, node, target string) agentupgrade.Reason {
+// target, holds them, every other control plane's and the inventory as
+// Check does, again, right before it applies them.
+func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []string) agentupgrade.Reason {
 	objs, err := s.read(ctx, node)
 	if err != nil || len(objs) == 0 {
 		s.log.Warn("agent: upgrade: the control plane did not give its bootstrap manifests", "machine", node, "class", classOf(err))
@@ -234,6 +343,15 @@ func (s *Syncer) Sync(ctx context.Context, node, target string) agentupgrade.Rea
 		// the target yet: syncing it would move kube-proxy back.
 		s.log.Warn("agent: upgrade: the control plane renders kube-proxy at another version", "machine", node)
 		return agentupgrade.ReasonProxyNotOnTarget
+	}
+	if !slices.Contains(controlPlanes, node) {
+		controlPlanes = append(slices.Clone(controlPlanes), node)
+	}
+	if _, why := s.readAll(ctx, controlPlanes, node, objs); why != "" {
+		return why
+	}
+	if why := s.holdPrune(ctx, objs); why != "" {
+		return why
 	}
 	s.log.Info("agent: upgrade: syncing the bootstrap manifests", "machine", node, "objects", len(objs), "kinds", kindsOf(objs))
 	m, err := s.manager(ctx)
