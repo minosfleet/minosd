@@ -5800,7 +5800,7 @@ type UpgradeRequestCreate struct {
 	// reboot, checks, uncordon); for kind kubernetes, one machine's kubelet with its drain and
 	// uncordon, and, on a cluster of several control planes or whose agent runs on a control plane,
 	// first one step per control plane for its API server, controller manager, scheduler and
-	// kube-proxy field. Workers go one at a time; the agent's own machine stays last. The first step
+	// kube-proxy field. Workers go one at a time; the agent's own machine is handed to its standby pod, or, with none ready, goes last. The first step
 	// runs at once. Needs an agent that said in its session that it runs upgrades in steps
 	// (agentCannotStep otherwise).
 	PauseAfterEachStep *bool `json:"pauseAfterEachStep,omitempty"`

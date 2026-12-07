@@ -446,10 +446,12 @@ spec:
 	// The Lease's holder is moved to the control plane first, so that the
 	// run comes to its own machine first and hands the run to the standby
 	// on the worker (a graceful delete hands the Lease over).
-	for i := 0; i < 3; i++ {
+	onCP := false
+	for i := 0; i < 4 && !onCP; i++ {
 		pod, node := agentPod()
 		if node == cp.Address {
 			t.Logf("every machine: the agent's holder %s runs on the control plane", pod)
+			onCP = true
 			break
 		}
 		if pod != "" {
@@ -461,6 +463,9 @@ spec:
 				break
 			}
 		}
+	}
+	if !onCP {
+		t.Fatal("every machine: the agent's holder could not be moved to the control plane")
 	}
 	ur := create("every machine", second, 600)
 	kill := func(ur client.UpgradeRequest) bool {
@@ -529,7 +534,9 @@ spec:
 		t.Errorf("every machine: %v", err)
 	}
 	// With two pods the order is the natural one, the control plane first,
-	// also when the holder ran on it: the run is handed to the standby.
+	// though the holder ran on it when the request was made: with the check
+	// above (no begin on the holder's node while another is pending) this
+	// holds only when the run was handed to the standby on the worker.
 	if len(begins) > 0 && begins[0].machine != cp.Address {
 		t.Errorf("every machine: %s began first, want the control plane %s", begins[0].machine, cp.Address)
 	}

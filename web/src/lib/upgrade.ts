@@ -342,7 +342,7 @@ export function sameVersion(a: string | undefined, b: string): boolean {
  * then the first worker alone, then the workers in batches (one at a time in step mode). Machines
  * that already run the version are passed over and listed apart: for Kubernetes only workers whose
  * kubelet runs it, since a control plane's components are not read per machine. Within a phase, by
- * host name: the agent's own order may differ, and its own machine goes last.
+ * host name: the agent's own order may differ, and its own machine is handed to a standby or, with none ready, goes last.
  */
 export function plan(machines: readonly Machine[], to: string, atOnce: string, kind: UpgradeKind = "talos"): { steps: PlanStep[]; already: Machine[] } {
   const by = (a: Machine, b: Machine) => a.hostname.localeCompare(b.hostname);
