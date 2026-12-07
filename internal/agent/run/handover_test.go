@@ -70,3 +70,43 @@ func TestAHandedOverRunEndsTheTermAndNamesTheRequest(t *testing.T) {
 		t.Error("a new term still says yielded")
 	}
 }
+
+// The term ends only once the engine has returned: the hub gives the
+// request to the next session at once, so nothing of this run may still
+// be going.
+func TestAHandedOverRunEndsTheTermOnlyAfterTheEngineReturned(t *testing.T) {
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}
+	f := newFixture(t, link)
+	handed, release := make(chan error, 1), make(chan struct{})
+	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		ctl.Report(step("pending"))
+		handed <- ctl.HandOver(ctx)
+		<-release
+		return step("pending")
+	}}
+	upgrading(f, u)
+	f.agent.cfg.UpgradeFence = time.Hour
+	f.start()
+	select {
+	case err := <-handed:
+		if err != nil {
+			t.Fatalf("HandOver: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("HandOver did not return")
+	}
+	select {
+	case <-f.ended:
+		t.Fatal("the term ended while the engine had not returned")
+	case <-time.After(2 * time.Second):
+	}
+	close(release)
+	select {
+	case <-f.ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the term did not end after the engine returned")
+	}
+	if !f.agent.Yielded() {
+		t.Error("not yielded")
+	}
+}

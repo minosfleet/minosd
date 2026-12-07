@@ -30,8 +30,8 @@ func (a *Agent) Retired() bool {
 }
 
 // Yielded says that this process handed an upgrade request over to a
-// standby pod in the term that ended (D184 in the run's words: a step on
-// the machine it runs on): the Lease's holder waits a Lease's duration
+// standby pod in the term that ended, before a step on the machine it
+// runs on: the Lease's holder waits a Lease's duration
 // before it takes the Lease again, so that the standby, which tries every
 // few seconds, takes it. Read after Run returned, like Retired.
 func (a *Agent) Yielded() bool {

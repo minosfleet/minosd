@@ -255,3 +255,75 @@ func TestKubernetesHandsOverBeforeTheOwnStaticPods(t *testing.T) {
 		}
 	}
 }
+
+// A takeover that finds the agent's own machine in a step runs that step
+// to its end first, standby or not: a step in flight is never handed over.
+func TestAnOwnMachineInAStepIsNotHandedOver(t *testing.T) {
+	c := newCluster(3, 1)
+	c.cordoned["10.0.0.11"] = true
+	s := &standby{ready: true}
+	var h handOvers
+	r := req()
+	r.ID = "up-1"
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.11", ControlPlane: true, State: Draining, Reason: ReasonCordonedByRun, NodeUID: c.m("10.0.0.11").uid(), FromVersion: from, Started: c.now()},
+		{Machine: "10.0.0.10", ControlPlane: true, State: Pending},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Pending},
+		{Machine: "10.0.1.10", State: Pending},
+	}
+	rep := engine(t, c, "10.0.0.11", withStandby(s)).Run(context.Background(), r, Control{HandOver: h.call})
+	if h.count() != 0 || rep.HandedOver {
+		t.Fatalf("handed over %d times with the own machine in a step: %v", h.count(), states(rep))
+	}
+	if w := c.written("install"); len(w) == 0 || w[0] != "10.0.0.11" {
+		t.Errorf("installs %v, want the own machine's step first", w)
+	}
+	if rep.End != "" {
+		t.Errorf("ended %q: %v", rep.End, states(rep))
+	}
+}
+
+// A run that keeps a cordon it cannot give back (a machine taken over
+// with its cordon kept) is not handed over: the own machine is put off.
+func TestARunThatKeepsACordonIsNotHandedOver(t *testing.T) {
+	c := newCluster(3, 1)
+	s := &standby{ready: true}
+	var h handOvers
+	r := req()
+	r.ID = "up-1"
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, Reason: ReasonCordonKept, FromVersion: from, Started: c.now(), Ended: c.now()},
+		{Machine: "10.0.0.11", ControlPlane: true, State: Pending},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Pending},
+		{Machine: "10.0.1.10", State: Pending},
+	}
+	rep := engine(t, c, "10.0.0.11", withStandby(s)).Run(context.Background(), r, Control{HandOver: h.call})
+	if h.count() != 0 || rep.HandedOver {
+		t.Fatalf("handed over %d times while a cordon was kept: %v", h.count(), states(rep))
+	}
+	if o := order(rep); len(o) == 0 || o[len(o)-1] != "10.0.0.11" {
+		t.Errorf("order %v, want the own machine put off to the end", o)
+	}
+}
+
+// A Kubernetes takeover that finds the agent's own control plane in its
+// static pods' step goes on with it: it is not handed over or put off.
+func TestKubernetesOwnControlPlaneInItsStaticPodsGoesOn(t *testing.T) {
+	c := newKubeCluster(3, 1, "v1.36.5")
+	r := kreq("v1.37.3")
+	r.ID = "up-4"
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: UpgradingAPIServer, Started: c.clock},
+		{Machine: "10.0.0.11", ControlPlane: true, State: Pending},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Pending},
+		{Machine: "10.0.1.10", State: Pending},
+	}
+	var h handOvers
+	rep := kubeEngine(t, c, "10.0.0.10", withStandby(&standby{ready: true})).Run(context.Background(), r, Control{HandOver: h.call})
+	if got := c.tries(); len(got) == 0 || kindOf(got[0]) != "10.0.0.10" {
+		t.Errorf("tries %v, want the own control plane's step first", got)
+	}
+	if o := order(rep); len(o) > 0 && o[len(o)-1] == "10.0.0.10" {
+		t.Errorf("order %v: the own control plane in a step was put off", o)
+	}
+}

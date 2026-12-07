@@ -463,7 +463,9 @@ func (a *Agent) upgradeHeld() {
 		run.ended0 = true
 		a.sessionOver("the hub has taken no report of the upgrade request in time; the next session takes it over")
 	}
-	if (run.fence.Err() != nil || run.isOver()) && run.ended() {
+	// A run handed over is forgotten only by the branch above, which names
+	// it in the HandOver: its goroutine may end between the two reads.
+	if (run.fence.Err() != nil || run.isOver()) && run.ended() && !run.isHandedOver() {
 		a.up = nil
 	}
 }
