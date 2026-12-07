@@ -33,8 +33,9 @@ import (
 //     (drainBlocked), its node is given back, the request fails
 //     drainBlocked.
 //  3. To the second version (MINOSD_E2E_UPGRADE_SECOND), the budget gone:
-//     the control plane, then the worker, which runs the agent's pod and goes
-//     last: its rebooting is reported and taken before it reboots, its
+//     the control plane first, then the worker, whichever node the agent's
+//     active pod is on (at its own machine it hands the run to the
+//     standby): the worker's rebooting is reported and taken before it reboots, its
 //     reboot ends the agent's pod, and the next pod takes the run over and
 //     ends it done. Every machine runs the version in full, every node is
 //     Ready and schedulable.
@@ -442,6 +443,25 @@ spec:
 	// ends the agent's pod; the next one comes back to the cordoned worker
 	// (the manage Deployment tolerates a cordon), takes the run over and
 	// gives the node back.
+	// The Lease's holder is moved to the control plane first, so that the
+	// run comes to its own machine first and hands the run to the standby
+	// on the worker (a graceful delete hands the Lease over).
+	for i := 0; i < 3; i++ {
+		pod, node := agentPod()
+		if node == cp.Address {
+			t.Logf("every machine: the agent's holder %s runs on the control plane", pod)
+			break
+		}
+		if pod != "" {
+			mustKubectl(t, a, nil, "--namespace", Namespace, "delete", "pod", pod)
+			t.Logf("every machine: the agent's holder %s on %s deleted, so that the holder runs on the control plane", pod, node)
+		}
+		for end := time.Now().Add(3 * time.Minute); time.Now().Before(end); time.Sleep(5 * time.Second) {
+			if p, _ := agentPod(); p != "" && p != pod {
+				break
+			}
+		}
+	}
 	ur := create("every machine", second, 600)
 	kill := func(ur client.UpgradeRequest) bool {
 		if killed != "" || os.Getenv("MINOSD_E2E_UPGRADE_KILL") == "0" {
@@ -498,14 +518,23 @@ spec:
 	if ur.State != client.UpgradeDone {
 		t.Errorf("every machine: %s, want done", describe(ur))
 	}
-	// The holder's own machine goes last, judged at each begin against the
-	// node the holder ran on then: with two pods the Lease may move during
-	// the run, and the session that takes it over puts its own machine last.
+	// No machine begins on the holder's node while another is pending,
+	// judged at each begin against the node the holder ran on then: the run
+	// is handed to the standby first, or, with none ready, the holder's own
+	// machine is put off to the end.
 	if len(ur.Machines) != 2 || len(begins) != 2 {
 		t.Errorf("every machine: %d machines, %d begins seen: %s", len(ur.Machines), len(begins), describe(ur))
 	}
 	if err := ownMachineLast(begins); err != nil {
 		t.Errorf("every machine: %v", err)
+	}
+	// With two pods the order is the natural one, the control plane first,
+	// also when the holder ran on it: the run is handed to the standby.
+	if len(begins) > 0 && begins[0].machine != cp.Address {
+		t.Errorf("every machine: %s began first, want the control plane %s", begins[0].machine, cp.Address)
+	}
+	if strings.Contains(r.agentLog(), "handing the upgrade request over") {
+		t.Log("the agent's log names a hand-over at its own machine")
 	}
 	for _, m := range ur.Machines {
 		if m.State != client.MachineUpgradeDone || m.InstalledDigest == nil || !strings.HasPrefix(*m.InstalledDigest, "sha256:") ||
