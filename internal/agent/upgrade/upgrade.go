@@ -266,9 +266,11 @@ const (
 	// has. Syncing one rendering would delete what only the others render.
 	// Nothing was applied.
 	ReasonManifestsDiffer Reason = "manifestsDiffer"
-	// The rendered kube-proxy runs another version than the target: its
-	// image is not set in the control plane's configuration, or not to the
-	// target. Nothing was applied.
+	// The rendered kube-proxy runs another version than the target on
+	// every control plane read: its field in the configuration is not at
+	// the target (the image step sets it, also when it was not set, so
+	// only a change made beside the request leaves it so). Nothing was
+	// applied.
 	ReasonProxyNotOnTarget Reason = "proxyNotOnTarget"
 	// Kubernetes refused the apply, or it did not end: objects may have
 	// been applied, nothing was pruned.

@@ -106,7 +106,11 @@ not switch it on in production yet.
   `minosd-agent-manage` (in `minosd-system` and in `kube-system`) and the
   ClusterRole and ClusterRoleBinding of that name and applying `agent.yaml`
   again, takes the grant
-  back, also when the hub is gone. A strict mode, in which the agent
+  back, also when the hub is gone. With these rights a compromised hub can
+  also take attach's mark off those four objects or add others of its
+  own; `minosctl manage off` and detach then leave them, because they
+  delete only what carries the mark: after a compromise, delete the four
+  by name and look for other bindings to the agent's ServiceAccount. A strict mode, in which the agent
   applies only what the owner signed with a key the hub never holds, is
   planned and not built ([the manage mode](agent.md#the-manage-mode)).
 - **Whoever controls the hub can update the agent of a cluster in the
