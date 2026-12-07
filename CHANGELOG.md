@@ -316,8 +316,27 @@ Each release upgrades in place from the previous one. Every version has
   the certificate's subject checked, with the same classes in the log
   (`apply:` instead of `upgrade:`). A failure keeps its gate,
   `apiServerNotReady`.
+- The agent reaches Talos while the cluster's DNS is down. Each of its
+  pods, whether or not it holds the Lease, reads the control planes'
+  addresses from Talos at its start and every three minutes (the members
+  of type `controlplane` or `init`, or the API servers' addresses Talos
+  holds when discovery is off), and every Talos client of the agent dials
+  them beside `talos.default`, at port 50000, verified by the cluster's CA
+  as before. They stay in the pod's memory; a read that fails keeps them.
+  Before, a cluster whose CoreDNS pods were all on one unreachable machine
+  showed its agent stale although every control plane answered. A pod that
+  starts while DNS is already down still waits for it.
+- After a Busy answer the agent says Hello again within 10 seconds, not
+  30: a pod that took the Lease from one that stopped hard gets its
+  session sooner after the old one ends.
 
 ### Upgrade notes
+
+- The agent now also connects to each control plane's own addresses on
+  port 50000, beside the Service `talos.default` (whose backends are those
+  addresses). An egress rule of your own for the agent's pods that allows
+  only the Service must allow these too; otherwise the agent works as
+  before and still needs the cluster's DNS.
 
 - The manage agent's pod must reach every control plane, at the address
   the agent names it by, on the API server's port (6443 unless the

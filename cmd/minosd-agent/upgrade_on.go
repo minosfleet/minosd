@@ -48,7 +48,7 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 	if err != nil {
 		return nil, err
 	}
-	syncer, err := msync.New(msync.Config{TalosConfig: observe.MountedTalosConfig, Kube: kubeCfg, Log: log})
+	syncer, err := msync.New(msync.Config{TalosConfig: observe.MountedTalosConfig, TalosEndpoints: talosEndpoints, Kube: kubeCfg, Log: log})
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, api upgrade.APISer
 	}
 	return upgrade.Config{
 		Open: func(ctx context.Context) (upgrade.Talos, error) {
-			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "")
+			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints)
 		},
 		Nodes:      n,
 		Registry:   upgrade.NewRegistry(nil),

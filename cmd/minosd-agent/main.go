@@ -240,11 +240,46 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		OnWaiting: waitingLog(log),
 		OnLost:    lostLog(log),
 	}
-	return holder.Run(ctx, func(leading context.Context) {
+	learner := &observe.Learner{Endpoints: talosEndpoints, Open: openMounted, Log: log}
+	return runPod(ctx, learner.Run, holder, func(leading context.Context) {
 		log.Info("agent: this pod holds the agent's Lease and reports")
 		term(ctx, leading, agent)
 		log.Info("agent: this pod no longer reports")
 	})
+}
+
+// talosEndpoints are the control planes' addresses this process learned
+// from Talos, in its memory only: every Talos client of the agent dials
+// them beside the credential's own endpoint, so that Talos is reached
+// while the cluster's DNS is down (observe.ClientOptions).
+var talosEndpoints = &observe.TalosEndpoints{}
+
+// openMounted opens a reader of the credential the cluster mounts.
+func openMounted(ctx context.Context) (observe.TalosReader, error) {
+	return observe.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints)
+}
+
+// leaseHolder is what runs the terms of the agent's Lease: *kube.Holder.
+type leaseHolder interface {
+	Run(ctx context.Context, work func(ctx context.Context)) error
+}
+
+// runPod is the life of one pod: it learns the control planes' addresses
+// from its start and on its timer, whether or not it holds the Lease, and
+// runs the Lease's terms. Learning only reads Talos; it opens no session
+// with the hub and sends nothing.
+func runPod(ctx context.Context, learn func(context.Context), holder leaseHolder, work func(context.Context)) error {
+	learnCtx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		learn(learnCtx)
+	}()
+	defer func() {
+		stop()
+		<-done
+	}()
+	return holder.Run(ctx, work)
 }
 
 // engineFor builds the apply engine in the manage mode and nothing in any
@@ -305,10 +340,10 @@ func newCollector(keys observe.KeyStore, workloads observe.SystemWorkloads) *obs
 	return &observe.Collector{
 		// The credential is the one the cluster issues to this pod and
 		// renews; it is read for one pass and stays in this process.
-		Open: func(ctx context.Context) (observe.TalosReader, error) {
-			return observe.OpenTalos(ctx, observe.MountedTalosConfig, "")
-		},
-		Keys: keys,
+		Open: openMounted,
+		// Each pass's member list refreshes the control planes' addresses.
+		Endpoints: talosEndpoints,
+		Keys:      keys,
 		// The hub takes no more machines of one cluster: the rest is not
 		// read, and the snapshot says that there were more.
 		MaxMachines: run.MaxMachines,

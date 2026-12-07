@@ -598,6 +598,15 @@ In this version:
   `minosd-system/minosd-agent-talos-secrets`, which Talos creates and keeps
   for it ([attach](attach.md#what-stays-and-why)). Grant reading Secrets in
   that namespace as you would grant `os:admin`.
+- **A pod of the agent that starts while the cluster's DNS is down cannot
+  reach Talos until DNS is back.** The credential names Talos by the
+  Service `talos.default`; the agent dials the control planes' addresses
+  beside it only once it has read them from Talos, and keeps them in
+  memory, so a pod that has not read them yet has no other way in. A
+  control plane reached through an address that its API certificate does
+  not name is refused, as Talos refuses it to anyone
+  ([the agent](agent.md#what-it-may-do),
+  [ADR-0119](adr/0119-talos-without-cluster-dns.md)).
 
 ## Attach and detach
 

@@ -65,6 +65,11 @@ type Collector struct {
 	// Workloads reads the Deployments and DaemonSets of kube-system once a
 	// pass, as Tables. Nil reads none.
 	Workloads SystemWorkloads
+	// Endpoints, when set, learns the control planes' addresses from each
+	// pass's member list (or, when it lists no control plane, from the API
+	// servers' addresses), so that the next reader reaches Talos without
+	// the cluster's DNS. What a pass sends does not depend on it.
+	Endpoints *TalosEndpoints
 
 	// nodeIPs is the last node IP read of each member, by member id, kept
 	// for the passes that cannot read it: a machine is not renamed by a
@@ -141,6 +146,13 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 	}()
 	if err != nil {
 		b.problem("", KindMember, err)
+	}
+	if err == nil && c.Endpoints != nil && c.Endpoints.FromMembers(members) == 0 {
+		// Discovery is off: the API servers' addresses, within the same
+		// bound. A failure here is not a problem of the snapshot.
+		ectx, cancel := context.WithTimeout(ctx, timeout)
+		_, _ = c.Endpoints.fromAPIServers(ectx, r, nil)
+		cancel()
 	}
 	if len(members) > maxMachines {
 		members = members[:maxMachines]

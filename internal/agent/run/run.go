@@ -97,7 +97,11 @@ const (
 	defaultBackoffMin = time.Second
 	defaultBackoffMax = 5 * time.Minute
 	defaultBusyMin    = 5 * time.Second
-	defaultBusyMax    = 30 * time.Second
+	// defaultBusyMax bounds the wait after a Busy answer: a pod that took
+	// the Lease from one that stopped hard asks again within 10 seconds of
+	// the old session's end, at the price of a Hello (one store write at
+	// the hub) every 5 to 10 seconds until then.
+	defaultBusyMax = 10 * time.Second
 	// defaultStoppedPoll is how often a stopped agent looks whether the
 	// owner put another join token into its file.
 	defaultStoppedPoll = 30 * time.Second

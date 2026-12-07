@@ -184,8 +184,10 @@ type talosClient struct {
 // OpenTalos returns a reader that uses the credential in the talosconfig
 // file at path. The file is read once: the certificate in it is short-lived
 // and renewed by the cluster, so a reader is opened for one pass and closed
-// after it. The file is never written or created.
-func OpenTalos(ctx context.Context, path, contextName string) (TalosReader, error) {
+// after it. The file is never written or created. The reader reaches
+// Talos through the context's own endpoints and, beside them, the control
+// planes' addresses learned (ClientOptions); learned may be nil.
+func OpenTalos(ctx context.Context, path, contextName string, learned *TalosEndpoints) (TalosReader, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		// The error of the system names the path and nothing of the file.
@@ -195,11 +197,7 @@ func OpenTalos(ctx context.Context, path, contextName string) (TalosReader, erro
 	if err != nil {
 		return nil, errors.New("observe: the Talos credential file is not a talosconfig")
 	}
-	opts := []client.OptionFunc{client.WithConfig(cfg)}
-	if contextName != "" {
-		opts = append(opts, client.WithContextName(contextName))
-	}
-	c, err := client.New(ctx, opts...)
+	c, err := client.New(ctx, ClientOptions(cfg, contextName, learned)...)
 	if err != nil {
 		return nil, errors.New("observe: no Talos client can be made from the credential file")
 	}
@@ -207,6 +205,19 @@ func OpenTalos(ctx context.Context, path, contextName string) (TalosReader, erro
 }
 
 func (t *talosClient) Close() error { return t.c.Close() }
+
+// APIServerAddresses reads the addresses of the cluster's API servers as
+// Talos holds them: Endpoints.kubernetes.talos.dev `kube-apiserver` in the
+// namespace `controlplane`, which Talos fills from Kubernetes. Addresses
+// only; the resource's host names are not read.
+func (t *talosClient) APIServerAddresses(ctx context.Context) ([]netip.Addr, error) {
+	ep, err := safe.StateGetByID[*k8s.Endpoint](ctx, t.c.COSI, k8s.ControlPlaneAPIServerEndpointsID)
+	if err != nil {
+		return nil, err
+	}
+	// TalosEndpoints.set filters and bounds them.
+	return ep.TypedSpec().Addresses, nil
+}
 
 func (t *talosClient) Members(ctx context.Context) ([]Member, error) {
 	list, err := safe.StateListAll[*cluster.Member](ctx, t.c.COSI)
