@@ -16,11 +16,14 @@ import (
 	fluxobj "github.com/fluxcd/cli-utils/pkg/object"
 	fluxssa "github.com/fluxcd/pkg/ssa"
 	fluxutils "github.com/fluxcd/pkg/ssa/utils"
+	"github.com/go-logr/logr"
+	"github.com/go-logr/logr/funcr"
 	"github.com/siderolabs/go-kubernetes/kubernetes/ssa"
 	"github.com/siderolabs/go-kubernetes/kubernetes/upgrade"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
 
 	agentupgrade "github.com/minosfleet/minosd/internal/agent/upgrade"
@@ -484,5 +487,31 @@ func TestTagOf(t *testing.T) {
 		if got := tagOf(ref); got != want {
 			t.Errorf("%s: %q, want %q", ref, got, want)
 		}
+	}
+}
+
+// New silences the loggers the libraries of the sync write to on their
+// own before it returns a Syncer: the standard logger goes to io.Discard
+// and klog writes nowhere, whatever they were set to before. (The logger
+// of controller-runtime takes its first setting only: nothing in the
+// agent sets it before New, and New sets it to discard.)
+func TestNewSilencesTheLibrariesLoggers(t *testing.T) {
+	var std, kl bytes.Buffer
+	log.SetOutput(&std)
+	klog.SetLogger(funcr.New(func(prefix, args string) { kl.WriteString(prefix + args + "\n") }, funcr.Options{}))
+	t.Cleanup(func() { log.SetOutput(io.Discard); klog.SetLogger(logr.Discard()) })
+	quiet = sync.Once{}
+	s, err := New(Config{TalosConfig: "/nonexistent/talosconfig", Kube: &rest.Config{Host: "https://127.0.0.1:1"},
+		Log: slog.New(slog.DiscardHandler)})
+	if err != nil || s == nil {
+		t.Fatalf("New: %v", err)
+	}
+	if log.Writer() != io.Discard {
+		t.Errorf("after New the standard logger writes to %T, want io.Discard", log.Writer())
+	}
+	log.Print("retrying error: " + tokenValue)
+	klog.Info("a client-go line naming /api/v1/namespaces/kube-system/secrets/" + tokenSecret)
+	if std.Len() != 0 || kl.Len() != 0 {
+		t.Errorf("after New the standard logger wrote %q and klog %q", std.String(), kl.String())
 	}
 }
