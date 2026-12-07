@@ -127,3 +127,34 @@ func TestTheUpgraderAsksTheAPIServersThroughReadyz(t *testing.T) {
 		t.Errorf("newUpgrader: asked %v, %v", asked, err)
 	}
 }
+
+// The apply engine's gates ask the API servers through the same reader as
+// the upgrade engine's, made first, and the engine is given that reader
+// and the Nodes' roles the command made, not others.
+func TestTheEngineAsksTheAPIServersThroughReadyz(t *testing.T) {
+	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+		t.Skip("runs in a pod")
+	}
+	asked := false
+	saved := apiServerOf
+	defer func() { apiServerOf = saved }()
+	refusal := errors.New("no reader")
+	apiServerOf = func() (upgrade.APIServer, error) { asked = true; return nil, refusal }
+	if _, err := newEngine(slog.New(slog.DiscardHandler)); !asked || !errors.Is(err, refusal) {
+		t.Errorf("newEngine: asked %v, %v", asked, err)
+	}
+	api, roles := &stubReader{}, &stubRoles{}
+	cfg := engineConfig(&apply.KubeEvents{}, func(context.Context) error { return nil }, api, roles, slog.New(slog.DiscardHandler))
+	if r, ok := cfg.APIServer.(*stubReader); !ok || r != api {
+		t.Errorf("the engine's reader is %T, not the one the command made", cfg.APIServer)
+	}
+	if r, ok := cfg.Roles.(*stubRoles); !ok || r != roles {
+		t.Errorf("the engine's roles are %T, not the ones the command made", cfg.Roles)
+	}
+	if _, err := apply.New(cfg); err != nil {
+		t.Errorf("the command's config makes no engine: %v", err)
+	}
+}
+
+type stubReader struct{ upgrade.APIServer }
+type stubRoles struct{ apply.Roles }

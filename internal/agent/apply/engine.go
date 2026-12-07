@@ -23,7 +23,8 @@
 //     annotations only, until the machine's Node shows it (nodemeta.go);
 //     then wait for the gates: the machine answers, Talos says it is running and
 //     ready (its kubelet's node Ready among it), and on a control plane
-//     etcd is healthy with every member and the API server is Ready.
+//     etcd is healthy with every member and the API server answers 200 to
+//     /readyz at the machine's address.
 //  5. Apply the same configuration in NO_REBOOT, which keeps it, and read it
 //     back: it must equal, parsed, what was sent.
 //
@@ -48,6 +49,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/agent/apigate"
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
@@ -198,7 +200,19 @@ type Config struct {
 	// change that leaves the API server up but refusing the agent is not
 	// kept.
 	APIAnswers func(ctx context.Context) error
-	Log        *slog.Logger
+	// APIServer asks a control plane's API server whether it is ready: an
+	// HTTPS GET of /readyz at the address the agent names the machine by
+	// and the port of its configuration, as the agent's service account,
+	// sent only to a certificate that chains to the cluster's CA and
+	// carries the API server's subject. Never the cluster's endpoint, a
+	// virtual IP or the kubernetes Service, which can reach another
+	// machine's API server.
+	APIServer apigate.Reader
+	// Roles says whether a machine's Node carries the control-plane role,
+	// a label its kubelet cannot set: the API server of a machine whose
+	// Node does not is not asked, so the agent's token does not go to it.
+	Roles Roles
+	Log   *slog.Logger
 
 	// Seams for tests; zero means the defaults below.
 	Now    func() time.Time
@@ -216,6 +230,7 @@ type Config struct {
 	Margin        time.Duration // no confirm later than this before the window ends
 	RollbackWait  time.Duration // how long after the window the engine reads for the rollback
 	ReadTimeout   time.Duration // one read
+	ReadyzTimeout time.Duration // one read of an API server's /readyz, inside ReadTimeout
 	ApplyTimeout  time.Duration // one apply
 	LockRetries   int           // further tries of an apply that finds the machine locked
 	LockBackoff   time.Duration // the first wait between them, doubled each time
@@ -249,11 +264,20 @@ const (
 	DefaultRestartMargin = 60 * time.Second
 	DefaultRollbackWait  = 90 * time.Second
 	DefaultReadTimeout   = 10 * time.Second
+	DefaultReadyzTimeout = apigate.DefaultTimeout
 	DefaultApplyTimeout  = 30 * time.Second
 	DefaultLockRetries   = 3
 	DefaultLockBackoff   = 2 * time.Second
 	DefaultMaxMachines   = 500
 )
+
+// Roles reads a machine's role from its Node.
+type Roles interface {
+	// ControlPlane says whether the Node whose InternalIP is addr carries
+	// node-role.kubernetes.io/control-plane. No such Node, or one that
+	// cannot be read, is an error.
+	ControlPlane(ctx context.Context, addr string) (bool, error)
+}
 
 // Engine applies the intent to the machines of one cluster. One rollout
 // runs at a time, and one apply per machine.
@@ -264,6 +288,10 @@ type Engine struct {
 	nodes   map[string]*sync.Mutex
 	// steps is the log of the rollout that runs; a rollout at a time.
 	steps atomic.Pointer[stepLog]
+	// apiSaid is the last class the log said of each control plane's API
+	// server, so that a gate read every few seconds logs a change, not
+	// every read.
+	apiSaid apigate.Said
 }
 
 // note records a step of a machine in the log of the rollout that runs,
@@ -275,8 +303,8 @@ func (e *Engine) note(machine string, s LogStep) {
 
 // New checks cfg and fills its defaults.
 func New(cfg Config) (*Engine, error) {
-	if cfg.Open == nil || cfg.Events == nil || cfg.Log == nil || cfg.APIAnswers == nil {
-		return nil, errors.New("apply: an engine needs the Talos API, an Event recorder, the Kubernetes API's answer and a log")
+	if cfg.Open == nil || cfg.Events == nil || cfg.Log == nil || cfg.APIAnswers == nil || cfg.APIServer == nil || cfg.Roles == nil {
+		return nil, errors.New("apply: an engine needs the Talos API, an Event recorder, the Kubernetes API's answer, the API servers' read, the Nodes' roles and a log")
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -298,6 +326,7 @@ func New(cfg Config) (*Engine, error) {
 	def(&cfg.RestartMargin, DefaultRestartMargin)
 	def(&cfg.RollbackWait, DefaultRollbackWait)
 	def(&cfg.ReadTimeout, DefaultReadTimeout)
+	def(&cfg.ReadyzTimeout, DefaultReadyzTimeout)
 	def(&cfg.ApplyTimeout, DefaultApplyTimeout)
 	def(&cfg.LockBackoff, DefaultLockBackoff)
 	def(&cfg.NodeWait, DefaultNodeWait)
@@ -1607,7 +1636,16 @@ func (e *Engine) healthy(ctx context.Context, t Talos, tg target, cps []target) 
 
 // check is one read of the gates of a machine: the gate that did not pass
 // and the address of the machine it read, or "" when every gate passed.
-// Only the gate's word comes back, never what Talos said.
+// Only the gate's word comes back, never what Talos or the API server said.
+//
+// A control plane's API server passes only when Talos's status of its
+// static pod says Ready and the server answers 200 to /readyz, asked now
+// at the machine's address and the port its configuration gives
+// (apiServerReady). The status alone is no proof that it runs: Talos keeps
+// the last status it read when its read through the kubelet fails, and
+// that read fails while the API server is down, so a status can stay Ready
+// over an API server that is gone. It is kept as a condition that can only
+// refuse.
 func (e *Engine) check(ctx context.Context, t Talos, tg target, cps []target) (Gate, string) {
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
@@ -1652,7 +1690,7 @@ func (e *Engine) check(ctx context.Context, t Talos, tg target, cps []target) (G
 	// A control plane: etcd running here and a member list of every
 	// control plane, none a learner; every member asked now for its own
 	// status, which must hold no error, a leader and no alarm; the API
-	// server's pod Ready.
+	// server's pod Ready and the API server ready when asked.
 	if !up("etcd") {
 		return GateEtcdUnhealthy, tg.addr
 	}
@@ -1677,12 +1715,56 @@ func (e *Engine) check(ctx context.Context, t Talos, tg target, cps []target) (G
 	if err != nil {
 		return GateUnreachable, tg.addr
 	}
+	ready := false
 	for _, p := range pods {
 		if strings.HasPrefix(p.ID, "kube-system/kube-apiserver-") && p.Ready {
-			return "", ""
+			ready = true
 		}
 	}
-	return GateAPIServer, tg.addr
+	if !ready || !e.apiServerReady(rctx, t, tg) {
+		return GateAPIServer, tg.addr
+	}
+	return "", ""
+}
+
+// apiServerReady asks the control plane's API server at the address the
+// agent names the machine by (tg.addr, its node IP) and the port of its
+// configuration whether it is ready: true only for an answer 200. The
+// machine's Node must carry the control-plane role first
+// (notControlPlaneNode): the machine says itself that it is a control
+// plane (discovery), and its token goes to no machine whose Node does not
+// say so too; the reader sends the request only to a certificate with the
+// API server's subject, the check that holds against anyone who may write
+// Nodes. A Node or a port that cannot be read fails, as does every answer
+// that is not 200. The log says the class of a failure when it changes,
+// never the answer's body.
+func (e *Engine) apiServerReady(ctx context.Context, t Talos, tg target) bool {
+	if cp, err := e.cfg.Roles.ControlPlane(ctx, tg.addr); err != nil || !cp {
+		e.saidAPIServer(tg.addr, apigate.ClassNotControlPlaneNode)
+		return false
+	}
+	port, err := t.APIServerPort(ctx, tg.addr)
+	if err != nil {
+		e.saidAPIServer(tg.addr, apigate.ClassPortUnread)
+		return false
+	}
+	class := apigate.Ask(ctx, e.cfg.APIServer, tg.addr, port, e.cfg.ReadyzTimeout)
+	e.saidAPIServer(tg.addr, class)
+	return class == ""
+}
+
+// saidAPIServer logs the class of a control plane's API server's answer
+// ("" for ready) when it differs from the last one logged for that
+// address. A first ready is not logged.
+func (e *Engine) saidAPIServer(addr, class string) {
+	if !e.apiSaid.Changed(addr, class) {
+		return
+	}
+	if class == "" {
+		e.cfg.Log.Info("apply: a control plane's API server answers ready again", "machine", addr)
+		return
+	}
+	e.cfg.Log.Info("apply: a control plane's API server does not answer ready", "machine", addr, "class", class)
 }
 
 // end gives a machine its last state, records it and logs it.

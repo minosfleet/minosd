@@ -93,6 +93,18 @@ type fnode struct {
 	nodeIPErr  bool
 	nodeIPNone bool
 	nodeIPs    int // reads of the node IP
+	// The API server as the gates ask it at the machine's address: apiGone,
+	// it does not answer /readyz while a TRY is active, its static pod
+	// status Ready all the same (Talos keeps the last status it read);
+	// readyzDown, never; port, the port its configuration gives (0: 6443);
+	// portErr, the port cannot be read; noCPRole, its Node lacks the
+	// control-plane role; roleErr, its Node cannot be read.
+	apiGone    bool
+	readyzDown bool
+	port       int
+	portErr    bool
+	noCPRole   bool
+	roleErr    bool
 }
 
 // cluster is the fake Talos API of a cluster.
@@ -120,6 +132,60 @@ type cluster struct {
 	// x, when set, makes the fake read the machines' Nodes and hold the
 	// tries of a batch together (batch_test.go).
 	x *ext
+	// asks are the gates' reads of the API servers, in order: "role ADDR"
+	// for a Node's role, "readyz ADDR:PORT" for a /readyz; readyzLeft is
+	// the time the last /readyz was given.
+	asks       []string
+	readyzLeft time.Duration
+}
+
+// readyzError is a /readyz that did not answer 200, with its class.
+type readyzError string
+
+func (r readyzError) Error() string { return "readyz: " + string(r) }
+func (r readyzError) Class() string { return string(r) }
+
+// Ready is the gates' /readyz at a machine's address.
+func (c *cluster) Ready(ctx context.Context, addr string, port int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.asks = append(c.asks, "readyz "+netip.AddrPortFrom(netip.MustParseAddr(addr), uint16(port)).String())
+	if dl, ok := ctx.Deadline(); ok {
+		c.readyzLeft = time.Until(dl)
+	}
+	n := c.nodes[addr]
+	switch {
+	case n == nil:
+		return readyzError("unreachable")
+	case n.readyzDown, n.apiGone && !n.tryUntil.IsZero():
+		return readyzError("refused")
+	case port != n.apiPort():
+		return readyzError("refused")
+	}
+	return nil
+}
+
+// ControlPlane is the gates' read of a machine's Node's role.
+func (c *cluster) ControlPlane(_ context.Context, addr string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.asks = append(c.asks, "role "+addr)
+	n := c.nodes[addr]
+	switch {
+	case n == nil:
+		return false, errors.New("no node")
+	case n.roleErr:
+		return false, errors.New("the Nodes cannot be listed")
+	}
+	return n.cp && !n.noCPRole, nil
+}
+
+// apiPort is the port the machine's configuration gives its API server.
+func (n *fnode) apiPort() int {
+	if n.port != 0 {
+		return n.port
+	}
+	return 6443
 }
 
 const tryWord, keepWord = "try", "no-reboot"
@@ -336,6 +402,17 @@ func (f *fake) EtcdMemberHealthy(_ context.Context, a string) (bool, error) {
 	return !n.etcdDown, nil
 }
 
+func (f *fake) APIServerPort(_ context.Context, a string) (int, error) {
+	n, err := f.node(a)
+	if err != nil || f.deaf(n) {
+		return 0, f.unreachable()
+	}
+	if n.portErr {
+		return 0, errors.New("the configuration gives no port")
+	}
+	return n.apiPort(), nil
+}
+
 func (f *fake) KubeletImage(context.Context, string) (string, error) {
 	f.c.t.Error("the engine read the kubelet's image")
 	return "", errors.New("not here")
@@ -495,8 +572,8 @@ func (c *cluster) engine(t *testing.T, ev Events, log *bytes.Buffer) *Engine {
 	}
 	e, err := New(Config{
 		Open: c.open, Events: ev, Log: slog.New(slog.NewJSONHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		APIAnswers: c.apiAnswers,
-		Now:        c.clock.Now, Sleep: c.clock.Sleep,
+		APIAnswers: c.apiAnswers, APIServer: c, Roles: c,
+		Now: c.clock.Now, Sleep: c.clock.Sleep,
 	})
 	if err != nil {
 		t.Fatal(err)

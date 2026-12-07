@@ -47,6 +47,7 @@ import (
 	"testing"
 	"time"
 
+	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -55,6 +56,9 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/minosfleet/minosd/internal/agent/nodes"
+	"github.com/minosfleet/minosd/internal/agent/readyz"
 )
 
 func TestStandApply(t *testing.T) {
@@ -218,12 +222,13 @@ func standApply(t *testing.T, dir, line string) {
 		Labels: map[string]string{"app.kubernetes.io/part-of": "minosd-stand-test"}}}, metav1.CreateOptions{}); err != nil {
 		t.Fatalf("%s cannot be created", namespace)
 	}
+	reads := standGateReads(t, ctx, cs, kcfg)
 
 	// 4, whatever happens before it.
 	restored := false
 	defer func() {
 		if !restored {
-			restore(t, open, original, prints)
+			restore(t, open, original, prints, reads)
 		}
 		dctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 		defer cancel()
@@ -256,6 +261,7 @@ func standApply(t *testing.T, dir, line string) {
 				_, err := cs.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
 				return err
 			},
+			APIServer: reads.api, Roles: reads.roles,
 			Log: slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
 		if err != nil {
 			t.Fatal(err)
@@ -412,7 +418,7 @@ func standApply(t *testing.T, dir, line string) {
 	}
 
 	// 4. Back as it was.
-	restore(t, open, original, prints)
+	restore(t, open, original, prints, reads)
 	restored = true
 	deadline := time.Now().Add(3 * time.Minute)
 	for nodesHash(t, cs) != nodesBefore && time.Now().Before(deadline) {
@@ -439,7 +445,7 @@ func sameFingerprint(a, b map[string]string) bool {
 
 // restore applies every machine's configuration from the start, workers
 // first, and holds each to its fingerprint and to the gates.
-func restore(t *testing.T, open func(context.Context) (Talos, error), original map[string][]byte, prints map[string]map[string]string) {
+func restore(t *testing.T, open func(context.Context) (Talos, error), original map[string][]byte, prints map[string]map[string]string, reads gateReads) {
 	t.Helper()
 	ctx := context.Background()
 	tc, err := open(ctx)
@@ -461,7 +467,7 @@ func restore(t *testing.T, open func(context.Context) (Talos, error), original m
 		}
 	}
 	e, err := New(Config{Open: open, Events: &events{}, Log: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
-		APIAnswers: func(context.Context) error { return nil }})
+		APIAnswers: func(context.Context) error { return nil }, APIServer: reads.api, Roles: reads.roles})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,6 +514,41 @@ func restore(t *testing.T, open func(context.Context) (Talos, error), original m
 			t.Errorf("restore: %s does not pass the gates", addr)
 		}
 	}
+}
+
+// gateReads are the gates' reads of the API servers as the agent makes
+// them: /readyz through readyz with a token of an account of the test's
+// namespace and the stand's cluster CA, and the Nodes' roles read with the
+// stand's credential.
+type gateReads struct {
+	api   *readyz.Reader
+	roles *nodes.Roles
+}
+
+// standGateReads makes the gates' reads, in the namespace the test made.
+// The token is held in memory only, for an hour, and goes with the
+// namespace.
+func standGateReads(t *testing.T, ctx context.Context, cs kubernetes.Interface, kcfg *rest.Config) gateReads {
+	t.Helper()
+	if _, err := cs.CoreV1().ServiceAccounts(namespace).Create(ctx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: deployment}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal("the account for the gates' read cannot be created")
+	}
+	hour := int64(3600)
+	tok, err := cs.CoreV1().ServiceAccounts(namespace).CreateToken(ctx, deployment,
+		&authenticationv1.TokenRequest{Spec: authenticationv1.TokenRequestSpec{ExpirationSeconds: &hour}}, metav1.CreateOptions{})
+	if err != nil || tok.Status.Token == "" {
+		t.Fatal("no token for the gates' read")
+	}
+	api, err := readyz.New(&rest.Config{BearerToken: tok.Status.Token,
+		TLSClientConfig: rest.TLSClientConfig{CAData: kcfg.CAData, CAFile: kcfg.CAFile}})
+	if err != nil {
+		t.Fatal("no reader of the API servers")
+	}
+	roles, err := nodes.NewRoles(cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gateReads{api: api, roles: roles}
 }
 
 // applySwitchRBAC creates the Role and RoleBinding of the manage mode as

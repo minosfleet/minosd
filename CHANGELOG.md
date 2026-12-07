@@ -309,14 +309,22 @@ Each release upgrades in place from the previous one. Every version has
   address as its InternalIP, or the Nodes could not be read),
   `status <code>` (any answer but 200), `portUnread`, `canceled`,
   `address` and `unknown`.
+- The gates of an apply request now read a control plane's API server
+  the same way: Talos's status of its static pod Ready and `GET /readyz`
+  answering 200 at the address the agent names the machine by and the
+  port of its configuration, the Node's control-plane role read first and
+  the certificate's subject checked, with the same classes in the log
+  (`apply:` instead of `upgrade:`). A failure keeps its gate,
+  `apiServerNotReady`.
 
 ### Upgrade notes
 
 - The manage agent's pod must reach every control plane, at the address
   the agent names it by, on the API server's port (6443 unless the
-  configuration says otherwise) for its upgrade gates, and each control
-  plane's Node must carry the label `node-role.kubernetes.io/control-plane`;
-  otherwise every upgrade request stops before its first machine
+  configuration says otherwise) for its upgrade and apply gates, and each
+  control plane's Node must carry the label
+  `node-role.kubernetes.io/control-plane`; otherwise every upgrade and
+  apply request stops before its first machine
   (`notHealthyBefore`), and the agent's log names the class (a firewall
   that rejects gives `unreachable` or `refused`, one that drops
   `timeout`).

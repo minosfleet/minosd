@@ -42,6 +42,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/agent/apigate"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
@@ -852,8 +853,9 @@ type Config struct {
 const (
 	DefaultReadTimeout = 10 * time.Second
 	// A control plane's API server answers /readyz within milliseconds,
-	// and refuses the connection at once while it is down.
-	DefaultReadyzTimeout = 3 * time.Second
+	// and refuses the connection at once while it is down (the same
+	// bound as the apply engine's gates).
+	DefaultReadyzTimeout = apigate.DefaultTimeout
 	DefaultFetchTimeout  = 30 * time.Second
 	DefaultPullTimeout   = 10 * time.Minute
 	DefaultInstallTime   = 15 * time.Minute
@@ -900,8 +902,7 @@ type Engine struct {
 	// apiSaid is the last class the log said of each control plane's API
 	// server, by address, so that a gate read every few seconds logs a
 	// change, not every read.
-	apiMu   sync.Mutex
-	apiSaid map[string]string
+	apiSaid apigate.Said
 }
 
 // New checks cfg and fills its defaults.

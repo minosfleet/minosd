@@ -154,8 +154,8 @@ func (c *cluster) engineWith(t *testing.T, ev Events, set func(*Config)) *Engine
 	t.Helper()
 	cfg := Config{
 		Open: c.open, Events: ev, Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)),
-		APIAnswers: c.apiAnswers,
-		Now:        c.clock.Now, Sleep: c.clock.Sleep,
+		APIAnswers: c.apiAnswers, APIServer: c, Roles: c,
+		Now: c.clock.Now, Sleep: c.clock.Sleep,
 	}
 	set(&cfg)
 	e, err := New(cfg)
