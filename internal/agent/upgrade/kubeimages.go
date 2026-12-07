@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
@@ -11,8 +12,10 @@ import (
 )
 
 // Before any machine changes, a Kubernetes request's plan checks every
-// image it would set (each change whose image differs from the one the
-// machine names): the image's repository must be the one whose signatures
+// image its changes name, also those already at the target, and the
+// kube-proxy image of every control plane the manifests sync may read
+// (those the request leaves out and those done before a takeover too): the
+// image's repository must be the one whose signatures
 // the agent checks for its field, the tag is resolved to its digest in
 // that registry, and the digest's signature is checked offline against
 // the agent's trusted root, by the identity of the repository. Any image
@@ -200,37 +203,76 @@ func imageReason(word string) Reason {
 
 // kubeImages checks, before any machine changes, every image the plan's
 // changes name: each distinct one once, in the order the machines and
-// their fields come, also a field already at its target. At a takeover the
-// field may run the target under a try of the session taken over, which
-// this session would keep, and a kube-proxy field at the target is what
-// the manifests sync rolls into the DaemonSet. The first that does not
-// pass refuses the request, named on the first machine that names it. The
-// images that passed are kept on the run: change applies no other. The log
-// names the field, the machine and the word, never the image: its registry
-// and repository come from the machine's configuration (a private
-// registry's name, for one).
-func (r *run) kubeImages(ctx context.Context) (*entry, Reason) {
+// their fields come, also a field already at its target (at a takeover it
+// may run the target under a try of the session taken over, which this
+// session would keep). Then the kube-proxy image of every control plane
+// the plan has no change of (one the request leaves out, one done before
+// a takeover): the manifests sync reads kube-proxy from a control plane's
+// rendering, which is that field. The first that does not pass refuses
+// the request, named on the first machine that names it. The images that
+// passed are kept on the run: change applies no other, and the sync takes
+// only a kube-proxy among them. The log names the field, the machine and
+// the word, never the image: its registry and repository come from the
+// machine's configuration (a private registry's name, for one).
+func (r *run) kubeImages(ctx context.Context, cs Configs) (*entry, Reason) {
 	e := r.e
 	r.checked = map[string]bool{}
-	for _, en := range r.entries {
-		for _, ch := range en.kube {
-			if repo, _, _, ok := splitImage(ch.want); !ok || repo != signedRepository[ch.c.name] {
-				e.cfg.Log.Warn("agent: upgrade: an image of the Kubernetes upgrade is not of a repository whose signatures the agent checks",
-					"machine", en.addr, "field", ch.c.name, "reason", string(ReasonImageRepository))
-				return en, ReasonImageRepository
-			}
-			if r.checked[ch.want] {
-				continue
-			}
-			digest, why := e.checkImage(ctx, ch.want)
+	r.proxies = nil
+	check := func(en *entry, c component, image string) Reason {
+		if repo, _, _, ok := splitImage(image); !ok || repo != signedRepository[c.name] {
+			e.cfg.Log.Warn("agent: upgrade: an image of the Kubernetes upgrade is not of a repository whose signatures the agent checks",
+				"machine", en.addr, "field", c.name, "reason", string(ReasonImageRepository))
+			return ReasonImageRepository
+		}
+		if !r.checked[image] {
+			digest, why := e.checkImage(ctx, image)
 			if why != "" {
 				why = r.calledOffOr(ctx, why)
 				e.cfg.Log.Warn("agent: upgrade: an image of the Kubernetes upgrade did not pass its signature check",
-					"machine", en.addr, "field", ch.c.name, "reason", string(why))
+					"machine", en.addr, "field", c.name, "reason", string(why))
+				return why
+			}
+			e.cfg.Log.Info("agent: upgrade: an image's signature was checked", "field", c.name, "version", r.req.ToVersion, "digest", digest)
+			r.checked[image] = true
+		}
+		if c == compProxy && !slices.Contains(r.proxies, image) {
+			r.proxies = append(r.proxies, image)
+		}
+		return ""
+	}
+	for _, en := range r.entries {
+		for _, ch := range en.kube {
+			if why := check(en, ch.c, ch.want); why != "" {
 				return en, why
 			}
-			e.cfg.Log.Info("agent: upgrade: an image's signature was checked", "field", ch.c.name, "version", r.req.ToVersion, "digest", digest)
-			r.checked[ch.want] = true
+		}
+	}
+	for _, en := range r.entries {
+		if !en.cp || slices.ContainsFunc(en.kube, func(ch kubeChange) bool { return ch.c == compProxy }) {
+			continue
+		}
+		raw, why := e.activeConfig(ctx, cs, en.addr)
+		if why != "" {
+			return en, r.calledOffOr(ctx, why)
+		}
+		on, err := e.cfg.Images.ProxyOn(raw)
+		if err != nil {
+			return en, ReasonConfigUnread
+		}
+		image, err := e.cfg.Images.Image(raw, compProxy.name)
+		if err != nil {
+			return en, ReasonConfigUnread
+		}
+		if !on {
+			continue
+		}
+		if image == "" {
+			// Talos renders its own default: the sync takes it only at
+			// the target, so that is the image checked.
+			image = DefaultProxyRepository + ":" + r.req.ToVersion
+		}
+		if why := check(en, compProxy, image); why != "" {
+			return en, why
 		}
 	}
 	return nil, ""

@@ -5691,7 +5691,7 @@ type UpgradeManifestsStep struct {
 	// noControlPlaneOnTarget, manifestsUnread, manifestsOutsideSync,
 	// manifestsDiffer, proxyNotOnTarget, manifestsNotApplied,
 	// manifestsNotOwned, manifestsNotReady, canceled, halted, unexpected,
-	// rightsMissing, requestNotValid.
+	// rightsMissing, requestNotValid, imageRepositoryNotChecked.
 	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The address of the control plane whose Manifest resources were read,
 	// as in a snapshot; empty before one was.

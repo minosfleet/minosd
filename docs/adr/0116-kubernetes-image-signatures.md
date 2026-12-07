@@ -46,7 +46,14 @@ The images upgrade-k8s moves are signed by their projects, keyless:
   at the target included: at a takeover such a field may run the target
   under a try the session taken over sent, which this session would keep,
   and a kube-proxy field at the target is what the manifests sync rolls
-  out. A field's change applies only an image this run's check passed. The
+  out. It checks the kube-proxy image of every control plane the sync may
+  read too: one the request leaves out, one done before a takeover, every
+  one of a request that only syncs. A field's change applies only an
+  image this run's check passed, and the sync refuses a rendered
+  kube-proxy image the check did not pass (`imageRepositoryNotChecked`).
+  So a machine already at the target whose image is of another repository
+  refuses the whole request, and a request that only syncs needs the
+  registries. The
   image must be of its field's repository:
   `registry.k8s.io/kube-apiserver`, `-controller-manager`, `-scheduler`,
   `registry.k8s.io/kube-proxy`, `ghcr.io/siderolabs/kubelet` (with or
@@ -99,11 +106,11 @@ The images upgrade-k8s moves are signed by their projects, keyless:
 
 - What holds: a Kubernetes upgrade request names only the five upstream
   repositories, and is refused unless each tag resolves upstream to a
-  digest the Kubernetes project's or Sidero Labs' release identity signed.
+  digest the Kubernetes release's or Sidero Labs' identity signed.
   What a machine then pulls is governed by the tag, by the registry
   mirrors of its configuration (`machine.registries.mirrors`, which an
   apply request in the manage mode can change, as it can
-  `machine.kubelet.image` on Talos 1.13) and by Talos's
+  `machine.kubelet.image`) and by Talos's
   `ImageVerificationConfig`: a compromised hub can still point a machine
   at other images through an apply.
 - Clusters whose images come from a private repository or a mirror's path
@@ -122,8 +129,10 @@ The images upgrade-k8s moves are signed by their projects, keyless:
   work.
 - Every takeover of a running request checks the images again: a
   registry or its signatures away then ends a rollout that is half done
-  (the machines done stay done). The word reaches the API
-  (`refusedBecause`) only when the request ends refused.
+  `machineFailed` (the machines done stay done; a machine not begun is
+  skipped, a worker in its kubelet step fails `halted`). The word reaches
+  the API (`refusedBecause`) only when the request ends refused, that is
+  when nothing had changed; otherwise it is in the agent's log.
 - A signature made with a key Sigstore adds after the agent's root, or a
   change of either project's identity or signing form, refuses every
   Kubernetes request until the agent is updated.

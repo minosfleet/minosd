@@ -1072,7 +1072,10 @@ observe image says neither and takes no offer of either kind.
   changes ([ADR-0116](adr/0116-kubernetes-image-signatures.md)). Every
   distinct image the plan names, a field already at the target included
   (at a takeover it may run under a try the session would keep; a
-  kube-proxy field at the target is what the sync rolls out), must be of
+  kube-proxy field at the target is what the sync rolls out), and the
+  kube-proxy image of every control plane the sync may read (one the
+  request leaves out, one done before a takeover, every one of a request
+  that only syncs), must be of
   its field's repository: `registry.k8s.io/kube-apiserver`,
   `registry.k8s.io/kube-controller-manager`,
   `registry.k8s.io/kube-scheduler`, `registry.k8s.io/kube-proxy`, and
@@ -1100,14 +1103,21 @@ observe image says neither and takes no offer of either kind.
   bounded to 30 seconds, then refuses `imageRegistryUnreachable`; a
   call-off during the check ends it `canceled`. Every read is anonymous
   and every answer of a registry is cut at 128 KiB, whatever size it says.
-  A field's change applies only an image this run's check passed. Each
-  takeover checks again, so a registry or its signatures away then ends a
-  rollout that is half done (the request ends refused, its word in
-  `refusedBecause`; the machines done stay done). There is no override:
+  A field's change applies only an image this run's check passed, and the
+  sync refuses a rendered kube-proxy image the check did not pass
+  (`imageRepositoryNotChecked`). So a machine already at the target
+  whose image is of another repository refuses the whole request, and a
+  request that only syncs needs the registries too. Each takeover checks
+  again, so a registry or its signatures away then ends a rollout that is
+  half done `machineFailed`: a machine not begun is skipped (the one the
+  word is on with the word, the others `halted`), a worker in its kubelet
+  step ends failed `halted`, the machines done stay done, and the word is
+  only in the agent's log (`refusedBecause` carries it only when nothing
+  had changed). There is no override:
   the hub relays the request, and could send one. The log names the
   field, the machine and the word, never the image or anything of a
   signature. What the check proves is that the upstream tag names a
-  digest the project signed; what a machine then pulls is the tag,
+  digest the Kubernetes release or Sidero Labs signed; what a machine then pulls is the tag,
   through the registry mirrors of its configuration (which the manage
   mode's apply can change) and Talos's `ImageVerificationConfig`; a
   signature binds a digest, not a version, and the static pods' gates
@@ -1186,7 +1196,8 @@ observe image says neither and takes no offer of either kind.
   reads the manifests Talos renders on a control plane that runs the
   target in every component and whose rendered kube-proxy DaemonSet names
   the target (otherwise the next control plane; none: `proxyNotOnTarget` or
-  `noControlPlaneOnTarget`), and applies them as `talosctl upgrade-k8s`
+  `noControlPlaneOnTarget`) and is one the images' check passed
+  (`imageRepositoryNotChecked`), and applies them as `talosctl upgrade-k8s`
   does, with Sidero Labs' go-kubernetes library: server-side apply under
   Talos's field manager `talos`, the inventory in the ConfigMap
   `kube-system/talos-bootstrap-manifests-inventory` (an object no inventory

@@ -30,7 +30,7 @@ accepted decision in [docs/adr](adr/README.md) that is not built yet).
   kube-proxy field and every kubelet moved to a newer version of the same
   or the next minor, never a lower one, restarting them and draining
   nodes; the agent takes only images of the upstream repositories whose
-  tag names a digest the project signed) and
+  tag names a digest signed by the Kubernetes release (registry.k8s.io) or Sidero Labs (the kubelet)) and
   updates its agent to an image this project's release signed. Whoever
   controls the hub can then do all of this. It creates no cluster.
   *Built* ([the agent](agent.md#the-manage-mode),

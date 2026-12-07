@@ -174,7 +174,7 @@ func ManifestsReasons() []string {
 var upgradeManifestsReasons = map[string]bool{
 	"canceled": true, "halted": true, "unexpected": true, "rightsMissing": true, "requestNotValid": true,
 	"noControlPlaneOnTarget": true, "manifestsUnread": true, "manifestsOutsideSync": true, "manifestsDiffer": true, "proxyNotOnTarget": true,
-	"manifestsNotApplied": true, "manifestsNotOwned": true, "manifestsNotReady": true,
+	"manifestsNotApplied": true, "manifestsNotOwned": true, "manifestsNotReady": true, "imageRepositoryNotChecked": true,
 }
 
 // upgradeUntouched are the states of a machine the run has not changed.

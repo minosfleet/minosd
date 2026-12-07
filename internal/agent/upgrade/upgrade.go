@@ -339,6 +339,7 @@ var Reasons = []Reason{
 var ManifestsReasons = []Reason{
 	ReasonNoCPOnTarget, ReasonManifestsUnread, ReasonManifestsOutside, ReasonManifestsDiffer, ReasonProxyNotOnTarget, ReasonManifestsNotApplied,
 	ReasonManifestsNotOwned, ReasonManifestsNotReady, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonRights, ReasonBadRequest,
+	ReasonImageRepository,
 }
 
 // End is why a run ended: the contract's closed list of the request's

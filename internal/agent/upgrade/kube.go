@@ -412,7 +412,7 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 	}
 	// Every image the changes set is signed by its repository's identity,
 	// before any machine changes.
-	return r.kubeImages(ctx)
+	return r.kubeImages(ctx, cs)
 }
 
 func or(why, otherwise Reason) Reason {

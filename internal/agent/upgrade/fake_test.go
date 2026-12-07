@@ -112,7 +112,9 @@ type cluster struct {
 	checkBound         time.Duration
 	syncWord           Reason
 	syncWords          map[string]Reason
-	checkWord          Reason
+	// syncProxies are the kube-proxy images each sync was given.
+	syncProxies [][]string
+	checkWord   Reason
 	// KubeImages: the images checked, in order, with the bound each was
 	// given; the word each answers (none: it passes); how many checks in a
 	// row answer that the registry did not answer before one passes.

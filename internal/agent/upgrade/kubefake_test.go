@@ -271,10 +271,18 @@ func (f fms) Check(ctx context.Context, from, to string, cps, workers []string) 
 	return f.c.checkWord
 }
 
-func (f fms) Sync(ctx context.Context, node, target string, cps []string, nodes int) Reason {
+func (f fms) Sync(ctx context.Context, node, target string, cps []string, nodes int, proxies []string) Reason {
 	f.c.mu.Lock()
 	defer f.c.mu.Unlock()
 	f.c.syncs = append(f.c.syncs, node+" "+target)
+	f.c.syncProxies = append(f.c.syncProxies, proxies)
+	// As the syncer: the kube-proxy the control plane renders, its
+	// configuration's field, must be one the run checked.
+	if m := f.c.m(node); m != nil && m.kc != nil {
+		if p := m.kc.active["kubeProxy"]; p != "" && !slices.Contains(proxies, p) {
+			return ReasonImageRepository
+		}
+	}
 	f.c.syncCPs = append(f.c.syncCPs, len(cps))
 	f.c.syncNodes = append(f.c.syncNodes, nodes)
 	if dl, ok := ctx.Deadline(); ok {

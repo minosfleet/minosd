@@ -169,8 +169,11 @@ func TestACallOffDuringTheCheckIsCanceled(t *testing.T) {
 		})
 	})
 	rep := e.Run(ctx, kreq(k8sTo), Control{})
-	if rep.Refused != ReasonCanceled || len(c.images) != 1 {
+	if rep.End != EndCanceled || rep.Refused != "" || len(c.images) != 1 {
 		t.Fatalf("end %q (%q), checked %d", rep.End, rep.Refused, len(c.images))
+	}
+	if p := ProgressOf("ur-1", rep); p.Reason != string(EndCanceled) || p.Refused != "" {
+		t.Errorf("the link is told %q (%q)", p.Reason, p.Refused)
 	}
 	if len(c.tries()) != 0 {
 		t.Errorf("tries %v", c.tries())
@@ -491,5 +494,96 @@ func TestTheSignatureReadErrors(t *testing.T) {
 		if got := signatureReadError(err); got != want {
 			t.Errorf("%v: %v, want %v", err, got, want)
 		}
+	}
+}
+
+// The manifests sync reads kube-proxy's image from a control plane on the
+// target, also one the request leaves out: its image is checked before any
+// machine changes, and one of a repository the agent does not check
+// refuses the request with nothing tried and nothing synced.
+func TestALeftOutControlPlanesKubeProxyIsChecked(t *testing.T) {
+	for _, tc := range []struct {
+		name, image string
+		end         End
+		refused     Reason
+	}{
+		{"a mirror", "mirror.example:5000/evil/kube-proxy:" + k8sTo, EndRefused, ReasonImageRepository},
+		{"the release's", "registry.k8s.io/kube-proxy:" + k8sTo, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKubeCluster(1, 1, k8sFrom)
+			setK8s(c, "10.0.0.10", k8sTo)
+			setField(c, "10.0.0.10", "kubeProxy", tc.image)
+			r := kreq(k8sTo)
+			r.Machines = []string{"10.0.1.10"}
+			rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+			if rep.End != tc.end || rep.Refused != tc.refused {
+				t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
+			}
+			if tc.end != "" {
+				if len(c.tries()) != 0 || len(c.syncs) != 0 {
+					t.Errorf("tries %v, syncs %v", c.tries(), c.syncs)
+				}
+				return
+			}
+			if !slices.Contains(c.images, tc.image) {
+				t.Errorf("checked %v", c.images)
+			}
+			if len(c.syncProxies) != 1 || !slices.Equal(c.syncProxies[0], []string{tc.image}) {
+				t.Errorf("the sync was given %v", c.syncProxies)
+			}
+		})
+	}
+}
+
+// At a takeover a control plane done by the earlier session is read by the
+// sync like any other: its kube-proxy image is checked again, and a refusal
+// ends the request before anything else changes: machineFailed, as a
+// takeover has changed machines already, the word on no machine of the
+// report and not told to the hub (the done control plane's is in the
+// agent's log).
+func TestADoneControlPlanesKubeProxyIsCheckedAtATakeover(t *testing.T) {
+	image := "registry.k8s.io/kube-proxy:" + k8sTo
+	for _, words := range []map[string]Reason{nil, {image: ReasonImageSigner}} {
+		c := newKubeCluster(1, 1, k8sFrom)
+		setK8s(c, "10.0.0.10", k8sTo)
+		c.imageWords = words
+		r := kreq(k8sTo)
+		r.Last = []MachineStep{{Machine: "10.0.0.10", ControlPlane: true, State: Done}, {Machine: "10.0.1.10", State: Pending}}
+		rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+		if !slices.Contains(c.images, image) {
+			t.Errorf("checked %v", c.images)
+		}
+		if words == nil {
+			if rep.End != "" {
+				t.Errorf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
+			}
+			continue
+		}
+		if rep.End != EndMachineFailed || rep.Refused != ReasonImageSigner || len(c.tries()) != 0 || len(c.syncs) != 0 {
+			t.Errorf("refused: end %q (%q), tries %v, syncs %v", rep.End, rep.Refused, c.tries(), c.syncs)
+		}
+		if st := states(rep); st["10.0.0.10"] != "done/" || st["10.0.1.10"] != "skipped/"+string(ReasonHalted) {
+			t.Errorf("states %v", st)
+		}
+		if p := ProgressOf("ur-1", rep); p.Refused != "" {
+			t.Errorf("the hub is told %q", p.Refused)
+		}
+	}
+}
+
+// A control plane done before a takeover with no kube-proxy image set (set
+// back by hand) renders Talos's default: the default at the target is what
+// is checked and given to the sync.
+func TestAnUnsetKubeProxyIsCheckedAtItsDefault(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	setK8s(c, "10.0.0.10", k8sTo)
+	setField(c, "10.0.0.10", "kubeProxy", "")
+	r := kreq(k8sTo)
+	r.Last = []MachineStep{{Machine: "10.0.0.10", ControlPlane: true, State: Done}, {Machine: "10.0.1.10", State: Pending}}
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+	want := DefaultProxyRepository + ":" + k8sTo
+	if !slices.Contains(c.images, want) || len(c.syncProxies) != 1 || !slices.Equal(c.syncProxies[0], []string{want}) {
+		t.Errorf("end %q (%q), checked %v, the sync was given %v", rep.End, rep.Refused, c.images, c.syncProxies)
 	}
 }

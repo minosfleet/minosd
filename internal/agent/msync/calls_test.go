@@ -314,7 +314,7 @@ func TestTheSyncCallsAreItsRights(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1); why != "" {
+	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1, testProxies); why != "" {
 		t.Fatalf("the first sync against the fake API: %q", why)
 	}
 	inv := api.key("", "configmaps", "kube-system", InventoryName)
@@ -338,7 +338,7 @@ func TestTheSyncCallsAreItsRights(t *testing.T) {
 		api.objs[api.key(o.group, o.resource, o.ns, o.name)] = map[string]any{"apiVersion": gv, "kind": o.kind, "metadata": m}
 	}
 	api.mu.Unlock()
-	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1); why != "" {
+	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1, testProxies); why != "" {
 		t.Fatalf("the second sync against the fake API: %q", why)
 	}
 	api.mu.Lock()
@@ -408,7 +408,7 @@ func TestNewHoldsTheLibrarysDeletes(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1); why != "" {
+	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1, testProxies); why != "" {
 		t.Fatalf("the first sync against the fake API: %q", why)
 	}
 	type st struct{ group, resource, kind, ns, name, mark string }
@@ -477,7 +477,7 @@ func TestNewHoldsTheLibrarysDeletes(t *testing.T) {
 	api.objs[inv]["data"] = map[string]any{}
 	api.mu.Unlock()
 	add(unmarked)
-	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1); why != "manifestsNotOwned" {
+	if why := s.Sync(ctx, "10.0.0.10", "v1.37.2", nil, 1, testProxies); why != "manifestsNotOwned" {
 		t.Errorf("the sync, an unmarked stale object: %q", why)
 	}
 	if !there(unmarked) {

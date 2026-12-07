@@ -115,6 +115,9 @@ type run struct {
 	// checked holds the images of a Kubernetes request whose signatures
 	// this run checked (kubeimages.go); set by the plan, read only after.
 	checked map[string]bool
+	// proxies are the kube-proxy images among checked: the only ones the
+	// manifests sync applies.
+	proxies []string
 }
 
 // Run runs the request on the machines of the cluster and returns the
@@ -395,7 +398,8 @@ func (r *run) changed() bool {
 
 // refuse ends the run before any machine changed in it, for why, decided
 // on en (nil for none). A run that took over machines already changed
-// ends machineFailed: the contract's refusals say that nothing was.
+// ends machineFailed: the contract's refusals say that nothing was. A
+// call-off ends canceled.
 func (r *run) refuse(en *entry, why Reason) Report {
 	r.e.cfg.Log.Warn("agent: upgrade: the request was refused before any machine changed", "reason", string(why))
 	r.mu.Lock()
@@ -405,6 +409,11 @@ func (r *run) refuse(en *entry, why Reason) Report {
 	r.mu.Unlock()
 	r.stopAll(ReasonHalted)
 	r.giveBack()
+	if why == ReasonCanceled {
+		// A call-off before anything changed in this run (the plan's
+		// reads, the images' check) ends canceled, as any call-off.
+		return r.end(EndCanceled, "")
+	}
 	end := endOf(why)
 	if !end.refusal() {
 		end = EndRefused
