@@ -610,7 +610,15 @@ function active(state: string): boolean {
  * that one since). On a final request nothing waits.
  */
 export function waitsForKubelet(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "kind" | "state" | "machines">): boolean {
-  if (r.kind !== "kubernetes" || !m.controlPlane || m.state !== "settingKubeProxy" || !upgradeOpen(r)) {
+  if (r.kind !== "kubernetes" || !m.controlPlane || !upgradeOpen(r)) {
+    return false;
+  }
+  // A control plane whose kubelet's turn began and was paused (a takeover in
+  // step mode) has nothing in flight: it waits.
+  if (m.state === "preparingKubelet") {
+    return r.state === "paused";
+  }
+  if (m.state !== "settingKubeProxy") {
     return false;
   }
   if (r.state === "paused") {
