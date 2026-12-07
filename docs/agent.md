@@ -176,26 +176,33 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
   `minosd-agent-manage`, of no namespace, which let the agent list and
   patch Nodes, list Pods in every namespace and create evictions of Pods
   ([the drain of an upgrade](#the-drain-of-an-upgrade)), and get, list,
-  create, patch, update and delete ConfigMaps, Secrets, ServiceAccounts,
-  Services, Deployments, DaemonSets, ClusterRoles, ClusterRoleBindings and
-  CustomResourceDefinitions in every namespace, escalate and bind
-  ClusterRoles, get Namespaces, and list ReplicaSets and the objects of
-  API versions a minor step removes (the sync of the bootstrap manifests,
-  [ADR-0115](adr/0115-kubernetes-manifests-sync.md)). **These rights are
-  close to cluster-admin**: an account that may write ClusterRoles and
-  their bindings can grant itself any right. It then asks the cluster that
-  the agent's account still may not create Leases in `minosd-system`
-  (Secrets it may now, through the ClusterRole).
-  The two roles are applied and read back first, their bindings after, so
+  create, patch and delete ClusterRoles and ClusterRoleBindings, escalate
+  and bind ClusterRoles, get, list, create and patch
+  CustomResourceDefinitions, get the namespace `kube-system`, and list the
+  objects of API versions a minor step removes; then the Role and
+  RoleBinding `minosd-agent-manage` in `kube-system`, which let the agent
+  get, create, patch and delete ConfigMaps, Secrets, ServiceAccounts,
+  Services, Deployments and DaemonSets there, list ServiceAccounts,
+  Services, Deployments, DaemonSets and ReplicaSets there, and update the
+  ConfigMap `talos-bootstrap-manifests-inventory` alone (the sync of the
+  bootstrap manifests, [ADR-0115](adr/0115-kubernetes-manifests-sync.md)).
+  **These rights are close to cluster-admin**: an account that may write
+  ClusterRoles and their bindings with escalate and bind can grant itself
+  any right; the plan says so before the owner answers. It then asks the
+  cluster that the agent's account still may not create Secrets or Leases
+  in `minosd-system`.
+  The three roles are applied and read back first, their bindings after, so
   that no binding names a role that holds more than `manage.yaml` says;
-  when anything fails, what the run created is deleted again. Then the
+  when anything fails, the agent's Deployment included, what the run
+  created is deleted again. Then the
   agent's Deployment with the manage image, `--mode=manage` and its own
   pod's name, namespace and UID from the Downward API, otherwise as
   `agent.yaml` writes it. Between the roles and the Deployment, for the
   seconds the switch takes, the observe agent's account holds the rights
   already; its code has no call that uses them.
 - `off` deletes that RoleBinding and that Role, then that
-  ClusterRoleBinding and that ClusterRole, by their names (only with
+  ClusterRoleBinding, the RoleBinding in `kube-system`, that ClusterRole
+  and the Role in `kube-system`, by their names (only with
   attach's mark; one of their names without it stops the switch), waits
   until they are gone, applies the Deployment as `agent.yaml` writes it,
   with the observe image, then asks the cluster that the agent's account

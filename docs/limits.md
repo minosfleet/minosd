@@ -90,16 +90,18 @@ not switch it on in production yet.
   controller manager, scheduler), the kube-proxy field and every kubelet
   to another Kubernetes version, of the same or the next minor and never a
   lower one, restarting them and draining nodes, and apply the bootstrap
-  manifests Talos renders. **For that sync the manage mode's ClusterRole
-  holds rights close to cluster-admin** (it may write ClusterRoles and
-  their bindings, and read and write Secrets in every namespace). That the
+  manifests Talos renders. **For that sync the manage mode holds rights
+  close to cluster-admin** (it may write ClusterRoles and their bindings
+  with escalate and bind, and read and write Secrets, workloads and
+  ConfigMaps in `kube-system`). That the
   agent uses them only to apply what Talos renders is held by its code
   (and by the signature check of any update), not by the cluster. The signatures of these
   Kubernetes images are not checked: the agent keeps each image's registry
   and repository as the machine's configuration names them and takes only
   the version from the hub. The cluster's secrets still never leave it.
-  `minosctl manage off`, or deleting the Role, RoleBinding, ClusterRole
-  and ClusterRoleBinding `minosd-agent-manage` and applying `agent.yaml`
+  `minosctl manage off`, or deleting the Roles and RoleBindings
+  `minosd-agent-manage` (in `minosd-system` and in `kube-system`) and the
+  ClusterRole and ClusterRoleBinding of that name and applying `agent.yaml`
   again, takes the grant
   back, also when the hub is gone. A strict mode, in which the agent
   applies only what the owner signed with a key the hub never holds, is

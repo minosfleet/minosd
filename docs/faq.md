@@ -291,7 +291,7 @@ the cluster, detach also puts the Talos configuration back to the form it
 had before attach: give it every file `attach-record.yaml` that attach
 wrote on your machine, each with `--record-file`. Without that record (attach by
 hand, or the record was deleted) or without the file it leaves the Talos configuration as it is, prints the patch to
-apply by hand, and exits with 1. Detach by hand is five commands
+apply by hand, and exits with 1. Detach by hand is six commands
 ([detach by hand](attach.md#detach-by-hand)). *Built*
 ([attach](attach.md),
 [ADR-0030](adr/0030-attach-records-what-the-feature-was.md)).

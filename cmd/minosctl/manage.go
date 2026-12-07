@@ -21,20 +21,29 @@ is started. No Talos configuration is changed.
 
 on   applies what manage.yaml holds: the Role and RoleBinding
      minosd-agent-manage in minosd-system, which let the agent create
-     Events there and get and patch its own Deployment by its name, and
-     the ClusterRole and ClusterRoleBinding minosd-agent-manage, which let
-     it list and patch Nodes, list Pods and evict Pods, for the drain
-     of an upgrade, and read, create, change and delete ConfigMaps,
-     Secrets, ServiceAccounts, Services, Deployments, DaemonSets,
-     ClusterRoles, ClusterRoleBindings and CustomResourceDefinitions, and
-     escalate and bind ClusterRoles, for the sync of the bootstrap
-     manifests that ends a Kubernetes upgrade, as talosctl upgrade-k8s
-     does. THESE RIGHTS ARE CLOSE TO CLUSTER-ADMIN: whoever controls
-     minosd can then change anything in this cluster. Each is read back,
-     then the agent's Deployment with the manage image and --mode=manage.
-off  deletes that RoleBinding, Role, ClusterRoleBinding and ClusterRole by
-     name (only with attach's mark), then applies the agent's Deployment
-     as agent.yaml writes it, with the observe image.
+     Events there and get and patch its own Deployment by its name; the
+     ClusterRole and ClusterRoleBinding minosd-agent-manage, which let it
+     list and patch Nodes, list Pods and evict Pods, for the drain of an
+     upgrade, and get, list, create, patch and delete ClusterRoles and
+     ClusterRoleBindings, escalate and bind ClusterRoles, get, list,
+     create and patch CustomResourceDefinitions, get the namespace
+     kube-system, and list resource.k8s.io podschedulingcontexts and
+     scheduling.k8s.io workloads and podgroups; and the Role and
+     RoleBinding minosd-agent-manage in kube-system, which let it get,
+     create, patch and delete ConfigMaps, Secrets, ServiceAccounts,
+     Services, Deployments and DaemonSets there, list ServiceAccounts,
+     Services, Deployments, DaemonSets and ReplicaSets there, and update
+     the ConfigMap talos-bootstrap-manifests-inventory alone. The last
+     two are for the sync of the bootstrap manifests that ends a
+     Kubernetes upgrade, as talosctl upgrade-k8s does. THESE RIGHTS ARE
+     CLOSE TO CLUSTER-ADMIN: whoever controls minosd can then change
+     anything in this cluster; the plan says so before you answer. Each
+     is read back, then the agent's Deployment with the manage image and
+     --mode=manage. When that Deployment cannot be applied, or reads back
+     otherwise, the rights this run created are deleted again.
+off  deletes those RoleBindings, Roles, ClusterRoleBinding and ClusterRole
+     by name (only with attach's mark), then applies the agent's
+     Deployment as agent.yaml writes it, with the observe image.
 
 The Deployment is written by this minosctl, server-side under the field
 manager minosctl and taking its fields from whoever wrote them before
