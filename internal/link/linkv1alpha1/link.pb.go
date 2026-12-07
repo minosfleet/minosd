@@ -2264,10 +2264,16 @@ func (*Left) Descriptor() ([]byte, []int) {
 type HandOverRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The session that ends: its number and the stream of its Hello.
-	Epoch         uint64 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	Stream        string `protobuf:"bytes,2,opt,name=stream,proto3" json:"stream,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Epoch  uint64 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Stream string `protobuf:"bytes,2,opt,name=stream,proto3" json:"stream,omitempty"`
+	// The upgrade request the session runs, when the pod hands it over at a
+	// step's boundary: no step in flight, the last report taken says where
+	// it stands. The hub then gives it to the next session without waiting
+	// for it to go quiet. Empty for any other hand-over; an older agent
+	// never sets it.
+	UpgradeRequest string `protobuf:"bytes,3,opt,name=upgrade_request,json=upgradeRequest,proto3" json:"upgrade_request,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *HandOverRequest) Reset() {
@@ -2310,6 +2316,13 @@ func (x *HandOverRequest) GetEpoch() uint64 {
 func (x *HandOverRequest) GetStream() string {
 	if x != nil {
 		return x.Stream
+	}
+	return ""
+}
+
+func (x *HandOverRequest) GetUpgradeRequest() string {
+	if x != nil {
+		return x.UpgradeRequest
 	}
 	return ""
 }
@@ -6072,10 +6085,11 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x04left\x18\x01 \x01(\v2\x1a.minosd.link.v1alpha1.LeftH\x00R\x04left\x126\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1c.minosd.link.v1alpha1.FencedH\x00R\x06fencedB\a\n" +
 	"\x05reply\"\x06\n" +
-	"\x04Left\"?\n" +
+	"\x04Left\"h\n" +
 	"\x0fHandOverRequest\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x16\n" +
-	"\x06stream\x18\x02 \x01(\tR\x06stream\"\x98\x01\n" +
+	"\x06stream\x18\x02 \x01(\tR\x06stream\x12'\n" +
+	"\x0fupgrade_request\x18\x03 \x01(\tR\x0eupgradeRequest\"\x98\x01\n" +
 	"\x10HandOverResponse\x12C\n" +
 	"\vhanded_over\x18\x01 \x01(\v2 .minosd.link.v1alpha1.HandedOverH\x00R\n" +
 	"handedOver\x126\n" +

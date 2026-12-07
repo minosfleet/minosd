@@ -87,6 +87,13 @@ type UpgradeHooks interface {
 	// followed); pauses is the pauses the request now runs with, for the
 	// agent (UNSPECIFIED when unknown or stopping).
 	Progress(ctx context.Context, q store.Queries, clusterID string, r *linkv1alpha1.UpgradeProgressRequest, now time.Time) (known, stop bool, pauses linkv1alpha1.UpgradePauses, announce func(), err error)
+	// HandedOver records, in the HandOver's transaction of the active
+	// session of epoch, that its agent handed the cluster's upgrade request
+	// over at a step's boundary: the request, when it runs or waits paused
+	// in that session, is given to the next session without waiting for
+	// it to go quiet. A request of another cluster, of another session or
+	// not open changes nothing.
+	HandedOver(ctx context.Context, q store.Queries, clusterID, request string, epoch int64, now time.Time) error
 }
 
 // upgradeProgressForm says whether a report is in the form the link takes.

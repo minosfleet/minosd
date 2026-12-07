@@ -393,6 +393,7 @@ type UpgradeRequest struct {
 	NextMachine           sql.NullString
 	NextPart              sql.NullString
 	Manifests             sql.NullString
+	HandedOverEpoch       sql.NullInt64
 }
 
 type User struct {
