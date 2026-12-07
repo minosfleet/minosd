@@ -360,6 +360,10 @@ shows the plan; without `--dry-run` it asks, then acts. It needs no hub.
 - It removes only the inventory, by name and attach's label (the agent's
   Secrets and Lease by name alone); anything else in `minosd-system` is
   listed and left.
+- The agent goes first: its Deployment, then its ReplicaSets and pods,
+  waited for, so no agent runs while its rights go. In one run detach
+  deletes at most 32 ReplicaSets and pods of the agent; if something keeps
+  making them, it says so, takes the agent's rights away and exits 1.
 - The agent goes first, the namespace last. Finalizers on inventory
   objects are removed.
 - What does not go is listed with `kubectl` commands, and detach exits
