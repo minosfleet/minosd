@@ -617,7 +617,7 @@ const MACHINE_REASON: Record<string, string> = {
   rightsMissing: "the agent lacks a right of the manage mode",
   nodeReplaced: "its node stays cordoned: the Node at its address is not the one this upgrade cordoned",
   cordonKept: "its node may be left cordoned: the agent cannot tell whether the cordon is this upgrade's",
-  controlPlanesFirst: "a control plane not chosen is not on the version: choose every control plane",
+  controlPlanesFirst: "a control plane not chosen does not run the version in every component, or names another kube-proxy image or none: choose every control plane",
   configUnread: "its configuration could not be read",
   imageNotSet: "its configuration names no image for a component",
   imagePinned: "an image is pinned by digest or its tag is not a version",

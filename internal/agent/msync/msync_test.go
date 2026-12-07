@@ -89,9 +89,11 @@ type fakeRM struct {
 	diffRetry bool
 	diffErr   error
 	waitErr   error
-	applied   []string
-	deleted   []string
-	waited    int
+	// deleteFails names an object whose delete the server refuses.
+	deleteFails string
+	applied     []string
+	deleted     []string
+	waited      int
 	// waitedOn is every object the waits were given.
 	waitedOn fluxobj.ObjMetadataSet
 	// waitFor is the bound the last wait was given.
@@ -121,6 +123,9 @@ func (f *fakeRM) ApplyAllStaged(_ context.Context, objs []*unstructured.Unstruct
 func (f *fakeRM) Delete(_ context.Context, o *unstructured.Unstructured, _ fluxssa.DeleteOptions) (*fluxssa.ChangeSetEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.deleteFails != "" && o.GetName() == f.deleteFails {
+		return nil, errors.New("the server could not delete it")
+	}
 	f.deleted = append(f.deleted, fluxutils.FmtUnstructured(o))
 	return &fluxssa.ChangeSetEntry{ObjMetadata: fluxobj.UnstructuredToObjMetadata(o), Subject: fluxutils.FmtUnstructured(o), Action: fluxssa.DeletedAction}, nil
 }
@@ -546,6 +551,23 @@ func TestTheSyncDeletesOnlyWhatTalosInventoryOwns(t *testing.T) {
 	}
 	if !strings.Contains(h.logs.String(), `"name":"owners-own"`) {
 		t.Errorf("the log does not name the object kept: %s", h.logs.String())
+	}
+
+	// A kept object beside a delete that failed for another reason: the
+	// word is not the kept object's, since not all else was done.
+	h = newHarness(t, "v1.37.2")
+	h.rm.deleteFails = "talos-stale"
+	live := map[string]*unstructured.Unstructured{}
+	for _, o := range []*unstructured.Unstructured{marked(obj("v1", "ConfigMap", "kube-system", "talos-stale", nil), InventoryName), obj("v1", "ConfigMap", "kube-system", "owners-own", nil)} {
+		m := fluxobj.UnstructuredToObjMetadata(o)
+		h.inv.set = append(h.inv.set, m)
+		live[m.String()] = o
+	}
+	h.s.manager = func(context.Context) (Manager, error) {
+		return mgr{ssa.NewCustomManager(holdDeletes(getRM{h.rm, live}, h.s.log), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
+	}
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3); why != agentupgrade.ReasonManifestsNotApplied {
+		t.Errorf("the sync, a kept object and a delete that failed: %q", why)
 	}
 
 	h, why = run(marked(obj("v1", "ConfigMap", "kube-system", "other-inventory", nil), "someone-elses-inventory"))

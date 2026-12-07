@@ -1039,7 +1039,14 @@ observe image says neither and takes no offer of either kind.
   manager, scheduler or kubelet of the cluster runs (Talos's
   `StaticPodStatus` and kubelet image), or the next; no chosen machine
   runs a newer one (`notNewer`); a control plane the request leaves out
-  runs the target in every component (`controlPlanesFirst`); each field
+  runs the target in every component (`controlPlanesFirst`), and each of
+  its five fields (API server, controller manager, scheduler, kube-proxy,
+  kubelet) already names the target: a field at another version, or a
+  kube-proxy field not set on a configuration that does not disable
+  kube-proxy, refuses `controlPlanesFirst`, a field pinned by digest
+  `imagePinned`, another field not set `imageNotSet` (the sync that ends
+  the request reads a control plane's rendering of kube-proxy, which only
+  the image step of a control plane brings to the target); each field
   of each chosen machine names its image by a version tag, not a digest
   (`imagePinned`), and is set (`imageNotSet`; a kube-proxy field that is
   not set is set to `registry.k8s.io/kube-proxy` at the target, as
@@ -1166,6 +1173,14 @@ observe image says neither and takes no offer of either kind.
     that render different objects (`manifestsDiffer`) or an inventory entry
     of another kind or namespace refuse the sync before anything is applied;
     the delete itself refuses such an object too.
+  - The delete also refuses an object of the inventory that carries no
+    inventory annotation (`config.k8s.io/owning-inventory`): Talos lists
+    objects that already exist without it, so whose it is cannot be told.
+    It is kept, the agent's log names it (no name for a Secret), and the
+    request ends `manifestsSyncFailed` with `manifestsNotOwned` after the
+    rest was applied. `talosctl upgrade-k8s --to <version>` deletes it;
+    to keep it, take its key out of the inventory ConfigMap first, or run
+    `talosctl upgrade-k8s --to <version> --manifests-no-prune`.
 - **The end.** A request that moved every machine and synced the manifests
   ends `done`: nothing is left for `talosctl upgrade-k8s --to <version>`,
   whose dry run shows no difference. The signatures of the Kubernetes
