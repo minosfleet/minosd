@@ -35,7 +35,13 @@
 .vr .marks { display: flex; gap: 6px; }
 .vr .mk { border: 1px solid var(--line-2); border-radius: 999px; padding: 0 8px; font-size: 12px; color: var(--fg-2); white-space: nowrap; }
 .vr .cl { overflow-wrap: anywhere; font-size: 12.5px; }
-.vr .cl.crit, .chk .res.crit { color: var(--err); }
+.chk .res.crit { color: var(--err); }
+/* A minor's line: its name, why none of it can be picked when closed, how many versions. */
+.vg { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 12px 6px 38px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12.5px; color: var(--fg-2); }
+.vg:last-child { border-bottom: 0; }
+.vg.no { color: var(--fg-3); }
+.vg .n { color: var(--fg-3); white-space: nowrap; }
+.vg .cl { overflow-wrap: anywhere; }
 
 /* Checks: a mark, what is checked, and the reason in words. */
 .chk .res { width: 84px; font-weight: 600; font-family: var(--mono); font-size: 12px; }

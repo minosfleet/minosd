@@ -2,6 +2,7 @@ package upgradetargets
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -40,9 +41,9 @@ func TestKubernetesTargets(t *testing.T) {
 		c    Cluster
 		want []string
 	}{
-		{"the next minor, then the newest patch", kube("v1.35.2"), []string{"v1.36.7 nextMinor", "v1.35.11 patch"}},
-		{"no patch when the newest is what runs", kube("v1.35.11"), []string{"v1.36.7 nextMinor"}},
-		{"never two minors on, never a pre-release", kube("v1.36.7"), []string{"v1.37.3 nextMinor"}},
+		{"every version after the lowest", kube("v1.35.2"), []string{"v1.38.1 other", "v1.37.3 other", "v1.37.2 other", "v1.36.7 nextMinor", "v1.35.11 patch"}},
+		{"no patch when the newest is what runs", kube("v1.35.11"), []string{"v1.38.1 other", "v1.37.3 other", "v1.37.2 other", "v1.36.7 nextMinor"}},
+		{"never a pre-release", kube("v1.36.7"), []string{"v1.38.1 other", "v1.37.3 nextMinor", "v1.37.2 nextMinor"}},
 		{"none past the list", kube("v1.38.1"), nil},
 	} {
 		if got := versionsOf(KubernetesTargets(kubeList, c.c)); !slices.Equal(got, c.want) {
@@ -54,13 +55,13 @@ func TestKubernetesTargets(t *testing.T) {
 	// its minor.
 	c := kube("v1.36.7")
 	c.Machines[2].Kubelet = "v1.35.2"
-	if got := versionsOf(KubernetesTargets(kubeList, c)); !slices.Equal(got, []string{"v1.36.7 nextMinor", "v1.35.11 patch"}) {
+	if got := versionsOf(KubernetesTargets(kubeList, c)); !slices.Equal(got, []string{"v1.38.1 other", "v1.37.3 other", "v1.37.2 other", "v1.36.7 nextMinor", "v1.35.11 patch"}) {
 		t.Errorf("a worker behind: %v", got)
 	}
 	// A control plane's pods behind decide as well.
 	c = kube("v1.36.7")
 	c.ControlPlaneVersions = []string{"v1.35.11", "v1.36.7"}
-	if got := versionsOf(KubernetesTargets(kubeList, c)); !slices.Equal(got, []string{"v1.36.7 nextMinor"}) {
+	if got := versionsOf(KubernetesTargets(kubeList, c)); !slices.Equal(got, []string{"v1.38.1 other", "v1.37.3 other", "v1.37.2 other", "v1.36.7 nextMinor"}) {
 		t.Errorf("a pod behind: %v", got)
 	}
 	// No version known: nothing offered, no minor asked.
@@ -69,8 +70,53 @@ func TestKubernetesTargets(t *testing.T) {
 	if got := KubernetesTargets(kubeList, c); len(got) != 0 || KubernetesMinors(c) != nil {
 		t.Errorf("nothing known: %v, minors %v", got, KubernetesMinors(c))
 	}
-	if got := KubernetesMinors(kube("v1.35.2")); !slices.Equal(got, []Minor{{1, 35}, {1, 36}}) {
+	if got := KubernetesMinors(kube("v1.35.2")); !slices.Equal(got, []Minor{{1, 35}, {1, 36}, {1, 37}, {1, 38}, {1, 39}, {1, 40}}) {
 		t.Errorf("minors %v", got)
+	}
+}
+
+// TestKubernetesTargetsVia: a version two minors on names the newest of
+// the next minor as its first step; one the cluster may name now names
+// none; the checks of each say why it is greyed.
+func TestKubernetesTargetsVia(t *testing.T) {
+	got := KubernetesTargets(kubeList, kube("v1.35.2"))
+	want := map[string]string{"v1.38.1": "v1.36.7", "v1.37.3": "v1.36.7", "v1.37.2": "v1.36.7", "v1.36.7": "", "v1.35.11": ""}
+	for _, g := range got {
+		via := ""
+		if g.Via != nil {
+			via = *g.Via
+		}
+		if via != want[g.Version] {
+			t.Errorf("%s: via %q, want %q", g.Version, via, want[g.Version])
+		}
+		skips := g.Checks.Path.Reason == server.UpgradeCheckReasonSkipsMinor && g.Checks.Path.Result == server.UpgradeCheckFail
+		if skips != (want[g.Version] != "") {
+			t.Errorf("%s: path %v", g.Version, g.Checks.Path)
+		}
+	}
+	// No passing version on the way: no via.
+	c := kube("v1.35.2")
+	c.Machines[2].Kubelet = "v1.36.7"
+	c.ControlPlaneVersions = []string{"v1.36.7"}
+	c.Machines[0].Kubelet = "v1.36.7"
+	c.Machines[1].Kubelet = "v1.36.7"
+	for _, g := range KubernetesTargets([]string{"v1.38.1"}, c) {
+		if g.Via != nil {
+			t.Errorf("%s: via %q with nothing on the way", g.Version, *g.Via)
+		}
+	}
+}
+
+// TestKubernetesTargetsBound: at most MaxTargets, the newest, and the
+// answer says some were left out.
+func TestKubernetesTargetsBound(t *testing.T) {
+	var many []string
+	for n := 150; n > 0; n-- {
+		many = append(many, Patches("v1.36."+strconv.Itoa(n))[0])
+	}
+	a := KubernetesAnswer("cl-1", List{Versions: many}, kube("v1.36.0"))
+	if len(a.Versions) != MaxTargets || a.Versions[0].Version != "v1.36.150" || !a.Truncated {
+		t.Errorf("%d targets, first %s, truncated %v", len(a.Versions), a.Versions[0].Version, a.Truncated)
 	}
 }
 

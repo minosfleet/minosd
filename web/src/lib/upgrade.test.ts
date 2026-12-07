@@ -14,10 +14,12 @@ import {
   checkSays,
   checksLine,
   checkWords,
+  byMinor,
   clusterBlock,
   controlPlanesLeftOut,
   CHECKS,
   failing,
+  groupLine,
   leftOn,
   liveMachines,
   machineChips,
@@ -439,5 +441,31 @@ describe("the steps of a machine", () => {
     const r = req("talos", [m("cp-1", true, "done"), m("w-1", false, "draining"), m("w-2", false, "rebooting"), m("w-3", false, "pending")]);
     expect(runningWords(r, names)).toBe("w-1: draining the node, and 1 more. 1 of 4 machines done.");
     expect(runningWords(req("talos", [m("cp-1", true, "pending")]), names)).toBe("0 of 1 machine done.");
+  });
+});
+
+describe("versions by minor", () => {
+  const pass = { result: "pass", reason: "supported" } as const;
+  const ok = { path: pass, kubernetes: pass, etcd: pass, agent: pass, open: pass };
+  const t = (version: string, over: Partial<UpgradeTarget> = {}): UpgradeTarget => ({ version, relation: "other", newestPatch: false, checks: ok, ...over });
+  const skips = { ...ok, path: { result: "fail", reason: "skipsMinor" } as const };
+
+  it("a minor none of whose versions can be picked is one line, with the version to go through", () => {
+    const gs = byMinor([t("v1.38.1", { checks: skips, via: "v1.37.3" }), t("v1.38.0", { checks: skips, via: "v1.37.3" }), t("v1.37.3"), t("v1.37.2"), t("v1.36.9")]);
+    expect(gs.map((g) => `${g.minor}:${g.versions.length}:${g.closed}`)).toEqual(["v1.38:2:true", "v1.37:2:false", "v1.36:1:false"]);
+    expect(groupLine(gs[0]!, "kubernetes")).toBe("More than one minor on: upgrade one minor at a time. Go through v1.37.3 first.");
+    expect(checksLine(t("v1.38.1", { checks: skips, via: "v1.37.3" }), "kubernetes")).toContain("Go through v1.37.3 first.");
+  });
+
+  it("a minor stays open while one of its versions can be picked, and a cluster's own block closes none", () => {
+    const down = { ...ok, path: { result: "fail", reason: "wouldDowngrade", machines: 1 } as const };
+    expect(byMinor([t("v1.37.3"), t("v1.37.1", { checks: down })])[0]!.closed).toBe(false);
+    const agentOff = { ...ok, agent: { result: "fail", reason: "agentObserves" } as const };
+    expect(byMinor([t("v1.37.3", { checks: agentOff })])[0]!.closed).toBe(false);
+    // Talos too old for this Kubernetes: closed, no version to go through.
+    const talos = { ...ok, kubernetes: { result: "fail", reason: "notSupported", machines: 2 } as const };
+    const g = byMinor([t("v1.39.0", { checks: talos })])[0]!;
+    expect(g.closed).toBe(true);
+    expect(groupLine(g, "kubernetes")).not.toContain("Go through");
   });
 });
