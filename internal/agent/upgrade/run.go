@@ -410,8 +410,8 @@ func (r *run) refuse(en *entry, why Reason) Report {
 	r.stopAll(ReasonHalted)
 	r.giveBack()
 	if why == ReasonCanceled {
-		// A call-off before anything changed in this run (the plan's
-		// reads, the images' check) ends canceled, as any call-off.
+		// A call-off seen by the images' check or its configuration
+		// reads ends canceled, as any call-off.
 		return r.end(EndCanceled, "")
 	}
 	end := endOf(why)

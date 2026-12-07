@@ -253,7 +253,9 @@ const (
 	ReasonPreCheckUnread Reason = "preCheckUnread"
 
 	// The checks of the images a Kubernetes request sets (kubeimages.go),
-	// each a refusal of the whole request before any machine changes.
+	// each a refusal of the whole request before any machine changes;
+	// imageRepositoryNotChecked is also the sync's word for a kube-proxy
+	// image the run did not check.
 	//
 	// An image the request would set is not of the repository whose
 	// signatures the agent checks for its field: the four control-plane

@@ -50,8 +50,8 @@ built.
   ([the images' signatures](agent.md#upgrades-of-kubernetes)). A cluster
   whose images come from a private repository or another registry's path
   is upgraded with `talosctl upgrade-k8s`, also when only one machine
-  already at the version, or a control plane the request leaves out,
-  names such an image; a request that only syncs the manifests needs the
+  already at the version names such an image, or the kube-proxy image of
+  a control plane the request leaves out does; a request that only syncs the manifests needs the
   registries too. Every takeover of a running
   request checks the images again, so a registry or its signatures away
   then ends a rollout that is half done (`machineFailed`); the word reaches the API
