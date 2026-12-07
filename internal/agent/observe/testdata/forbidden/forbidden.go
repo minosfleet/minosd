@@ -18,6 +18,11 @@ func reads(ctx context.Context, c *client.Client) {
 	_, _ = safe.StateListAll[*k8s.Manifest](ctx, c.COSI)
 	_, _ = safe.StateGetByID[*k8s.KubeletSpec](ctx, c.COSI, k8s.KubeletID)
 	_, _ = c.Kubeconfig(ctx)
+	// The discovered endpoints: the machines' own words about themselves.
+	_, _ = safe.StateGetByID[*k8s.Endpoint](ctx, c.COSI, k8s.ControlPlaneDiscoveredEndpointsID)
+	_, _ = safe.StateGetByID[*k8s.Endpoint](ctx, c.COSI, id(ctx))
+	byID := safe.StateGetByID[*k8s.Endpoint]
+	_, _ = byID(ctx, c.COSI, k8s.ControlPlaneAPIServerEndpointsID)
 	// The same call through the embedded gRPC client.
 	_, _ = c.MachineClient.Kubeconfig(ctx, &emptypb.Empty{})
 	// A file other than the kernel's release, and a path made at run time.
@@ -44,3 +49,5 @@ func request(ctx context.Context) (context.Context, *machine.ReadRequest) {
 const kernel = "/proc/sys/kernel/osrelease"
 
 func path(context.Context) string { return "/proc/self/environ" }
+
+func id(context.Context) string { return "discovery" }

@@ -110,7 +110,6 @@ var imports = map[string]string{
 	"go.yaml.in/yaml/v4": "writes a self-writing configuration value to memory",
 
 	"github.com/siderolabs/talos/pkg/machinery/config":              "the machine configuration as typed documents, in memory",
-	"github.com/siderolabs/talos/pkg/machinery/config/machine":      "the names of the machine types",
 	"github.com/siderolabs/talos/pkg/machinery/constants":           "Talos's constants: the API's port",
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader": "decodes a machine configuration from bytes",
 	"github.com/siderolabs/talos/pkg/machinery/resources/cluster":   "the type of the Member resource",
