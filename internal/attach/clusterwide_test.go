@@ -176,7 +176,7 @@ func TestALabelLostMidRunLeavesTheClusterRoleAndSaysSo(t *testing.T) {
 // Manage on applies and checks the roles before any binding: a ClusterRole
 // that holds more than manage.yaml (one that aggregates others) is never
 // bound, and what the run created is deleted again; what was there before
-// stays, and the refusal says so.
+// is put back as it was, and the refusal says so.
 func TestManageOnBindsNoRoleItDidNotCheck(t *testing.T) {
 	f, a, _, _ := attached(t, "v1.14.5")
 	marked := map[string]string{LabelManagedBy: ManagedBy}
@@ -185,8 +185,13 @@ func TestManageOnBindsNoRoleItDidNotCheck(t *testing.T) {
 	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
 	a.Confirm = func(*ChangePlan) error { return nil }
 	err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "differs at") || !strings.Contains(err.Error(), "was there before this run, or is not attach's, and stays") {
+	if err == nil || !strings.Contains(err.Error(), "differs at") || !strings.Contains(err.Error(), "put back as it was before: ClusterRole") {
 		t.Fatalf("on over an aggregating ClusterRole: %v", err)
+	}
+	for _, e := range f.clusterObjs {
+		if e.Kind == "ClusterRole" && (!reflect.DeepEqual(e.Body["rules"], []any{}) || e.Body["aggregationRule"] == nil) {
+			t.Errorf("the aggregating ClusterRole is not as it was: %v", e.Body)
+		}
 	}
 	if k := f.clusterKinds(); k != "ClusterRole" {
 		t.Errorf("of no namespace after the refusal: %q, want the ClusterRole that was there, unbound", k)
