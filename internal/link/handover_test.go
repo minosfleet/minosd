@@ -182,14 +182,14 @@ func TestTheTimerEndsOnlyTheEpochItIsTold(t *testing.T) {
 	s := newStand(t)
 	a, e := s.joined("cl-1", "s1")
 	before := s.sessionState("cl-1")
-	s.server.sessions.end("cl-1", int64(e)-1)
-	s.server.sessions.end("cl-1", int64(e)+1)
-	s.server.sessions.end("cl-2", int64(e))
+	s.server.sessions.handOver("cl-1", int64(e)-1)
+	s.server.sessions.handOver("cl-1", int64(e)+1)
+	s.server.sessions.handOver("cl-2", int64(e))
 	if got := s.sessionState("cl-1"); got != before {
 		t.Errorf("ending other epochs changed the timer: %s, before %s", got, before)
 	}
 	s.busy("another stream", a.id, "s2")
-	s.server.sessions.end("cl-1", int64(e))
+	s.server.sessions.handOver("cl-1", int64(e))
 	if got := s.sessionState("cl-1"); got != "epoch 1, stream s1; heard nothing" {
 		t.Errorf("ending the epoch left the timer at %s", got)
 	}

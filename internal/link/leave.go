@@ -140,14 +140,50 @@ func (ss *sessions) forget(clusterID string) {
 	delete(ss.last, clusterID)
 }
 
-// end ends the session timer of a cluster only when what the timer holds
-// is of the given epoch: the timer of another session is left as it is.
-func (ss *sessions) end(clusterID string, epoch int64) {
+// handOver ends the session timer of a cluster only when what the timer
+// holds is of the given epoch (the timer of another session is left as it
+// is), and remembers that the epoch was handed over, both at once.
+func (ss *sessions) handOver(clusterID string, epoch int64) {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	if h, ok := ss.last[clusterID]; ok && h.epoch == epoch {
 		delete(ss.last, clusterID)
 	}
+	ss.over[clusterID] = epoch
+}
+
+// handedOver reports whether this process took a HandOver of the epoch of
+// the cluster since it last granted a Hello of the cluster.
+func (ss *sessions) handedOver(clusterID string, epoch int64) bool {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	e, ok := ss.over[clusterID]
+	return ok && e == epoch
+}
+
+// granted forgets the epoch handed over of a cluster: a Hello granted it
+// a new one.
+func (ss *sessions) granted(clusterID string) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	delete(ss.over, clusterID)
+}
+
+// callSession holds a call of a session against the record, as
+// activeSession does, and then against the hand-over: a call of an epoch
+// this process took a HandOver for is Fenced although the store still
+// names that epoch, so that a call of the pod that handed over, in flight
+// or late, neither changes anything nor makes the session timer hear of
+// the session again (S17). The caller holds the lock of the cluster's
+// session, which handOver holds too, so the hand-over is either wholly
+// before the call or wholly after it. HandOver itself is held by
+// activeSession alone: the same hand-over again is answered HandedOver.
+func (s *Server) callSession(ctx context.Context, q store.Queries, id pki.AgentIdentity, epoch uint64, stream string) (Refusal, bool, error) {
+	refusal, fenced, err := activeSession(ctx, q, id, epoch, stream)
+	if err != nil || refusal != "" || fenced {
+		return refusal, fenced, err
+	}
+	return "", s.sessions.handedOver(id.ClusterID, int64(epoch)), nil
 }
 
 // HandOver ends a session because its pod gives up the agent's Lease
@@ -162,7 +198,10 @@ func (ss *sessions) end(clusterID string, epoch int64) {
 // of the active binding may end itself, and any other is Fenced and
 // changes nothing (S1, S16), so a late hand-over of an older session never
 // ends a newer one. Taken, the session timer forgets the session (only
-// that epoch) and its assembly is dropped, as a goodbye does.
+// that epoch) and its assembly is dropped, as a goodbye does; and this
+// process remembers the epoch, so that any later call of it but the same
+// hand-over is Fenced (S17, callSession) until a Hello of the cluster is
+// granted.
 
 // handOver answers a HandOver of the verified identity.
 func (s *Server) handOver(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.HandOverRequest, remote string) (*linkv1alpha1.HandOverResponse, error) {
@@ -204,7 +243,7 @@ func (s *Server) handOver(ctx context.Context, id pki.AgentIdentity, req *linkv1
 	// The session ends now, as a goodbye ends it. Nothing is
 	// written: the attachment, the epoch, the binding, the marks and the
 	// view stay as they are.
-	s.sessions.end(id.ClusterID, int64(req.GetEpoch()))
+	s.sessions.handOver(id.ClusterID, int64(req.GetEpoch()))
 	s.assemblies.drop(id.ClusterID)
 	s.log.InfoContext(ctx, "link: the agent's pod gave up the Lease and ended its session; the next pod may take it at once", "cluster", id.ClusterID, "epoch", req.GetEpoch(), "remote", remote)
 	return &linkv1alpha1.HandOverResponse{Reply: &linkv1alpha1.HandOverResponse_HandedOver{HandedOver: &linkv1alpha1.HandedOver{}}}, nil

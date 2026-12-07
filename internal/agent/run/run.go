@@ -1102,7 +1102,12 @@ func (a *Agent) Goodbye(ctx context.Context) bool {
 // already. An older hub, without the call, leaves the session to its
 // timeout. It reports whether the hub ended the session. Called after Run
 // has returned, by the goroutine that ran it, before the Lease is given
-// up: Run has stopped every call of the session by then.
+// up. Run starts no call of the session after it returns, but it does not
+// wait for every call already sent: the wait for apply words and the
+// upgrade request's reports are cancelled, not awaited, and a last apply
+// report may be given up after ApplyLastWord. Such a call can reach the
+// hub after the hand-over; the hub answers it Fenced and keeps nothing of
+// it.
 func (a *Agent) HandOver(ctx context.Context) bool {
 	if !a.session || a.stopped != "" || a.epoch == 0 {
 		return false

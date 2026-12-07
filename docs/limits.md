@@ -397,6 +397,13 @@ In this version:
   address tries to enrol, or how often an agent that holds a certificate
   says `Hello` or renews. Each granted `Hello` is a synced write
   ([ADR-0038](adr/0038-enrolment-and-sessions.md)).
+- **A hand-over is remembered only by the hub process that took it.** A
+  pod that gives up the agent's Lease hands its session over, and the hub
+  answers every later call of that session `Fenced`, so a call of the old
+  pod that comes late cannot keep the next pod out. A hub that starts
+  again between the hand-over and such a call has forgotten the hand-over:
+  the call is taken, and the next pod waits up to the session timeout of
+  90 seconds ([the protocol](design/README-link-protocol.md)).
 - **A join token replaces a cluster's agent when it is used.** Whoever
   holds a join token that still counts enrols as the agent of its cluster,
   and the agent before it is refused from then on. An enrolment revokes

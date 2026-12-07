@@ -48,6 +48,10 @@ type sessions struct {
 	// versions holds, per cluster, the agent's version as the Hello of
 	// the session this process granted last said it.
 	versions map[string]saidVersion
+	// over holds, per cluster, the epoch this process took a HandOver
+	// for: a later call of that epoch is Fenced (see handOver). One entry
+	// per cluster, as the other maps; a granted Hello clears it.
+	over map[string]int64
 }
 
 // saidVersion is what the Hello that was granted an epoch said of the
@@ -273,6 +277,9 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	// The epoch is committed. Only now does the timer hear of its session.
 	s.sessions.hear(id.ClusterID, heard{epoch: epoch, at: now})
 	s.sessions.said(id.ClusterID, epoch, version)
+	// The new epoch is not one that was handed over: the mark of an
+	// earlier one goes.
+	s.sessions.granted(id.ClusterID)
 	// H1.5: an assembly of an older epoch is dropped.
 	s.assemblies.drop(id.ClusterID)
 	if returned && s.attachment != nil {

@@ -295,7 +295,7 @@ func New(o Options) (*Server, error) {
 	s := &Server{ca: o.CA, store: o.Store, dnsNames: o.DNSNames, ips: o.IPs, log: o.Log, refused: o.OnRefused, now: o.Now,
 		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentServed: o.IntentServed, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
 		assemblies: assemblies{of: map[string]*assembly{}, max: o.MaxAssemblyBytes, published: map[string]publishedIn{}},
-		sessions:   sessions{last: map[string]heard{}, locks: map[string]chan struct{}{}, versions: map[string]saidVersion{}}, enrolSlots: make(chan struct{}, enrolments)}
+		sessions:   sessions{last: map[string]heard{}, locks: map[string]chan struct{}{}, versions: map[string]saidVersion{}, over: map[string]int64{}}, enrolSlots: make(chan struct{}, enrolments)}
 	if s.refused == nil {
 		s.refused = func(Refusal) {}
 	}

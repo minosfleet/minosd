@@ -141,7 +141,7 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		offer, update, upgrade, resume, announce = nil, nil, nil, nil, nil
-		if refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		if offer, announce, err = s.apply.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil || offer != nil {
@@ -296,7 +296,7 @@ func (s *Server) applyProgress(ctx context.Context, id pki.AgentIdentity, req *l
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		known, stop, announce = false, false, nil
-		if refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		known, stop, announce, err = s.apply.Progress(ctx, q, id.ClusterID, req, now)
