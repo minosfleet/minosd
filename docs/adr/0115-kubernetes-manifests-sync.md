@@ -57,8 +57,9 @@ already holds the cluster's secrets in memory there.
 - **A failed sync leaves the machines done.** The request ends `failed`
   with the new reason `manifestsSyncFailed`; `talosctl upgrade-k8s --to X`
   finishes it. The hub takes that end only when every machine is done and
-  the sync is reported failed or skipped, and an end `done` only with the
-  sync done, or with none from an agent of an earlier release.
+  the sync, as reported or as the hub kept it from an earlier report, is
+  failed or skipped; an end `done` of a Kubernetes request only with the
+  sync done; and an end on a machine only with no sync done or running.
 - **Checks before any machine changes**, on every Kubernetes request: every
   member runs Talos 1.13 or later (`talosTooOld`); every control plane
   gives its manifests (`manifestsUnread`) and all render the same objects
