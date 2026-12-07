@@ -58,7 +58,10 @@ const (
 // and readyPerNode for every member of the cluster (kube-proxy and flannel
 // roll their pods one node at a time; talosctl waits five minutes
 // whatever the size), read every readyEvery, and a failed object ends it
-// at once.
+// at once. The library's stage wait runs on a context of its own, not the
+// sync's: a sync whose context ended there goes on reading those objects
+// for up to applyWait, and the writes after it then fail on the ended
+// context.
 const (
 	applyWait    = 5 * time.Minute
 	readyWait    = 5 * time.Minute

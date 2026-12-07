@@ -55,7 +55,11 @@ already holds the cluster's secrets in memory there.
   whole sync ten minutes and 15 seconds a member: kube-proxy and flannel
   roll their pods one node at a time, so a fixed bound (`talosctl` waits
   five minutes whatever the size) would fail an ordinary upgrade of a
-  cluster beyond a few dozen nodes.
+  cluster beyond a few dozen nodes. The library waits for the CRDs and
+  ClusterRoles it applies first on a context of its own, so neither the
+  sync's bound nor the end of the agent's Lease cuts that wait short: the
+  sync can end up to five minutes after either, reading those objects in
+  that time and writing nothing. The library is used as it is.
 - **Its own step.** Reports carry `manifests` (`pending`,
   `syncingManifests`, `done`, `failed`, `skipped`, with a word of a closed
   list and the control plane's address). In step mode the run pauses before
