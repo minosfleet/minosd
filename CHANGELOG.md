@@ -14,6 +14,12 @@ Each release upgrades in place from the previous one. Every version has
 - An upgrade's page lists the machines in the order the agent runs them: a
   control plane put off to the end is shown last, as the machine the agent
   runs on.
+- The upgrade wizards list every version, grouped by minor. A version a
+  request may not name now is grey with its reason; a minor none of whose
+  versions can be picked is one line, naming the version to go through
+  first. The Kubernetes read gives every patch of the running minor and
+  the five after it (from the release markers), not only two versions;
+  each version whose path fails on the way carries `via`.
 
 ### Fixes
 
