@@ -623,15 +623,16 @@ var ErrNodeReplaced = errors.New("upgrade: the Node at the machine's address is 
 var ErrDrainTimeout = errors.New("upgrade: the drain did not end in its time")
 
 // APIServer reads a control plane's API server where it runs: an HTTPS
-// GET of /readyz at the machine's own address (its node IP, which the API
-// server's certificate names) and the port of its configuration, as the
-// agent's service account, the certificate checked against the cluster's
-// CA. Never the cluster's endpoint, a virtual IP or the kubernetes
-// Service, which can reach another machine's API server.
+// GET of /readyz at the address the agent names the machine by, which the
+// API server's certificate names, and the port of its configuration, as
+// the agent's service account. The token is sent only to a certificate
+// that chains to the cluster's CA and carries the API server's subject.
+// Never the cluster's endpoint, a virtual IP or the kubernetes Service,
+// which can reach another machine's API server.
 type APIServer interface {
 	// Ready is nil only when the API server answered 200. An error may
-	// say its class (Class() string): refused, timeout, tls, a status
-	// code; never what the server sent.
+	// say its class (Class() string): refused, timeout, unreachable, tls,
+	// notAPIServer, a status code; never what the server sent.
 	Ready(ctx context.Context, addr string, port int) error
 }
 
@@ -653,6 +654,12 @@ type Nodes interface {
 	// nothing is changed in either case.
 	Uncordon(ctx context.Context, m Machine, uid string) error
 	Ready(ctx context.Context, m Machine) (bool, error)
+	// ControlPlane says whether the machine's Node (the one Node whose
+	// InternalIP is the machine's address) carries the label
+	// node-role.kubernetes.io/control-plane, which a kubelet cannot set on
+	// itself (NodeRestriction): the gates send the agent's token to no
+	// other machine's API server port.
+	ControlPlane(ctx context.Context, m Machine) (bool, error)
 	// Alone says whether the machine's node is the cluster's only node
 	// that is Ready and not cordoned: a drain would have nowhere to send
 	// its pods.

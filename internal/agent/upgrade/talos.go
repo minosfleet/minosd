@@ -233,8 +233,11 @@ func (t *talos) APIServerPort(ctx context.Context, node string) (int, error) {
 }
 
 // configuredAPIPort is the API server's port of a machine configuration,
-// 0 for one that does not load or gives no API server, or a port out of
-// range.
+// as Talos reads it: 6443 when the configuration names none, whatever the
+// machine's role (a worker's configuration gives 6443 too; the gates read
+// it only for a control plane). 0 for a configuration that does not load,
+// that holds neither a v1alpha1 configuration nor a KubeAPIServerConfig,
+// or whose port is out of range.
 func configuredAPIPort(raw []byte) (port int) {
 	defer func() {
 		if recover() != nil {

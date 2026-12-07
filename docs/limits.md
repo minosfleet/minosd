@@ -127,17 +127,30 @@ built.
   with `talosctl patch machineconfig`.
   That path is held by tests only, not tried on a stand
   ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)).
-- **The upgrade gates ask each control plane's API server at its node
-  IP.** An egress policy or a host firewall that keeps the agent's pod
-  from the control planes' API server port makes every control plane fail
-  its gates, and so does an API server bound, through its extra arguments
-  (`bind-address`, `secure-port`), to another address or port than the
-  machine's node IP and the port of its configuration: every upgrade
-  request then stops before its first machine (`notHealthyBefore`), and
-  one already running stops at its next gate. The agent's log names the
-  class (`refused`, `timeout`, `tls`, a status code). Allow the agent's
-  pod to reach every control plane's node IP on that port
-  ([upgrade requests](agent.md#upgrade-requests)). The apply engine's
+- **The upgrade gates ask each control plane's API server where it
+  runs.** The agent asks `/readyz` at the address it names the machine by
+  and the API server's port of the machine's configuration
+  ([upgrade requests](agent.md#upgrade-requests)). Each of these makes
+  every control plane fail its gates, so that every upgrade request stops
+  before its first machine (`notHealthyBefore`) and one already running
+  stops at its next gate:
+  - an egress policy or a host firewall that keeps the agent's pod from
+    that port (the log says `timeout` for one that drops, `unreachable`
+    or `refused` for one that rejects);
+  - an API server bound, through its extra arguments (`bind-address`,
+    `secure-port`), to another address or port;
+  - a control plane whose Node does not carry the label
+    `node-role.kubernetes.io/control-plane`, or whose InternalIP is not
+    that address (`notControlPlaneNode`);
+  - an API server certificate whose subject is not Talos's
+    `CN=kube-apiserver, O=kube-master` (`notAPIServer`);
+  - a cluster whose binding of `system:public-info-viewer` was removed:
+    `/readyz` then answers `status 403` for ever.
+
+  The address checked is the one the agent names the machine by; a
+  virtual IP or another address among the machine's own is not checked.
+  The other classes the log can say are `tls`, `status <code>`,
+  `portUnread`, `canceled`, `address` and `unknown`. The apply engine's
   gates still read the API server from Talos's status of its static pod.
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),

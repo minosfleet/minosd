@@ -36,6 +36,7 @@ const body = "[-]etcd failed: reason withheld\nbody-marker-7f3a"
 // body, recording the Authorization header and the paths asked.
 type server struct {
 	*httptest.Server
+	ca    []byte // the CA that signed its certificate (the API server's subject)
 	mu    sync.Mutex
 	auth  []string
 	paths []string
@@ -45,7 +46,7 @@ type server struct {
 func newServer(t *testing.T, code int) *server {
 	t.Helper()
 	s := &server{code: code}
-	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.auth = append(s.auth, r.Header.Get("Authorization"))
 		s.paths = append(s.paths, r.URL.Path)
@@ -58,13 +59,12 @@ func newServer(t *testing.T, code int) *server {
 		w.WriteHeader(code)
 		_, _ = w.Write([]byte(body))
 	}))
+	ca, leaf := signed(t, APIServerCommonName, []string{APIServerOrganization})
+	s.ca = ca
+	s.Server.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}}
+	s.Server.StartTLS()
 	t.Cleanup(s.Close)
 	return s
-}
-
-// caOf is the PEM of the server's certificate, which signs itself.
-func caOf(s *httptest.Server) []byte {
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})
 }
 
 func portOf(t *testing.T, s *httptest.Server) int {
@@ -108,7 +108,7 @@ func classOfErr(err error) string {
 // at the address and port asked.
 func TestReadyAsksWithTheTokenAndTheCA(t *testing.T) {
 	s := newServer(t, http.StatusOK)
-	r := reader(t, caOf(s.Server))
+	r := reader(t, s.ca)
 	if err := r.Ready(context.Background(), "127.0.0.1", portOf(t, s.Server)); err != nil {
 		t.Fatalf("a 200: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestReadyFailsOnEveryOtherAnswer(t *testing.T) {
 	for _, code := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable, http.StatusUnauthorized,
 		http.StatusForbidden, http.StatusNoContent, http.StatusFound} {
 		s := newServer(t, code)
-		r := reader(t, caOf(s.Server))
+		r := reader(t, s.ca)
 		err := r.Ready(context.Background(), "127.0.0.1", portOf(t, s.Server))
 		if err == nil {
 			t.Errorf("%d passed", code)
@@ -205,7 +205,7 @@ func TestReadyChecksTheAddressAndTheProtocol(t *testing.T) {
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
 	defer plain.Close()
 	s := newServer(t, http.StatusOK)
-	r = reader(t, caOf(s.Server))
+	r = reader(t, s.ca)
 	if got := classOfErr(r.Ready(context.Background(), "127.0.0.1", portOf(t, plain))); got != ClassTLS {
 		t.Errorf("a server without TLS: %q", got)
 	}
@@ -216,7 +216,7 @@ func TestReadyChecksTheAddressAndTheProtocol(t *testing.T) {
 // address that is not an IP, or a port out of range, is never asked.
 func TestReadyClassesOfNoAnswer(t *testing.T) {
 	s := newServer(t, http.StatusOK)
-	r := reader(t, caOf(s.Server))
+	r := reader(t, s.ca)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -292,5 +292,173 @@ func TestNewRefusesWhatCannotBeChecked(t *testing.T) {
 	defer s.mu.Unlock()
 	if len(s.auth) != 0 {
 		t.Errorf("asked %d times", len(s.auth))
+	}
+}
+
+// signed is a CA made now and a serving certificate it signs for
+// 127.0.0.1 with the subject given.
+func signed(t *testing.T, cn string, orgs []string) (caPEM []byte, leaf tls.Certificate) {
+	t.Helper()
+	caDER, caKey := selfSigned(t, nil, nil)
+	ca, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn, Organization: orgs},
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), tls.Certificate{Certificate: [][]byte{der, caDER}, PrivateKey: key}
+}
+
+// serving is a TLS server with the certificate given that records the
+// Authorization header of every request, and how each asked to close.
+type serving struct {
+	*httptest.Server
+	mu    sync.Mutex
+	auth  []string
+	close []bool
+}
+
+func serve(t *testing.T, leaf tls.Certificate) *serving {
+	t.Helper()
+	s := &serving{}
+	s.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.auth = append(s.auth, r.Header.Get("Authorization"))
+		s.close = append(s.close, r.Close)
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	s.Server.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}}
+	s.Server.StartTLS()
+	t.Cleanup(s.Close)
+	return s
+}
+
+// Only an API server's certificate gets the request: one the cluster's CA
+// signed for the address with another subject (a kubelet's serving
+// certificate, which a cluster that signs them with its CA gives every
+// node) is refused in the handshake, notAPIServer, and the server sees no
+// request and no token. Talos's API server certificate passes.
+func TestOnlyAnAPIServersCertificateGetsTheToken(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cn   string
+		orgs []string
+		want string
+	}{
+		{"Talos's API server", "kube-apiserver", []string{"kube-master"}, ""},
+		{"a kubelet's serving certificate", "system:node:worker-1", []string{"system:nodes"}, ClassNotAPIServer},
+		{"the API server's name in another organization", "kube-apiserver", []string{"system:nodes"}, ClassNotAPIServer},
+		{"no organization", "kube-apiserver", nil, ClassNotAPIServer},
+		{"a second organization", "kube-apiserver", []string{"kube-master", "system:masters"}, ClassNotAPIServer},
+		{"another name", "kube-apiserver-x", []string{"kube-master"}, ClassNotAPIServer},
+	} {
+		ca, leaf := signed(t, tc.cn, tc.orgs)
+		s := serve(t, leaf)
+		err := reader(t, ca).Ready(context.Background(), "127.0.0.1", portOf(t, s.Server))
+		got := ""
+		if err != nil {
+			got = classOfErr(err)
+		}
+		if got != tc.want {
+			t.Errorf("%s: class %q, want %q", tc.name, got, tc.want)
+		}
+		s.mu.Lock()
+		if n := len(s.auth); tc.want != "" && n != 0 || tc.want == "" && n != 1 {
+			t.Errorf("%s: the server was asked %d times", tc.name, n)
+		}
+		s.mu.Unlock()
+	}
+}
+
+// The request asks the server to close the connection: none is kept.
+func TestNoConnectionIsKept(t *testing.T) {
+	ca, leaf := signed(t, "kube-apiserver", []string{"kube-master"})
+	s := serve(t, leaf)
+	if err := reader(t, ca).Ready(context.Background(), "127.0.0.1", portOf(t, s.Server)); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.close) != 1 || !s.close[0] {
+		t.Errorf("the request did not ask to close: %v", s.close)
+	}
+}
+
+// The transport never uses a proxy (one from the environment would see the
+// token's connection), keeps no connection, and holds the certificate to
+// the API server's subject.
+func TestTheTransportGoesStraightToTheMachine(t *testing.T) {
+	tr := transport(&tls.Config{})
+	if tr.Proxy != nil {
+		t.Error("the transport has a proxy")
+	}
+	if !tr.DisableKeepAlives {
+		t.Error("the transport keeps connections")
+	}
+	if tr.TLSClientConfig.VerifyConnection == nil || tr.TLSClientConfig.InsecureSkipVerify {
+		t.Error("the transport does not check the certificate's subject")
+	}
+}
+
+// counting counts the connections a listener accepts.
+type counting struct {
+	net.Listener
+	n atomic.Int32
+}
+
+func (c *counting) Accept() (net.Conn, error) {
+	conn, err := c.Listener.Accept()
+	if err == nil {
+		c.n.Add(1)
+	}
+	return conn, err
+}
+
+// A reader whose CA gives no root pool (made around New) dials nothing:
+// without the cluster's CA the system's roots would be used.
+func TestNoRootPoolDialsNothing(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := &counting{Listener: l}
+	defer cl.Close()
+	go func() {
+		for {
+			c, err := cl.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	r := &Reader{base: &rest.Config{BearerToken: testToken}}
+	_, p, _ := net.SplitHostPort(l.Addr().String())
+	port, _ := strconv.Atoi(p)
+	if got := classOfErr(r.Ready(context.Background(), "127.0.0.1", port)); got != ClassTLS {
+		t.Errorf("no root pool: %q", got)
+	}
+	if n := cl.n.Load(); n != 0 {
+		t.Errorf("%d connections made", n)
+	}
+}
+
+// Outside a pod there is no reader: the command's wiring is held to it.
+func TestInClusterNeedsAPod(t *testing.T) {
+	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+		t.Skip("runs in a pod")
+	}
+	if _, err := InCluster(); !errors.Is(err, ErrNotInPod) {
+		t.Errorf("outside a pod: %v", err)
 	}
 }
