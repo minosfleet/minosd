@@ -619,6 +619,40 @@ describe("an upgrade's page", () => {
     expect(document.body.textContent).not.toContain("talosctl upgrade-k8s");
   });
 
+  it("the manifests step is the last row of the machines: its state, why, and the control plane it read", async () => {
+    requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "running", manifests: { state: "syncingManifests", machine: "10.0.0.7", machineId: "mc-1" }, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
+    const row = within(table).getByText("syncing").closest("tr");
+    expect(row?.textContent).toContain("read from this control plane");
+    expect(row?.className).toBe("now");
+    expect(screen.queryByRole("region", { name: "To finish" })).toBeNull();
+  });
+
+  it("a failed sync of the manifests says why on its row and how to finish", async () => {
+    requests = [
+      up({
+        kind: "kubernetes",
+        toVersion: "v1.37.2",
+        state: "failed",
+        reason: "manifestsSyncFailed",
+        endedAt: now,
+        manifests: { state: "failed", reason: "manifestsDiffer", machine: "10.0.0.7" },
+        machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    await waitFor(() => expect(table.textContent).toContain("the control planes render different bootstrap manifests"));
+    expect(within(table).getByText("failed").closest("tr")?.className).toBe("bad");
+    const card = screen.getByRole("region", { name: "To finish" });
+    expect(card.textContent).toContain("the bootstrap manifests did not sync (the control planes render different bootstrap manifests)");
+    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+  });
+
   it("a Kubernetes request done by an older agent says the manifests are left, with the command to copy", async () => {
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
     hub();

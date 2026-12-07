@@ -29,7 +29,7 @@ import {
   resumeUpgradeRequest,
   runUpgradeRequestWithoutPauses,
 } from "../api/gen/minosd";
-import type { Cluster, MachineUpgradeProgress, UpgradeProblem, UpgradeRequest, UpgradeRequestState } from "../api/gen/minosd.schemas";
+import type { Cluster, MachineUpgradeProgress, UpgradeManifestsStep, UpgradeProblem, UpgradeRequest, UpgradeRequestState } from "../api/gen/minosd.schemas";
 import { clock, hms, took, underFor } from "../lib/apply";
 import { canOperate, failure } from "../lib/applyStart";
 import { ago, count, plural, utc } from "../lib/format";
@@ -40,6 +40,7 @@ import {
   machineReasonWords,
   machineStep,
   manifestsLeft,
+  manifestsMark,
   pausedWords,
   pausesOf,
   requestMark,
@@ -259,6 +260,46 @@ function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[
 
 const dotOf: Record<string, string> = { ok: "ok", crit: "crit", warn: "crit", acc: "now", off: "" };
 
+/** The last step of a Kubernetes request, under the machines: its state, why, and the control plane its manifests came from. */
+function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: string; name: string | undefined; open: boolean }) {
+  const [tone, word] = manifestsMark(s.state);
+  const live = open && s.state === "syncingManifests";
+  const why = machineReasonWords(s.reason);
+  return (
+    <>
+      <tr className="phase">
+        <th colSpan={5} scope="colgroup">
+          Bootstrap manifests, after every machine
+        </th>
+      </tr>
+      <tr className={live ? "now" : tone === "crit" ? "bad" : undefined}>
+        <td className="ic">
+          <span className={`dot ${live ? "now" : (dotOf[tone] ?? "")}`} aria-hidden="true">
+            {tone === "ok" ? "✓" : tone === "crit" ? "✕" : ""}
+          </span>
+        </td>
+        <td className="host">
+          <b data-row>{name ?? "–"}</b>
+          <span className="mono dim" data-row>
+            {name && s.machine && name !== s.machine ? `${s.machine} · ` : ""}
+            {name ? "read from this control plane" : "no control plane read yet"}
+          </span>
+        </td>
+        <td className="rsn">
+          <b className={`sw ${tone}`}>{word}</b>
+          {why && <span className={tone === "crit" ? "wy crit" : "wy dim"}> {why}</span>}
+        </td>
+        <td className="mono">
+          <span data-row>{s.state === "done" ? to : "–"}</span>
+        </td>
+        <td className="tm">
+          <span data-row>{s.startedAt && s.endedAt ? took(s.startedAt, s.endedAt) || "–" : "–"}</span>
+        </td>
+      </tr>
+    </>
+  );
+}
+
 export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: UpgradeRequest; operator: boolean; hosts: Map<string, string>; byAddress: Map<string, string> }) {
   const client = useQueryClient();
   const open = upgradeOpen(r);
@@ -307,7 +348,8 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   );
   const line = stateLine(r, at ? name(at) : undefined, next);
   const chosen = r.machineIds?.length;
-  const finish = r.state === "done" ? manifestsLeft(r) : undefined;
+  const finish = manifestsLeft(r);
+  const ms = r.manifests;
   const pauses = pausesOf(r);
   return (
     <div className="ap">
@@ -443,6 +485,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                       })}
                     </Fragment>
                   ))}
+                  {ms && <ManifestsRow s={ms} to={r.toVersion} name={ms.machine ? name({ machine: ms.machine, machineId: ms.machineId }) : undefined} open={open} />}
                 </tbody>
               </table>
             )}

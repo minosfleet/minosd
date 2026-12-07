@@ -108,20 +108,49 @@ export function notCheckedRow(k: UpgradeNotChecked | string): { by: "AGENT" | "N
 const COMMAND_VERSION = /^v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[0-9A-Za-z.]{1,40})?$/;
 
 /**
- * What a Kubernetes request that ended done leaves to its owner when its
- * agent did not sync the bootstrap manifests (an agent older than the sync
- * step reports no manifests step), and the command that syncs them. A
- * request that carries the manifests step was synced by its agent: nothing
- * is left, and this returns undefined.
+ * What a Kubernetes request leaves to its owner of the bootstrap manifests,
+ * and the command that syncs them: when it ended done and its agent did
+ * not sync them (an agent older than the sync step reports no manifests
+ * step), and when every machine was upgraded and the agent's sync failed.
+ * Otherwise nothing is left, and this returns undefined.
  */
-export function manifestsLeft(r: Pick<UpgradeRequest, "kind" | "toVersion" | "manifests">): { says: string; command?: string } | undefined {
-  if (r.kind !== "kubernetes" || r.manifests) {
+export function manifestsLeft(r: Pick<UpgradeRequest, "kind" | "state" | "toVersion" | "manifests">): { says: string; command?: string } | undefined {
+  if (r.kind !== "kubernetes") {
     return undefined;
   }
-  return {
-    says: "The bootstrap manifests are not synced: kube-proxy and the add-ons Talos renders stay as they were, within the skew policy. To finish, run:",
-    command: COMMAND_VERSION.test(r.toVersion) ? `talosctl upgrade-k8s --to ${r.toVersion}` : undefined,
-  };
+  const command = COMMAND_VERSION.test(r.toVersion) ? `talosctl upgrade-k8s --to ${r.toVersion}` : undefined;
+  if (r.state === "done" && !r.manifests) {
+    return {
+      says: "The bootstrap manifests are not synced: kube-proxy and the add-ons Talos renders stay as they were, within the skew policy. To finish, run:",
+      command,
+    };
+  }
+  if (r.manifests?.state === "failed") {
+    const why = machineReasonWords(r.manifests.reason);
+    return {
+      says: `The machines run the version; the bootstrap manifests did not sync${why ? ` (${why})` : ""}. Once the cause is fixed, finish with:`,
+      command,
+    };
+  }
+  return undefined;
+}
+
+/** The manifests step's state as its mark: tone and word, as machineMark gives a machine's. */
+export function manifestsMark(state: string): [string, string] {
+  switch (state) {
+    case "pending":
+      return ["off", "pending"];
+    case "syncingManifests":
+      return ["acc", "syncing"];
+    case "done":
+      return ["ok", "synced"];
+    case "failed":
+      return ["crit", "failed"];
+    case "skipped":
+      return ["off", "not run"];
+    default:
+      return ["off", state];
+  }
 }
 
 /** One check's reason in plain words; to names the version, kube the Kubernetes the cluster runs. */
