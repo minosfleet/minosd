@@ -631,7 +631,7 @@ mode:
   sync of the bootstrap manifests: on ClusterRoles, ClusterRoleBindings
   and CRDs in the ClusterRole, and on the namespaced kinds Talos renders in
   a Role `minosd-agent-manage` in `kube-system` (the
-  [inventory](#what-attach-creates) lists each right). They do not go with
+  [inventory](#the-inventory-talos-114) lists each right). They do not go with
   the namespace, and `minosctl manage off` and detach delete them, and
   their bindings, by their names. This is what
   the cluster enforces. It bounds

@@ -213,8 +213,8 @@ func TestTheClusterRoleIsTheRightsOfTheCalls(t *testing.T) {
 			t.Error("the ClusterRole aggregates others")
 		}
 		for _, r := range role.Rules {
-			if len(r.APIGroups) != 1 || len(r.ResourceNames) != 0 {
-				t.Errorf("a rule of the ClusterRole of several groups or by name: %+v", r)
+			if len(r.APIGroups) != 1 {
+				t.Errorf("a rule of the ClusterRole of several groups: %+v", r)
 				continue
 			}
 			if r.APIGroups[0] != "" {
@@ -222,6 +222,13 @@ func TestTheClusterRoleIsTheRightsOfTheCalls(t *testing.T) {
 			}
 			for _, res := range r.Resources {
 				if res != "nodes" && res != "pods" && res != "pods/eviction" {
+					continue
+				}
+				if len(r.ResourceNames) != 0 {
+					// A rule by name on this package's kinds would grant
+					// less than its requests need (other rules by name
+					// are the manifests sync's, held by its own test).
+					t.Errorf("a rule of the ClusterRole on %s by name: %+v", res, r)
 					continue
 				}
 				for _, v := range r.Verbs {
