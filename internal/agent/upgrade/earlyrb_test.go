@@ -239,7 +239,11 @@ func TestARefusedRestore(t *testing.T) {
 }
 
 // A session that takes over a request whose machine ended rolledBackEarly
-// never tries the change again: the report is final.
+// never tries the change again: the report is final. What holds it is the
+// takeover's rule for any machine reported failed (endedBefore): the run
+// ends at once, machineFailed, and changes nothing. This test pins that an
+// early rollback is reported so, failed and not in a step a takeover
+// would go on with, and that the takeover writes nothing at all.
 func TestATakeoverAfterAnEarlyRollbackDoesNotRetry(t *testing.T) {
 	c := newKubeCluster(1, 1, k8sFrom)
 	m := c.m("10.0.0.10")
@@ -250,12 +254,16 @@ func TestATakeoverAfterAnEarlyRollbackDoesNotRetry(t *testing.T) {
 		t.Fatalf("first run: end %q, %v", first.End, states(first))
 	}
 	tries := c.tries()
+	writes := len(c.writes)
 	for _, again := range []*Engine{e, kubeEngine(t, c, "10.0.1.10")} {
 		r := kreq(k8sTo)
 		r.Last = first.Machines
 		rep := again.Run(context.Background(), r, Control{})
-		if rep.End == "" || states(rep)["10.0.0.10"] != "failed/rolledBackEarly" {
+		if rep.End != EndMachineFailed || states(rep)["10.0.0.10"] != "failed/rolledBackEarly" {
 			t.Errorf("takeover: end %q, %v", rep.End, states(rep))
+		}
+		if len(c.writes) != writes {
+			t.Errorf("the takeover wrote %v", c.writes[writes:])
 		}
 		if got := c.tries(); !slices.Equal(got, tries) {
 			t.Errorf("the takeover tried again: %v", got)

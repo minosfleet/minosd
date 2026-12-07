@@ -787,12 +787,18 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
   }
   if (ended && m.state === "failed" && m.reason === "rollbackUnconfirmed") {
     // Talos refused the agent's apply of the configuration from before, and
-    // on some Talos lines that refusal also ends the try's timer.
-    const uncordon = drained && n ? [`kubectl uncordon ${n}`] : [];
-    return {
-      says: "It may still run the change that could not run, with nothing left to take it back. Check what it runs, and apply its configuration from before with talosctl apply-config." + (drained ? " Its node stays cordoned until you give it back." : ""),
-      commands: [...t("get staticpodstatus"), ...t("service kubelet"), ...uncordon],
-    };
+    // on some Talos lines that refusal also ends the try's timer. A worker's
+    // only change is its kubelet, made on a cordoned node; a control plane
+    // may have failed on a static pod, before any cordon.
+    const back = `It may still run the change that could not run, with nothing left to take it back. Check what it runs, and set the image field the request changed (the API server's, controller manager's, scheduler's or kubelet's) back to ${m.fromVersion ?? "the version it ran"} with talosctl patch machineconfig.`;
+    const check = [...t("get staticpodstatus"), ...t("service kubelet")];
+    if (!drained) {
+      return { says: back, commands: check };
+    }
+    if (m.controlPlane) {
+      return { says: `${back} If the change was its kubelet, its node stays cordoned: check, then uncordon it.`, commands: [...check, ...(n ? [`kubectl get node ${n}`, `kubectl uncordon ${n}`] : [])] };
+    }
+    return { says: `${back} Its node stays cordoned until you give it back.`, commands: [...check, ...(n ? [`kubectl uncordon ${n}`] : [])] };
   }
   if (ended && drained && m.state === "failed" && (m.reason === "tryRolledBack" || m.reason === "rollbackNotSeen" || m.reason === "rolledBackEarly")) {
     // A worker's only change is its kubelet, made on a cordoned node; a

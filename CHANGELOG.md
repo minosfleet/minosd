@@ -5,21 +5,28 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
-- A Kubernetes upgrade's try that clearly cannot run is now taken back at
-  once instead of at the end of its window (ten minutes on a control
-  plane). While a try is pending the manage agent reads from Talos a
-  closed list of signals of the changed component: a static pod's
-  container of the target image restarted at least twice, its last exit
-  failed, waiting with `CrashLoopBackOff` or `RunContainerError`; one
-  waiting with `InvalidImageName` or `ErrImageNeverPull`; the kubelet
-  service `Failed` after its image changed. On one, it applies the
-  machine's configuration from before the try without a reboot and the
-  machine ends `failed` with the new reason `rolledBackEarly` (the request
-  `gateFailed`). When Talos does not take that apply and the machine is
-  still not seen running its configuration from before at the end of the
-  try's window, it ends with the new reason `rollbackUnconfirmed`. Pull
-  errors, a pod that is not Ready, or a status Talos stopped refreshing
-  still wait for the window.
+- A Kubernetes upgrade's try that clearly cannot run is now taken back
+  before the end of its window (ten minutes on a control plane, five on a
+  worker's kubelet), where the agent can still act: the controller
+  manager, the scheduler and the kubelet on any cluster, and the API
+  server on a cluster with several control planes. On a single control
+  plane the API server's change still waits for Talos's window: the agent
+  loses its Lease about 20 seconds after the API goes down, before a
+  crash can be read, and a fenced agent changes nothing. While a try is
+  pending the manage agent reads from Talos a closed list of signals of
+  the changed component, each of this try: a static pod's container of
+  the target image restarted at least twice, its last exit failed,
+  waiting with `CrashLoopBackOff` or `RunContainerError`; one waiting
+  with `InvalidImageName` or `ErrImageNeverPull`; the kubelet service
+  `Failed` on two reads in a row after its image changed. On one, it
+  applies the machine's configuration from before the try without a
+  reboot and the machine ends `failed` with the new reason
+  `rolledBackEarly` (the request `gateFailed`). When Talos does not take
+  that apply, the machine is read again and, if it is not running its
+  configuration from before, the try's window is waited out: seen back
+  during the wait it ends `tryRolledBack`, otherwise the new reason
+  `rollbackUnconfirmed`. Pull errors, a pod that is not Ready, or a status
+  Talos stopped refreshing still wait for the window.
 - A Kubernetes upgrade request now ends as `talosctl upgrade-k8s` ends:
   once every machine is done, the manage agent syncs the cluster's
   bootstrap manifests (kube-proxy, CoreDNS, flannel, their RBAC, the

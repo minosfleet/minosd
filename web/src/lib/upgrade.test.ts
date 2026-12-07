@@ -111,9 +111,17 @@ describe("the words of each closed list", () => {
     const l = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "rollbackUnconfirmed" }, "v1.37.3", "w-1", true, true);
     expect(l?.says).toContain("may still run the change");
     expect(l?.commands).toEqual(["talosctl -n 10.0.0.8 get staticpodstatus", "talosctl -n 10.0.0.8 service kubelet", "kubectl uncordon w-1"]);
+    expect(l?.says).toContain("Its node stays cordoned");
+    const w = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "rollbackUnconfirmed", fromVersion: "v1.37.2" }, "v1.37.3", "w-1", true, true);
+    expect(w?.says).toContain("back to v1.37.2 with talosctl patch machineconfig");
     const cp = leftOn({ machine: "10.0.0.7", controlPlane: true, state: "failed", reason: "rollbackUnconfirmed" }, "v1.37.3", "cp-1", true, false);
     expect(cp?.says).not.toContain("cordoned");
     expect(cp?.commands).toEqual(["talosctl -n 10.0.0.7 get staticpodstatus", "talosctl -n 10.0.0.7 service kubelet"]);
+    // With the drain, a control plane may have failed on a static pod, before any cordon.
+    const cpd = leftOn({ machine: "10.0.0.7", controlPlane: true, state: "failed", reason: "rollbackUnconfirmed" }, "v1.37.3", "cp-1", true, true);
+    expect(cpd?.says).not.toContain("Its node stays cordoned");
+    expect(cpd?.says).toContain("If the change was its kubelet");
+    expect(cpd?.commands).toEqual(["talosctl -n 10.0.0.7 get staticpodstatus", "talosctl -n 10.0.0.7 service kubelet", "kubectl get node cp-1", "kubectl uncordon cp-1"]);
     expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "rollbackUnconfirmed" }, "v1.37.3", "w-1", false, true)).toBeUndefined();
   });
   it("a node whose cordon stays has its words", () => {

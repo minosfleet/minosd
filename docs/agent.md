@@ -1172,20 +1172,34 @@ observe image says neither and takes no offer of either kind.
     `RunContainerError`;
   - the same container waiting with `InvalidImageName` or
     `ErrImageNeverPull`;
-  - Talos's kubelet service `Failed` after the try changed the kubelet's
-    image, read only after the service was seen in another state since
-    the try.
+  - Talos's kubelet service `Failed` on two reads in a row after the try
+    changed the kubelet's image, counted only after the service was seen
+    in another state since the try (on Talos 1.13 it can show `Failed`
+    for a moment while it stops).
 
-  On a signal the agent reads that the machine still runs exactly what was
+  A container's signal counts only when it is this try's: a read of this
+  try found the container without a signal, or its restart count grew
+  since this try's first read. A status left by an earlier try of the
+  same change is not taken for this one's. On a signal the agent reads that the machine still runs exactly what was
   tried, then applies the configuration it held from before the try in
   the no-reboot mode, as Talos's own timer would at the window's end, and
   reads it back: the machine ends `failed` with `rolledBackEarly` and the
   request `gateFailed`, as after any failed gate. Never Talos's rollback,
   which reboots into the other boot slot. If that apply is refused or its
-  answer lost, the agent reads the machine again: running the
-  configuration from before, it ends `rolledBackEarly`; otherwise the
-  try's window is waited out, and a machine still not running it at the
-  end ends `rollbackUnconfirmed`, never done. Nothing else is a signal:
+  answer lost, or the machine is not read running the configuration from
+  before afterwards, the agent reads it again: running that
+  configuration, it ends `rolledBackEarly`; otherwise the try's window is
+  waited out, and the machine ends `tryRolledBack` when it is seen back
+  during the wait, `rollbackUnconfirmed`, never done, when it is not. A
+  machine that keeps another configuration after the apply ends
+  `configChanged`. A fenced agent (its Lease or its session lost) applies
+  nothing: on a single control plane the agent loses its Lease about 20
+  seconds after the API server goes down, before a crash can be read
+  (about 76 to 81 seconds after the try on the stands), so the API
+  server's change there waits for Talos's window, as before. Elsewhere a
+  crash is matched at about 76 to 81 seconds, plus up to one read
+  interval, and the component from before answers again 25 to 50 seconds
+  after the apply. Nothing else is a signal:
   `ErrImagePull` and `ImagePullBackOff` (the images were pulled before the
   try), a `NotReady` pod, a read that fails, or a status that does not
   name the target image. Talos reads a static pod's status from the

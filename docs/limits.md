@@ -104,6 +104,12 @@ built.
   over by a new agent session once every machine is done pauses before
   the manifests sync and shows it `pending`, though the earlier session
   may have begun it: the resume runs the sync again.
+- **No early rollback of the API server on a single control plane.** The
+  agent loses its Lease about 20 seconds after the cluster's only API
+  server goes down, and a fenced agent changes nothing, so a crashing API
+  server's change there is taken back by Talos at the end of its
+  ten-minute window, as before
+  ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)).
 - **An early rollback sees only a closed list of signals.** A Kubernetes
   upgrade's try is taken back before its window ends only when Talos
   shows the changed component crashing on the target image, an image that
