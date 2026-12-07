@@ -841,8 +841,11 @@ agent cannot be bounded does not get the Talos feature from that run.
   connects out to the hub, to the cluster's API server, to Talos at
   `talos.default` and at port 50000 of each API server's address (the
   addresses of the `default/kubernetes` EndpointSlices: without them the
-  agent reaches Talos only while the cluster's DNS works), and, in the
-  manage mode, to each control plane's API server port.
+  agent reaches Talos only while the cluster's DNS works), to the
+  cluster's DNS, and, in the manage mode, to each control plane's API
+  server port and to the registries it checks signatures at (see
+  [limits](limits.md)). A policy that leaves one out makes that part
+  refuse.
 - **Then `--apply` asks the cluster** whether the agent's account may
   create a Secret or a Lease in `minosd-system`, with a
   SubjectAccessReview, which the API server answers and does not store. If

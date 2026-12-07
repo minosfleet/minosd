@@ -141,7 +141,7 @@ var reads = map[string]string{
 	"github.com/siderolabs/talos/pkg/machinery/client.WithConfig":                             "an option: use this parsed credential",
 	"github.com/siderolabs/talos/pkg/machinery/client.WithContextName":                        "an option: which context of the credential",
 	"github.com/siderolabs/talos/pkg/machinery/client.New":                                    "makes the client; connects lazily",
-	"github.com/siderolabs/talos/pkg/machinery/client.WithEndpoints":                          "an option: the addresses to dial, the context's own first and the control planes' learned ones after",
+	"github.com/siderolabs/talos/pkg/machinery/client.WithEndpoints":                          "an option: the addresses to dial, the context's own and the API servers' learned ones, calls spread over those that answer",
 	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Close":                        "closes the connection",
 	"github.com/siderolabs/talos/pkg/machinery/client.WithNode":                               "puts the target machine into the call's metadata",
 	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Version":                      "MachineService/Version: reads the version",

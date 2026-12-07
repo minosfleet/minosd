@@ -59,9 +59,12 @@ that had grown to 30 seconds, past the moment the old session ended.
   its process runs: one read at its start, then every three minutes (every
   30 seconds while it knows none), with up to a quarter more at random,
   each bounded to 15 seconds. It opens no hub session and sends nothing.
-  While the agent of the process is stopped (the hub answered `revoked`,
-  `unknown` or `certificate`, or the join token was spent), the learner
-  reads nothing and looks again every 30 seconds. The agent's report pass
+  While the agent of the process says it is stopped (after the hub
+  answered `revoked`, `unknown` or `certificate`, its certificate ended,
+  or the join token was spent), the learner reads nothing and looks again
+  every 30 seconds. A stopped agent that is trying to enrol again with the
+  token in its file says it is enrolling, and learns while it does, also
+  for as long as the hub cannot be reached. The agent's report pass
   never learns: the learner is the one reader.
 - The endpoint resource is added to the reviewed list of Talos resources
   the agent reads; no new Talos role, Kubernetes right or call.
