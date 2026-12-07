@@ -26,6 +26,10 @@ Each release upgrades in place from the previous one. Every version has
 - The agent's log no longer says an upgrade request ended (canceled)
   when its session stopped the run at a fence; it says so, and the next
   session takes the request over.
+- In a Kubernetes upgrade, a control plane in its kubelet's turn no longer
+  reports its static pods' steps again ("scheduler tried"): the page
+  showed the steps going back after every control plane had moved its
+  static pods. It now waits for its kubelet until the kubelet is tried.
 - An upgrade request called off while Talos pulls the installer, or while
   a machine's node is cordoned, now ends `canceled`, not `failed` with
   `pullFailed` or `cordonFailed`. A cordon whose answer the call-off cut
