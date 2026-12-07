@@ -34,7 +34,7 @@ var talosResources = map[string]string{
 	"StateListAll[*cluster.Member]":        "the machines of the cluster",
 	"StateGetByID[*runtime.MachineStatus]": "the stage of a machine and what keeps it from ready",
 	"StateGetByID[*config.MachineConfig]":  "the machine configuration, redacted and allow-listed before anything leaves",
-	"StateListAll[*k8s.StaticPodStatus]":   "the status of the control plane's static pods: Ready, images, restarts",
+	"StateListAll[*k8s.StaticPodStatus]":   "the status of the control plane's static pods: Ready, images; per container its restarts, a waiting reason of a closed list and whether its last exit failed, kept in the agent",
 	"StateGetByID[*k8s.KubeletStatus]":     "the image of the kubelet (Talos 1.14 and later)",
 	"StateGetByID[*k8s.NodeIP]":            "the kubelet's node IP: addresses only; used as a name only when it is one of the member's addresses",
 	"StateListAll[*k8s.NodeStatus]":        "the labels of the machine's own node, read only when a layer of the intent selects by labels; annotations are not kept; nothing of it leaves the agent",

@@ -233,6 +233,15 @@ const (
 	// A gate did not pass, or the confirmation was not heard, and the
 	// machine was not seen holding its configuration from before.
 	ReasonRollbackNotSeen Reason = "rollbackNotSeen"
+	// The change clearly could not run (a terminal signal of the closed
+	// list, read from Talos while its try was pending), and the agent
+	// applied the configuration from before the try without a reboot, and
+	// read it back.
+	ReasonRolledBackEarly Reason = "rolledBackEarly"
+	// The change clearly could not run, Talos did not take the agent's
+	// apply of the configuration from before the try, and at the end of the
+	// try's window the machine was not seen running that configuration.
+	ReasonRollbackUnconfirmed Reason = "rollbackUnconfirmed"
 	// Right before a kubelet change, a control plane's API server runs an
 	// older minor than the target.
 	ReasonAPIServerBehind Reason = "apiServerBehind"
@@ -331,6 +340,7 @@ var Reasons = []Reason{
 	ReasonNodeReplaced, ReasonCordonKept,
 	ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
 	ReasonConfigChanged, ReasonConfigLocked, ReasonApplyRefused, ReasonTryRolledBack, ReasonRollbackNotSeen, ReasonAPIServerBehind,
+	ReasonRolledBackEarly, ReasonRollbackUnconfirmed,
 	ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread,
 	ReasonManifestsDiffer,
 	ReasonImageRepository, ReasonImageNotFound, ReasonImageRegistry, ReasonImageSigMissing, ReasonImageSigInvalid, ReasonImageSigner,
@@ -379,7 +389,7 @@ func endOf(r Reason) End {
 		ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread,
 		ReasonManifestsDiffer, ReasonImageRepository, ReasonImageNotFound, ReasonImageRegistry:
 		return EndRefused
-	case ReasonNotHealthy, ReasonEtcd, ReasonGates, ReasonTryRolledBack:
+	case ReasonNotHealthy, ReasonEtcd, ReasonGates, ReasonTryRolledBack, ReasonRolledBackEarly:
 		return EndGateFailed
 	case ReasonDrainBlocked:
 		return EndDrainBlocked

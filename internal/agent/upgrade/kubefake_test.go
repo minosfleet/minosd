@@ -53,6 +53,10 @@ type kfake struct {
 	locked       int  // this many applies answer locked
 	tryLost      bool // the try takes and its answer is lost
 	confirmLost  bool // the confirmation keeps and its answer is lost
+	// An apply without try is refused; with endsTimer, as on Talos 1.13
+	// and 1.14.0, the refusal also ends a pending try's timer.
+	keepRefused bool
+	endsTimer   bool
 	// stuck are fields whose pod does not move to what the configuration
 	// names.
 	stuck map[string]bool
@@ -176,6 +180,12 @@ func (f fc) Apply(_ context.Context, node string, cfg []byte, try bool, window t
 			return errFake
 		}
 		return nil
+	}
+	if k.keepRefused {
+		if k.endsTimer {
+			k.prev = nil
+		}
+		return errFake
 	}
 	k.active, k.stored, k.prev = sent, maps.Clone(sent), nil
 	k.version++

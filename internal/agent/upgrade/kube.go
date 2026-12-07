@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/compatibility"
 	"golang.org/x/mod/semver"
@@ -53,7 +54,10 @@ import (
 // tried in Talos's try mode, and confirmed only after its gates passed
 // Stable reads in a row with the window's margin left; a gate that does not
 // pass leaves the try to Talos, which takes it back at the window's end,
-// and stops the request. Nothing of a configuration leaves the engine.
+// and stops the request. While the try is pending, a terminal signal of a
+// closed list (terminal) ends it sooner: the configuration from before the
+// try is applied without a reboot (rollBackEarly). Nothing of a
+// configuration leaves the engine.
 
 // component is a field a Kubernetes upgrade moves.
 type component struct {
@@ -863,7 +867,11 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 	// The change runs to its end, a call-off included: its gates, and its
 	// confirmation or Talos's rollback. Only the fence ends it sooner.
 	ctx = r.toEnd
-	if !r.kubeGates(ctx, en, ch, rec.heartbeat, rec.at.Add(rec.window-e.cfg.Margin)) {
+	passed, signal := r.kubeGates(ctx, en, ch, rec.heartbeat, rec.at.Add(rec.window-e.cfg.Margin), true)
+	if signal != "" {
+		return r.rollBackEarly(cs, en, ch, rec, signal)
+	}
+	if !passed {
 		if !r.live() {
 			return r.fail(en, Failed, ReasonCanceled)
 		}
@@ -1098,31 +1106,233 @@ func (r *run) confirm(cs Configs, en *entry, ch kubeChange, rec *tried) bool {
 // verify waits for a field moved already to run: its gates within
 // GateWait.
 func (r *run) verify(ctx context.Context, en *entry, ch kubeChange) bool {
-	if !r.kubeGates(ctx, en, ch, time.Time{}, r.e.cfg.Now().Add(r.e.cfg.GateWait)) {
+	if passed, _ := r.kubeGates(ctx, en, ch, time.Time{}, r.e.cfg.Now().Add(r.e.cfg.GateWait), false); !passed {
 		return r.fail(en, Failed, r.cutBy(ReasonGates))
 	}
 	return true
 }
 
 // kubeGates waits, up to until, for a field's change to pass its gates
-// Stable reads in a row.
-func (r *run) kubeGates(ctx context.Context, en *entry, ch kubeChange, heartbeat, until time.Time) bool {
+// Stable reads in a row. With watch (a try of the change is pending), each
+// read first looks for a terminal signal of the change: one found ends the
+// wait with its word, and the gates are not passed.
+func (r *run) kubeGates(ctx context.Context, en *entry, ch kubeChange, heartbeat, until time.Time, watch bool) (bool, string) {
 	e := r.e
 	passed := 0
+	var w watched
 	for {
-		if r.kubeGateOnce(ctx, en, ch, heartbeat) {
+		ok := false
+		if t, err := e.cfg.Open(ctx); err == nil {
+			signal := ""
+			if watch {
+				signal = r.terminal(ctx, t, en, ch, &w)
+			}
+			if signal == "" {
+				ok = r.kubeGateOnce(ctx, t, en, ch, heartbeat)
+			}
+			t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+			if signal != "" {
+				return false, signal
+			}
+		}
+		if ok {
 			passed++
 			if passed >= e.cfg.Stable {
-				return true
+				return true, ""
 			}
 		} else {
 			passed = 0
 		}
 		if !e.cfg.Now().Add(e.cfg.Poll).Before(until) || !r.live() {
-			return false
+			return false, ""
 		}
 		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
-			return false
+			return false, ""
+		}
+	}
+}
+
+// The words of the terminal signals, for the agent's log: which one
+// matched, never what Talos said.
+const (
+	// A static pod's container runs the target image, was restarted at
+	// least minRestarts times, its last run ended with a code that is not
+	// 0, and the kubelet waits to start it again (CrashLoopBackOff,
+	// RunContainerError).
+	signalCrashing = "containerCrashing"
+	// A static pod's container of the target image cannot be started from
+	// it at all (InvalidImageName, ErrImageNeverPull).
+	signalImage = "imageNotRunnable"
+	// Talos's kubelet service ended Failed, seen after it was seen in
+	// another state since the try.
+	signalKubelet = "kubeletFailed"
+)
+
+// minRestarts is the restart count from which a crashing container of the
+// target image is a signal: a new API server may exit once while etcd or
+// its port settle.
+const minRestarts = 2
+
+// watched is what a watch for terminal signals has seen since the try.
+type watched struct {
+	// kubeletLeft says that the kubelet service was read in a state other
+	// than Failed: a Failed state read before that may be the kubelet's
+	// from before the try.
+	kubeletLeft bool
+}
+
+// terminal is one read of a change's terminal signals while its try is
+// pending: the word of the signal found, "" for none. Only the change's
+// own component is read, and only what the closed list names: for a static
+// pod, its containers that run the target image; for the kubelet, Talos's
+// service. A read that fails, a status without the target image (a status
+// Talos has not refreshed since the try, which can still show the old pod
+// Ready), or anything else is no signal: the try waits for its gates or
+// its window.
+func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w *watched) string {
+	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
+	defer cancel()
+	switch {
+	case ch.c.pod != "":
+		pods, err := t.StaticPodStatuses(rctx, en.addr)
+		if err != nil {
+			return ""
+		}
+		for _, p := range pods {
+			if !strings.HasPrefix(p.ID, ch.c.pod) {
+				continue
+			}
+			for _, c := range p.Containers {
+				if signal := containerSignal(c, ch.want); signal != "" {
+					return signal
+				}
+			}
+		}
+	case ch.c == compKubelet:
+		services, err := t.Services(rctx, en.addr)
+		if err != nil {
+			return ""
+		}
+		for _, s := range services {
+			if s.ID != "kubelet" {
+				continue
+			}
+			if s.State != "Failed" {
+				w.kubeletLeft = true
+				continue
+			}
+			if w.kubeletLeft {
+				return signalKubelet
+			}
+		}
+	}
+	return ""
+}
+
+// containerSignal is the terminal signal a container's status gives for a
+// change to want, "" for none.
+func containerSignal(c observe.ContainerStatus, want string) string {
+	if c.Image != want {
+		return ""
+	}
+	switch c.Waiting {
+	case observe.WaitingInvalidImageName, observe.WaitingErrImageNeverPull:
+		return signalImage
+	case observe.WaitingCrashLoop, observe.WaitingRunContainerError:
+		if c.Restarts >= minRestarts && c.LastFailed {
+			return signalCrashing
+		}
+	}
+	return ""
+}
+
+// rollBackEarly ends a try that clearly cannot run, as Talos's timer would
+// and sooner: the machine must still run exactly what was tried; then the
+// configuration from before the try is applied without a reboot (never a
+// try of it, which on some Talos lines would keep the failed change, and
+// never Talos's rollback, which reboots into the other boot slot) and read
+// back. The machine ends failed in every case; rolledBackEarly when it was
+// seen running and keeping the configuration from before.
+func (r *run) rollBackEarly(cs Configs, en *entry, ch kubeChange, rec *tried, signal string) bool {
+	e := r.e
+	ctx := r.toEnd
+	e.cfg.Log.Warn("agent: upgrade: a field's change cannot run; the configuration from before its try is applied",
+		"machine", en.addr, "field", ch.c.name, "signal", signal)
+	wait := e.cfg.LockBackoff
+	for try := 0; ; try++ {
+		now, why := e.activeConfig(ctx, cs, en.addr)
+		switch {
+		case why != "":
+			// Nothing was sent: Talos's timer takes the try back.
+			return r.afterWindow(cs, en, rec, ReasonTryRolledBack)
+		case !e.cfg.Images.Same(now, rec.sent):
+			if e.cfg.Images.Same(now, rec.before) {
+				e.forget(en.addr)
+				return r.fail(en, Failed, ReasonTryRolledBack)
+			}
+			return r.fail(en, Failed, ReasonConfigChanged)
+		case !r.live():
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		actx, cancel := context.WithTimeout(ctx, e.cfg.ApplyTimeout)
+		err := cs.Apply(actx, en.addr, rec.before, false, 0)
+		cancel()
+		if errors.Is(err, ErrConfigLocked) && try < e.cfg.LockRetries {
+			if err := e.cfg.Sleep(ctx, wait); err != nil {
+				return r.fail(en, Failed, ReasonCanceled)
+			}
+			wait *= 2
+			continue
+		}
+		if err != nil {
+			return r.restoreNotHeard(cs, en, rec)
+		}
+		break
+	}
+	back, why := e.activeConfig(ctx, cs, en.addr)
+	if why != "" || !e.cfg.Images.Same(back, rec.before) {
+		return r.restoreNotHeard(cs, en, rec)
+	}
+	stored, found, why := e.storedConfig(ctx, cs, en.addr)
+	if why != "" || !found || !e.cfg.Images.Same(stored, rec.before) {
+		return r.restoreNotHeard(cs, en, rec)
+	}
+	e.forget(en.addr)
+	e.cfg.Log.Info("agent: upgrade: the configuration from before a field's try runs again", "machine", en.addr, "field", ch.c.name)
+	return r.fail(en, Failed, ReasonRolledBackEarly)
+}
+
+// restoreNotHeard decides an apply of the configuration from before a try
+// that Talos refused, whose answer was lost, or that was not read back.
+// On Talos 1.13 and 1.14.0 a refused apply also ends the try's timer, so
+// the window cannot be trusted to take the try back. The machine read
+// running the configuration from before ends rolledBackEarly; otherwise
+// the try's window is waited out as after a failed gate, and at its end a
+// machine still not running it ends rollbackUnconfirmed, never done.
+func (r *run) restoreNotHeard(cs Configs, en *entry, rec *tried) bool {
+	e := r.e
+	ctx := r.toEnd
+	if now, why := e.activeConfig(ctx, cs, en.addr); why == "" && e.cfg.Images.Same(now, rec.before) {
+		e.forget(en.addr)
+		return r.fail(en, Failed, ReasonRolledBackEarly)
+	}
+	e.cfg.Log.Warn("agent: upgrade: the configuration from before a field's try was not seen applied; waiting for the try's window",
+		"machine", en.addr, "field", rec.field)
+	until := rec.at.Add(rec.window + e.cfg.RollbackWait)
+	for {
+		if !r.live() {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		if now, why := e.activeConfig(ctx, cs, en.addr); why == "" && e.cfg.Images.Same(now, rec.before) {
+			// Talos's timer, or the apply whose answer was lost.
+			e.forget(en.addr)
+			return r.fail(en, Failed, ReasonTryRolledBack)
+		}
+		if !e.cfg.Now().Before(until) {
+			return r.fail(en, Failed, ReasonRollbackUnconfirmed)
 		}
 	}
 }
@@ -1132,13 +1342,8 @@ func (r *run) kubeGates(ctx context.Context, en *entry, ch kubeChange, heartbeat
 // answering the agent, and the field's own: a static pod that runs the
 // target and is Ready; a kubelet Talos runs on the target, whose Node says
 // the target and Ready with a heartbeat after heartbeat.
-func (r *run) kubeGateOnce(ctx context.Context, en *entry, ch kubeChange, heartbeat time.Time) bool {
+func (r *run) kubeGateOnce(ctx context.Context, t Talos, en *entry, ch kubeChange, heartbeat time.Time) bool {
 	e := r.e
-	t, err := e.cfg.Open(ctx)
-	if err != nil {
-		return false
-	}
-	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	cps := r.controlPlanes()
 	if !e.check(ctx, t, en, cps) {
 		return false

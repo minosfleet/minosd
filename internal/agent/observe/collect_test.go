@@ -107,7 +107,9 @@ func (f *fakeTalos) StaticPodStatuses(_ context.Context, node string) ([]StaticP
 		// A static pod whose name only begins like the API server's: never
 		// taken for it, also when it comes first.
 		{ID: "kube-system/kube-apiserver-proxy-LEAK-node-1", Ready: true, Images: []string{"registry.example.com/proxy:v9.9.9"}},
-		{ID: "kube-system/kube-apiserver-LEAK-node-1", Ready: true, Images: []string{"registry.k8s.io/kube-apiserver:v1.35.0"}},
+		{ID: "kube-system/kube-apiserver-LEAK-node-1", Ready: true, Images: []string{"registry.k8s.io/kube-apiserver:v1.35.0"},
+			// What the upgrade engine reads of a container: never sent.
+			Containers: []ContainerStatus{{Image: "registry.k8s.io/kube-apiserver:v1.35.0", Restarts: 7, Waiting: WaitingCrashLoop, LastFailed: true}}},
 		{ID: "kube-system/kube-scheduler-LEAK-node-1", Images: []string{"LEAK not an image"}},
 		// The node name of another machine: not this machine's pod.
 		{ID: "kube-system/kube-controller-manager-other-node", Ready: true, Images: []string{"registry.k8s.io/kube-controller-manager:v1.35.0"}},

@@ -72,6 +72,18 @@ type fm struct {
 	// when set; otherwise made of the API server's.
 	cm, sched   string
 	podNotReady map[string]bool
+	// podSig is what the container of a static pod, by its field, says
+	// once the pod runs an image of the target version (k8sTo), and then
+	// with a waiting reason the pod is not Ready. With an Image of its own,
+	// it is said whatever the pod runs, and Ready stays as it is: a status
+	// Talos has not refreshed.
+	podSig map[string]observe.ContainerStatus
+	// The kubelet service ends Failed when the kubelet runs
+	// kubeletFailedOn, after kubeletPreparing reads that say Preparing;
+	// kubeletMsg is its last message.
+	kubeletFailedOn  string
+	kubeletPreparing int
+	kubeletMsg       string
 }
 
 // cluster is a fake cluster: its Talos API, its nodes, its registry and a
@@ -248,7 +260,17 @@ func (t ft) MachineStatus(_ context.Context, node string) (observe.MachineStatus
 }
 
 func (t ft) Services(_ context.Context, node string) ([]observe.Service, error) {
-	return []observe.Service{{ID: "kubelet", State: "Running", Healthy: true}, {ID: "etcd", State: "Running", Healthy: true}}, nil
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	kubelet := observe.Service{ID: "kubelet", State: "Running", Healthy: true}
+	if m := t.c.m(node); m != nil && m.kubeletFailedOn != "" && m.kubelet == m.kubeletFailedOn {
+		kubelet = observe.Service{ID: "kubelet", State: "Failed", LastMessage: m.kubeletMsg}
+		if m.kubeletPreparing > 0 {
+			m.kubeletPreparing--
+			kubelet = observe.Service{ID: "kubelet", State: "Preparing", LastMessage: m.kubeletMsg}
+		}
+	}
+	return []observe.Service{kubelet, {ID: "etcd", State: "Running", Healthy: true}}, nil
 }
 
 func (t ft) EtcdMembers(context.Context, string) ([]observe.EtcdMember, error) {
@@ -292,12 +314,21 @@ func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticP
 	if m.cm != "" {
 		cm, sch = m.cm, m.sched
 	}
-	pods := []observe.StaticPodStatus{
-		{ID: "kube-system/kube-apiserver-" + m.host, Ready: !m.podNotReady["apiServer"], Images: []string{m.apiserver}},
-		{ID: "kube-system/kube-controller-manager-" + m.host, Ready: !m.podNotReady["controllerManager"], Images: []string{cm}},
+	pod := func(field, name, image string) observe.StaticPodStatus {
+		c, ready := observe.ContainerStatus{Image: image}, !m.podNotReady[field]
+		if sig, ok := m.podSig[field]; ok && (sig.Image != "" || imageVersion(image) == k8sTo) {
+			if sig.Image == "" {
+				sig.Image = image
+				ready = ready && sig.Waiting == ""
+			}
+			c = sig
+		}
+		return observe.StaticPodStatus{ID: "kube-system/" + name + "-" + m.host, Ready: ready, Images: []string{image},
+			Containers: []observe.ContainerStatus{c}}
 	}
+	pods := []observe.StaticPodStatus{pod("apiServer", "kube-apiserver", m.apiserver), pod("controllerManager", "kube-controller-manager", cm)}
 	if !m.noScheduler {
-		pods = append(pods, observe.StaticPodStatus{ID: "kube-system/kube-scheduler-" + m.host, Ready: !m.podNotReady["scheduler"], Images: []string{sch}})
+		pods = append(pods, pod("scheduler", "kube-scheduler", sch))
 	}
 	return pods, nil
 }
