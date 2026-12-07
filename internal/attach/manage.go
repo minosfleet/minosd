@@ -222,14 +222,14 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 				if e.Terminating {
 					return fmt.Errorf("%s is being deleted. Nothing was changed", e.ref())
 				}
-				found[o.Kind] = e
+				found[rbacKey(o.Namespace, o.Kind)] = e
 			}
 		}
 	}
-	// The ClusterRole and ClusterRoleBinding of the manage mode, likewise.
+	// The manage mode's objects outside its namespace, likewise.
 	clusterWide, err := a.readClusterWide(ctx)
 	if err != nil {
-		return fmt.Errorf("reading the manage mode's ClusterRole and ClusterRoleBinding: %w. Nothing was changed", err)
+		return fmt.Errorf("reading the manage mode's ClusterRole, ClusterRoleBinding, and Role and RoleBinding in %s: %w. Nothing was changed", OutsideNamespace, err)
 	}
 	for _, e := range clusterWide {
 		o, ok := clusterWideOf(e)
@@ -247,7 +247,7 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		if e.Terminating {
 			return fmt.Errorf("%s is being deleted: something holds it (a finalizer). Nothing was changed.%s", e.ref(), byHand)
 		}
-		found[o.Kind] = e
+		found[rbacKey(o.Namespace, o.Kind)] = e
 	}
 
 	plan := &ChangePlan{What: "the switch to the observe mode"}
@@ -258,15 +258,15 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		for _, kind := range []string{"Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding"} {
 			for _, o := range all {
 				if o.Kind == kind {
-					_, there := found[kind]
+					_, there := found[rbacKey(o.Namespace, o.Kind)]
 					plan.Objects = append(plan.Objects, objectChanges([]Object{o}, func(Object) bool { return there })...)
 				}
 			}
 		}
 	} else {
-		// RoleBinding, Role, ClusterRoleBinding, ClusterRole.
+		// RoleBinding, Role, then outside the namespace the bindings first.
 		for _, o := range append(append([]Object{}, manageObjs...), ClusterWide...) {
-			if _, there := found[o.Kind]; there {
+			if _, there := found[rbacKey(o.Namespace, o.Kind)]; there {
 				plan.Objects = append(plan.Objects, ObjectChange{Verb: "delete", APIVersion: o.APIVersion, Kind: o.Kind, Namespace: o.Namespace, Name: o.Name})
 			}
 		}
@@ -278,7 +278,8 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	}
 	plan.Notes = append(plan.Notes, fmt.Sprintf("The agent's Deployment is written as this minosctl writes it for the %s mode, with the image %s, the cluster %s and the hub %s (from the running Deployment). No Talos configuration is changed.", mode, image, clusterID, agent.hubURL))
 	if manage {
-		plan.Texts = append(plan.Texts, PlanText{Name: "the manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding", Body: rbac})
+		plan.Notes = append(plan.Notes, manageGrant)
+		plan.Texts = append(plan.Texts, PlanText{Name: "the manage mode's Roles, RoleBindings, ClusterRole and ClusterRoleBinding", Body: rbac})
 	}
 	plan.Texts = append(plan.Texts, PlanText{Name: "the agent's Deployment", Body: deployment})
 	if a.Confirm != nil {
@@ -291,17 +292,20 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		_, err := a.kubectl(ctx, manifest, "apply", "--server-side", "--field-manager="+FieldManager, "--force-conflicts", "-f", "-")
 		return err
 	}
+	// undoRights takes back the manage mode's rights this run created, when
+	// the agent's Deployment does not run the manage mode after all.
+	var undoRights func(error) error
 	if manage {
 		agentMode := "observe"
 		if agent.manage {
 			agentMode = "manage"
 		}
-		if err := a.manageOn(ctx, rbac, agentMode, w); err != nil {
+		if undoRights, err = a.manageOn(ctx, rbac, agentMode, w); err != nil {
 			return err
 		}
 	} else {
 		for _, o := range manageObjs {
-			e, there := found[o.Kind]
+			e, there := found[rbacKey(o.Namespace, o.Kind)]
 			if !there {
 				continue
 			}
@@ -311,7 +315,7 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 			fmt.Fprintf(w, "deleted %s\n", o.ref())
 		}
 		for _, o := range ClusterWide {
-			e, there := found[o.Kind]
+			e, there := found[rbacKey(o.Namespace, o.Kind)]
 			if !there {
 				continue
 			}
@@ -323,7 +327,7 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	}
 	if err := apply(deployment); err != nil {
 		if manage {
-			return fmt.Errorf("applying the agent's Deployment for the manage mode: %w. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding are in the cluster and the agent stays in the observe mode: run \"minosctl manage on\" again, or \"minosctl manage off\" to take them away", err)
+			return undoRights(fmt.Errorf("applying the agent's Deployment for the manage mode: %w", err))
 		}
 		return fmt.Errorf("applying the agent's Deployment for the observe mode: %w. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding are deleted, and the agent still runs the manage image, now without its rights: run \"minosctl manage off\" again", err)
 	}
@@ -332,6 +336,9 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		return fmt.Errorf("reading back the agent's Deployment: %w", err)
 	}
 	if now.image != image || now.manage != manage || now.clusterID != clusterID {
+		if manage {
+			return undoRights(fmt.Errorf("the agent's Deployment was applied for the manage mode, and read back it does not say so (its image or its mode differs): look at it"))
+		}
 		return fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back it does not say so (its image or its mode differs): look at it", mode)
 	}
 	// The manage mode's pod tolerates a cordoned node, the observe mode's
@@ -361,26 +368,44 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 
 // manageCreateRefused are the kinds of createRefused the agent's account
 // must still not be able to create in its namespace in the manage mode:
-// Leases. Secrets it may: the manage mode's ClusterRole lets it create
-// them in every namespace, for the sync of the bootstrap manifests.
-var manageCreateRefused = []struct{ group, resource string }{{"coordination.k8s.io", "leases"}}
+// Secrets and Leases (the manage mode lets it create Secrets in
+// kube-system alone, for the sync of the bootstrap manifests).
+var manageCreateRefused = []struct{ group, resource string }{{"", "secrets"}, {"coordination.k8s.io", "leases"}}
+
+// manageGrant is what the owner is told, before saying yes to the manage
+// mode, of the rights it grants.
+const manageGrant = "THE MANAGE MODE GRANTS RIGHTS CLOSE TO CLUSTER-ADMIN: besides changing the machines' configuration through Talos, the agent's account may write ClusterRoles and ClusterRoleBindings with escalate and bind (so it can grant itself any right), create, change and delete ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets in kube-system and read any Secret there by its name, write CustomResourceDefinitions, patch every Node, list every Pod and evict Pods. It needs them to drain machines and to end a Kubernetes upgrade with the bootstrap manifests as talosctl upgrade-k8s does. Whoever controls minosd can then change this cluster; \"minosctl manage off\" takes the rights back."
+
+// rbacKey tells the manage mode's objects apart: by namespace (empty for
+// attach's own and for a kind of no namespace) and kind.
+func rbacKey(ns, kind string) string {
+	if ns == Namespace {
+		ns = ""
+	}
+	return ns + "/" + kind
+}
+
+// manageKeys are the manage mode's objects in the order an undo deletes
+// them: the bindings first.
+var manageKeys = []string{"/RoleBinding", "/ClusterRoleBinding", OutsideNamespace + "/RoleBinding", "/Role", "/ClusterRole", OutsideNamespace + "/Role"}
 
 // manageOn applies the manage mode's rights of rbac: first the Role and
 // the ClusterRole, read back and checked, then the bindings, read back and
 // checked, so that no binding ever names a role that holds more than
 // manage.yaml says; then it asks the cluster that the agent's account still
-// may not create Leases (Secrets it may, through the ClusterRole). The four objects are read once more
-// right before the first apply, after the owner's yes: when anything
-// fails, only what this run created (absent then, and carrying attach's
-// mark now) is asked to be deleted, the bindings first; what was there
-// before stays, and the error says so. mode is the agent's mode, which
-// stays as it was.
-func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Writer) error {
+// may not create Secrets or Leases in its namespace. The six objects are
+// read once more right before the first apply, after the owner's yes: when
+// anything fails, only what this run created (absent then, and carrying
+// attach's mark now) is asked to be deleted, the bindings first; what was
+// there before stays, and the error says so. mode is the agent's mode,
+// which stays as it was. It returns that undo, for a failure after it.
+func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Writer) (func(error) error, error) {
 	roles, bindings, err := splitBindings(rbac)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	stays := fmt.Sprintf("The agent's Deployment was not changed: the agent stays in the %s mode", mode)
+	var undoSaying func(cause error, stays string) error
 	present := func() (map[string]Entry, error) {
 		st, err := a.readNamespace(ctx)
 		if err != nil {
@@ -391,40 +416,42 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 			return nil, err
 		}
 		out := map[string]Entry{}
-		for _, e := range append(append([]Entry{}, st.Entries...), cw...) {
-			if e.Name != ManageRBAC {
-				continue
+		for _, e := range st.Entries {
+			if e.Name == ManageRBAC && e.APIVersion == "rbac.authorization.k8s.io/v1" && (e.Kind == "Role" || e.Kind == "RoleBinding") {
+				out[rbacKey(e.Namespace, e.Kind)] = e
 			}
-			switch e.Kind {
-			case "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding":
-				if e.APIVersion == "rbac.authorization.k8s.io/v1" {
-					out[e.Kind] = e
-				}
+		}
+		for _, e := range cw {
+			if _, ok := clusterWideOf(e); ok {
+				out[rbacKey(e.Namespace, e.Kind)] = e
 			}
 		}
 		return out, nil
 	}
 	before, err := present()
 	if err != nil {
-		return fmt.Errorf("reading the manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding: %w. Nothing was changed", err)
+		return nil, fmt.Errorf("reading the manage mode's Roles, RoleBindings, ClusterRole and ClusterRoleBinding: %w. Nothing was changed", err)
 	}
 	undo := func(cause error) error {
+		return undoSaying(cause, stays)
+	}
+	undoSaying = func(cause error, stays string) error {
 		now, err := present()
 		if err != nil {
 			return fmt.Errorf("%v. %s. Whether this run created any of the manage mode's rights could not be read, and none was deleted: \"minosctl manage off\" takes them away", cause, stays)
 		}
 		var asked, left, kept []string
-		for _, kind := range []string{"RoleBinding", "ClusterRoleBinding", "Role", "ClusterRole"} {
-			e, there := now[kind]
+		for _, key := range manageKeys {
+			e, there := now[key]
 			if !there {
 				continue
 			}
-			if _, was := before[kind]; was || !e.marked() {
+			if _, was := before[key]; was || !e.marked() {
 				kept = append(kept, e.ref())
 				continue
 			}
 			var t []string
-			if clusterScoped(e.APIVersion, e.Kind) {
+			if _, outside := clusterWideOf(e); outside {
 				t, err = clusterWideTarget(e)
 			} else {
 				t, err = target(e)
@@ -461,32 +488,34 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 		}
 		backCluster, err := a.readClusterWide(ctx)
 		if err != nil {
-			return fmt.Errorf("reading back the manage mode's ClusterRole and ClusterRoleBinding: %w", err)
+			return fmt.Errorf("reading back the manage mode's ClusterRole, ClusterRoleBinding, and Role and RoleBinding in %s: %w", OutsideNamespace, err)
 		}
 		return checkBounds(manifest, append(append([]Entry{}, back.Entries...), backCluster...))
 	}
 	for _, step := range []struct {
 		manifest []byte
 		what     string
-	}{{roles, "Role and ClusterRole"}, {bindings, "RoleBinding and ClusterRoleBinding"}} {
+	}{{roles, "Roles and ClusterRole"}, {bindings, "RoleBindings and ClusterRoleBinding"}} {
 		if err := apply(step.manifest); err != nil {
-			return undo(fmt.Errorf("applying the manage mode's %s: %w", step.what, err))
+			return nil, undo(fmt.Errorf("applying the manage mode's %s: %w", step.what, err))
 		}
 		if err := check(step.manifest); err != nil {
-			return undo(err)
+			return nil, undo(err)
 		}
 	}
 	for _, q := range manageCreateRefused {
 		may, err := a.agentMay(ctx, "create", q.group, q.resource)
 		if err != nil {
-			return undo(fmt.Errorf("asking the cluster whether the agent's account may create %s in %s: %w", q.resource, Namespace, err))
+			return nil, undo(fmt.Errorf("asking the cluster whether the agent's account may create %s in %s: %w", q.resource, Namespace, err))
 		}
 		if may {
-			return undo(fmt.Errorf("the agent's account may create %s in %s: something other than what attach writes gives it that right. Find it and remove it, then switch again", q.resource, Namespace))
+			return nil, undo(fmt.Errorf("the agent's account may create %s in %s: something other than what attach writes gives it that right. Find it and remove it, then switch again", q.resource, Namespace))
 		}
 	}
-	fmt.Fprintf(w, "applied the Role %s/%s and the ClusterRole %s, then their bindings, and read each back: each holds what manage.yaml says and nothing else\n", Namespace, ManageRBAC, ManageRBAC)
-	return nil
+	fmt.Fprintf(w, "applied the Roles %s/%s and %s/%s and the ClusterRole %s, then their bindings, and read each back: each holds what manage.yaml says and nothing else\n", Namespace, ManageRBAC, OutsideNamespace, ManageRBAC, ManageRBAC)
+	return func(cause error) error {
+		return undoSaying(cause, "The agent does not run the manage mode as asked; the manage mode's rights this run created are taken back, so that no account holds them for nothing")
+	}, nil
 }
 
 // splitBindings parts the manage mode's rights into the roles and the

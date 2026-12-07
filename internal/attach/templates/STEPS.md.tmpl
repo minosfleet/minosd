@@ -100,8 +100,15 @@ Deployment, and the agent's code changes only its image, when an update is
 asked for through the hub, and only to a signed release of the manage agent
 newer than its own. It also holds the ClusterRole and ClusterRoleBinding
 `minosd-agent-manage`, of no namespace, which let the agent cordon, drain
-by eviction and uncordon the nodes of an upgrade: list and patch of
-Nodes, list of Pods, create of `pods/eviction`.
+by eviction and uncordon the nodes of an upgrade (list and patch of
+Nodes, list of Pods, create of `pods/eviction`), and write ClusterRoles
+and ClusterRoleBindings (with escalate and bind) and CRDs; and the Role
+and RoleBinding `minosd-agent-manage` in `kube-system`, which let it write
+ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets
+there. The last rights are for the bootstrap manifests that end a
+Kubernetes upgrade, as `talosctl upgrade-k8s` applies them. **These
+rights are close to cluster-admin**: whoever controls minosd can then
+change anything in this cluster.
 
 ```sh
 kubectl --kubeconfig <kubeconfig> --context <context> \
@@ -116,10 +123,12 @@ kubectl --kubeconfig <kubeconfig> --context <context> \
 kubectl --kubeconfig <kubeconfig> --context <context> \
   delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 kubectl --kubeconfig <kubeconfig> --context <context> \
+  -n kube-system delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
+kubectl --kubeconfig <kubeconfig> --context <context> \
   apply --server-side --field-manager=minosctl -f agent.yaml
 ```
 
-Detach removes the Role, the RoleBinding, the ClusterRole and the
+Detach removes both Roles, both RoleBindings, the ClusterRole and the
 ClusterRoleBinding with the rest.
 
 {{end}}## Detach

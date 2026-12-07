@@ -11,32 +11,38 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 )
 
-// The manage mode's ClusterRole, as the template minosctl applies holds
-// it, grants exactly the rights of the drain and the cordon
-// (nodes.Rights) and of the manifests sync (Rights): one more is a right
-// nothing uses, one fewer a request the cluster refuses. No rule names an
-// object, none aggregates others.
-func TestTheClusterRoleIsTheRightsOfTheSyncAndTheDrain(t *testing.T) {
+// The manage mode's ClusterRole and its Role in kube-system, as the
+// template minosctl applies holds them, grant exactly the rights of the
+// drain and the cordon (nodes.Rights, cluster-wide) and of the manifests
+// sync and its checks (Rights: a right with a namespace in the Role of
+// that namespace, one without in the ClusterRole; one that names an object
+// by a rule that names that object alone): one more is a right nothing
+// uses, one fewer a request the cluster refuses. No rule has a wildcard or
+// a URL, none aggregates others.
+func TestTheRolesAreTheRightsOfTheSyncAndTheDrain(t *testing.T) {
+	key := func(ns, group, res, verb, name string) string {
+		return ns + " " + group + " " + res + " " + verb + " " + name
+	}
 	want := map[string]bool{}
 	for _, r := range append(append(Rights[:0:0], Rights...), nodes.Rights...) {
 		res := r.Resource
 		if r.Subresource != "" {
 			res += "/" + r.Subresource
 		}
-		want[r.Group+" "+res+" "+r.Verb] = true
+		want[key(r.Namespace, r.Group, res, r.Verb, r.Name)] = true
 	}
 	b, err := os.ReadFile("../../attach/templates/manage.yaml.tmpl")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]bool{}
-	found := 0
+	clusterRoles, kubeSystemRoles := 0, 0
 	for _, doc := range strings.Split(string(b), "\n---\n") {
-		if !strings.Contains(doc, "\nkind: ClusterRole\n") {
-			continue
-		}
-		found++
 		var role struct {
+			Kind     string `yaml:"kind"`
+			Metadata struct {
+				Namespace string `yaml:"namespace"`
+			} `yaml:"metadata"`
 			Rules []struct {
 				APIGroups     []string `yaml:"apiGroups"`
 				Resources     []string `yaml:"resources"`
@@ -46,39 +52,58 @@ func TestTheClusterRoleIsTheRightsOfTheSyncAndTheDrain(t *testing.T) {
 			} `yaml:"rules"`
 			AggregationRule any `yaml:"aggregationRule"`
 		}
+		if !strings.Contains(doc, "\nkind: ClusterRole\n") && !strings.Contains(doc, "\nkind: Role\n") {
+			continue
+		}
 		if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
-			t.Fatalf("the ClusterRole cannot be read: %v", err)
+			t.Fatalf("a role cannot be read: %v", err)
+		}
+		ns := ""
+		switch {
+		case role.Kind == "ClusterRole":
+			clusterRoles++
+		case role.Kind == "Role" && role.Metadata.Namespace == InventoryNamespace:
+			kubeSystemRoles++
+			ns = InventoryNamespace
+		default:
+			continue // the Role of the agent's own namespace: not the sync's
 		}
 		if role.AggregationRule != nil {
-			t.Error("the ClusterRole aggregates others")
+			t.Errorf("the %s aggregates others", role.Kind)
 		}
 		for _, r := range role.Rules {
-			if len(r.ResourceNames) != 0 || len(r.NonResource) != 0 {
-				t.Errorf("a rule by name or of a URL: %+v", r)
+			if len(r.NonResource) != 0 {
+				t.Errorf("a rule of a URL: %+v", r)
+			}
+			names := r.ResourceNames
+			if len(names) == 0 {
+				names = []string{""}
 			}
 			for _, g := range r.APIGroups {
 				for _, res := range r.Resources {
 					for _, v := range r.Verbs {
-						if g == "*" || res == "*" || v == "*" {
-							t.Errorf("a rule with a wildcard: %+v", r)
+						for _, n := range names {
+							if g == "*" || res == "*" || v == "*" || n == "*" {
+								t.Errorf("a rule with a wildcard: %+v", r)
+							}
+							got[key(ns, g, res, v, n)] = true
 						}
-						got[g+" "+res+" "+v] = true
 					}
 				}
 			}
 		}
 	}
-	if found != 1 {
-		t.Fatalf("%d ClusterRoles in the template, want one", found)
+	if clusterRoles != 1 || kubeSystemRoles != 1 {
+		t.Fatalf("%d ClusterRoles and %d Roles in %s in the template, want one of each", clusterRoles, kubeSystemRoles, InventoryNamespace)
 	}
 	for r := range want {
 		if !got[r] {
-			t.Errorf("the ClusterRole does not grant %q, which the agent asks for", r)
+			t.Errorf("the roles do not grant %q, which the agent asks for", r)
 		}
 	}
 	for r := range got {
 		if !want[r] {
-			t.Errorf("the ClusterRole grants %q, which nothing of the agent asks for", r)
+			t.Errorf("the roles grant %q, which nothing of the agent asks for", r)
 		}
 	}
 }
@@ -102,7 +127,11 @@ func TestEveryKindHasItsRights(t *testing.T) {
 			t.Errorf("the kind %s has no resource in this test", k.gk)
 			continue
 		}
-		for _, v := range writeVerbs {
+		verbs := []string{"get", "create", "patch", "delete"}
+		if k.gk == crd {
+			verbs = verbs[:3] // the sync never deletes a CRD
+		}
+		for _, v := range verbs {
 			if !have[k.gk.Group+" "+res+" "+v] {
 				t.Errorf("%s: no right %s", k.gk, v)
 			}

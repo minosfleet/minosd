@@ -340,8 +340,8 @@ func (e *NamespaceLeftError) WayOut() string {
 			"If the namespace is to be your own from now on, \"minosctl detach --dry-run\" lists what is in it and what\n" +
 			"each control plane machine holds; nothing more is removed while the label is off. If the Talos feature is\n" +
 			"still on as attach wrote it, switch it off by hand. If the cluster was in the manage mode, its ClusterRole\n" +
-			"and ClusterRoleBinding " + ManageRBAC + " are outside the namespace and still there; delete them by hand, only\n" +
-			"where they carry attach's mark:\n\n  " + a.command(append([]string{"delete", "clusterrolebindings.v1.rbac.authorization.k8s.io,clusterroles.v1.rbac.authorization.k8s.io"}, markedOnly...)...) +
+			"and ClusterRoleBinding " + ManageRBAC + ", and its Role and RoleBinding in " + OutsideNamespace + ", are outside the namespace\n" +
+			"and still there; delete them by hand, only where they carry attach's mark:\n\n  " + a.deleteManageRightsOutside() +
 			"\n\n" + ByHandPatches
 	}
 	var b strings.Builder
@@ -1442,6 +1442,21 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 		}
 	}
 
+	// 2a. The manage mode's ClusterRole and ClusterRoleBinding, and its Role
+	// and RoleBinding in kube-system, by kind and name and with attach's
+	// mark, the bindings first. They are not in attach's namespace, and are
+	// removed also when the namespace is gone already. They go before the
+	// namespace's objects: no binding of theirs outlives the ServiceAccount
+	// it names, for an account of that name made later to inherit.
+	var clusterWideLeft *ClusterWideLeftError
+	var clusterWideUnread error
+	if halt == nil && !(start.Exists && !start.Labeled) {
+		var err error
+		if clusterWideLeft, err = a.detachClusterWide(ctx, w, halted); err != nil {
+			clusterWideUnread = errClusterWideUnread
+		}
+	}
+
 	// 2. The rest, as the namespace holds it now: what the inventory names,
 	// and nothing else.
 	if exists && halt == nil {
@@ -1474,18 +1489,6 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 		var err error
 		if outsideLeft, err = a.detachOutside(ctx, w, halted); err != nil {
 			outsideUnread = errOutsideUnread
-		}
-	}
-
-	// 2c. The manage mode's ClusterRole and ClusterRoleBinding, by kind and
-	// name and with attach's mark. They belong to no namespace, and are
-	// removed also when the namespace is gone already.
-	var clusterWideLeft *ClusterWideLeftError
-	var clusterWideUnread error
-	if halt == nil && !(start.Exists && !start.Labeled) {
-		var err error
-		if clusterWideLeft, err = a.detachClusterWide(ctx, w, halted); err != nil {
-			clusterWideUnread = errClusterWideUnread
 		}
 	}
 

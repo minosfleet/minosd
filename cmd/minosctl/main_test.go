@@ -398,8 +398,9 @@ func (s *scripted) kubectl(cmd string) ([]byte, error) {
 	case has(" delete rolebindings.v1.rbac.authorization.k8s.io minosd-agent-components --namespace kube-system --ignore-not-found --wait=false"):
 		s.bindingGone = true
 		return nil, nil
-	case has(" get clusterroles.v1.rbac.authorization.k8s.io,clusterrolebindings.v1.rbac.authorization.k8s.io --field-selector metadata.name=minosd-agent-manage -o json"):
-		// No manage mode: nothing of no namespace.
+	case has(" get clusterroles.v1.rbac.authorization.k8s.io,clusterrolebindings.v1.rbac.authorization.k8s.io --field-selector metadata.name=minosd-agent-manage -o json"),
+		has(" get roles.v1.rbac.authorization.k8s.io,rolebindings.v1.rbac.authorization.k8s.io --namespace kube-system --field-selector metadata.name=minosd-agent-manage -o json"):
+		// No manage mode: nothing of it outside the namespace.
 		return list()
 	case has(" get endpointslices.v1.discovery.k8s.io "), has(" get ipaddresses.v1.networking.k8s.io "):
 		// Nothing of Talos's Service; no Role of attach's in kube-system (an

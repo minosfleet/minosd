@@ -134,10 +134,14 @@ func TestTheModeSwitch(t *testing.T) {
 	}
 	var verbs []string
 	for _, o := range plan.Objects {
-		verbs = append(verbs, o.Verb+" "+o.Kind+" "+o.Name)
+		verbs = append(verbs, o.Verb+" "+o.Kind+" "+o.Namespace+"/"+o.Name)
 	}
-	if strings.Join(verbs, ", ") != "create Role minosd-agent-manage, create RoleBinding minosd-agent-manage, create ClusterRole minosd-agent-manage, create ClusterRoleBinding minosd-agent-manage, update Deployment minosd-agent" {
+	if strings.Join(verbs, ", ") != "create Role minosd-system/minosd-agent-manage, create Role kube-system/minosd-agent-manage, create RoleBinding minosd-system/minosd-agent-manage, create RoleBinding kube-system/minosd-agent-manage, create ClusterRole /minosd-agent-manage, create ClusterRoleBinding /minosd-agent-manage, update Deployment minosd-system/minosd-agent" {
 		t.Errorf("the plan of on: %v", verbs)
+	}
+	// The owner is told what the rights grant before saying yes.
+	if notes := strings.Join(plan.Notes, "\n"); !strings.Contains(notes, "CLOSE TO CLUSTER-ADMIN") || !strings.Contains(notes, "escalate and bind") || !strings.Contains(notes, "Secrets") {
+		t.Errorf("the plan of on does not say what the rights grant:\n%s", notes)
 	}
 	if err := a.SwitchMode(context.Background(), true, "c-other", manageImage, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "started for the cluster c-7f3a9d2e") {
 		t.Errorf("another cluster's id: %v", err)
@@ -151,8 +155,8 @@ func TestTheModeSwitch(t *testing.T) {
 	if !f.has("Role", ManageRBAC) || !f.has("RoleBinding", ManageRBAC) {
 		t.Error("on: the manage mode's Role or RoleBinding is not there")
 	}
-	if got := f.clusterKinds(); got != "ClusterRole ClusterRoleBinding" {
-		t.Errorf("on: the manage mode's objects of no namespace are %q", got)
+	if got := f.clusterKinds(); got != "ClusterRole ClusterRoleBinding Role RoleBinding" {
+		t.Errorf("on: the manage mode's objects outside its namespace are %q", got)
 	}
 	for _, e := range f.clusterObjs {
 		if e.Labels[LabelManagedBy] != ManagedBy || e.PartOf != PartOf {
@@ -174,9 +178,9 @@ func TestTheModeSwitch(t *testing.T) {
 	}
 	verbs = nil
 	for _, o := range plan.Objects {
-		verbs = append(verbs, o.Verb+" "+o.Kind+" "+o.Name)
+		verbs = append(verbs, o.Verb+" "+o.Kind+" "+o.Namespace+"/"+o.Name)
 	}
-	if strings.Join(verbs, ", ") != "delete RoleBinding minosd-agent-manage, delete Role minosd-agent-manage, delete ClusterRoleBinding minosd-agent-manage, delete ClusterRole minosd-agent-manage, update Deployment minosd-agent" {
+	if strings.Join(verbs, ", ") != "delete RoleBinding minosd-system/minosd-agent-manage, delete Role minosd-system/minosd-agent-manage, delete ClusterRoleBinding /minosd-agent-manage, delete RoleBinding kube-system/minosd-agent-manage, delete ClusterRole /minosd-agent-manage, delete Role kube-system/minosd-agent-manage, update Deployment minosd-system/minosd-agent" {
 		t.Errorf("the plan of off: %v", verbs)
 	}
 	if f.has("Role", ManageRBAC) || f.has("RoleBinding", ManageRBAC) {
@@ -239,6 +243,11 @@ func TestTheModeSwitchRefuses(t *testing.T) {
 			}
 		}, "does not carry attach's mark"},
 		{"the agent's account may create Leases", func(f *fakeCluster) { f.alsoMayCreate["leases"] = true }, "may create leases"},
+		{"the agent's account may create Secrets in its namespace", func(f *fakeCluster) { f.alsoMayCreate["secrets"] = true }, "may create secrets"},
+		{"a Role in kube-system that holds more after the apply", func(f *fakeCluster) {
+			f.clusterObjs = append(f.clusterObjs, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "Role", Name: ManageRBAC, PartOf: PartOf, Labels: marked, InNamespace: OutsideNamespace,
+				Body: map[string]any{"rules": []any{}, "extra": "left by someone"}})
+		}, "differs at"},
 		{"a Role that holds more after the apply", func(f *fakeCluster) {
 			f.entries = append(f.entries, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "Role", Name: ManageRBAC, PartOf: PartOf, Labels: marked,
 				Body: map[string]any{"rules": []any{}, "extra": "left by someone"}})
