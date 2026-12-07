@@ -246,6 +246,60 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		}
 	}
 
+	// holderOn waits for the rollout of the agent's Deployment to end and
+	// for the pod that holds the agent's Lease to run on the node of the
+	// address (any node for ""), then for a report after that. A holder on
+	// another node is deleted, so the pod that stands by takes over; the
+	// manage mode tolerates a cordon, so deleting is the only steer.
+	holderOn := func(what, addr string) {
+		t.Helper()
+		deleted := 0
+		for deadline := time.Now().Add(10 * time.Minute); ; time.Sleep(3 * time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the agent's pod that holds the Lease does not run on %q within 10 minutes.\nThe pods and events:\n%s\nThe agent's log:\n%s",
+					what, addr, r.pods(), r.agentLog())
+			}
+			mustKubectl(t, a, nil, "--namespace", Namespace, "rollout", "status", "deployment/"+AgentName, "--timeout=300s")
+			holder := strings.TrimSpace(string(mustKubectl(t, a, nil, "get", "leases.coordination.k8s.io", AgentName, "--namespace", Namespace,
+				"-o", "jsonpath={.spec.holderIdentity}")))
+			out := mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace, "--selector", "app.kubernetes.io/name="+AgentName,
+				"-o", `jsonpath={range .items[*]}{.metadata.name} {.status.hostIP} {.status.phase} {.metadata.deletionTimestamp}{"\n"}{end}`)
+			name, node, running := "", "", 0
+			for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+				f := strings.Fields(line)
+				if len(f) != 3 || f[2] != "Running" {
+					continue
+				}
+				running++
+				if holder != "" && strings.HasPrefix(holder, f[0]+"_") {
+					name, node = f[0], f[1]
+				}
+			}
+			if name == "" || running != 2 {
+				continue
+			}
+			if addr != "" && node != addr {
+				if deleted++; deleted > 4 {
+					t.Fatalf("%s: the Lease stays off %s after %d deletes.\nThe pods and events:\n%s", what, addr, deleted-1, r.pods())
+				}
+				t.Logf("%s: the agent's pod %s holds the Lease on %s; deleting it so the pod that stands by takes over", what, name, node)
+				mustKubectl(t, a, nil, "--namespace", Namespace, "delete", "pod", name, "--wait=true", "--timeout=120s")
+				continue
+			}
+			found := time.Now()
+			for until := found.Add(3 * time.Minute); ; time.Sleep(3 * time.Second) {
+				c := readCluster()
+				if c.Attachment.Mode == client.Manage && c.Attachment.LastSeenAt != nil && c.Attachment.LastSeenAt.After(found) {
+					t.Logf("%s: the agent's pod %s holds the Lease on %s and reports", what, name, node)
+					return
+				}
+				if time.Now().After(until) {
+					t.Fatalf("%s: no report in the manage mode within 3 minutes of the holder %s on %s.\nThe agent's log:\n%s", what, name, node, r.agentLog())
+				}
+			}
+		}
+	}
+
 	// A request before anything is switched is refused for the setting.
 	var conflict client.ApplyProblem
 	if code := hub.callWith(http.MethodPost, base+"/apply-requests", client.ApplyRequestCreate{IntentVersion: 1}, &conflict); code != http.StatusConflict || conflict.Conflict != client.ApplyConflictApplyOff {
@@ -269,6 +323,10 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	}
 	waitMode(client.Manage)
 	t.Logf("the hub shows the agent in the manage mode %s after manage.yaml was applied", time.Since(switched).Round(time.Second))
+	// manage.yaml rolls the agent's two pods over one at a time: a request
+	// asked of a pod that is then replaced fails across the hand-over, so
+	// every request waits for the rollout's end and a report after it.
+	holderOn("after manage.yaml", "")
 
 	c := readCluster()
 	var replaced client.Cluster
@@ -559,7 +617,10 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		}
 	}
 
-	// 2. The worker cut off.
+	// 2. The worker cut off. The agent's pod that holds the Lease runs on
+	// the control plane: on the worker, the cut would take its link and its
+	// Lease, and the request would fail across a hand-over instead.
+	holderOn("the worker cut off", cp.Address)
 	mac, err := physicalAddress(ctx, a, worker.Address)
 	if err != nil {
 		t.Fatal(err)

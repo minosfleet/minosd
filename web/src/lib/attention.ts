@@ -59,7 +59,7 @@ export function issuesOf(c: Cluster): Issue[] {
       kind: "agent-offline", tone: "crit", title: "Agent offline", tag: "agent offline",
       detail: "no report from the agent; the view is stale",
       sentence: "The agent stopped reporting. What the hub shows is the last report, and it may be out of date.",
-      next: "Check the agent's pod in the minosd-system namespace.",
+      next: "Check the agent's pods in the minosd-system namespace.",
       commands: ["kubectl -n minosd-system get deployments,pods", "kubectl -n minosd-system describe pods"],
     });
   }

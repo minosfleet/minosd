@@ -225,17 +225,31 @@ func (f *faultRun) agentPods() []faultPod {
 	return pods
 }
 
-// onePod returns the one running pod of the agent, or fails.
-func (f *faultRun) onePod() faultPod {
+// holderPod returns the running pod of the agent that holds its Lease, of
+// the two it runs as, or fails.
+func (f *faultRun) holderPod() faultPod {
 	f.t.Helper()
 	pods := f.agentPods()
-	if len(pods) != 1 || pods[0].phase != "Running" {
-		f.t.Fatalf("the agent should run as one pod, and runs as %+v:\n%s", pods, f.pods())
+	running := 0
+	for _, p := range pods {
+		if p.phase == "Running" {
+			running++
+		}
+		if !contains(f.nodes, p.node) {
+			f.nodes = append(f.nodes, p.node)
+		}
 	}
-	if !contains(f.nodes, pods[0].node) {
-		f.nodes = append(f.nodes, pods[0].node)
+	if len(pods) != 2 || running != 2 {
+		f.t.Fatalf("the agent should run as two pods, and runs as %+v:\n%s", pods, f.pods())
 	}
-	return pods[0]
+	holder := strings.TrimSpace(string(mustKubectl(f.t, f.a, nil, "get", "lease", AgentName, "--namespace", Namespace, "-o", "jsonpath={.spec.holderIdentity}")))
+	for _, p := range pods {
+		if strings.HasPrefix(holder, p.name+"_") {
+			return p
+		}
+	}
+	f.t.Fatalf("the Lease is held by %q, none of the agent's pods %+v:\n%s", holder, pods, f.pods())
+	return faultPod{}
 }
 
 // checkIdentity holds the hub's log and the join token against the first
@@ -311,7 +325,7 @@ func standFaults(t *testing.T, f *faultRun) []string {
 	// without that is not what this fault shows.
 	{
 		const fault = "FAULT 1 (agent pod deleted)"
-		old := f.onePod()
+		old := f.holderPod()
 		v := f.mustRead()
 		if due := v.lastSeenAt.Add(faultPeriod); time.Until(due) > 0 && time.Until(due) <= faultPeriod {
 			time.Sleep(time.Until(due))
@@ -319,32 +333,25 @@ func standFaults(t *testing.T, f *faultRun) []string {
 		start := time.Now()
 		f.logf("%s starts: pod %s on %s, the hub saw the agent last at %s", fault, old.name, old.node, v.lastSeenAt.UTC().Format(time.RFC3339))
 		mustKubectl(t, f.a, nil, "delete", "pod", old.name, "--namespace", Namespace, "--grace-period=0", "--force", "--wait=false")
+		// The next holder is the standby or a new pod; the agent runs as
+		// two pods again. Only a report later than the moment another pod
+		// holds the Lease is its own; the old pod's due report may have
+		// reached the hub after the delete.
 		var fresh faultPod
-		for deadline := start.Add(faultPodBound); ; time.Sleep(2 * time.Second) {
-			if pods := f.agentPods(); len(pods) == 1 && pods[0].name != old.name && pods[0].phase == "Running" {
-				fresh = f.onePod()
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%s: no new pod of the agent runs within %s:\n%s", fault, faultPodBound, f.pods())
-			}
-		}
-		f.logf("%s ends: pod %s runs on %s, %s after the delete", fault, fresh.name, fresh.node, time.Since(start).Round(time.Second))
-		// The new pod holds the Lease; only a report later than that moment
-		// is its own; the old pod's due report may have reached the hub
-		// after the delete.
 		var held time.Time
 		for deadline := start.Add(faultPodBound); ; time.Sleep(2 * time.Second) {
-			holder := strings.TrimSpace(string(mustKubectl(t, f.a, nil, "get", "lease", AgentName, "--namespace", Namespace, "-o", "jsonpath={.spec.holderIdentity}")))
-			if strings.HasPrefix(holder, fresh.name+"_") {
-				held = time.Now()
-				break
+			pods := f.agentPods()
+			if len(pods) == 2 && pods[0].phase == "Running" && pods[1].phase == "Running" && pods[0].name != old.name && pods[1].name != old.name {
+				if p := f.holderPod(); p.name != old.name {
+					fresh, held = p, time.Now()
+					break
+				}
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("%s: the Lease is held by %q, not by the new pod %s, %s after the delete", fault, holder, fresh.name, faultPodBound)
+				t.Fatalf("%s: the agent does not run as two new pods with another holder within %s:\n%s", fault, faultPodBound, f.pods())
 			}
 		}
-		f.logf("%s: the new pod holds the Lease, %s after the delete", fault, held.Sub(start).Round(time.Second))
+		f.logf("%s ends: pod %s on %s holds the Lease, %s after the delete", fault, fresh.name, fresh.node, held.Sub(start).Round(time.Second))
 		v, took := f.waitReport(fault, held, start, faultPodBound)
 		f.checkIdentity(fault)
 		f.logf("%s: the hub took a report of the new pod %s after the delete, %s after it held the Lease (bound %s): %s",
@@ -355,7 +362,7 @@ func standFaults(t *testing.T, f *faultRun) []string {
 	// again on the same store and addresses.
 	{
 		const fault = "FAULT 2 (hub stopped)"
-		pod := f.onePod()
+		pod := f.holderPod()
 		before := f.mustRead()
 		start := time.Now()
 		f.logf("%s starts: SIGTERM to the hub, down for %s", fault, faultHubDown)
@@ -391,8 +398,8 @@ func standFaults(t *testing.T, f *faultRun) []string {
 			t.Errorf("%s: after the restart the view is older than before the stop", fault)
 		}
 		v, took := f.waitReport(fault, up, up, faultOutageBound)
-		if again := f.onePod(); again.name != pod.name || again.restarts != pod.restarts {
-			t.Errorf("%s: the agent's pod changed while the hub was down: %+v, before %+v", fault, again, pod)
+		if again := f.holderPod(); again.name != pod.name || again.restarts != pod.restarts {
+			t.Errorf("%s: the agent's pod that holds the Lease changed while the hub was down: %+v, before %+v", fault, again, pod)
 		}
 		f.checkIdentity(fault)
 		f.logf("%s: the agent reported %s after the hub was ready (bound %s): %s", fault, took.Round(time.Second), faultOutageBound, v)
@@ -401,7 +408,7 @@ func standFaults(t *testing.T, f *faultRun) []string {
 	// 3. The hub is frozen: its connections stay open, and nothing answers.
 	{
 		const fault = "FAULT 3 (hub frozen)"
-		pod := f.onePod()
+		pod := f.holderPod()
 		f.mustRead()
 		start := time.Now()
 		f.logf("%s starts: SIGSTOP to the hub for %s", fault, faultFrozen)
@@ -422,8 +429,8 @@ func standFaults(t *testing.T, f *faultRun) []string {
 		if took > faultOutageBound {
 			f.logf("FINDING %s: the agent took %s to recover from a frozen hub, more than the %s it takes after an outage", fault, took.Round(time.Second), faultOutageBound)
 		}
-		if again := f.onePod(); again.name != pod.name || again.restarts != pod.restarts {
-			t.Errorf("%s: the agent's pod changed while the hub was frozen: %+v, before %+v", fault, again, pod)
+		if again := f.holderPod(); again.name != pod.name || again.restarts != pod.restarts {
+			t.Errorf("%s: the agent's pod that holds the Lease changed while the hub was frozen: %+v, before %+v", fault, again, pod)
 		}
 		f.checkIdentity(fault)
 		f.logf("%s: a report sent after the hub was let go (later than one period, %s, after it) reached it %s after SIGCONT (bound %s): %s",

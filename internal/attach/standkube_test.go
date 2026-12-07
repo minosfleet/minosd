@@ -272,25 +272,30 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		}
 	}
 
+	// agentPod is the running pod of the agent that holds its Lease, of
+	// the two it runs as, and the address of its machine.
 	agentPod := func() (name, node string) {
+		holder := strings.TrimSpace(string(mustKubectl(t, a, nil, "get", "leases.coordination.k8s.io", AgentName, "--namespace", Namespace,
+			"-o", "jsonpath={.spec.holderIdentity}")))
 		out := mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace, "--selector", "app.kubernetes.io/name="+AgentName,
 			"-o", `jsonpath={range .items[*]}{.metadata.name} {.status.hostIP} {.status.phase} {.metadata.deletionTimestamp}{"\n"}{end}`)
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			f := strings.Fields(line)
-			if len(f) == 3 && f[2] == "Running" {
+			if len(f) == 3 && f[2] == "Running" && holder != "" && strings.HasPrefix(holder, f[0]+"_") {
 				return f[0], f[1]
 			}
 		}
 		return "", ""
 	}
-	// placed waits for one running agent pod on the node of the address,
-	// with the manage mode shown again.
+	// placed waits for the agent's pod that holds the Lease to run on the
+	// node of the address (any node for ""), with the manage mode shown
+	// again.
 	placed := func(what, addr string) {
 		t.Helper()
 		mustKubectl(t, a, nil, "--namespace", Namespace, "rollout", "status", "deployment/"+AgentName, "--timeout=300s")
 		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(3 * time.Second) {
-			if _, node := agentPod(); node == addr && readCluster().Attachment.Mode == client.Manage {
-				t.Logf("%s: the agent's pod runs on %s", what, addr)
+			if _, node := agentPod(); node != "" && (addr == "" || node == addr) && readCluster().Attachment.Mode == client.Manage {
+				t.Logf("%s: the agent's pod that holds the Lease runs on %s", what, node)
 				return
 			}
 			if time.Now().After(deadline) {
@@ -593,7 +598,9 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	if err := agentBack(); err != nil {
 		t.Fatalf("moving the agent's pod back: %v", err)
 	}
-	placed("after every machine", worker.Address)
+	// Back from the control plane, the two pods are placed by the
+	// Deployment's own preferences: on either machine.
+	placed("after every machine", "")
 	for c, image := range staticImages() {
 		if imageTag(image) != to {
 			t.Errorf("every machine: %s runs %s, want %s", c, image, to)
@@ -650,14 +657,20 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			"-o", `jsonpath={range .items[*]}{.metadata.name} {.status.phase} {.metadata.deletionTimestamp}{"\n"}{end}`)
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 		c := readCluster()
-		if len(lines) == 1 && len(strings.Fields(lines[0])) == 2 && strings.Fields(lines[0])[1] == "Running" &&
+		running := 0
+		for _, l := range lines {
+			if f := strings.Fields(l); len(f) == 2 && f[1] == "Running" {
+				running++
+			}
+		}
+		if len(lines) == 2 && running == 2 &&
 			c.Attachment.Mode == client.Observe && c.Attachment.State == client.AttachmentStateConnected &&
 			c.Attachment.LastSeenAt != nil && c.Attachment.LastSeenAt.After(switched) {
 			t.Logf("the hub shows the observe agent reporting %s after agent.yaml was applied again", time.Since(switched).Round(time.Second))
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the observe agent is not alone and reporting 5 minutes after agent.yaml was applied again.\nThe pods:\n%s\nThe agent's log:\n%s", r.pods(), r.agentLog())
+			t.Fatalf("the observe agent does not run as its two pods alone and report 5 minutes after agent.yaml was applied again.\nThe pods:\n%s\nThe agent's log:\n%s", r.pods(), r.agentLog())
 		}
 	}
 	done = true

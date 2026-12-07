@@ -108,3 +108,5 @@ not a lock.
   reads (`TestTheEngineIsOnlyInTheManageBuild`, the binary's symbols).
 
 Later: 2026-12-06, [ADR-0109](0109-upgrade-reports-revision-and-node-uid.md): the fence's timer has a generation; a callback of an earlier deadline does nothing.
+
+Later: 2026-12-07, [ADR-0120](0120-two-agent-pods.md): both modes also tolerate `node-role.kubernetes.io/control-plane:NoSchedule` and prefer control planes; the toleration of a cordoned node stays the manage mode's alone. `minosctl manage on` reads both back.

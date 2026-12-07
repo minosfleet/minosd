@@ -332,9 +332,38 @@ Each release upgrades in place from the previous one. Every version has
 - After a Busy answer the agent says Hello again within 10 seconds, not
   30: a pod that took the Lease from one that stopped hard gets its
   session sooner after the old one ends.
+- The agent runs as two pods of one identity: the one that holds the
+  agent's Lease reports, the other stands by and reads only the API
+  servers' addresses from Talos. When the holder ends, the next pod to ask
+  takes the Lease, so the agent keeps reporting through a reboot or a
+  drain of one machine. The Deployment updates with a rolling update (a
+  new pod before an old one goes) instead of Recreate, prefers to put the
+  two pods on different machines and on control planes, and tolerates a
+  control plane's taint `node-role.kubernetes.io/control-plane` in both
+  modes. These are preferences read when a pod is placed: nothing spreads
+  the pods again later, and both can end on one machine. There is no
+  PodDisruptionBudget, so the agent never blocks a drain. An apply request
+  whose pod ends does not survive the hand-over: it fails, and you ask
+  again. A stopped agent (revoked, its certificate ended) stops both pods.
+- An agent says the image of its own pod in its Hello, not the image of
+  its Deployment: during a rolling update an old pod that takes the Lease
+  says the old image, so an agent update ends `done` only when a pod of
+  the new image reports.
 
 ### Upgrade notes
 
+- An attached cluster keeps one agent pod until its Deployment is applied
+  again: run `minosctl attach` again on a cluster in the observe mode, or
+  `minosctl manage on` on one in the manage mode (or apply `agent.yaml` or
+  `manage.yaml` again with `kubectl apply --server-side
+  --field-manager=minosctl`). An agent update from the console changes
+  only the image and keeps one pod.
+- A manage agent reads its own pod to say its image, by the pod's name
+  and UID that its Deployment gives it, on the manage ClusterRole's right
+  to list pods. On a cluster switched to the manage mode before that
+  ClusterRole or those names existed, the agent says no image and an
+  agent update from the console is refused `imageUnknown` until
+  `minosctl manage on` is run again.
 - The agent now also connects to the API servers' addresses on port
   50000, beside the Service `talos.default` (whose backends Talos takes
   from the same resource). An egress rule of your own for the agent's pods that allows

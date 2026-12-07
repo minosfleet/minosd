@@ -150,9 +150,10 @@ Either way:
 
 It depends on how there came to be two.
 
-- **Two pods of the one agent.** The Deployment runs one pod and replaces
-  it with the strategy `Recreate`: the old pod is gone before the new one
-  starts. *Built* in the manifest. If two ever run at once, they agree on
+- **Two pods of the one agent.** The Deployment runs two pods, so that
+  one takes over when the other stops, and replaces them with a rolling
+  update that starts a new pod before an old one goes. *Built* in the
+  manifest. They agree on
   the digest key: if both find the key Secret empty, Kubernetes accepts
   only one of the two writes, and the other reads the winner's key.
   *Built* ([what the agent observes](design/agent-observe.md#the-digest-key)).
