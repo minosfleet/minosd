@@ -1444,6 +1444,7 @@ E2E_UPGRADE_SECOND ?= v1.14.7
 # E2E_UPGRADE_KILL=0 leaves the agent's pod alone in the last request.
 E2E_UPGRADE_KILL   ?=
 E2E_KUBE    :=
+E2E_DNS     :=
 E2E_KUBE_TO ?= v1.37.3
 # The QEMU monitor socket of the stand's worker, whose link the phase cuts.
 E2E_KUBE_CUT ?=
@@ -1488,7 +1489,7 @@ stand-ci-driver: $(TALOSCTL_114) $(KUBECTL_PINNED)
 stand-ci-sweep-driver:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci-driver.sh stop
 
-.PHONY: stand-e2e stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade stand-e2e-kube
+.PHONY: stand-e2e stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade stand-e2e-kube stand-e2e-dns
 # The manage mode through the API (internal/attach/standapply_test.go): the
 # owner's manage.yaml, the setting apply, a request of a node label that
 # must end done, and one that cuts the worker off, which must end failed
@@ -1519,6 +1520,15 @@ stand-e2e-upgrade:
 stand-e2e-kube:
 	$(MAKE) stand-e2e E2E_KUBE=1 E2E_MINUTES=135
 
+# The cluster's DNS down (internal/attach/standdns_test.go): after the
+# first view CoreDNS is scaled to no pod for four minutes, a lookup of
+# talos.default from a pod must fail, and the hub must keep showing the
+# cluster connected with fresh reports: the agent reaches Talos through the
+# API servers' addresses it learned. CoreDNS is scaled back before the
+# detach, also when the run fails. About 10 minutes more than stand-e2e.
+stand-e2e-dns:
+	$(MAKE) stand-e2e E2E_DNS=1 E2E_MINUTES=75
+
 stand-faults:
 	$(MAKE) stand-e2e E2E_FAULTS=1 E2E_MINUTES=100
 
@@ -1530,7 +1540,7 @@ stand-e2e: build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE)$(E2E_KUBE),ag
 	CGO_ENABLED=0 go build -o $(E2E_WORK)/minosctl ./cmd/minosctl
 	go test -c -tags stand -o $(E2E_WORK)/attach.test ./internal/attach/
 	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_PLANT="$(STAND_PLANT)" MINOSD_E2E_FAULTS="$(E2E_FAULTS)" MINOSD_E2E_WIPE="$(E2E_WIPE)" \
-	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_KUBE="$(E2E_KUBE)" MINOSD_E2E_KUBE_TO="$(E2E_KUBE_TO)" MINOSD_E2E_KUBE_CUT="$(E2E_KUBE_CUT)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
+	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_KUBE="$(E2E_KUBE)" MINOSD_E2E_DNS="$(E2E_DNS)" MINOSD_E2E_KUBE_TO="$(E2E_KUBE_TO)" MINOSD_E2E_KUBE_CUT="$(E2E_KUBE_CUT)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
 	  MINOSD_E2E_MANAGE_KO_FLAGS="$(AGENT_MANAGE_IMAGE_LABELS) $(AGENT_MANAGE_IMAGE_ANNOTATIONS)" MINOSD_E2E_MANAGE_KO_CONFIG="$(abspath build/image/manage/.ko.yaml)" \
 	  MINOSD_E2E_HUB="$(abspath $(STORE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_WORK)/minosctl)" \
 	  MINOSD_E2E_AGENT_DIGEST="$(abspath $(IMAGE_WORK)/agent-oci.digest)" MINOSD_E2E_AGENT_MAIN="$(AGENT_IMAGE_MAIN)" \
