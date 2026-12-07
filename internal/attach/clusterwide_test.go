@@ -386,6 +386,7 @@ func TestAManageOnWhoseDeploymentFailsTakesItsRightsBack(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "applying the agent's Deployment for the manage mode") || !strings.Contains(err.Error(), "asked to be deleted again") {
 			t.Fatalf("on with the Deployment refused: %v", err)
 		}
+		saysTheAgent(t, err, "The agent's Deployment, read back, runs the image "+testImage+" in the observe mode, and its pod tolerates nothing")
 		if k := f.clusterKinds(); k != "" {
 			t.Errorf("outside the namespace after the refusal: %q", k)
 		}
@@ -442,6 +443,9 @@ func TestAFailedManageOnPutsBackWhatItChanged(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "put back as it was before: ClusterRole") {
 		t.Fatalf("on again with the Deployment refused: %v", err)
 	}
+	// The earlier Deployment stays, in the manage mode, with the rights
+	// put back: the error does not say the agent left that mode.
+	saysTheAgent(t, err, "The agent's Deployment, read back, runs the image "+manageImage+" in the manage mode, and its pod tolerates a cordoned node")
 	for _, e := range f.clusterObjs {
 		if e.InNamespace == OutsideNamespace {
 			t.Errorf("the run's %s in %s stays", e.Kind, OutsideNamespace)
@@ -452,6 +456,25 @@ func TestAFailedManageOnPutsBackWhatItChanged(t *testing.T) {
 	}
 	if k := f.clusterKinds(); k != "ClusterRole ClusterRoleBinding" {
 		t.Errorf("outside the namespace: %q", k)
+	}
+}
+
+// saysTheAgent holds a refused manage on to say what its Deployment holds,
+// as read, and how the mode is settled; never that the agent is out of
+// the manage mode when that was not read.
+func saysTheAgent(t *testing.T, err error, deployment string) {
+	t.Helper()
+	msg := err.Error()
+	if !strings.Contains(msg, deployment) {
+		t.Errorf("the error does not say %q:\n%s", deployment, msg)
+	}
+	if !strings.Contains(msg, `"minosctl manage off", or "minosctl manage on" again, settles the mode`) {
+		t.Errorf("the error does not say how the mode is settled:\n%s", msg)
+	}
+	for _, untrue := range []string{"does not run the manage mode as asked", "was not changed"} {
+		if strings.Contains(msg, untrue) {
+			t.Errorf("the error says %q:\n%s", untrue, msg)
+		}
 	}
 }
 
@@ -489,6 +512,13 @@ func TestAManageOnThatCannotTellTheAgentRunsItTakesItsRightsBack(t *testing.T) {
 			err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
 			if err == nil || !strings.Contains(err.Error(), "asked to be deleted again") {
 				t.Fatalf("on: %v", err)
+			}
+			if fail {
+				saysTheAgent(t, err, "What the agent's Deployment holds now is not known: it could not be read back")
+			} else {
+				// The asked image and mode were read back; only the
+				// tolerations differ.
+				saysTheAgent(t, err, "The agent's Deployment, read back, runs the image "+manageImage+" in the manage mode, and its pod tolerates more than a cordoned node")
 			}
 			if k := f.clusterKinds(); k != "" {
 				t.Errorf("outside the namespace after the refusal: %q", k)

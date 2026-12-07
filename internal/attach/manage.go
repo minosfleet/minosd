@@ -296,8 +296,9 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		return err
 	}
 	// undoRights takes back the manage mode's rights this run created, when
-	// the agent's Deployment does not run the manage mode after all.
-	var undoRights func(error) error
+	// the agent's Deployment is not known to run the manage mode as asked;
+	// the error says what the Deployment holds now, as read.
+	var undoRights func(cause error, deployment string) error
 	if manage {
 		agentMode := "observe"
 		if agent.manage {
@@ -330,7 +331,8 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	}
 	if err := apply(deployment); err != nil {
 		if manage {
-			return undoRights(fmt.Errorf("applying the agent's Deployment for the manage mode: %w", err))
+			now, rerr := a.readRunningAgent(ctx)
+			return undoRights(fmt.Errorf("applying the agent's Deployment for the manage mode: %w", err), agentNow(now, rerr))
 		}
 		return fmt.Errorf("applying the agent's Deployment for the observe mode: %w. The manage mode's Role, RoleBinding, ClusterRole and ClusterRoleBinding are deleted, and the agent still runs the manage image, now without its rights: run \"minosctl manage off\" again", err)
 	}
@@ -339,13 +341,13 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		if manage {
 			// Whether the agent runs the manage mode is not known: its
 			// rights are not left behind on a guess.
-			return undoRights(fmt.Errorf("reading back the agent's Deployment: %w", err))
+			return undoRights(fmt.Errorf("reading back the agent's Deployment: %w", err), agentNow(nil, err))
 		}
 		return fmt.Errorf("reading back the agent's Deployment: %w", err)
 	}
 	if now.image != image || now.manage != manage || now.clusterID != clusterID {
 		if manage {
-			return undoRights(fmt.Errorf("the agent's Deployment was applied for the manage mode, and read back it does not say so (its image or its mode differs): look at it"))
+			return undoRights(errors.New("the agent's Deployment was applied for the manage mode, and read back it does not say so (its image or its mode differs)"), agentNow(now, nil))
 		}
 		return fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back it does not say so (its image or its mode differs): look at it", mode)
 	}
@@ -356,7 +358,7 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	if now.toleratesCordon != manage || now.otherTolerations {
 		tolerations = fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back its pod's tolerations are not that mode's (the manage mode tolerates only %s, the observe mode nothing): look at it", mode, cordonTaint)
 		if manage {
-			return undoRights(tolerations)
+			return undoRights(tolerations, agentNow(now, nil))
 		}
 	} else {
 		fmt.Fprintf(w, "applied the agent's Deployment for the %s mode, with the image %s, and read it back\n", mode, image)
@@ -372,6 +374,26 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		fmt.Fprintln(w, "asked the cluster: the agent's account may not patch Nodes, evict Pods or create ClusterRoleBindings")
 	}
 	return tolerations
+}
+
+// agentNow says what the agent's Deployment holds, as read back: its
+// image, its mode and its pod's tolerations, or that it is not known.
+func agentNow(now *runningAgent, err error) string {
+	if err != nil || now == nil {
+		return "What the agent's Deployment holds now is not known: it could not be read back"
+	}
+	mode := "observe"
+	if now.manage {
+		mode = "manage"
+	}
+	tol := "tolerates nothing"
+	switch {
+	case now.otherTolerations:
+		tol = "tolerates more than a cordoned node"
+	case now.toleratesCordon:
+		tol = "tolerates a cordoned node"
+	}
+	return fmt.Sprintf("The agent's Deployment, read back, runs the image %s in the %s mode, and its pod %s", now.image, mode, tol)
 }
 
 // manageCreateRefused are the kinds of createRefused the agent's account
@@ -460,7 +482,7 @@ var manageKeys = []string{"/RoleBinding", "/ClusterRoleBinding", OutsideNamespac
 // attach's mark now) is asked to be deleted, the bindings first; what was
 // there before stays, and the error says so. mode is the agent's mode,
 // which stays as it was. It returns that undo, for a failure after it.
-func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Writer) (func(error) error, error) {
+func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Writer) (func(cause error, deployment string) error, error) {
 	roles, bindings, err := splitBindings(rbac)
 	if err != nil {
 		return nil, err
@@ -598,8 +620,8 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 		}
 	}
 	fmt.Fprintf(w, "applied the Roles %s/%s and %s/%s and the ClusterRole %s, then their bindings, and read each back: each holds what manage.yaml says and nothing else\n", Namespace, ManageRBAC, OutsideNamespace, ManageRBAC, ManageRBAC)
-	return func(cause error) error {
-		return undoSaying(cause, "The agent does not run the manage mode as asked; the manage mode's rights this run created are taken back, so that no account holds them for nothing")
+	return func(cause error, deployment string) error {
+		return undoSaying(cause, deployment+". The manage mode's rights are not left to an agent not known to run the manage mode as asked: what this run created is taken back and what it changed put back. \"minosctl manage off\", or \"minosctl manage on\" again, settles the mode")
 	}, nil
 }
 
