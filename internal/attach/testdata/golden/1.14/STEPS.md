@@ -106,13 +106,16 @@ cannot know that the feature was off before. By hand:
    see "Detach by hand" in the documentation of attach.
 
    Then delete the agent's Role and RoleBinding in `kube-system`, and the
-   manage mode's ClusterRole and ClusterRoleBinding, by their names: they
-   are not in the namespace and do not go with it (the second command
-   passes on a cluster that was never in the manage mode).
+   manage mode's Role and RoleBinding in `kube-system` and its ClusterRole
+   and ClusterRoleBinding, by their names: they are not in the namespace
+   and do not go with it (the second and third commands pass on a cluster
+   that was never in the manage mode).
 
    ```sh
    kubectl --kubeconfig <kubeconfig> --context <context> --namespace kube-system \
      delete rolebindings.v1.rbac.authorization.k8s.io,roles.v1.rbac.authorization.k8s.io minosd-agent-components
+   kubectl --kubeconfig <kubeconfig> --context <context> --namespace kube-system \
+     delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
    kubectl --kubeconfig <kubeconfig> --context <context> \
      delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
    ```

@@ -239,12 +239,15 @@ The way back to the observe mode:
 kubectl --kubeconfig <kubeconfig> --context <context> \
   -n minosd-system delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 kubectl --kubeconfig <kubeconfig> --context <context> \
+  -n kube-system delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
+kubectl --kubeconfig <kubeconfig> --context <context> \
   delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 kubectl --kubeconfig <kubeconfig> --context <context> \
   apply --server-side --field-manager=minosctl -f agent.yaml
 ```
 
-All four are listed in the attach inventory as "only in the manage mode",
+All six objects (two Roles, two RoleBindings, the ClusterRole and the
+ClusterRoleBinding) are listed in the attach inventory as "only in the manage mode",
 and detach removes them by their names and attach's label, also when the
 hub and the namespace are gone. A cluster attached
 through a hub's one-time link has no `manage.yaml`: `minosctl manage`

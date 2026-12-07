@@ -464,9 +464,11 @@ agent to this cluster.
 **Detach on this path** is the detach by hand: delete the agent's
 Deployment first, so that the agent sees it going and says goodbye to the
 hub; after the goodbye, the namespace, then the agent's Role and RoleBinding
-in `kube-system` and, from the manage mode, the ClusterRole and
-ClusterRoleBinding `minosd-agent-manage` (they are not in the namespace and
-do not go with it; the commands pass when they are not there); then take
+`minosd-agent-components` in `kube-system` and, from the manage mode, the
+Role and RoleBinding `minosd-agent-manage` in `kube-system` and the
+ClusterRole and ClusterRoleBinding `minosd-agent-manage` (they are not in
+the namespace and do not go with it; the commands pass when they are not
+there); then take
 attach's change out of the Talos configuration. A cluster attached on
 Talos 1.13 and upgraded keeps the field of 1.13, so remove both forms, the
 field first (the API gives both patches as above), and read the feature
@@ -476,6 +478,7 @@ back:
 kubectl --context KUBE_CONTEXT -n minosd-system delete deployment minosd-agent --wait
 kubectl --context KUBE_CONTEXT delete namespace minosd-system --ignore-not-found
 kubectl --context KUBE_CONTEXT --namespace kube-system delete rolebindings.v1.rbac.authorization.k8s.io,roles.v1.rbac.authorization.k8s.io minosd-agent-components --ignore-not-found
+kubectl --context KUBE_CONTEXT --namespace kube-system delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 kubectl --context KUBE_CONTEXT delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 talosctl --context TALOS_CONTEXT -n CONTROL_PLANE_IPS \
   patch machineconfig --mode=no-reboot --patch '<the detach patch of 1.13: the field>'
@@ -616,8 +619,9 @@ mode:
 - **Attach again over the manage mode refuses**, and changes nothing:
   `agent.yaml` would switch the agent back to the observe mode and leave
   the manage mode's Role and ClusterRole behind. Run `minosctl manage off`
-  (or delete the Role, RoleBinding, ClusterRole and ClusterRoleBinding
-  `minosd-agent-manage`) first and attach again, which leaves the agent in
+  (or delete the two Roles and two RoleBindings `minosd-agent-manage`, in
+  `minosd-system` and `kube-system`, and the ClusterRole and
+  ClusterRoleBinding of that name) first and attach again, which leaves the agent in
   the observe mode; to stay in the manage mode, apply `manage.yaml` again
   after that.
 - With `--kubeconfig`, `--kube-context`, `--talosconfig` and
