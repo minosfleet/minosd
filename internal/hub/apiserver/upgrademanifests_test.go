@@ -169,6 +169,64 @@ func TestTheManifestsStepIsHeldToItsLists(t *testing.T) {
 	}
 }
 
+// An end is held to the sync step the hub kept when the report names
+// none: a request of kind kubernetes ends done only with its sync done, an
+// end with the sync failed names one that failed or was skipped, and an
+// end on a machine names no sync done or running.
+func TestAnEndIsHeldToTheKeptManifestsStep(t *testing.T) {
+	run, ended := linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING, linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED
+	for _, c := range []struct {
+		name   string
+		stored *linkv1alpha1.UpgradeManifestsStep
+		reason string
+		ok     bool
+	}{
+		{"done, the sync running", &linkv1alpha1.UpgradeManifestsStep{State: "syncingManifests", Machine: upMachine}, "", false},
+		{"done, the sync failed", &linkv1alpha1.UpgradeManifestsStep{State: "failed", Reason: "manifestsNotApplied", Machine: upMachine}, "", false},
+		{"done, the sync pending", &linkv1alpha1.UpgradeManifestsStep{State: "pending"}, "", false},
+		{"done, no step said", nil, "", false},
+		{"done, the sync done", &linkv1alpha1.UpgradeManifestsStep{State: "done", Machine: upMachine}, "", true},
+		{"the sync failed, the sync done", &linkv1alpha1.UpgradeManifestsStep{State: "done", Machine: upMachine}, string(server.UpgradeReasonManifestsSyncFailed), false},
+		{"the sync failed, the sync skipped", &linkv1alpha1.UpgradeManifestsStep{State: "skipped", Reason: "halted"}, string(server.UpgradeReasonManifestsSyncFailed), true},
+	} {
+		f := newMfFixture(t)
+		if c.stored != nil {
+			if err := f.send(run, "", "done", c.stored, nil); err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+		}
+		err := f.send(ended, c.reason, "done", nil, nil)
+		if c.ok != (err == nil) || (!c.ok && !errors.Is(err, ErrUpgradeReportRefused)) {
+			t.Errorf("%s: an end without the step: %v", c.name, err)
+		}
+		if v := f.view(); !c.ok && upgradeFinal(string(v.State)) {
+			t.Errorf("%s: the request ended %s", c.name, v.State)
+		}
+	}
+	// A run that stopped on a machine names no sync running; a pending
+	// one is what such a run keeps.
+	for _, c := range []struct {
+		state string
+		ok    bool
+	}{{"syncingManifests", false}, {"pending", true}} {
+		f := newMfFixture(t)
+		if err := f.send(run, "", "pending", &linkv1alpha1.UpgradeManifestsStep{State: c.state}, nil); err != nil {
+			t.Fatalf("%s: %v", c.state, err)
+		}
+		f.rev++
+		req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: ended,
+			Reason: string(server.UpgradeReasonGateFailed), Revision: f.rev,
+			Machines: []*linkv1alpha1.UpgradeMachineStep{{Machine: upMachine, ControlPlane: true, State: "failed", Reason: "tryRolledBack"}}}
+		err := f.db.Write(f.ctx, func(q store.Queries) error {
+			_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", req, f.clock)
+			return err
+		})
+		if c.ok != (err == nil) || (!c.ok && !errors.Is(err, ErrUpgradeReportRefused)) {
+			t.Errorf("a gate that failed, the sync %s: %v", c.state, err)
+		}
+	}
+}
+
 // resume asks the hub to resume the paused request and gives the resume to
 // the agent.
 func (f *mfFixture) resume(t *testing.T) {

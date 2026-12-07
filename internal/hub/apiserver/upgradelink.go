@@ -834,21 +834,37 @@ func upgradeEndOf(clusterID string, steps, stored []upgradeMachine, chosen []str
 	return string(server.UpgradeFailed), reason, nil
 }
 
-// upgradeManifestsEnd holds the end of a run of kind kubernetes to its sync
-// of the bootstrap manifests: an end with the sync failed is a run of kind
-// kubernetes that said its sync step, and an end that upgraded every
-// machine never names a sync that did not end done. An agent of an earlier
-// release says no sync step, and ends done without one. mf is the step this
-// report says; nil when it says none.
-func upgradeManifestsEnd(r store.UpgradeRequest, why string, mf *upgradeManifests) error {
+// upgradeManifestsEnd holds the end of a run, why, to its sync of the
+// bootstrap manifests: the step this report says, or the one the hub kept
+// when it says none (r.Manifests, as the report leaves it). A request of
+// kind kubernetes ends done only with its sync done; an end with the sync
+// failed names a sync that failed or was skipped; any other end names no
+// sync that is done or running.
+func upgradeManifestsEnd(r store.UpgradeRequest, why string) error {
+	var mf *upgradeManifests
+	if r.Manifests.Valid {
+		mf = &upgradeManifests{}
+		if err := json.Unmarshal([]byte(r.Manifests.String), mf); err != nil {
+			return fmt.Errorf("manifests of upgrade request %s: %w", r.ID, err)
+		}
+	}
+	kube := r.Kind == string(server.UpgradeKindKubernetes)
+	state := ""
+	if mf != nil {
+		state = mf.State
+	}
 	switch why {
 	case string(server.UpgradeReasonManifestsSyncFailed):
-		if r.Kind != string(server.UpgradeKindKubernetes) || (mf == nil && !r.Manifests.Valid) {
-			return upgradeRefusedReport("a run that ended with the manifests sync failed, which said no sync")
+		if !kube || (state != string(server.ManifestsSyncFailed) && state != string(server.ManifestsSyncSkipped)) {
+			return upgradeRefusedReport("a run that ended with the manifests sync failed, whose sync did not fail")
 		}
 	case "":
-		if mf != nil && mf.State != string(server.ManifestsSyncDone) {
+		if kube && state != string(server.ManifestsSyncDone) {
 			return upgradeRefusedReport("the end of a run that upgraded every machine, with a manifests sync that is not done")
+		}
+	default:
+		if state == string(server.ManifestsSyncDone) || state == string(server.ManifestsSyncSyncing) {
+			return upgradeRefusedReport("an end of a run that stopped on a machine, with a manifests sync done or running")
 		}
 	}
 	return nil
@@ -987,7 +1003,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED:
 		state, why, err := upgradeEndOf(r.ClusterID, steps, stored, chosen, ids, req.GetReason(), r.CancelRequested)
 		if err == nil {
-			err = upgradeManifestsEnd(*r, why, mf)
+			err = upgradeManifestsEnd(*r, why)
 		}
 		if err != nil {
 			return false, false, unsaid, nil, err
