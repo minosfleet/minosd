@@ -247,16 +247,23 @@ function One({ c, uid, operator }: { c: Cluster; uid: string; operator: boolean 
   return <Progress c={c} r={q.data} operator={operator} hosts={all.hostnames} byAddress={new Map(all.machines.flatMap((m) => m.addresses.map((a): [string, string] => [a, m.hostname])))} />;
 }
 
-/** The phases of a rollout in the order the agent takes them: control planes, the first worker alone, then the workers. */
+/**
+ * The phases of a rollout in the order the agent takes them, which is the order of its report: control planes, the first worker alone, then the
+ * workers; a control plane after a worker is the machine the agent runs on, put off to the end because no standby agent was ready.
+ */
 function phases(r: UpgradeRequest): { title: string; ms: MachineUpgradeProgress[] }[] {
   const reached = r.machines.filter((m) => m.state !== "notChosen");
-  const cps = reached.filter((m) => m.controlPlane);
-  const ws = reached.filter((m) => !m.controlPlane);
+  const firstWorker = reached.findIndex((m) => !m.controlPlane);
+  const cps = firstWorker < 0 ? reached : reached.slice(0, firstWorker);
+  const rest = firstWorker < 0 ? [] : reached.slice(firstWorker);
+  const ws = rest.filter((m) => !m.controlPlane);
+  const last = rest.filter((m) => m.controlPlane);
   const at = r.pauseAfterEachStep ? "one at a time, a pause after each" : r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace(/%$/, " %")} at once` : "one at a time";
   return [
     { title: r.kind === "kubernetes" && cps.length > 1 ? "Control planes, one at a time, kubelets last" : "Control planes, one at a time", ms: cps },
     { title: pausesOf(r) === "first" ? "First worker, then a pause" : "First worker, alone", ms: ws.slice(0, 1) },
     { title: `Workers, ${at}`, ms: ws.slice(1) },
+    { title: "Last: the machine the agent runs on", ms: last },
     { title: "Not chosen", ms: r.machines.filter((m) => m.state === "notChosen") },
   ].filter((g) => g.ms.length > 0);
 }

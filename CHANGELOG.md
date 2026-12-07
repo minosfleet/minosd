@@ -5,6 +5,16 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### Upgrades
+
+- Machines are upgraded in the natural order again. Before a step on the
+  machine the agent runs on, the agent hands the request to its standby pod
+  on another node, which takes it over at once and goes on; that machine
+  goes last only when no standby is ready.
+- An upgrade's page lists the machines in the order the agent runs them: a
+  control plane put off to the end is shown last, as the machine the agent
+  runs on.
+
 ### Fixes
 
 - An upgrade request called off while Talos pulls the installer, or while
@@ -14,7 +24,9 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-None.
+- The hub's database gains one column (schema 36). The hub before this
+  one ignores the agent's hand-over of a request and gives it to the
+  standby after two quiet minutes, as before.
 
 ## 0.2.0-alpha.8
 

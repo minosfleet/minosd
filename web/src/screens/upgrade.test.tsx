@@ -523,6 +523,28 @@ describe("an upgrade's page", () => {
     expect(screen.queryByRole("button", { name: "Stop after this machine" })).toBeNull();
   });
 
+  it("a control plane the agent reports after the workers is the machine it runs on, put off: its own group, last, in the order run", async () => {
+    requests = [
+      up({
+        state: "running",
+        startedAt: now,
+        machines: [mu("10.0.0.8", "mc-2", false, "done", { startedAt: now, endedAt: now }), mu("10.0.0.9", "mc-3", false, "rebooting", { startedAt: now }), mu("10.0.0.7", "mc-1", true, "pending")],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    const text = table.textContent ?? "";
+    expect(text).not.toContain("Control planes, one at a time");
+    const at = (s: string) => text.indexOf(s);
+    expect(at("First worker, alone")).toBeGreaterThanOrEqual(0);
+    expect(at("alpha-w-1")).toBeGreaterThan(at("First worker, alone"));
+    expect(at("Workers, one at a time")).toBeGreaterThan(at("alpha-w-1"));
+    expect(at("alpha-w-2")).toBeGreaterThan(at("Workers, one at a time"));
+    expect(at("Last: the machine the agent runs on")).toBeGreaterThan(at("alpha-w-2"));
+    expect(at("alpha-cp-1")).toBeGreaterThan(at("Last: the machine the agent runs on"));
+  });
+
   it("Kubernetes running: a control plane whose kube-proxy field is done while the next one is at work waits for its kubelet, and the line names the one at work", async () => {
     requests = [
       up({
