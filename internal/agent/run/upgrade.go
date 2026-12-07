@@ -603,12 +603,12 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 		if !run.isOver() && run.fence.Err() != nil {
 			// The run was cut here before the hub took its end: the request
 			// is not over in this session, whatever the engine's word. A
-			// fresh request fenced before any report is run again in this
-			// session, which endUpgrade says.
-			if !run.takeover && !run.tookAny() {
+			// fresh request fenced for silence before any report is run
+			// again in this session, which upgradeHeld says.
+			why := context.Cause(run.fence)
+			if errors.Is(why, errFenceSilence) && !run.takeover && !run.tookAny() {
 				return
 			}
-			why := context.Cause(run.fence)
 			if errors.Is(why, context.Canceled) {
 				// The term's context ended first: the Lease was lost or the
 				// pod is stopping.
