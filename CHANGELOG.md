@@ -3,6 +3,19 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+### Fixes
+
+- An upgrade request called off while Talos pulls the installer, or while
+  a machine's node is cordoned, now ends `canceled`, not `failed` with
+  `pullFailed` or `cordonFailed`. A cordon whose answer the call-off cut
+  may stay on the node; the agent's log says so, with the command.
+
+### Upgrade notes
+
+None.
+
 ## 0.2.0-alpha.8
 
 A pre-release that upgrades Kubernetes from the hub: the manage agent
