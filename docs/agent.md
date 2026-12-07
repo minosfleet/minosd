@@ -1068,6 +1068,37 @@ observe image says neither and takes no offer of either kind.
   (`removedKubeletFlagsInUse`), and objects of API versions it removes
   (`removedApisInUse`); a check that cannot be read refuses
   (`preCheckUnread`), and a step the library does not know is `pathRefused`.
+- **The images' signatures**, last of the checks before any machine
+  changes ([ADR-0116](adr/0116-kubernetes-image-signatures.md)). Every
+  image the request sets (each field whose image changes) must be of its
+  field's repository: `registry.k8s.io/kube-apiserver`,
+  `registry.k8s.io/kube-controller-manager`,
+  `registry.k8s.io/kube-scheduler`, `registry.k8s.io/kube-proxy`, and
+  `ghcr.io/siderolabs/kubelet` (with or without `-fat` or `-slim`);
+  another registry or repository, a mirror's included, refuses
+  `imageRepositoryNotChecked` before anything is read. The agent resolves
+  each image's tag to its digest in that registry (`imageNotFound` when
+  the tag is not there) and checks the digest's keyless signature offline,
+  against the Sigstore trusted root built into it: a signed certificate
+  timestamp, a transparency log entry, and the certificate valid at a time
+  the root vouches for. On registry.k8s.io it reads cosign's older
+  `sha256-<digest>.sig` tag (not the referrers, which there hold
+  attestations) and takes a layer signed by
+  `krel-trust@k8s-releng-prod.iam.gserviceaccount.com` (issuer
+  `https://accounts.google.com`) whose signed payload names exactly that
+  digest and the image's repository; on ghcr.io it reads the Sigstore
+  bundle under the `sha256-<digest>` tag and takes one signed by
+  `releasemgr-svc@talos-production.iam.gserviceaccount.com`, an image
+  signature of exactly that digest. No signature: `imageSignatureMissing`;
+  none that verifies or reads: `imageSignatureInvalid`; signed by another
+  identity: `imageSignerOther`; the right identity's signature of another
+  image: `imageSignatureOtherImage`. These refuse the request
+  `signatureRefused`; the others `refused`. A registry that does not
+  answer is asked again every five seconds for up to a minute, each check
+  bounded to 30 seconds, then refuses `imageRegistryUnreachable`. Every
+  read is anonymous and bounded in size. There is no override: the hub
+  relays the request, and could send one. The log names the field, the
+  machine and the word, never the image or anything of a signature.
 - **Per machine**, control planes one at a time and each whole, a first
   worker alone, workers in batches, the agent's own machine last: the
   target's images are pulled (`pullingImages`; a control plane's into the
@@ -1088,8 +1119,9 @@ observe image says neither and takes no offer of either kind.
   several control planes, or on a cluster whose agent runs on a control
   plane, first moves the static pods of every chosen control plane, so
   that no kubelet is newer than an API server at any step.
-- **Each change** keeps the image's registry and repository and changes
-  only its tag (a kubelet's `-fat` or `-slim` suffix kept), in the field
+- **Each change** keeps the image's registry and repository (the checked
+  ones above) and changes only its tag (a kubelet's `-fat` or `-slim`
+  suffix kept), in the field
   the machine holds: the v1alpha1 field, or the Talos 1.14 `Kube*Config`
   document when the configuration has one (the machinery's own standard
   patches decide which). It is built by the apply engine's builder from the

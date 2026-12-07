@@ -252,6 +252,30 @@ const (
 	// A pre-check could not be decided: a read failed or was refused.
 	ReasonPreCheckUnread Reason = "preCheckUnread"
 
+	// The checks of the images a Kubernetes request sets (kubeimages.go),
+	// each a refusal of the whole request before any machine changes.
+	//
+	// An image the request would set is not of the repository whose
+	// signatures the agent checks for its field: the four control-plane
+	// images of registry.k8s.io and Sidero Labs' kubelet of ghcr.io.
+	ReasonImageRepository Reason = "imageRepositoryNotChecked"
+	// The registry has no image of the target under the image's tag.
+	ReasonImageNotFound Reason = "imageNotFound"
+	// The registry did not answer as asked, also after it was asked again
+	// within the pre-check's bound.
+	ReasonImageRegistry Reason = "imageRegistryUnreachable"
+	// The registry holds no signature of the image's digest.
+	ReasonImageSigMissing Reason = "imageSignatureMissing"
+	// No signature of the image verifies against the agent's trusted root,
+	// or what the registry holds does not read as one.
+	ReasonImageSigInvalid Reason = "imageSignatureInvalid"
+	// A signature verifies and was made by another identity than the one
+	// the image's repository is signed by.
+	ReasonImageSigner Reason = "imageSignerOther"
+	// The signature by the right identity is of another image: another
+	// digest than the registry named, or another repository.
+	ReasonImageOtherDigest Reason = "imageSignatureOtherImage"
+
 	// The manifests sync's words (ManifestsStep.Reason).
 	//
 	// No control plane was read to run the target in every component, or
@@ -307,6 +331,8 @@ var Reasons = []Reason{
 	ReasonConfigChanged, ReasonConfigLocked, ReasonApplyRefused, ReasonTryRolledBack, ReasonRollbackNotSeen, ReasonAPIServerBehind,
 	ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread,
 	ReasonManifestsDiffer,
+	ReasonImageRepository, ReasonImageNotFound, ReasonImageRegistry, ReasonImageSigMissing, ReasonImageSigInvalid, ReasonImageSigner,
+	ReasonImageOtherDigest,
 }
 
 // ManifestsReasons are every word the manifests sync's reason may be.
@@ -340,14 +366,15 @@ func endOf(r Reason) End {
 	switch r {
 	case ReasonNotNewer, ReasonPath, ReasonK8sNotSupported, ReasonTalosTooOld:
 		return EndPathRefused
-	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller:
+	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller,
+		ReasonImageSigMissing, ReasonImageSigInvalid, ReasonImageSigner, ReasonImageOtherDigest:
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch,
 		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights,
 		ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
 		ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread,
-		ReasonManifestsDiffer:
+		ReasonManifestsDiffer, ReasonImageRepository, ReasonImageNotFound, ReasonImageRegistry:
 		return EndRefused
 	case ReasonNotHealthy, ReasonEtcd, ReasonGates, ReasonTryRolledBack:
 		return EndGateFailed
@@ -734,6 +761,10 @@ type Config struct {
 	// the bootstrap manifests sync (msync.go); a request of that kind is
 	// refused without it.
 	Manifests Manifests
+	// KubeImages checks the signature of each image a Kubernetes upgrade
+	// sets, before any machine changes (kubeimages.go); a request of that
+	// kind is refused without it.
+	KubeImages ImageChecker
 
 	// Seams for tests; zero means the defaults.
 	Now           func() time.Time

@@ -26,7 +26,7 @@ built.
   upgrade-k8s`. Talos 1.12 and older are refused. A step from 1.37 to
   1.38 is refused until the library the agent uses knows it. Objects of
   APIs the version removes and flags it removes are checked on a minor
-  step only; the images' signatures are not checked. A component's image
+  step only. A component's image
   pinned by digest, or not set in the configuration, refuses the request,
   but kube-proxy's: a kube-proxy field that is not set is set to
   `registry.k8s.io/kube-proxy` at the target, as `talosctl upgrade-k8s`
@@ -39,6 +39,26 @@ built.
   `talosctl upgrade-k8s`, which deletes it. What a sync leaves (the
   annotation, the field manager `talos`, the inventory ConfigMap, a
   kube-proxy image set where it was unset) stays after detach.
+- **A Kubernetes upgrade moves only to images whose signatures the agent
+  checks, and checks the upstream registry, not what the machine pulls.**
+  Every image a request sets must be of `registry.k8s.io` (the API
+  server, controller manager, scheduler and kube-proxy) or
+  `ghcr.io/siderolabs/kubelet`, signed by the Kubernetes project's or
+  Sidero Labs' release identity; anything else is refused before any
+  machine changes, with no override
+  ([the images' signatures](agent.md#upgrades-of-kubernetes)). A cluster
+  whose images come from a private repository or another registry's path
+  is upgraded with `talosctl upgrade-k8s`. The agent's pod must reach
+  registry.k8s.io (and the Artifact Registry it sends signatures to) and
+  ghcr.io. The agent checks the digest the tag names in the upstream
+  registry; the machine pulls the tag itself, possibly through a registry
+  mirror of its configuration, and nothing ties the two digests: the
+  guard on the machine is Talos's own `ImageVerificationConfig`, off by
+  default. The images the bootstrap manifests name (CoreDNS, flannel) are
+  Talos's rendering and are not checked. The trusted root is the one built
+  into the agent: a signature made with a key Sigstore adds after it is
+  refused until the agent is updated. The kubelet's signature names no
+  repository, so it binds the digest, not the name.
 - **Upgrades through the manage mode only.** The manage mode applies
   only what Talos changes on a running machine without a reboot
   ([the manage mode](agent.md#the-manage-mode)). Talos upgrades, with their

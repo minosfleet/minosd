@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/apply"
+	"github.com/minosfleet/minosd/internal/agent/signature"
 	"github.com/minosfleet/minosd/internal/agent/upgrade"
 )
 
@@ -59,9 +60,16 @@ func TestTheKubernetesConfigsUseTheApplyModes(t *testing.T) {
 // configurations through the apply engine's client and its images through
 // the apply engine's builder.
 func TestTheUpgradeConfigReachesConfigurations(t *testing.T) {
-	cfg := upgradeConfig(nil, nil, nil, nil, nil)
+	kube, err := signature.NewKube()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := upgradeConfig(nil, nil, kube, nil, nil, nil)
 	if cfg.OpenConfigs == nil {
 		t.Error("no way to a machine's configuration: a Kubernetes upgrade cannot run")
+	}
+	if cfg.KubeImages == nil {
+		t.Error("no check of the images' signatures: a Kubernetes upgrade is refused")
 	}
 	if _, ok := cfg.Images.(images); !ok {
 		t.Errorf("images %T, want the apply engine's builder", cfg.Images)

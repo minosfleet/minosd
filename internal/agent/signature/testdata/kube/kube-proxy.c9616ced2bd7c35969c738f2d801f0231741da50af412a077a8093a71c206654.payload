@@ -1,0 +1,1 @@
+{"critical":{"identity":{"docker-reference":"gcr.io/k8s-staging-kubernetes/kube-proxy"},"image":{"docker-manifest-digest":"sha256:0585504d29fee419791fdbc36c88a9d39773376a565d6f0c688673243df139fc"},"type":"cosign container image signature"},"optional":null}

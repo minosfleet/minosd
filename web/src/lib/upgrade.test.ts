@@ -109,6 +109,13 @@ describe("the words of each closed list", () => {
       expect(machineReasonWords(r), r).not.toBe(r);
     }
   });
+  it("every refusal of a Kubernetes image has its words", () => {
+    for (const r of ["imageRepositoryNotChecked", "imageNotFound", "imageRegistryUnreachable", "imageSignatureMissing", "imageSignatureInvalid", "imageSignerOther", "imageSignatureOtherImage"]) {
+      expect(machineReasonWords(r), r).not.toBe(r);
+    }
+    expect(requestWhy({ reason: "signatureRefused", refusedBecause: "imageSignerOther" })).toBe("The agent refused it before any machine: an image was not signed by its project.");
+    expect(requestWhy({ reason: "refused", refusedBecause: "imageRepositoryNotChecked" })).toContain("talosctl upgrade-k8s");
+  });
   it("every refusal of a machine's installer has its words", () => {
     for (const r of ["schematicUnknown", "extensionsNoSchematic", "schematicNotAcknowledged", "schematicNotExtensionsOnly", "ownSchematicNotExtensionsOnly", "stockOtherArch", "notFactory", "secureBoot", "platformUnknown", "installerNotFound"]) {
       expect(machineReasonWords(r), r).not.toBe(r);

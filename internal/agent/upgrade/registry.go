@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 
+	"github.com/minosfleet/minosd/internal/agent/signature"
 	"github.com/minosfleet/minosd/internal/ocisig"
 )
 
@@ -102,4 +103,48 @@ func (r *registry) Bundles(ctx context.Context, repo, digest string, n int) ([][
 	}
 	// Bundles read before a later referrer failed are judged.
 	return bs, nil
+}
+
+// MaxLegacyPayload is the largest simple-signing payload read of a
+// Kubernetes image's ".sig" tag: the promoter's are about 300 bytes.
+const MaxLegacyPayload = 4 << 10
+
+func (r *registry) Legacy(ctx context.Context, repo, digest string) ([]signature.LegacyLayer, error) {
+	d, err := name.NewDigest(repo+"@"+digest, name.StrictValidation)
+	if err != nil {
+		return nil, ErrRegistryUnreachable
+	}
+	ls, err := ocisig.LegacySignatures(d, signature.MaxLegacyLayers, MaxLegacyPayload, r.opts(ctx)...)
+	if err != nil {
+		return nil, signatureReadError(err)
+	}
+	out := make([]signature.LegacyLayer, 0, len(ls))
+	for _, l := range ls {
+		out = append(out, signature.LegacyLayer{Payload: l.Payload, Annotations: l.Annotations})
+	}
+	return out, nil
+}
+
+func (r *registry) TagBundles(ctx context.Context, repo, digest string, n int) ([][]byte, error) {
+	d, err := name.NewDigest(repo+"@"+digest, name.StrictValidation)
+	if err != nil {
+		return nil, ErrRegistryUnreachable
+	}
+	bs, err := ocisig.ManifestBundles(d, n, MaxBundle, r.opts(ctx)...)
+	if err != nil && len(bs) == 0 {
+		return nil, signatureReadError(err)
+	}
+	// Bundles read before a later referrer failed are judged.
+	return bs, nil
+}
+
+// signatureReadError is the class of a failed read of a signature.
+func signatureReadError(err error) error {
+	switch {
+	case errors.Is(err, ocisig.ErrNoSignature):
+		return ErrNoSignature
+	case errors.Is(err, ocisig.ErrTooLarge), errors.Is(err, ocisig.ErrNotBundle):
+		return ErrSignatureForm
+	}
+	return ErrRegistryUnreachable
 }

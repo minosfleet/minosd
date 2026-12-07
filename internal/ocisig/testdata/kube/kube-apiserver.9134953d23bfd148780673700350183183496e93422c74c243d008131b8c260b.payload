@@ -1,0 +1,1 @@
+{"critical":{"identity":{"docker-reference":"gcr.io/k8s-staging-kubernetes/kube-apiserver"},"image":{"docker-manifest-digest":"sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773"},"type":"cosign container image signature"},"optional":null}

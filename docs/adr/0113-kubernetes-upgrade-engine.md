@@ -96,3 +96,7 @@ Later: 2026-12-07, the engine ends with the sync of the bootstrap
 manifests, needs Talos 1.13 on every member, and runs `talosctl
 upgrade-k8s`'s pre-checks before a minor step
 ([ADR-0115](0115-kubernetes-manifests-sync.md)).
+
+Later: 2026-12-07, before any machine changes the agent checks the
+signature of every image the request sets and refuses an image of another
+repository ([ADR-0116](0116-kubernetes-image-signatures.md)).

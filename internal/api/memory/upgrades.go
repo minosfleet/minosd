@@ -159,6 +159,8 @@ var machineUpgradeReasons = map[string]bool{
 	"rollbackNotSeen": true, "apiServerBehind": true,
 	"removedFlagsInUse": true, "removedKubeletFlagsInUse": true, "removedApisInUse": true, "preCheckUnread": true,
 	"manifestsOutsideSync": true, "manifestsUnread": true, "manifestsDiffer": true,
+	"imageRepositoryNotChecked": true, "imageNotFound": true, "imageRegistryUnreachable": true, "imageSignatureMissing": true,
+	"imageSignatureInvalid": true, "imageSignerOther": true, "imageSignatureOtherImage": true,
 }
 
 // ManifestsReasons is the agent's closed list of the manifests sync's

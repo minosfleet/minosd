@@ -652,6 +652,10 @@ var upgradeRefusalWords = map[string]string{
 	// The checks of a Kubernetes minor step, before any machine.
 	"removedFlagsInUse": "refused", "removedKubeletFlagsInUse": "refused", "removedApisInUse": "refused", "preCheckUnread": "refused",
 	"manifestsOutsideSync": "refused", "manifestsUnread": "refused", "manifestsDiffer": "refused",
+	// The checks of the images a Kubernetes request sets, before any machine.
+	"imageRepositoryNotChecked": "refused", "imageNotFound": "refused", "imageRegistryUnreachable": "refused",
+	"imageSignatureMissing": "signatureRefused", "imageSignatureInvalid": "signatureRefused", "imageSignerOther": "signatureRefused",
+	"imageSignatureOtherImage": "signatureRefused",
 }
 
 // machineUpgradeReasons is the agent's closed list of a machine's reasons
@@ -678,6 +682,8 @@ var machineUpgradeReasons = map[string]bool{
 	"rollbackNotSeen": true, "apiServerBehind": true,
 	"removedFlagsInUse": true, "removedKubeletFlagsInUse": true, "removedApisInUse": true, "preCheckUnread": true,
 	"manifestsOutsideSync": true, "manifestsUnread": true, "manifestsDiffer": true,
+	"imageRepositoryNotChecked": true, "imageNotFound": true, "imageRegistryUnreachable": true, "imageSignatureMissing": true,
+	"imageSignatureInvalid": true, "imageSignerOther": true, "imageSignatureOtherImage": true,
 }
 
 // MachineUpgradeReasons is the agent's closed list of a machine's reasons,

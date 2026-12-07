@@ -467,6 +467,11 @@ func TestNothingOfAConfigurationOrOfAnImageLeavesTheKubeEngine(t *testing.T) {
 		name string
 		set  func(c *cluster)
 	}
+	// In the scenario "a repository not checked" the planted repositories
+	// stay ones whose signatures the agent does not check, so that the
+	// request is refused there; the others take them as checked, to walk
+	// the later paths.
+	const unchecked = "a repository not checked"
 	worker := func(c *cluster) *kfake { return c.m("10.0.1.10").kc }
 	scenarios := []scenario{
 		{"kept", func(*cluster) {}},
@@ -486,6 +491,17 @@ func TestNothingOfAConfigurationOrOfAnImageLeavesTheKubeEngine(t *testing.T) {
 			k.active["other"] = "owner-" + kubePlant
 		}},
 		{"too new", func(c *cluster) { setK8s(c, "10.0.1.10", "v1.37.9") }},
+		{unchecked, func(*cluster) {}},
+		{"a signature refused", func(c *cluster) {
+			c.imageWords = map[string]Reason{}
+			for _, m := range c.machines {
+				for _, image := range m.kc.active {
+					if repo, _, suffix, ok := splitImage(image); ok {
+						c.imageWords[repo+":"+k8sTo+suffix] = ReasonImageSigner
+					}
+				}
+			}
+		}},
 	}
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {
@@ -500,6 +516,13 @@ func TestNothingOfAConfigurationOrOfAnImageLeavesTheKubeEngine(t *testing.T) {
 				k.active["other"] = kubePlant
 				k.stored = maps.Clone(k.active)
 				k.run(m, c.clock)
+			}
+			if sc.name != unchecked {
+				was := maps.Clone(signedRepository)
+				t.Cleanup(func() { signedRepository = was })
+				for f, repo := range signedRepository {
+					signedRepository[f] = strings.Replace(repo, "/", "/planted-7f3a-", 1)
+				}
 			}
 			sc.set(c)
 			var log bytes.Buffer
@@ -523,6 +546,9 @@ func TestNothingOfAConfigurationOrOfAnImageLeavesTheKubeEngine(t *testing.T) {
 			}
 			if log.Len() == 0 || len(all) == 0 {
 				t.Fatal("no log or no report: the test is not looking")
+			}
+			if want, ok := map[string]Reason{unchecked: ReasonImageRepository, "a signature refused": ReasonImageSigner}[sc.name]; ok && rep.Refused != want {
+				t.Errorf("refused %q, want %q", rep.Refused, want)
 			}
 			for _, where := range []struct{ name, text string }{{"log", log.String()}, {"reports", string(reports)}} {
 				for _, bad := range []string{kubePlant, "planted-7f3a", "registry.k8s.io", "ghcr.io", "owner-"} {

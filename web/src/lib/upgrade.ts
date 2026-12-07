@@ -465,7 +465,7 @@ export function requestReasonWords(reason: UpgradeRequestReason | undefined): st
     case "pathRefused":
       return "The agent refused it before any machine: Talos does not support the step.";
     case "signatureRefused":
-      return "The agent refused it before any machine: the installer's signature did not verify.";
+      return "The agent refused it before any machine: an image's signature did not verify.";
     case "refused":
       return "The agent refused it before any machine.";
     case "notTaken":
@@ -636,6 +636,13 @@ const MACHINE_REASON: Record<string, string> = {
   manifestsOutsideSync: "a bootstrap manifest is of a kind the sync does not change",
   manifestsUnread: "the manifests of a control plane, or the inventory, could not be read",
   manifestsDiffer: "the control planes render different bootstrap manifests",
+  imageRepositoryNotChecked: "an image is not of the repository whose signatures the agent checks: upgrade with talosctl upgrade-k8s",
+  imageNotFound: "the registry has no image of the version",
+  imageRegistryUnreachable: "an image's registry did not answer",
+  imageSignatureMissing: "an image has no signature",
+  imageSignatureInvalid: "an image's signature did not verify",
+  imageSignerOther: "an image was not signed by its project",
+  imageSignatureOtherImage: "an image's signature is of another image",
   noControlPlaneOnTarget: "no control plane runs the version",
   proxyNotOnTarget: "the rendered kube-proxy is not of the version",
   manifestsNotApplied: "not all the bootstrap manifests were applied",

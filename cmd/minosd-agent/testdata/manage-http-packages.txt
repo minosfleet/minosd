@@ -2,7 +2,8 @@
 # agent and not in the observe build: what sigstore-go links (its TUF client,
 # the Rekor and CT clients, go-openapi), and go-containerregistry's remote
 # reader, with which the upgrade engine reads an installer's digest and
-# signatures from the image factory's registry, anonymously and bounded
+# signatures from the image factory's registry, and those of the Kubernetes
+# images from registry.k8s.io and ghcr.io, anonymously and bounded
 # (internal/agent/upgrade/registry.go, internal/ocisig). The signature check's
 # verify path calls none of the first (internal/agent/signature,
 # TestTheCheckMakesNoNetworkCall); a change of this list is read before it is

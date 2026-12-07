@@ -218,9 +218,29 @@ Each release upgrades in place from the previous one. Every version has
   agent's Lease without a goodbye ends its session at the hub with a new
   link call, `HandOver`, and the next pod is granted a session at once.
   It is not a goodbye; the cluster is shown as it was.
+- Before any machine changes, the manage agent checks the signature of
+  every Kubernetes image a request sets, offline against the Sigstore
+  root built into it: kube-apiserver, kube-controller-manager,
+  kube-scheduler and kube-proxy from `registry.k8s.io` signed by the
+  Kubernetes project's release identity, the kubelet from
+  `ghcr.io/siderolabs/kubelet` signed by Sidero Labs, each resolved to its
+  digest and the signature tied to that digest. An image of another
+  repository (a mirror's path or a private registry in the machine's
+  configuration) is refused `imageRepositoryNotChecked`; a tag the
+  registry does not have `imageNotFound`; a registry that does not answer
+  within a minute `imageRegistryUnreachable`; and a signature that is
+  missing, does not verify, is another identity's or names another image
+  `imageSignatureMissing`, `imageSignatureInvalid`, `imageSignerOther` or
+  `imageSignatureOtherImage`, which end the request `signatureRefused`.
+  There is no override; `talosctl upgrade-k8s` upgrades such a cluster.
+  The seven words are new values of the machine reasons' open enum.
 
 ### Upgrade notes
 
+- The manage agent's pod must reach `registry.k8s.io` (which redirects
+  to Google's Artifact Registry) and `ghcr.io` anonymously over HTTPS for
+  a Kubernetes upgrade request; an egress list that does not allow them
+  refuses every such request `imageRegistryUnreachable`.
 - The manage agent of this release needs `minosctl manage on` again (or
   the manage manifest applied again) for its wider ClusterRole before it
   runs a Kubernetes upgrade request; until then such a request is refused

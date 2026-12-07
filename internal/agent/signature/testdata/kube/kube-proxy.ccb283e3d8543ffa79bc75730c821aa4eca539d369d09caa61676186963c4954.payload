@@ -1,0 +1,1 @@
+{"critical":{"identity":{"docker-reference":"registry.k8s.io/kube-proxy"},"image":{"docker-manifest-digest":"sha256:0585504d29fee419791fdbc36c88a9d39773376a565d6f0c688673243df139fc"},"type":"cosign container image signature"},"optional":{"org.kubernetes.kpromo.version":"kpromo-v4.4.1-0.20260330064014-bf1a93648b7e"}}

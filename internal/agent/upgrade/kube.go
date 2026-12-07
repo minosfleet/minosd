@@ -28,7 +28,9 @@ import (
 // control plane renders are of the kinds and the namespace the sync
 // applies, and on a minor step the pre-checks of talosctl upgrade-k8s pass
 // (Manifests.Check); each chosen
-// machine's change of each field is built from its own configuration.
+// machine's change of each field is built from its own configuration; and
+// every image the changes set is of its field's repository and signed by
+// that repository's identity (kubeimages.go).
 //
 // Per machine (kubeMachine), control planes one at a time, a first worker
 // alone, workers in batches and the agent's own machine last: the target
@@ -259,7 +261,7 @@ func (r *run) kubeRunning(ctx context.Context, t Talos, en *entry) ([]string, Re
 func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 	e := r.e
 	target := r.req.ToVersion
-	if !releaseForm.MatchString(target) || e.cfg.OpenConfigs == nil || e.cfg.Images == nil || e.cfg.Manifests == nil {
+	if !releaseForm.MatchString(target) || e.cfg.OpenConfigs == nil || e.cfg.Images == nil || e.cfg.Manifests == nil || e.cfg.KubeImages == nil {
 		return nil, ReasonBadRequest
 	}
 	kv, err := compatibility.ParseKubernetesVersion(strings.TrimPrefix(target, "v"))
@@ -408,7 +410,9 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 		}
 		en.resume = PullingImages
 	}
-	return nil, ""
+	// Every image the changes set is signed by its repository's identity,
+	// before any machine changes.
+	return r.kubeImages(ctx)
 }
 
 func or(why, otherwise Reason) Reason {
