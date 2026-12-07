@@ -85,20 +85,23 @@ enum AgentUpdateReason {
   /** The agent refused: the image is of another repository (registry and name) than the image it runs. */
   otherRepository,
 
-  /** The agent refused: it runs that image already. */
+  /** The agent refused: its pod and its Deployment run that image already. */
   sameImage,
 
   /** The agent refused: its Deployment is not there, or is not the one attach writes (its mark, its one container). */
   notAttach,
 
-  /** The agent refused: it could not read its own Deployment. */
+  /** The agent refused: it could not read its own Deployment, or the image of its own pod. */
   unreadable,
 
-  /** The agent refused: its Deployment changed after it read it (the owner changed it): nothing was overwritten. */
+  /**
+   * The agent refused: its Deployment names another image than the agent's own pod runs (a rollout
+   * under way, or the owner changed it), or changed after the agent read it: nothing was overwritten.
+   */
   deploymentChanged,
 
   /**
-   * The agent refused: the cluster does not let it read or change its own Deployment. The manage mode
+   * The agent refused: the cluster does not let it read or change its own Deployment, or list its own pod. The manage mode
    * was switched on by an older minosctl: run `minosctl manage on` again to allow updates.
    */
   noRight,
@@ -186,9 +189,10 @@ enum AgentUpdateReason {
  * own; it checks that itself, offline, against the Sigstore trusted root built into it.
  *
  * The agent's Deployment runs two pods with a rolling update that starts a new pod before an old one
- * goes. If the new image does not start, the rollout stops there and the old pods run on: the one
- * that took the update asks for no apply request until it is replaced, and the update fails notBack
- * when no agent of the new image comes back. minosd does not roll back; the owner puts the previous
+ * goes, and counts a new pod available only after it has run for 30 seconds. The pod that took the
+ * update serves no more and gives the agent's Lease up to another pod. If the new image does not
+ * start, or ends within its first 30 seconds, the rollout stops there and the old pods run on and
+ * report, and the update fails notBack when no agent of the new image comes back. minosd does not roll back; the owner puts the previous
  * image back with `minosctl manage on` (fromImage) or `kubectl rollout undo`. Talos and Kubernetes
  * are untouched.
  */

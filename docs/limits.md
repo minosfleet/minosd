@@ -243,10 +243,15 @@ not switch it on in production yet.
   hub can read; an agent you
   built yourself, without a release version, takes no update; an image
   last set by `kubectl apply` without `--server-side` or by an edit is not
-  taken over. In each case `minosctl manage on` updates the agent. If the
-  new image does not start, the rollout stops and the old pods run on, but
-  the pod that made the change takes no apply request until it is replaced:
-  the owner puts the previous image back.
+  taken over. In each case `minosctl manage on` updates the agent. A new
+  pod counts as started only after it has run for 30 seconds; an image
+  that crashes later than that is taken as started, and the rollout goes
+  on. If the new image does not start, the rollout stops and the old pod
+  that did not make the change runs on and reports (the pod that made it
+  gives the agent's Lease up for good and waits to be replaced); the
+  update fails and the owner puts the previous image back. While the
+  rollout stands stopped, one pod serves: the loss of its machine stops
+  the agent until the owner acts.
 - **The update is not tested end to end on a stand.** Its parts are: the
   check against the real signatures of the v0.2.0-alpha.4 images, the
   server-side apply against a Kubernetes API server (by hand, on a kind

@@ -3019,9 +3019,10 @@ type AgentMode string
 // own; it checks that itself, offline, against the Sigstore trusted root built into it.
 //
 // The agent's Deployment runs two pods with a rolling update that starts a new pod before an old one
-// goes. If the new image does not start, the rollout stops there and the old pods run on: the one
-// that took the update asks for no apply request until it is replaced, and the update fails notBack
-// when no agent of the new image comes back. minosd does not roll back; the owner puts the previous
+// goes, and counts a new pod available only after it has run for 30 seconds. The pod that took the
+// update serves no more and gives the agent's Lease up to another pod. If the new image does not
+// start, or ends within its first 30 seconds, the rollout stops there and the old pods run on and
+// report, and the update fails notBack when no agent of the new image comes back. minosd does not roll back; the owner puts the previous
 // image back with `minosctl manage on` (fromImage) or `kubectl rollout undo`. Talos and Kubernetes
 // are untouched.
 type AgentUpdate struct {

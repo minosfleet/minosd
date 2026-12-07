@@ -107,28 +107,27 @@ describe("the forms of an image", () => {
     expect(updatable(OLD, undefined)).toBe(false);
   });
 
-  it("gives the command that puts the previous image back only when the agent did not come back and none reports", () => {
+  it("gives the command that puts the previous image back when no agent of the new image came back, whatever the attachment", () => {
     const where = { kubeconfig: "~/.kube/config", context: "admin@alpha" };
     const at = "2026-12-03T00:00:00Z";
     const failed = update({ state: "failed", reason: "notBack", patchedAt: at });
-    // The hub still shows the image of the old pod's last session.
-    expect(rollbackCommand(failed, "cl-a", where, "disconnected", OLD)).toBe(
+    // The old pods run on and report the old image: the cluster is
+    // connected, and the way back is shown.
+    expect(rollbackCommand(failed, "cl-a", where, OLD)).toBe(
       `minosctl manage on --cluster-id cl-a --kubeconfig ~/.kube/config --kube-context admin@alpha --agent-manage-image ${OLD}`,
     );
     // The report of the change can be lost with the old pod: no patchedAt is needed.
-    expect(rollbackCommand(update({ state: "failed", reason: "notBack" }), "cl-a", where, "disconnected", OLD)).toContain(OLD);
-    expect(rollbackCommand(failed, "cl-a", where, "disconnected")).toContain(OLD);
-    // An agent reports: whatever its image, it runs and needs no command.
-    expect(rollbackCommand(failed, "cl-a", where, "connected", OLD)).toBeUndefined();
-    expect(rollbackCommand(failed, "cl-a", where, "connected")).toBeUndefined();
-    expect(rollbackCommand(failed, "cl-a", where, "stale", OLD)).toBeUndefined();
-    // The new pod came back after all, then went quiet.
-    expect(rollbackCommand(failed, "cl-a", where, "disconnected", NEW)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "failed", reason: "notBack" }), "cl-a", where, OLD)).toContain(OLD);
+    // No image said (no agent reports, or one that says none).
+    expect(rollbackCommand(failed, "cl-a", where)).toContain(OLD);
+    // The new pod came back after all.
+    expect(rollbackCommand(failed, "cl-a", where, NEW)).toBeUndefined();
     // A third image the owner put on another way: the way back is obsolete.
-    expect(rollbackCommand(failed, "cl-a", where, "disconnected", OTHER)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "failed", reason: "notTaken" }), "cl-a", where, "disconnected", OLD)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "failed", reason: "noSignature" }), "cl-a", where, "disconnected", OLD)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), "cl-a", where, "disconnected", OLD)).toBeUndefined();
+    expect(rollbackCommand(failed, "cl-a", where, OTHER)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "failed", reason: "notTaken" }), "cl-a", where, OLD)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "failed", reason: "noSignature" }), "cl-a", where, OLD)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), "cl-a", where, OLD)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "done" }), "cl-a", where, OLD)).toBeUndefined();
   });
 });
 
@@ -177,6 +176,18 @@ describe("the Attachment tab", () => {
     expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: the agent did not come back/)).toBeTruthy();
     const cmds = screen.getByRole("list", { name: "Put the previous image back" });
     expect(cmds.textContent).toContain(`--kube-context admin@alpha --agent-manage-image ${OLD}`);
+  });
+
+  it("shows the way back also when the old pods run on and report", async () => {
+    // The new image never started: the rollout stopped, the old pods run
+    // and report the old image, and the update failed all the same.
+    cluster = { ...base, attachment: { ...base.attachment, state: "connected", agentImage: OLD } };
+    updates = [update({ state: "failed", reason: "notBack", patchedAt: now, endedAt: now })];
+    hub();
+    show();
+    expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: the agent did not come back/)).toBeTruthy();
+    const cmds = screen.getByRole("list", { name: "Put the previous image back" });
+    expect(cmds.textContent).toContain(`--agent-manage-image ${OLD}`);
   });
 
   it("says that the right is missing when the agent refused for it", async () => {
