@@ -372,18 +372,32 @@ func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []
 		s.log.Warn("agent: upgrade: the bootstrap manifests were not all applied", "class", classOf(err))
 		return agentupgrade.ReasonManifestsNotApplied
 	}
-	wait := fluxobj.ObjMetadataSet{}
-	for _, c := range changes {
-		if c.Action == ssa.CreatedAction || c.Action == ssa.ConfiguredAction {
-			wait = append(wait, c.ObjMetadata)
-		}
-	}
+	wait := waitSet(changes)
 	if err := m.Wait(ctx, wait, ssa.WaitOptions{Interval: readyEvery, Timeout: readyWait, FailFast: true}); err != nil {
 		s.log.Warn("agent: upgrade: the bootstrap manifests did not become ready", "objects", len(wait), "class", classOf(err))
 		return agentupgrade.ReasonManifestsNotReady
 	}
 	s.log.Info("agent: upgrade: the bootstrap manifests are synced and ready", "machine", node, "waited", len(wait))
 	return ""
+}
+
+// waitSet is what the sync waits on to be ready: what the apply created or
+// changed, but Secrets and ConfigMaps. Those are ready once written, and the
+// library's status poller reads a kind by listing every object of it in the
+// namespace: waiting on the token's Secret would read every Secret of
+// kube-system.
+func waitSet(changes []ssa.Change) fluxobj.ObjMetadataSet {
+	wait := fluxobj.ObjMetadataSet{}
+	for _, c := range changes {
+		switch c.ObjMetadata.GroupKind {
+		case schema.GroupKind{Kind: "Secret"}, schema.GroupKind{Kind: "ConfigMap"}:
+			continue
+		}
+		if c.Action == ssa.CreatedAction || c.Action == ssa.ConfiguredAction {
+			wait = append(wait, c.ObjMetadata)
+		}
+	}
+	return wait
 }
 
 // logChanges logs what the apply did: counts by action, and each object
