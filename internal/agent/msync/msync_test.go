@@ -84,6 +84,8 @@ type fakeRM struct {
 	applied   []string
 	deleted   []string
 	waited    int
+	// waitedOn is every object the waits were given.
+	waitedOn fluxobj.ObjMetadataSet
 }
 
 func (f *fakeRM) Apply(context.Context, *unstructured.Unstructured, fluxssa.ApplyOptions) (*fluxssa.ChangeSetEntry, error) {
@@ -133,10 +135,11 @@ func (f *fakeRM) Diff(_ context.Context, o *unstructured.Unstructured, _ fluxssa
 		Subject: fluxutils.FmtUnstructured(o), Action: fluxssa.ConfiguredAction}, live, o.DeepCopy(), nil
 }
 
-func (f *fakeRM) WaitForSetWithContext(context.Context, fluxobj.ObjMetadataSet, fluxssa.WaitOptions) error {
+func (f *fakeRM) WaitForSetWithContext(_ context.Context, set fluxobj.ObjMetadataSet, _ fluxssa.WaitOptions) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.waited++
+	f.waitedOn = append(f.waitedOn, set...)
 	return f.waitErr
 }
 
@@ -257,6 +260,16 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 	}
 	if !strings.Contains(h.rm.deleted[0], oldSecret) {
 		t.Errorf("pruned %v, want the older token's Secret", h.rm.deleted)
+	}
+	// The wait reads what it waits on by listing its kind in the
+	// namespace: no Secret and no ConfigMap is waited on; the rest of
+	// what was created or changed is.
+	kinds := map[string]bool{}
+	for _, m := range h.rm.waitedOn {
+		kinds[m.GroupKind.Kind] = true
+	}
+	if kinds["Secret"] || kinds["ConfigMap"] || !kinds["DaemonSet"] || !kinds["ServiceAccount"] {
+		t.Errorf("waited on the kinds %v", kinds)
 	}
 	logs := h.logs.String()
 	if !strings.Contains(logs, `"name":"coredns"`) || !strings.Contains(logs, `"kind":"Secret"`) || !strings.Contains(logs, "actions") {
