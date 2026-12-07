@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { UpgradeCheckReason, UpgradeConflict, UpgradeCreateRule, UpgradeNotChecked, UpgradeRequestReason, MachineUpgradeState } from "../api/gen/minosd.schemas";
-import type { Machine, UpgradeTarget } from "../api/gen/minosd.schemas";
+import type { Machine, MachineUpgradeProgress, UpgradeTarget } from "../api/gen/minosd.schemas";
 import {
   checkSays,
   checksLine,
@@ -215,6 +215,8 @@ describe("what a stopped upgrade leaves", () => {
 });
 
 describe("Kubernetes", () => {
+  const step = (machine: string, state: MachineUpgradeState): MachineUpgradeProgress => ({ machine, controlPlane: false, state });
+  const allDone = [step("mc-1", "done"), step("mc-2", "alreadyAt"), step("mc-3", "notChosen")];
   const ms = [machine("mc-1", "cp-1", "controlplane", "v1.14.5", "v1.37.2"), machine("mc-2", "cp-2", "controlplane"), machine("mc-3", "w-1", "worker"), machine("mc-4", "w-2", "worker", "v1.14.5", "1.37.2")];
   it("the plan passes over workers whose kubelet runs the version, never a control plane", () => {
     const p = plan(ms, "v1.37.2", "1", "kubernetes");
@@ -232,10 +234,30 @@ describe("Kubernetes", () => {
     expect(manifestsLeft({ kind: "talos", state: "done", toVersion: "v1.14.7" })).toBeUndefined();
     // A request still running, or stopped before every machine, leaves nothing of the manifests yet.
     expect(manifestsLeft({ kind: "kubernetes", state: "running", toVersion: "v1.37.2" })).toBeUndefined();
-    expect(manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2", manifests: { state: "skipped", reason: "halted" } })).toBeUndefined();
+    const stopped = [step("mc-1", "done"), step("mc-3", "skipped")];
+    expect(manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2", machines: stopped, manifests: { state: "skipped", reason: "halted" } })).toBeUndefined();
+    expect(manifestsLeft({ kind: "kubernetes", state: "running", toVersion: "v1.37.2", machines: allDone, manifests: { state: "syncingManifests" } })).toBeUndefined();
+  });
+  it("a final request whose machines all run the version and whose sync is not done leaves the manifests, whatever ended it", () => {
+    for (const [state, manifests] of [
+      ["failed", { state: "skipped", reason: "halted" }],
+      ["failed", { state: "syncingManifests" }],
+      ["canceled", { state: "pending" }],
+      ["canceled", undefined],
+    ] as const) {
+      const f = manifestsLeft({ kind: "kubernetes", state, toVersion: "v1.37.2", machines: allDone, manifests });
+      expect(f?.command, `${state} ${manifests?.state}`).toBe("talosctl upgrade-k8s --to v1.37.2");
+    }
+    expect(manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2", machines: allDone, manifests: { state: "syncingManifests" } })?.says).toContain("did not finish");
+    expect(manifestsLeft({ kind: "kubernetes", state: "done", toVersion: "v1.37.2", machines: allDone, manifests: { state: "done" } })).toBeUndefined();
+    // On a final request a step pending or syncing did not finish; on an open one it is what it says.
+    expect(manifestsMark("syncingManifests", false)).toEqual(["warn", "not finished"]);
+    expect(manifestsMark("pending", false)).toEqual(["warn", "not finished"]);
+    expect(manifestsMark("syncingManifests", true)).toEqual(["acc", "syncing"]);
+    expect(manifestsMark("skipped", false)).toEqual(["off", "not run"]);
   });
   it("a failed sync of the manifests says why and how to finish", () => {
-    const f = manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2", manifests: { state: "failed", reason: "manifestsNotReady" } });
+    const f = manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2", machines: allDone, manifests: { state: "failed", reason: "manifestsNotReady" } });
     expect(f?.command).toBe("talosctl upgrade-k8s --to v1.37.2");
     expect(f?.says).toContain("the bootstrap manifests were not ready in time");
     expect(manifestsMark("syncingManifests")).toEqual(["acc", "syncing"]);

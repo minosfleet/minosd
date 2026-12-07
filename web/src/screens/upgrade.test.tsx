@@ -653,6 +653,66 @@ describe("an upgrade's page", () => {
     expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
   });
 
+  it("a request the hub stopped following while it synced says the sync did not finish, never syncing, and how to finish", async () => {
+    requests = [
+      up({
+        kind: "kubernetes",
+        toVersion: "v1.37.2",
+        state: "failed",
+        reason: "agentLost",
+        endedAt: now,
+        manifests: { state: "syncingManifests", machine: "10.0.0.7", machineId: "mc-1" },
+        machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
+    expect(table.textContent).not.toContain("syncing");
+    expect(within(table).getByText("not finished").closest("tr")?.className).not.toBe("now");
+    const card = screen.getByRole("region", { name: "To finish" });
+    expect(card.textContent).toContain("did not finish");
+    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+  });
+
+  it("a sync skipped on a final request names no control plane to come; a control plane that could not be read is not one read from", async () => {
+    requests = [
+      up({
+        kind: "kubernetes",
+        toVersion: "v1.37.2",
+        state: "canceled",
+        endedAt: now,
+        manifests: { state: "skipped", reason: "canceled" },
+        machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    let table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
+    expect(table.textContent).not.toContain("no control plane read yet");
+    expect(screen.getByRole("region", { name: "To finish" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+    cleanup();
+    requests = [
+      up({
+        kind: "kubernetes",
+        toVersion: "v1.37.2",
+        state: "failed",
+        reason: "manifestsSyncFailed",
+        endedAt: now,
+        manifests: { state: "failed", reason: "manifestsUnread", machine: "10.0.0.7", machineId: "mc-1" },
+        machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })],
+      }),
+    ];
+    show("/clusters/cl-a/upgrades/ur-1");
+    table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
+    const row = within(table).getByText("failed").closest("tr");
+    expect(row?.textContent).not.toContain("read from this control plane");
+    expect(row?.textContent).toContain("its manifests could not be read");
+  });
+
   it("a Kubernetes request done by an older agent says the manifests are left, with the command to copy", async () => {
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
     hub();
