@@ -98,7 +98,7 @@ export function notCheckedRow(k: UpgradeNotChecked | string): { by: "AGENT" | "N
     case "removedFlags":
       return { by: "AGENT", name: "Removed flags", says: "Checked on a minor step." };
     case "imageSignatures":
-      return { by: "NOT CHECKED", name: "Image signatures", says: "Nobody in minosd checks the Kubernetes images' signatures." };
+      return { by: "AGENT", name: "Image signatures", says: "Checked by the agent before any machine changes." };
     default:
       return { by: "NOT CHECKED", name: String(k), says: "Not checked by the hub." };
   }

@@ -42,8 +42,12 @@ The images upgrade-k8s moves are signed by their projects, keyless:
 ## Decision
 
 - **Before any machine changes**, after the other checks of the plan, the
-  manage agent checks every image the request sets (each field whose image
-  changes). The image must be of its field's repository:
+  manage agent checks every distinct image the plan names, a field already
+  at the target included: at a takeover such a field may run the target
+  under a try the session taken over sent, which this session would keep,
+  and a kube-proxy field at the target is what the manifests sync rolls
+  out. A field's change applies only an image this run's check passed. The
+  image must be of its field's repository:
   `registry.k8s.io/kube-apiserver`, `-controller-manager`, `-scheduler`,
   `registry.k8s.io/kube-proxy`, `ghcr.io/siderolabs/kubelet` (with or
   without `-fat` or `-slim`). It is resolved to its digest in that
@@ -73,12 +77,16 @@ The images upgrade-k8s moves are signed by their projects, keyless:
   signature words end it `signatureRefused`, the others `refused`. A
   registry that does not answer is asked again every five seconds for up
   to a minute, each check bounded to 30 seconds, then refuses
-  (`imageRegistryUnreachable`). An override in the request was weighed and
+  (`imageRegistryUnreachable`); a call-off during the check ends the
+  request `canceled`. An override in the request was weighed and
   rejected: the hub relays the request, and a compromised hub could send
   it.
 - Every read is anonymous and bounded: a `.sig` manifest at 64 KiB, named
   by a HEAD before it is read; a payload at 4 KiB; eight layers; a bundle
-  at 64 KiB; four bundles. Nothing of a signature or a certificate reaches
+  at 64 KiB; four bundles, among at most eight referrers' manifests. A
+  registry's word of a size is not trusted: the reader's transport cuts
+  every answer at 128 KiB (go-containerregistry buffers a manifest and a
+  referrers list whole). Nothing of a signature or a certificate reaches
   a reason or the hub, and the log names the field, the machine and the
   word, not the image, whose registry comes from the machine's
   configuration.
@@ -89,8 +97,15 @@ The images upgrade-k8s moves are signed by their projects, keyless:
 
 ## Consequences
 
-- A compromised hub can move a cluster in the manage mode only to
-  Kubernetes images the Kubernetes project and Sidero Labs released.
+- What holds: a Kubernetes upgrade request names only the five upstream
+  repositories, and is refused unless each tag resolves upstream to a
+  digest the Kubernetes project's or Sidero Labs' release identity signed.
+  What a machine then pulls is governed by the tag, by the registry
+  mirrors of its configuration (`machine.registries.mirrors`, which an
+  apply request in the manage mode can change, as it can
+  `machine.kubelet.image` on Talos 1.13) and by Talos's
+  `ImageVerificationConfig`: a compromised hub can still point a machine
+  at other images through an apply.
 - Clusters whose images come from a private repository or a mirror's path
   in the configuration cannot be upgraded through minosd: `talosctl
   upgrade-k8s` upgrades them. The agent's pod must reach registry.k8s.io
@@ -100,7 +115,15 @@ The images upgrade-k8s moves are signed by their projects, keyless:
   Talos's `ImageVerificationConfig` (off by default) is the guard on the
   machine. CoreDNS and flannel, which the bootstrap manifests name, are
   not checked.
-- The kubelet's signature names no repository: it binds the digest.
+- The kubelet's signature names no repository: it binds the digest. A
+  signature binds a digest, not a version: an older signed image served
+  upstream under the new tag passes, and the static pods' gates read only
+  the image's name. Pinning `tag@digest` in the configuration is later
+  work.
+- Every takeover of a running request checks the images again: a
+  registry or its signatures away then ends a rollout that is half done
+  (the machines done stay done). The word reaches the API
+  (`refusedBecause`) only when the request ends refused.
 - A signature made with a key Sigstore adds after the agent's root, or a
   change of either project's identity or signing form, refuses every
   Kubernetes request until the agent is updated.

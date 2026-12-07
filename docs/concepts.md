@@ -29,7 +29,8 @@ accepted decision in [docs/adr](adr/README.md) that is not built yet).
   request of kind kubernetes: the control planes' static pods, the
   kube-proxy field and every kubelet moved to a newer version of the same
   or the next minor, never a lower one, restarting them and draining
-  nodes; the signatures of these Kubernetes images are not checked) and
+  nodes; the agent takes only images of the upstream repositories whose
+  tag names a digest the project signed) and
   updates its agent to an image this project's release signed. Whoever
   controls the hub can then do all of this. It creates no cluster.
   *Built* ([the agent](agent.md#the-manage-mode),

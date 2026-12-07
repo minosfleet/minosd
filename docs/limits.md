@@ -48,7 +48,13 @@ built.
   machine changes, with no override
   ([the images' signatures](agent.md#upgrades-of-kubernetes)). A cluster
   whose images come from a private repository or another registry's path
-  is upgraded with `talosctl upgrade-k8s`. The agent's pod must reach
+  is upgraded with `talosctl upgrade-k8s`. Every takeover of a running
+  request checks the images again, so a registry or its signatures away
+  then ends a rollout that is half done; the word reaches the API
+  (`refusedBecause`) only when the request ends refused. A signature binds
+  a digest, not a version: an older signed image served upstream under
+  the new tag passes, and the static pods' gates read only the image's
+  name. The agent's pod must reach
   registry.k8s.io (and the Artifact Registry it sends signatures to) and
   ghcr.io. The agent checks the digest the tag names in the upstream
   registry; the machine pulls the tag itself, possibly through a registry
@@ -127,10 +133,14 @@ not switch it on in production yet.
   with escalate and bind, and read and write Secrets, workloads and
   ConfigMaps in `kube-system`). That the
   agent uses them only to apply what Talos renders is held by its code
-  (and by the signature check of any update), not by the cluster. The signatures of these
-  Kubernetes images are not checked: the agent keeps each image's registry
-  and repository as the machine's configuration names them and takes only
-  the version from the hub. The cluster's secrets still never leave it.
+  (and by the signature check of any update), not by the cluster. A
+  Kubernetes upgrade request names only the five upstream repositories
+  and is refused unless each tag resolves upstream to a digest the
+  Kubernetes project or Sidero Labs signed; what a machine then pulls is
+  governed by the tag, by the registry mirrors of its configuration
+  (which an apply request in the manage mode can change, as it can
+  `machine.kubelet.image`) and by Talos's `ImageVerificationConfig`. The
+  cluster's secrets still never leave it.
   `minosctl manage off`, or deleting the Roles and RoleBindings
   `minosd-agent-manage` (in `minosd-system` and in `kube-system`) and the
   ClusterRole and ClusterRoleBinding of that name and applying `agent.yaml`

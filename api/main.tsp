@@ -29,7 +29,7 @@ using OpenAPI;
  * reboot), an upgrade request (Talos upgrades: machines drained and rebooted one at a time; or, of
  * kind kubernetes, the control planes' static pods, the kube-proxy field and every kubelet moved to
  * a newer Kubernetes version of the same or the next minor, restarting them and draining nodes,
- * with the images' signatures not checked) or an agent update (the agent's own image, signed by
+ * the images' upstream signatures checked by the agent) or an agent update (the agent's own image, signed by
  * this project's release).
  *
  * Every path starts with the API version, /api/v1alpha1. An alpha version may still change in ways

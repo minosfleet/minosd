@@ -5931,9 +5931,9 @@ type UpgradeTargets struct {
 	ListedAt time.Time `json:"listedAt"`
 
 	// NotChecked What the hub does not check, so that a client says so instead of showing them as passed: for
-	// kind talos installer and disruptionBudgets; for kind kubernetes removedApis, removedFlags and
-	// disruptionBudgets (the agent checks them; removed APIs and flags on a minor step) and
-	// imageSignatures (nobody does).
+	// kind talos installer and disruptionBudgets; for kind kubernetes removedApis, removedFlags,
+	// imageSignatures and disruptionBudgets (the agent checks them; removed APIs and flags on a minor
+	// step).
 	NotChecked []UpgradeNotChecked `json:"notChecked"`
 
 	// ObservedAt When the cluster's view the checks read was reported by its agent; absent when it never reported.

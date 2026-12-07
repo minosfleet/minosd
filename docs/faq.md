@@ -248,7 +248,8 @@ controls the hub can then change the cluster within those fields, upgrade
 its Talos, and move the control planes' static pods, the kube-proxy field
 and every kubelet to another Kubernetes version, of the same or the next
 minor and never a lower one, restarting them and draining nodes; the
-signatures of these Kubernetes images are not checked. `minosctl manage off`
+agent takes only images of the upstream repositories whose tag names a
+digest the project signed. `minosctl manage off`
 takes it back, also when the hub is gone, and so does detach. *Built*,
 experimental ([the agent's manage mode](agent.md#the-manage-mode),
 [apply requests](hub.md#apply-requests),

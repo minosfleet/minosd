@@ -102,3 +102,7 @@ Later: 2026-12-07, a request of kind kubernetes ends with the sync of the
 bootstrap manifests, done by the agent as `talosctl upgrade-k8s` does it,
 and is refused before any machine when a minor step's pre-checks fail
 ([ADR-0115](0115-kubernetes-manifests-sync.md)).
+
+Later: 2026-12-07, the agent checks the images' signatures before any
+machine changes, and `notChecked`'s `imageSignatures` is the agent's
+([ADR-0116](0116-kubernetes-image-signatures.md)).
