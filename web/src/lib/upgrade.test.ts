@@ -453,7 +453,7 @@ describe("versions by minor", () => {
   it("a minor none of whose versions can be picked is one line, with the version to go through", () => {
     const gs = byMinor([t("v1.38.1", { checks: skips, via: "v1.37.3" }), t("v1.38.0", { checks: skips, via: "v1.37.3" }), t("v1.37.3"), t("v1.37.2"), t("v1.36.9")]);
     expect(gs.map((g) => `${g.minor}:${g.versions.length}:${g.closed}`)).toEqual(["v1.38:2:true", "v1.37:2:false", "v1.36:1:false"]);
-    expect(groupLine(gs[0]!, "kubernetes")).toBe("More than one minor on: upgrade one minor at a time. Go through v1.37.3 first.");
+    expect(groupLine(gs[0]!, "kubernetes")).toBe("Upgrade path: More than one minor on: upgrade one minor at a time. Go through v1.37.3 first.");
     expect(checksLine(t("v1.38.1", { checks: skips, via: "v1.37.3" }), "kubernetes")).toContain("Go through v1.37.3 first.");
   });
 

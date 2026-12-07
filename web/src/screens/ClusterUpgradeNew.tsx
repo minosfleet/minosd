@@ -308,8 +308,6 @@ function Version({
               <Fragment key={g.minor}>
                 <div className="vg">
                   <span className="mono">{g.minor}</span>
-                  <span />
-                  <span className="n">{plural(g.versions.length, "version")}</span>
                 </div>
                 {g.versions.map((v) => (
                   <VersionRow key={v.version} v={v} kind={kind} name={name} on={v.version === to} pick={pick} />
