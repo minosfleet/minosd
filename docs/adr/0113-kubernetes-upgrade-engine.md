@@ -100,3 +100,8 @@ upgrade-k8s`'s pre-checks before a minor step
 Later: 2026-12-07, before any machine changes the agent checks the
 signature of every image the request sets and refuses an image of another
 repository ([ADR-0116](0116-kubernetes-image-signatures.md)).
+
+Later: 2026-12-07, a try whose component reads a terminal signal of a
+closed list is taken back at once by an apply of the configuration from
+before, without a reboot
+([ADR-0117](0117-kubernetes-early-rollback.md)).

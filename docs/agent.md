@@ -1163,6 +1163,37 @@ observe image says neither and takes no offer of either kind.
   read again for up to a minute (a drain of a control plane can take the
   cluster's DNS, and with it the agent's way to Talos, away for seconds)
   before the machine ends `configUnread`.
+- **An early rollback.** While a try is pending, each read of its gates
+  first reads Talos for a terminal signal of the changed component, from a
+  closed list:
+  - a static pod the try changed, whose container runs the target image,
+    was restarted at least twice, last exited with a code that is not 0,
+    and waits with the kubelet's reason `CrashLoopBackOff` or
+    `RunContainerError`;
+  - the same container waiting with `InvalidImageName` or
+    `ErrImageNeverPull`;
+  - Talos's kubelet service `Failed` after the try changed the kubelet's
+    image, read only after the service was seen in another state since
+    the try.
+
+  On a signal the agent reads that the machine still runs exactly what was
+  tried, then applies the configuration it held from before the try in
+  the no-reboot mode, as Talos's own timer would at the window's end, and
+  reads it back: the machine ends `failed` with `rolledBackEarly` and the
+  request `gateFailed`, as after any failed gate. Never Talos's rollback,
+  which reboots into the other boot slot. If that apply is refused or its
+  answer lost, the agent reads the machine again: running the
+  configuration from before, it ends `rolledBackEarly`; otherwise the
+  try's window is waited out, and a machine still not running it at the
+  end ends `rollbackUnconfirmed`, never done. Nothing else is a signal:
+  `ErrImagePull` and `ImagePullBackOff` (the images were pulled before the
+  try), a `NotReady` pod, a read that fails, or a status that does not
+  name the target image. Talos reads a static pod's status from the
+  kubelet, which needs the API server to answer it: while a single API
+  server is down that status can stop changing and still show the old pod
+  Ready, so the try then waits for its window as before. The agent's log
+  names which signal matched; nothing Talos says leaves the agent, and the
+  report carries only the reason.
 - **The Lease during a change.** A control plane's change can take the
   Kubernetes API away for minutes (a single API server restarts), and the
   agent may lose its Lease: the run is fenced, the pod hands its session
@@ -1188,7 +1219,8 @@ observe image says neither and takes no offer of either kind.
 - **Cordons.** With the drain, a machine's node is cordoned before its
   kubelet's change and uncordoned when the machine ends done. It is given
   back too when Talos did not take the try (`applyRefused`,
-  `configLocked`). After a try Talos took back (`tryRolledBack`), or one
+  `configLocked`). After a try Talos took back (`tryRolledBack`), one the
+  agent took back early (`rolledBackEarly`, `rollbackUnconfirmed`), or one
   whose end is not seen (`rollbackNotSeen`), the node stays cordoned: the
   kubelet is not known to be healthy. The agent's log says so, with the
   command: `kubectl uncordon <node>` once you checked it.

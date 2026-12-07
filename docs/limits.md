@@ -95,7 +95,8 @@ built.
   `kubectl uncordon` if it is
   ([upgrade requests](agent.md#upgrade-requests)). In a Kubernetes
   upgrade with the drain, a machine whose kubelet was tried and did not
-  end done (`tryRolledBack`, `rollbackNotSeen`) keeps its node cordoned
+  end done (`tryRolledBack`, `rolledBackEarly`, `rollbackUnconfirmed`,
+  `rollbackNotSeen`) keeps its node cordoned
   too: the kubelet is not known to be healthy
   ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)). Reports of an agent of
   an earlier release carry no number, and the hub takes them in the order
@@ -103,6 +104,19 @@ built.
   over by a new agent session once every machine is done pauses before
   the manifests sync and shows it `pending`, though the earlier session
   may have begun it: the resume runs the sync again.
+- **An early rollback sees only a closed list of signals.** A Kubernetes
+  upgrade's try is taken back before its window ends only when Talos
+  shows the changed component crashing on the target image, an image that
+  cannot be started, or the kubelet service failed. Anything else waits
+  for the window, ten minutes on a control plane: a component that fails
+  another way, and a static pod's status that Talos stopped refreshing,
+  which happens while a single API server is down (the kubelet answers
+  Talos only through it). On Talos 1.13 and 1.14.0 a refused apply of the
+  configuration from before also ends Talos's own timer, and the machine
+  keeps the failed change: it ends `rollbackUnconfirmed`, and
+  `talosctl apply-config` with its configuration from before restores it.
+  That path is held by tests only, not tried on a stand
+  ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)).
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),
   [ADR-0011](adr/0011-sidero-link.md)).
