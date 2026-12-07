@@ -169,6 +169,35 @@ func (g guarded) Delete(ctx context.Context, o *unstructured.Unstructured, ops f
 	return g.ResourceManager.Delete(ctx, o, ops)
 }
 
+// onlyNotOwned says whether err is made of errDeleteNotOwned alone: an
+// apply whose every other step went through, but for objects kept for
+// want of an inventory annotation. Any other error joined to it (another
+// delete that failed, the inventory not written) makes it not so.
+func onlyNotOwned(err error) bool {
+	if err == nil {
+		return false
+	}
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		errs := j.Unwrap()
+		if len(errs) == 0 {
+			return false
+		}
+		for _, e := range errs {
+			if !onlyNotOwned(e) {
+				return false
+			}
+		}
+		return true
+	}
+	if err == errDeleteNotOwned {
+		return true
+	}
+	if u := errors.Unwrap(err); u != nil {
+		return onlyNotOwned(u)
+	}
+	return false
+}
+
 // Syncer is the engine's agentupgrade.Manifests in the manage build.
 type Syncer struct {
 	log *slog.Logger
@@ -421,7 +450,7 @@ func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []
 		CustomStageKinds: map[schema.GroupKind]struct{}{{Kind: "ConfigMap"}: {}, {Kind: "Secret"}: {}},
 	})
 	s.logChanges(changes)
-	if errors.Is(err, errDeleteNotOwned) {
+	if onlyNotOwned(err) {
 		s.log.Warn("agent: upgrade: the bootstrap manifests were applied; an object in Talos's inventory that Talos no longer renders carries no inventory annotation and was kept")
 		return agentupgrade.ReasonManifestsNotOwned
 	}

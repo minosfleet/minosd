@@ -209,6 +209,10 @@ describe("what a stopped upgrade leaves", () => {
     }
     expect(machineReasonWords("cordonKept")).toContain("may be left cordoned");
   });
+  it("a control plane left out is refused also for its kube-proxy image, unset or another", () => {
+    expect(machineReasonWords("controlPlanesFirst")).toContain("does not run the version in every component");
+    expect(machineReasonWords("controlPlanesFirst")).toContain("names another kube-proxy image or none");
+  });
   it("nothing for a machine done", () => {
     expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "done" }, "v1.14.7", "w-1", true)).toBeUndefined();
   });
