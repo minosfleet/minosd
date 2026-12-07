@@ -431,6 +431,13 @@ func (a *Access) restore(ctx context.Context, e Entry) error {
 	for k, v := range e.Body {
 		obj[k] = v
 	}
+	// A list the object did not hold (read back, an empty list is no key)
+	// is sent empty: the forced apply of this run set it, and an apply
+	// that leaves it out would keep what this run set.
+	list := map[string]string{"Role": "rules", "ClusterRole": "rules", "RoleBinding": "subjects", "ClusterRoleBinding": "subjects"}[e.Kind]
+	if _, ok := obj[list]; list != "" && !ok {
+		obj[list] = []any{}
+	}
 	doc, err := json.Marshal(obj)
 	if err != nil {
 		return err
