@@ -8,7 +8,7 @@ import (
 )
 
 // check is one read of the gates of a machine, as the apply engine reads
-// them but for the API server: the machine answers; Talos says it is running and ready (its time,
+// them: the machine answers; Talos says it is running and ready (its time,
 // network, services, static pods and its node's Ready); its kubelet is
 // running and healthy; on a control plane etcd runs there, the member list
 // holds every control plane and no learner, every member answers now with
