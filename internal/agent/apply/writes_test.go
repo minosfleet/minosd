@@ -30,6 +30,20 @@ func talosAPI(path string) bool {
 	return false
 }
 
+// syncCalls are the manifests sync's uses of the Talos client: the client
+// made from the mounted credential, aimed at one node, and closed. Its
+// reads (the Manifest resources, and the pre-checks' static pods and
+// kubelet specs) are the go-kubernetes and Talos library code it hands the
+// client's COSI state to, which only gets and lists; it calls nothing of
+// the Talos API itself.
+var syncCalls = map[string]bool{
+	"github.com/siderolabs/talos/pkg/machinery/client/config.FromBytes": true,
+	"github.com/siderolabs/talos/pkg/machinery/client.New":              true,
+	"github.com/siderolabs/talos/pkg/machinery/client.WithConfig":       true,
+	"github.com/siderolabs/talos/pkg/machinery/client.WithNode":         true,
+	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Close":  true,
+}
+
 // engineCalls are this package's uses of the Talos client: the client made
 // from the mounted credential, closed, and the one write.
 var engineCalls = map[string]string{
@@ -118,6 +132,12 @@ func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 		case module + "/internal/agent/upgrade":
 			// The upgrade engine: held to its own list of calls, its three
 			// writes in its talos.go, by TestTheEngineUsesTheListedTalosCalls.
+		case module + "/internal/agent/msync":
+			// The manifests sync, made in the manage mode only: held to
+			// syncCalls, none of which writes.
+			if !syncCalls[u.name] {
+				t.Errorf("the manifests sync's %s uses %s, which is not on its list", u.file, u.name)
+			}
 		case module + "/internal/agent/apply":
 			inEngine++
 			if _, ok := engineCalls[u.name]; !ok {
@@ -140,6 +160,15 @@ func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 		}
 		if !used {
 			t.Errorf("%s is on the engine's list and not used: the list is out of date", name)
+		}
+	}
+	for name := range syncCalls {
+		used := false
+		for _, u := range uses {
+			used = used || (u.pkg == module+"/internal/agent/msync" && u.name == name)
+		}
+		if !used {
+			t.Errorf("%s is on the sync's list and not used: the list is out of date", name)
 		}
 	}
 	if writes != 1 {
