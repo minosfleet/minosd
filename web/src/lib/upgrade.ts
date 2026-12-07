@@ -790,7 +790,7 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
     // on some Talos lines that refusal also ends the try's timer. A worker's
     // only change is its kubelet, made on a cordoned node; a control plane
     // may have failed on a static pod, before any cordon.
-    const back = `It may still run the change that could not run, with nothing left to take it back. Check what it runs, and set the image field the request changed (the API server's, controller manager's, scheduler's or kubelet's) back to ${m.fromVersion ?? "the version it ran"} with talosctl patch machineconfig.`;
+    const back = `It may still run the change that could not run, with nothing left to take it back. Check what it runs, and set the image field the request changed (the API server's, controller manager's, scheduler's or kubelet's) back to the image it ran before the request, with talosctl patch machineconfig.`;
     const check = [...t("get staticpodstatus"), ...t("service kubelet")];
     if (!drained) {
       return { says: back, commands: check };

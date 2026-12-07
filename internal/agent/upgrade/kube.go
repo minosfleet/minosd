@@ -1209,10 +1209,14 @@ type seenContainer struct {
 // its window.
 //
 // A container's signal counts only when it is this try's: a read of this
-// try found that container without a signal, or its restart count grew
-// since the first read of this try. A status that still shows an earlier
-// try of the same change (a takeover that makes the change again) is not
-// taken for this one's.
+// watch found that container without a signal, or its restart count grew
+// since this watch's first read. A status that still shows an earlier try
+// of the same change (a takeover that makes the change again) is not taken
+// for this one's. So a signal already present at this watch's first read
+// counts only when it grows: a crash at its next restart, an image signal
+// never; such a try (adopted, or made again by a takeover) waits for its
+// gates or Talos's window. The kubelet counts only after it was read in
+// another state during this watch.
 func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w *watched) string {
 	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
 	defer cancel()
@@ -1294,7 +1298,8 @@ func containerSignal(c observe.ContainerStatus, want string) string {
 // never Talos's rollback, which reboots into the other boot slot) and read
 // back. The machine ends failed in every case: rolledBackEarly when it is
 // read running and keeping the configuration from before; configChanged
-// when Talos took the apply and keeps another configuration, or when the
+// when Talos took the apply and keeps another configuration, configUnread
+// when what it keeps cannot be read, or configChanged when the
 // machine ran neither what was tried nor what was before it; an apply
 // Talos refused, whose answer was lost, or after which the machine is not
 // read running the configuration from before, is decided by
@@ -1344,8 +1349,18 @@ func (r *run) rollBackEarly(cs Configs, en *entry, ch kubeChange, rec *tried, si
 	if why != "" || !e.cfg.Images.Same(back, rec.before) {
 		return r.restoreNotHeard(cs, en, rec)
 	}
-	// Talos took the apply: what it keeps is decided, as confirm does.
-	stored, found, why := e.storedConfig(ctx, cs, en.addr)
+	return r.restoredEarly(cs, en, rec)
+}
+
+// restoredEarly ends a machine read running the configuration from before
+// its try after the agent's apply of it: what the machine keeps decides, as
+// confirm does. Keeping the configuration from before, it ends
+// rolledBackEarly; keeping another, or none since its boot, configChanged;
+// when what it keeps cannot be read, configUnread: the machine runs the
+// configuration from before, and what a reboot would bring is not known.
+func (r *run) restoredEarly(cs Configs, en *entry, rec *tried) bool {
+	e := r.e
+	stored, found, why := e.storedConfig(r.toEnd, cs, en.addr)
 	if why != "" {
 		return r.fail(en, Failed, why)
 	}
@@ -1353,7 +1368,7 @@ func (r *run) rollBackEarly(cs Configs, en *entry, ch kubeChange, rec *tried, si
 		return r.fail(en, Failed, ReasonConfigChanged)
 	}
 	e.forget(en.addr)
-	e.cfg.Log.Info("agent: upgrade: the configuration from before a field's try runs again", "machine", en.addr, "field", ch.c.name)
+	e.cfg.Log.Info("agent: upgrade: the configuration from before a field's try runs again", "machine", en.addr, "field", rec.field)
 	return r.fail(en, Failed, ReasonRolledBackEarly)
 }
 
@@ -1364,15 +1379,15 @@ func (r *run) rollBackEarly(cs Configs, en *entry, ch kubeChange, rec *tried, si
 // Talos's timer, or the apply, took the try back.
 // On Talos 1.13 and 1.14.0 a refused apply also ends the try's timer, so
 // the window cannot be trusted to take the try back. The machine read
-// running the configuration from before ends rolledBackEarly; otherwise
+// running the configuration from before at once is decided by
+// restoredEarly, on what it keeps; otherwise
 // the try's window is waited out as after a failed gate, and at its end a
 // machine still not running it ends rollbackUnconfirmed, never done.
 func (r *run) restoreNotHeard(cs Configs, en *entry, rec *tried) bool {
 	e := r.e
 	ctx := r.toEnd
 	if now, why := e.activeConfig(ctx, cs, en.addr); why == "" && e.cfg.Images.Same(now, rec.before) {
-		e.forget(en.addr)
-		return r.fail(en, Failed, ReasonRolledBackEarly)
+		return r.restoredEarly(cs, en, rec)
 	}
 	e.cfg.Log.Warn("agent: upgrade: the configuration from before a field's try was not seen applied; waiting for the try's window",
 		"machine", en.addr, "field", rec.field)
