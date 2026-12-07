@@ -511,6 +511,12 @@ message HandOverRequest {
   // The session that ends: its number and the stream of its Hello.
   uint64 epoch = 1;
   string stream = 2;
+  // The upgrade request the session runs, when the pod hands it over at a
+  // step's boundary: no step in flight, the last report taken says where
+  // it stands. The hub then gives it to the next session without waiting
+  // for it to go quiet. Empty for any other hand-over; an older agent
+  // never sets it.
+  string upgrade_request = 3;
 }
 
 message HandOverResponse {

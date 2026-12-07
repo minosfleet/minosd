@@ -825,7 +825,7 @@ func (a queries) UpdateUpgradeRequest(ctx context.Context, r store.UpgradeReques
 		StartedAt: r.StartedAt, HeardAt: r.HeardAt, EndedAt: r.EndedAt, Machines: r.Machines, ResumeAsked: r.ResumeAsked, AgentEnded: r.AgentEnded, CancelAt: r.CancelAt,
 		FrozenMachines: r.FrozenMachines, Resumed: r.Resumed, TakeoverSent: r.TakeoverSent, PauseHeld: r.PauseHeld,
 		Revision: r.Revision, RefusedBecause: r.RefusedBecause,
-		PauseAfterEachStep: r.PauseAfterEachStep, WithoutPauses: r.WithoutPauses, NextMachine: r.NextMachine, NextPart: r.NextPart, Manifests: r.Manifests, ID: r.ID}))
+		PauseAfterEachStep: r.PauseAfterEachStep, WithoutPauses: r.WithoutPauses, NextMachine: r.NextMachine, NextPart: r.NextPart, Manifests: r.Manifests, HandedOverEpoch: r.HandedOverEpoch, ID: r.ID}))
 }
 
 func (a queries) ListHeldUpgradeRequestsOfCluster(ctx context.Context, clusterID string, endedSince int64) ([]store.UpgradeRequest, error) {

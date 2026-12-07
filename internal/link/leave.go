@@ -217,7 +217,8 @@ func (s *Server) callSession(ctx context.Context, q store.Queries, id pki.AgentI
 // handOver answers a HandOver of the verified identity.
 func (s *Server) handOver(ctx context.Context, id pki.AgentIdentity, req *linkv1alpha1.HandOverRequest, remote string) (*linkv1alpha1.HandOverResponse, error) {
 	// A request that is not in the form of a hand-over changes nothing.
-	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) {
+	if req.GetEpoch() == 0 || req.GetEpoch() > math.MaxInt64 || !nameRE.MatchString(req.GetStream()) ||
+		(req.GetUpgradeRequest() != "" && !UpgradeRequestIDRE.MatchString(req.GetUpgradeRequest())) {
 		return nil, s.refusedError(ctx, RefusedRequest, id.ClusterID, remote)
 	}
 	unlock, err := s.sessions.lock(ctx, id.ClusterID)
@@ -232,13 +233,26 @@ func (s *Server) handOver(ctx context.Context, id pki.AgentIdentity, req *linkv1
 		refusal Refusal
 		fenced  bool
 	)
-	err = s.store.Read(ctx, func(q store.Queries) error {
+	check := func(q store.Queries) error {
 		var err error
 		// H0, then the epoch, the stream and the binding of the active
 		// session, all three (as H2.1 and H2.2).
 		refusal, fenced, err = activeSession(ctx, q, id, req.GetEpoch(), req.GetStream())
 		return err
-	})
+	}
+	if req.GetUpgradeRequest() == "" || s.upgrade == nil {
+		err = s.store.Read(ctx, check)
+	} else {
+		// The pod hands an upgrade request over at a step's boundary: in
+		// the same transaction as the check, the request is marked, so
+		// that the next session is given it at once (UpgradeHooks).
+		err = s.store.Write(ctx, func(q store.Queries) error {
+			if err := check(q); err != nil || refusal != "" || fenced {
+				return err
+			}
+			return s.upgrade.HandedOver(ctx, q, id.ClusterID, req.GetUpgradeRequest(), int64(req.GetEpoch()), s.now())
+		})
+	}
 	switch {
 	case err != nil:
 		return nil, s.unavailable(ctx, "the session of a hand-over could not be read", id.ClusterID, remote, err)

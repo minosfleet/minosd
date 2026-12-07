@@ -188,14 +188,16 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 				return nil, nil, nil, err
 			}
 		case server.UpgradeRunning, server.UpgradePaused:
-			if r.SentEpoch.Valid && epoch > r.SentEpoch.Int64 && upgradeQuiet(*r, now) && named {
+			if r.SentEpoch.Valid && epoch > r.SentEpoch.Int64 && (upgradeQuiet(*r, now) || upgradeHandedOver(*r)) && named {
 				// The session the run was given to ended, and this is the
 				// cluster's newest (its poll was held to the active session):
 				// it takes the run over, once the run was not heard of for two
-				// report periods (upgradeQuiet) and before its bound ran out
-				// (it would have ended above). Reports of the earlier session
-				// are refused from now on. Until it is quiet nothing is given
-				// to the new session: the request is open.
+				// report periods (upgradeQuiet), or at once when that session
+				// handed it over at a step's boundary (upgradeHandedOver), and
+				// before its bound ran out (it would have ended above).
+				// Reports of the earlier session are refused from now on.
+				// Until then nothing is given to the new session: the request
+				// is open.
 				offer, err := u.takeover(ctx, q, e, r, epoch, now)
 				if err != nil {
 					return nil, nil, nil, err
@@ -711,6 +713,40 @@ func upgradeQuiet(r store.UpgradeRequest, now time.Time) bool {
 		}
 	}
 	return !now.Before(last.Add(UpgradeTakeoverQuiet))
+}
+
+// upgradeHandedOver says that the agent of the session the request was
+// given to handed it over at a step's boundary (HandedOver): nothing of it
+// is in flight, and the last report taken says where it stands, so the
+// next session need not wait for it to go quiet.
+func upgradeHandedOver(r store.UpgradeRequest) bool {
+	return r.HandedOverEpoch.Valid && r.SentEpoch.Valid && r.HandedOverEpoch.Int64 == r.SentEpoch.Int64
+}
+
+// HandedOver marks the cluster's request, when it runs or waits paused in
+// the session of epoch, as handed over by that session's agent at a step's
+// boundary (link.UpgradeHooks). Nothing the API shows changes: the mark
+// only lets the next session be given the request at once. A request of
+// another cluster or session, not open, or not found, changes nothing.
+func (u *UpgradeLink) HandedOver(ctx context.Context, q store.Queries, clusterID, request string, epoch int64, _ time.Time) error {
+	r, err := q.GetUpgradeRequest(ctx, request)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if r.ClusterID != clusterID || !r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch {
+		return nil
+	}
+	switch server.UpgradeRequestState(r.State) {
+	case server.UpgradeRunning, server.UpgradePaused:
+	default:
+		return nil
+	}
+	r.HandedOverEpoch = sql.NullInt64{Int64: epoch, Valid: true}
+	_, err = q.UpdateUpgradeRequest(ctx, r)
+	return err
 }
 
 // upgradePauseHeld holds a report of a request taken over while paused,

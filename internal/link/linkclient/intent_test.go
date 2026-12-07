@@ -70,7 +70,7 @@ func TestAHubWithoutTheIntentCallsIsUnimplemented(t *testing.T) {
 			}
 			// A hub before the hand-over has no HandOver either: the
 			// session then ends by the hub's timeout.
-			if err := c2.HandOver(context.Background(), 1, "s1"); !errors.Is(err, ErrUnimplemented) {
+			if err := c2.HandOver(context.Background(), 1, "s1", ""); !errors.Is(err, ErrUnimplemented) {
 				t.Errorf("HandOver to an older hub: %v, want ErrUnimplemented", err)
 			}
 		})

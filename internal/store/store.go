@@ -400,6 +400,12 @@ type UpgradeRequest struct {
 	// kind talos, or before the agent reported the step. Nothing of a
 	// manifest is kept.
 	Manifests sql.NullString
+	// HandedOverEpoch is the session number of the agent that handed the
+	// request over at a step's boundary (a standby pod takes it over
+	// before a step on the machine the agent ran on); while it equals
+	// SentEpoch the next session is given the request at once. NULL for
+	// none.
+	HandedOverEpoch sql.NullInt64
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store

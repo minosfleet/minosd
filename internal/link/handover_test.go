@@ -229,7 +229,7 @@ func TestTheAgentsClientHandsTheSessionOver(t *testing.T) {
 	if _, err := c.Hello(ctx, linkclient.Hello{Stream: "s2", KeyGeneration: "k1", BufferedLow: 1}); !errors.Is(err, linkclient.ErrBusy) {
 		t.Fatalf("the next pod before the hand-over: %v, want Busy", err)
 	}
-	if err := c.HandOver(ctx, first.Epoch, "s1"); err != nil {
+	if err := c.HandOver(ctx, first.Epoch, "s1", ""); err != nil {
 		t.Fatalf("the hand-over: %v", err)
 	}
 	next, err := c.Hello(ctx, linkclient.Hello{Stream: "s2", KeyGeneration: "k1", BufferedLow: 1})
@@ -239,7 +239,7 @@ func TestTheAgentsClientHandsTheSessionOver(t *testing.T) {
 	if next.Epoch != first.Epoch+1 {
 		t.Errorf("the next pod's epoch is %d, want %d", next.Epoch, first.Epoch+1)
 	}
-	if err := c.HandOver(ctx, first.Epoch, "s1"); !errors.Is(err, linkclient.ErrFenced) {
+	if err := c.HandOver(ctx, first.Epoch, "s1", ""); !errors.Is(err, linkclient.ErrFenced) {
 		t.Errorf("the old pod's hand-over again: %v, want Fenced", err)
 	}
 }

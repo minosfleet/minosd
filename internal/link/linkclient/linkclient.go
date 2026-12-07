@@ -850,13 +850,16 @@ func (c *Client) Leave(ctx context.Context, epoch uint64, stream string) error {
 // the hub ended the session; ErrFenced that the session was not the active
 // one, and nothing changed; ErrUnimplemented that the hub has no such call
 // (an older hub), and the session ends by its timeout. It is sent once and
-// never again: the caller bounds it with ctx.
-func (c *Client) HandOver(ctx context.Context, epoch uint64, stream string) error {
+// never again: the caller bounds it with ctx. upgradeRequest, when not
+// empty, names the upgrade request the session hands over at a step's
+// boundary: the hub gives it to the next session without waiting for it to
+// go quiet.
+func (c *Client) HandOver(ctx context.Context, epoch uint64, stream, upgradeRequest string) error {
 	if _, err := c.ready(); err != nil {
 		return err
 	}
 	ctx, try := newAttempt(ctx)
-	resp, err := c.link.HandOver(ctx, connect.NewRequest(&linkv1alpha1.HandOverRequest{Epoch: epoch, Stream: stream}))
+	resp, err := c.link.HandOver(ctx, connect.NewRequest(&linkv1alpha1.HandOverRequest{Epoch: epoch, Stream: stream, UpgradeRequest: upgradeRequest}))
 	if err != nil {
 		return unimplemented(try, "hand-over", err)
 	}
