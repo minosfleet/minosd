@@ -744,6 +744,13 @@ func (r *run) windowOf(en *entry, c component) time.Duration {
 // keeps it.
 func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 	e := r.e
+	if !r.checked[ch.want] {
+		// No check of this run passed the image: nothing applies or
+		// keeps it, a try of the session taken over included.
+		e.cfg.Log.Warn("agent: upgrade: a field's change names an image this run did not check; refused",
+			"machine", en.addr, "field", ch.c.name)
+		return r.fail(en, Failed, ReasonImageRepository)
+	}
 	r.set(en, func(s *MachineStep) { s.State = ch.c.state })
 	cs, err := e.openConfigs(ctx)
 	if err != nil {

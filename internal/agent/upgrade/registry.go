@@ -143,8 +143,63 @@ func signatureReadError(err error) error {
 	switch {
 	case errors.Is(err, ocisig.ErrNoSignature):
 		return ErrNoSignature
-	case errors.Is(err, ocisig.ErrTooLarge), errors.Is(err, ocisig.ErrNotBundle):
+	case errors.Is(err, ocisig.ErrTooLarge), errors.Is(err, ocisig.ErrNotBundle), errors.Is(err, ErrResponseTooLarge):
 		return ErrSignatureForm
 	}
 	return ErrRegistryUnreachable
 }
+
+// MaxKubeResponse is the most the Kubernetes images' check reads of any
+// one answer of a registry: twice the largest it takes of a manifest, a
+// referrers list or a bundle (64 KiB each), whatever size the registry
+// says, a HEAD's included.
+const MaxKubeResponse = 128 << 10
+
+// ErrResponseTooLarge is an answer of a registry longer than its bound.
+var ErrResponseTooLarge = errors.New("upgrade: a registry's answer is longer than its bound")
+
+// boundedTransport ends every answer's body past max bytes with
+// ErrResponseTooLarge, and refuses an answer that says it is longer: the
+// bounds of the readers above it (go-containerregistry buffers a manifest
+// or a referrers list whole) hold against a registry that lies about a
+// size.
+type boundedTransport struct {
+	rt  http.RoundTripper
+	max int64
+}
+
+func (b boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := b.rt.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if req.Method != http.MethodHead && resp.ContentLength > b.max {
+		_ = resp.Body.Close()
+		return nil, ErrResponseTooLarge
+	}
+	resp.Body = &boundedBody{rc: resp.Body, left: b.max}
+	return resp, nil
+}
+
+type boundedBody struct {
+	rc   io.ReadCloser
+	left int64
+}
+
+func (b *boundedBody) Read(p []byte) (int, error) {
+	if b.left <= 0 {
+		var one [1]byte
+		if n, _ := b.rc.Read(one[:]); n > 0 {
+			return 0, ErrResponseTooLarge
+		}
+		return b.rc.Read(p)
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.rc.Read(p)
+	b.left -= int64(n)
+	return n, err
+}
+
+func (b *boundedBody) Close() error { return b.rc.Close() }

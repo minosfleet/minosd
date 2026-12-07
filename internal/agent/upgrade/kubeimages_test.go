@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -64,19 +65,121 @@ func TestEveryImageIsCheckedBeforeAnyMachine(t *testing.T) {
 	}
 }
 
-// An image the machine already names is not checked: the request sets
-// only what changes.
-func TestAnImageThatDoesNotChangeIsNotChecked(t *testing.T) {
+// An image a machine already names at the target is checked too, once:
+// at a takeover it may run under a try this session would keep, and a
+// kube-proxy field at the target is what the manifests sync rolls out.
+func TestAnImageAtItsTargetIsCheckedToo(t *testing.T) {
 	c := newKubeCluster(1, 1, k8sFrom)
 	setField(c, "10.0.0.10", "kubeProxy", "registry.k8s.io/kube-proxy:"+k8sTo)
 	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
 	if rep.End != "" {
 		t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
 	}
-	if slices.Contains(c.images, "registry.k8s.io/kube-proxy:"+k8sTo) || len(c.images) != 4 {
+	if !slices.Contains(c.images, "registry.k8s.io/kube-proxy:"+k8sTo) || len(c.images) != 5 {
 		t.Errorf("checked %v", c.images)
 	}
+	c = newKubeCluster(1, 1, k8sFrom)
+	setField(c, "10.0.0.10", "kubeProxy", "registry.k8s.io/kube-proxy:"+k8sTo)
+	c.imageWords = map[string]Reason{"registry.k8s.io/kube-proxy:" + k8sTo: ReasonImageSigner}
+	rep = kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.End != EndSignatureRefused || rep.Refused != ReasonImageSigner || len(c.tries()) != 0 {
+		t.Errorf("a kube-proxy at its target refused: end %q (%q), tries %v", rep.End, rep.Refused, c.tries())
+	}
 }
+
+// At a takeover a worker runs the target's kubelet under a try the
+// session taken over sent: the image is checked like any, and one the
+// check refuses, or of a repository it does not check, is neither kept nor
+// tried again.
+func TestATakeoverKeepsNoImageUnchecked(t *testing.T) {
+	for _, tc := range []struct {
+		name, image string
+		words       map[string]Reason
+		end         End
+		refused     Reason
+	}{
+		{"a signature refused", "ghcr.io/siderolabs/kubelet:" + k8sTo, map[string]Reason{"ghcr.io/siderolabs/kubelet:" + k8sTo: ReasonImageSigInvalid}, EndSignatureRefused, ReasonImageSigInvalid},
+		{"a mirror", "mirror.example:5000/siderolabs/kubelet:" + k8sTo, nil, EndRefused, ReasonImageRepository},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKubeCluster(1, 1, k8sFrom)
+			setK8s(c, "10.0.0.10", k8sTo)
+			w := c.m("10.0.1.10")
+			w.kc.prev = maps.Clone(w.kc.active)
+			w.kc.active["kubelet"] = tc.image
+			w.kc.rollbackAt = c.clock.Add(DefaultWorkerWindow)
+			w.kc.version++
+			w.kc.run(w, c.clock)
+			c.imageWords = tc.words
+			r := kreq(k8sTo)
+			r.Last = []MachineStep{{Machine: "10.0.0.10", ControlPlane: true, State: AlreadyAt}, {Machine: "10.0.1.10", State: Pending}}
+			rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+			if rep.End != tc.end || rep.Refused != tc.refused {
+				t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
+			}
+			if got := w.kc.stored["kubelet"]; imageVersion(got) != k8sFrom || len(c.tries()) != 0 || len(c.written("keep")) != 0 {
+				t.Errorf("the worker keeps %q; tries %v, keeps %v", got, c.tries(), c.written("keep"))
+			}
+		})
+	}
+}
+
+// change applies no image the run did not check, whatever the plan
+// said: the machine fails with nothing tried; a checked image is tried.
+func TestAChangeTakesOnlyACheckedImage(t *testing.T) {
+	for _, checked := range []bool{false, true} {
+		c := newKubeCluster(1, 1, k8sFrom)
+		setK8s(c, "10.0.0.10", k8sTo)
+		e := kubeEngine(t, c, "10.0.1.10")
+		r := &run{e: e, req: kreq(k8sTo), toEnd: context.Background()}
+		r.entries, _ = e.members(context.Background(), ft{c}, nil)
+		var en *entry
+		for _, x := range r.entries {
+			if x.addr == "10.0.1.10" {
+				en = x
+			}
+		}
+		want := "ghcr.io/siderolabs/kubelet:" + k8sTo
+		en.kube = []kubeChange{{c: compKubelet, from: "ghcr.io/siderolabs/kubelet:" + k8sFrom, want: want}}
+		r.checked = map[string]bool{want: checked}
+		ok := r.change(context.Background(), en, en.kube[0])
+		tried := c.triedTimes("10.0.1.10", "kubelet")
+		switch {
+		case !checked && (ok || en.step.State != Failed || en.step.Reason != ReasonImageRepository || tried != 0):
+			t.Errorf("unchecked: ok %v, %s/%s, tried %d", ok, en.step.State, en.step.Reason, tried)
+		case checked && tried != 1:
+			t.Errorf("checked: ok %v, %s/%s, tried %d", ok, en.step.State, en.step.Reason, tried)
+		}
+	}
+}
+
+// A call-off while a registry does not answer ends the check canceled,
+// not imageRegistryUnreachable.
+func TestACallOffDuringTheCheckIsCanceled(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
+		cfg.KubeImages = checkFunc(func(_ context.Context, image string) (string, Reason) {
+			c.mu.Lock()
+			c.images = append(c.images, image)
+			c.mu.Unlock()
+			cancel()
+			return "", ReasonImageRegistry
+		})
+	})
+	rep := e.Run(ctx, kreq(k8sTo), Control{})
+	if rep.Refused != ReasonCanceled || len(c.images) != 1 {
+		t.Fatalf("end %q (%q), checked %d", rep.End, rep.Refused, len(c.images))
+	}
+	if len(c.tries()) != 0 {
+		t.Errorf("tries %v", c.tries())
+	}
+}
+
+type checkFunc func(context.Context, string) (string, Reason)
+
+func (f checkFunc) Check(ctx context.Context, image string) (string, Reason) { return f(ctx, image) }
 
 // Each word of the check refuses the whole request before any machine
 // changes, with its end, named on the first machine whose change sets the

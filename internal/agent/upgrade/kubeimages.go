@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+
 	"github.com/minosfleet/minosd/internal/agent/signature"
 )
 
@@ -89,9 +91,29 @@ type kubeImages struct {
 
 // NewKubeImages returns the agent's ImageChecker: the registries read
 // through rt (nil for go-containerregistry's default), anonymously, the
-// signatures checked by v.
+// signatures checked by v. Without v there is none: the engine then
+// refuses every Kubernetes request.
 func NewKubeImages(rt http.RoundTripper, v KubeVerifier) ImageChecker {
-	return &kubeImages{reg: NewRegistry(rt).(*registry), v: v, maxBundles: DefaultMaxBundles}
+	if v == nil {
+		return nil
+	}
+	if rt == nil {
+		rt = remote.DefaultTransport
+	}
+	reg := NewRegistry(boundedTransport{rt: rt, max: MaxKubeResponse}).(*registry)
+	return &kubeImages{reg: reg, v: v, maxBundles: DefaultMaxBundles}
+}
+
+// Wiring says what the checker checks with: its signature verifier, and
+// whether it reads the registries through the agent's registry reader with
+// every answer bounded. The command's tests hold the wiring to it.
+func (k *kubeImages) Wiring() (KubeVerifier, bool) {
+	r, ok := k.reg.(*registry)
+	if !ok {
+		return k.v, false
+	}
+	_, bounded := r.transport.(boundedTransport)
+	return k.v, bounded
 }
 
 func (k *kubeImages) Check(ctx context.Context, image string) (string, Reason) {
@@ -177,35 +199,38 @@ func imageReason(word string) Reason {
 }
 
 // kubeImages checks, before any machine changes, every image the plan's
-// changes set: each once, in the order the machines and their fields
-// come. The first that does not pass refuses the request, named on the
-// first machine whose change sets it. The log names the field, the
-// machine and the word, never the image: its registry and repository come
-// from the machine's configuration (a private registry's name, for one).
+// changes name: each distinct one once, in the order the machines and
+// their fields come, also a field already at its target. At a takeover the
+// field may run the target under a try of the session taken over, which
+// this session would keep, and a kube-proxy field at the target is what
+// the manifests sync rolls into the DaemonSet. The first that does not
+// pass refuses the request, named on the first machine that names it. The
+// images that passed are kept on the run: change applies no other. The log
+// names the field, the machine and the word, never the image: its registry
+// and repository come from the machine's configuration (a private
+// registry's name, for one).
 func (r *run) kubeImages(ctx context.Context) (*entry, Reason) {
 	e := r.e
-	checked := map[string]bool{}
+	r.checked = map[string]bool{}
 	for _, en := range r.entries {
 		for _, ch := range en.kube {
-			if ch.from == ch.want {
-				continue
-			}
 			if repo, _, _, ok := splitImage(ch.want); !ok || repo != signedRepository[ch.c.name] {
 				e.cfg.Log.Warn("agent: upgrade: an image of the Kubernetes upgrade is not of a repository whose signatures the agent checks",
 					"machine", en.addr, "field", ch.c.name, "reason", string(ReasonImageRepository))
 				return en, ReasonImageRepository
 			}
-			if checked[ch.want] {
+			if r.checked[ch.want] {
 				continue
 			}
 			digest, why := e.checkImage(ctx, ch.want)
 			if why != "" {
+				why = r.calledOffOr(ctx, why)
 				e.cfg.Log.Warn("agent: upgrade: an image of the Kubernetes upgrade did not pass its signature check",
 					"machine", en.addr, "field", ch.c.name, "reason", string(why))
 				return en, why
 			}
 			e.cfg.Log.Info("agent: upgrade: an image's signature was checked", "field", ch.c.name, "version", r.req.ToVersion, "digest", digest)
-			checked[ch.want] = true
+			r.checked[ch.want] = true
 		}
 	}
 	return nil, ""
