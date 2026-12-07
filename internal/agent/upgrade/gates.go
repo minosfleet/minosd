@@ -2,16 +2,27 @@ package upgrade
 
 import (
 	"context"
+	"errors"
 	"strings"
 )
 
 // check is one read of the gates of a machine, as the apply engine reads
-// them: the machine answers; Talos says it is running and ready (its time,
+// them but for the API server: the machine answers; Talos says it is running and ready (its time,
 // network, services, static pods and its node's Ready); its kubelet is
 // running and healthy; on a control plane etcd runs there, the member list
 // holds every control plane and no learner, every member answers now with
-// a leader, no error and no alarm, and the API server's pod is Ready. Only
-// whether it passed comes back, never what Talos said.
+// a leader, no error and no alarm, and the API server answers.
+//
+// The API server passes only when it answers 200 to /readyz, asked now at
+// the machine's own address and the port its configuration gives
+// (apiServerReady). Talos's StaticPodStatus is no proof that it runs:
+// Talos keeps the last status it read when its read through the kubelet
+// fails, and that read fails while the API server is down (the kubelet
+// asks the API server whether machined may read it), so a status can stay
+// Ready over an API server that is gone. The status's Ready is kept as a
+// condition that can only refuse: a pod it says is not Ready, or none,
+// fails the gate. Only whether it passed comes back, never what Talos or
+// the API server said.
 func (e *Engine) check(ctx context.Context, t Talos, en *entry, cps []*entry) bool {
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
@@ -47,12 +58,65 @@ func (e *Engine) check(ctx context.Context, t Talos, en *entry, cps []*entry) bo
 	if err != nil {
 		return false
 	}
+	ready := false
 	for _, p := range pods {
 		if strings.HasPrefix(p.ID, "kube-system/kube-apiserver-") && p.Ready {
-			return true
+			ready = true
 		}
 	}
-	return false
+	return ready && e.apiServerReady(rctx, t, en)
+}
+
+// apiServerReady asks the control plane's API server at the machine's
+// own address (en.addr, its node IP) and the port of its configuration
+// whether it is ready: true only for an answer 200. A port that cannot be
+// read fails, as does every answer that is not 200. The log says the
+// class of a failure when it changes, never the answer's body.
+func (e *Engine) apiServerReady(ctx context.Context, t Talos, en *entry) bool {
+	port, err := t.APIServerPort(ctx, en.addr)
+	if err != nil {
+		e.saidAPIServer(en.addr, "portUnread")
+		return false
+	}
+	actx, cancel := context.WithTimeout(ctx, e.cfg.ReadyzTimeout)
+	defer cancel()
+	if err := e.cfg.APIServer.Ready(actx, en.addr, port); err != nil {
+		class := "unknown"
+		var c interface{ Class() string }
+		if errors.As(err, &c) {
+			class = c.Class()
+		}
+		e.saidAPIServer(en.addr, class)
+		return false
+	}
+	e.saidAPIServer(en.addr, "")
+	return true
+}
+
+// maxAPISaid bounds the classes kept for the log: more addresses than a
+// cluster has control planes only after machines were replaced.
+const maxAPISaid = 64
+
+// saidAPIServer logs the class of a control plane's API server's answer
+// ("" for ready) when it differs from the last one logged for that
+// address. A first ready is not logged.
+func (e *Engine) saidAPIServer(addr, class string) {
+	e.apiMu.Lock()
+	last, seen := e.apiSaid[addr]
+	if seen && last == class || !seen && class == "" {
+		e.apiMu.Unlock()
+		return
+	}
+	if e.apiSaid == nil || len(e.apiSaid) >= maxAPISaid {
+		e.apiSaid = map[string]string{}
+	}
+	e.apiSaid[addr] = class
+	e.apiMu.Unlock()
+	if class == "" {
+		e.cfg.Log.Info("upgrade: a control plane's API server answers ready again", "machine", addr)
+		return
+	}
+	e.cfg.Log.Info("upgrade: a control plane's API server does not answer ready", "machine", addr, "class", class)
 }
 
 // etcdGate is etcd as a control plane may be upgraded with it, read through

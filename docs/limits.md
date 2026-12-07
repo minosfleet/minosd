@@ -127,6 +127,18 @@ built.
   with `talosctl patch machineconfig`.
   That path is held by tests only, not tried on a stand
   ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)).
+- **The upgrade gates ask each control plane's API server at its node
+  IP.** An egress policy or a host firewall that keeps the agent's pod
+  from the control planes' API server port makes every control plane fail
+  its gates, and so does an API server bound, through its extra arguments
+  (`bind-address`, `secure-port`), to another address or port than the
+  machine's node IP and the port of its configuration: every upgrade
+  request then stops before its first machine (`notHealthyBefore`), and
+  one already running stops at its next gate. The agent's log names the
+  class (`refused`, `timeout`, `tls`, a status code). Allow the agent's
+  pod to reach every control plane's node IP on that port
+  ([upgrade requests](agent.md#upgrade-requests)). The apply engine's
+  gates still read the API server from Talos's status of its static pod.
 - **No cluster creation and no SideroLink.** Both come later
   ([ADR-0009](adr/0009-first-release-observes.md),
   [ADR-0011](adr/0011-sidero-link.md)).

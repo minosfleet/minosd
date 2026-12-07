@@ -105,3 +105,7 @@ Later: 2026-12-07, a try whose component reads a terminal signal of a
 closed list is taken back at once by an apply of the configuration from
 before, without a reboot
 ([ADR-0117](0117-kubernetes-early-rollback.md)).
+
+Later: 2026-12-07, the gates, the confirmation's included, ask each
+control plane's API server for `/readyz` at its node IP; the static pods'
+status can only refuse ([ADR-0118](0118-apiserver-gate-readyz.md)).

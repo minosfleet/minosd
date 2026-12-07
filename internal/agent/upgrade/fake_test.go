@@ -103,6 +103,13 @@ type fm struct {
 	kubeletSeq   []string
 	kubeletReads int
 	kubeletAt    time.Time
+	// Its API server: the port its configuration gives (0: Talos's
+	// default), whether that cannot be read, and what /readyz answers
+	// (0: 200; a status code otherwise; -1: the connection is refused).
+	apiPort      int
+	apiPortFails bool
+	readyz       int
+	apiDownAfter bool // its API server refuses after the machine's reboot
 }
 
 type targetReads struct {
@@ -158,6 +165,8 @@ type cluster struct {
 	imageBounds []time.Duration
 	imageWords  map[string]Reason
 	imageDown   int
+	// readyzAsked are the API servers asked, "addr:port", in order.
+	readyzAsked []string
 }
 
 func newCluster(cps, workers int) *cluster {
@@ -385,6 +394,48 @@ func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticP
 		pods = append(pods, pod("scheduler", "kube-scheduler", sch))
 	}
 	return pods, nil
+}
+
+func (t ft) APIServerPort(_ context.Context, node string) (int, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	if m == nil || !t.up(m) || m.apiPortFails {
+		return 0, errFake
+	}
+	if m.apiPort == 0 {
+		return 6443, nil
+	}
+	return m.apiPort, nil
+}
+
+// fa is the fake cluster's API servers: each answers /readyz at its
+// machine's address and port as the machine says, and is down when the
+// machine does not answer.
+type fa struct{ c *cluster }
+
+// classErr is an answer that is not 200, with its class.
+type classErr string
+
+func (e classErr) Error() string { return "fake: " + string(e) }
+func (e classErr) Class() string { return string(e) }
+
+func (a fa) Ready(_ context.Context, addr string, port int) error {
+	a.c.mu.Lock()
+	defer a.c.mu.Unlock()
+	a.c.readyzAsked = append(a.c.readyzAsked, fmt.Sprintf("%s:%d", addr, port))
+	m := a.c.m(addr)
+	want := 6443
+	if m != nil && m.apiPort != 0 {
+		want = m.apiPort
+	}
+	switch {
+	case m == nil || !m.cp || port != want || !(ft{a.c}).up(m) || m.readyz < 0 || m.apiDownAfter && m.boot > 1:
+		return classErr("refused")
+	case m.readyz > 0 && m.readyz != 200:
+		return classErr(fmt.Sprintf("status %d", m.readyz))
+	}
+	return nil
 }
 
 func (t ft) KubeletImage(_ context.Context, node string) (string, error) {
@@ -649,6 +700,7 @@ func engine(t *testing.T, c *cluster, own string, edit ...func(*Config)) *Engine
 		Registry:   fr{c},
 		Verifier:   fv{c},
 		APIAnswers: func(context.Context) error { return nil },
+		APIServer:  fa{c},
 		Own:        own,
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now:        c.now,

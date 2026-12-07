@@ -287,9 +287,23 @@ Each release upgrades in place from the previous one. Every version has
   the word reaches `refusedBecause` only when nothing had changed, and is
   otherwise in the agent's log). The upgrade targets' `notChecked`
   `imageSignatures` is now the agent's.
+- The gates of an upgrade request no longer take a control plane's API
+  server as up because Talos's status of its static pod says Ready: Talos
+  keeps that status when it cannot read a new one, which happens while
+  the API server is down. The manage agent now asks the API server itself,
+  `GET /readyz` at the machine's node IP and the port of its
+  configuration, with its service account token and the cluster CA; only
+  a 200 passes, and the status can still refuse. Its log names the class
+  of an answer that is not ready (`refused`, `timeout`, `tls`, a status
+  code), never what the server sent.
 
 ### Upgrade notes
 
+- The manage agent's pod must reach every control plane's node IP on the
+  API server's port (6443 unless the configuration says otherwise) for
+  its upgrade gates; an egress policy or a host firewall that blocks it
+  stops every upgrade request before its first machine
+  (`notHealthyBefore`).
 - The manage agent's pod must reach `registry.k8s.io` (which redirects
   to Google's Artifact Registry) and `ghcr.io` anonymously over HTTPS for
   a Kubernetes upgrade request; an egress list that does not allow them

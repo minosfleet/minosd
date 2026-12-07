@@ -17,6 +17,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/msync"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agent/readyz"
 	"github.com/minosfleet/minosd/internal/agent/run"
 	"github.com/minosfleet/minosd/internal/agent/signature"
 	"github.com/minosfleet/minosd/internal/agent/upgrade"
@@ -62,7 +63,11 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 			return nil, err
 		}
 	}
-	u.cfg, err = upgradeConfig(n, checker, func(ctx context.Context) error {
+	api, err := readyz.InCluster()
+	if err != nil {
+		return nil, err
+	}
+	u.cfg, err = upgradeConfig(n, checker, api, func(ctx context.Context) error {
 		// One authenticated request as the agent's account: its own Lease,
 		// which its Role lets it read.
 		_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
@@ -76,11 +81,11 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 }
 
 // upgradeConfig is the engine's configuration as the command makes it,
-// from what only a pod has: the nodes, the installer's signature checker
-// and the Kubernetes API's
+// from what only a pod has: the nodes, the installer's signature checker,
+// the read of a control plane's API server and the Kubernetes API's
 // answer. The Kubernetes images' checker is made here, of the built-in
 // root, so that what the command runs is what its tests read.
-func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, answers func(context.Context) error, manifests upgrade.Manifests, log *slog.Logger) (upgrade.Config, error) {
+func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, api upgrade.APIServer, answers func(context.Context) error, manifests upgrade.Manifests, log *slog.Logger) (upgrade.Config, error) {
 	kubeChecker, err := signature.NewKube()
 	if err != nil {
 		return upgrade.Config{}, err
@@ -89,10 +94,13 @@ func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, answers func(conte
 		Open: func(ctx context.Context) (upgrade.Talos, error) {
 			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "")
 		},
-		Nodes:       n,
-		Registry:    upgrade.NewRegistry(nil),
-		Verifier:    checker,
-		APIAnswers:  answers,
+		Nodes:      n,
+		Registry:   upgrade.NewRegistry(nil),
+		Verifier:   checker,
+		APIAnswers: answers,
+		// A control plane's API server is asked at its machine's address
+		// (readyz, the gates).
+		APIServer:   api,
 		Log:         log,
 		MaxMachines: run.MaxMachines,
 		// A Kubernetes upgrade changes a machine's configuration through

@@ -60,9 +60,14 @@ func TestTheKubernetesConfigsUseTheApplyModes(t *testing.T) {
 // configurations through the apply engine's client and its images through
 // the apply engine's builder.
 func TestTheUpgradeConfigReachesConfigurations(t *testing.T) {
-	cfg, err := upgradeConfig(nil, nil, nil, nil, nil)
+	api := &stubAPIServer{}
+	cfg, err := upgradeConfig(nil, nil, api, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The gates ask a control plane's API server through the read given.
+	if cfg.APIServer != upgrade.APIServer(api) {
+		t.Errorf("the API servers' read %T is not the one given", cfg.APIServer)
 	}
 	if cfg.OpenConfigs == nil {
 		t.Error("no way to a machine's configuration: a Kubernetes upgrade cannot run")

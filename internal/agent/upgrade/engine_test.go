@@ -543,14 +543,15 @@ func TestTheFromVersionIsAReleaseOrNothing(t *testing.T) {
 func TestNewRefusesAnIncompleteConfiguration(t *testing.T) {
 	c := newCluster(1, 1)
 	for name, edit := range map[string]func(*Config){
-		"no nodes":    func(cfg *Config) { cfg.Nodes = nil },
-		"no verifier": func(cfg *Config) { cfg.Verifier = nil },
-		"no registry": func(cfg *Config) { cfg.Registry = nil },
-		"no own":      func(cfg *Config) { cfg.Own = "" },
-		"an own name": func(cfg *Config) { cfg.Own = "node-1" },
+		"no nodes":             func(cfg *Config) { cfg.Nodes = nil },
+		"no verifier":          func(cfg *Config) { cfg.Verifier = nil },
+		"no registry":          func(cfg *Config) { cfg.Registry = nil },
+		"no own":               func(cfg *Config) { cfg.Own = "" },
+		"an own name":          func(cfg *Config) { cfg.Own = "node-1" },
+		"no API servers' read": func(cfg *Config) { cfg.APIServer = nil },
 	} {
 		cfg := Config{Open: func(context.Context) (Talos, error) { return ft{c}, nil }, Nodes: fn{c}, Registry: fr{c}, Verifier: fv{c},
-			APIAnswers: func(context.Context) error { return nil }, Own: "10.0.0.10", Log: engine(t, c, "10.0.0.10").cfg.Log}
+			APIAnswers: func(context.Context) error { return nil }, APIServer: fa{c}, Own: "10.0.0.10", Log: engine(t, c, "10.0.0.10").cfg.Log}
 		edit(&cfg)
 		if _, err := New(cfg); err == nil {
 			t.Errorf("%s: taken", name)
