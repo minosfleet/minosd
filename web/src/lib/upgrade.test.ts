@@ -20,6 +20,7 @@ import {
   machineMark,
   machineReasonWords,
   manifestsLeft,
+  manifestsMark,
   notCheckedRow,
   pausedWords,
   pausesOf,
@@ -225,10 +226,21 @@ describe("Kubernetes", () => {
     expect(controlPlanesLeftOut(ms, ["mc-3", "mc-2"], "v1.37.2")).toEqual([]);
   });
   it("a request done by an agent that did not sync leaves the manifests, with the command only for a version fit for it; nothing for Talos or a synced request", () => {
-    expect(manifestsLeft({ kind: "kubernetes", toVersion: "v1.37.2" })?.command).toBe("talosctl upgrade-k8s --to v1.37.2");
-    expect(manifestsLeft({ kind: "kubernetes", toVersion: "v1.37.2", manifests: { state: "done" } })).toBeUndefined();
-    expect(manifestsLeft({ kind: "kubernetes", toVersion: "v1.37.2\nrm" })?.command).toBeUndefined();
-    expect(manifestsLeft({ kind: "talos", toVersion: "v1.14.7" })).toBeUndefined();
+    expect(manifestsLeft({ kind: "kubernetes", state: "done", toVersion: "v1.37.2" })?.command).toBe("talosctl upgrade-k8s --to v1.37.2");
+    expect(manifestsLeft({ kind: "kubernetes", state: "done", toVersion: "v1.37.2", manifests: { state: "done" } })).toBeUndefined();
+    expect(manifestsLeft({ kind: "kubernetes", state: "done", toVersion: "v1.37.2\nrm" })?.command).toBeUndefined();
+    expect(manifestsLeft({ kind: "talos", state: "done", toVersion: "v1.14.7" })).toBeUndefined();
+    // A request still running, or stopped before every machine, leaves nothing of the manifests yet.
+    expect(manifestsLeft({ kind: "kubernetes", state: "running", toVersion: "v1.37.2" })).toBeUndefined();
+    expect(manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2", manifests: { state: "skipped", reason: "halted" } })).toBeUndefined();
+  });
+  it("a failed sync of the manifests says why and how to finish", () => {
+    const f = manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2", manifests: { state: "failed", reason: "manifestsNotReady" } });
+    expect(f?.command).toBe("talosctl upgrade-k8s --to v1.37.2");
+    expect(f?.says).toContain("the bootstrap manifests were not ready in time");
+    expect(manifestsMark("syncingManifests")).toEqual(["acc", "syncing"]);
+    expect(manifestsMark("failed")).toEqual(["crit", "failed"]);
+    expect(manifestsMark("done")).toEqual(["ok", "synced"]);
   });
 });
 
