@@ -418,6 +418,9 @@ describe("the steps of a machine", () => {
     expect(line(machineChips(cp2, r))).toBe("pull:done apiserver:done controller-manager:done scheduler:done kube-proxy field:done kubelet:now");
     expect(machineState(cp1, r).word).toBe("waits for kubelet");
     expect(machineState(cp3, r).word).toBe("waits for kubelet");
+    const paused = req("kubernetes", [cp1, cp2, cp3], { state: "paused" });
+    expect(liveMachines(paused)).toEqual([]);
+    expect(machineState(cp2, paused)).toEqual({ tone: "off", word: "waits for kubelet", live: false });
   });
 
   it("a control plane whose kube-proxy field is done while another is at work waits for its kubelet: not at work, its kubelet still to come, not named", () => {

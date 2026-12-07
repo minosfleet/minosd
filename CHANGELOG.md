@@ -31,8 +31,8 @@ Each release upgrades in place from the previous one. Every version has
   showed the steps going back after every control plane had moved its
   static pods. Its kubelet's turn has a state of its own,
   `preparingKubelet`, so the page marks the control plane the agent is at
-  work on and shows the others waiting for their kubelet. A field Talos
-  rolled back and the agent tries again is said again.
+  work on and shows the others waiting for their kubelet. A field found
+  changed back in that turn and tried again is said again.
 - An upgrade request called off while Talos pulls the installer, or while
   a machine's node is cordoned, now ends `canceled`, not `failed` with
   `pullFailed` or `cordonFailed`. A cordon whose answer the call-off cut
@@ -46,6 +46,8 @@ Each release upgrades in place from the previous one. Every version has
 - A machine's upgrade state gains the value `preparingKubelet`. Upgrade
   the hub before its agents: a hub before this one refuses a report that
   carries it (the agent takes the hub's image, so this is the usual order).
+  With an older hub a Kubernetes request stops after the control planes'
+  static pods, before any kubelet: cancel it and upgrade the hub.
 
 ## 0.2.0-alpha.8
 
