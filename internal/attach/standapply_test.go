@@ -192,6 +192,9 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		if _, err := a.kubectl(ctx, nil, "--namespace", Namespace, "delete", "rolebinding,role", "minosd-agent-manage", "--ignore-not-found"); err != nil {
 			return err
 		}
+		if _, err := a.kubectl(ctx, nil, "--namespace", OutsideNamespace, "delete", "rolebinding,role", "minosd-agent-manage", "--ignore-not-found"); err != nil {
+			return err
+		}
 		if _, err := a.kubectl(ctx, nil, "delete", "clusterrolebinding,clusterrole", "minosd-agent-manage", "--ignore-not-found"); err != nil {
 			return err
 		}
