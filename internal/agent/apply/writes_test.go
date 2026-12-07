@@ -39,17 +39,15 @@ func talosAPI(path string) bool {
 var syncCalls = map[string]bool{
 	"github.com/siderolabs/talos/pkg/machinery/client/config.FromBytes": true,
 	"github.com/siderolabs/talos/pkg/machinery/client.New":              true,
-	"github.com/siderolabs/talos/pkg/machinery/client.WithConfig":       true,
 	"github.com/siderolabs/talos/pkg/machinery/client.WithNode":         true,
 	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Close":  true,
 }
 
 // engineCalls are this package's uses of the Talos client: the client made
-// from the mounted credential, closed, and the one write.
+// from the mounted credential (its options are observe.ClientOptions,
+// reviewed with the observe reads), closed, and the one write.
 var engineCalls = map[string]string{
 	"github.com/siderolabs/talos/pkg/machinery/client/config.FromBytes":                               "parses the credential",
-	"github.com/siderolabs/talos/pkg/machinery/client.WithConfig":                                     "an option",
-	"github.com/siderolabs/talos/pkg/machinery/client.WithContextName":                                "an option",
 	"github.com/siderolabs/talos/pkg/machinery/client.New":                                            "makes the client",
 	"github.com/siderolabs/talos/pkg/machinery/client.WithNode":                                       "names the machine",
 	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Close":                                "closes it",

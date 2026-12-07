@@ -97,6 +97,27 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
   which reads no components at all: the hub then shows only etcd and the
   kubelet, and says the agent is older than the hub
   ([ADR-0063](adr/0063-system-components.md)).
+- **It reaches Talos without the cluster's DNS once it has learned
+  where the control planes are.** The credential Talos mounts into the
+  pod names the Talos API by the Service `talos.default`, which only the
+  cluster's DNS resolves. Each pod of the agent, whether or not it holds
+  the Lease, reads the control planes' addresses from Talos at its start
+  and every three minutes (every 30 seconds while it knows none), and the
+  pod that reports also from each pass: the members whose machine type is
+  `controlplane` or `init`, workers never, or, when discovery is off and
+  the members name no control plane, the API servers' addresses Talos
+  holds (`Endpoints.kubernetes.talos.dev` `kube-apiserver` in the
+  namespace `controlplane`). Every Talos client of the agent then dials
+  `talos.default` and those addresses (at most 32) at port 50000; Talos
+  verifies each by the cluster's CA, as it does the Service's name, because
+  Talos puts a machine's addresses into its API certificate. A read that
+  fails or finds none keeps what was learned. The addresses stay in the
+  pod's memory: nothing is written, the credential's Secret least of all
+  (Talos rewrites it when its endpoints differ). This needs no new right
+  and sends nothing new; the agent's reads stay reads
+  ([ADR-0119](adr/0119-talos-without-cluster-dns.md)). A pod that starts
+  while the cluster's DNS is already down knows no address yet and waits
+  for DNS, as before.
 - **It reports etcd's own status** on each control plane: its version,
   its member id, how many errors it reports (a count, never their text)
   and whether it knows a leader. The hub shows a member healthy from these
@@ -1214,7 +1235,8 @@ observe image says neither and takes no offer of either kind.
   `applyRefused`; a lost answer whose outcome is not seen ends
   `rollbackNotSeen`. A read of a machine's configuration that fails is
   read again for up to a minute (a drain of a control plane can take the
-  cluster's DNS, and with it the agent's way to Talos, away for seconds)
+  cluster's DNS away for seconds, and with it the agent's way to Talos
+  when the agent has not yet learned the control planes' addresses)
   before the machine ends `configUnread`.
 - **An early rollback.** While a try is pending, each read of its gates
   first reads Talos for a terminal signal of the changed component, from a
@@ -1431,8 +1453,9 @@ etcd members and configuration.
 ## How it starts
 
 1. **The Lease.** The agent takes the Lease `minosd-agent` and renews it
-   every 4 seconds. A pod that does not hold it reads nothing and sends
-   nothing. A holder that could not renew for 20 seconds stops working;
+   every 4 seconds. A pod that does not hold it sends nothing and reads
+   only the control planes' addresses from Talos (see
+   [what it may do](#what-it-may-do)). A holder that could not renew for 20 seconds stops working;
    another pod takes the Lease after it saw it unchanged for 30 seconds.
    On an orderly end the agent gives the Lease up, after its work has
    ended. A Lease that someone else wrote with a longer duration and does
@@ -1462,7 +1485,7 @@ etcd members and configuration.
 |---|---|
 | a session | reads the cluster and sends a snapshot from its first chunk, each chunk after the answer to the one before; then one every period. A snapshot read before the session is not sent in it. When the session says the hub takes numbered snapshots, each read takes the next position of the stream, so that a late copy of an older snapshot cannot take the hub's view back; otherwise every snapshot stands at position 0 |
 | a session that tells a position beyond everything the agent sent on its stream | logs an alert (someone else wrote on the stream with the agent's certificate), starts a new stream, sends a snapshot |
-| `Busy` | waits, between a few seconds and 30, and says `Hello` again. Another stream holds the session: another pod, or this one before it started again, for up to 90 seconds |
+| `Busy` | waits, between a few seconds and 10, and says `Hello` again. Another stream holds the session: another pod, or this one before it started again, for up to 90 seconds |
 | `ChunkAck` of the last chunk | the snapshot is published; the next pass is due a period after this one began |
 | no answer, `unavailable`, `overload` | sends the same snapshot again from the chunk whose answer did not come, after a pause; after a period the cluster is read anew |
 | `NeedSnapshot` for the order of the chunks | sends the same snapshot from its first chunk, once at once, then with pauses |

@@ -31,6 +31,8 @@ import (
 	"k8s.io/klog/v2"
 	crclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
 // Config is what New needs.
@@ -38,6 +40,9 @@ type Config struct {
 	// TalosConfig is the path of the Talos credential the cluster mounts
 	// into the agent's pod.
 	TalosConfig string
+	// TalosEndpoints are the control planes' addresses the agent learned,
+	// dialled beside the credential's own endpoints; nil for none.
+	TalosEndpoints *observe.TalosEndpoints
 	// Kube is the agent's in-cluster configuration of the Kubernetes API.
 	Kube *rest.Config
 	Log  *slog.Logger
@@ -71,7 +76,7 @@ func New(cfg Config) (*Syncer, error) {
 	}
 	s := &Syncer{log: cfg.Log}
 	s.read = func(ctx context.Context, node string) ([]*unstructured.Unstructured, error) {
-		c, err := openTalos(ctx, cfg.TalosConfig)
+		c, err := openTalos(ctx, cfg.TalosConfig, cfg.TalosEndpoints)
 		if err != nil {
 			return nil, err
 		}
@@ -106,7 +111,7 @@ func New(cfg Config) (*Syncer, error) {
 	}
 	s.manager = func(ctx context.Context) (Manager, error) { return newManager(kube, cfg.Log) }
 	s.checks = func(ctx context.Context, path *upgrade.Path, cps, workers []string) error {
-		c, err := openTalos(ctx, cfg.TalosConfig)
+		c, err := openTalos(ctx, cfg.TalosConfig, cfg.TalosEndpoints)
 		if err != nil {
 			return err
 		}
@@ -175,9 +180,10 @@ func (r withGet) Get(ctx context.Context, m fluxobj.ObjMetadata) (*unstructured.
 	return o, nil
 }
 
-// openTalos is a Talos client of the mounted credential; its errors say
-// nothing of the file.
-func openTalos(ctx context.Context, path string) (*client.Client, error) {
+// openTalos is a Talos client of the mounted credential, through the
+// endpoints every Talos client of the agent uses (observe.ClientOptions);
+// its errors say nothing of the file.
+func openTalos(ctx context.Context, path string, learned *observe.TalosEndpoints) (*client.Client, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, errors.New("msync: the Talos credential cannot be read")
@@ -186,7 +192,7 @@ func openTalos(ctx context.Context, path string) (*client.Client, error) {
 	if err != nil {
 		return nil, errors.New("msync: the Talos credential file is not a talosconfig")
 	}
-	c, err := client.New(ctx, client.WithConfig(tc))
+	c, err := client.New(ctx, observe.ClientOptions(tc, "", learned)...)
 	if err != nil {
 		return nil, errors.New("msync: no Talos client can be made from the credential file")
 	}

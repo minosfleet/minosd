@@ -157,8 +157,8 @@ It depends on how there came to be two.
   only one of the two writes, and the other reads the winner's key.
   *Built* ([what the agent observes](design/agent-observe.md#the-digest-key)).
   The agent holds the Lease `minosd-system/minosd-agent` while it works:
-  a second pod waits, reads nothing and sends nothing, and says so in its
-  log. If two still reached the hub at once, the hub gives the cluster's
+  a second pod waits, sends nothing, reads only the control planes'
+  addresses from Talos, and says in its log that it waits. If two still reached the hub at once, the hub gives the cluster's
   session to one stream and answers the other `Busy`. *Built*
   ([the agent](agent.md)).
 - **A copy of the agent's key and certificate for the hub** (a backup of

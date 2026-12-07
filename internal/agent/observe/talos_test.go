@@ -18,23 +18,23 @@ func TestOpenTalosNamesItsContext(t *testing.T) {
 	if err := os.WriteFile(file, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := OpenTalos(context.Background(), file, "minosd-stand1"); err == nil {
+	if r, err := OpenTalos(context.Background(), file, "minosd-stand1", nil); err == nil {
 		r.Close()
 		t.Fatal("a reader was opened for a context the file does not hold")
 	}
-	r, err := OpenTalos(context.Background(), file, "other")
+	r, err := OpenTalos(context.Background(), file, "other", nil)
 	if err != nil {
 		t.Fatalf("the context the file holds: %v", err)
 	}
 	r.Close()
 
-	if _, err := OpenTalos(context.Background(), filepath.Join(t.TempDir(), "missing"), ""); err == nil {
+	if _, err := OpenTalos(context.Background(), filepath.Join(t.TempDir(), "missing"), "", nil); err == nil {
 		t.Fatal("a reader was opened without a credential file")
 	}
 	if err := os.WriteFile(file, []byte("LEAK-not-a-talosconfig: [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenTalos(context.Background(), file, ""); err == nil || strings.Contains(err.Error(), "LEAK") {
+	if _, err := OpenTalos(context.Background(), file, "", nil); err == nil || strings.Contains(err.Error(), "LEAK") {
 		t.Fatalf("a file that is not a talosconfig: %v", err)
 	}
 }

@@ -89,7 +89,7 @@ func engineConfig(pod func() (enginePod, error), log *slog.Logger) (apply.Config
 	}
 	return apply.Config{
 		Open: func(ctx context.Context) (apply.Talos, error) {
-			return apply.OpenTalos(ctx, observe.MountedTalosConfig, "")
+			return apply.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints)
 		},
 		Events:     p.events,
 		APIAnswers: p.answers,

@@ -108,9 +108,10 @@ type talos struct {
 }
 
 // OpenTalos opens the reader and the writer of one machine step from the
-// talosconfig at path. The file is never written.
-func OpenTalos(ctx context.Context, path, contextName string) (Talos, error) {
-	r, err := observe.OpenTalos(ctx, path, contextName)
+// talosconfig at path, both through the same endpoints
+// (observe.ClientOptions). The file is never written.
+func OpenTalos(ctx context.Context, path, contextName string, learned *observe.TalosEndpoints) (Talos, error) {
+	r, err := observe.OpenTalos(ctx, path, contextName, learned)
 	if err != nil {
 		return nil, err
 	}
@@ -124,11 +125,7 @@ func OpenTalos(ctx context.Context, path, contextName string) (Talos, error) {
 		_ = r.Close()
 		return nil, errors.New("apply: the Talos credential file is not a talosconfig")
 	}
-	opts := []client.OptionFunc{client.WithConfig(cfg)}
-	if contextName != "" {
-		opts = append(opts, client.WithContextName(contextName))
-	}
-	c, err := client.New(ctx, opts...)
+	c, err := client.New(ctx, observe.ClientOptions(cfg, contextName, learned)...)
 	if err != nil {
 		_ = r.Close()
 		return nil, errors.New("apply: no Talos client can be made from the credential file")

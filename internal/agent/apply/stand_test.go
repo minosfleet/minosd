@@ -141,7 +141,7 @@ func standApply(t *testing.T, dir, line string) {
 		t.Fatalf("%q is not a stand of this project; the test touches nothing else", name)
 	}
 	talosconfig := filepath.Join(dir, "talosconfig")
-	open := func(ctx context.Context) (Talos, error) { return OpenTalos(ctx, talosconfig, name) }
+	open := func(ctx context.Context) (Talos, error) { return OpenTalos(ctx, talosconfig, name, nil) }
 
 	kcfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
 		&clientcmd.ClientConfigLoadingRules{ExplicitPath: filepath.Join(dir, "kubeconfig")},

@@ -32,14 +32,13 @@ func talosAPI(path string) bool {
 }
 
 // engineCalls are this package's uses of the Talos API: the client made
-// from the mounted credential, its reads, and the three writes. A
+// from the mounted credential (its options are observe.ClientOptions,
+// reviewed with the observe reads), its reads, and the three writes. A
 // Kubernetes upgrade's fourth write, Configs.Apply, is not a call of the
 // Talos API in this package: the command implements it with the apply
 // engine's client.
 var engineCalls = map[string]string{
 	"github.com/siderolabs/talos/pkg/machinery/client/config.FromBytes":                                    "parses the credential",
-	"github.com/siderolabs/talos/pkg/machinery/client.WithConfig":                                          "an option",
-	"github.com/siderolabs/talos/pkg/machinery/client.WithContextName":                                     "an option",
 	"github.com/siderolabs/talos/pkg/machinery/client.New":                                                 "makes the client",
 	"github.com/siderolabs/talos/pkg/machinery/client.WithNode":                                            "names the machine",
 	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Close":                                     "closes it",
