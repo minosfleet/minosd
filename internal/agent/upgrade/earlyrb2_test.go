@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"sync"
@@ -23,17 +24,49 @@ type hooked struct {
 	keepAnswers func() error
 	// onActive is called at each read of the active configuration.
 	onActive func()
-	tried    bool
+	// After the first apply without try on node: activeFor is how long a
+	// read of the active configuration fails, storedFails says that a read
+	// of the stored one fails.
+	activeFor   time.Duration
+	storedFails bool
+	tried       bool
+	kept        bool
+	keptAt      time.Time
 }
+
+var errRead = errors.New("a read that fails")
 
 func (h *hooked) Active(ctx context.Context, node string) ([]byte, error) {
 	if h.onActive != nil {
 		h.onActive()
 	}
+	h.c.mu.Lock()
+	fails := node == h.node && h.kept && h.c.clock.Before(h.keptAt.Add(h.activeFor))
+	h.c.mu.Unlock()
+	if fails {
+		return nil, errRead
+	}
 	return h.fc.Active(ctx, node)
 }
 
+func (h *hooked) Stored(ctx context.Context, node string) ([]byte, bool, error) {
+	h.c.mu.Lock()
+	fails := node == h.node && h.kept && h.storedFails
+	h.c.mu.Unlock()
+	if fails {
+		return nil, false, errRead
+	}
+	return h.fc.Stored(ctx, node)
+}
+
 func (h *hooked) Apply(ctx context.Context, node string, cfg []byte, try bool, window time.Duration) error {
+	if !try && node == h.node && h.tried {
+		h.c.mu.Lock()
+		if !h.kept {
+			h.kept, h.keptAt = true, h.c.clock
+		}
+		h.c.mu.Unlock()
+	}
 	if !try && node == h.node && h.tried && h.keepAnswers != nil {
 		h.c.mu.Lock()
 		h.c.write("keep %s", node)
@@ -172,6 +205,29 @@ func TestTheRestoringApplysGuards(t *testing.T) {
 			t.Errorf("%s", got)
 		}
 	})
+	t.Run("Talos takes the apply, its first read-back fails, and it keeps another configuration: configChanged", func(t *testing.T) {
+		// The machine is read running the configuration from before only
+		// after the first read-back failed: what it keeps still decides.
+		c := newKubeCluster(1, 1, k8sFrom)
+		apiServerCrashes(c)
+		h := &hooked{node: "10.0.0.10", field: "apiServer", activeFor: DefaultReadRetry,
+			afterKeep: func(k *kfake) { k.stored["other"] = "staged" }}
+		rep := hookedEngine(t, c, h).Run(context.Background(), kreq(k8sTo), Control{})
+		if got := states(rep)["10.0.0.10"]; got != "failed/configChanged" {
+			t.Errorf("%s", got)
+		}
+	})
+	t.Run("Talos takes the apply and what it keeps cannot be read: configUnread", func(t *testing.T) {
+		c := newKubeCluster(1, 1, k8sFrom)
+		m := apiServerCrashes(c)
+		before := maps.Clone(m.kc.active)
+		h := &hooked{node: "10.0.0.10", field: "apiServer", storedFails: true}
+		rep := hookedEngine(t, c, h).Run(context.Background(), kreq(k8sTo), Control{})
+		if got := states(rep)["10.0.0.10"]; got != "failed/configUnread" {
+			t.Errorf("%s", got)
+		}
+		restored(t, m, before)
+	})
 	t.Run("the machine applies another configuration: the apply is asked again", func(t *testing.T) {
 		c := newKubeCluster(1, 1, k8sFrom)
 		m := apiServerCrashes(c)
@@ -257,4 +313,35 @@ func TestAKubeletFailedOnceIsNoSignal(t *testing.T) {
 	if slices.Contains(c.written("keep"), "10.0.1.10") {
 		t.Errorf("a configuration was applied without a try: %v", c.writes)
 	}
+}
+
+// A crash already shown at the watch's first read counts once the
+// container restarts again: its restart count grew.
+func TestACrashThatRestartsAgainIsThisTrys(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	m := apiServerCrashes(c)
+	m.staleSig, m.sigGrows = true, true
+	before := maps.Clone(m.kc.active)
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if got := states(rep)["10.0.0.10"]; got != "failed/rolledBackEarly" {
+		t.Errorf("%s", got)
+	}
+	restored(t, m, before)
+}
+
+// A crash already shown at the watch's first read, then a read without it
+// (the container started again), then the same crash with the same restart
+// count: the later crash is this try's.
+func TestACrashAfterAClearReadIsThisTrys(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	m := apiServerCrashes(c)
+	// Each poll reads the status twice, the watch first: the watch's
+	// reads are the first, third and fifth.
+	m.staleSig, m.sigGap = true, 3
+	before := maps.Clone(m.kc.active)
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if got := states(rep)["10.0.0.10"]; got != "failed/rolledBackEarly" {
+		t.Errorf("%s", got)
+	}
+	restored(t, m, before)
 }

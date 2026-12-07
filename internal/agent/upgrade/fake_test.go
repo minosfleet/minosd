@@ -83,6 +83,11 @@ type fm struct {
 	podSig   map[string]observe.ContainerStatus
 	staleSig bool
 	sigAt    time.Duration
+	// sigGrows adds one restart to a shown signal per read on the target
+	// after the first; sigGap, when set, is the read on the target that
+	// shows no signal (a container that started again for a moment).
+	sigGrows bool
+	sigGap   int
 	// onTarget is, by field, when the pod was first read on the target and
 	// how many reads since.
 	onTarget map[string]*targetReads
@@ -341,7 +346,7 @@ func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticP
 	}
 	pod := func(field, name, image string) observe.StaticPodStatus {
 		c, ready := observe.ContainerStatus{Image: image}, !m.podNotReady[field]
-		shown := false
+		shown, reads := false, 0
 		if imageVersion(image) == k8sTo {
 			if m.onTarget == nil {
 				m.onTarget = map[string]*targetReads{}
@@ -352,7 +357,8 @@ func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticP
 				m.onTarget[field] = at
 			}
 			at.reads++
-			shown = (m.staleSig || at.reads >= 2) && !t.c.clock.Before(at.since.Add(m.sigAt))
+			shown = (m.staleSig || at.reads >= 2) && !t.c.clock.Before(at.since.Add(m.sigAt)) && at.reads != m.sigGap
+			reads = at.reads
 		} else if m.onTarget != nil {
 			delete(m.onTarget, field)
 		}
@@ -365,6 +371,9 @@ func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticP
 			if sig.Image == "" {
 				sig.Image = image
 				ready = ready && sig.Waiting == ""
+				if m.sigGrows {
+					sig.Restarts += reads - 1
+				}
 			}
 			c = sig
 		}

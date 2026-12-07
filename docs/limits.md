@@ -117,10 +117,14 @@ built.
   for the window, ten minutes on a control plane: a component that fails
   another way, and a static pod's status that Talos stopped refreshing,
   which happens while a single API server is down (the kubelet answers
-  Talos only through it). On Talos 1.13 and 1.14.0 a refused apply of the
+  Talos only through it). A signal already present at the watch's first
+  read counts only when it grows (a crash at its next restart; the
+  kubelet's or an image signal never), so a try the agent adopts, or makes
+  again after a takeover, may wait for Talos's window. On Talos 1.13 and 1.14.0 a refused apply of the
   configuration from before also ends Talos's own timer, and the machine
-  keeps the failed change: it ends `rollbackUnconfirmed`, and
-  `talosctl apply-config` with its configuration from before restores it.
+  keeps the failed change: it ends `rollbackUnconfirmed`; set the image
+  field the request changed back to the image it ran before the request
+  with `talosctl patch machineconfig`.
   That path is held by tests only, not tried on a stand
   ([upgrades of Kubernetes](agent.md#upgrades-of-kubernetes)).
 - **No cluster creation and no SideroLink.** Both come later

@@ -25,8 +25,13 @@ Each release upgrades in place from the previous one. Every version has
   that apply, the machine is read again and, if it is not running its
   configuration from before, the try's window is waited out: seen back
   during the wait it ends `tryRolledBack`, otherwise the new reason
-  `rollbackUnconfirmed`. Pull errors, a pod that is not Ready, or a status
-  Talos stopped refreshing still wait for the window.
+  `rollbackUnconfirmed`. A machine read running its configuration from
+  before ends `configChanged` when it keeps another one. A signal already
+  present at the watch's first read counts only when it grows, so an
+  adopted try may wait for the window. Pull errors, a pod that is not
+  Ready, or a status Talos stopped refreshing still wait for the window.
+  Only the API server on a single control plane (the case not covered) and
+  a worker's kubelet were tried on a stand.
 - A Kubernetes upgrade request now ends as `talosctl upgrade-k8s` ends:
   once every machine is done, the manage agent syncs the cluster's
   bootstrap manifests (kube-proxy, CoreDNS, flannel, their RBAC, the

@@ -113,7 +113,10 @@ describe("the words of each closed list", () => {
     expect(l?.commands).toEqual(["talosctl -n 10.0.0.8 get staticpodstatus", "talosctl -n 10.0.0.8 service kubelet", "kubectl uncordon w-1"]);
     expect(l?.says).toContain("Its node stays cordoned");
     const w = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "rollbackUnconfirmed", fromVersion: "v1.37.2" }, "v1.37.3", "w-1", true, true);
-    expect(w?.says).toContain("back to v1.37.2 with talosctl patch machineconfig");
+    // The machine's lowest version is not the failed field's: the hint
+    // names none.
+    expect(w?.says).toContain("back to the image it ran before the request, with talosctl patch machineconfig");
+    expect(w?.says).not.toContain("v1.37.2");
     const cp = leftOn({ machine: "10.0.0.7", controlPlane: true, state: "failed", reason: "rollbackUnconfirmed" }, "v1.37.3", "cp-1", true, false);
     expect(cp?.says).not.toContain("cordoned");
     expect(cp?.commands).toEqual(["talosctl -n 10.0.0.7 get staticpodstatus", "talosctl -n 10.0.0.7 service kubelet"]);

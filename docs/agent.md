@@ -1178,9 +1178,12 @@ observe image says neither and takes no offer of either kind.
     for a moment while it stops).
 
   A container's signal counts only when it is this try's: a read of this
-  try found the container without a signal, or its restart count grew
-  since this try's first read. A status left by an earlier try of the
-  same change is not taken for this one's. On a signal the agent reads that the machine still runs exactly what was
+  watch found the container without a signal, or its restart count grew
+  since this watch's first read. A status left by an earlier try of the
+  same change is not taken for this one's. So a signal already present at
+  this watch's first read counts only when it grows: a crash at its next
+  restart, the kubelet's or an image signal never; a try the agent adopts,
+  or makes again after a takeover, may then wait for Talos's window. On a signal the agent reads that the machine still runs exactly what was
   tried, then applies the configuration it held from before the try in
   the no-reboot mode, as Talos's own timer would at the window's end, and
   reads it back: the machine ends `failed` with `rolledBackEarly` and the
@@ -1188,18 +1191,24 @@ observe image says neither and takes no offer of either kind.
   which reboots into the other boot slot. If that apply is refused or its
   answer lost, or the machine is not read running the configuration from
   before afterwards, the agent reads it again: running that
-  configuration, it ends `rolledBackEarly`; otherwise the try's window is
+  configuration, it is decided as below; otherwise the try's window is
   waited out, and the machine ends `tryRolledBack` when it is seen back
-  during the wait, `rollbackUnconfirmed`, never done, when it is not. A
-  machine that keeps another configuration after the apply ends
-  `configChanged`. A fenced agent (its Lease or its session lost) applies
+  during the wait, `rollbackUnconfirmed`, never done, when it is not.
+  Whenever the machine is read running the configuration from before
+  after the agent's apply, what it keeps decides: the configuration from
+  before, `rolledBackEarly`; another, or none, `configChanged`; unreadable,
+  `configUnread`. A fenced agent (its Lease or its session lost) applies
   nothing: on a single control plane the agent loses its Lease about 20
-  seconds after the API server goes down, before a crash can be read
-  (about 76 to 81 seconds after the try on the stands), so the API
-  server's change there waits for Talos's window, as before. Elsewhere a
-  crash is matched at about 76 to 81 seconds, plus up to one read
-  interval, and the component from before answers again 25 to 50 seconds
-  after the apply. Nothing else is a signal:
+  seconds after the API server goes down, before a crash can be read, so
+  the API server's change there waits for Talos's window, as before.
+  The only times measured come from one stand trial: on a single control
+  plane (the case not covered) a crashing API server's container showed
+  the signal about 76 to 81 seconds after the try, and the old API server
+  answered 20 to 50 seconds after the configuration from before was
+  applied; a worker's kubelet given an image that could not be pulled
+  showed `Failed` at 136 seconds and ran again 5 seconds after the apply.
+  The controller manager, the scheduler and a cluster with several control
+  planes were not tried on a stand. Nothing else is a signal:
   `ErrImagePull` and `ImagePullBackOff` (the images were pulled before the
   try), a `NotReady` pod, a read that fails, or a status that does not
   name the target image. Talos reads a static pod's status from the

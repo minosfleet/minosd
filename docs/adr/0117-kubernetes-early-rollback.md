@@ -73,14 +73,16 @@ What was read in Talos 1.13.13 and 1.14.7 and tried on two stands (Talos
   `rolledBackEarly`, the request `gateFailed`, and a node whose kubelet was
   tried stays cordoned. Never the rollback call, never a try of the old
   configuration.
-- An apply that is refused or whose answer is lost is followed by a read:
-  the machine running the configuration from before ends
-  `rolledBackEarly`; otherwise the try's window is waited out, and the
-  machine ends `tryRolledBack` when it is seen back during the wait,
-  `rollbackUnconfirmed`, never done, when it is not. The same follows an
-  apply Talos took when the machine is not then read running that
-  configuration; one that keeps another configuration ends
-  `configChanged`.
+- An apply that is refused or whose answer is lost is followed by a
+  read; when the machine is not running the configuration from before,
+  the try's window is waited out, and the machine ends `tryRolledBack`
+  when it is seen back during the wait, `rollbackUnconfirmed`, never done,
+  when it is not. The same follows an apply Talos took when the machine is
+  not then read running that configuration.
+- Whenever the machine is read running the configuration from before
+  after the agent's apply, what it keeps decides, as a confirm does: that
+  configuration, `rolledBackEarly`; another or none, `configChanged`; a
+  read that fails, `configUnread`.
 - A fenced process applies nothing, also on a signal: another session may
   have adopted the same try and be about to keep it, and a read followed
   by an apply cannot be made one step with that. So on a single control
@@ -96,11 +98,20 @@ What was read in Talos 1.13.13 and 1.14.7 and tried on two stands (Talos
 
 - Where the agent keeps its Lease (the controller manager, the scheduler
   and the kubelet anywhere, the API server on clusters with several
-  control planes), a change that clearly cannot run is matched at about
-  76 to 81 seconds after the try, plus up to one read interval, and the
-  component from before answers 25 to 50 seconds after the apply, instead
-  of at the end of the window (ten minutes on a control plane, five on a
-  worker's kubelet).
+  control planes), a change that clearly cannot run is taken back when
+  its signal is read, instead of at the end of the window (ten minutes on
+  a control plane, five on a worker's kubelet).
+- The only times measured come from one stand trial. On a single control
+  plane, the case now not covered, a crashing API server's container
+  showed the signal about 76 to 81 seconds after the try, and the old API
+  server answered 20 to 50 seconds after the configuration from before
+  was applied. A worker's kubelet given an image that could not be pulled
+  showed `Failed` at 136 seconds and ran again 5 seconds after the apply.
+  The controller manager, the scheduler and a cluster with several
+  control planes were not tried on a stand; they are held by tests.
+- A signal already present at the watch's first read counts only when it
+  grows, so a try the agent adopts, or makes again after a takeover, may
+  wait for the window.
 - On a single control plane a crashing API server is not rolled back
   early: the agent is fenced before the crash can be read, and Talos
   takes the change back at the end of its window, as before.
@@ -112,6 +123,7 @@ What was read in Talos 1.13.13 and 1.14.7 and tried on two stands (Talos
 - On Talos 1.13 and 1.14.0 a refused restoring apply leaves the failed
   change running with no timer; that path is held by tests only (no stand
   of those lines), and the machine is reported `rollbackUnconfirmed` for
-  the owner to restore it with `talosctl apply-config`.
+  the owner to set the changed image field back with
+  `talosctl patch machineconfig`.
 - A frozen status, or a component that fails in a way the list does not
   name, waits for the window as before.
