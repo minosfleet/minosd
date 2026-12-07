@@ -236,10 +236,14 @@ func (c *cluster) tries() []string {
 // answers the cluster's words.
 type fms struct{ c *cluster }
 
-func (f fms) Check(_ context.Context, from, to string, cps, workers []string) Reason {
+func (f fms) Check(ctx context.Context, from, to string, cps, workers []string) Reason {
 	f.c.mu.Lock()
 	defer f.c.mu.Unlock()
 	f.c.checks = append(f.c.checks, fmt.Sprintf("%s->%s %d+%d", from, to, len(cps), len(workers)))
+	f.c.checkBound = 0
+	if dl, ok := ctx.Deadline(); ok {
+		f.c.checkBound = time.Until(dl)
+	}
 	return f.c.checkWord
 }
 
