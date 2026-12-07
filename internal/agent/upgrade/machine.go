@@ -628,7 +628,13 @@ func (r *run) install(ctx context.Context, en *entry) (reached, ok bool) {
 	pctx, cancel := context.WithTimeout(ctx, e.cfg.PullTimeout)
 	err = t.Pull(pctx, en.addr, ref, false)
 	cancel()
-	if err != nil {
+	switch {
+	case err != nil && (ctx.Err() != nil || !r.live()):
+		// Called off during the pull: the pull changed nothing of its
+		// boot, as a call-off after it.
+		r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Ended = Skipped, ReasonCanceled, e.cfg.Now() })
+		return false, false
+	case err != nil:
 		return false, r.fail(en, Failed, ReasonPull)
 	}
 	// A call-off after the pull ends the machine before its install: the
