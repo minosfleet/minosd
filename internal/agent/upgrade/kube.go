@@ -338,6 +338,29 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 	}
 	defer cs.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	for _, en := range r.entries {
+		if !en.chosen && en.cp {
+			// A control plane the request leaves out must already be at
+			// the target in every field the request would move, its
+			// kube-proxy field too: the sync that ends the request reads a
+			// control plane's rendering of kube-proxy, which only the
+			// image step of a control plane brings to the target. Without
+			// this a request of the workers alone would change them and
+			// then end proxyNotOnTarget.
+			raw, why := e.activeConfig(ctx, cs, en.addr)
+			if why != "" {
+				return en, why
+			}
+			changes, why := r.kubeChanges(raw, true, target)
+			if why != "" {
+				return en, why
+			}
+			for _, ch := range changes {
+				if ch.from != ch.want {
+					return en, ReasonCPsFirst
+				}
+			}
+			continue
+		}
 		if !en.chosen || en.step.State == Done || en.step.State == AlreadyAt {
 			continue
 		}
@@ -749,7 +772,19 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 			// Moved already (by the session taken over): read that it runs.
 			return r.verify(ctx, en, ch)
 		}
-		if !(ch.from == "" && image == "") && !sameRepository(image, ch.want, r.req.ToVersion) {
+		unsetProxy := false
+		if image == "" && ch.c == compProxy && ch.want == DefaultProxyRepository+":"+r.req.ToVersion {
+			// A kube-proxy field not set, which the plan sets as talosctl
+			// upgrade-k8s does: also when the plan read it set to that
+			// value, from a try of the session taken over that Talos has
+			// taken back since. Set only where kube-proxy is not disabled.
+			on, err := e.cfg.Images.ProxyOn(before)
+			if err != nil {
+				return r.fail(en, Failed, ReasonConfigUnread)
+			}
+			unsetProxy = on
+		}
+		if !(ch.from == "" && image == "") && !unsetProxy && !sameRepository(image, ch.want, r.req.ToVersion) {
 			// The field changed since the plan to another image (a field
 			// not set then, and still not set, is set now).
 			return r.fail(en, Failed, ReasonConfigChanged)
