@@ -404,7 +404,10 @@ enum ApplyGate {
   /** An etcd member asked for its status has an error, no leader or an alarm. */
   etcdMemberUnhealthy,
 
-  /** The API server's static pod is not Ready. */
+  /**
+   * The control plane's API server is not ready: its static pod is not
+   * Ready, or it does not answer ready when the agent asks it.
+   */
   apiServerNotReady,
 
   /** A static pod the change restarts has no Ready status newer than before the try. */
