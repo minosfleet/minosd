@@ -229,6 +229,28 @@ func setField(c *cluster, addr, field, value string) {
 	m.kc.stored = maps.Clone(m.kc.active)
 }
 
+// disableProxyAfter disables kube-proxy on node, active and kept, right
+// after its scheduler's change is kept.
+type disableProxyAfter struct {
+	fc
+	node string
+}
+
+func (d disableProxyAfter) Apply(ctx context.Context, node string, cfg []byte, try bool, window time.Duration) error {
+	err := d.fc.Apply(ctx, node, cfg, try, window)
+	if !try && node == d.node && decodeCfg(cfg)["scheduler"] == "registry.k8s.io/kube-scheduler:"+k8sTo {
+		d.c.mu.Lock()
+		k := d.c.m(node).kc
+		if k.active["proxyDisabled"] == "" {
+			k.active["proxyDisabled"] = "true"
+			k.stored = maps.Clone(k.active)
+			k.version++
+		}
+		d.c.mu.Unlock()
+	}
+	return err
+}
+
 // A machine on the target already is not touched; its state says so.
 func TestKubernetesAlreadyAt(t *testing.T) {
 	c := newKubeCluster(1, 1, k8sFrom)
@@ -665,6 +687,27 @@ func TestAnUnsetKubeProxyIsSetAsTalosctlSetsIt(t *testing.T) {
 		cp := c.m("10.0.0.10").kc
 		if want := DefaultProxyRepository + ":" + k8sTo; cp.active["kubeProxy"] != want || cp.stored["kubeProxy"] != want {
 			t.Errorf("kube-proxy's field %q, kept %q; want %q", cp.active["kubeProxy"], cp.stored["kubeProxy"], want)
+		}
+	})
+	t.Run("disabled after the plan", func(t *testing.T) {
+		// The plan reads the field unset with kube-proxy on; once the
+		// scheduler is kept, the owner disables kube-proxy beside the
+		// request. The field is not set: the machine ends configChanged.
+		c := newKubeCluster(1, 1, k8sFrom)
+		setField(c, "10.0.0.10", "kubeProxy", "")
+		c.m("10.0.0.10").kc.run(c.m("10.0.0.10"), c.clock)
+		e := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
+			cfg.OpenConfigs = func(context.Context) (Configs, error) { return disableProxyAfter{fc{c}, "10.0.0.10"}, nil }
+		})
+		rep := e.Run(context.Background(), kreq(k8sTo), Control{})
+		if got := states(rep)["10.0.0.10"]; got != "failed/configChanged" {
+			t.Errorf("the control plane: %q (end %q), %v", got, rep.End, states(rep))
+		}
+		if slices.Contains(c.tries(), "10.0.0.10 kubeProxy") || c.m("10.0.0.10").kc.active["kubeProxy"] != "" {
+			t.Errorf("kube-proxy, disabled since the plan, was set: %v %q", c.tries(), c.m("10.0.0.10").kc.active["kubeProxy"])
+		}
+		if c.m("10.0.0.10").kc.active["scheduler"] != "registry.k8s.io/kube-scheduler:"+k8sTo {
+			t.Errorf("the scheduler was not moved first: %v", c.tries())
 		}
 	})
 	t.Run("disabled", func(t *testing.T) {
