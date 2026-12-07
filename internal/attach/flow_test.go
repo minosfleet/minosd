@@ -65,7 +65,12 @@ func ownerSwitchesToManage(f *fakeCluster) {
 			Body: map[string]any{"roleRef": map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": ManageRBAC},
 				"subjects": []any{map[string]any{"kind": "ServiceAccount", "name": AgentName, "namespace": Namespace}}}},
 		obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", Name: ManageRBAC, PartOf: PartOf, Labels: labels, ClusterScoped: true,
-			Body: map[string]any{"rules": []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes"}, "verbs": []any{"list", "patch"}}}}})
+			Body: map[string]any{"rules": []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes"}, "verbs": []any{"list", "patch"}}}}},
+		obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "RoleBinding", Name: ManageRBAC, PartOf: PartOf, Labels: labels, InNamespace: OutsideNamespace,
+			Body: map[string]any{"roleRef": map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": ManageRBAC},
+				"subjects": []any{map[string]any{"kind": "ServiceAccount", "name": AgentName, "namespace": Namespace}}}},
+		obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "Role", Name: ManageRBAC, PartOf: PartOf, Labels: labels, InNamespace: OutsideNamespace,
+			Body: map[string]any{"rules": []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"secrets"}, "verbs": []any{"get"}}}}})
 }
 
 // ownersCopy gives an Access the record file "attach --apply" wrote into
@@ -136,10 +141,11 @@ func TestApply(t *testing.T) {
 			}
 			// The cluster was asked what the agent may do before the machine
 			// was changed, and after what bounds the agent was applied:
-			// Secrets and Leases in its namespace, and the manage mode's
-			// three rights of no namespace.
-			if len(f.reviewsAt) != 5 || f.reviewsAt[0] != 10 || f.reviewsAt[4] != 10 {
-				t.Errorf("the cluster was asked after %v changes; want five times, after the ten that come before the machine", f.reviewsAt)
+			// Secrets and Leases in its namespace, the manage mode's three
+			// rights of no namespace and its create of Secrets in
+			// kube-system.
+			if len(f.reviewsAt) != 6 || f.reviewsAt[0] != 10 || f.reviewsAt[5] != 10 {
+				t.Errorf("the cluster was asked after %v changes; want six times, after the ten that come before the machine", f.reviewsAt)
 			}
 			for _, line := range []string{
 				"read them back: each holds what the file says and nothing else\n",
@@ -381,17 +387,23 @@ func TestDetachRemovesExactlyWhatAttachCreated(t *testing.T) {
 			if err := a.Detach(context.Background(), plan, &out); err != nil {
 				t.Fatalf("%v\n%s", err, out.String())
 			}
-			var want []string
-			for _, o := range Objects {
+			// The agent's Deployment first, then the manage mode's rights
+			// outside the namespace, the bindings first, before the
+			// ServiceAccount they name.
+			want := []string{"delete " + Objects[0].Kind + "/" + Objects[0].Name}
+			for _, o := range ClusterWide {
+				if o.Namespace != "" {
+					want = append(want, "delete "+o.Namespace+"/"+o.Kind+"/"+o.Name)
+				} else {
+					want = append(want, "delete "+o.Kind+"/"+o.Name)
+				}
+			}
+			for _, o := range Objects[1:] {
 				want = append(want, "delete "+o.Kind+"/"+o.Name)
 			}
 			// Then the Role and RoleBinding in kube-system, by their names.
 			for _, o := range Outside {
 				want = append(want, "delete "+OutsideNamespace+"/"+o.Kind+"/"+o.Name)
-			}
-			// Then the manage mode's ClusterRoleBinding and ClusterRole.
-			for _, o := range ClusterWide {
-				want = append(want, "delete "+o.Kind+"/"+o.Name)
 			}
 			// The form attach wrote is removed, and that one only; the record
 			// goes after the Talos configuration, the namespace last.

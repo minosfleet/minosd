@@ -260,12 +260,12 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	if _, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "-f", filepath.Join(r.out, FileManage)); err != nil {
 		t.Fatalf("applying %s: %v", FileManage, err)
 	}
-	// The manage mode's ClusterRole and its binding are in the cluster,
-	// with attach's mark, and hold what manage.yaml says.
+	// The manage mode's ClusterRole and its binding, and its Role and
+	// RoleBinding in kube-system, are in the cluster, with attach's mark.
 	if cw, err := a.readClusterWide(ctx); err != nil {
 		t.Fatalf("reading the manage mode's ClusterRole: %v", err)
-	} else if ours, foreign := classifyClusterWide(cw); len(ours) != 2 || len(foreign) != 0 {
-		t.Fatalf("after %s, of no namespace: ours %d, foreign %d", FileManage, len(ours), len(foreign))
+	} else if ours, foreign := classifyClusterWide(cw); len(ours) != len(ClusterWide) || len(foreign) != 0 {
+		t.Fatalf("after %s, outside the namespace: ours %d, foreign %d", FileManage, len(ours), len(foreign))
 	}
 	waitMode(client.Manage)
 	t.Logf("the hub shows the agent in the manage mode %s after manage.yaml was applied", time.Since(switched).Round(time.Second))

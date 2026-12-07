@@ -115,7 +115,8 @@ var Followers = []Object{
 }
 
 // Remain is something Talos creates when the feature is switched on and
-// never removes. Detach leaves it and says so.
+// never removes, or that a Kubernetes upgrade request of the manage mode
+// leaves as talosctl upgrade-k8s would. Detach leaves it and says so.
 type Remain struct {
 	// What names it for a reader.
 	What string
@@ -142,6 +143,8 @@ var Remains = []Remain{
 	{"EndpointSlices of the Service `default/talos` (seen: `default/talos-ipv4`)", "the control plane machines behind that Service"},
 	{"IPAddress of the Service `default/talos`", "the cluster address Kubernetes allocated for it"},
 	{"key `" + RemainInventoryKey + "` in ConfigMap `kube-system/talos-bootstrap-manifests-inventory`", "Talos's own record that it created the kind; the ConfigMap is Talos's"},
+	{"after a Kubernetes upgrade request in the manage mode: the annotation `config.k8s.io/owning-inventory: talos-bootstrap-manifests-inventory` on each object of the bootstrap manifests, their entries in the ConfigMap `kube-system/talos-bootstrap-manifests-inventory`, and `talos` as the field manager of their fields",
+		"what `talosctl upgrade-k8s` leaves on the objects it applies: the agent applies them as Talos's field manager, so that the next `talosctl upgrade-k8s` takes them as its own"},
 	{"the stored configuration file of each control plane machine, rewritten", "any change through the Talos API rewrites the file: its comments are gone, and empty lists may be added or dropped. The configuration itself is the same as before attach"},
 }
 
@@ -190,7 +193,7 @@ func InventoryMarkdown(line Line) string {
 		row(o)
 	}
 
-	b.WriteString("\n**Created by Talos when the feature is on; stays after detach.**\n\n")
+	b.WriteString("\n**Created by Talos when the feature is on, or left by a Kubernetes upgrade as `talosctl upgrade-k8s` leaves it; stays after detach.**\n\n")
 	b.WriteString("| What stays | What it is |\n|---|---|\n")
 	for _, r := range Remains {
 		fmt.Fprintf(&b, "| %s | %s |\n", r.What, r.Note)

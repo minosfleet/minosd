@@ -50,8 +50,10 @@ type fakeCluster struct {
 	// outside are the objects in kube-system under the names of attach's
 	// Role and RoleBinding there (InNamespace is kube-system).
 	outside []obj
-	// clusterObjs are the objects of no namespace under attach's names: the
-	// manage mode's ClusterRole and ClusterRoleBinding.
+	// clusterObjs are the manage mode's objects outside attach's namespace
+	// under attach's names: its ClusterRole and ClusterRoleBinding (of no
+	// namespace), and its Role and RoleBinding in kube-system (InNamespace
+	// is kube-system).
 	clusterObjs []obj
 	// tick counts the listings of the namespace: the model's clock.
 	tick int
@@ -1227,9 +1229,40 @@ func (f *fakeCluster) kubectl(args []string, stdin []byte) ([]byte, error) {
 	case cmd == "get clusterroles.v1.rbac.authorization.k8s.io,clusterrolebindings.v1.rbac.authorization.k8s.io --field-selector metadata.name="+ManageRBAC+" -o json":
 		var items []any
 		for _, e := range f.clusterObjs {
-			items = append(items, f.whole(e))
+			if e.InNamespace == "" {
+				items = append(items, f.whole(e))
+			}
 		}
 		return list(items)
+	case cmd == "get roles.v1.rbac.authorization.k8s.io,rolebindings.v1.rbac.authorization.k8s.io --namespace "+OutsideNamespace+" --field-selector metadata.name="+ManageRBAC+" -o json":
+		var items []any
+		for _, e := range f.clusterObjs {
+			if e.InNamespace == OutsideNamespace {
+				items = append(items, f.whole(e))
+			}
+		}
+		return list(items)
+	case len(args) == 7 && args[0] == "delete" && args[2] == ManageRBAC && args[3] == "--namespace" && args[4] == OutsideNamespace && args[5] == "--ignore-not-found" && args[6] == "--wait=false":
+		kind, ok := map[string]string{"roles.v1.rbac.authorization.k8s.io": "Role", "rolebindings.v1.rbac.authorization.k8s.io": "RoleBinding"}[args[1]]
+		if !ok {
+			f.t.Fatalf("kubectl: a delete in %s of %s %s", OutsideNamespace, args[1], args[2])
+		}
+		f.mutations = append(f.mutations, "delete "+OutsideNamespace+"/"+kind+"/"+ManageRBAC)
+		if f.refuseDelete["manage/"+OutsideNamespace+"/"+kind] {
+			return nil, &ToolError{Bin: "kubectl", Err: errors.New("exit status 1"), Stderr: "Error from server (Forbidden): admission webhook denied the request"}
+		}
+		var keep []obj
+		for _, e := range f.clusterObjs {
+			switch {
+			case e.Kind != kind || e.InNamespace != OutsideNamespace:
+				keep = append(keep, e)
+			case len(e.Finalizers) > 0:
+				e.Terminating = true
+				keep = append(keep, e)
+			}
+		}
+		f.clusterObjs = keep
+		return nil, nil
 	case len(args) == 5 && args[0] == "delete" && args[2] == ManageRBAC && args[3] == "--ignore-not-found" && args[4] == "--wait=false":
 		kind, ok := map[string]string{"clusterroles.v1.rbac.authorization.k8s.io": "ClusterRole", "clusterrolebindings.v1.rbac.authorization.k8s.io": "ClusterRoleBinding"}[args[1]]
 		if !ok {
@@ -1387,6 +1420,42 @@ func (f *fakeCluster) apply(file string, stdin []byte, force bool) ([]byte, erro
 			}
 			continue
 		}
+		if d.Metadata.Namespace == OutsideNamespace && d.Metadata.Name == ManageRBAC && (d.Kind == "Role" || d.Kind == "RoleBinding") {
+			body := map[string]any{}
+			for k, v := range doc {
+				if k != "apiVersion" && k != "kind" && k != "metadata" {
+					body[k] = v
+				}
+			}
+			labels := map[string]string{}
+			for k, v := range d.Metadata.Labels {
+				if k != LabelPartOf {
+					labels[k] = v
+				}
+			}
+			e := obj{APIVersion: d.APIVersion, Kind: d.Kind, Name: d.Metadata.Name, PartOf: d.Metadata.Labels[LabelPartOf], Labels: labels, Body: body, InNamespace: OutsideNamespace}
+			replaced := false
+			for i, x := range f.clusterObjs {
+				if x.Kind == e.Kind && x.InNamespace == OutsideNamespace {
+					for k, v := range x.Labels {
+						if _, ok := e.Labels[k]; !ok {
+							e.Labels[k] = v
+						}
+					}
+					for k, v := range x.Body {
+						if _, ok := e.Body[k]; !ok {
+							e.Body[k] = v
+						}
+					}
+					e.Finalizers, e.Terminating = x.Finalizers, x.Terminating
+					f.clusterObjs[i], replaced = e, true
+				}
+			}
+			if !replaced {
+				f.clusterObjs = append(f.clusterObjs, e)
+			}
+			continue
+		}
 		if d.Metadata.Namespace == OutsideNamespace {
 			if (d.Kind != "Role" && d.Kind != "RoleBinding") || d.Metadata.Name != ComponentsRBAC {
 				f.t.Fatalf("apply puts %s/%s into %s", d.Kind, d.Metadata.Name, OutsideNamespace)
@@ -1503,7 +1572,8 @@ func (f *fakeCluster) review(stdin []byte) ([]byte, error) {
 	if r.Spec.User != "system:serviceaccount:"+Namespace+":"+AgentName || strings.Join(r.Spec.Groups, " ") != strings.Join(wantGroups, " ") {
 		f.t.Fatalf("the review does not ask about the agent's account: %s", stdin)
 	}
-	drain := q.Namespace == "" && ((q.Group == "" && q.Resource == "nodes" && q.Verb == "patch" && q.Subresource == "") ||
+	sync := q.Namespace == OutsideNamespace && q.Group == "" && q.Resource == "secrets" && q.Verb == "create" && q.Subresource == ""
+	drain := sync || q.Namespace == "" && ((q.Group == "" && q.Resource == "nodes" && q.Verb == "patch" && q.Subresource == "") ||
 		(q.Group == "" && q.Resource == "pods" && q.Verb == "create" && q.Subresource == "eviction") ||
 		(q.Group == "rbac.authorization.k8s.io" && q.Resource == "clusterrolebindings" && q.Verb == "create" && q.Subresource == ""))
 	if !drain && q.Namespace != Namespace {
@@ -1522,16 +1592,22 @@ func (f *fakeCluster) review(stdin []byte) ([]byte, error) {
 	var whole map[string]any
 	_ = json.Unmarshal(stdin, &whole)
 	spec, _ = whole["spec"].(map[string]any)
-	// The manage mode's ClusterRole counts while its binding is there: it
-	// lets the agent create Secrets in every namespace (for the sync of the
-	// bootstrap manifests), so in its own namespace as well.
-	cr, crb := false, false
+	// The manage mode's ClusterRole counts while its binding is there, and
+	// its Role in kube-system (which lets the agent create Secrets there,
+	// for the sync of the bootstrap manifests) while that binding is.
+	cr, crb, role, rb := false, false, false, false
 	for _, e := range f.clusterObjs {
 		cr = cr || e.Kind == "ClusterRole"
 		crb = crb || e.Kind == "ClusterRoleBinding"
+		role = role || e.Kind == "Role" && e.InNamespace == OutsideNamespace
+		rb = rb || e.Kind == "RoleBinding" && e.InNamespace == OutsideNamespace
 	}
-	allowed := f.agentMay(q.Verb, q.Resource) || (q.Resource == "secrets" && q.Verb == "create" && cr && crb)
-	if drain {
+	allowed := f.agentMay(q.Verb, q.Resource)
+	if sync {
+		// alsoMayCreate["kube-system/secrets"] stands for a grant of
+		// someone else's.
+		allowed = (role && rb) || f.alsoMayCreate[OutsideNamespace+"/secrets"]
+	} else if drain {
 		// alsoMayCreate["nodes"], ["pods/eviction"] or
 		// ["clusterrolebindings"] stands for a grant of someone else's.
 		key := q.Resource

@@ -486,17 +486,26 @@ func TestTheManageSwitch(t *testing.T) {
 			if !found {
 				t.Errorf("%s: %s in manage.yaml is not in the inventory", line, o.ref())
 			}
-			switch o.Kind {
-			case "Role":
+			switch {
+			case o.Kind == "Role" && ns == OutsideNamespace:
+				if fmt.Sprint(d["rules"]) != manageKubeSystemRules {
+					t.Errorf("%s: the manage Role in %s allows %v; want %s", line, OutsideNamespace, d["rules"], manageKubeSystemRules)
+				}
+			case o.Kind == "RoleBinding" && ns == OutsideNamespace:
+				if fmt.Sprint(d["roleRef"]) != "map[apiGroup:rbac.authorization.k8s.io kind:Role name:"+ManageRBAC+"]" ||
+					fmt.Sprint(d["subjects"]) != "[map[kind:ServiceAccount name:"+AgentName+" namespace:"+Namespace+"]]" {
+					t.Errorf("%s: the manage RoleBinding in %s is %v %v", line, OutsideNamespace, d["roleRef"], d["subjects"])
+				}
+			case o.Kind == "Role":
 				if fmt.Sprint(d["rules"]) != "[map[apiGroups:[] resources:[events] verbs:[create]] map[apiGroups:[apps] resourceNames:[minosd-agent] resources:[deployments] verbs:[get patch]]]" {
 					t.Errorf("%s: the manage Role allows %v; only create of Events, and get and patch of the agent's own Deployment", line, d["rules"])
 				}
-			case "RoleBinding":
+			case o.Kind == "RoleBinding":
 				if fmt.Sprint(d["roleRef"]) != "map[apiGroup:rbac.authorization.k8s.io kind:Role name:"+ManageRBAC+"]" ||
 					fmt.Sprint(d["subjects"]) != "[map[kind:ServiceAccount name:"+AgentName+" namespace:"+Namespace+"]]" {
 					t.Errorf("%s: the manage RoleBinding is %v %v", line, d["roleRef"], d["subjects"])
 				}
-			case "ClusterRole":
+			case o.Kind == "ClusterRole":
 				// The drain of an upgrade (no Node status, no delete of a
 				// Node or a Pod), then the sync of the bootstrap manifests:
 				// the kinds Talos renders, and what the readiness and the
@@ -507,12 +516,12 @@ func TestTheManageSwitch(t *testing.T) {
 				if _, ok := d["aggregationRule"]; ok {
 					t.Errorf("%s: the manage ClusterRole aggregates others", line)
 				}
-			case "ClusterRoleBinding":
+			case o.Kind == "ClusterRoleBinding":
 				if fmt.Sprint(d["roleRef"]) != "map[apiGroup:rbac.authorization.k8s.io kind:ClusterRole name:"+ManageRBAC+"]" ||
 					fmt.Sprint(d["subjects"]) != "[map[kind:ServiceAccount name:"+AgentName+" namespace:"+Namespace+"]]" {
 					t.Errorf("%s: the manage ClusterRoleBinding is %v %v", line, d["roleRef"], d["subjects"])
 				}
-			case "Deployment":
+			case o.Kind == "Deployment":
 				c := at(t, d, "spec", "template", "spec", "containers", 0).(map[string]any)
 				if c["image"] != manageImage {
 					t.Errorf("%s: manage.yaml runs %v", line, c["image"])
@@ -549,6 +558,8 @@ func TestTheManageSwitch(t *testing.T) {
 			"rbac.authorization.k8s.io/v1 RoleBinding.rbac.authorization.k8s.io " + Namespace + "/" + ManageRBAC,
 			"rbac.authorization.k8s.io/v1 ClusterRole.rbac.authorization.k8s.io " + ManageRBAC,
 			"rbac.authorization.k8s.io/v1 ClusterRoleBinding.rbac.authorization.k8s.io " + ManageRBAC,
+			"rbac.authorization.k8s.io/v1 Role.rbac.authorization.k8s.io " + OutsideNamespace + "/" + ManageRBAC,
+			"rbac.authorization.k8s.io/v1 RoleBinding.rbac.authorization.k8s.io " + OutsideNamespace + "/" + ManageRBAC,
 			"apps/v1 Deployment.apps " + Namespace + "/" + AgentName,
 		}
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -580,6 +591,9 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 			continue
 		}
 		name := at(t, d, "metadata", "name").(string)
+		if at(t, d, "metadata", "namespace") == OutsideNamespace && name == ManageRBAC {
+			continue // the sync's, held by TestTheManageSwitch
+		}
 		if name != ManageRBAC || at(t, d, "metadata", "namespace") != Namespace {
 			t.Errorf("a Role %s in the manage mode's manifest", name)
 		}
@@ -618,13 +632,10 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 		"groups=[] resources=[nodes] names=<nil> verbs=[list patch]",
 		"groups=[] resources=[pods] names=<nil> verbs=[list]",
 		"groups=[] resources=[pods/eviction] names=<nil> verbs=[create]",
-		"groups=[] resources=[configmaps secrets serviceaccounts services] names=<nil> verbs=[get list create patch update delete]",
-		"groups=[] resources=[namespaces] names=<nil> verbs=[get]",
-		"groups=[apps] resources=[deployments daemonsets] names=<nil> verbs=[get list create patch update delete]",
-		"groups=[apps] resources=[replicasets] names=<nil> verbs=[list]",
-		"groups=[rbac.authorization.k8s.io] resources=[clusterroles clusterrolebindings] names=<nil> verbs=[get list create patch update delete]",
+		"groups=[] resources=[namespaces] names=[kube-system] verbs=[get]",
+		"groups=[rbac.authorization.k8s.io] resources=[clusterroles clusterrolebindings] names=<nil> verbs=[get list create patch delete]",
 		"groups=[rbac.authorization.k8s.io] resources=[clusterroles] names=<nil> verbs=[escalate bind]",
-		"groups=[apiextensions.k8s.io] resources=[customresourcedefinitions] names=<nil> verbs=[get list create patch update delete]",
+		"groups=[apiextensions.k8s.io] resources=[customresourcedefinitions] names=<nil> verbs=[get list create patch]",
 		"groups=[resource.k8s.io] resources=[podschedulingcontexts] names=<nil> verbs=[list]",
 		"groups=[scheduling.k8s.io] resources=[workloads podgroups] names=<nil> verbs=[list]",
 		"binding map[apiGroup:rbac.authorization.k8s.io kind:ClusterRole name:" + ManageRBAC + "] to [map[kind:ServiceAccount name:" + AgentName + " namespace:" + Namespace + "]]",
@@ -649,8 +660,15 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 // manifests. The agent's own test holds the same list to the rights its
 // code asks the cluster for.
 const manageClusterRules = "[map[apiGroups:[] resources:[nodes] verbs:[list patch]] map[apiGroups:[] resources:[pods] verbs:[list]] map[apiGroups:[] resources:[pods/eviction] verbs:[create]] " +
-	"map[apiGroups:[] resources:[configmaps secrets serviceaccounts services] verbs:[get list create patch update delete]] map[apiGroups:[] resources:[namespaces] verbs:[get]] " +
-	"map[apiGroups:[apps] resources:[deployments daemonsets] verbs:[get list create patch update delete]] map[apiGroups:[apps] resources:[replicasets] verbs:[list]] " +
-	"map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles clusterrolebindings] verbs:[get list create patch update delete]] map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles] verbs:[escalate bind]] " +
-	"map[apiGroups:[apiextensions.k8s.io] resources:[customresourcedefinitions] verbs:[get list create patch update delete]] " +
+	"map[apiGroups:[] resourceNames:[kube-system] resources:[namespaces] verbs:[get]] " +
+	"map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles clusterrolebindings] verbs:[get list create patch delete]] map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles] verbs:[escalate bind]] " +
+	"map[apiGroups:[apiextensions.k8s.io] resources:[customresourcedefinitions] verbs:[get list create patch]] " +
 	"map[apiGroups:[resource.k8s.io] resources:[podschedulingcontexts] verbs:[list]] map[apiGroups:[scheduling.k8s.io] resources:[workloads podgroups] verbs:[list]]]"
+
+// manageKubeSystemRules are the rules of the manage mode's Role in
+// kube-system, as fmt prints them: the sync of the bootstrap manifests
+// there, the update of Talos's inventory ConfigMap alone.
+const manageKubeSystemRules = "[map[apiGroups:[] resources:[configmaps secrets serviceaccounts services] verbs:[get create patch delete]] " +
+	"map[apiGroups:[] resources:[serviceaccounts services] verbs:[list]] " +
+	"map[apiGroups:[] resourceNames:[talos-bootstrap-manifests-inventory] resources:[configmaps] verbs:[update]] " +
+	"map[apiGroups:[apps] resources:[deployments daemonsets] verbs:[get list create patch delete]] map[apiGroups:[apps] resources:[replicasets] verbs:[list]]]"
