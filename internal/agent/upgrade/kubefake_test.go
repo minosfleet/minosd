@@ -202,6 +202,8 @@ func (fi) Build(raw []byte, field, image string) ([]byte, error) {
 
 func (fi) Same(a, b []byte) bool { return string(a) == string(b) }
 
+func (fi) ProxyOn(raw []byte) (bool, error) { return decodeCfg(raw)["proxyDisabled"] == "", nil }
+
 // kubeEngine is an engine on the fake cluster with its Configs and
 // Images.
 func kubeEngine(t *testing.T, c *cluster, own string, edit ...func(*Config)) *Engine {

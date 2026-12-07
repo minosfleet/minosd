@@ -27,7 +27,10 @@ built.
   1.38 is refused until the library the agent uses knows it. Objects of
   APIs the version removes and flags it removes are checked on a minor
   step only; the images' signatures are not checked. A component's image
-  pinned by digest, or not set in the configuration, refuses the request.
+  pinned by digest, or not set in the configuration, refuses the request,
+  but kube-proxy's: a kube-proxy field that is not set is set to
+  `registry.k8s.io/kube-proxy` at the target, as `talosctl upgrade-k8s`
+  sets it, and left alone where the configuration disables kube-proxy.
   A control plane's change waits on its static pod; workloads are not
   read; the sync waits for what it changed to be ready.
 - **Upgrades through the manage mode only.** The manage mode applies

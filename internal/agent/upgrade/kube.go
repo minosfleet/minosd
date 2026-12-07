@@ -118,7 +118,17 @@ type Images interface {
 	Build(raw []byte, field, image string) ([]byte, error)
 	// Same says whether two configurations hold the same leaves.
 	Same(a, b []byte) bool
+	// ProxyOn says whether the configuration runs kube-proxy (it does not
+	// disable it).
+	ProxyOn(raw []byte) (bool, error)
 }
+
+// DefaultProxyRepository is the kube-proxy image's repository that a
+// control plane gets when its kube-proxy field is not set: talosctl
+// upgrade-k8s's default (its --proxy-image), which sets the field on every
+// upgrade, so that Talos renders kube-proxy at the target and not at its
+// own default version.
+const DefaultProxyRepository = "registry.k8s.io/kube-proxy"
 
 // tried is a change this process tried on a machine and has not seen kept
 // or taken back: the configuration before it, the one sent, when, its
@@ -410,8 +420,10 @@ func minorOf(v string) int {
 // kubeChanges are a machine's fields to move, in their order, each built
 // once on its configuration as a trial: a control plane's three static
 // pods and its kube-proxy field, then any machine's kubelet. A kube-proxy
-// field that is not set is left as it is (it changes nothing until the
-// manifests are synced); any other field that is not set refuses.
+// field that is not set is set as talosctl upgrade-k8s sets it, to
+// DefaultProxyRepository at the target, unless the configuration disables
+// kube-proxy (then it is left as it is); any other field that is not set
+// refuses.
 func (r *run) kubeChanges(raw []byte, cp bool, target string) ([]kubeChange, Reason) {
 	e := r.e
 	comps := []component{compKubelet}
@@ -425,6 +437,18 @@ func (r *run) kubeChanges(raw []byte, cp bool, target string) ([]kubeChange, Rea
 		case err != nil:
 			return nil, ReasonConfigUnread
 		case image == "" && c == compProxy:
+			on, err := e.cfg.Images.ProxyOn(raw)
+			if err != nil {
+				return nil, ReasonConfigUnread
+			}
+			if !on {
+				continue
+			}
+			want := DefaultProxyRepository + ":" + target
+			if _, err := e.cfg.Images.Build(raw, c.name, want); err != nil {
+				return nil, ReasonImageNotBuilt
+			}
+			out = append(out, kubeChange{c: c, want: want})
 			continue
 		case image == "":
 			return nil, ReasonImageNotSet
@@ -719,8 +743,9 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 			// Moved already (by the session taken over): read that it runs.
 			return r.verify(ctx, en, ch)
 		}
-		if !sameRepository(image, ch.want, r.req.ToVersion) {
-			// The field changed since the plan to another image.
+		if !(ch.from == "" && image == "") && !sameRepository(image, ch.want, r.req.ToVersion) {
+			// The field changed since the plan to another image (a field
+			// not set then, and still not set, is set now).
 			return r.fail(en, Failed, ReasonConfigChanged)
 		}
 		sent, err := e.cfg.Images.Build(before, ch.c.name, ch.want)

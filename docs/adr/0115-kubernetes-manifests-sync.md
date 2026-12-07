@@ -41,7 +41,12 @@ already holds the cluster's secrets in memory there.
   which the library's status poller would read by listing every one of the
   namespace), failing on the first that fails. A control plane whose
   rendered kube-proxy DaemonSet is not at the target, or that does not
-  answer, is passed over for the next one. Each stage of the apply waits
+  answer, is passed over for the next one. So that this cannot be every
+  control plane, the image step sets a kube-proxy field that is not set to
+  `registry.k8s.io/kube-proxy` at the target, as `talosctl upgrade-k8s`
+  does on every upgrade (unset, Talos renders kube-proxy at its own default
+  version); a configuration that disables kube-proxy renders none and is
+  left alone. Each stage of the apply waits
   at most five minutes, as `talosctl`'s default. The readiness wait is
   five minutes and 15 seconds for each member of the cluster, and the
   whole sync ten minutes and 15 seconds a member: kube-proxy and flannel

@@ -63,3 +63,5 @@ func (images) Build(raw []byte, field, image string) ([]byte, error) {
 }
 
 func (images) Same(a, b []byte) bool { return apply.SameConfig(a, b) }
+
+func (images) ProxyOn(raw []byte) (bool, error) { return apply.ProxyOn(raw) }
