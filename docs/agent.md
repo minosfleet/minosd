@@ -98,26 +98,31 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
   kubelet, and says the agent is older than the hub
   ([ADR-0063](adr/0063-system-components.md)).
 - **It reaches Talos without the cluster's DNS once it has learned
-  where the control planes are.** The credential Talos mounts into the
-  pod names the Talos API by the Service `talos.default`, which only the
+  where the API servers are.** The credential Talos mounts into the pod
+  names the Talos API by the Service `talos.default`, which only the
   cluster's DNS resolves. Each pod of the agent, whether or not it holds
-  the Lease, reads the control planes' addresses from Talos at its start
-  and every three minutes (every 30 seconds while it knows none), and the
-  pod that reports also from each pass: the members whose machine type is
-  `controlplane` or `init`, workers never, or, when discovery is off and
-  the members name no control plane, the API servers' addresses Talos
-  holds (`Endpoints.kubernetes.talos.dev` `kube-apiserver` in the
-  namespace `controlplane`). Every Talos client of the agent then dials
-  `talos.default` and those addresses (at most 32) at port 50000; Talos
-  verifies each by the cluster's CA, as it does the Service's name, because
-  Talos puts a machine's addresses into its API certificate. A read that
-  fails or finds none keeps what was learned. The addresses stay in the
-  pod's memory: nothing is written, the credential's Secret least of all
-  (Talos rewrites it when its endpoints differ). This needs no new right
-  and sends nothing new; the agent's reads stay reads
-  ([ADR-0119](adr/0119-talos-without-cluster-dns.md)). A pod that starts
-  while the cluster's DNS is already down knows no address yet and waits
-  for DNS, as before.
+  the Lease, reads the API servers' addresses from Talos at its start and
+  every three minutes (every 30 seconds while it knows none): the one
+  resource `Endpoints.kubernetes.talos.dev` `kube-apiserver` in the
+  namespace `controlplane`, which Talos fills from the
+  `default/kubernetes` EndpointSlices the API servers keep, and from which
+  it also takes the backends of `talos.default`. The members Talos lists
+  are not read for this: each machine says itself there that it is a
+  control plane. Every Talos client of the agent then dials
+  `talos.default` and those addresses (at most 32) at port 50000, and
+  spreads its calls over every one that answers, also while DNS works.
+  The agent's client verifies each as it does the Service's name: the
+  certificate must chain to the Talos CA in the credential and name the
+  address dialled (Talos puts a machine's addresses into its API
+  certificate). A read that fails or finds none keeps what was learned.
+  The addresses stay in the pod's memory: nothing is written, the
+  credential's Secret least of all (Talos rewrites it when its endpoints
+  differ). This needs no new right and sends nothing new; the agent's
+  reads stay reads. While the agent is stopped (revoked, unknown,
+  certificate refused) its process reads nothing, these addresses
+  included ([ADR-0119](adr/0119-talos-without-cluster-dns.md)). A pod that
+  starts while the cluster's DNS is already down knows no address yet and
+  waits for DNS, as before.
 - **It reports etcd's own status** on each control plane: its version,
   its member id, how many errors it reports (a count, never their text)
   and whether it knows a leader. The hub shows a member healthy from these
@@ -1236,7 +1241,7 @@ observe image says neither and takes no offer of either kind.
   `rollbackNotSeen`. A read of a machine's configuration that fails is
   read again for up to a minute (a drain of a control plane can take the
   cluster's DNS away for seconds, and with it the agent's way to Talos
-  when the agent has not yet learned the control planes' addresses)
+  when the agent has not yet learned the API servers' addresses)
   before the machine ends `configUnread`.
 - **An early rollback.** While a try is pending, each read of its gates
   first reads Talos for a terminal signal of the changed component, from a
@@ -1454,7 +1459,7 @@ etcd members and configuration.
 
 1. **The Lease.** The agent takes the Lease `minosd-agent` and renews it
    every 4 seconds. A pod that does not hold it sends nothing and reads
-   only the control planes' addresses from Talos (see
+   only the API servers' addresses from Talos (see
    [what it may do](#what-it-may-do)). A holder that could not renew for 20 seconds stops working;
    another pod takes the Lease after it saw it unchanged for 30 seconds.
    On an orderly end the agent gives the Lease up, after its work has

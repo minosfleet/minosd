@@ -837,7 +837,12 @@ agent cannot be bounded does not get the Talos feature from that run.
   minosd-agent`) and lists `Egress`. Do not edit attach's: it is applied
   with force, its policy types go back to `Ingress`, and with an `egress`
   field in it attach refuses to go on. Detach leaves a policy of yours
-  alone, and the namespace with it, until you remove it.
+  alone, and the namespace with it, until you remove it. The agent
+  connects out to the hub, to the cluster's API server, to Talos at
+  `talos.default` and at port 50000 of each API server's address (the
+  addresses of the `default/kubernetes` EndpointSlices: without them the
+  agent reaches Talos only while the cluster's DNS works), and, in the
+  manage mode, to each control plane's API server port.
 - **Then `--apply` asks the cluster** whether the agent's account may
   create a Secret or a Lease in `minosd-system`, with a
   SubjectAccessReview, which the API server answers and does not store. If

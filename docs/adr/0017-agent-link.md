@@ -68,3 +68,5 @@ process holds the certificate is in
 Later (2026-11-23): the enrolment, the renewal and `Hello` are built. How an agent without a certificate reaches the hub, and why the link speaks the Connect protocol alone and not gRPC, is decided in [ADR-0038](0038-enrolment-and-sessions.md).
 
 Later: what the hub's CA signs, how long a certificate lives, the binding that ties a certificate to one attach, and where the CA key is kept are decided in [ADR-0035](0035-link-ca.md).
+
+Later: 2026-12-07. The agent reaches the Talos API at `talos.default` and at the API servers' addresses it learned from Talos, port 50000, so that it reaches Talos without the cluster's DNS. See [ADR-0119](0119-talos-without-cluster-dns.md).
