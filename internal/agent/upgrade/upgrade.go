@@ -13,8 +13,10 @@
 // refuses the request, with nothing changed.
 //
 // Then control planes one at a time, a first worker alone, workers in
-// batches, and the machine the agent runs on last of all, whatever its
-// role: draining or rebooting it ends the agent's pod. Per machine
+// batches. Before a step on the machine the agent runs on, the run is
+// handed to a ready standby pod on another node; with none ready, that
+// machine goes last of all, whatever its role: draining or rebooting it
+// ends the agent's pod. Per machine
 // (machine.go): on a control plane the etcd gate; Talos pulls the installer
 // by its verified digest and installs it without a reboot; when the
 // request drains, the node is cordoned and drained; the machine reboots;

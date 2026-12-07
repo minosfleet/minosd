@@ -1510,7 +1510,8 @@ stand-e2e-apply:
 # on a stand of one control plane and one worker of the 1.14 line: a stop
 # mid-run, a drain held by a disruption budget with the agent's pod deleted
 # mid-run (the next pod takes the run over), then every machine upgraded,
-# the agent's own machine last. Each machine reboots twice: the stand's
+# the control plane first with the Lease's holder on it (the run is handed
+# to the standby on the worker). Each machine reboots twice: the stand's
 # disks grow (environments.md). About 70 minutes more than stand-e2e.
 stand-e2e-upgrade:
 	$(MAKE) stand-e2e E2E_UPGRADE=1 E2E_MINUTES=130
