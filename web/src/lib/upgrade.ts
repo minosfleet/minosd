@@ -109,34 +109,48 @@ const COMMAND_VERSION = /^v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[0-9A-Za-z.]{1,4
 
 /**
  * What a Kubernetes request leaves to its owner of the bootstrap manifests,
- * and the command that syncs them: when it ended done and its agent did
- * not sync them (an agent older than the sync step reports no manifests
- * step), and when every machine was upgraded and the agent's sync failed.
+ * and the command that syncs them: when the request is final, every
+ * machine of it runs the version (done, already at it, or not chosen), and
+ * the sync is not done. That is a request done by an agent that did not
+ * sync (an agent older than the sync step reports no manifests step), a
+ * failed or skipped sync, one the hub stopped following while it synced
+ * (agentLost), and one canceled between the last machine and the sync.
  * Otherwise nothing is left, and this returns undefined.
  */
-export function manifestsLeft(r: Pick<UpgradeRequest, "kind" | "state" | "toVersion" | "manifests">): { says: string; command?: string } | undefined {
-  if (r.kind !== "kubernetes") {
+export function manifestsLeft(r: Pick<UpgradeRequest, "kind" | "state" | "toVersion" | "manifests"> & Partial<Pick<UpgradeRequest, "machines">>): { says: string; command?: string } | undefined {
+  if (r.kind !== "kubernetes" || upgradeOpen(r) || r.manifests?.state === "done") {
+    return undefined;
+  }
+  const machines = r.machines ?? [];
+  const allAt = machines.length > 0 && machines.every((m) => m.state === "done" || m.state === "alreadyAt" || m.state === "notChosen");
+  if (!allAt && !(r.state === "done" && !r.manifests)) {
     return undefined;
   }
   const command = COMMAND_VERSION.test(r.toVersion) ? `talosctl upgrade-k8s --to ${r.toVersion}` : undefined;
-  if (r.state === "done" && !r.manifests) {
+  if (!r.manifests) {
     return {
       says: "The bootstrap manifests are not synced: kube-proxy and the add-ons Talos renders stay as they were, within the skew policy. To finish, run:",
       command,
     };
   }
-  if (r.manifests?.state === "failed") {
+  if (r.manifests.state === "failed") {
     const why = machineReasonWords(r.manifests.reason);
     return {
       says: `The machines run the version; the bootstrap manifests did not sync${why ? ` (${why})` : ""}. Once the cause is fixed, finish with:`,
       command,
     };
   }
-  return undefined;
+  return {
+    says: "The machines run the version; the sync of the bootstrap manifests did not finish. To finish, run:",
+    command,
+  };
 }
 
-/** The manifests step's state as its mark: tone and word, as machineMark gives a machine's. */
-export function manifestsMark(state: string): [string, string] {
+/** The manifests step's state as its mark: tone and word, as machineMark gives a machine's. On a final request (open false) a step still pending or syncing did not finish. */
+export function manifestsMark(state: string, open = true): [string, string] {
+  if (!open && (state === "pending" || state === "syncingManifests")) {
+    return ["warn", "not finished"];
+  }
   switch (state) {
     case "pending":
       return ["off", "pending"];

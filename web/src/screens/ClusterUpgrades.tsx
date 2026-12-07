@@ -262,8 +262,11 @@ const dotOf: Record<string, string> = { ok: "ok", crit: "crit", warn: "crit", ac
 
 /** The last step of a Kubernetes request, under the machines: its state, why, and the control plane its manifests came from. */
 function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: string; name: string | undefined; open: boolean }) {
-  const [tone, word] = manifestsMark(s.state);
+  const [tone, word] = manifestsMark(s.state, open);
   const live = open && s.state === "syncingManifests";
+  // A control plane whose manifests could not be read gave nothing; on a
+  // final request a step that never read one says nothing of what is yet.
+  const from = !name ? (open ? "no control plane read yet" : "") : s.reason === "manifestsUnread" ? "its manifests could not be read" : "read from this control plane";
   const why = machineReasonWords(s.reason);
   return (
     <>
@@ -282,7 +285,7 @@ function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: stri
           <b data-row>{name ?? "–"}</b>
           <span className="mono dim" data-row>
             {name && s.machine && name !== s.machine ? `${s.machine} · ` : ""}
-            {name ? "read from this control plane" : "no control plane read yet"}
+            {from}
           </span>
         </td>
         <td className="rsn">
