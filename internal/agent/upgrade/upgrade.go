@@ -397,7 +397,7 @@ type Report struct {
 	// Manifests is, for a Kubernetes upgrade, its manifests sync; nil for
 	// a Talos upgrade.
 	Manifests *ManifestsStep
-	End      End
+	End       End
 	// Refused is the reason a request was refused with before any
 	// machine changed; also the reason of the machine it was decided on,
 	// when there is one.

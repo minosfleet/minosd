@@ -1173,7 +1173,9 @@ func Run(t *testing.T, d Dialect) {
 		// Paused before the sync of the bootstrap manifests, then ended
 		// with the sync failed.
 		for _, c := range []func(){
-			func() { stepped.NextPart, stepped.Manifests = ns("manifests"), ns(`{"state":"pending","machine":"10.5.0.3"}`) },
+			func() {
+				stepped.NextPart, stepped.Manifests = ns("manifests"), ns(`{"state":"pending","machine":"10.5.0.3"}`)
+			},
 			func() {
 				stepped.State, stepped.Reason, stepped.NextMachine, stepped.NextPart = "failed", ns("manifestsSyncFailed"), sql.NullString{}, sql.NullString{}
 				stepped.Manifests = ns(`{"state":"failed","reason":"manifestsNotReady","machine":"10.5.0.3"}`)
