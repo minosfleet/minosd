@@ -167,7 +167,11 @@ func TestTheNextTermSettlesAfterARunCutByTheLease(t *testing.T) {
 	f.start()
 	f.eventually("a report taken", func() bool { return len(link.upgradeReports()) >= 1 })
 	f.end()
-	t.Logf("the log names the Lease as the fence's cause: %v", strings.Contains(f.logs.String(), errFenceTerm.Error()))
+	// The fence's line names the term's end, not "context canceled".
+	f.eventually("the fence's line", func() bool { return strings.Contains(f.logs.String(), "at its fence") })
+	if logs := f.logs.String(); !strings.Contains(logs, `"why":"`+errFenceTerm.Error()+`"`) {
+		t.Errorf("the fence's line does not name the Lease:\n%s", logs)
+	}
 	f.start()
 	time.Sleep(600 * time.Millisecond)
 	hellos0, sends0 := link.count("hello "), link.count("send ")
@@ -331,7 +335,7 @@ func TestASilenceFenceEndsTheSessionAndReportsNoEnd(t *testing.T) {
 				}
 			}
 			// The log says the fence stopped it here, not that the request ended.
-			if logs := f.logs.String(); !strings.Contains(logs, "stopped the upgrade request at its fence") || strings.Contains(logs, "the upgrade request ended") {
+			if logs := f.logs.String(); !strings.Contains(logs, "stopped the upgrade request at its fence") || !strings.Contains(logs, `"why":"the hub has taken no report of the upgrade request in time"`) || strings.Contains(logs, "the upgrade request ended") {
 				t.Errorf("the log of a fenced run does not say the fence:\n%s", logs)
 			}
 			if refused != 0 {
