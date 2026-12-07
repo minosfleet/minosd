@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,20 +75,40 @@ func TestKubernetesPatchStep(t *testing.T) {
 	}
 }
 
-// A kubelet's -fat suffix is kept, and its registry and repository; a
-// mirror's too.
+// A kubelet's -fat suffix is kept, and its registry and repository, and
+// the image with its suffix is the one whose signature is checked. A
+// mirror's repository is not one whose signatures the agent checks: the
+// request is refused before any machine changes.
 func TestKubernetesKeepsSuffixAndRepository(t *testing.T) {
 	c := newKubeCluster(1, 1, k8sFrom)
 	w := c.m("10.0.1.10")
-	w.kc.active["kubelet"] = "mirror.example:5000/siderolabs/kubelet:" + k8sFrom + "-fat"
+	w.kc.active["kubelet"] = "ghcr.io/siderolabs/kubelet:" + k8sFrom + "-fat"
 	w.kc.stored = maps.Clone(w.kc.active)
 	w.kc.run(w, c.clock)
 	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
 	if rep.End != "" {
 		t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
 	}
-	if got := w.kc.active["kubelet"]; got != "mirror.example:5000/siderolabs/kubelet:"+k8sTo+"-fat" {
+	if got := w.kc.active["kubelet"]; got != "ghcr.io/siderolabs/kubelet:"+k8sTo+"-fat" {
 		t.Errorf("kubelet %q", got)
+	}
+	if !slices.Contains(c.images, "ghcr.io/siderolabs/kubelet:"+k8sTo+"-fat") {
+		t.Errorf("checked %v", c.images)
+	}
+
+	c = newKubeCluster(1, 1, k8sFrom)
+	w = c.m("10.0.1.10")
+	w.kc.active["kubelet"] = "mirror.example:5000/siderolabs/kubelet:" + k8sFrom + "-fat"
+	w.kc.stored = maps.Clone(w.kc.active)
+	w.kc.run(w, c.clock)
+	rep = kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.End != EndRefused || rep.Refused != ReasonImageRepository || len(c.writes) != 0 {
+		t.Fatalf("a mirror's kubelet: end %q (%q), %v, wrote %v", rep.End, rep.Refused, states(rep), c.writes)
+	}
+	for _, image := range c.images {
+		if strings.HasPrefix(image, "mirror.example") {
+			t.Errorf("a mirror's image was read: %s", image)
+		}
 	}
 }
 

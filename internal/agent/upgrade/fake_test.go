@@ -113,6 +113,13 @@ type cluster struct {
 	syncWord           Reason
 	syncWords          map[string]Reason
 	checkWord          Reason
+	// KubeImages: the images checked, in order, with the bound each was
+	// given; the word each answers (none: it passes); how many checks in a
+	// row answer that the registry did not answer before one passes.
+	images      []string
+	imageBounds []time.Duration
+	imageWords  map[string]Reason
+	imageDown   int
 }
 
 func newCluster(cps, workers int) *cluster {

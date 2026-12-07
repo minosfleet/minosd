@@ -212,7 +212,31 @@ func kubeEngine(t *testing.T, c *cluster, own string, edit ...func(*Config)) *En
 		cfg.OpenConfigs = func(context.Context) (Configs, error) { return fc{c}, nil }
 		cfg.Images = fi{}
 		cfg.Manifests = fms{c}
+		cfg.KubeImages = fki{c}
 	}}, edit...)...)
+}
+
+// fki is the fake ImageChecker: it records each image checked and answers
+// the cluster's word for it.
+type fki struct{ c *cluster }
+
+func (f fki) Check(ctx context.Context, image string) (string, Reason) {
+	f.c.mu.Lock()
+	defer f.c.mu.Unlock()
+	f.c.images = append(f.c.images, image)
+	bound := time.Duration(0)
+	if dl, ok := ctx.Deadline(); ok {
+		bound = time.Until(dl)
+	}
+	f.c.imageBounds = append(f.c.imageBounds, bound)
+	if f.c.imageDown > 0 {
+		f.c.imageDown--
+		return "", ReasonImageRegistry
+	}
+	if w := f.c.imageWords[image]; w != "" {
+		return "", w
+	}
+	return "sha256:" + strings.Repeat("a", 64), ""
 }
 
 func kreq(to string) Request {

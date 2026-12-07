@@ -26,7 +26,8 @@ import (
 // newUpgrader is what runs upgrade requests as the command runs it, in the
 // manage mode only: the engine of package upgrade, on the Talos API
 // through the credential the cluster mounts, the image factory's registry
-// read anonymously, the factory's signature checked offline, and the nodes
+// read anonymously, the factory's signature checked offline, the
+// Kubernetes images' signatures checked offline, and the nodes
 // cordoned and drained on the rights of the manage mode's ClusterRole, a
 // Kubernetes upgrade ended by the sync of the bootstrap manifests on the
 // rights of the same ClusterRole. The agent says that it runs upgrade
@@ -52,6 +53,10 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 	if err != nil {
 		return nil, err
 	}
+	kubeChecker, err := signature.NewKube()
+	if err != nil {
+		return nil, err
+	}
 	u := &upgrader{log: log, allowed: func(ctx context.Context) error { return nodes.Allowed(ctx, client) },
 		syncAllowed: func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, msync.Rights) }}
 	u.own, u.ownErr = podFromEnv(os.Getenv)
@@ -61,7 +66,7 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 			return nil, err
 		}
 	}
-	u.cfg = upgradeConfig(n, checker, func(ctx context.Context) error {
+	u.cfg = upgradeConfig(n, checker, kubeChecker, func(ctx context.Context) error {
 		// One authenticated request as the agent's account: its own Lease,
 		// which its Role lets it read.
 		_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
@@ -72,9 +77,10 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 }
 
 // upgradeConfig is the engine's configuration as the command makes it,
-// from what only a pod has: the nodes, the installer's signature checker
-// and the Kubernetes API's answer.
-func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, answers func(context.Context) error, manifests upgrade.Manifests, log *slog.Logger) upgrade.Config {
+// from what only a pod has: the nodes, the installer's signature checker,
+// the Kubernetes images' signature checker and the Kubernetes API's
+// answer.
+func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, kubeChecker upgrade.KubeVerifier, answers func(context.Context) error, manifests upgrade.Manifests, log *slog.Logger) upgrade.Config {
 	return upgrade.Config{
 		Open: func(ctx context.Context) (upgrade.Talos, error) {
 			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "")
@@ -91,6 +97,10 @@ func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, answers func(conte
 		Images:      images{},
 		// It ends with the sync of the bootstrap manifests.
 		Manifests: manifests,
+		// Every image it sets is signed by its repository's identity,
+		// checked before any machine changes; the registries read
+		// anonymously.
+		KubeImages: upgrade.NewKubeImages(nil, kubeChecker),
 	}
 }
 

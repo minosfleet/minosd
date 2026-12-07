@@ -138,7 +138,10 @@ enum UpgradeRequestReason {
    */
   pathRefused,
 
-  /** The agent refused the rollout before it changed any machine: the signature of the installer image did not verify. */
+  /**
+   * The agent refused the rollout before it changed any machine: the signature of the installer image
+   * (kind talos), or of an image the request sets (kind kubernetes), did not verify.
+   */
   signatureRefused,
 
   /** The agent refused the rollout for another reason, named in `refusedBecause` when the agent sends it. */
