@@ -261,7 +261,11 @@ func (r *run) tryHandOver(ctx context.Context, en *entry, part Part) (handed, st
 	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
 	ready, err := r.e.cfg.Standby.Ready(rctx)
 	cancel()
-	if err != nil || !ready {
+	if err != nil {
+		r.e.cfg.Log.Warn("agent: upgrade: whether a standby pod of the agent is ready could not be read; the run is not handed over", "machine", en.addr, "error", err.Error())
+		return false, false
+	}
+	if !ready {
 		return false, false
 	}
 	r.e.markHanded(key)
