@@ -182,6 +182,10 @@ func TestKubernetesRefusals(t *testing.T) {
 		}, ReasonImagePinned, EndRefused},
 		{"a field not set", func(c *cluster, r *Request) { setField(c, "10.0.0.10", "controllerManager", "") }, ReasonImageNotSet, EndRefused},
 		{"not built", func(c *cluster, r *Request) { setField(c, "10.0.1.10", "noBuild", "kubelet") }, ReasonImageNotBuilt, EndRefused},
+		{"kube-proxy not set, not built", func(c *cluster, r *Request) {
+			setField(c, "10.0.0.10", "kubeProxy", "")
+			setField(c, "10.0.0.10", "noBuild", "kubeProxy")
+		}, ReasonImageNotBuilt, EndRefused},
 		{"a try pending", func(c *cluster, r *Request) { c.m("10.0.1.10").kc.stored["other"] = "y" }, ReasonTryPending, EndRefused},
 		{"a try pending, nothing stored", func(c *cluster, r *Request) { c.m("10.0.1.10").kc.stored = nil }, ReasonTryPending, EndRefused},
 		{"a schematic", func(c *cluster, r *Request) { r.Schematic = empty }, ReasonBadRequest, EndRefused},
@@ -640,4 +644,40 @@ func TestSplitImage(t *testing.T) {
 	if v := imageVersion("registry.k8s.io/kube-apiserver:v1.37.2@sha256:x"); v != "v1.37.2" {
 		t.Errorf("pinned: %q", v)
 	}
+}
+
+// A control plane whose kube-proxy field is not set gets it set as
+// talosctl upgrade-k8s sets it, to the default repository at the target,
+// tried and kept like the other fields, so that Talos renders kube-proxy at
+// the target; one that disables kube-proxy is left as it is.
+func TestAnUnsetKubeProxyIsSetAsTalosctlSetsIt(t *testing.T) {
+	t.Run("not set", func(t *testing.T) {
+		c := newKubeCluster(1, 1, k8sFrom)
+		setField(c, "10.0.0.10", "kubeProxy", "")
+		c.m("10.0.0.10").kc.run(c.m("10.0.0.10"), c.clock)
+		rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+		if rep.End != "" {
+			t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
+		}
+		if !slices.Contains(c.tries(), "10.0.0.10 kubeProxy") {
+			t.Errorf("kube-proxy's field was not tried: %v", c.tries())
+		}
+		cp := c.m("10.0.0.10").kc
+		if want := DefaultProxyRepository + ":" + k8sTo; cp.active["kubeProxy"] != want || cp.stored["kubeProxy"] != want {
+			t.Errorf("kube-proxy's field %q, kept %q; want %q", cp.active["kubeProxy"], cp.stored["kubeProxy"], want)
+		}
+	})
+	t.Run("disabled", func(t *testing.T) {
+		c := newKubeCluster(1, 1, k8sFrom)
+		setField(c, "10.0.0.10", "kubeProxy", "")
+		setField(c, "10.0.0.10", "proxyDisabled", "true")
+		c.m("10.0.0.10").kc.run(c.m("10.0.0.10"), c.clock)
+		rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+		if rep.End != "" {
+			t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
+		}
+		if slices.Contains(c.tries(), "10.0.0.10 kubeProxy") || c.m("10.0.0.10").kc.active["kubeProxy"] != "" {
+			t.Errorf("kube-proxy, disabled, was set: %v %q", c.tries(), c.m("10.0.0.10").kc.active["kubeProxy"])
+		}
+	})
 }

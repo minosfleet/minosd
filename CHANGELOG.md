@@ -20,6 +20,11 @@ Each release upgrades in place from the previous one. Every version has
   newer flannel image, for example, which restarts its pods), takes back
   fields Talos sets that were changed by hand (CoreDNS's replicas), and
   deletes what Talos no longer renders, never a CustomResourceDefinition.
+- A control plane whose kube-proxy image is not set in its configuration
+  now gets it set to `registry.k8s.io/kube-proxy` at the target, as
+  `talosctl upgrade-k8s` sets it (it was left alone, so Talos kept
+  rendering kube-proxy at its own default version and the sync could not
+  run); a configuration that disables kube-proxy is left alone.
 - Before any machine changes, a Kubernetes request is refused when a
   member runs Talos older than 1.13 (`talosTooOld`), when the manifests or
   Talos's inventory hold objects of other kinds or namespaces than the

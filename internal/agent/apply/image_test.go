@@ -140,3 +140,32 @@ func TestImageOfAFieldNotSet(t *testing.T) {
 		t.Errorf("%q %v", got, err)
 	}
 }
+
+// ProxyOn reads kube-proxy as Talos runs it: on unless the configuration
+// disables it, in the v1alpha1 field (1.13) or the KubeProxyConfig
+// document (1.14).
+func TestProxyOn(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  []byte
+		want bool
+	}{
+		{"1.13", node(t, "1.13", machine.TypeControlPlane, ""), true},
+		{"1.14", node(t, "1.14", machine.TypeControlPlane, ""), true},
+		{"1.13 disabled", node(t, "1.13", machine.TypeControlPlane, "cluster:\n  proxy:\n    disabled: true\n"), false},
+		{"1.14 disabled", node(t, "1.14", machine.TypeControlPlane, "apiVersion: v1alpha1\nkind: KubeProxyConfig\nenabled: false\n"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			on, err := ProxyOn(tc.raw)
+			if err != nil || on != tc.want {
+				t.Errorf("%v %v, want %v", on, err, tc.want)
+			}
+		})
+	}
+	if _, err := ProxyOn([]byte("not: [a configuration")); err == nil {
+		t.Error("an unreadable configuration was read")
+	}
+	if _, err := ProxyOn([]byte("apiVersion: v1alpha1\nkind: HostnameConfig\nhostname: a\n")); err == nil {
+		t.Error("a configuration with no v1alpha1 and no kube-proxy document was read")
+	}
+}

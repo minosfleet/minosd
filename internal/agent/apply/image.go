@@ -7,6 +7,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
+	"github.com/siderolabs/talos/pkg/machinery/config/container"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/stdpatches"
 	"github.com/siderolabs/talos/pkg/machinery/config/types/k8s"
 )
@@ -91,6 +92,37 @@ func ImageOf(raw []byte, component string) (image string, err error) {
 		return "", ErrImageUnreadable
 	}
 	return e.text, nil
+}
+
+// ProxyOn says whether a machine's configuration runs kube-proxy: true
+// unless the configuration disables it (v1alpha1's cluster.proxy.disabled,
+// or the kube-proxy document of a newer Talos). Nothing of the
+// configuration is kept.
+func ProxyOn(raw []byte) (on bool, err error) {
+	defer func() {
+		if recover() != nil {
+			on, err = false, ErrImageUnreadable
+		}
+	}()
+	cfg, err := loadQuiet(raw)
+	if err != nil {
+		return false, ErrImageUnreadable
+	}
+	// The quiet loader's container answers nil for every accessor that
+	// reads the v1alpha1 document; a container made by container.New from
+	// the same documents (no validation either) answers as Talos does: the
+	// kube-proxy document of a newer Talos first, else v1alpha1's field.
+	c, err := container.New(cfg.Documents()...)
+	if err != nil {
+		return false, ErrImageUnreadable
+	}
+	p := c.K8sProxyConfig()
+	if p == nil {
+		// Neither a kube-proxy document nor a v1alpha1 document: not a
+		// machine's configuration, so nothing is decided.
+		return false, ErrImageUnreadable
+	}
+	return p.Enabled(), nil
 }
 
 // BuildImage is the machine's configuration (raw, secrets included, as the

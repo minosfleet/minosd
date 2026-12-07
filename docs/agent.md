@@ -1036,7 +1036,9 @@ observe image says neither and takes no offer of either kind.
   runs the target in every component (`controlPlanesFirst`); each field
   of each chosen machine names its image by a version tag, not a digest
   (`imagePinned`), and is set (`imageNotSet`; a kube-proxy field that is
-  not set is left alone); the change of each field is built once on the
+  not set is set to `registry.k8s.io/kube-proxy` at the target, as
+  `talosctl upgrade-k8s` sets it, unless the configuration disables
+  kube-proxy, where it is left alone); the change of each field is built once on the
   machine's configuration (`imageNotBuilt`); and the machine keeps what it
   runs: no try or staged change pending (`tryPending`). Every member runs
   Talos 1.13 or later (`talosTooOld`); every control plane gives its
