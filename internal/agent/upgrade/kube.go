@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1163,8 +1164,8 @@ const (
 	// A static pod's container of the target image cannot be started from
 	// it at all (InvalidImageName, ErrImageNeverPull).
 	signalImage = "imageNotRunnable"
-	// Talos's kubelet service ended Failed, seen after it was seen in
-	// another state since the try.
+	// Talos's kubelet service read Failed twice in a row, after it was
+	// seen in another state since the try.
 	signalKubelet = "kubeletFailed"
 )
 
@@ -1173,12 +1174,29 @@ const (
 // its port settle.
 const minRestarts = 2
 
+// kubeletFailedReads is how many reads in a row must find the kubelet
+// service Failed: on Talos 1.13 an error stopping the service can show it
+// Failed for a moment.
+const kubeletFailedReads = 2
+
 // watched is what a watch for terminal signals has seen since the try.
 type watched struct {
 	// kubeletLeft says that the kubelet service was read in a state other
 	// than Failed: a Failed state read before that may be the kubelet's
-	// from before the try.
-	kubeletLeft bool
+	// from before the try. kubeletFailed counts the reads in a row since
+	// that found it Failed.
+	kubeletLeft   bool
+	kubeletFailed int
+	// containers are the static pod's containers read since the try, by
+	// pod id and position.
+	containers map[string]*seenContainer
+}
+
+// seenContainer is what the watch read of one container since the try: its
+// restart count at the first read, and whether a read found no signal.
+type seenContainer struct {
+	restarts int
+	clear    bool
 }
 
 // terminal is one read of a change's terminal signals while its try is
@@ -1189,6 +1207,12 @@ type watched struct {
 // Talos has not refreshed since the try, which can still show the old pod
 // Ready), or anything else is no signal: the try waits for its gates or
 // its window.
+//
+// A container's signal counts only when it is this try's: a read of this
+// try found that container without a signal, or its restart count grew
+// since the first read of this try. A status that still shows an earlier
+// try of the same change (a takeover that makes the change again) is not
+// taken for this one's.
 func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w *watched) string {
 	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
 	defer cancel()
@@ -1198,12 +1222,26 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 		if err != nil {
 			return ""
 		}
+		if w.containers == nil {
+			w.containers = map[string]*seenContainer{}
+		}
 		for _, p := range pods {
 			if !strings.HasPrefix(p.ID, ch.c.pod) {
 				continue
 			}
-			for _, c := range p.Containers {
-				if signal := containerSignal(c, ch.want); signal != "" {
+			for i, c := range p.Containers {
+				signal := containerSignal(c, ch.want)
+				key := p.ID + "#" + strconv.Itoa(i)
+				seen := w.containers[key]
+				if seen == nil {
+					w.containers[key] = &seenContainer{restarts: c.Restarts, clear: signal == ""}
+					continue
+				}
+				if signal == "" {
+					seen.clear = true
+					continue
+				}
+				if seen.clear || c.Restarts > seen.restarts {
 					return signal
 				}
 			}
@@ -1218,10 +1256,13 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 				continue
 			}
 			if s.State != "Failed" {
-				w.kubeletLeft = true
+				w.kubeletLeft, w.kubeletFailed = true, 0
 				continue
 			}
-			if w.kubeletLeft {
+			if !w.kubeletLeft {
+				continue
+			}
+			if w.kubeletFailed++; w.kubeletFailed >= kubeletFailedReads {
 				return signalKubelet
 			}
 		}
@@ -1251,8 +1292,18 @@ func containerSignal(c observe.ContainerStatus, want string) string {
 // configuration from before the try is applied without a reboot (never a
 // try of it, which on some Talos lines would keep the failed change, and
 // never Talos's rollback, which reboots into the other boot slot) and read
-// back. The machine ends failed in every case; rolledBackEarly when it was
-// seen running and keeping the configuration from before.
+// back. The machine ends failed in every case: rolledBackEarly when it is
+// read running and keeping the configuration from before; configChanged
+// when Talos took the apply and keeps another configuration, or when the
+// machine ran neither what was tried nor what was before it; an apply
+// Talos refused, whose answer was lost, or after which the machine is not
+// read running the configuration from before, is decided by
+// restoreNotHeard.
+//
+// A fenced process applies nothing: another session may have adopted the
+// same try and be about to keep it, and a read followed by an apply cannot
+// be made one step with it. A try whose agent lost its Lease (a single
+// control plane's API server down) is taken back by Talos's window.
 func (r *run) rollBackEarly(cs Configs, en *entry, ch kubeChange, rec *tried, signal string) bool {
 	e := r.e
 	ctx := r.toEnd
@@ -1293,9 +1344,13 @@ func (r *run) rollBackEarly(cs Configs, en *entry, ch kubeChange, rec *tried, si
 	if why != "" || !e.cfg.Images.Same(back, rec.before) {
 		return r.restoreNotHeard(cs, en, rec)
 	}
+	// Talos took the apply: what it keeps is decided, as confirm does.
 	stored, found, why := e.storedConfig(ctx, cs, en.addr)
-	if why != "" || !found || !e.cfg.Images.Same(stored, rec.before) {
-		return r.restoreNotHeard(cs, en, rec)
+	if why != "" {
+		return r.fail(en, Failed, why)
+	}
+	if !found || !e.cfg.Images.Same(stored, rec.before) {
+		return r.fail(en, Failed, ReasonConfigChanged)
 	}
 	e.forget(en.addr)
 	e.cfg.Log.Info("agent: upgrade: the configuration from before a field's try runs again", "machine", en.addr, "field", ch.c.name)
@@ -1303,7 +1358,10 @@ func (r *run) rollBackEarly(cs Configs, en *entry, ch kubeChange, rec *tried, si
 }
 
 // restoreNotHeard decides an apply of the configuration from before a try
-// that Talos refused, whose answer was lost, or that was not read back.
+// that Talos refused, whose answer was lost, or after which the machine was
+// not read running that configuration (also when Talos answered that it
+// took it). A machine read running it during the wait ends tryRolledBack:
+// Talos's timer, or the apply, took the try back.
 // On Talos 1.13 and 1.14.0 a refused apply also ends the try's timer, so
 // the window cannot be trusted to take the try back. The machine read
 // running the configuration from before ends rolledBackEarly; otherwise

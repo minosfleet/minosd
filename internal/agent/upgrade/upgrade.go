@@ -238,9 +238,11 @@ const (
 	// applied the configuration from before the try without a reboot, and
 	// read it back.
 	ReasonRolledBackEarly Reason = "rolledBackEarly"
-	// The change clearly could not run, Talos did not take the agent's
-	// apply of the configuration from before the try, and at the end of the
-	// try's window the machine was not seen running that configuration.
+	// The change clearly could not run, and the agent's apply of the
+	// configuration from before the try was refused, its answer lost, or
+	// taken by Talos with the machine then not read running it; at the end
+	// of the try's window the machine was still not seen running that
+	// configuration.
 	ReasonRollbackUnconfirmed Reason = "rollbackUnconfirmed"
 	// Right before a kubelet change, a control plane's API server runs an
 	// older minor than the target.

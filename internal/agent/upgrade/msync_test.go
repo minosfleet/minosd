@@ -442,8 +442,13 @@ func TestTheFenceEndsABegunSync(t *testing.T) {
 	go func() { done <- e.Run(fence, kreq(k8sTo), Control{Fence: fence}) }()
 	select {
 	case rep := <-done:
-		if !<-ended {
-			t.Error("the sync's context did not end with the fence")
+		select {
+		case ok := <-ended:
+			if !ok {
+				t.Error("the sync's context did not end with the fence")
+			}
+		default:
+			t.Fatalf("the run ended before its sync: end %q, %v", rep.End, states(rep))
 		}
 		if manifestsOf(rep) != "failed/manifestsNotApplied 10.0.0.10" {
 			t.Errorf("end %q, %s", rep.End, manifestsOf(rep))

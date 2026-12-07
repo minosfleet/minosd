@@ -73,17 +73,36 @@ type fm struct {
 	cm, sched   string
 	podNotReady map[string]bool
 	// podSig is what the container of a static pod, by its field, says
-	// once the pod runs an image of the target version (k8sTo), and then
-	// with a waiting reason the pod is not Ready. With an Image of its own,
+	// once the pod runs an image of the target version (k8sTo), from the
+	// second read of it on that image (the first still shows a container
+	// that starts), or from the first with staleSig (a status left by an
+	// earlier try), and not before sigAt after that first read; with a
+	// waiting reason the pod is then not Ready. With an Image of its own,
 	// it is said whatever the pod runs, and Ready stays as it is: a status
 	// Talos has not refreshed.
-	podSig map[string]observe.ContainerStatus
+	podSig   map[string]observe.ContainerStatus
+	staleSig bool
+	sigAt    time.Duration
+	// onTarget is, by field, when the pod was first read on the target and
+	// how many reads since.
+	onTarget map[string]*targetReads
 	// The kubelet service ends Failed when the kubelet runs
 	// kubeletFailedOn, after kubeletPreparing reads that say Preparing;
 	// kubeletMsg is its last message.
 	kubeletFailedOn  string
 	kubeletPreparing int
 	kubeletMsg       string
+	// kubeletSeq, when set, are the states the service shows instead, one
+	// for each moment of the clock it is read at (every read of one poll
+	// sees the same state), over and over.
+	kubeletSeq   []string
+	kubeletReads int
+	kubeletAt    time.Time
+}
+
+type targetReads struct {
+	since time.Time
+	reads int
 }
 
 // cluster is a fake cluster: its Talos API, its nodes, its registry and a
@@ -265,7 +284,13 @@ func (t ft) Services(_ context.Context, node string) ([]observe.Service, error) 
 	kubelet := observe.Service{ID: "kubelet", State: "Running", Healthy: true}
 	if m := t.c.m(node); m != nil && m.kubeletFailedOn != "" && m.kubelet == m.kubeletFailedOn {
 		kubelet = observe.Service{ID: "kubelet", State: "Failed", LastMessage: m.kubeletMsg}
-		if m.kubeletPreparing > 0 {
+		if len(m.kubeletSeq) > 0 {
+			if !t.c.clock.Equal(m.kubeletAt) {
+				m.kubeletAt = t.c.clock
+				m.kubeletReads++
+			}
+			kubelet.State = m.kubeletSeq[(m.kubeletReads-1)%len(m.kubeletSeq)]
+		} else if m.kubeletPreparing > 0 {
 			m.kubeletPreparing--
 			kubelet = observe.Service{ID: "kubelet", State: "Preparing", LastMessage: m.kubeletMsg}
 		}
@@ -316,7 +341,27 @@ func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticP
 	}
 	pod := func(field, name, image string) observe.StaticPodStatus {
 		c, ready := observe.ContainerStatus{Image: image}, !m.podNotReady[field]
-		if sig, ok := m.podSig[field]; ok && (sig.Image != "" || imageVersion(image) == k8sTo) {
+		shown := false
+		if imageVersion(image) == k8sTo {
+			if m.onTarget == nil {
+				m.onTarget = map[string]*targetReads{}
+			}
+			at := m.onTarget[field]
+			if at == nil {
+				at = &targetReads{since: t.c.clock}
+				m.onTarget[field] = at
+			}
+			at.reads++
+			shown = (m.staleSig || at.reads >= 2) && !t.c.clock.Before(at.since.Add(m.sigAt))
+		} else if m.onTarget != nil {
+			delete(m.onTarget, field)
+		}
+		if sig, ok := m.podSig[field]; ok && sig.Image == "" && sig.Waiting != "" && imageVersion(image) == k8sTo {
+			// A container that cannot start is never Ready, before its
+			// status says why too.
+			ready = false
+		}
+		if sig, ok := m.podSig[field]; ok && (sig.Image != "" || shown) {
 			if sig.Image == "" {
 				sig.Image = image
 				ready = ready && sig.Waiting == ""
