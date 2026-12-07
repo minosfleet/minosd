@@ -773,16 +773,21 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 			return r.verify(ctx, en, ch)
 		}
 		unsetProxy := false
-		if image == "" && ch.c == compProxy && ch.want == DefaultProxyRepository+":"+r.req.ToVersion {
+		if image == "" && ch.c == compProxy {
 			// A kube-proxy field not set, which the plan sets as talosctl
 			// upgrade-k8s does: also when the plan read it set to that
 			// value, from a try of the session taken over that Talos has
-			// taken back since. Set only where kube-proxy is not disabled.
+			// taken back since. Set only where kube-proxy is not disabled:
+			// disabled since the plan, the configuration changed beside
+			// the request.
 			on, err := e.cfg.Images.ProxyOn(before)
 			if err != nil {
 				return r.fail(en, Failed, ReasonConfigUnread)
 			}
-			unsetProxy = on
+			if !on {
+				return r.fail(en, Failed, ReasonConfigChanged)
+			}
+			unsetProxy = ch.want == DefaultProxyRepository+":"+r.req.ToVersion
 		}
 		if !(ch.from == "" && image == "") && !unsetProxy && !sameRepository(image, ch.want, r.req.ToVersion) {
 			// The field changed since the plan to another image (a field
