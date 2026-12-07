@@ -558,3 +558,19 @@ func TestNewRefusesAnIncompleteConfiguration(t *testing.T) {
 		}
 	}
 }
+
+// A call-off during the installer's pull ends the machine skipped and
+// canceled, as one right after it: nothing of its boot changed.
+func TestACallOffDuringThePullIsACancel(t *testing.T) {
+	c := newCluster(1, 1)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	c.onPull = stop
+	rep := engine(t, c, "10.0.1.10").Run(ctx, req(), Control{})
+	if got := states(rep)["10.0.0.10"]; got != "skipped/"+string(ReasonCanceled) {
+		t.Errorf("the control plane called off in its pull: %s, want skipped/canceled (%v)", got, states(rep))
+	}
+	if len(c.written("install")) != 0 {
+		t.Errorf("installed %v", c.written("install"))
+	}
+}

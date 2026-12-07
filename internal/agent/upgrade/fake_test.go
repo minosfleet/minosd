@@ -127,6 +127,9 @@ type cluster struct {
 	machines []*fm
 	writes   []string
 	clock    time.Time
+	// onPull, when set, runs in each Pull of an installer, which then
+	// fails as a pull cut by a call-off does.
+	onPull func()
 	// Registry.
 	unreachable, notFound, noSig bool
 	resolved                     string
@@ -490,6 +493,10 @@ func (t ft) Pull(_ context.Context, node, ref string, cri bool) error {
 	}
 	if t.c.m(node).pullFails {
 		return errFake
+	}
+	if !cri && t.c.onPull != nil {
+		t.c.onPull()
+		return context.Canceled
 	}
 	return nil
 }
