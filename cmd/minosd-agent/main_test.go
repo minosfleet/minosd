@@ -39,7 +39,8 @@ var agentPackages = map[string]string{
 	"internal/agent/signature":                       "the check of an update's, an installer's and the Kubernetes images' signatures, offline against the Sigstore root built in: only in the build with the tag manage, imported by the engines' packages only",
 	"internal/agent/upgrade":                         "the upgrade engine: only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild), built there only with --mode=manage (TestTheObserveModeBuildsNoUpgrader); its three Talos calls that write to a machine are held by its own test, TestTheEngineUsesTheListedTalosCalls, and its fourth, Configs.Apply, is the apply engine's client (kubeconfigs_on.go, TestTheKubernetesConfigsUseTheApplyModes)",
 	"internal/agent/nodes":                           "the cordon and drain of the upgrade engine, on the manage mode's ClusterRole: only in the build with the tag manage; its two writes are held by its own test, TestTheNodesUseTheListedKubernetesCalls",
-	"internal/agent/readyz":                          "the upgrade engine's read of a control plane's API server: one GET of /readyz at the machine's own address, as the agent's account, the certificate checked against the cluster's CA; only in the build with the tag manage",
+	"internal/agent/readyz":                          "the engines' read of a control plane's API server: one GET of /readyz at the machine's own address, as the agent's account, the certificate checked against the cluster's CA; only in the build with the tag manage",
+	"internal/agent/apigate":                         "what the apply and upgrade engines' gates share of that read: the port of a machine's configuration, one bounded read through the reader they are given, the log's memory; it dials nothing; only in the build with the tag manage",
 	"internal/agent/msync":                           "the sync of the bootstrap manifests that ends a Kubernetes upgrade, and its checks before one: only in the build with the tag manage (TestTheEngineIsOnlyInTheManageBuild); it reads Talos's Manifest, StaticPod and KubeletSpec resources and applies the manifests through go-kubernetes's server-side apply, on the manage mode's ClusterRole",
 	"internal/ocisig":                                "the bounded read of an image's digest and signatures from its registry, for the upgrade engine's installer and Kubernetes images: only in the build with the tag manage",
 	"internal/intent":                                "the paths of an intent, the table of kinds and the fixed messages, shared with the hub; it reaches nothing",
@@ -137,7 +138,7 @@ func check(pkgs map[string][]string) (bad []string) {
 		// The engine is in the manage build only; whether it is there is
 		// TestTheEngineIsOnlyInTheManageBuild's to say.
 		switch rel {
-		case "internal/agent/apply", "internal/agent/signature", "internal/agent/upgrade", "internal/agent/nodes", "internal/ocisig", "internal/agent/msync", "internal/agent/readyz":
+		case "internal/agent/apply", "internal/agent/signature", "internal/agent/upgrade", "internal/agent/nodes", "internal/ocisig", "internal/agent/msync", "internal/agent/readyz", "internal/agent/apigate":
 			continue
 		}
 		if _, ok := pkgs[module+"/"+rel]; !ok {
@@ -316,7 +317,7 @@ func TestTheObserveModeBuildsNoUpgrader(t *testing.T) {
 func TestTheEngineIsOnlyInTheManageBuild(t *testing.T) {
 	observe := modulePackages(t, ".", ".")
 	manage := modulePackagesTagged(t, ".", ".", "manage")
-	for _, engine := range []string{"/internal/agent/apply", "/internal/agent/upgrade", "/internal/agent/nodes", "/internal/ocisig", "/internal/agent/msync", "/internal/agent/readyz"} {
+	for _, engine := range []string{"/internal/agent/apply", "/internal/agent/upgrade", "/internal/agent/nodes", "/internal/ocisig", "/internal/agent/msync", "/internal/agent/readyz", "/internal/agent/apigate"} {
 		if _, ok := observe[module+engine]; ok {
 			t.Errorf("the observe build holds %s", engine)
 		}

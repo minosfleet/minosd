@@ -90,7 +90,9 @@ const (
 	// GateEtcdMember: a member asked for its status has an error, no
 	// leader or an alarm; GateMachine is that member's machine.
 	GateEtcdMember Gate = "etcdMemberUnhealthy"
-	// GateAPIServer: the API server's static pod is not Ready.
+	// GateAPIServer: the API server's static pod is not Ready, or the API
+	// server does not answer 200 to /readyz at the machine's address (its
+	// Node not a control plane's included).
 	GateAPIServer Gate = "apiServerNotReady"
 	// GatePodNotRestarted: a static pod the change restarts shows no
 	// Ready status newer than before the try.

@@ -3,6 +3,7 @@ package apigate
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -133,11 +134,14 @@ func TestSaidSaysChanges(t *testing.T) {
 
 const module = "github.com/minosfleet/minosd"
 
-// Only the engines of the manage build import this package, so the
-// observe build never reaches the reader of the API servers.
+// Only the engines of the manage build, and the manage build's command
+// that gives them their reader, import this package, so the observe build
+// never reaches it.
 func TestOnlyTheEnginesImportIt(t *testing.T) {
 	for _, tags := range []string{"", "manage"} {
-		cfg := &packages.Config{Mode: packages.NeedName | packages.NeedImports, Dir: "../../.."}
+		// The tags are the loop's alone: GOFLAGS of the environment would
+		// give the untagged load a tag.
+		cfg := &packages.Config{Mode: packages.NeedName | packages.NeedImports, Dir: "../../..", Env: append(os.Environ(), "GOFLAGS=")}
 		if tags != "" {
 			cfg.BuildFlags = []string{"-tags=" + tags}
 		}
@@ -156,6 +160,9 @@ func TestOnlyTheEnginesImportIt(t *testing.T) {
 		}
 		slices.Sort(got)
 		want := []string{module + "/internal/agent/apply", module + "/internal/agent/upgrade"}
+		if tags == "manage" {
+			want = append([]string{module + "/cmd/minosd-agent"}, want...)
+		}
 		if !slices.Equal(got, want) {
 			t.Errorf("with tags %q the package is imported by %v, want %v", tags, got, want)
 		}
