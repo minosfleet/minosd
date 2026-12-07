@@ -105,9 +105,11 @@ type cluster struct {
 	// Manifests: the syncs and pre-checks asked, and the words they give
 	// (syncWords by control plane, the first word of a sync otherwise).
 	syncs, checks []string
-	syncWord      Reason
-	syncWords     map[string]Reason
-	checkWord     Reason
+	// syncCPs is how many control planes each sync was given.
+	syncCPs   []int
+	syncWord  Reason
+	syncWords map[string]Reason
+	checkWord Reason
 }
 
 func newCluster(cps, workers int) *cluster {

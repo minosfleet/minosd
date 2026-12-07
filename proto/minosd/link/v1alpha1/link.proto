@@ -1236,8 +1236,9 @@ message UpgradeManifestsStep {
   string state = 1;
   // One word of the agent's closed list of the sync's reasons, or empty:
   // noControlPlaneOnTarget, manifestsUnread, manifestsOutsideSync,
-  // proxyNotOnTarget, manifestsNotApplied, manifestsNotReady, canceled,
-  // halted, unexpected, rightsMissing, requestNotValid.
+  // manifestsDiffer, proxyNotOnTarget, manifestsNotApplied,
+  // manifestsNotReady, canceled, halted, unexpected, rightsMissing,
+  // requestNotValid.
   string reason = 2;
   // The address of the control plane whose Manifest resources were read,
   // as in a snapshot; empty before one was.

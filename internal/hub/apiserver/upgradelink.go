@@ -586,7 +586,7 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 // report naming another word is refused. A test holds the two lists equal.
 var manifestsReasons = map[string]bool{
 	"canceled": true, "halted": true, "unexpected": true, "rightsMissing": true, "requestNotValid": true,
-	"noControlPlaneOnTarget": true, "manifestsUnread": true, "manifestsOutsideSync": true, "proxyNotOnTarget": true,
+	"noControlPlaneOnTarget": true, "manifestsUnread": true, "manifestsOutsideSync": true, "manifestsDiffer": true, "proxyNotOnTarget": true,
 	"manifestsNotApplied": true, "manifestsNotReady": true,
 }
 
@@ -651,7 +651,7 @@ var upgradeRefusalWords = map[string]string{
 	"imageNotBuilt": "refused", "tryPending": "refused",
 	// The checks of a Kubernetes minor step, before any machine.
 	"removedFlagsInUse": "refused", "removedKubeletFlagsInUse": "refused", "removedApisInUse": "refused", "preCheckUnread": "refused",
-	"manifestsOutsideSync": "refused", "manifestsUnread": "refused",
+	"manifestsOutsideSync": "refused", "manifestsUnread": "refused", "manifestsDiffer": "refused",
 }
 
 // machineUpgradeReasons is the agent's closed list of a machine's reasons
@@ -677,7 +677,7 @@ var machineUpgradeReasons = map[string]bool{
 	"tryPending": true, "configChanged": true, "configLocked": true, "applyRefused": true, "tryRolledBack": true,
 	"rollbackNotSeen": true, "apiServerBehind": true,
 	"removedFlagsInUse": true, "removedKubeletFlagsInUse": true, "removedApisInUse": true, "preCheckUnread": true,
-	"manifestsOutsideSync": true, "manifestsUnread": true,
+	"manifestsOutsideSync": true, "manifestsUnread": true, "manifestsDiffer": true,
 }
 
 // MachineUpgradeReasons is the agent's closed list of a machine's reasons,

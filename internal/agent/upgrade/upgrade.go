@@ -261,6 +261,11 @@ const (
 	// take (an inline or extra manifest of the owner's): nothing was
 	// applied.
 	ReasonManifestsOutside Reason = "manifestsOutsideSync"
+	// Two control planes render different bootstrap manifests (by kind,
+	// namespace and name): one's configuration lacks a document another's
+	// has. Syncing one rendering would delete what only the others render.
+	// Nothing was applied.
+	ReasonManifestsDiffer Reason = "manifestsDiffer"
 	// The rendered kube-proxy runs another version than the target: its
 	// image is not set in the control plane's configuration, or not to the
 	// target. Nothing was applied.
@@ -288,11 +293,12 @@ var Reasons = []Reason{
 	ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
 	ReasonConfigChanged, ReasonConfigLocked, ReasonApplyRefused, ReasonTryRolledBack, ReasonRollbackNotSeen, ReasonAPIServerBehind,
 	ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread,
+	ReasonManifestsDiffer,
 }
 
 // ManifestsReasons are every word the manifests sync's reason may be.
 var ManifestsReasons = []Reason{
-	ReasonNoCPOnTarget, ReasonManifestsUnread, ReasonManifestsOutside, ReasonProxyNotOnTarget, ReasonManifestsNotApplied,
+	ReasonNoCPOnTarget, ReasonManifestsUnread, ReasonManifestsOutside, ReasonManifestsDiffer, ReasonProxyNotOnTarget, ReasonManifestsNotApplied,
 	ReasonManifestsNotReady, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonRights, ReasonBadRequest,
 }
 
@@ -327,7 +333,8 @@ func endOf(r Reason) End {
 		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch,
 		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights,
 		ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
-		ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread:
+		ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread,
+		ReasonManifestsDiffer:
 		return EndRefused
 	case ReasonNotHealthy, ReasonEtcd, ReasonGates, ReasonTryRolledBack:
 		return EndGateFailed

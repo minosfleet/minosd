@@ -569,6 +569,7 @@ const MACHINE_REASON: Record<string, string> = {
   preCheckUnread: "the checks of the minor step could not be read",
   manifestsOutsideSync: "a bootstrap manifest is of a kind the sync does not change",
   manifestsUnread: "the bootstrap manifests could not be read",
+  manifestsDiffer: "the control planes render different bootstrap manifests",
   noControlPlaneOnTarget: "no control plane runs the version",
   proxyNotOnTarget: "the rendered kube-proxy is not of the version",
   manifestsNotApplied: "the bootstrap manifests were not applied",
