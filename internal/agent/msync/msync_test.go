@@ -643,3 +643,36 @@ func (m optsOf) Apply(ctx context.Context, objs []*unstructured.Unstructured, op
 	*m.got = append(*m.got, ops)
 	return m.Manager.Apply(ctx, objs, ops)
 }
+
+// Each read of a control plane's manifests has its own bound: one that
+// does not answer ends the sync (manifestsUnread) within that bound, not
+// at the end of the whole sync's time, and nothing is applied.
+func TestAControlPlaneThatDoesNotAnswerIsBoundedPerRead(t *testing.T) {
+	for _, hung := range []string{"10.0.0.10", "10.0.0.11"} {
+		t.Run(hung, func(t *testing.T) {
+			h := newHarness(t, "v1.37.2")
+			h.s.readFor = 100 * time.Millisecond
+			read := h.s.read
+			h.s.read = func(ctx context.Context, node string) ([]*unstructured.Unstructured, error) {
+				if node == hung {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				return read(ctx, node)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			start := time.Now()
+			why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", []string{"10.0.0.10", "10.0.0.11"}, 3)
+			if took := time.Since(start); took > 10*time.Second {
+				t.Errorf("the sync took %s with a read bound of %s", took, h.s.readFor)
+			}
+			if why != agentupgrade.ReasonManifestsUnread {
+				t.Errorf("the sync, a control plane that does not answer: %q", why)
+			}
+			if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
+				t.Errorf("applied %v, deleted %v", h.rm.applied, h.rm.deleted)
+			}
+		})
+	}
+}

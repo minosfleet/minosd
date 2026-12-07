@@ -41,7 +41,10 @@ already holds the cluster's secrets in memory there.
   which the library's status poller would read by listing every one of the
   namespace), failing on the first that fails. A control plane whose
   rendered kube-proxy DaemonSet is not at the target, or that does not
-  answer, is passed over for the next one. So that this cannot be every
+  give its manifests, is passed over for the next one; each read of a
+  control plane is bounded to the agent's read timeout, and since every
+  attempt reads every control plane, one that does not answer ends each
+  attempt `manifestsUnread`. So that this cannot be every
   control plane, the image step sets a kube-proxy field that is not set to
   `registry.k8s.io/kube-proxy` at the target, as `talosctl upgrade-k8s`
   does on every upgrade (unset, Talos renders kube-proxy at its own default
