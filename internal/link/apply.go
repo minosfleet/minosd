@@ -132,6 +132,7 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 	var (
 		refusal  Refusal
 		fenced   bool
+		over     bool
 		offer    *linkv1alpha1.ApplyOffer
 		update   *linkv1alpha1.AgentUpdateOffer
 		upgrade  *linkv1alpha1.UpgradeOffer
@@ -141,7 +142,7 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		offer, update, upgrade, resume, announce = nil, nil, nil, nil, nil
-		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		if offer, announce, err = s.apply.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil || offer != nil {
@@ -177,7 +178,7 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 	case refusal != "":
 		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
 	case fenced:
-		s.fencedIntent(ctx, "a poll for apply requests", id.ClusterID, remote)
+		s.fencedIntent(ctx, "a poll for apply requests", id.ClusterID, remote, over)
 		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
 	s.sessions.hear(id.ClusterID, heard{epoch: int64(req.GetEpoch()), at: now})
@@ -290,13 +291,14 @@ func (s *Server) applyProgress(ctx context.Context, id pki.AgentIdentity, req *l
 	var (
 		refusal     Refusal
 		fenced      bool
+		over        bool
 		known, stop bool
 		announce    func()
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		known, stop, announce = false, false, nil
-		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		known, stop, announce, err = s.apply.Progress(ctx, q, id.ClusterID, req, now)
@@ -316,7 +318,7 @@ func (s *Server) applyProgress(ctx context.Context, id pki.AgentIdentity, req *l
 	case refusal != "":
 		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
 	case fenced:
-		s.fencedIntent(ctx, "an apply report", id.ClusterID, remote)
+		s.fencedIntent(ctx, "an apply report", id.ClusterID, remote, over)
 		return &linkv1alpha1.ApplyProgressResponse{Reply: &linkv1alpha1.ApplyProgressResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
 	s.sessions.hear(id.ClusterID, heard{epoch: int64(req.GetEpoch()), at: now})

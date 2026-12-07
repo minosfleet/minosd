@@ -80,13 +80,14 @@ func (s *Server) agentUpdateReport(ctx context.Context, id pki.AgentIdentity, re
 	var (
 		refusal  Refusal
 		fenced   bool
+		over     bool
 		known    bool
 		announce func()
 	)
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		known, announce = false, nil
-		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		known, announce, err = s.update.Report(ctx, q, id.ClusterID, int64(req.GetEpoch()), req.GetRequest(), req.GetRefused(), now)
@@ -105,7 +106,7 @@ func (s *Server) agentUpdateReport(ctx context.Context, id pki.AgentIdentity, re
 	case refusal != "":
 		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
 	case fenced:
-		s.fencedIntent(ctx, "an agent update report", id.ClusterID, remote)
+		s.fencedIntent(ctx, "an agent update report", id.ClusterID, remote, over)
 		return &linkv1alpha1.AgentUpdateReportResponse{Reply: &linkv1alpha1.AgentUpdateReportResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
 	s.sessions.hear(id.ClusterID, heard{epoch: int64(req.GetEpoch()), at: now})

@@ -403,13 +403,16 @@ loop has stopped and before it gives the Lease up. It is not a goodbye.
    one per cluster, until it grants a `Hello` of the cluster. Every
    later call of that epoch but the hand-over itself (a chunk, an apply
    poll, report or wait, an intent read or report, an update or upgrade
-   report) is `Fenced`, although the store still names the epoch as the
+   report, a `Leave`) is `Fenced`, although the store still names the epoch as the
    active session: it writes nothing and the timer does not hear of the
    session (S17). The check is made under the lock of the cluster's
    session, which the hand-over holds too, so a call is wholly before the
    hand-over or wholly after it. The same hand-over again is still
-   answered `HandedOver` (rule 2). A goodbye does not forget the epoch:
-   a late call of it after a goodbye is `Fenced` too.
+   answered `HandedOver` (rule 2). The binding is held first (H0): a
+   binding revoked since is told `Revoked`. A goodbye of the epoch handed
+   over is one of these late calls: it is `Fenced`, records and
+   announces nothing, and leaves the epoch remembered, so the calls after
+   it are `Fenced` as well.
 
 So a call of the pod that handed over, sent before its hand-over and
 taken after it, or sent late (the agent cancels its wait for apply words
@@ -417,6 +420,14 @@ and its upgrade reports as its term ends, but does not wait for every
 call in flight to come back), cannot make the timer hear of the session
 again and keep the next pod out until the timeout. A hub without the
 call answers it as unimplemented, and the session ends by its timeout.
+
+A late call is `Fenced` whatever it says, also a true report: the last
+word of an apply request or of an upgrade request that the old pod sent
+after its hand-over is not kept. The hub shows the request as its last
+taken report left it. The next session takes an upgrade request over from
+that report and reads the machines again; an apply request ends
+`agentLost`, as one the hub stops hearing of does, also when its rollout
+went well.
 
 What remains: the epoch is remembered by one process only. A hub that
 starts again between a hand-over and a late call of the old pod has
@@ -436,8 +447,11 @@ the one it gets once a later `Hello` was granted. The tests are
 `TestAHandOverOfAnotherSessionChangesNothing`,
 `TestALateHandOverNeverEndsANewerSession`,
 `TestACallAfterTheHandOverIsFenced`, `TestAHelloAfterTheHandOverForgetsIt`,
-`TestOnlyATakenHandOverMarksAndOnlyAGrantForgets` and the seed
-`AHandOverEndsTheSession` of `FuzzTheLink` (internal/link).
+`TestOnlyATakenHandOverMarks`, `TestAGoodbyeAfterTheHandOverIsFenced`,
+`TestAStaleChunkAfterTheHandOverIsFenced`,
+`TestARevokedBindingAfterTheHandOverIsRevoked` and the seeds
+`AHandOverEndsTheSession`, `AChunkAfterAHandOverIsFenced` and
+`ARestartForgetsTheHandOver` of `FuzzTheLink` (internal/link).
 
 **Intent and IntentReport, the owner's intent (in the code, not
 transitions of the model).** Once a period, after a snapshot the hub
@@ -871,7 +885,7 @@ the model has no hand-over:
 
 | Id | What it says |
 |---|---|
-| S17 | After a hub process took a `HandOver`, no call of that epoch but the hand-over itself writes anything or makes that process's session timer hear of the session, until the process grants a `Hello` of the cluster |
+| S17 | After a hub process took a `HandOver`, no call of that epoch but the hand-over itself, a `Leave` included, writes anything or makes that process's session timer hear of the session, until the process grants a `Hello` of the cluster |
 
 How they are checked: the variable `audit` holds one flag per property.
 Every reply, every grant of a session and every commit recomputes its
@@ -993,8 +1007,8 @@ a property, or the half of one, that speaks only of them has no test yet.
 
 | Property | Tests | Not built |
 |---|---|---|
-| S1 | `TestEverySessionHasANewEpoch`, `TestOneSessionAmongStreamsThatAskAtOnce`, `TestEnrollingAgainReplacesTheBinding`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestABindingRevokedWhileItsViewIsDerivedPublishesNothing`, `FuzzTheLink` | commits of deltas |
-| S2 | `TestOnlyTheActiveSessionsChunksAreTaken`, `FuzzTheLink` | deltas |
+| S1 | `TestEverySessionHasANewEpoch`, `TestOneSessionAmongStreamsThatAskAtOnce`, `TestEnrollingAgainReplacesTheBinding`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestABindingRevokedWhileItsViewIsDerivedPublishesNothing`, `FuzzTheLink` (which also fences the session handed over, S17) | commits of deltas |
+| S2 | `TestOnlyTheActiveSessionsChunksAreTaken`, `FuzzTheLink` (with S17) | deltas |
 | S3 | `TestChunksAreTakenInOrderAndOfOneSnapshot`, `TestOnlyACommittedPublicationCounts`, `FuzzTheLink` | |
 | S4 | `TestChunksAreTakenInOrderAndOfOneSnapshot`, `TestOnlyACommittedPublicationCounts`, `TestAPublicationThatFailsOrWaitsHoldsNothing`, `TestAViewThatMovedIsNotWrittenOver`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`, `FuzzTheLink` | the next delta |
 | S5 | `TestTheLastChunkPublishesTheSnapshot`, `TestEveryBreakHasAMarkerWithItsReason`, `TestAStreamTheViewHasLeftIsNotTakenBack`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`, `FuzzTheLink`; the deviation (no marker for a whole re-read): `TestAWholeReReadMovesTheViewWithoutAMarker` | the history of deltas, the `Violation` marker, retention |
@@ -1008,8 +1022,8 @@ a property, or the half of one, that speaks only of them has no test yet.
 | S13 | `TestTheLastChunkPublishesTheSnapshot`, `TestASnapshotBelowTheMarkIsStale`, `TestAStreamTheViewHasLeftIsNotTakenBack`, `TestOnlyACommittedPublicationCounts`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`, `FuzzTheLink`; numbered snapshots: `TestALateCopyOfANumberedSnapshotIsStale` (internal/link), `TestALateCopyDoesNotTakeTheViewBack` and `TestTheAgentNumbersItsReadsForAHubThatTakesThem` (internal/agent/run) | the mark raised by a delta |
 | S14 | `TestALiveSessionIsNotGivenToAnotherStream`, `TestTheSessionsOwnStreamTakesItOverAtOnce`, `TestEverySessionHasANewEpoch`, `TestTheSessionTimerHearsOnlyOfACommittedHello`, `TestAPodThatStartsAgainKeepsItsIdentity`, `FuzzTheLink` | heartbeats |
 | S15 | `TestTheSnapshotPublishedLastIsAcknowledgedAgain`, `TestAChunkWhoseAnswerDidNotComeIsSentAgain`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged` | `Duplicate`, `Resend` and the late replies of deltas |
-| S16 | `TestBusyIsNoSignOfLife`, `TestHelloHoldsTheBindingAgainstTheRecordItself`, `TestAChunkOfABindingThatIsNotActiveIsRefused`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestARevokedBindingIsRevokedOnlyForItsOwnCluster`, `TestAHandOverOfAnotherSessionChangesNothing`, `FuzzTheLink` | heartbeats |
-| S17 (code only) | `TestACallAfterTheHandOverIsFenced`, `TestAHelloAfterTheHandOverForgetsIt`, `TestOnlyATakenHandOverMarksAndOnlyAGrantForgets` | heartbeats |
+| S16 | `TestBusyIsNoSignOfLife`, `TestHelloHoldsTheBindingAgainstTheRecordItself`, `TestAChunkOfABindingThatIsNotActiveIsRefused`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestARevokedBindingIsRevokedOnlyForItsOwnCluster`, `TestAHandOverOfAnotherSessionChangesNothing`, `TestACallAfterTheHandOverIsFenced`, `FuzzTheLink` | heartbeats |
+| S17 (code only) | `TestACallAfterTheHandOverIsFenced`, `TestAHelloAfterTheHandOverForgetsIt`, `TestOnlyATakenHandOverMarks`, `TestAGoodbyeAfterTheHandOverIsFenced`, `TestAStaleChunkAfterTheHandOverIsFenced`, `TestARevokedBindingAfterTheHandOverIsRevoked`, `FuzzTheLink` | heartbeats |
 
 `FuzzTheLink` (`internal/link/link_fuzz_test.go`) is a stateful fuzzer
 built on Go's native fuzzing. It decodes its input into operations on one
@@ -1018,9 +1032,14 @@ handover: `Hello`, new snapshots, chunks in and out of order, late copies
 of chunks and of whole snapshots from the current or an older epoch, a
 restart of the hub on the same database file, the clock past the session
 timeout or the deadline of an assembly, and a pod that starts again on a
-new stream. After every request it holds against the store: a refusal,
-`Fenced` and `Busy` change nothing (S16); only the active session's
-chunks are answered (S1, S2); a publication is exactly one snapshot whose
+new stream; a pod's goodbye or hand-over, after which the pod keeps its
+epoch, so that what it sends next is a late call of the session it ended.
+After every request it holds against the store: a refusal, `Fenced` and
+`Busy` change nothing (S16); only the active session's chunks are
+answered (S1, S2), and of it only while the hub process has not taken its
+hand-over since its last granted `Hello` (S17; a restart of the hub
+forgets the hand-over, the stated limit); a goodbye of the session handed
+over is `Fenced`; a publication is exactly one snapshot whose
 chunks were all taken in its epoch (S3, S4); a `ChunkAck` of a last chunk
 means the snapshot was committed (S9); the view stands at its mark, no
 mark goes down, and every break has one marker, a whole re-read none

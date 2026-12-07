@@ -163,10 +163,11 @@ func (s *Server) applyWait(ctx context.Context, id pki.AgentIdentity, req *linkv
 	var (
 		refusal Refusal
 		fenced  bool
+		over    bool
 	)
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		var err error
-		refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream())
+		refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream())
 		return err
 	})
 	// The lock is not held while the call waits: every other call of the
@@ -178,7 +179,7 @@ func (s *Server) applyWait(ctx context.Context, id pki.AgentIdentity, req *linkv
 	case refusal != "":
 		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
 	case fenced:
-		s.fencedIntent(ctx, "a wait for apply words", id.ClusterID, remote)
+		s.fencedIntent(ctx, "a wait for apply words", id.ClusterID, remote, over)
 		return &linkv1alpha1.ApplyWaitResponse{Reply: &linkv1alpha1.ApplyWaitResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
 

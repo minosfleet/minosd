@@ -496,7 +496,7 @@ cannot be read nobody is served (503, `unavailable`).
 | `busy` | a `Hello` while a live session belongs to another stream; the answer is `Busy`, not an error | 200 |
 | `overload` | a ninth enrolment while eight are at work (a request whose body has not arrived holds none of the eight places), a chunk while the snapshots being assembled hold all the hub keeps, or a second chunk of a cluster while one is being taken | 503 |
 | `size` | a snapshot that holds more than the hub takes of one: bytes, machines, fields or paths | 400 |
-| `fenced` | a chunk, a `Leave` or a `HandOver` that is not of the active session of its cluster; answered in the call, not as an error | 200 |
+| `fenced` | a call of the link that is not of the active session of its cluster (a chunk, an apply poll, report or wait, an intent read or report, an update or upgrade report, a `Leave` or a `HandOver`), or any of these but the `HandOver` itself of a session whose hand-over this process took; answered in the call, not as an error | 200 |
 | `report` | a chunk that carries what a snapshot may not | 400 |
 | `unavailable` | the hub's record could not be read or written, so nothing was decided | 503 |
 

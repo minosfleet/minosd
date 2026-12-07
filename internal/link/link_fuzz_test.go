@@ -65,8 +65,10 @@ import (
 //	Leave         (first byte 0xf8 to 0xff) the pod says goodbye in its
 //	              session, or with arg bit 3 in the other pod's epoch. With
 //	              arg bit 4 it hands its session over instead (it gives up
-//	              the Lease; not a goodbye). No saved input uses Leave, so
-//	              the bit changed the meaning of none.
+//	              the Lease; not a goodbye); the pod keeps its epoch, so
+//	              what it sends next is a late call of the session handed
+//	              over. No saved input uses Leave, so the bit changed the
+//	              meaning of none.
 //
 // A pod sends only its newest snapshot, as the agent does after a lost
 // answer or in a new session; an older one reaches the hub only as a late
@@ -78,9 +80,12 @@ import (
 //     not touch the session timer. A chunk changes the store only when it
 //     is acknowledged as the last of its snapshot, a Hello only when it
 //     grants a session.
-//   - S1, S2, S12: Fenced comes exactly to a chunk that is not of the epoch
-//     and the stream of the session in the store; no epoch is granted
-//     twice, and a publication's epoch never goes below the one before.
+//   - S1, S2, S12, S17: Fenced comes exactly to a chunk that is not of the
+//     epoch and the stream of the session in the store, or of the epoch
+//     whose hand-over this hub process took since its last granted Hello
+//     (a restart forgets it); no epoch is granted twice, and a
+//     publication's epoch never goes below the one before. A goodbye of the
+//     epoch handed over is Fenced too.
 //   - S14: Busy or Session is predicted from the test's own record of when
 //     the hub last heard of the session (a grant, or an answer to a chunk
 //     that is not a refusal or Fenced) and the session timeout.
@@ -276,6 +281,16 @@ type fuzzHub struct {
 	heard   fuzzSession
 	heardAt time.Time
 	heardOK bool
+	// over is the epoch whose hand-over this hub process took, until it
+	// grants a Hello; overOK says there is one. A new process has none.
+	over   uint64
+	overOK bool
+}
+
+// handedOver says whether the hub process took the hand-over of the epoch
+// and granted no Hello since (S17).
+func (h *fuzzHub) handedOver(epoch uint64) bool {
+	return h.overOK && h.over == epoch
 }
 
 func newFuzzHub(t *testing.T, ca *pki.CA) *fuzzHub {
@@ -495,6 +510,8 @@ func (h *fuzzHub) restart() {
 	h.process++
 	h.era++
 	h.heardOK = false
+	// The hand-over is remembered in the memory of the process only.
+	h.overOK = false
 	h.log("the hub starts again")
 	// S9: what was committed is there after a restart.
 	if after := h.state(); after.String() != before.String() {
@@ -542,6 +559,7 @@ func (h *fuzzHub) hello(pod *fuzzPod) {
 		pod.epoch = e
 		h.era++
 		h.hear(e)
+		h.overOK = false
 	default:
 		h.t.Errorf("a Hello was answered %v", resp)
 	}
@@ -553,8 +571,9 @@ func (h *fuzzHub) hello(pod *fuzzPod) {
 // ends the session timer; refused, it changes nothing at all (S16).
 func (h *fuzzHub) leave(pod *fuzzPod, epoch uint64, how string) {
 	before, timer, attachment := h.state(), h.timer(), h.attachment(fuzzCluster)
+	// S17: a goodbye of the session handed over is a late call of it.
 	active := before.hasSess && epoch != 0 && uint64(before.session.Epoch) == epoch &&
-		before.session.Stream.Valid && before.session.Stream.String == pod.stream
+		before.session.Stream.Valid && before.session.Stream.String == pod.stream && !h.handedOver(epoch)
 	var (
 		resp   *linkv1alpha1.LeaveResponse
 		reason Refusal
@@ -621,6 +640,7 @@ func (h *fuzzHub) handOver(pod *fuzzPod, epoch uint64, how string) {
 			h.t.Errorf("a hand-over was taken and the session timer still holds %s", got)
 		}
 		h.heardOK = false
+		h.over, h.overOK = epoch, true
 	case resp.GetFenced() != nil || reason != "":
 		h.log("pod %s HandOver on %s, %sepoch %d: Fenced or refused %q", pod.name, pod.stream, how, epoch, reason)
 		if active {
@@ -660,7 +680,8 @@ func (h *fuzzHub) send(req *linkv1alpha1.SnapshotChunkRequest, d *fuzzSnap, how 
 	// What the rules of H2 say before the content is looked at, in their
 	// order: the form, Fenced (H2.1, H2.2), the snapshot of the view
 	// (H2.3), Stale (H2.4).
-	wantFenced := req.GetEpoch() != 0 && !before.active(req)
+	// S17: a chunk of the session whose hand-over this process took.
+	wantFenced := req.GetEpoch() != 0 && (!before.active(req) || h.handedOver(req.GetEpoch()))
 	mark, marked := before.marks[req.GetStream()]
 	wantStale := req.GetEpoch() != 0 && !wantFenced && !before.isView(req) && marked && req.GetAsOf() < uint64(mark)
 	gotStale := resp.GetNeedSnapshot().GetWhy() == linkv1alpha1.NeedSnapshotReason_NEED_SNAPSHOT_REASON_STALE
@@ -672,7 +693,7 @@ func (h *fuzzHub) send(req *linkv1alpha1.SnapshotChunkRequest, d *fuzzSnap, how 
 		// hub does not take for its form: an epoch 0, or a last chunk that
 		// would move the view within its stream and declares no reason.
 		v := before.view
-		jump := req.GetIndex() == req.GetCount() && before.active(req) && !before.isView(req) && !wantStale && v != nil &&
+		jump := req.GetIndex() == req.GetCount() && !wantFenced && !before.isView(req) && !wantStale && v != nil &&
 			v.Stream == req.GetStream() && uint64(v.Position) != req.GetAsOf() &&
 			req.GetReason() == linkv1alpha1.DeclaredReason_DECLARED_REASON_UNSPECIFIED
 		if reason != RefusedRequest || !(req.GetEpoch() == 0 || jump) {
@@ -690,7 +711,8 @@ func (h *fuzzHub) send(req *linkv1alpha1.SnapshotChunkRequest, d *fuzzSnap, how 
 	default:
 		h.t.Errorf("%s was answered %v", what, resp)
 	}
-	// S1, S2, S12: Fenced exactly when the chunk is not of the session.
+	// S1, S2, S12, S17: Fenced exactly when the chunk is not of the
+	// session, or of a session handed over.
 	if (resp.GetFenced() != nil) != wantFenced && reason == "" {
 		h.t.Errorf("S1: %s was answered %v; the session is %s", what, resp, before)
 	}
@@ -950,6 +972,20 @@ func fuzzSeeds() []fuzzSeed {
 			[]string{"pod b Hello on b0: Busy", "pod a HandOver on a0, epoch 1: HandedOver", "pod b Hello on b0: Session 2",
 				"pod a HandOver on a0, epoch 1: Fenced or refused \"\"", "pod b HandOver on b0, other pod's epoch: epoch 1: Fenced or refused \"\"",
 				"pod a Hello on a1: Busy"}},
+		// A chunk of the session handed over, sent after the hand-over, is
+		// Fenced and keeps nothing alive; so is a goodbye of it; the other
+		// pod is granted a session at once (S17).
+		{"AChunkAfterAHandOverIsFenced", fuzzOps(hello(podA), newSnap(podA, 1, 0, 0), [2]byte{opLeaveFrom, podA | handOverBit}, whole(podA),
+			[2]byte{opLeaveFrom, podA}, hello(podB)),
+			[]string{"pod a HandOver on a0, epoch 1: HandedOver", "chunk 1/1 of snap-1 (a0@0) in epoch 1: Fenced",
+				"pod a Leave on a0, epoch 1: Fenced or refused \"\"", "pod b Hello on b0: Session 2"}},
+		// The hand-over is remembered by the process that took it only: after
+		// a restart the late chunk is taken and keeps the session alive, and
+		// the other pod waits (the stated limit).
+		{"ARestartForgetsTheHandOver", fuzzOps(hello(podA), newSnap(podA, 1, 0, 0), [2]byte{opLeaveFrom, podA | handOverBit}, restart, whole(podA),
+			hello(podB)),
+			[]string{"pod a HandOver on a0, epoch 1: HandedOver", "the hub starts again", "chunk 1/1 of snap-1 (a0@0) in epoch 1: ChunkAck 1",
+				"pod b Hello on b0: Busy"}},
 		{"BusyIsNoSignOfLife", fuzzOps(hello(podA), minute, hello(podB), minute, hello(podB)),
 			[]string{"pod b Hello on b0: Busy", "pod b Hello on b0: Session 2"}},
 		{"LeaseHandover", fuzzOps(hello(podA), newSnap(podA, 2, 0, 0), whole(podA), hello(podB), past, hello(podB),

@@ -404,6 +404,12 @@ In this version:
   again between the hand-over and such a call has forgotten the hand-over:
   the call is taken, and the next pod waits up to the session timeout of
   90 seconds ([the protocol](design/README-link-protocol.md)).
+- **A report the old pod sends after its hand-over is not kept**, also
+  when it is true: it is answered `Fenced`. The hub shows the apply or
+  upgrade request as the last report it took left it. The next agent
+  session takes an upgrade request over from there and reads the machines
+  again; an apply request ends `agentLost`, also when its rollout went
+  well ([the protocol](design/README-link-protocol.md)).
 - **A join token replaces a cluster's agent when it is used.** Whoever
   holds a join token that still counts enrols as the agent of its cluster,
   and the agent before it is refused from then on. An enrolment revokes

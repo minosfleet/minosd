@@ -19,7 +19,8 @@ import (
 //
 // It is held against the record as a chunk is (H2.0 to H2.2): only the
 // active session of the active binding may end itself, and any other is
-// Fenced and changes nothing (S1, S16). Taken, it ends the session as its
+// Fenced and changes nothing (S1, S16). A goodbye of a session this process
+// took the hand-over of is Fenced too and changes nothing (S17). Taken, it ends the session as its
 // timeout would, at once: the timer forgets the session, so a Hello of any
 // stream is granted without waiting; and in one transaction the cluster's
 // attachment is recorded as detached. Nothing else changes: not the epoch,
@@ -42,12 +43,13 @@ func (s *Server) leave(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	var (
 		refusal  Refusal
 		fenced   bool
+		over     bool
 		changed  bool
 		announce func()
 	)
 	now := s.now()
 	err = s.store.Write(ctx, func(q store.Queries) error {
-		refusal, fenced, changed, announce = "", false, false, nil
+		refusal, fenced, over, changed, announce = "", false, false, false, nil
 		// H0.
 		var err error
 		if refusal, err = bindingRefusal(ctx, q, id); err != nil || refusal != "" {
@@ -62,6 +64,12 @@ func (s *Server) leave(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 		if err != nil || uint64(sess.Epoch) != req.GetEpoch() || !sess.Stream.Valid || sess.Stream.String != req.GetStream() ||
 			!sess.Binding.Valid || sess.Binding.String != string(id.Binding) {
 			fenced = true
+			return nil
+		}
+		// S17: a goodbye of a session this process took the hand-over
+		// of is a late call of that session like any other.
+		if s.sessions.handedOver(id.ClusterID, sess.Epoch) {
+			fenced, over = true, true
 			return nil
 		}
 		c, err := q.GetCluster(ctx, id.ClusterID)
@@ -95,7 +103,7 @@ func (s *Server) leave(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 	case fenced:
 		// S16: Fenced ends no session and keeps none alive.
 		s.refused(RefusedFenced)
-		s.log.InfoContext(ctx, "link: a goodbye was answered Fenced: it is not of the active session", "reason", string(RefusedFenced), "cluster", id.ClusterID, "remote", remote)
+		s.log.InfoContext(ctx, "link: a goodbye was answered Fenced: "+fencedWhy(over), "reason", string(RefusedFenced), "cluster", id.ClusterID, "remote", remote)
 		return &linkv1alpha1.LeaveResponse{Reply: &linkv1alpha1.LeaveResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
 	// Committed. The session ends now, as when its timeout passes: the
@@ -178,12 +186,15 @@ func (ss *sessions) granted(clusterID string) {
 // session, which handOver holds too, so the hand-over is either wholly
 // before the call or wholly after it. HandOver itself is held by
 // activeSession alone: the same hand-over again is answered HandedOver.
-func (s *Server) callSession(ctx context.Context, q store.Queries, id pki.AgentIdentity, epoch uint64, stream string) (Refusal, bool, error) {
-	refusal, fenced, err := activeSession(ctx, q, id, epoch, stream)
+// over says that the call was Fenced for the hand-over, and is only for
+// the log.
+func (s *Server) callSession(ctx context.Context, q store.Queries, id pki.AgentIdentity, epoch uint64, stream string) (refusal Refusal, fenced, over bool, err error) {
+	refusal, fenced, err = activeSession(ctx, q, id, epoch, stream)
 	if err != nil || refusal != "" || fenced {
-		return refusal, fenced, err
+		return refusal, fenced, false, err
 	}
-	return "", s.sessions.handedOver(id.ClusterID, int64(epoch)), nil
+	over = s.sessions.handedOver(id.ClusterID, int64(epoch))
+	return "", over, over, nil
 }
 
 // HandOver ends a session because its pod gives up the agent's Lease

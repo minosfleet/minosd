@@ -169,6 +169,7 @@ func (s *Server) upgradeProgress(ctx context.Context, id pki.AgentIdentity, req 
 	var (
 		refusal     Refusal
 		fenced      bool
+		over        bool
 		known, stop bool
 		pauses      linkv1alpha1.UpgradePauses
 		announce    func()
@@ -176,7 +177,7 @@ func (s *Server) upgradeProgress(ctx context.Context, id pki.AgentIdentity, req 
 	err = s.store.Write(ctx, func(q store.Queries) error {
 		var err error
 		known, stop, pauses, announce = false, false, linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_UNSPECIFIED, nil
-		if refusal, fenced, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
+		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
 		known, stop, pauses, announce, err = s.upgrade.Progress(ctx, q, id.ClusterID, req, now)
@@ -196,7 +197,7 @@ func (s *Server) upgradeProgress(ctx context.Context, id pki.AgentIdentity, req 
 	case refusal != "":
 		return nil, s.refusedError(ctx, refusal, id.ClusterID, remote)
 	case fenced:
-		s.fencedIntent(ctx, "an upgrade report", id.ClusterID, remote)
+		s.fencedIntent(ctx, "an upgrade report", id.ClusterID, remote, over)
 		return &linkv1alpha1.UpgradeProgressResponse{Reply: &linkv1alpha1.UpgradeProgressResponse_Fenced{Fenced: &linkv1alpha1.Fenced{}}}, nil
 	}
 	s.sessions.hear(id.ClusterID, heard{epoch: int64(req.GetEpoch()), at: now})
