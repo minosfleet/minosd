@@ -12,7 +12,7 @@ import (
 // machine changes.
 func RequestOf(o linkclient.UpgradeOffer) Request {
 	r := Request{
-		ToVersion: o.ToVersion, Machines: append([]string(nil), o.Machines...),
+		ID: o.Request, ToVersion: o.ToVersion, Machines: append([]string(nil), o.Machines...),
 		BatchCount: o.BatchCount, BatchPercent: o.BatchPercent,
 		Drain: o.Drain, DrainTimeout: o.DrainTimeout,
 		PauseAfterFirstWorker: o.PauseAfterFirstWorker, AllowTwoControlPlanes: o.AllowTwoControlPlanes,

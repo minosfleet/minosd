@@ -3,21 +3,23 @@ package upgrade
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 )
 
 // execute takes the machines in the run's order, after those another
 // session left in a step were judged (inflight): the control planes one at
-// a time, a first worker alone, the pause when the request
-// asks for it, the workers in batches, and the agent's own machine last.
+// a time, a first worker alone, the pause when the request asks for it,
+// the workers in batches. A step on the agent's own machine is handed to
+// a ready standby's session (ownTurn); with none, that machine is put off
+// and goes after every other.
 // In the step mode (Pauses) the run pauses after every step that ended
 // done, before the next, and workers go one at a time.
 // The first machine that does not end done stops the run there: the ones
 // after it are skipped.
 func (r *run) execute(ctx context.Context) Report {
-	var cps, workers []*entry
-	var own *entry
+	var cps, workers, later []*entry
 	chosenWorkers, workersDone := 0, 0
 	for _, en := range r.entries {
 		if en.chosen && !en.cp {
@@ -46,8 +48,6 @@ func (r *run) execute(ctx context.Context) Report {
 		}
 		switch {
 		case en.resume == "":
-		case en.own:
-			own = en
 		case en.cp:
 			cps = append(cps, en)
 		default:
@@ -56,8 +56,8 @@ func (r *run) execute(ctx context.Context) Report {
 	}
 	// A run taken over after its pause was reached (a first worker done)
 	// pauses before it changes any machine, control planes included: a
-	// control plane left pending (the earlier agent's own machine, which
-	// goes last) waits for the resume as the workers do.
+	// control plane left pending (one put off, or the one an earlier
+	// session handed over at) waits for the resume as the workers do.
 	if len(r.req.Last) > 0 && workersDone > 0 {
 		r.firstDue = true
 	}
@@ -67,12 +67,10 @@ func (r *run) execute(ctx context.Context) Report {
 	// A takeover: a machine the session taken over left in a step (a
 	// worker, a control plane, or a control plane in its kubelet's step)
 	// runs to its end first, whatever its place in the order, so that the
-	// pause comes after it and never holds it. The session taken over had
-	// begun it in its own order. A control plane in its static pods' step
-	// goes first in kubeFirst. This agent's own machine is not among them
-	// (it is in neither list): it stays last, and when it is the one left
-	// in a step, the first pause finds it there and ends the request
-	// (unexpected).
+	// pause comes after it and never holds it; this agent's own machine
+	// too, since a step in flight is never handed over. The session taken
+	// over had begun it in its own order. A control plane in its static
+	// pods' step goes first in kubeFirst.
 	if len(r.req.Last) > 0 {
 		var ok bool
 		if cps, ok = r.inFlightFirst(ctx, cps); !ok {
@@ -92,10 +90,24 @@ func (r *run) execute(ctx context.Context) Report {
 			r.firstDue = true
 		}
 	}
-	if r.req.Kind == KindKubernetes && !r.kubeFirst(ctx) {
-		return r.finish()
+	if r.req.Kind == KindKubernetes {
+		switch r.kubeFirst(ctx) {
+		case turnHanded:
+			return r.handedOver()
+		case turnStop:
+			return r.finish()
+		}
 	}
 	for _, en := range cps {
+		switch r.ownTurn(ctx, en, false) {
+		case turnHanded:
+			return r.handedOver()
+		case turnStop:
+			return r.finish()
+		case turnPutOff:
+			later = append(later, en)
+			continue
+		}
 		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
 			return r.finish()
 		}
@@ -108,6 +120,19 @@ func (r *run) execute(ctx context.Context) Report {
 	}
 	size := r.req.batchSize(chosenWorkers)
 	for at := 0; at < len(workers); {
+		// The agent's own machine next: handed over or put off before
+		// anything of its step, its pause included, so that the session
+		// that takes the run over pauses there once.
+		switch r.ownTurn(ctx, workers[at], false) {
+		case turnHanded:
+			return r.handedOver()
+		case turnStop:
+			return r.finish()
+		case turnPutOff:
+			later = append(later, workers[at])
+			workers = slices.Delete(slices.Clone(workers), at, at+1)
+			continue
+		}
 		if !r.hold(ctx, workers[at]) {
 			return r.finish()
 		}
@@ -118,6 +143,22 @@ func (r *run) execute(ctx context.Context) Report {
 			n = 1
 		}
 		group := workers[at:min(at+n, len(workers))]
+		// The agent's own machine further in the batch: nothing of the
+		// batch has begun, so the run is handed over here, or the machine
+		// is put off and the batch goes without it.
+		for i := 1; i < len(group); i++ {
+			switch r.ownTurn(ctx, group[i], false) {
+			case turnHanded:
+				return r.handedOver()
+			case turnStop:
+				return r.finish()
+			case turnPutOff:
+				later = append(later, group[i])
+				workers = slices.Delete(slices.Clone(workers), at+i, at+i+1)
+				group = workers[at:min(at+n, len(workers))]
+				i--
+			}
+		}
 		if !r.begin(ctx, group[0]) || !r.before(ctx, group[0]) {
 			return r.finish()
 		}
@@ -137,8 +178,16 @@ func (r *run) execute(ctx context.Context) Report {
 			r.firstDue = true
 		}
 	}
-	if own != nil {
-		if !r.hold(ctx, own) || !r.begin(ctx, own) || !r.before(ctx, own) || !r.machine(ctx, own) {
+	// The machine put off, last: handed over now if a standby became
+	// ready meanwhile, else run by this process.
+	for _, en := range later {
+		switch r.ownTurn(ctx, en, true) {
+		case turnHanded:
+			return r.handedOver()
+		case turnStop:
+			return r.finish()
+		}
+		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
 			return r.finish()
 		}
 	}
@@ -146,6 +195,108 @@ func (r *run) execute(ctx context.Context) Report {
 		r.syncManifests(ctx)
 	}
 	return r.finish()
+}
+
+// turn is what the run does at a step on a machine (ownTurn).
+type turn int
+
+const (
+	// turnGo: the step goes on here.
+	turnGo turn = iota
+	// turnPutOff: the machine goes after every other.
+	turnPutOff
+	// turnHanded: the run was handed over; it returns handedOver.
+	turnHanded
+	// turnStop: the run was called off or fenced; it returns finish.
+	turnStop
+)
+
+// ownTurn is asked at the boundary before a step on en, in the run's
+// order (last false) or after every other machine (last true). A machine
+// that is not the agent's own, or whose step is in flight, goes on. The
+// agent's own machine is handed over when tryHandOver can; otherwise, in
+// the order, it is put off (and stays so for its later steps), and at the
+// end it goes on here.
+func (r *run) ownTurn(ctx context.Context, en *entry, last bool) turn {
+	if !en.own || r.inFlight(en) {
+		return turnGo
+	}
+	if en.putOff && !last {
+		return turnPutOff
+	}
+	switch handed, stop := r.tryHandOver(ctx, en, r.partOf(en)); {
+	case stop:
+		return turnStop
+	case handed:
+		return turnHanded
+	case last:
+		return turnGo
+	}
+	r.e.cfg.Log.Info("agent: upgrade: no standby pod of the agent is ready to take the run over; the machine the agent runs on goes after every other", "machine", en.addr)
+	r.mu.Lock()
+	en.putOff = true
+	r.mu.Unlock()
+	r.report()
+	return turnPutOff
+}
+
+// tryHandOver hands the run over before part's step on the agent's own
+// machine en when nothing of the run is held, a standby is ready and this
+// process did not hand the request over at this step before. handed: the
+// run returns handedOver; stop: it was called off or fenced at the
+// boundary; neither: the step stays this process's.
+func (r *run) tryHandOver(ctx context.Context, en *entry, part Part) (handed, stop bool) {
+	if r.ctl.HandOver == nil || r.e.cfg.Standby == nil || ctx.Err() != nil || !r.live() {
+		return false, false
+	}
+	key := r.req.ID + "/" + en.addr + "/" + string(part)
+	if r.e.wasHanded(key) {
+		r.e.cfg.Log.Info("agent: upgrade: this pod handed the run over at this step before and has it back; it goes on as without a standby", "machine", en.addr, "part", string(part))
+		return false, false
+	}
+	if who := r.holding(); who != nil {
+		r.e.cfg.Log.Info("agent: upgrade: the run is not handed over: a machine is still in a step or keeps the run's cordon", "machine", who.addr)
+		return false, false
+	}
+	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
+	ready, err := r.e.cfg.Standby.Ready(rctx)
+	cancel()
+	if err != nil || !ready {
+		return false, false
+	}
+	r.e.markHanded(key)
+	if err := r.ctl.HandOver(ctx); err != nil {
+		// Called off or fenced at the boundary, as Proceed's error.
+		r.stopAll(ReasonCanceled)
+		return false, true
+	}
+	r.e.cfg.Log.Info("agent: upgrade: the run is handed over to a standby pod of the agent before a step on the machine this pod runs on", "machine", en.addr, "part", string(part))
+	return true, false
+}
+
+// handedOver is the run as it stands when it was handed over: no end, and
+// nothing given (the last report taken says the same).
+func (r *run) handedOver() Report {
+	r.mu.Lock()
+	rep := r.snapshot()
+	r.mu.Unlock()
+	rep.HandedOver = true
+	return rep
+}
+
+// wasHanded says whether this process handed a request over at the step
+// key names.
+func (e *Engine) wasHanded(key string) bool {
+	e.handedMu.Lock()
+	defer e.handedMu.Unlock()
+	return e.handed[key]
+}
+
+// markHanded remembers that this process hands a request over at key.
+func (e *Engine) markHanded(key string) {
+	e.handedMu.Lock()
+	defer e.handedMu.Unlock()
+	e.handed[key] = true
 }
 
 // inFlightFirst runs to its end each machine of list that is in a step

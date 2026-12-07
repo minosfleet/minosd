@@ -1,0 +1,257 @@
+package upgrade
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+)
+
+// standby is a fake Standby: ready or not, and how many times it was asked.
+type standby struct {
+	mu    sync.Mutex
+	ready bool
+	err   error
+	asked int
+	// readyAt, when not 0, makes it ready from that ask on.
+	readyAt int
+}
+
+func (s *standby) Ready(context.Context) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked++
+	if s.readyAt > 0 {
+		return s.asked >= s.readyAt, nil
+	}
+	return s.ready, s.err
+}
+
+// handOvers counts the run's HandOver calls and answers them with err.
+type handOvers struct {
+	mu  sync.Mutex
+	n   int
+	err error
+}
+
+func (h *handOvers) call(context.Context) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.n++
+	return h.err
+}
+
+func (h *handOvers) count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.n
+}
+
+func withStandby(s *standby) func(*Config) { return func(cfg *Config) { cfg.Standby = s } }
+
+// twoCPs is req on a cluster of two control planes, which a run refuses
+// unless allowed.
+func twoCPs() Request {
+	r := req()
+	r.AllowTwoControlPlanes = true
+	return r
+}
+
+func order(rep Report) []string {
+	var out []string
+	for _, m := range rep.Machines {
+		out = append(out, m.Machine)
+	}
+	return out
+}
+
+// lastOf is the takeover of a run that ended handed over: its last report.
+func lastOf(r Request, rep Report) Request {
+	r.Last = append([]MachineStep(nil), rep.Machines...)
+	return r
+}
+
+// With a standby ready, the run is handed over at the boundary before the
+// agent's own machine, in the natural order: the control plane before it
+// is done, nothing of its own machine or after it has begun, the run has
+// no end, and its report keeps the natural order. The standby's session
+// takes it over from that report: the earlier own machine is an ordinary
+// control plane to it, in its place, and its own machine, with no standby
+// ready, goes last.
+func TestTheOwnMachineIsHandedToAReadyStandby(t *testing.T) {
+	c := newCluster(3, 2)
+	s := &standby{ready: true}
+	var h handOvers
+	r := req()
+	r.ID = "up-1"
+	rep := engine(t, c, "10.0.0.11", withStandby(s)).Run(context.Background(), r, Control{HandOver: h.call})
+	if !rep.HandedOver || rep.End != "" || rep.Phase == PhaseEnded {
+		t.Fatalf("handed %v, end %q, phase %v: %v", rep.HandedOver, rep.End, rep.Phase, states(rep))
+	}
+	if h.count() != 1 {
+		t.Errorf("HandOver asked %d times", h.count())
+	}
+	eq(t, "installs", c.written("install"), []string{"10.0.0.10"})
+	eq(t, "order", order(rep), []string{"10.0.0.10", "10.0.0.11", "10.0.0.12", "10.0.1.10", "10.0.1.11"})
+	got := states(rep)
+	for addr, want := range map[string]string{"10.0.0.10": "done/", "10.0.0.11": "pending/", "10.0.0.12": "pending/", "10.0.1.10": "pending/", "10.0.1.11": "pending/"} {
+		if got[addr] != want {
+			t.Errorf("%s: %s, want %s", addr, got[addr], want)
+		}
+	}
+	// The standby's session, on 10.0.0.12, with no standby of its own.
+	next := engine(t, c, "10.0.0.12", withStandby(&standby{}))
+	rep = next.Run(context.Background(), lastOf(r, rep), Control{HandOver: h.call})
+	if rep.End != "" || rep.HandedOver {
+		t.Fatalf("takeover: end %q, handed %v: %v", rep.End, rep.HandedOver, states(rep))
+	}
+	eq(t, "installs", c.written("install"), []string{"10.0.0.10", "10.0.0.11", "10.0.1.10", "10.0.1.11", "10.0.0.12"})
+	eq(t, "the takeover's order", order(rep), []string{"10.0.0.10", "10.0.0.11", "10.0.1.10", "10.0.1.11", "10.0.0.12"})
+}
+
+// With no standby ready the agent's own machine is put off: its row stays
+// in the natural order until the run comes to it, then goes last, and the
+// machine is asked about once more at the end before it runs there.
+func TestWithoutAStandbyTheOwnMachineIsPutOff(t *testing.T) {
+	c := newCluster(3, 2)
+	s := &standby{}
+	var h handOvers
+	var reps reports
+	rep := engine(t, c, "10.0.0.11", withStandby(s)).Run(context.Background(), req(), Control{HandOver: h.call, Report: reps.add})
+	if rep.End != "" || rep.HandedOver {
+		t.Fatalf("end %q, handed %v: %v", rep.End, rep.HandedOver, states(rep))
+	}
+	eq(t, "installs", c.written("install"), []string{"10.0.0.10", "10.0.0.12", "10.0.1.10", "10.0.1.11", "10.0.0.11"})
+	eq(t, "the first report's order", order(reps.all[0]), []string{"10.0.0.10", "10.0.0.11", "10.0.0.12", "10.0.1.10", "10.0.1.11"})
+	eq(t, "the last report's order", order(rep), []string{"10.0.0.10", "10.0.0.12", "10.0.1.10", "10.0.1.11", "10.0.0.11"})
+	if s.asked != 2 || h.count() != 0 {
+		t.Errorf("the standby asked %d times, HandOver %d", s.asked, h.count())
+	}
+}
+
+// A standby that becomes ready while the run goes on takes the put-off
+// machine at the end.
+func TestAStandbyReadyByTheEndTakesThePutOffMachine(t *testing.T) {
+	c := newCluster(2, 1)
+	s := &standby{readyAt: 2}
+	var h handOvers
+	rep := engine(t, c, "10.0.0.10", withStandby(s)).Run(context.Background(), twoCPs(), Control{HandOver: h.call})
+	if !rep.HandedOver {
+		t.Fatalf("not handed over: end %q, %v", rep.End, states(rep))
+	}
+	eq(t, "installs", c.written("install"), []string{"10.0.0.11", "10.0.1.10"})
+	eq(t, "order", order(rep), []string{"10.0.0.11", "10.0.1.10", "10.0.0.10"})
+}
+
+// A process that handed a request over at a step and is given it back
+// there (the standby never took it) does not hand it over again: the
+// machine is put off, and the run ends as without a standby.
+func TestARunTakenBackIsNotHandedOverTwiceAtOneStep(t *testing.T) {
+	c := newCluster(3, 1)
+	s := &standby{ready: true}
+	var h handOvers
+	r := req()
+	r.ID = "up-2"
+	e := engine(t, c, "10.0.0.11", withStandby(s))
+	rep := e.Run(context.Background(), r, Control{HandOver: h.call})
+	if !rep.HandedOver {
+		t.Fatalf("not handed over: %v", states(rep))
+	}
+	rep = e.Run(context.Background(), lastOf(r, rep), Control{HandOver: h.call})
+	if rep.End != "" || rep.HandedOver {
+		t.Fatalf("taken back: end %q, handed %v: %v", rep.End, rep.HandedOver, states(rep))
+	}
+	if h.count() != 1 {
+		t.Errorf("HandOver asked %d times", h.count())
+	}
+	eq(t, "installs", c.written("install"), []string{"10.0.0.10", "10.0.0.12", "10.0.1.10", "10.0.0.11"})
+}
+
+// A HandOver that fails (the run was called off or fenced at the
+// boundary) stops the run there: nothing more changes, and the run is not
+// handed over.
+func TestAFailedHandOverStopsTheRun(t *testing.T) {
+	c := newCluster(3, 1)
+	h := handOvers{err: errors.New("fenced")}
+	rep := engine(t, c, "10.0.0.11", withStandby(&standby{ready: true})).Run(context.Background(), req(), Control{HandOver: h.call})
+	if rep.HandedOver || rep.End != EndCanceled {
+		t.Fatalf("handed %v, end %q: %v", rep.HandedOver, rep.End, states(rep))
+	}
+	eq(t, "installs", c.written("install"), []string{"10.0.0.10"})
+	if got := states(rep)["10.0.0.11"]; got != "skipped/canceled" {
+		t.Errorf("own machine: %s", got)
+	}
+}
+
+// Nothing is handed over without the loop's HandOver, nor when the
+// standby's read fails: the own machine goes last, as before.
+func TestNoHandOverWithoutTheLoopOrAReadStandby(t *testing.T) {
+	for name, ctl := range map[string]func(*handOvers) Control{
+		"no HandOver":       func(*handOvers) Control { return Control{} },
+		"a failed read":     func(h *handOvers) Control { return Control{HandOver: h.call} },
+		"standby not ready": func(h *handOvers) Control { return Control{HandOver: h.call} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(2, 1)
+			s := &standby{ready: name == "no HandOver"}
+			if name == "a failed read" {
+				s.ready, s.err = true, errors.New("forbidden")
+			}
+			var h handOvers
+			rep := engine(t, c, "10.0.0.10", withStandby(s)).Run(context.Background(), twoCPs(), ctl(&h))
+			if rep.End != "" || rep.HandedOver || h.count() != 0 {
+				t.Fatalf("end %q, handed %v, HandOver %d", rep.End, rep.HandedOver, h.count())
+			}
+			eq(t, "installs", c.written("install"), []string{"10.0.0.11", "10.0.1.10", "10.0.0.10"})
+		})
+	}
+}
+
+// The agent's own worker inside a batch: nothing of the batch has begun
+// when the run is handed over there.
+func TestTheOwnWorkerInABatchIsHandedOverBeforeTheBatch(t *testing.T) {
+	c := newCluster(1, 4)
+	r := req()
+	r.BatchCount = 3
+	var h handOvers
+	rep := engine(t, c, "10.0.1.12", withStandby(&standby{ready: true})).Run(context.Background(), r, Control{HandOver: h.call})
+	if !rep.HandedOver {
+		t.Fatalf("not handed over: end %q, %v", rep.End, states(rep))
+	}
+	// The control plane, then the first worker alone; the next batch
+	// (10.0.1.11-13) holds the own machine and has not begun.
+	eq(t, "installs", c.written("install"), []string{"10.0.0.10", "10.0.1.10"})
+}
+
+// Kubernetes: the run is handed over before the static pods of the agent's
+// own control plane, after the control plane before it; the standby's
+// session moves the rest, every API server before any kubelet.
+func TestKubernetesHandsOverBeforeTheOwnStaticPods(t *testing.T) {
+	c := newKubeCluster(3, 1, "v1.36.5")
+	r := kreq("v1.37.3")
+	r.ID = "up-3"
+	var h handOvers
+	rep := kubeEngine(t, c, "10.0.0.11", withStandby(&standby{ready: true})).Run(context.Background(), r, Control{HandOver: h.call})
+	if !rep.HandedOver {
+		t.Fatalf("not handed over: end %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	for _, try := range c.tries() {
+		if kindOf(try) != "10.0.0.10" {
+			t.Fatalf("a machine after the first control plane was tried: %v", c.tries())
+		}
+	}
+	rep = kubeEngine(t, c, "10.0.0.12", withStandby(&standby{})).Run(context.Background(), lastOf(r, rep), Control{HandOver: h.call})
+	if rep.End != "" {
+		t.Fatalf("takeover: end %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	got := c.tries()
+	firstKubelet := -1
+	for i, s := range got {
+		if s[len(s)-7:] == "kubelet" && firstKubelet < 0 {
+			firstKubelet = i
+		}
+		if s[len(s)-9:] == "apiServer" && firstKubelet >= 0 {
+			t.Fatalf("an API server moved after a kubelet: %v", got)
+		}
+	}
+}

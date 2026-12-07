@@ -452,7 +452,8 @@ type ManifestsStep struct {
 }
 
 // Report is a run as it stands: the machines in the order of the run
-// (control planes, then workers, the agent's own machine last), and, once
+// (control planes, then workers, the agent's own machine last only when
+// it was put off), and, once
 // ended, why.
 type Report struct {
 	Phase    Phase
@@ -468,6 +469,11 @@ type Report struct {
 	// Next is, while the run is paused, the step that waits for the
 	// resume; nil otherwise.
 	Next *Step
+	// HandedOver says that the run stopped at a step's boundary, before a
+	// step on the agent's own machine, so that the session of a standby
+	// pod takes it over (Control.HandOver): it has no end, and its
+	// machines are as the last report taken said them.
+	HandedOver bool
 }
 
 // Pauses is where a run pauses, as whoever follows the run says it.
@@ -521,6 +527,9 @@ const (
 
 // Request is one upgrade request, as its offer gives it.
 type Request struct {
+	// ID names the request; the engine keeps it only to hand a request
+	// over at most once per machine and step (Control.HandOver).
+	ID string
 	// Kind is what the request upgrades; ToVersion is a Talos version for
 	// KindTalos, a Kubernetes version for KindKubernetes.
 	Kind Kind
@@ -605,6 +614,23 @@ type Control struct {
 	// changes a machine or a node: false says that the fence's deadline has
 	// passed by the clock, also before its timer cut the fence.
 	Live func() bool
+	// HandOver is asked at a step's boundary, before a step on the
+	// agent's own machine, when a standby is ready (Config.Standby) and
+	// nothing of the run is held (no step in flight, no try pending, no
+	// cordon kept): it returns once a report made after the call began was
+	// taken by whoever follows the run, and the run then returns handed
+	// over (Report.HandedOver), changing nothing more. An error stops the
+	// run there, as Proceed's does. nil never hands a run over: the own
+	// machine goes last.
+	HandOver func(context.Context) error
+}
+
+// Standby says whether another pod of the agent could take a run over
+// now: a pod of the agent's Deployment other than its own, of the same
+// template, Running and Ready, not being deleted, on another node. An
+// error is a no.
+type Standby interface {
+	Ready(ctx context.Context) (bool, error)
 }
 
 // Machine is a machine as Nodes is told it: its address and the host name
@@ -790,7 +816,11 @@ type Config struct {
 	// Own is the address of the machine the agent's pod runs on (its node
 	// IP, as the pod's status gives it).
 	Own string
-	Log *slog.Logger
+	// Standby, when not nil, is asked before a step on the agent's own
+	// machine whether the run can be handed over (Control.HandOver); nil
+	// is never: the own machine is put off and goes last.
+	Standby Standby
+	Log     *slog.Logger
 	// OpenConfigs and Images are what a Kubernetes upgrade changes a
 	// machine's configuration with (kube.go); a request of that kind is
 	// refused without them.
@@ -903,6 +933,12 @@ type Engine struct {
 	// server, by address, so that a gate read every few seconds logs a
 	// change, not every read.
 	apiSaid apigate.Said
+	// handed are the steps on its own machine at which this process handed
+	// a request over, by request, machine and part: a request taken back at
+	// the same step goes on as without a standby, so that two pods never
+	// hand one step to each other for ever. Held in memory only.
+	handedMu sync.Mutex
+	handed   map[string]bool
 }
 
 // New checks cfg and fills its defaults.
@@ -957,7 +993,7 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.LockRetries <= 0 {
 		cfg.LockRetries = DefaultLockRetries
 	}
-	return &Engine{cfg: cfg, running: make(chan struct{}, 1), tries: map[string]*tried{}}, nil
+	return &Engine{cfg: cfg, running: make(chan struct{}, 1), tries: map[string]*tried{}, handed: map[string]bool{}}, nil
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
