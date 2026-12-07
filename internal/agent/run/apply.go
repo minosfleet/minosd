@@ -185,12 +185,18 @@ func (a *Agent) applyStep(ctx context.Context) (wait time.Duration, ended bool) 
 	if a.updated {
 		// A process that took an agent update asks for nothing more: its
 		// pod is being replaced, and a run it began would end with it.
+		// Its report was taken or dropped: it gives the Lease up (step).
 		return 0, false
 	}
 	if !woken && a.now().Before(a.nextPoll) {
 		return 0, false
 	}
 	a.nextPoll = a.now().Add(a.cfg.ApplyPoll)
+	// Every offer is asked for only by a process whose Deployment still
+	// runs the manage mode, read now.
+	if !a.templateManage(ctx) {
+		return 0, false
+	}
 	offer, ok, began, err := a.poll(ctx)
 	if done, w, ended := a.applyAnswer(ctx, "asking for an apply request", err); done || !ok {
 		return w, ended

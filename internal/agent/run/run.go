@@ -177,6 +177,17 @@ type Config struct {
 	// build: it reads the agent's own image for every Hello and changes it
 	// when the hub offers an update. Only the manage build sets it.
 	Update Updater
+	// Template, when set with Apply, reads the agent's own Deployment and
+	// says whether it still runs the manage mode (its container is told
+	// --mode=manage). Once it says no, this process acts as the manage
+	// mode no more: it takes no offer, its term ends as at a lost Lease,
+	// and it gives the Lease up for good (Retired), so that a pod of the
+	// Deployment's current template serves. An error decides nothing: no
+	// offer is taken until it is read. Only the manage build sets it.
+	Template func(ctx context.Context) (manage bool, err error)
+	// TemplateEvery overrides how often Template is read while nothing
+	// is asked of the hub (templateEvery); tests shorten it.
+	TemplateEvery time.Duration
 	// Upgrade, when set with Apply, runs upgrade requests: the agent says
 	// so in a Hello when it is ready (Upgrader.Ready). Only the manage
 	// build sets it.
@@ -278,9 +289,14 @@ type Agent struct {
 	// updated says that this process took an agent update (or may have):
 	// for the rest of its life it says no image and asks for no apply
 	// request or update. Not reset by a new session.
-	updated  bool
-	nextPoll time.Time
-	run      *applyRun
+	updated bool
+	// retired is why this process gave up acting as the manage mode for
+	// good, "" while it acts; nextTemplate is when Template is read next.
+	// retired is read by the Lease's holder (Retired) after Run returned.
+	retired      string
+	nextTemplate time.Time
+	nextPoll     time.Time
+	run          *applyRun
 	// upgradeRequests says that this agent said in the session's Hello that
 	// it runs upgrade requests and the hub takes them; upgradeWhy is why it
 	// did not say so, as last logged. up is the upgrade request being run,
@@ -357,6 +373,7 @@ func New(cfg Config) (*Agent, error) {
 	def(&cfg.ApplyLastWord, applyLastWord)
 	def(&cfg.UpgradeFence, UpgradeFence)
 	def(&cfg.RightsPause, 10*time.Second)
+	def(&cfg.TemplateEvery, templateEvery)
 	a := &Agent{cfg: cfg, log: cfg.Log, now: cfg.Now, words: make(chan uint64, 1)}
 	if allowlist.HasForm(allowlist.FormatVersion, cfg.Version) {
 		a.version = cfg.Version
@@ -460,7 +477,7 @@ func (a *Agent) Run(ctx context.Context) {
 	atOnce := 0
 	for ctx.Err() == nil {
 		wait := a.step(ctx)
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || a.Retired() {
 			return
 		}
 		a.follow(ctx)
@@ -490,6 +507,11 @@ func (a *Agent) Run(ctx context.Context) {
 func (a *Agent) step(ctx context.Context) time.Duration {
 	// An upgrade request's run outside its session changes nothing more.
 	a.upgradeHeld()
+	// A process whose Deployment no longer runs the manage mode, or that
+	// took an agent update, ends its term and serves no more.
+	if a.retireDue(ctx) {
+		return 0
+	}
 	switch {
 	case a.stopped != "":
 		// A stopped agent reports to nobody: its run is called off.
@@ -802,7 +824,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 		return a.fail()
 	}
 	// In the manage mode the agent says the image it runs, read from its
-	// own Deployment; one it cannot read is said as none.
+	// own pod; one it cannot read is said as none.
 	image := a.ownImage(ctx)
 	upgrades, decided := a.upgradesNow(ctx)
 	if !decided {

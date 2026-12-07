@@ -3,6 +3,7 @@ package apply
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -54,18 +55,24 @@ import (
 // reported.
 //
 // The Deployment runs two pods with a rolling update that starts a new pod
-// before an old one goes: once the apply is taken, pods of the new image
-// replace the old ones one at a time, and the Lease, not the strategy,
-// keeps one agent at a time. When the new image does not start, the rollout
-// stops there and the old pods run on: the one that took the update asks
-// for no apply request, and the hub fails the update when no agent of the
-// new image comes back. minosd does not roll back; the owner does it with
-// minosctl or kubectl (docs/agent.md).
+// before an old one goes, and counts a new pod available only after it has
+// run for 30 seconds (minReadySeconds): once the apply is taken, pods of
+// the new image replace the old ones one at a time, and the Lease, not the
+// strategy, keeps one agent at a time. The process that took the update
+// serves no more and gives the Lease up for good once its report is taken
+// (package run), so another pod serves. When the new image does not start,
+// or ends within its first 30 seconds, the rollout stops there and the old
+// pods run on, and the hub fails the update when no agent of the new image
+// comes back. minosd does not roll back; the owner does it with minosctl or
+// kubectl (docs/agent.md).
 //
 // What the agent says it runs (Image) is its own pod's image, not the
 // Deployment's: while a rollout is under way the Deployment names the new
 // image and the pod of an old one may hold the Lease, and the hub ends an
-// update done on the word of the image a later session runs.
+// update done on the word of the image a later session runs. For the same
+// reason an update is made only by a pod whose Deployment names the image
+// the pod runs: another is a rollout under way or a change by someone else
+// (deploymentChanged).
 
 // The refusals of an agent update: words of the hub's closed list, with
 // the words of package signature.
@@ -245,6 +252,22 @@ func (u *SelfUpdate) own(ctx context.Context) (d *appsv1.Deployment, refused str
 	return d, ""
 }
 
+// ModeManageArg is the argument of the agent's container that sets the
+// manage mode: the Deployment that holds it runs the manage mode.
+const ModeManageArg = "--mode=manage"
+
+// RunsManage reads the agent's own Deployment and says whether its container
+// is still told the manage mode. A Deployment that is not read as attach's
+// (missing, going, another shape) or a read the cluster refuses decides
+// nothing: an error, and the agent asks the hub for nothing meanwhile.
+func (u *SelfUpdate) RunsManage(ctx context.Context) (bool, error) {
+	d, refused := u.own(ctx)
+	if refused != "" {
+		return false, errors.New("apply: the agent's own Deployment could not be read: " + refused)
+	}
+	return slices.Contains(d.Spec.Template.Spec.Containers[0].Args, ModeManageArg), nil
+}
+
 // Image reads the image the agent runs, for its Hello: its own pod's, once
 // its Deployment is read as attach's. It reads nothing in the observe mode.
 // A read the cluster refuses says so:
@@ -355,6 +378,20 @@ func (u *SelfUpdate) Update(ctx context.Context, image string, bundle []byte) (r
 		return refused
 	}
 	current := d.Spec.Template.Spec.Containers[0].Image
+	// The Deployment must name the image this pod runs: another is a
+	// rollout under way or a change by someone else, and the update is not
+	// this pod's to make. A pod image that cannot be read decides nothing.
+	if u.PodImage == nil {
+		return UpdateUnreadable
+	}
+	switch own, err := u.PodImage(ctx); {
+	case errors.Is(err, ErrNoRight):
+		return UpdateNoRight
+	case err != nil:
+		return UpdateUnreadable
+	case own != current:
+		return UpdateDeploymentChanged
+	}
 	if refused := u.Check(current, image); refused != "" {
 		return refused
 	}

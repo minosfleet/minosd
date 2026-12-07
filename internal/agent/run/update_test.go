@@ -5,7 +5,9 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
@@ -197,10 +199,12 @@ func TestAnUpdateReportIsTriedAgainThenDropped(t *testing.T) {
 	}
 }
 
-// A process that took an update (or may have) says no image in any later
-// Hello, takes no update and asks for no apply request: its pod is being
-// replaced, and the hub must not take its word for the new pod's.
-func TestAProcessThatTookAnUpdateAsksForNothingMore(t *testing.T) {
+// A process that took an update (or may have) reports it, then serves no
+// more: its term ends (Run returns), it says Retired so that the Lease's
+// holder gives the Lease up for good, and it sends nothing after: no
+// apply request is asked for and no later Hello says its image. The next
+// pod of the Deployment serves.
+func TestAProcessThatTookAnUpdateGivesTheLeaseUp(t *testing.T) {
 	for _, tc := range []struct {
 		name, refuse string
 		reports      int
@@ -219,34 +223,106 @@ func TestAProcessThatTookAnUpdateAsksForNothingMore(t *testing.T) {
 			u := &updater{image: runImage, refuse: tc.refuse}
 			f.agent.cfg.Update = u
 			f.start()
-			f.eventually("the update is taken", func() bool { _, n := u.count(); return n == 1 })
-			// Several periods after it, and a new session.
-			f.eventually("several snapshots after it", func() bool { return link.count("send ") >= 4 })
-			// The hub fences the session: the agent asks for a new one.
-			link.mu.Lock()
-			link.sendErr = linkclient.ErrFenced
-			link.mu.Unlock()
-			f.eventually("a later hello", func() bool { return link.count("hello ") >= 2 })
-			link.mu.Lock()
-			link.sendErr = nil
-			link.mu.Unlock()
-			f.eventually("snapshots in the new session", func() bool { return link.count("send ") >= 6 })
-			f.end()
+			select {
+			case <-f.ended:
+			case <-time.After(10 * time.Second):
+				t.Fatalf("the term did not end after the update; calls:\n  %s", strings.Join(link.log(), "\n  "))
+			}
+			if !f.agent.Retired() {
+				t.Error("the process that took the update does not say it retired")
+			}
+			calls := len(link.log())
+			time.Sleep(100 * time.Millisecond)
+			if n := len(link.log()); n != calls {
+				t.Errorf("%d calls after the term ended", n-calls)
+			}
 			if n := len(link.updates()); n != tc.reports {
 				t.Errorf("%d reports, want %d", n, tc.reports)
 			}
 			if n := link.count("poll "); n != 1 {
 				t.Errorf("%d polls for apply requests, want the one that gave the update", n)
 			}
-			hellos := 0
-			for _, c := range link.log() {
-				if !strings.HasPrefix(c, "hello ") {
-					continue
-				}
-				if hellos++; hellos > 1 && (field(c, "image") != "" || field(c, "updates") == "true") {
-					t.Errorf("a hello after the update said: %s", c)
-				}
+			if n := link.count("hello "); n != 1 {
+				t.Errorf("%d hellos, want 1", n)
 			}
 		})
 	}
+}
+
+// A managing agent whose Deployment no longer runs the manage mode (the
+// owner applied the observe manifest, by minosctl or by hand) takes no
+// offer, ends its term and says Retired; one whose Deployment cannot be
+// read asks the hub for nothing and goes on reporting.
+func TestAManagingAgentWhoseDeploymentObservesServesNoMore(t *testing.T) {
+	t.Run("switched", func(t *testing.T) {
+		link := &scripted{has: true, applyRequests: true, agentUpdates: true,
+			offers: []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 1, IntentDigest: "d"}}}
+		f := newFixture(t, link)
+		e := newEngine()
+		managing(f, e)
+		f.agent.cfg.Update = &updater{image: runImage}
+		var reads atomic.Int32
+		f.agent.cfg.TemplateEvery = 5 * time.Millisecond
+		f.agent.cfg.Template = func(context.Context) (bool, error) {
+			// The manage mode for the first reads, then observe.
+			return reads.Add(1) <= 3, nil
+		}
+		f.start()
+		select {
+		case <-f.ended:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("the term did not end after the Deployment said observe; calls:\n  %s", strings.Join(link.log(), "\n  "))
+		}
+		if !f.agent.Retired() {
+			t.Error("the process does not say it retired")
+		}
+		// Each poll comes after a read that said manage: at most the
+		// first three, and the offer of one of them was run before.
+		if n := link.count("poll "); n > 3 {
+			t.Errorf("%d polls with at most 3 reads of the manage mode", n)
+		}
+		calls := len(link.log())
+		time.Sleep(100 * time.Millisecond)
+		if n := len(link.log()); n != calls {
+			t.Errorf("%d calls after the term ended", n-calls)
+		}
+		if !strings.Contains(f.logs.String(), retiredMode) {
+			t.Errorf("the log does not say why: %s", f.logs)
+		}
+	})
+	t.Run("observe from the start", func(t *testing.T) {
+		link := &scripted{has: true, applyRequests: true, agentUpdates: true,
+			offers: []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 1, IntentDigest: "d"}}}
+		f := newFixture(t, link)
+		e := newEngine()
+		managing(f, e)
+		f.agent.cfg.Template = func(context.Context) (bool, error) { return false, nil }
+		f.start()
+		select {
+		case <-f.ended:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the term did not end")
+		}
+		if n := link.count("poll ") + link.count("hello "); n != 0 || e.count() != 0 {
+			t.Errorf("%d polls and hellos and %d runs by a process whose Deployment observes", n, e.count())
+		}
+	})
+	t.Run("unreadable", func(t *testing.T) {
+		link := &scripted{has: true, applyRequests: true, agentUpdates: true,
+			offers: []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 1, IntentDigest: "d"}}}
+		f := newFixture(t, link)
+		e := newEngine()
+		managing(f, e)
+		f.agent.cfg.TemplateEvery = 5 * time.Millisecond
+		f.agent.cfg.Template = func(context.Context) (bool, error) { return false, errors.New("forbidden") }
+		f.start()
+		f.eventually("several snapshots", func() bool { return link.count("send ") >= 4 })
+		f.end()
+		if f.agent.Retired() {
+			t.Error("an unreadable Deployment retired the process")
+		}
+		if n := link.count("poll "); n != 0 || e.count() != 0 {
+			t.Errorf("%d polls and %d runs while the Deployment could not be read", n, e.count())
+		}
+	})
 }

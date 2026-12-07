@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"reflect"
@@ -856,5 +857,53 @@ func TestTheHolderIsToldHowItLostTheLease(t *testing.T) {
 		if err := <-ended; err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Work that returns on its own ends its term: the Lease is given up at
+// once, without waiting for it to run out. A retired holder takes it no
+// more until its context ends, and another pod works; one that is not
+// retired takes it again.
+func TestWorkThatEndsByItselfGivesTheLeaseUp(t *testing.T) {
+	for _, retired := range []bool{true, false} {
+		t.Run(fmt.Sprintf("retired %v", retired), func(t *testing.T) {
+			f := &fakeLeases{lease: emptyLease()}
+			var starts atomic.Int32
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			ended := make(chan error, 1)
+			h := quick(&Holder{Client: f, Name: Lease, Identity: "pod-a", Retired: func() bool { return retired }})
+			go func() {
+				ended <- h.Run(ctx, func(ctx context.Context) {
+					if starts.Add(1) > 1 {
+						<-ctx.Done()
+					}
+				})
+			}()
+			if retired {
+				// Given up well before the Lease's two seconds run out.
+				eventually(t, "the Lease is given up", func() bool { return starts.Load() == 1 && f.holder() == "" })
+				time.Sleep(500 * time.Millisecond)
+				if starts.Load() != 1 || f.holder() != "" {
+					t.Fatalf("a retired holder took the Lease again: %d starts, held by %q", starts.Load(), f.holder())
+				}
+				ctxB, stopB := context.WithCancel(context.Background())
+				defer stopB()
+				var b atomic.Int32
+				go quick(&Holder{Client: f, Name: Lease, Identity: "pod-b"}).Run(ctxB, func(ctx context.Context) { b.Add(1); <-ctx.Done() })
+				eventually(t, "pod-b works", func() bool { return b.Load() == 1 && f.holder() == "pod-b" })
+			} else {
+				eventually(t, "the holder takes the Lease again", func() bool { return starts.Load() == 2 && f.holder() == "pod-a" })
+			}
+			stop()
+			select {
+			case err := <-ended:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Run did not return after its context ended")
+			}
+		})
 	}
 }

@@ -1,0 +1,91 @@
+package run
+
+import (
+	"context"
+	"log/slog"
+	"time"
+)
+
+// templateEvery is how often an agent in the manage mode reads its own
+// Deployment, beside the read before every ask of the hub.
+const templateEvery = 30 * time.Second
+
+// templateRead bounds one read of the agent's own Deployment.
+const templateRead = 10 * time.Second
+
+// The reasons a process gives the Lease up for good.
+const (
+	retiredMode    = "its Deployment no longer runs the manage mode"
+	retiredUpdated = "it took an agent update and its pod is being replaced"
+)
+
+// Retired reports whether this process has given up acting for good: the
+// Lease's holder then gives the Lease up and takes it no more, so that a
+// pod of the Deployment's current template serves. It is read after Run
+// has returned.
+func (a *Agent) Retired() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.retired != ""
+}
+
+// retire ends this process's service for good: Run returns after the
+// step, and the term ends as at a lost Lease (a run is called off, an
+// upgrade request's run is fenced, the session is handed over).
+func (a *Agent) retire(why string) {
+	a.mu.Lock()
+	first := a.retired == ""
+	if first {
+		a.retired = why
+	}
+	a.mu.Unlock()
+	if !first {
+		return
+	}
+	a.say(slog.LevelWarn, StateWaiting, "this pod serves no more and gives the agent's Lease up for good, so that a pod of the Deployment's current template takes it; it waits to be replaced", "why", why)
+}
+
+// retireDue retires the process when its Deployment no longer runs the
+// manage mode (read every TemplateEvery) or it took an agent update whose
+// report was taken or dropped, and reports whether it is retired.
+func (a *Agent) retireDue(ctx context.Context) bool {
+	if a.Retired() {
+		return true
+	}
+	if a.updated && a.updateReport == nil {
+		a.retire(retiredUpdated)
+		return true
+	}
+	if a.manage() && a.cfg.Template != nil && !a.now().Before(a.nextTemplate) {
+		a.templateManage(ctx)
+	}
+	return a.Retired()
+}
+
+// templateManage reads the agent's own Deployment now and reports whether
+// it still runs the manage mode. A Deployment that says another mode
+// retires the process; one that cannot be read decides nothing and is
+// answered false: nothing is asked of the hub until it is read.
+func (a *Agent) templateManage(ctx context.Context) bool {
+	if a.Retired() {
+		return false
+	}
+	if !a.manage() || a.cfg.Template == nil {
+		return true
+	}
+	a.nextTemplate = a.now().Add(a.cfg.TemplateEvery)
+	rctx, cancel := context.WithTimeout(ctx, templateRead)
+	defer cancel()
+	manage, err := a.cfg.Template(rctx)
+	switch {
+	case err != nil:
+		if ctx.Err() == nil {
+			a.log.Warn("agent: the agent's own Deployment could not be read; nothing is asked of the hub until it is", "error", err.Error())
+		}
+		return false
+	case !manage:
+		a.retire(retiredMode)
+		return false
+	}
+	return true
+}

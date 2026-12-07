@@ -65,6 +65,15 @@ type Holder struct {
 	// OnLost, when set, is told when a Lease this process held is lost,
 	// and why, before the work is told to end.
 	OnLost func(Waiting)
+	// Retired, when set and true after work has returned on its own (its
+	// context not ended), says that this process gives the Lease up for
+	// good: it is released, and Run takes it no more and waits for ctx to
+	// end. The pod no longer runs what its Deployment says (its mode was
+	// switched, or it took an agent update), so a pod of the current
+	// template serves. Work that returns on its own while Retired is false
+	// or unset ends its term as a lost Lease does, and the Lease is taken
+	// again.
+	Retired func() bool
 
 	// The times of the Lease; zero for the constants of this package.
 	// Tests shorten them.
@@ -205,10 +214,12 @@ func pause(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// Run takes the Lease, calls work, and when the Lease is lost ends work's
-// context, waits for work to return and starts again. It returns when ctx
-// ends, after work has returned and the Lease was given up. An error means
-// that the holder cannot be started at all.
+// Run takes the Lease, calls work, and when the Lease is lost, or work
+// returns on its own, ends work's context, waits for work to return, gives
+// the Lease up and starts again; a retired process (Retired) does not
+// start again. It returns when ctx ends, after work has returned and the
+// Lease was given up. An error means that the holder cannot be started at
+// all.
 func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error {
 	if h.Client == nil || h.Name == "" || h.Identity == "" || work == nil {
 		return errors.New("kube: the Lease holder needs a client, the Lease's name, an identity and work to do")
@@ -261,7 +272,17 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 			work(leading)
 		}()
 		lost := Waiting{}
+		ownEnd := false
 		for {
+			select {
+			case <-done:
+				// Work ended on its own: the term ends here.
+				ownEnd = true
+			default:
+			}
+			if ownEnd {
+				break
+			}
 			left := deadline - time.Since(renewed)
 			if left <= 0 {
 				if lost.Failed == "" {
@@ -270,8 +291,11 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 				h.tell(lost)
 				break
 			}
-			if !pause(ctx, min(retry, left)) {
-				break
+			if !pauseOrDone(ctx, done, min(retry, left)) {
+				if ctx.Err() != nil {
+					break
+				}
+				continue // work ended: seen at the top
 			}
 			if left = deadline - time.Since(renewed); left <= 0 {
 				continue
@@ -293,6 +317,25 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deadline)
 		h.release(releaseCtx)
 		cancel()
+		if ownEnd && ctx.Err() == nil && h.Retired != nil && h.Retired() {
+			<-ctx.Done()
+			return nil
+		}
 	}
 	return nil
+}
+
+// pauseOrDone waits for d, until ctx ends or until done is closed, and
+// reports whether it waited the whole d.
+func pauseOrDone(ctx context.Context, done <-chan struct{}, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-done:
+		return false
+	case <-t.C:
+		return true
+	}
 }

@@ -152,8 +152,19 @@ func TestTheHelloSaysUpgradeRequestsOnlyWhenReady(t *testing.T) {
 		upgrading(f, &upgrader{})
 		f.agent.updated = true
 		f.start()
-		f.eventually("several snapshots", func() bool { return link.count("send ") >= 3 })
-		f.end()
+		// A process that took an update serves no more: its term ends
+		// with no offer asked for.
+		select {
+		case <-f.ended:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the term of a process that took an update did not end")
+		}
+		if !f.agent.Retired() {
+			t.Error("the process that took an update does not say it retired")
+		}
+		if n := upgradePolls(link); n != 0 {
+			t.Errorf("an agent that took an update asked for upgrades %d times", n)
+		}
 		if yes, _ := said(link); yes != 0 {
 			t.Errorf("an agent that took an update said upgrades %d times", yes)
 		}
