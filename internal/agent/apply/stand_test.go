@@ -560,17 +560,34 @@ func applySwitchRBAC(t *testing.T, ctx context.Context, cs kubernetes.Interface)
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs := strings.Split(string(raw), "\n---\n")
-	if len(docs) != 3 {
-		t.Fatalf("manage.yaml.tmpl holds %d documents, want the Role, the RoleBinding and the Deployment", len(docs))
-	}
+	// The switch's Role and RoleBinding in the agent's namespace; the
+	// other documents (the cluster-wide and kube-system rights, the
+	// Deployment) are not what this test exercises.
 	var role rbacv1.Role
 	var binding rbacv1.RoleBinding
-	if err := yaml.Unmarshal([]byte(docs[0]), &role); err != nil || role.Kind != "Role" {
-		t.Fatal("the first document of manage.yaml.tmpl is not the Role")
+	for _, doc := range strings.Split(string(raw), "\n---\n") {
+		var head struct {
+			Kind     string `json:"kind"`
+			Metadata struct {
+				Namespace string `json:"namespace"`
+			} `json:"metadata"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &head); err != nil || head.Metadata.Namespace != namespace {
+			continue
+		}
+		switch {
+		case head.Kind == "Role" && role.Name == "":
+			if err := yaml.Unmarshal([]byte(doc), &role); err != nil {
+				t.Fatal("the switch's Role in manage.yaml.tmpl does not parse")
+			}
+		case head.Kind == "RoleBinding" && binding.Name == "":
+			if err := yaml.Unmarshal([]byte(doc), &binding); err != nil {
+				t.Fatal("the switch's RoleBinding in manage.yaml.tmpl does not parse")
+			}
+		}
 	}
-	if err := yaml.Unmarshal([]byte(docs[1]), &binding); err != nil || binding.Kind != "RoleBinding" {
-		t.Fatal("the second document of manage.yaml.tmpl is not the RoleBinding")
+	if role.Name == "" || binding.Name == "" {
+		t.Fatalf("manage.yaml.tmpl holds no Role and RoleBinding in %s", namespace)
 	}
 	if _, err := cs.RbacV1().Roles(namespace).Create(ctx, &role, metav1.CreateOptions{}); err != nil {
 		t.Fatal("the switch's Role cannot be created")
