@@ -112,6 +112,16 @@ func reportUpgrade(srv *memory.Server, clusterID, step string, now time.Time) er
 		for i := range ms {
 			set(i, server.MachineUpgradeDone, "", -900+i*200, -720+i*200)
 		}
+		if r.Kind == server.UpgradeKindKubernetes {
+			// A Kubernetes request is done only with its manifests synced.
+			if err := srv.ReportUpgrade(r.Id, memory.UpgradePhaseRunning, "", out()); err != nil {
+				return err
+			}
+			cp := ms[0].Machine
+			if err := srv.ReportUpgradeManifests(r.Id, server.UpgradeManifestsStep{State: server.ManifestsSyncDone, Machine: &cp, StartedAt: at(-60), EndedAt: at(-20)}); err != nil {
+				return err
+			}
+		}
 		return srv.ReportUpgrade(r.Id, memory.UpgradePhaseEnded, "", out())
 	case "rollback":
 		set(0, server.MachineUpgradeDone, "", -600, -360)

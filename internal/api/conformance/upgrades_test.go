@@ -631,6 +631,9 @@ func testUpgrades(t *testing.T, h *harness) {
 		if hub, mem := apiserver.MachineUpgradeReasons(), memory.MachineUpgradeReasons(); !slices.Equal(hub, mem) || len(hub) == 0 {
 			t.Fatalf("the hub's reasons %v are not the in-memory server's %v", hub, mem)
 		}
+		if hub, mem := apiserver.ManifestsReasons(), memory.ManifestsReasons(); !slices.Equal(hub, mem) || len(hub) == 0 {
+			t.Fatalf("the hub's manifests reasons %v are not the in-memory server's %v", hub, mem)
+		}
 		limited := plain
 		limited.MachineIds = &[]string{mc}
 		r := create(nil, limited)

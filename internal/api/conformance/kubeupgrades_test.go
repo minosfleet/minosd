@@ -231,6 +231,55 @@ func testKubernetesUpgrades(t *testing.T, h *harness) {
 		wantStatus(t, "cancel", c.StatusCode(), http.StatusOK, c.Body)
 	})
 
+	t.Run("done only with the manifests synced", func(t *testing.T) {
+		manage(cl.Id)
+		if err := h.srv.SetAgentUpgradesKubernetes(cl.Id); err != nil {
+			t.Fatal(err)
+		}
+		r := create(cl.Id, nil, client.UpgradeRequestCreate{Kind: kube, ToVersion: "v1.36.7", MachineIds: &[]string{cp1, cp2}})
+		wantStatus(t, "an upgrade request of kind kubernetes", r.StatusCode(), http.StatusCreated, r.Body)
+		id := r.JSON201.Id
+		machines := func(st server.MachineUpgradeState) []server.MachineUpgradeProgress {
+			return []server.MachineUpgradeProgress{
+				{Machine: kubeAddresses[0], ControlPlane: true, State: st},
+				{Machine: kubeAddresses[1], ControlPlane: true, State: st},
+			}
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", machines(server.MachineUpgradePending)); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseRunning, "", machines(server.MachineUpgradeDone)); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, "", machines(server.MachineUpgradeDone)); err == nil {
+			t.Error("a run with no manifests sync was taken as done")
+		}
+		cp := kubeAddresses[0]
+		if err := h.srv.ReportUpgradeManifests(id, server.UpgradeManifestsStep{State: server.ManifestsSyncSyncing, Machine: &cp}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, "", machines(server.MachineUpgradeDone)); err == nil {
+			t.Error("a run whose manifests sync is running was taken as done")
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, server.UpgradeReasonManifestsSyncFailed, machines(server.MachineUpgradeDone)); err == nil {
+			t.Error("a run whose manifests sync is running was taken as ended on a failed sync")
+		}
+		if err := h.srv.ReportUpgradeManifests(id, server.UpgradeManifestsStep{State: server.ManifestsSyncDone, Machine: &cp}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.ReportUpgrade(id, memory.UpgradePhaseEnded, "", machines(server.MachineUpgradeDone)); err != nil {
+			t.Fatalf("the end of a run with the manifests synced: %v", err)
+		}
+		one, err := h.c.GetUpgradeRequestWithResponse(ctx, cl.Id, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "read", one.StatusCode(), http.StatusOK, one.Body)
+		if one.JSON200.State != client.UpgradeDone || one.JSON200.Manifests == nil || one.JSON200.Manifests.State != client.ManifestsSyncDone {
+			t.Errorf("after the end: %+v", *one.JSON200)
+		}
+	})
+
 	t.Run("a kind this hub does not know is 400 on the read", func(t *testing.T) {
 		odd := client.UpgradeKind("kernel")
 		r, err := h.c.GetUpgradeTargetsWithResponse(ctx, cl.Id, &client.GetUpgradeTargetsParams{Kind: &odd})
