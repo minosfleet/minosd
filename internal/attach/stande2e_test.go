@@ -49,6 +49,8 @@ package attach
 //	                          for the key scan; "wipe" (with MINOSD_E2E_WIPE) adds a Talos version no machine
 //	                          runs to the view before the first loss
 //	MINOSD_E2E_WIPE           "1": the hub loses its store twice before the detach (stande2e_wipe_test.go)
+//	MINOSD_E2E_DNS            "1": CoreDNS is scaled to no pod for four minutes after the first view, and the
+//	                          agent must keep reporting (standdns_test.go)
 //
 // A run that is told to end (an interrupt, SIGTERM, SIGHUP) or that comes
 // within twelve minutes of its -test.timeout tries to clean up first and
@@ -174,13 +176,16 @@ func TestStandEndToEnd(t *testing.T) {
 	// MINOSD_E2E_KUBE=1 (make stand-e2e-kube) adds upgrade requests of
 	// Kubernetes through the API (standkube_test.go) after the first view.
 	kube := os.Getenv("MINOSD_E2E_KUBE") == "1"
+	// MINOSD_E2E_DNS=1 (make stand-e2e-dns) takes the cluster's DNS down
+	// after the first view (standdns_test.go).
+	dns := os.Getenv("MINOSD_E2E_DNS") == "1"
 	if plant == e2ePlantWipe && !wipe {
 		t.Fatal("STAND_PLANT=wipe is a plant of make stand-wipe")
 	}
 	for _, line := range lines {
 		t.Run(string(line), func(t *testing.T) {
 			a, _ := stand(t, line)
-			standEndToEnd(t, a, plant, faults, wipe, apply, upgrade, kube)
+			standEndToEnd(t, a, plant, faults, wipe, apply, upgrade, kube, dns)
 		})
 	}
 }
@@ -1036,7 +1041,7 @@ func runTool(timeout time.Duration, bin string, args ...string) (string, error) 
 	return out.String(), err
 }
 
-func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, upgrade, kube bool) {
+func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, upgrade, kube, dns bool) {
 	ctx := context.Background()
 	hubBin, minosctl := e2eEnv(t, "MINOSD_E2E_HUB"), e2eEnv(t, "MINOSD_E2E_MINOSCTL")
 	ko, koMain := e2eEnv(t, "MINOSD_E2E_KO"), e2eEnv(t, "MINOSD_E2E_AGENT_MAIN")
@@ -1076,10 +1081,14 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	if kube {
 		body += e2eKubeTime
 	}
+	if dns {
+		body += e2eDNSTime
+	}
 	// churn says whether a difference from the start is what a phase that
-	// reboots machines or upgrades Kubernetes changes, as Talos does it.
+	// reboots machines or upgrades Kubernetes changes, as Talos does it, or
+	// what CoreDNS going and coming changes.
 	churn := func(u string) bool {
-		return ((upgrade || kube) && rebootChurn(u)) || (kube && kubeChurn(u))
+		return ((upgrade || kube) && rebootChurn(u)) || (kube && kubeChurn(u)) || (dns && dnsChurn(u))
 	}
 	stopGuard := cl.guard(t, body)
 	t.Cleanup(func() {
@@ -1160,7 +1169,7 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 			// change, as after any reboot. Those are said, not failed;
 			// anything else still fails.
 			if churn(u) {
-				t.Logf("at the end the stand differs from its start, as after a reboot or an upgrade: %s", u)
+				t.Logf("at the end the stand differs from its start, as after a reboot, an upgrade or CoreDNS scaled down and back: %s", u)
 				continue
 			}
 			t.Errorf("at the end the stand differs from what it was before the test: %s", u)
@@ -1520,6 +1529,10 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	e2eComponents(t, a, hub, cluster.Id, truth.kubernetes, 4*time.Minute)
 	// The settings the manage mode may change, and no secret on the way.
 	e2eSettings(t, hub, cluster.Id, len(machines.Items), 4*time.Minute)
+	// The cluster's DNS down (make stand-e2e-dns).
+	if dns {
+		e2eDNS(t, &e2eDNSRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, cleanup: cl, pods: pods, agentLog: agentLog, show: show})
+	}
 	// The manage mode through the API (make stand-e2e-apply).
 	if apply {
 		e2eApply(t, &e2eApplyRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl,
@@ -1700,7 +1713,7 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	}
 	for _, u := range unexpected {
 		if churn(u) {
-			t.Logf("after detach the cluster differs from the snapshot before attach, as after a reboot or an upgrade: %s", u)
+			t.Logf("after detach the cluster differs from the snapshot before attach, as after a reboot, an upgrade or CoreDNS scaled down and back: %s", u)
 			continue
 		}
 		t.Errorf("after detach the cluster differs from the snapshot before attach: %s", u)
