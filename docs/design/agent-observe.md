@@ -28,9 +28,10 @@ All through the Talos API at the address in the credential file (in a pod:
 `/var/run/secrets/talos.dev/config`). The file is read for each pass and
 never written; a pass opens a client, reads and closes it, so a renewed
 certificate is picked up by the next pass. Beside `talos.default` the
-client dials the control planes' addresses the agent learned from Talos,
-so that it reaches Talos while the cluster's DNS is down; they are kept
-in memory and never sent
+client dials the API servers' addresses the agent learned from Talos,
+and spreads its calls over every endpoint that answers, so that it
+reaches Talos while the cluster's DNS is down; they are kept in memory and
+never sent
 ([ADR-0119](../adr/0119-talos-without-cluster-dns.md)).
 
 | What | Call | In the snapshot as |
@@ -43,7 +44,7 @@ in memory and never sent
 | Its services and their health | `ServiceList` | `talos/service` |
 | etcd members, on control plane machines | `EtcdMemberList` | `talos/etcd-member` |
 | Its machine configuration | resource `MachineConfig` (needs `os:admin`) | one `config/<kind>` object per document |
-| The API servers' addresses, only when the members name no control plane (discovery off) | resource `Endpoints` `kube-apiserver` in the namespace `controlplane`, its addresses only | nothing: they only say where Talos is reached |
+| The API servers' addresses, by the learner of each pod while the agent has not stopped, never from the members | resource `Endpoints` `kube-apiserver` in the namespace `controlplane`, read by that id (the test of Talos reads pins it), its addresses only | nothing: they only say where Talos is reached |
 | The settings the manage mode may change, from the same configuration | none of its own | one `settings/<kind>` object per document that has any, each field with its kind ([ADR-0084](../adr/0084-cluster-settings.md)) |
 
 Nothing else is called. The agent of the observe mode has no call that
@@ -282,7 +283,7 @@ Each test was seen failing once with the control removed.
 | The lists are consistent | `TestCommittedLists`: no clear string outside the reviewed list, no free-form subtree in clear, the two lines agree on shared paths | - |
 | The observe code makes no write call | `TestObserveMakesNoWriteCall`, on this package and the packages of this module it imports. Five lists, and anything outside its list fails: every import; every use of a function of a watched package (the Talos client, the resource API, gRPC, client-go, `net`, `net/http`, `os`, `os/exec`), read calls only; every interface with methods that this module declares, with its exact methods, none without a name; every call of an interface method and every type assertion to an interface. A method called by name through reflection is refused. The Secret update must be used once, in `keystore.go` | a planted `Reboot`; a second Secret update; a `Reboot`, a `Reset` and a Secret `Delete` behind interfaces declared in the package and behind a type assertion |
 | That check can fail | `TestNoWriteCheckSeesWrites` on `testdata/writes` (direct calls), `TestNoWriteCheckSeesIndirectWrites` on `testdata/sneaks` (interfaces, assertions, reflection, an unlisted package) | - |
-| Talos is reached through the control planes' learned addresses beside the credential's own endpoint, which stays first; none learned leaves the client as it was; only control planes are learned, at most 32 dialable addresses; a failed or empty read keeps the set; every pod learns on its timer, Lease or not | `TestTheClientDialsTheContextsEndpointThenTheLearnedOnes`, `TestALearnedAddressServesWhenTheNameCannotBeResolved` (a TLS server for 127.0.0.1 answers through a learned address while the credential's name cannot be resolved), `TestLearnTakesControlPlanesOnly`, `TestTheLearnedSetIsBoundedAndNeverEmptied`, `TestAPassLearnsTheControlPlanes`, `TestTheLearnerReadsOnItsTimer`, `TestAPodLearnsWithoutTheLease` (cmd/minosd-agent) | no override passed; workers learned; the set emptied on a failed or empty read; the learning started only with the Lease; a pass that does not learn; a learner that reads once |
+| Talos is reached through the API servers' learned addresses beside the credential's own endpoint; none learned leaves the client as it was; only the `kube-apiserver` endpoint resource is a source, never the members, and no other id of it is read; at most 32 dialable addresses; a failed or empty read keeps the set; every pod learns on its timer, Lease or not, each read bounded; a stopped agent's learner reads nothing; a learned address serving a certificate of another CA, or of the CA for another address, is refused; every Talos client of both builds is given the set | `TestTheClientDialsTheContextsEndpointAndTheLearnedOnes`, `TestALearnedAddressServesWhenTheNameCannotBeResolved` (a TLS server for 127.0.0.1 answers through a learned address while the credential's name cannot be resolved), `TestALearnedAddressIsVerified`, `TestLearnTakesOnlyTheAPIServersAddresses`, `TestTheLearnedSetIsBoundedAndNeverEmptied`, `TestTheLearnerReadsOnItsTimer`, `TestAStoppedAgentMakesNoLearnerRead`, `TestTheLearnersReadIsBounded`, `TestTheTalosTypeCheckSeesForbiddenReads` (a read of the `discovery` id), `TestAPodLearnsWithoutTheLease`, `TestEveryTalosClientDialsTheLearnedAddresses` and `TestTheLearnerFollowsTheAgent` (cmd/minosd-agent) | no override passed; a member's address learned; the set emptied on a failed or empty read; the learning started only with the Lease; a pod's life not waiting for its learner; a learner that reads once, reads while stopped or reads unbounded; certificate checks switched off; a client opened with nil |
 | The key store refuses what it cannot be sure of | `TestSecretKeyStore` | - |
 | A failed read, an undecodable configuration and a panic send nothing of the configuration | `TestCollectFailsClosed` | - |
 | All of it on real machines | `make stand-test` (below) | the pipeline that sends every value in clear |

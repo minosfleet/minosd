@@ -600,11 +600,14 @@ In this version:
   that namespace as you would grant `os:admin`.
 - **A pod of the agent that starts while the cluster's DNS is down cannot
   reach Talos until DNS is back.** The credential names Talos by the
-  Service `talos.default`; the agent dials the control planes' addresses
+  Service `talos.default`; the agent dials the API servers' addresses
   beside it only once it has read them from Talos, and keeps them in
   memory, so a pod that has not read them yet has no other way in. A
   control plane reached through an address that its API certificate does
-  not name is refused, as Talos refuses it to anyone
+  not name is refused by the agent's client, as the Service's name would
+  be. With an egress policy of your own, the agent's pods must reach port
+  50000 of the API servers' addresses as well as `talos.default`;
+  otherwise they need the cluster's DNS as before
   ([the agent](agent.md#what-it-may-do),
   [ADR-0119](adr/0119-talos-without-cluster-dns.md)).
 

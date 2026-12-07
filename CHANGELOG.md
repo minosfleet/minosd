@@ -317,12 +317,15 @@ Each release upgrades in place from the previous one. Every version has
   (`apply:` instead of `upgrade:`). A failure keeps its gate,
   `apiServerNotReady`.
 - The agent reaches Talos while the cluster's DNS is down. Each of its
-  pods, whether or not it holds the Lease, reads the control planes'
-  addresses from Talos at its start and every three minutes (the members
-  of type `controlplane` or `init`, or the API servers' addresses Talos
-  holds when discovery is off), and every Talos client of the agent dials
-  them beside `talos.default`, at port 50000, verified by the cluster's CA
-  as before. They stay in the pod's memory; a read that fails keeps them.
+  pods, whether or not it holds the Lease, reads the API servers'
+  addresses from Talos at its start and every three minutes (the
+  resource `Endpoints.kubernetes.talos.dev` `kube-apiserver` only, never
+  the members, which are each machine's own words), and every Talos
+  client of the agent dials them beside `talos.default`, at port 50000,
+  and spreads its calls over all that answer; the agent's client verifies
+  each against the Talos CA of its credential, by the address dialled.
+  They stay in the pod's memory; a read that fails keeps them; a stopped
+  agent reads none.
   Before, a cluster whose CoreDNS pods were all on one unreachable machine
   showed its agent stale although every control plane answered. A pod that
   starts while DNS is already down still waits for it.
@@ -332,9 +335,9 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Upgrade notes
 
-- The agent now also connects to each control plane's own addresses on
-  port 50000, beside the Service `talos.default` (whose backends are those
-  addresses). An egress rule of your own for the agent's pods that allows
+- The agent now also connects to the API servers' addresses on port
+  50000, beside the Service `talos.default` (whose backends Talos takes
+  from the same resource). An egress rule of your own for the agent's pods that allows
   only the Service must allow these too; otherwise the agent works as
   before and still needs the cluster's DNS.
 

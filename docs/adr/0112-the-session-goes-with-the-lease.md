@@ -66,4 +66,4 @@ the cluster, and answers every later call of that epoch but the same
 hand-over `Fenced`, writing nothing and keeping no timer alive. A hub that
 starts again in between has forgotten it, and the old window stays there.
 
-Later: 2026-12-07. The wait after a Busy answer grows to at most 10 seconds instead of 30, and the next pod reaches Talos without the cluster's DNS once it has learned the control planes' addresses. See [ADR-0119](0119-talos-without-cluster-dns.md).
+Later: 2026-12-07. The wait after a Busy answer grows to at most 10 seconds instead of 30, and the next pod reaches Talos without the cluster's DNS once it has learned the API servers' addresses. See [ADR-0119](0119-talos-without-cluster-dns.md).

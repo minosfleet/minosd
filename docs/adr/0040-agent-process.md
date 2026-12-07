@@ -144,3 +144,5 @@ on a redacted copy and reports a state per path; see
 [ADR-0057](0057-cluster-intent.md).
 
 Later (2026-12-06): a pod that gives up the agent's Lease without a goodbye hands its hub session over with a call of its own, `HandOver`, so the next pod is granted a session at once ([ADR-0112](0112-the-session-goes-with-the-lease.md)).
+
+Later: 2026-12-07. "The stopped agent reads nothing" stays true: the one more thing the process reads, the API servers' addresses from Talos, is read only while the agent has not stopped. A pod that does not hold the Lease reads those addresses and nothing else; having never spoken to the hub, it cannot know that the agent was revoked, and stops reading when it takes the Lease and finds itself stopped. See [ADR-0119](0119-talos-without-cluster-dns.md).
