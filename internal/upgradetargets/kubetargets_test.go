@@ -112,7 +112,7 @@ func TestKubernetesTargetsVia(t *testing.T) {
 func TestKubernetesTargetsBound(t *testing.T) {
 	var many []string
 	for n := 150; n > 0; n-- {
-		many = append(many, Patches("v1.36."+strconv.Itoa(n))[0])
+		many = append(many, Patches("v1.36." + strconv.Itoa(n))[0])
 	}
 	a := KubernetesAnswer("cl-1", List{Versions: many}, kube("v1.36.0"))
 	if len(a.Versions) != MaxTargets || a.Versions[0].Version != "v1.36.150" || !a.Truncated {

@@ -107,12 +107,26 @@ func testKubernetesUpgrades(t *testing.T, h *harness) {
 		if !slices.Equal(got.NotChecked, want) {
 			t.Errorf("notChecked %v, want %v", got.NotChecked, want)
 		}
-		// v1.38.1 is two minors on, v1.34.9 older: never offered.
-		if len(got.Versions) != 2 || got.Versions[0].Version != "v1.36.7" || got.Versions[0].Relation != client.UpgradeRelationNextMinor ||
-			got.Versions[1].Version != "v1.35.11" || got.Versions[1].Relation != client.UpgradeRelationPatch {
-			t.Fatalf("versions %+v, want v1.36.7 nextMinor and v1.35.11 patch", got.Versions)
-		}
+		// Every version after the lowest: v1.38.1 and v1.37.x are more than
+		// a minor on, greyed with the next minor's newest to go through;
+		// v1.34.9 is older and never listed.
+		var names []string
 		for _, v := range got.Versions {
+			names = append(names, v.Version+" "+string(v.Relation))
+		}
+		if !slices.Equal(names, []string{"v1.38.1 other", "v1.37.3 other", "v1.37.2 other", "v1.36.7 nextMinor", "v1.35.11 patch", "v1.35.2 patch"}) {
+			t.Fatalf("versions %v", names)
+		}
+		for _, v := range got.Versions[:3] {
+			check(v.Version+" path", v.Checks.Path, client.UpgradeCheckFail, client.UpgradeCheckReasonSkipsMinor)
+			if v.Via == nil || *v.Via != "v1.36.7" {
+				t.Errorf("%s: via %v, want v1.36.7", v.Version, v.Via)
+			}
+		}
+		for _, v := range got.Versions[3:] {
+			if v.Via != nil {
+				t.Errorf("%s: via %q on a version a request may name", v.Version, *v.Via)
+			}
 			check(v.Version+" path", v.Checks.Path, client.UpgradeCheckPass, client.UpgradeCheckReasonSupported)
 			check(v.Version+" kubernetes", v.Checks.Kubernetes, client.UpgradeCheckPass, client.UpgradeCheckReasonSupported)
 			// No machine reboots: two control planes are not said.
@@ -214,10 +228,11 @@ func testKubernetesUpgrades(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		got := read(other.Id)
-		if len(got.Versions) != 1 || got.Versions[0].Version != "v1.37.3" {
-			t.Fatalf("versions %+v, want v1.37.3 alone", got.Versions)
+		i := slices.IndexFunc(got.Versions, func(v client.UpgradeTarget) bool { return v.Version == "v1.37.3" })
+		if i < 0 {
+			t.Fatalf("versions %+v, want v1.37.3 among them", got.Versions)
 		}
-		check("kubernetes", got.Versions[0].Checks.Kubernetes, client.UpgradeCheckFail, client.UpgradeCheckReasonNotSupported)
+		check("kubernetes", got.Versions[i].Checks.Kubernetes, client.UpgradeCheckFail, client.UpgradeCheckReasonNotSupported)
 		r := create(other.Id, nil, client.UpgradeRequestCreate{Kind: kube, ToVersion: "v1.37.3"})
 		wantUpgradeRule(t, "every machine", r.StatusCode(), r.Body, client.UpgradeRuleTalosNotSupported)
 		// The control planes alone run a Talos that supports it.
