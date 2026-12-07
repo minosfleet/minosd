@@ -21,9 +21,13 @@ field manager `talos` and Talos's inventory annotation
 configuration left kube-proxy's image unset, it is now set
 (`cluster.proxy.image`). All of this stays after detach, as it would after
 `talosctl upgrade-k8s`. The sync deletes only an object that carries
-Talos's inventory annotation: one of yours with a name Talos once
-rendered is kept, and the request ends `manifestsSyncFailed` with the
-reason `manifestsNotOwned`.
+Talos's inventory annotation: an object in Talos's inventory without it
+(Talos itself lists existing objects so, and one of yours with a name
+Talos once rendered looks the same) is kept, and the request ends
+`manifestsSyncFailed` with the reason `manifestsNotOwned`. `talosctl
+upgrade-k8s --to X` deletes it; to keep it, take its key out of the
+ConfigMap `kube-system/talos-bootstrap-manifests-inventory` first, or add
+`--manifests-no-prune`.
 
 The lists below are generated from the code that attaches and detaches
 (`internal/attach/inventory.go`). A test fails when this page and the code

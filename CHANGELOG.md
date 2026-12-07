@@ -19,9 +19,12 @@ Each release upgrades in place from the previous one. Every version has
   The first sync brings everything Talos changed since the last one (a
   newer flannel image, for example, which restarts its pods), takes back
   fields Talos sets that were changed by hand (CoreDNS's replicas), and
-  deletes what Talos no longer renders and marked as its own, never a
-  CustomResourceDefinition; an object of the inventory without Talos's
-  mark is kept and ends the request with `manifestsNotOwned`. What a sync
+  deletes what Talos no longer renders and carries Talos's inventory
+  annotation, never a CustomResourceDefinition. An object in the inventory
+  without the annotation (Talos itself lists existing objects so on
+  clusters born before Talos 1.13) is kept and ends the request with
+  `manifestsNotOwned`; `talosctl upgrade-k8s --to <version>` deletes it,
+  and keeps it with `--manifests-no-prune`. What a sync
   leaves (Talos's annotation and field manager on the objects it took
   over, the inventory ConfigMap, a kube-proxy image set where it was
   unset) stays after detach, as after `talosctl upgrade-k8s`.

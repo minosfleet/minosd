@@ -481,6 +481,6 @@ func TestNewHoldsTheLibrarysDeletes(t *testing.T) {
 		t.Errorf("the sync, an unmarked stale object: %q", why)
 	}
 	if !there(unmarked) {
-		t.Error("the sync deleted an object Talos's inventory does not own")
+		t.Error("the sync deleted an object of the inventory that carries no inventory annotation")
 	}
 }
