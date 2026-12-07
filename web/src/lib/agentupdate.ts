@@ -93,7 +93,7 @@ export function reasonWords(r: AgentUpdateReason | undefined): string {
     case "applyOff":
       return "the cluster's setting apply is report.";
     case "deploymentChanged":
-      return "its Deployment changed meanwhile; nothing was overwritten.";
+      return "its Deployment names another image than its pod runs, or changed meanwhile; nothing was overwritten.";
     case "notBack":
       return "the agent did not come back with the new image within ten minutes.";
     case "notTaken":
@@ -116,21 +116,20 @@ export function reasonWords(r: AgentUpdateReason | undefined): string {
 /**
  * The owner's command that puts the previous image back after a failed
  * update: minosctl writes the agent's Deployment again for the manage mode
- * with that image, on the context named. Only for an update that failed
- * because the agent did not come back while the cluster is disconnected: no
- * agent reports, so none runs. The image the hub shows is what the last
- * session said, the old pod's, so it does not tell; only the new image's
- * digest there means the new pod came back after all. patchedAt is not
- * required: the report of the change can be lost with the old pod. An agent
- * that reports (connected or stale), whatever its image, needs no command.
+ * with that image, on the context named. For an update that failed because
+ * no agent of the new image came back, whatever the attachment's state: a
+ * new image that never starts leaves the old pods running and reporting, so
+ * a connected cluster may still need the way back. The image the hub shows
+ * is what the last session said: the old pod's (fromImage), or none from an
+ * agent that says none. patchedAt is not required: the report of the change
+ * can be lost with the old pod.
  */
-export function rollbackCommand(u: AgentUpdate, clusterId: string, w: Where, attachment: string, agentImage?: string): string | undefined {
-  if (u.state !== "failed" || u.reason !== "notBack" || attachment !== "disconnected") {
+export function rollbackCommand(u: AgentUpdate, clusterId: string, w: Where, agentImage?: string): string | undefined {
+  if (u.state !== "failed" || u.reason !== "notBack") {
     return undefined;
   }
-  // The image shown is the last session's: the old pod's (fromImage) when no
-  // new pod came. Any other (the new image, or a third one the owner put on
-  // another way) means the way back is obsolete.
+  // Any other image shown (the new one: its pod came back after all; or a
+  // third the owner put on another way) means the way back is obsolete.
   if (agentImage && digest(agentImage) !== digest(u.fromImage)) {
     return undefined;
   }

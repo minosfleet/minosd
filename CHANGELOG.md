@@ -349,6 +349,24 @@ Each release upgrades in place from the previous one. Every version has
   its Deployment: during a rolling update an old pod that takes the Lease
   says the old image, so an agent update ends `done` only when a pod of
   the new image reports.
+- A new agent pod counts as available after it has run for 30 seconds
+  (`minReadySeconds`), so an image that ends soon after its start leaves
+  the old pods running.
+- A manage agent whose Deployment no longer runs the manage mode
+  (`minosctl manage off`, or `agent.yaml` applied by hand) stops acting in
+  that mode within about 30 seconds: it takes no request, ends its runs as
+  at a stop, and gives the agent's Lease up to a pod of the new template.
+  The pod that made an agent update does the same once it has reported.
+- `minosctl manage on` and `manage off` wait, at most five minutes, until
+  every agent pod runs the template they wrote and no pod of an earlier one
+  is left, and say the switch is done only then; otherwise they fail,
+  naming what is left and the `kubectl` commands to look and to wait.
+- An agent update is refused `deploymentChanged` when the agent's
+  Deployment names another image than the agent's own pod runs (a rollout
+  under way, or a change of yours).
+- After an update that failed because no agent of the new image came back,
+  the console shows the command that puts the previous image back also
+  when the cluster is connected: the old pods run on and report.
 
 ### Upgrade notes
 
@@ -364,6 +382,16 @@ Each release upgrades in place from the previous one. Every version has
   ClusterRole or those names existed, the agent says no image and an
   agent update from the console is refused `imageUnknown` until
   `minosctl manage on` is run again.
+- Run `minosctl manage on` with this release's `minosctl` before you
+  update a manage agent from the console to this release. A Deployment
+  switched to the manage mode by an earlier `minosctl` lacks the pod's
+  name and UID (or the ClusterRole's right to list pods): the new agent
+  then says no image, and the update ends `failed` (`notBack`) although
+  its pods run the new image.
+- "Apply `agent.yaml` or `manage.yaml` again" means the files this
+  release's `minosctl attach` writes, with this release's images. An
+  earlier agent image written into the new manifest runs earlier code as
+  two pods, which that code was not made for.
 - The agent now also connects to the API servers' addresses on port
   50000, beside the Service `talos.default` (whose backends Talos takes
   from the same resource). An egress rule of your own for the agent's pods that allows

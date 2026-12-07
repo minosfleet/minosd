@@ -122,6 +122,21 @@ publishes both images ([releases](release.md#what-a-release-publishes)).
     `failed` and the next pod does not take it over; ask again. Upgrade
     requests are taken over by the next pod
     ([upgrade requests](#upgrade-requests)).
+  - **Two holders of the same credentials.** Each pod holds the agent's
+    credentials in its memory: the Talos certificate the cluster issues to
+    it and the agent's key for the hub. The second pod is a second holder
+    of them inside the cluster; nothing more leaves the cluster, and the
+    standby sends nothing to the hub.
+  - **A pod of an earlier template serves no more.** In the manage mode
+    the pod that holds the Lease reads its own Deployment before it asks
+    the hub for anything and every 30 seconds. Once the Deployment no
+    longer runs the manage mode (`minosctl manage off`, or your own
+    `kubectl apply` of `agent.yaml`), the pod takes no offer, ends a run
+    of its own as at a stop, hands its session over and gives the Lease up
+    for good, so that a pod of the Deployment's current template serves;
+    it waits to be replaced. A Deployment it cannot read stops it asking
+    the hub for anything until it can. The pod that made an agent update
+    does the same once its report is sent.
 - **It reads one list outside its namespace**: the Deployments and
   DaemonSets of `kube-system`, only as Tables without the objects, through
   the Role attach creates there. An agent of this version without that Role
@@ -265,15 +280,28 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
   and the Role in `kube-system`, by their names (only with
   attach's mark; one of their names without it stops the switch), waits
   until they are gone, applies the Deployment as `agent.yaml` writes it,
-  with the observe image, then asks the cluster that the agent's account
+  with the observe image, waits for its rollout (below), then asks the
+  cluster that the agent's account
   may now not patch Nodes, evict Pods or create ClusterRoleBindings: a grant of someone else's
-  ends the switch with an error that says how to find it (the agent
-  observes by then). When a delete is refused, it stops before the
+  ends the switch with an error that says how to find it (the agent's
+  Deployment is written for the observe mode by then). When a delete is refused, it stops before the
   Deployment: the agent stays in the manage mode, and running `off` again
   goes on.
 - Each applies server-side under the field manager `minosctl` and takes
   the fields it writes from whoever wrote them before (`--force-conflicts`),
   then reads the Deployment back: its image and mode must be the ones asked.
+- Each then waits, at most five minutes, for the rollout: until the
+  Deployment controller has seen the change, every replica runs the new
+  template and is available (a pod counts as available after it has run
+  for 30 seconds), and no pod of an earlier template is left, not even
+  one that is stopping. Only then does it say the switch is done. When the
+  five minutes pass it fails, naming what is left (the pods of an earlier
+  template by name, or how many pods run the new one) and the `kubectl`
+  commands to look at the pods and to wait for the rest; the rights stay
+  as the switch set them. A pod of the manage mode left after `off` holds
+  none of its rights, and an agent of this release in it stops acting in
+  the manage mode within about 30 seconds (above, "A pod of an earlier
+  template serves no more").
 - **Where the values come from.** The hub's address is read from the
   running Deployment (`--hub-url=`), and its `--cluster-id=` must be the one
   given: a kube context of another cluster is refused. The image is never
@@ -687,13 +715,16 @@ itself:
     pre-release in the order of semantic versions, and takes only a signed
     release that comes after it in that order.
 - **What changes.** Only the image of its container. In the manage mode the
-  agent reads its own Deployment for its image and says it in every Hello;
-  the console offers "Update agent" only when that image is of the hub's
-  repository with another digest. The agent applies the change server-side
-  under the field manager `minosctl`, as attach does, with the fields
-  `minosctl` applied and only the image replaced, at the version of the
-  Deployment it read: a Deployment you changed meanwhile is not overwritten
-  (`deploymentChanged`), and an image you last set another way (`kubectl
+  agent reads the image of its own pod and says it in every Hello; the
+  console offers "Update agent" only when that image is of the hub's
+  repository with another digest. The agent changes its Deployment only
+  when the Deployment names the image its own pod runs: one that names
+  another, the offered image included, is a rollout under way or a change
+  of yours, and is refused (`deploymentChanged`). It applies the change
+  server-side under the field manager `minosctl`, as attach does, with the
+  fields `minosctl` applied and only the image replaced, at the version of
+  the Deployment it read: a Deployment you changed meanwhile is not
+  overwritten (`deploymentChanged`), and an image you last set another way (`kubectl
   apply` without `--server-side`, `kubectl edit`) is not taken over
   (`ownedElsewhere`; run `minosctl manage on` again). It first asks the
   cluster for a dry run, which must change nothing but the image
@@ -715,25 +746,25 @@ itself:
   after your agent was built is refused (`signatureInvalid`): update the
   agent once with `minosctl manage on`; the new image carries a newer root.
 - The update is done when the agent of a new pod comes back saying the new
-  image's digest; the pod that made the change says no image and takes no
-  apply request until it stops. When the agent cannot tell whether the
-  change was made (its answer lost and the Deployment still showing the old
-  image, which a late write could still change), it does the same and
-  reports nothing: if no new pod comes, the update fails after ten minutes
-  and that pod stays connected without taking apply requests until you
-  restart it (`kubectl rollout restart deployment/minosd-agent -n
-  minosd-system` with an explicit `--context`); its log says so. The
-  Deployment's rolling update starts a pod of the new image before an old
-  one goes. If the new image does not start, the rollout stops there and
-  the old pods run on: the one that made the change reports but takes no
-  apply request until it is replaced, and the update fails after ten
-  minutes; Talos and Kubernetes are untouched. Each pod says the image of
-  its own pod, not the Deployment's, so a pod of the old image that takes
-  the Lease during the rollout is not counted as the new one. minosd does
-  not roll back: put the previous image back yourself, with the command
-  the console shows when an update failed because the agent did not come
-  back (whether or not the agent reported the change: a report can be lost
-  with the old pod),
+  image's digest. The pod that made the change reports it, then serves no
+  more: it ends its session, gives the agent's Lease up for good and waits
+  to be replaced, so another pod takes the Lease. When the agent cannot
+  tell whether the change was made (its answer lost and the Deployment
+  still showing the old image, which a late write could still change), it
+  reports nothing and does the same; its log says so. The Deployment's
+  rolling update starts a pod of the new image before an old one goes, and
+  counts it available only after it has run for 30 seconds. If the new
+  image does not start, or ends within those 30 seconds, the rollout stops
+  there and the old pods run on: the one that did not make the change
+  takes the Lease and reports, the cluster stays connected, and the update
+  fails after ten minutes (`notBack`); Talos and Kubernetes are untouched.
+  Each pod says the image of its own pod, not the Deployment's, so a pod
+  of the old image that takes the Lease during the rollout is not counted
+  as the new one. minosd does not roll back: put the previous image back
+  yourself, with the command the console shows when an update failed
+  because no agent of the new image came back, whether the cluster is
+  connected or not, as long as the agent says the image the update came
+  from or no image (a report can be lost with the old pod),
 
   ```sh
   minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \

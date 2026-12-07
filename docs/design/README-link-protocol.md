@@ -649,8 +649,10 @@ carries no image: the hub names its own.
    refused (`report`). A refusal ends the update `refused`. An agent whose
    answer to the change was lost and that cannot read its Deployment back
    sends no report.
-5. The process that took an update says no image in any later `Hello` and
-   asks for no apply request. The update is `done` when the `Hello` of a
+5. The process that took an update asks for nothing more: once its report
+   is taken or dropped (at once when it sends none) it ends its session,
+   hands it over and gives the agent's Lease up for good, so that another
+   pod serves; it sends no later `Hello`. The update is `done` when the `Hello` of a
    later session than the one it was given in says the new image's digest;
    it fails when the agent does not take it within ten minutes, or does not
    come back with the new image within ten minutes of taking it. The image

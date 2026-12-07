@@ -3,9 +3,10 @@
 // another digest), an operator may ask the agent to change its own image to
 // the hub's: one button that names the image, then a state line while it
 // runs. The agent takes it only when the image's signature shows a newer
-// release of the manage agent. An update that failed because the agent did
-// not come back, on a cluster now disconnected, shows the owner's command
-// that puts the previous image back; minosd cannot do it without an agent. An agent that observes
+// release of the manage agent. An update that failed because no agent of the
+// new image came back shows the owner's command that puts the previous image
+// back, whether the old pods still report or none does; minosd does not roll
+// back. An agent that observes
 // is updated by running attach again. In either mode, a setting of the hub that names an image of
 // an older release than the hub is said, with the setting to clear.
 
@@ -59,7 +60,7 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
       setBusy(false);
     }
   };
-  const rollback = last ? rollbackCommand(last, c.id, loadWhere(c.id, c.name), c.attachment.state, c.attachment.agentImage) : undefined;
+  const rollback = last ? rollbackCommand(last, c.id, loadWhere(c.id, c.name), c.attachment.agentImage) : undefined;
   const can = updatable(c.attachment.agentImage, target);
   const offer = !open(last) && can && operates(me, c.id);
   return (
