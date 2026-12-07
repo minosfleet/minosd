@@ -300,10 +300,10 @@ Each release upgrades in place from the previous one. Every version has
   checked before anything is sent. Its log names the class of an answer
   that is not ready, never what the server sent: `refused` (nothing
   listens), `timeout` (no answer in time), `unreachable` (any other
-  failure to connect, which is what a firewall that rejects with an ICMP
-  message gives; one that resets the connection gives `refused`), `tls`
-  (the certificate does not chain to the cluster CA or does not name the
-  address, or the peer speaks no TLS), `notAPIServer` (a certificate of
+  failure to connect, such as a host-unreachable or administratively
+  prohibited ICMP message; a port-unreachable reject or a reset gives
+  `refused`), `tls` (the certificate does not chain to the cluster CA or
+  does not name the address, or the peer speaks no TLS), `notAPIServer` (a certificate of
   the cluster CA for the address whose subject is not the API server's),
   `notControlPlaneNode` (no Node with the control-plane role has the
   address as its InternalIP, or the Nodes could not be read),

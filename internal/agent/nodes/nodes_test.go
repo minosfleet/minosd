@@ -415,6 +415,11 @@ func TestReady(t *testing.T) {
 // Node without it, an address no Node has as its InternalIP (an external
 // address, a virtual IP) and an address two Nodes share are not.
 func TestControlPlaneByTheNodesRole(t *testing.T) {
+	// The label's name is written out: a constant changed to a label every
+	// kubelet sets (kubernetes.io/os) must turn this test red.
+	if ControlPlaneRole != "node-role.kubernetes.io/control-plane" {
+		t.Fatalf("the control-plane label is %q", ControlPlaneRole)
+	}
 	cp := node("cp-1", "10.0.0.10", false)
 	cp.Labels = map[string]string{ControlPlaneRole: ""}
 	worker := node("worker-1", "10.0.1.11", false)
