@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -241,5 +242,56 @@ func TestTheAgentsClientHandsTheSessionOver(t *testing.T) {
 	}
 	if err := c.HandOver(ctx, first.Epoch, "s1", ""); !errors.Is(err, linkclient.ErrFenced) {
 		t.Errorf("the old pod's hand-over again: %v, want Fenced", err)
+	}
+}
+
+// handedHooks records the HandedOver calls; the rest of UpgradeHooks is
+// not reached by a hand-over.
+type handedHooks struct {
+	UpgradeHooks
+	calls []string
+}
+
+func (h *handedHooks) HandedOver(_ context.Context, _ store.Queries, clusterID, request string, epoch int64, _ time.Time) error {
+	h.calls = append(h.calls, fmt.Sprintf("%s %s %d", clusterID, request, epoch))
+	return nil
+}
+
+// A hand-over that names an upgrade request marks it, in the active
+// session only: one of a stream that is not the session's is answered
+// Fenced and marks nothing, one in a wrong form is refused and marks
+// nothing, and one that names none marks nothing.
+func TestAHandOverNamingARequestMarksIt(t *testing.T) {
+	s := newStand(t)
+	h := &handedHooks{}
+	s.server.upgrade = h
+	a, e := s.joined("cl-1", "s1")
+	const up = "up-0123456789abcdef01234567"
+	ask := func(stream, request string) (*linkv1alpha1.HandOverResponse, Refusal) {
+		t.Helper()
+		resp, err := s.server.handOver(context.Background(), a.id, &linkv1alpha1.HandOverRequest{Epoch: e, Stream: stream, UpgradeRequest: request}, "test")
+		if err == nil {
+			return resp, ""
+		}
+		var cerr *connect.Error
+		if !errors.As(err, &cerr) || cerr.Meta().Get(RefusedHeader) == "" {
+			t.Fatalf("HandOver failed without a reason: %v", err)
+		}
+		return nil, Refusal(cerr.Meta().Get(RefusedHeader))
+	}
+	if _, reason := ask("s1", "up-NOT-AN-ID"); reason == "" {
+		t.Error("a request id in a wrong form was not refused")
+	}
+	if resp, reason := ask("s9", up); reason == "" && resp.GetFenced() == nil {
+		t.Errorf("a hand-over of another stream: %v; want Fenced or refused", resp)
+	}
+	if len(h.calls) != 0 {
+		t.Fatalf("marked %v before the active session's hand-over", h.calls)
+	}
+	if resp, reason := ask("s1", up); reason != "" || resp.GetHandedOver() == nil {
+		t.Fatalf("the active session's hand-over: %v, refused %q", resp, reason)
+	}
+	if want := fmt.Sprintf("cl-1 %s %d", up, e); len(h.calls) != 1 || h.calls[0] != want {
+		t.Errorf("marked %v, want [%s]", h.calls, want)
 	}
 }
