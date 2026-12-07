@@ -112,6 +112,9 @@ type run struct {
 	// waited. Used by the run's goroutine only.
 	word  Pauses
 	heard bool
+	// checked holds the images of a Kubernetes request whose signatures
+	// this run checked (kubeimages.go); set by the plan, read only after.
+	checked map[string]bool
 }
 
 // Run runs the request on the machines of the cluster and returns the

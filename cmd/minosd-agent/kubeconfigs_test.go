@@ -60,19 +60,27 @@ func TestTheKubernetesConfigsUseTheApplyModes(t *testing.T) {
 // configurations through the apply engine's client and its images through
 // the apply engine's builder.
 func TestTheUpgradeConfigReachesConfigurations(t *testing.T) {
-	kube, err := signature.NewKube()
+	cfg, err := upgradeConfig(nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := upgradeConfig(nil, nil, kube, nil, nil, nil)
 	if cfg.OpenConfigs == nil {
 		t.Error("no way to a machine's configuration: a Kubernetes upgrade cannot run")
 	}
-	if cfg.KubeImages == nil {
-		t.Error("no check of the images' signatures: a Kubernetes upgrade is refused")
-	}
 	if _, ok := cfg.Images.(images); !ok {
 		t.Errorf("images %T, want the apply engine's builder", cfg.Images)
+	}
+	// The images' signatures are checked by the built-in root's checker,
+	// through the agent's registry reader.
+	w, ok := cfg.KubeImages.(interface {
+		Wiring() (upgrade.KubeVerifier, bool)
+	})
+	if !ok {
+		t.Fatalf("images checked by %T: a Kubernetes upgrade is refused", cfg.KubeImages)
+	}
+	v, reads := w.Wiring()
+	if _, real := v.(*signature.KubeChecker); !real || !reads {
+		t.Errorf("the images' check: verifier %T, registry read %v", v, reads)
 	}
 }
 
