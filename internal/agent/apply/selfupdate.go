@@ -53,10 +53,19 @@ import (
 // apply. An answer to the apply that is lost is read back before it is
 // reported.
 //
-// The Deployment is Recreate: once the apply is taken, this pod is stopped
-// and a pod of the new image starts. When the new image does not start, the
-// cluster has no agent; minosd cannot roll back without one, and the owner
-// does it with minosctl or kubectl (docs/agent.md).
+// The Deployment runs two pods with a rolling update that starts a new pod
+// before an old one goes: once the apply is taken, pods of the new image
+// replace the old ones one at a time, and the Lease, not the strategy,
+// keeps one agent at a time. When the new image does not start, the rollout
+// stops there and the old pods run on: the one that took the update asks
+// for no apply request, and the hub fails the update when no agent of the
+// new image comes back. minosd does not roll back; the owner does it with
+// minosctl or kubectl (docs/agent.md).
+//
+// What the agent says it runs (Image) is its own pod's image, not the
+// Deployment's: while a rollout is under way the Deployment names the new
+// image and the pod of an old one may hold the Lease, and the hub ends an
+// update done on the word of the image a later session runs.
 
 // The refusals of an agent update: words of the hub's closed list, with
 // the words of package signature.
@@ -131,13 +140,18 @@ type SelfUpdate struct {
 	Signatures Signatures
 	// Version is the agent's own version (its build's).
 	Version string
-	Now     func() time.Time
+	// PodImage reads the image of the agent's container in the pod this
+	// process runs in (OwnPodImage). Without it Image fails: the agent then
+	// says no image and is offered no update.
+	PodImage func(ctx context.Context) (string, error)
+	Now      func() time.Time
 }
 
 // InClusterSelfUpdate returns the agent update for the pod this process
 // runs in, with its service account, the built-in Sigstore root and the
-// agent's own version.
-func InClusterSelfUpdate(manage bool, version string) (*SelfUpdate, error) {
+// agent's own version. pod names that pod (the Downward API's namespace,
+// name and UID); a pod not named (podErr) reads no image of its own.
+func InClusterSelfUpdate(manage bool, version string, pod OwnPod, podErr error) (*SelfUpdate, error) {
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
 		return nil, errors.New("apply: this process does not run in a pod with a service account")
@@ -151,8 +165,60 @@ func InClusterSelfUpdate(manage bool, version string) (*SelfUpdate, error) {
 	if err != nil {
 		return nil, err
 	}
+	podImage := func(ctx context.Context) (string, error) {
+		if podErr != nil {
+			return "", podErr
+		}
+		return OwnPodImage(ctx, cs.CoreV1().Pods(pod.Namespace), pod)
+	}
 	return &SelfUpdate{Manage: manage, Deployments: cs.AppsV1().Deployments(namespace), Events: cs.CoreV1().Events(namespace),
-		Signatures: sig, Version: version, Now: time.Now}, nil
+		Signatures: sig, Version: version, PodImage: podImage, Now: time.Now}, nil
+}
+
+// OwnPod names the pod the agent runs in, as the Downward API gives it.
+type OwnPod struct {
+	Namespace, Name, UID string
+}
+
+// PodLister lists pods of one namespace; client-go's typed client of the
+// Pods of a namespace fits it. The manage mode's ClusterRole lets the
+// agent's account list pods (the drain of an upgrade reads them too).
+type PodLister interface {
+	List(ctx context.Context, opts metav1.ListOptions) (*corev1.PodList, error)
+}
+
+// ErrOwnPodImage: the image of the agent's container could not be read
+// from its own pod.
+var ErrOwnPodImage = errors.New("apply: the image of the agent's container could not be read from its own pod")
+
+// OwnPodImage reads the image of the agent's container in its own pod,
+// found under its namespace and name with its UID: the image the pod was
+// made with, which the kubelet runs. It must be of the pinned form.
+func OwnPodImage(ctx context.Context, pods PodLister, own OwnPod) (string, error) {
+	if pods == nil || own.Namespace != namespace || own.Name == "" || own.UID == "" {
+		return "", ErrOwnPodImage
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	list, err := pods.List(ctx, metav1.ListOptions{FieldSelector: "metadata.name=" + own.Name})
+	switch {
+	case apierrors.IsForbidden(err):
+		return "", ErrNoRight
+	case err != nil || list == nil:
+		return "", ErrOwnPodImage
+	}
+	for _, p := range list.Items {
+		if p.Namespace != own.Namespace || p.Name != own.Name || string(p.UID) != own.UID {
+			continue
+		}
+		for _, c := range p.Spec.Containers {
+			if c.Name == agentContainer && agentimage.Valid(c.Image) == nil {
+				return c.Image, nil
+			}
+		}
+		return "", ErrOwnPodImage
+	}
+	return "", ErrOwnPodImage
 }
 
 // own reads the agent's Deployment: it must carry attach's mark, not be
@@ -179,26 +245,31 @@ func (u *SelfUpdate) own(ctx context.Context) (d *appsv1.Deployment, refused str
 	return d, ""
 }
 
-// Image reads the image the agent's Deployment names, for its Hello. It
-// reads nothing in the observe mode. A read the cluster refuses says so:
+// Image reads the image the agent runs, for its Hello: its own pod's, once
+// its Deployment is read as attach's. It reads nothing in the observe mode.
+// A read the cluster refuses says so:
 // errors.Is(err, ErrNoRight).
 func (u *SelfUpdate) Image(ctx context.Context) (string, error) {
 	if !u.Manage {
 		return "", errors.New("apply: the agent's image is read only in the manage mode")
 	}
-	d, refused := u.own(ctx)
+	_, refused := u.own(ctx)
 	switch refused {
 	case "":
-		return d.Spec.Template.Spec.Containers[0].Image, nil
 	case UpdateNoRight:
 		return "", ErrNoRight
+	default:
+		return "", errors.New("apply: the agent's own Deployment could not be read: " + refused)
 	}
-	return "", errors.New("apply: the agent's own Deployment could not be read: " + refused)
+	if u.PodImage == nil {
+		return "", ErrOwnPodImage
+	}
+	return u.PodImage(ctx)
 }
 
 // ErrNoRight: the cluster does not let the agent read its own Deployment
-// (a manage mode switched on by an older minosctl).
-var ErrNoRight = errors.New("apply: the cluster does not let the agent read its own Deployment: run minosctl manage on again")
+// or list its own pod (a manage mode switched on by an older minosctl).
+var ErrNoRight = errors.New("apply: the cluster does not let the agent read its own Deployment or its own pod: run minosctl manage on again")
 
 // Check says why an update to image would be refused when the agent runs
 // current, or "" when it would not. It reads nothing.

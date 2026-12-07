@@ -23,6 +23,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	appsv1ac "k8s.io/client-go/applyconfigurations/apps/v1"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -40,15 +42,17 @@ const (
 // agentDeployment is the agent's Deployment as attach writes it, in the
 // parts the update reads.
 func agentDeployment(image string) *appsv1.Deployment {
-	one := int32(1)
+	two := int32(2)
+	zero, one := intstr.FromInt32(0), intstr.FromInt32(1)
 	return &appsv1.Deployment{
 		TypeMeta: metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
 		ObjectMeta: metav1.ObjectMeta{Name: deployment, Namespace: namespace, Labels: map[string]string{
 			"app.kubernetes.io/name": "minosd-agent", "app.kubernetes.io/part-of": "minosd", markLabel: markValue}},
 		Spec: appsv1.DeploymentSpec{
-			Replicas: &one,
+			Replicas: &two,
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "minosd-agent"}},
-			Strategy: appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType},
+			Strategy: appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType,
+				RollingUpdate: &appsv1.RollingUpdateDeployment{MaxUnavailable: &zero, MaxSurge: &one}},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app.kubernetes.io/name": "minosd-agent"}},
 				Spec: corev1.PodSpec{
@@ -197,6 +201,8 @@ type updFixture struct {
 	log    []string
 	events []*corev1.Event
 	evErr  error
+	// podImage is the image of the agent's own pod, as PodImage reads it.
+	podImage string
 }
 
 func (f *updFixture) Create(_ context.Context, ev *corev1.Event, _ metav1.CreateOptions) (*corev1.Event, error) {
@@ -217,8 +223,10 @@ func newUpdFixture(t *testing.T, d *appsv1.Deployment) *updFixture {
 		f.applyAs(t, d, attach.FieldManager, true)
 	}
 	f.d = &deployments{cs: f.cs, log: &f.log}
+	f.podImage = updFrom
 	f.u = &SelfUpdate{Manage: true, Deployments: f.d, Events: f, Signatures: f.sig, Version: "v0.2.0-alpha.4",
-		Now: func() time.Time { return time.Unix(1700000000, 0) }}
+		PodImage: func(context.Context) (string, error) { return f.podImage, nil },
+		Now:      func() time.Time { return time.Unix(1700000000, 0) }}
 	return f
 }
 
@@ -488,7 +496,7 @@ func TestADryRunThatChangesMoreRefuses(t *testing.T) {
 	for name, extra := range map[string]func(*appsv1.Deployment){
 		"a label":    func(d *appsv1.Deployment) { d.Labels["added"] = "x" },
 		"an arg":     func(d *appsv1.Deployment) { d.Spec.Template.Spec.Containers[0].Args = nil },
-		"a replica":  func(d *appsv1.Deployment) { two := int32(2); d.Spec.Replicas = &two },
+		"a replica":  func(d *appsv1.Deployment) { three := int32(3); d.Spec.Replicas = &three },
 		"the image":  func(d *appsv1.Deployment) { d.Spec.Template.Spec.Containers[0].Image = updOther },
 		"a template": func(d *appsv1.Deployment) { d.Spec.Template.Annotations = map[string]string{"x": "y"} },
 	} {
@@ -598,7 +606,7 @@ func TestTheUpdateNamesAreAttachs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"name: " + deployment, "namespace: " + namespace, markLabel + ": " + markValue, "- name: " + agentContainer, "type: Recreate"} {
+	for _, s := range []string{"name: " + deployment, "namespace: " + namespace, markLabel + ": " + markValue, "- name: " + agentContainer, "type: RollingUpdate"} {
 		if !bytes.Contains(b, []byte(s)) {
 			t.Errorf("deployment.tmpl does not hold %q", s)
 		}
@@ -632,5 +640,70 @@ func TestNoApplyWithoutAResourceVersion(t *testing.T) {
 	ac, elsewhere, err := change(d, updTo)
 	if err != nil || ac != nil || !elsewhere {
 		t.Errorf("%v %v %v", ac, elsewhere, err)
+	}
+}
+
+// What the agent says it runs is its own pod's image, not the one its
+// Deployment names: while a rollout is under way the Deployment names the
+// new image and an old pod may hold the Lease, and the hub ends an update
+// done on the word of a later session.
+func TestTheImageSaidIsThePods(t *testing.T) {
+	f := newUpdFixture(t, agentDeployment(updTo))
+	f.podImage = updFrom
+	if got, err := f.u.Image(context.Background()); err != nil || got != updFrom {
+		t.Errorf("the image said: %q, %v; the pod runs %s and its Deployment names %s", got, err, updFrom, updTo)
+	}
+	f.u.PodImage = nil
+	if got, err := f.u.Image(context.Background()); !errors.Is(err, ErrOwnPodImage) || got != "" {
+		t.Errorf("without a read of its pod the agent says %q, %v", got, err)
+	}
+	f.u.PodImage = func(context.Context) (string, error) { return "", ErrNoRight }
+	if _, err := f.u.Image(context.Background()); !errors.Is(err, ErrNoRight) {
+		t.Errorf("a pod read the cluster refuses: %v", err)
+	}
+	// The Deployment is still read first: one that is not attach's says
+	// no image, whatever the pod runs.
+	f = newUpdFixture(t, nil)
+	if got, err := f.u.Image(context.Background()); err == nil || got != "" {
+		t.Errorf("no Deployment: %q, %v", got, err)
+	}
+}
+
+// OwnPodImage finds the agent's pod under its name and UID, and takes the
+// pinned image of its agent container; anything else is no image.
+func TestOwnPodImage(t *testing.T) {
+	own := OwnPod{Namespace: namespace, Name: "minosd-agent-5d4f8-abcde", UID: "0f6e4c4e-6d1b-4b9a-9d55-2b1e0c3f7a10"}
+	pod := func(name, uid, container, image string) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, UID: types.UID(uid)},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: container, Image: image}}}}
+	}
+	for _, tc := range []struct {
+		name string
+		pods []runtime.Object
+		own  OwnPod
+		want string
+	}{
+		{"its pod", []runtime.Object{pod(own.Name, own.UID, agentContainer, updFrom), pod("minosd-agent-5d4f8-zzzzz", "1f6e4c4e-6d1b-4b9a-9d55-2b1e0c3f7a10", agentContainer, updTo)}, own, updFrom},
+		{"another UID under its name", []runtime.Object{pod(own.Name, "1f6e4c4e-6d1b-4b9a-9d55-2b1e0c3f7a10", agentContainer, updFrom)}, own, ""},
+		{"no pod", nil, own, ""},
+		{"another container", []runtime.Object{pod(own.Name, own.UID, "other", updFrom)}, own, ""},
+		{"an image not pinned", []runtime.Object{pod(own.Name, own.UID, agentContainer, "registry.example/minosd/minosd-agent-manage:v1")}, own, ""},
+		{"another namespace", []runtime.Object{pod(own.Name, own.UID, agentContainer, updFrom)}, OwnPod{Namespace: "default", Name: own.Name, UID: own.UID}, ""},
+		{"no UID", []runtime.Object{pod(own.Name, own.UID, agentContainer, updFrom)}, OwnPod{Namespace: namespace, Name: own.Name}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := kubefake.NewClientset(tc.pods...)
+			got, err := OwnPodImage(context.Background(), cs.CoreV1().Pods(namespace), tc.own)
+			if got != tc.want || (tc.want == "") != (err != nil) {
+				t.Errorf("%q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+	cs := kubefake.NewClientset()
+	cs.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("no rule"))
+	})
+	if _, err := OwnPodImage(context.Background(), cs.CoreV1().Pods(namespace), own); !errors.Is(err, ErrNoRight) {
+		t.Errorf("a list the cluster refuses: %v", err)
 	}
 }

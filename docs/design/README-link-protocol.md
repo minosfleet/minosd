@@ -653,10 +653,12 @@ carries no image: the hub names its own.
    asks for no apply request. The update is `done` when the `Hello` of a
    later session than the one it was given in says the new image's digest;
    it fails when the agent does not take it within ten minutes, or does not
-   come back with the new image within ten minutes of taking it. The
-   Deployment is Recreate: if the new image does not start, the cluster has
-   no agent, and the owner puts the previous image back with minosctl or
-   kubectl.
+   come back with the new image within ten minutes of taking it. The image
+   a `Hello` says is the one of the agent's own pod, not its Deployment's:
+   during the rollout a pod of the old image may hold the Lease. The
+   Deployment's rolling update starts a new pod before an old one goes: if
+   the new image does not start, the old pods run on, and the owner puts
+   the previous image back with minosctl or kubectl.
 
 The tests are in `internal/link/update_test.go`, the hub's in
 `internal/hub/apiserver/agentupdates_test.go`, the agent's in
