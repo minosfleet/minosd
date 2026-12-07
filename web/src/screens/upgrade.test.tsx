@@ -295,7 +295,7 @@ describe("the wizard", () => {
       ["3", "alpha-w-2", "worker", "v1.14.5", "batch 1, 2 together"],
       ["4", "alpha-w-3", "worker", "v1.14.5", "batch 1, 2 together"],
     ]);
-    expect(screen.getByText(/with no standby ready that machine goes last/)).toBeTruthy();
+    expect(screen.getByText(/With no standby pod ready, the machine that runs the agent goes last/)).toBeTruthy();
 
     answer = (s) => {
       if (s.path === `${api}/clusters/cl-a/upgrade-requests`) {
