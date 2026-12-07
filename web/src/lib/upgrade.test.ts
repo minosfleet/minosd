@@ -256,6 +256,24 @@ describe("Kubernetes", () => {
     expect(manifestsMark("syncingManifests", true)).toEqual(["acc", "syncing"]);
     expect(manifestsMark("skipped", false)).toEqual(["off", "not run"]);
   });
+  it("an object kept for want of an annotation: the card says the command deletes it and how to keep it", () => {
+    const f = manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2", machines: allDone, manifests: { state: "failed", reason: "manifestsNotOwned" } });
+    expect(f?.says).toContain("carries no inventory annotation, so it was kept");
+    expect(f?.says).toContain("The first command below deletes it");
+    expect(f?.says).toContain("kube-system/talos-bootstrap-manifests-inventory");
+    expect(f?.says).not.toContain("not Talos's");
+    expect(f?.command).toBe("talosctl upgrade-k8s --to v1.37.2");
+    expect(f?.keep).toBe("talosctl upgrade-k8s --to v1.37.2 --manifests-no-prune");
+    expect(manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2\nrm", machines: allDone, manifests: { state: "failed", reason: "manifestsNotOwned" } })?.keep).toBeUndefined();
+  });
+  it("the card says the command moves the kubelets of machines the request left out, and an agent lost is not known to have finished", () => {
+    const mixed = [step("mc-1", "done"), step("mc-3", "notChosen")];
+    expect(manifestsLeft({ kind: "kubernetes", state: "canceled", toVersion: "v1.37.2", machines: mixed, manifests: { state: "pending" } })?.says).toContain("--upgrade-kubelet=false");
+    expect(manifestsLeft({ kind: "kubernetes", state: "canceled", toVersion: "v1.37.2", machines: [step("mc-1", "done")], manifests: { state: "pending" } })?.says).not.toContain("--upgrade-kubelet");
+    const lost = manifestsLeft({ kind: "kubernetes", state: "failed", reason: "agentLost", toVersion: "v1.37.2", machines: allDone, manifests: { state: "syncingManifests" } });
+    expect(lost?.says).toContain("is not known to have finished");
+    expect(lost?.says).not.toContain("did not finish");
+  });
   it("a failed sync of the manifests says why and how to finish", () => {
     const f = manifestsLeft({ kind: "kubernetes", state: "failed", toVersion: "v1.37.2", machines: allDone, manifests: { state: "failed", reason: "manifestsNotReady" } });
     expect(f?.command).toBe("talosctl upgrade-k8s --to v1.37.2");

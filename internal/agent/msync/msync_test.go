@@ -508,8 +508,8 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 
 // The sync deletes, of what Talos's inventory lists and Talos no longer
 // renders, only an object that carries the mark of Talos's inventory: an
-// object of the owner's with a name Talos once rendered stays, and the
-// sync says so with its own word. One marked by another inventory the
+// object without it (whoever's it is) stays, and the sync says so with its
+// own word. One marked by another inventory the
 // library itself refuses before it deletes anything.
 func TestTheSyncDeletesOnlyWhatTalosInventoryOwns(t *testing.T) {
 	ctx := context.Background()
@@ -530,7 +530,7 @@ func TestTheSyncDeletesOnlyWhatTalosInventoryOwns(t *testing.T) {
 	h, why := run(marked(obj("v1", "ConfigMap", "kube-system", "talos-stale", nil), InventoryName),
 		obj("v1", "ConfigMap", "kube-system", "owners-own", nil))
 	if why != agentupgrade.ReasonManifestsNotOwned {
-		t.Errorf("the sync, an object of the inventory that is not Talos's: %q", why)
+		t.Errorf("the sync, an object of the inventory without the annotation: %q", why)
 	}
 	deleted := strings.Join(h.rm.deleted, " ")
 	for _, want := range []string{"talos-stale", oldSecret} {
@@ -539,7 +539,7 @@ func TestTheSyncDeletesOnlyWhatTalosInventoryOwns(t *testing.T) {
 		}
 	}
 	if strings.Contains(deleted, "owners-own") {
-		t.Errorf("an object not Talos's was deleted: %v", h.rm.deleted)
+		t.Errorf("an object without the annotation was deleted: %v", h.rm.deleted)
 	}
 	if len(h.rm.applied) == 0 {
 		t.Error("nothing was applied")

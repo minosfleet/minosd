@@ -117,7 +117,9 @@ const COMMAND_VERSION = /^v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[0-9A-Za-z.]{1,4
  * (agentLost), and one canceled between the last machine and the sync.
  * Otherwise nothing is left, and this returns undefined.
  */
-export function manifestsLeft(r: Pick<UpgradeRequest, "kind" | "state" | "toVersion" | "manifests"> & Partial<Pick<UpgradeRequest, "machines">>): { says: string; command?: string } | undefined {
+export function manifestsLeft(
+  r: Pick<UpgradeRequest, "kind" | "state" | "toVersion" | "manifests"> & Partial<Pick<UpgradeRequest, "machines" | "reason">>,
+): { says: string; command?: string; keep?: string } | undefined {
   if (r.kind !== "kubernetes" || upgradeOpen(r) || r.manifests?.state === "done") {
     return undefined;
   }
@@ -126,22 +128,43 @@ export function manifestsLeft(r: Pick<UpgradeRequest, "kind" | "state" | "toVers
   if (!allAt && !(r.state === "done" && !r.manifests)) {
     return undefined;
   }
-  const command = COMMAND_VERSION.test(r.toVersion) ? `talosctl upgrade-k8s --to ${r.toVersion}` : undefined;
+  const fit = COMMAND_VERSION.test(r.toVersion);
+  const command = fit ? `talosctl upgrade-k8s --to ${r.toVersion}` : undefined;
+  // talosctl upgrade-k8s moves every machine's kubelet unless told not to.
+  const leftOut = machines.some((m) => m.state === "notChosen")
+    ? " It also moves the kubelet of every machine, the ones this request left out too; add --upgrade-kubelet=false to leave them."
+    : "";
   if (!r.manifests) {
     return {
-      says: "The bootstrap manifests are not synced: kube-proxy and the add-ons Talos renders stay as they were, within the skew policy. To finish, run:",
+      says: `The bootstrap manifests are not synced: kube-proxy and the add-ons Talos renders stay as they were, within the skew policy.${leftOut} To finish, run:`,
       command,
+    };
+  }
+  if (r.manifests.state === "failed" && r.manifests.reason === "manifestsNotOwned") {
+    return {
+      says:
+        "The machines run the version and the bootstrap manifests were applied. An object in Talos's inventory that Talos no longer renders carries no inventory annotation, so it was kept; the agent's log names it. " +
+        "The first command below deletes it. To keep it, take its key out of the ConfigMap kube-system/talos-bootstrap-manifests-inventory first, or run the second command, which deletes nothing." +
+        leftOut,
+      command,
+      keep: fit ? `talosctl upgrade-k8s --to ${r.toVersion} --manifests-no-prune` : undefined,
     };
   }
   if (r.manifests.state === "failed") {
     const why = machineReasonWords(r.manifests.reason);
     return {
-      says: `The machines run the version; the bootstrap manifests did not sync${why ? ` (${why})` : ""}. Once the cause is fixed, finish with:`,
+      says: `The machines run the version; the bootstrap manifests did not sync${why ? ` (${why})` : ""}.${leftOut} Once the cause is fixed, finish with:`,
+      command,
+    };
+  }
+  if (r.reason === "agentLost") {
+    return {
+      says: `The machines run the version; the sync of the bootstrap manifests is not known to have finished: the hub stopped hearing from the agent.${leftOut} To finish, run:`,
       command,
     };
   }
   return {
-    says: "The machines run the version; the sync of the bootstrap manifests did not finish. To finish, run:",
+    says: `The machines run the version; the sync of the bootstrap manifests did not finish.${leftOut} To finish, run:`,
     command,
   };
 }
@@ -611,12 +634,12 @@ const MACHINE_REASON: Record<string, string> = {
   removedApisInUse: "the cluster holds objects of an API the version removes",
   preCheckUnread: "the checks of the minor step could not be read",
   manifestsOutsideSync: "a bootstrap manifest is of a kind the sync does not change",
-  manifestsUnread: "the bootstrap manifests could not be read",
+  manifestsUnread: "the manifests of a control plane, or the inventory, could not be read",
   manifestsDiffer: "the control planes render different bootstrap manifests",
   noControlPlaneOnTarget: "no control plane runs the version",
   proxyNotOnTarget: "the rendered kube-proxy is not of the version",
   manifestsNotApplied: "not all the bootstrap manifests were applied",
-  manifestsNotOwned: "an object Talos no longer renders is not Talos's and was not deleted",
+  manifestsNotOwned: "an object in Talos's inventory carries no inventory annotation, so it was kept",
   manifestsNotReady: "the bootstrap manifests were not ready in time",
 };
 

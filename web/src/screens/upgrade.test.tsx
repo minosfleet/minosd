@@ -672,7 +672,7 @@ describe("an upgrade's page", () => {
     expect(table.textContent).not.toContain("syncing");
     expect(within(table).getByText("not finished").closest("tr")?.className).not.toBe("now");
     const card = screen.getByRole("region", { name: "To finish" });
-    expect(card.textContent).toContain("did not finish");
+    expect(card.textContent).toContain("is not known to have finished");
     expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
   });
 
@@ -710,7 +710,29 @@ describe("an upgrade's page", () => {
     await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
     const row = within(table).getByText("failed").closest("tr");
     expect(row?.textContent).not.toContain("read from this control plane");
-    expect(row?.textContent).toContain("its manifests could not be read");
+    expect(row?.textContent).toContain("the last control plane the sync was tried from");
+    expect(row?.textContent).toContain("the manifests of a control plane, or the inventory, could not be read");
+  });
+
+  it("an object kept for want of an inventory annotation: the card gives the command that deletes it and the one that keeps it", async () => {
+    requests = [
+      up({
+        kind: "kubernetes",
+        toVersion: "v1.37.2",
+        state: "failed",
+        reason: "manifestsSyncFailed",
+        endedAt: now,
+        manifests: { state: "failed", reason: "manifestsNotOwned", machine: "10.0.0.7", machineId: "mc-1" },
+        machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const card = await screen.findByRole("region", { name: "To finish" });
+    expect(card.textContent).toContain("carries no inventory annotation, so it was kept");
+    expect(card.textContent).toContain("The first command below deletes it");
+    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+    expect(within(card).getByRole("list", { name: "The command that syncs the manifests and deletes nothing" }).textContent).toContain("--manifests-no-prune");
   });
 
   it("a Kubernetes request done by an older agent says the manifests are left, with the command to copy", async () => {

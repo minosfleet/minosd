@@ -281,10 +281,10 @@ const (
 	// renders may have been deleted before the one that failed.
 	ReasonManifestsNotApplied Reason = "manifestsNotApplied"
 	// The manifests were applied, and an object the inventory lists and
-	// Talos no longer renders was not deleted: it does not carry the
-	// inventory's annotation, so it is not Talos's (an object of the
-	// owner's of the same name). Others may have been deleted. talosctl
-	// upgrade-k8s would delete it; the owner decides.
+	// Talos no longer renders was kept: it carries no inventory
+	// annotation. Whose it is is not known (Talos writes existing objects
+	// into its inventory without the annotation). Others may have been
+	// deleted. talosctl upgrade-k8s deletes it; the owner decides.
 	ReasonManifestsNotOwned Reason = "manifestsNotOwned"
 	// The objects were applied and pruned and did not become ready in
 	// time.

@@ -130,9 +130,12 @@ func holdDeletes(rm ssa.ResourceManager, log *slog.Logger) ssa.ResourceManager {
 // annotation of Talos's inventory. The checks before the apply (Check,
 // Sync) refuse a prune of the first two with a word; this holds the
 // delete itself. The third is stricter than talosctl upgrade-k8s, which
-// deletes an object of no inventory: an object of the owner's that has
-// the name of one Talos once rendered, and never carried the mark, is not
-// Talos's to delete.
+// deletes an object of the inventory that carries no annotation. Whose
+// such an object is cannot be told: Talos's own manifest controller
+// writes objects that already exist into the inventory without the
+// annotation (every bootstrap object of a cluster born before Talos 1.13
+// is so until its first sync), and an object of the owner's of the same
+// name looks the same. It is kept, and the sync says so.
 type guarded struct {
 	ssa.ResourceManager
 	log *slog.Logger
@@ -143,7 +146,7 @@ type guarded struct {
 var errDeleteRefused = errors.New("msync: the sync deletes no object of this kind")
 
 // errDeleteNotOwned names no object either: the guard logs which.
-var errDeleteNotOwned = errors.New("msync: the sync deletes no object Talos's inventory does not own")
+var errDeleteNotOwned = errors.New("msync: the sync deletes no object of the inventory that carries no inventory annotation")
 
 func (g guarded) Delete(ctx context.Context, o *unstructured.Unstructured, ops fluxssa.DeleteOptions) (*fluxssa.ChangeSetEntry, error) {
 	gk := o.GroupVersionKind().GroupKind()
@@ -156,7 +159,7 @@ func (g guarded) Delete(ctx context.Context, o *unstructured.Unstructured, ops f
 			// A bootstrap token's Secret is named by the token's id.
 			name = ""
 		}
-		g.log.Warn("agent: upgrade: the sync does not delete an object Talos's inventory lists and does not own",
+		g.log.Warn("agent: upgrade: an object in Talos's inventory carries no inventory annotation; it was kept",
 			"kind", gk.String(), "namespace", o.GetNamespace(), "name", name)
 		return nil, errDeleteNotOwned
 	}
@@ -416,7 +419,7 @@ func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []
 	})
 	s.logChanges(changes)
 	if errors.Is(err, errDeleteNotOwned) {
-		s.log.Warn("agent: upgrade: the bootstrap manifests were applied, and an object they no longer hold was not deleted: it is not Talos's")
+		s.log.Warn("agent: upgrade: the bootstrap manifests were applied; an object in Talos's inventory that Talos no longer renders carries no inventory annotation and was kept")
 		return agentupgrade.ReasonManifestsNotOwned
 	}
 	if err != nil {

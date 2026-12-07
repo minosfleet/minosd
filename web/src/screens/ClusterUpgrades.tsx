@@ -264,9 +264,10 @@ const dotOf: Record<string, string> = { ok: "ok", crit: "crit", warn: "crit", ac
 function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: string; name: string | undefined; open: boolean }) {
   const [tone, word] = manifestsMark(s.state, open);
   const live = open && s.state === "syncingManifests";
-  // A control plane whose manifests could not be read gave nothing; on a
+  // A read that failed may be of another control plane or of the
+  // inventory: the row's machine is only the last one tried from. On a
   // final request a step that never read one says nothing of what is yet.
-  const from = !name ? (open ? "no control plane read yet" : "") : s.reason === "manifestsUnread" ? "its manifests could not be read" : "read from this control plane";
+  const from = !name ? (open ? "no control plane read yet" : "") : s.reason === "manifestsUnread" ? "the last control plane the sync was tried from" : "read from this control plane";
   const why = machineReasonWords(s.reason);
   return (
     <>
@@ -501,6 +502,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
               <div className="cbody left">
                 <p>{finish.says}</p>
                 {finish.command && <Cmds commands={[finish.command]} label="The command that syncs the manifests" />}
+                {finish.keep && <Cmds commands={[finish.keep]} label="The command that syncs the manifests and deletes nothing" />}
               </div>
             </Card>
           )}
