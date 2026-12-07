@@ -19,6 +19,7 @@ func TestTheAgentRunsAsTwoPodsPlacedApart(t *testing.T) {
 	var want map[string]any
 	if err := yaml.Unmarshal([]byte(`
 replicas: 2
+minReadySeconds: 30
 strategy:
   type: RollingUpdate
   rollingUpdate:
@@ -61,6 +62,12 @@ controlPlaneToleration:
 			spec := d["spec"].(map[string]any)
 			if !reflect.DeepEqual(spec["replicas"], want["replicas"]) {
 				t.Errorf("%s: replicas %v, want %v", what, spec["replicas"], want["replicas"])
+			}
+			// A new pod counts as available after it has run for 30
+			// seconds: an image that ends soon after its start stops the
+			// rollout with the old pods running.
+			if !reflect.DeepEqual(spec["minReadySeconds"], want["minReadySeconds"]) {
+				t.Errorf("%s: minReadySeconds %v, want %v", what, spec["minReadySeconds"], want["minReadySeconds"])
 			}
 			if !reflect.DeepEqual(spec["strategy"], want["strategy"]) {
 				t.Errorf("%s: strategy %v, want %v", what, spec["strategy"], want["strategy"])

@@ -15,8 +15,11 @@ spec:
   # Two pods: the one that holds the agent's Lease reports, the other stands
   # by; when the first stops, the next pod to ask takes the Lease. The
   # Lease, not the strategy, keeps one agent at a time, so a rollout starts
-  # the new pod before an old one goes.
+  # the new pod before an old one goes. A new pod counts as available, and
+  # an old one goes, only after it has run for 30 seconds: an image that
+  # does not start, or ends soon after, leaves the old pods running.
   replicas: 2
+  minReadySeconds: 30
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -101,8 +104,9 @@ spec:
             - "--mode=manage"
 {{- end}}
 {{- if .ManageMode}}
-          # The pod's own name, namespace and UID, so that a drain of its
-          # machine never evicts it.
+          # The pod's own name, namespace and UID: the agent reads the image
+          # of its own pod by them, and a drain of its machine never evicts
+          # it.
           env:
             - name: MINOSD_POD_NAME
               valueFrom:

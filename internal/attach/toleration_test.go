@@ -83,6 +83,14 @@ func TestTheSwitchReadsTheTolerationBack(t *testing.T) {
 	cordon := map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}
 	controlPlane := map[string]any{"key": "node-role.kubernetes.io/control-plane", "operator": "Exists", "effect": "NoSchedule"}
 	other := map[string]any{"key": "example.com/dedicated", "operator": "Exists", "effect": "NoSchedule"}
+	with := func(tol map[string]any, k, v string) map[string]any {
+		out := map[string]any{}
+		for key, val := range tol {
+			out[key] = val
+		}
+		out[k] = v
+		return out
+	}
 	set := func(tolerations ...any) func(string, map[string]any) {
 		return func(key string, doc map[string]any) {
 			if key != "Deployment/"+AgentName {
@@ -118,6 +126,12 @@ func TestTheSwitchReadsTheTolerationBack(t *testing.T) {
 		{"on with another toleration", true, []any{controlPlane, cordon, other}},
 		{"on with the cordon's twice", true, []any{controlPlane, cordon, cordon}},
 		{"off with the control plane's twice", false, []any{controlPlane, controlPlane}},
+		// The cordon's toleration in another form than the one the
+		// manage mode writes: each field of the form is read.
+		{"on with the cordon's as Equal", true, []any{controlPlane, with(cordon, "operator", "Equal")}},
+		{"on with the cordon's holding a value", true, []any{controlPlane, with(cordon, "value", "true")}},
+		{"on with the cordon's of another effect", true, []any{controlPlane, with(cordon, "effect", "NoExecute")}},
+		{"on with the cordon's of every effect", true, []any{controlPlane, with(cordon, "effect", "")}},
 	} {
 		f.beforeStore = set(tc.tolerations...)
 		image := testImage

@@ -18,7 +18,9 @@
 # It also holds a ClusterRole and ClusterRoleBinding, of no namespace, that
 # let the agent list and patch Nodes, list Pods in every namespace (whole
 # pod objects, environment values included, are read into the agent's
-# memory; nothing of them leaves it) and evict Pods, so that an upgrade request with a drain can cordon the node
+# memory; nothing of them leaves it; the same list, in this namespace and
+# matched on the agent's own pod name and UID, gives the agent the image
+# of its own pod, which it says to the hub) and evict Pods, so that an upgrade request with a drain can cordon the node
 # of the machine it upgrades (spec.unschedulable, no annotation), evict its
 # pods through the Eviction API, which every PodDisruptionBudget holds, and
 # uncordon it. The list of Nodes also tells the gates of applies and

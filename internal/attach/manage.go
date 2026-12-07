@@ -291,8 +291,9 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		mode = "manage"
 	}
 	plan.Notes = append(plan.Notes, fmt.Sprintf("The agent's Deployment is written as this minosctl writes it for the %s mode, with the image %s, the cluster %s and the hub %s (from the running Deployment). No Talos configuration is changed.", mode, image, clusterID, agent.hubURL))
+	plan.Notes = append(plan.Notes, fmt.Sprintf("Then it waits, at most %s, until every pod of the agent runs the Deployment written here and no pod of the earlier one is left; until then the switch is not done.", rolloutBound(a.RolloutWait)))
 	if manage {
-		plan.Notes = append(plan.Notes, manageGrant)
+		plan.Notes = append(plan.Notes, manageOnControlPlanes, manageGrant)
 		plan.Texts = append(plan.Texts, PlanText{Name: "the manage mode's Roles, RoleBindings, ClusterRole and ClusterRoleBinding", Body: rbac})
 	}
 	plan.Texts = append(plan.Texts, PlanText{Name: "the agent's Deployment", Body: deployment})
@@ -374,17 +375,27 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	} else {
 		fmt.Fprintf(w, "applied the agent's Deployment for the %s mode, with the image %s, and read it back\n", mode, image)
 	}
-	if !manage {
-		// The observe agent runs now; nothing else may give its account the
-		// manage mode's rights. A grant found is said loudly, and the
-		// switch ends with an error; so is a toleration left on the
-		// Deployment, both when both are found.
-		if err := a.refuseDrainRights(ctx, "The agent runs the observe image now, and attach's Role, RoleBinding, ClusterRole and ClusterRoleBinding of the manage mode are deleted; the grant found is not attach's and was not touched"); err != nil {
-			return errors.Join(tolerations, err)
-		}
-		fmt.Fprintln(w, "asked the cluster: the agent's account may not patch Nodes, evict Pods or create ClusterRoleBindings")
+	if manage {
+		// The switch is done only when the pods run what it wrote; until
+		// then a pod of the observe mode may hold the agent's Lease.
+		return a.waitRollout(ctx, mode, "The manage mode's rights are granted and the agent's Deployment is written for the manage mode; until its pods run, the agent may still run the observe mode, or not run at all. \"minosctl manage off\" takes the rights back", w)
 	}
-	return tolerations
+	// Until every pod runs the observe template, a pod of the manage mode
+	// may still hold the agent's Lease: the switch is not done before.
+	rolled := a.waitRollout(ctx, mode, "The manage mode's rights are deleted and the agent's Deployment is written for the observe mode. A pod of the manage mode that is left holds none of those rights, and an agent of this release in it stops acting in the manage mode within about 30 seconds of reading its Deployment changed and gives the agent's Lease up", w)
+	// Nothing else may give the agent's account the manage mode's rights.
+	// A grant found is said loudly, and the switch ends with an error; so
+	// is a toleration left on the Deployment and a rollout not done, all
+	// of them when several are found.
+	runs := "The agent runs the observe image now"
+	if rolled != nil {
+		runs = "The agent's Deployment is written for the observe image"
+	}
+	if err := a.refuseDrainRights(ctx, runs+", and attach's Role, RoleBinding, ClusterRole and ClusterRoleBinding of the manage mode are deleted; the grant found is not attach's and was not touched"); err != nil {
+		return errors.Join(tolerations, rolled, err)
+	}
+	fmt.Fprintln(w, "asked the cluster: the agent's account may not patch Nodes, evict Pods or create ClusterRoleBindings")
+	return errors.Join(tolerations, rolled)
 }
 
 // agentNow says what the agent's Deployment holds, as read back: its
@@ -419,6 +430,9 @@ var manageCreateRefused = []struct{ group, resource string }{{"", "secrets"}, {"
 
 // manageGrant is what the owner is told, before saying yes to the manage
 // mode, of the rights it grants.
+// manageOnControlPlanes says where the manage agent may run.
+const manageOnControlPlanes = "The agent's pods may run on control-plane nodes (they tolerate the control plane's taint and prefer those nodes), there too with the rights below."
+
 const manageGrant = "THE MANAGE MODE GRANTS RIGHTS CLOSE TO CLUSTER-ADMIN: besides changing the machines' configuration through Talos, the agent's account may write ClusterRoles and ClusterRoleBindings with escalate and bind (so it can grant itself any right), create, change and delete ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets in kube-system and read any Secret there by its name, write CustomResourceDefinitions, patch every Node, list every Pod and evict Pods. It needs them to drain machines and to end a Kubernetes upgrade with the bootstrap manifests as talosctl upgrade-k8s does. Whoever controls minosd can then change this cluster; \"minosctl manage off\" takes the rights back."
 
 // rbacKey tells the manage mode's objects apart: by namespace (empty for

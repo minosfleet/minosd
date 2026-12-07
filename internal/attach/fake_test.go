@@ -124,6 +124,15 @@ type fakeCluster struct {
 	// server refuses outright: a webhook of the owner's, a missing right.
 	refuseDelete map[string]bool
 
+	// oldPods is how many reads of the rollout wait still see a pod of an
+	// older template of the agent's (below zero: every read);
+	// deploymentStatus replaces fields of the Deployment's status.
+	oldPods          int
+	rolloutReads     int
+	rsRevision       string // the revision of the current ReplicaSet when set, else the Deployment's
+	hidePods         bool   // the rollout wait's read lists no pod
+	deploymentStatus map[string]any
+
 	failOn     string // a command containing this fails
 	failStderr string // with this on its error stream
 	mutations  []string
@@ -649,7 +658,32 @@ func (f *fakeCluster) whole(o obj) map[string]any {
 	if o.Kind == "Pod" || o.Kind == "Deployment" || o.Kind == "ReplicaSet" {
 		out["status"] = map[string]any{"phase": "Running", "observedGeneration": 1}
 	}
-	out["apiVersion"], out["kind"], out["metadata"] = o.APIVersion, o.Kind, f.meta(o)
+	meta := f.meta(o)
+	if o.Kind == "Deployment" {
+		// A Deployment the controller has rolled out: every replica of
+		// its first revision updated and available, unless the test says
+		// otherwise.
+		meta["generation"] = 1
+		annotations := map[string]any{revisionAnnotation: "1"}
+		for k, v := range o.Annotations {
+			annotations[k] = v
+		}
+		meta["annotations"] = annotations
+		replicas := 1.0
+		if spec, _ := out["spec"].(map[string]any); spec != nil {
+			if n, ok := spec["replicas"].(float64); ok {
+				replicas = n
+			} else if n, ok := spec["replicas"].(int); ok {
+				replicas = float64(n)
+			}
+		}
+		status := map[string]any{"observedGeneration": 1, "replicas": replicas, "updatedReplicas": replicas, "readyReplicas": replicas, "availableReplicas": replicas}
+		for k, v := range f.deploymentStatus {
+			status[k] = v
+		}
+		out["status"] = status
+	}
+	out["apiVersion"], out["kind"], out["metadata"] = o.APIVersion, o.Kind, meta
 	return out
 }
 
@@ -1080,6 +1114,35 @@ func (f *fakeCluster) kubectl(args []string, stdin []byte) ([]byte, error) {
 			return nil, nil
 		}
 		return json.MarshalIndent(f.whole(*e), "", "    ")
+	case cmd == "get replicasets.v1.apps,pods.v1."+inNamespace+" --selector app.kubernetes.io/name="+AgentName+" -o json":
+		// The rollout wait's read: the ReplicaSet of the current
+		// template carries the Deployment's revision, and for as many
+		// reads as oldPods says (all, below zero) a pod of an older one
+		// is left, stopping.
+		f.rolloutReads++
+		var items []any
+		for _, e := range f.entries {
+			if e.Kind != "ReplicaSet" && e.Kind != "Pod" || e.labels()["app.kubernetes.io/name"] != AgentName || e.Kind == "Pod" && f.hidePods {
+				continue
+			}
+			o := f.whole(e)
+			if e.Kind == "ReplicaSet" {
+				revision := "1"
+				if f.rsRevision != "" {
+					revision = f.rsRevision
+				}
+				o["metadata"].(map[string]any)["annotations"] = map[string]any{revisionAnnotation: revision}
+			}
+			items = append(items, o)
+		}
+		if f.oldPods < 0 || f.rolloutReads <= f.oldPods {
+			rs := obj{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: AgentName + "-0ld5", Labels: agentsLabels("0ld5"), Owners: []string{"Deployment/" + AgentName}}
+			pod := obj{APIVersion: "v1", Kind: "Pod", Name: rs.Name + "-abcde", Labels: agentsLabels("0ld5"), Owners: []string{"ReplicaSet/" + rs.Name}, Terminating: true}
+			old := f.whole(rs)
+			old["metadata"].(map[string]any)["annotations"] = map[string]any{revisionAnnotation: "0"}
+			items = append(items, old, f.whole(pod))
+		}
+		return list(items)
 	case cmd == "get namespaces.v1. "+Namespace+" --ignore-not-found -o name":
 		return name(f.nsExists, "namespace/"+Namespace)
 	case cmd == "api-resources --verbs=list --namespaced=true -o name":

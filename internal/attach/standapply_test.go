@@ -327,6 +327,23 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	// asked of a pod that is then replaced fails across the hand-over, so
 	// every request waits for the rollout's end and a report after it.
 	holderOn("after manage.yaml", "")
+	// The hub shows the image the reporting pod runs: the manage image this
+	// test applied, read by the agent from its own pod.
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(3 * time.Second) {
+		img := readCluster().Attachment.AgentImage
+		if img != nil && *img == r.manageImage {
+			t.Logf("the hub shows the agent's image %s", *img)
+			break
+		}
+		if time.Now().After(deadline) {
+			shown := "none"
+			if img != nil {
+				shown = *img
+			}
+			t.Fatalf("the hub shows the agent's image %s, want the manage image applied, %s.\nThe pods and events:\n%s\nThe agent's log:\n%s",
+				shown, r.manageImage, r.pods(), r.agentLog())
+		}
+	}
 
 	c := readCluster()
 	var replaced client.Cluster
@@ -654,8 +671,19 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	}
 
 	// Back to the observe mode, and every machine's configuration back.
+	backAt := time.Now()
 	if err := observeAgain(); err != nil {
 		t.Fatalf("back to the observe mode: %v", err)
+	}
+	// The manage pod that holds the Lease reads its Deployment every 30
+	// seconds and gives the Lease up once it no longer runs the manage
+	// mode; a rollout that ends it first leaves nothing to see. Said, not
+	// asserted: which comes first is the rollout's timing.
+	for until := backAt.Add(90 * time.Second); time.Now().Before(until); time.Sleep(2 * time.Second) {
+		if strings.Contains(r.agentLog(), "its Deployment no longer runs the manage mode") {
+			t.Logf("the manage pod gave the Lease up %s after agent.yaml was applied", time.Since(backAt).Round(time.Second))
+			break
+		}
 	}
 	if cw, err := a.readClusterWide(ctx); err != nil || len(cw) != 0 {
 		t.Errorf("back in the observe mode, of no namespace: %d objects, %v", len(cw), err)
