@@ -17,8 +17,8 @@ func TestTheWordsAreTheContracts(t *testing.T) {
 			t.Errorf("the state %q is not the contract's", s)
 		}
 	}
-	if len(States) != 20 {
-		t.Errorf("%d states, the contract has 20", len(States))
+	if len(States) != 21 {
+		t.Errorf("%d states, the contract has 21", len(States))
 	}
 	for _, e := range []End{EndMachineFailed, EndRolledBack, EndDrainBlocked, EndGateFailed, EndPathRefused, EndSignatureRefused, EndRefused, EndCanceled} {
 		if !server.UpgradeRequestReason(e).Valid() {
