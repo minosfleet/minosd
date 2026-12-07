@@ -560,3 +560,30 @@ func TestKubernetesAPendingTryIsNotAlreadyAt(t *testing.T) {
 		t.Errorf("the worker keeps %q, pending %v", got, w.kc.prev != nil)
 	}
 }
+
+// A try that sets a kube-proxy field that was not set, left pending by a
+// lost Lease and taken over by another process: the plan reads the field
+// at the target from the pending try; Talos takes the try back, the field
+// is unset again, and the change is made again, not refused as a change
+// made beside the request.
+func TestKubernetesTakeoverOfATryThatSetsAnUnsetKubeProxy(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	setField(c, "10.0.0.10", "kubeProxy", "")
+	_, last := fencedAt(t, c, "10.0.1.10", "10.0.0.10", "kubeProxy")
+	r := kreq(k8sTo)
+	r.Last = last.Machines
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+	if rep.End != "" {
+		t.Fatalf("takeover: end %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	if n := c.triedTimes("10.0.0.10", "kubeProxy"); n != 2 {
+		t.Errorf("kubeProxy tried %d times, want 2: %v", n, c.tries())
+	}
+	cp := c.m("10.0.0.10")
+	if got := cp.kc.stored["kubeProxy"]; got != DefaultProxyRepository+":"+k8sTo {
+		t.Errorf("kube-proxy kept %q", got)
+	}
+	if cp.kc.prev != nil {
+		t.Error("a try is still pending")
+	}
+}

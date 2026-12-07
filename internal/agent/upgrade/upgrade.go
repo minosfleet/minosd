@@ -203,7 +203,9 @@ const (
 	// A Kubernetes upgrade's words (kube.go).
 	//
 	// The request names machines and leaves out a control plane not on
-	// the target: a kubelet could become newer than its API server.
+	// the target: a kubelet could become newer than its API server, or the
+	// control plane's kube-proxy field is not at the target, so the sync
+	// at the end could not run.
 	ReasonCPsFirst Reason = "controlPlanesFirst"
 	// The machine's configuration cannot be read.
 	ReasonConfigUnread Reason = "configUnread"
@@ -268,9 +270,11 @@ const (
 	ReasonManifestsDiffer Reason = "manifestsDiffer"
 	// The rendered kube-proxy runs another version than the target on
 	// every control plane read: its field in the configuration is not at
-	// the target (the image step sets it, also when it was not set, so
-	// only a change made beside the request leaves it so). Nothing was
-	// applied.
+	// the target. The image step of a control plane sets it, also when it
+	// was not set, and a request that leaves a control plane out is
+	// refused before any machine (controlPlanesFirst) unless that field
+	// is already at the target; so only a change made beside the request
+	// leaves it so. Nothing was applied.
 	ReasonProxyNotOnTarget Reason = "proxyNotOnTarget"
 	// Kubernetes refused the apply, or it did not end: objects may have
 	// been applied, and objects of the inventory that Talos no longer

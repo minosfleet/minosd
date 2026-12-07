@@ -117,7 +117,8 @@ func TestTheSyncTakesTheNextControlPlaneOnTarget(t *testing.T) {
 	if fmt.Sprint(c.syncCPs) != "[3 3 3]" || fmt.Sprint(c.syncNodes) != "[4 4 4]" {
 		t.Errorf("control planes given to each sync: %v, members %v, want every one", c.syncCPs, c.syncNodes)
 	}
-	if want := DefaultSyncTimeout + 4*DefaultSyncPerNode; c.syncBound > want || c.syncBound < want-time.Minute {
+	// Within 5 seconds: one member fewer is 15 seconds less.
+	if want := DefaultSyncTimeout + 4*DefaultSyncPerNode; c.syncBound > want || c.syncBound < want-5*time.Second {
 		t.Errorf("the sync's bound %s, want %s", c.syncBound, want)
 	}
 	// Two control planes that render different objects: the sync stops
@@ -467,5 +468,46 @@ func (f fenceInSync) Sync(ctx context.Context, node, target string, cps []string
 	case <-time.After(5 * time.Second):
 		f.ended <- false
 		return ""
+	}
+}
+
+// A request that leaves a control plane out is refused before any machine
+// unless that control plane is at the target in every field the request
+// would move, kube-proxy's too: only a control plane's image step brings
+// its kube-proxy field to the target, and the sync at the end reads it.
+// Without the refusal a request of the workers alone would change them
+// and then end proxyNotOnTarget.
+func TestARequestWithoutTheControlPlanesNeedsTheirKubeProxyOnTarget(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		proxy string
+		want  End
+	}{
+		{"kube-proxy not set", "", EndRefused},
+		{"kube-proxy at the earlier version", "registry.k8s.io/kube-proxy:" + k8sFrom, EndRefused},
+		{"kube-proxy at the target", "registry.k8s.io/kube-proxy:" + k8sTo, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKubeCluster(1, 1, k8sFrom)
+			setK8s(c, "10.0.0.10", k8sTo)
+			setField(c, "10.0.0.10", "kubeProxy", tc.proxy)
+			r := kreq(k8sTo)
+			r.Machines = []string{"10.0.1.10"}
+			rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+			if rep.End != tc.want {
+				t.Fatalf("end %q (%q), %v, %s", rep.End, rep.Refused, states(rep), manifestsOf(rep))
+			}
+			if tc.want == EndRefused {
+				if rep.Refused != ReasonCPsFirst {
+					t.Errorf("refused %q, want %q", rep.Refused, ReasonCPsFirst)
+				}
+				if len(c.tries()) != 0 || len(c.syncs) != 0 {
+					t.Errorf("a refused request changed: tries %v, syncs %v", c.tries(), c.syncs)
+				}
+				return
+			}
+			eq(t, "tries", c.tries(), []string{"10.0.1.10 kubelet"})
+			eq(t, "syncs", c.syncs, []string{"10.0.0.10 " + k8sTo})
+		})
 	}
 }
