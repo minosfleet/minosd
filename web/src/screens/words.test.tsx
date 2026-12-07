@@ -1019,7 +1019,7 @@ describe("the word budget of upgrading", () => {
     // Kubernetes: the checks name nine, four of them the agent's or nobody's;
     // options and review say that control planes go first and nothing
     // reboots, and review that the last step syncs the manifests.
-    "k-version": 36, "k-checks": 140, "k-options": 74, "k-review": 95,
+    "k-version": 38, "k-checks": 140, "k-options": 74, "k-review": 95,
     // The list, and the page of an upgrade in each state: its header, the
     // progress line, the machines' steps, the Details card, and what a
     // stopped upgrade left with its commands. Running gains Pause after this
