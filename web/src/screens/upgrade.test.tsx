@@ -417,7 +417,7 @@ describe("the wizard", () => {
     expect(sent[0]?.body).toEqual({ kind: "talos", toVersion: "v1.14.7", drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, pauseAfterEachStep: true, allowTwoControlPlanes: false });
   });
 
-  it("Kubernetes: versions and checks of the kind, what nobody checks with the dry run, options without the Talos ones, a left-out control plane held, the body of the kind", async () => {
+  it("Kubernetes: versions and checks of the kind, the agent's checks with the dry run, options without the Talos ones, a left-out control plane held, the body of the kind", async () => {
     hub();
     show("/clusters/cl-a/upgrades/new?kind=kubernetes&step=version");
     const group = await screen.findByRole("radiogroup", { name: "Kubernetes versions, newest first" });
@@ -437,7 +437,7 @@ describe("the wizard", () => {
       "AGENTRemoved APIsChecked on a minor step.",
       "AGENTDisruption budgetsA disruption budget stops the drain on its machine.",
       "AGENTRemoved flagsChecked on a minor step.",
-      "NOT CHECKEDImage signaturesNobody in minosd checks the Kubernetes images' signatures.",
+      "AGENTImage signaturesChecked by the agent before any machine changes.",
     ]);
     next("Next: options");
     await screen.findByRole("heading", { name: "Options" });
