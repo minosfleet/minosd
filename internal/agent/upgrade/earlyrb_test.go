@@ -169,13 +169,19 @@ func TestNoSignalWaitsForTheWindow(t *testing.T) {
 	if rep.End != EndGateFailed || states(rep)["10.0.1.10"] != "failed/tryRolledBack" {
 		t.Fatalf("a kubelet Failed at the first read: end %q, %v", rep.End, states(rep))
 	}
+}
 
-	// A healthy restart: no restart counted, no reason; the change is kept.
-	c = newKubeCluster(1, 1, k8sFrom)
-	c.m("10.0.0.10").podSig = map[string]observe.ContainerStatus{"apiServer": {}}
-	rep = kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
-	if rep.End != "" || states(rep)["10.0.0.10"] != "done/" {
+// A healthy restart, as every stand showed it (no restart counted, no
+// waiting reason), is no signal: the change is kept.
+func TestAHealthyRestartIsKept(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	c.m("10.0.0.10").podSig = map[string]observe.ContainerStatus{"apiServer": {}, "controllerManager": {}, "scheduler": {}}
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.End != "" || states(rep)["10.0.0.10"] != "done/" || states(rep)["10.0.1.10"] != "done/" {
 		t.Fatalf("a healthy restart: end %q, %v", rep.End, states(rep))
+	}
+	if len(c.written("keep")) != 6 {
+		t.Errorf("kept %v", c.written("keep"))
 	}
 }
 
