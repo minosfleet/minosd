@@ -3,10 +3,13 @@ package attach
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -333,6 +336,11 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	}
 	now, err := a.readRunningAgent(ctx)
 	if err != nil {
+		if manage {
+			// Whether the agent runs the manage mode is not known: its
+			// rights are not left behind on a guess.
+			return undoRights(fmt.Errorf("reading back the agent's Deployment: %w", err))
+		}
 		return fmt.Errorf("reading back the agent's Deployment: %w", err)
 	}
 	if now.image != image || now.manage != manage || now.clusterID != clusterID {
@@ -348,7 +356,7 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	if now.toleratesCordon != manage || now.otherTolerations {
 		tolerations = fmt.Errorf("the agent's Deployment was applied for the %s mode, and read back its pod's tolerations are not that mode's (the manage mode tolerates only %s, the observe mode nothing): look at it", mode, cordonTaint)
 		if manage {
-			return tolerations
+			return undoRights(tolerations)
 		}
 	} else {
 		fmt.Fprintf(w, "applied the agent's Deployment for the %s mode, with the image %s, and read it back\n", mode, image)
@@ -383,6 +391,52 @@ func rbacKey(ns, kind string) string {
 		ns = ""
 	}
 	return ns + "/" + kind
+}
+
+// restoreKeys are the manage mode's objects in the order an undo puts
+// back those it changed: the roles first.
+var restoreKeys = []string{"/Role", "/ClusterRole", OutsideNamespace + "/Role", "/RoleBinding", "/ClusterRoleBinding", OutsideNamespace + "/RoleBinding"}
+
+// sameBody says whether two reads of an object hold the same fields.
+func sameBody(a, b map[string]json.RawMessage) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		w, ok := b[k]
+		if !ok {
+			return false
+		}
+		var x, y any
+		if json.Unmarshal(v, &x) != nil || json.Unmarshal(w, &y) != nil || !reflect.DeepEqual(x, y) {
+			return false
+		}
+	}
+	return true
+}
+
+// restore applies e as it was read: its labels and every field besides
+// its kind and metadata, forced, so that the lists it holds (a role's
+// rules, a binding's subjects) are what they were.
+func (a *Access) restore(ctx context.Context, e Entry) error {
+	ns := e.Namespace
+	if ns == "" && (e.Kind == "Role" || e.Kind == "RoleBinding") {
+		ns = Namespace
+	}
+	meta := map[string]any{"name": e.Name, "labels": e.Labels}
+	if ns != "" {
+		meta["namespace"] = ns
+	}
+	obj := map[string]any{"apiVersion": e.APIVersion, "kind": e.Kind, "metadata": meta}
+	for k, v := range e.Body {
+		obj[k] = v
+	}
+	doc, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	_, err = a.kubectl(ctx, doc, "apply", "--server-side", "--field-manager="+FieldManager, "--force-conflicts", "-f", "-")
+	return err
 }
 
 // manageKeys are the manage mode's objects in the order an undo deletes
@@ -438,16 +492,34 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 	undoSaying = func(cause error, stays string) error {
 		now, err := present()
 		if err != nil {
-			return fmt.Errorf("%v. %s. Whether this run created any of the manage mode's rights could not be read, and none was deleted: \"minosctl manage off\" takes them away", cause, stays)
+			return fmt.Errorf("%v. %s. Whether this run created or changed any of the manage mode's rights could not be read, and none was deleted or put back: \"minosctl manage off\" takes them away", cause, stays)
 		}
-		var asked, left, kept []string
+		var asked, left, kept, putBack, notBack []string
+		// What was there before and this run changed (a manage mode of an
+		// earlier minosctl, whose roles held fewer rules) is put back as
+		// it was read before the first apply, the roles first, so that no
+		// binding outlives the run naming the wider rules.
+		for _, key := range restoreKeys {
+			was, had := before[key]
+			e, there := now[key]
+			if !had || !there || sameBody(was.Body, e.Body) {
+				continue
+			}
+			if err := a.restore(ctx, was); err != nil {
+				notBack = append(notBack, e.ref())
+			} else {
+				putBack = append(putBack, e.ref())
+			}
+		}
 		for _, key := range manageKeys {
 			e, there := now[key]
 			if !there {
 				continue
 			}
 			if _, was := before[key]; was || !e.marked() {
-				kept = append(kept, e.ref())
+				if !slices.Contains(putBack, e.ref()) && !slices.Contains(notBack, e.ref()) {
+					kept = append(kept, e.ref())
+				}
 				continue
 			}
 			var t []string
@@ -472,8 +544,14 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 		if len(left) > 0 {
 			msg += fmt.Sprintf(". %s could not be asked to be deleted: \"minosctl manage off\" takes it away", strings.Join(left, ", "))
 		}
+		if len(putBack) > 0 {
+			msg += fmt.Sprintf(". What this run changed was put back as it was before: %s", strings.Join(putBack, ", "))
+		}
+		if len(notBack) > 0 {
+			msg += fmt.Sprintf(". %s was changed by this run and could not be put back: it holds the rules of this minosctl's manage.yaml; \"minosctl manage off\" takes it away", strings.Join(notBack, ", "))
+		}
 		if len(kept) > 0 {
-			msg += fmt.Sprintf(". %s was there before this run, or is not attach's, and stays: \"minosctl manage off\" takes attach's away", strings.Join(kept, ", "))
+			msg += fmt.Sprintf(". %s was there before this run, or is not attach's, and stays unchanged: \"minosctl manage off\" takes attach's away", strings.Join(kept, ", "))
 		}
 		return errors.New(msg)
 	}

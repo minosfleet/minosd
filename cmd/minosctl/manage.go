@@ -39,8 +39,9 @@ on   applies what manage.yaml holds: the Role and RoleBinding
      CLOSE TO CLUSTER-ADMIN: whoever controls minosd can then change
      anything in this cluster; the plan says so before you answer. Each
      is read back, then the agent's Deployment with the manage image and
-     --mode=manage. When that Deployment cannot be applied, or reads back
-     otherwise, the rights this run created are deleted again.
+     --mode=manage. When that Deployment cannot be applied, cannot be
+     read back, or reads back otherwise, the rights this run created are
+     deleted again and those it changed are put back as they were.
 off  deletes those RoleBindings, Roles, ClusterRoleBinding and ClusterRole
      by name (only with attach's mark), then applies the agent's
      Deployment as agent.yaml writes it, with the observe image.

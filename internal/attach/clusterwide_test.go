@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -404,4 +406,91 @@ func TestAManageOnWhoseDeploymentFailsTakesItsRightsBack(t *testing.T) {
 			t.Errorf("what was there before the run: %q", k)
 		}
 	})
+}
+
+// A manage on over a cluster already in the manage mode, whose ClusterRole
+// holds fewer rules (an earlier minosctl's drain rules alone) and which has
+// no Role in kube-system yet: when the Deployment fails, the ClusterRole is
+// put back as it was, and the kube-system Role and RoleBinding this run
+// created are deleted.
+func TestAFailedManageOnPutsBackWhatItChanged(t *testing.T) {
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	f, a, _, _ := attached(t, "v1.14.5")
+	a.Confirm = func(*ChangePlan) error { return nil }
+	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	narrow := []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes"}, "verbs": []any{"list", "patch"}}}
+	var keep []obj
+	for _, e := range f.clusterObjs {
+		if e.InNamespace == OutsideNamespace {
+			continue
+		}
+		if e.Kind == "ClusterRole" {
+			e.Body = map[string]any{"rules": narrow}
+		}
+		keep = append(keep, e)
+	}
+	f.clusterObjs = keep
+	a.Runner = &failApply{fakeCluster: f, holding: "\nkind: Deployment\n"}
+	err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "put back as it was before: ClusterRole") {
+		t.Fatalf("on again with the Deployment refused: %v", err)
+	}
+	for _, e := range f.clusterObjs {
+		if e.InNamespace == OutsideNamespace {
+			t.Errorf("the run's %s in %s stays", e.Kind, OutsideNamespace)
+		}
+		if e.Kind == "ClusterRole" && !reflect.DeepEqual(e.Body["rules"], narrow) {
+			t.Errorf("the ClusterRole holds %v, not the rules it held before", e.Body["rules"])
+		}
+	}
+	if k := f.clusterKinds(); k != "ClusterRole ClusterRoleBinding" {
+		t.Errorf("outside the namespace: %q", k)
+	}
+}
+
+// readBack fails the read of the agent's Deployment, or changes its
+// tolerations, once the Deployment was applied.
+type readBack struct {
+	*fakeCluster
+	fail    bool
+	applied bool
+}
+
+func (r *readBack) Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error) {
+	if slices.Contains(args, "apply") && bytes.Contains(stdin, []byte("\nkind: Deployment\n")) {
+		r.applied = true
+	}
+	if r.applied && slices.Contains(args, "get") && slices.Contains(args, "deployments.v1.apps") {
+		if r.fail {
+			return nil, &ToolError{Bin: "kubectl", Err: errors.New("exit status 1"), Stderr: "Unable to connect to the server"}
+		}
+		out, err := r.fakeCluster.Run(ctx, bin, args, stdin)
+		return bytes.ReplaceAll(out, []byte(cordonTaint), []byte("example.com/other")), err
+	}
+	return r.fakeCluster.Run(ctx, bin, args, stdin)
+}
+
+// A manage on whose Deployment cannot be read back, or reads back with
+// other tolerations, takes back the rights it created too.
+func TestAManageOnThatCannotTellTheAgentRunsItTakesItsRightsBack(t *testing.T) {
+	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
+	for _, fail := range []bool{true, false} {
+		t.Run(fmt.Sprintf("read fails %v", fail), func(t *testing.T) {
+			f, a, _, _ := attached(t, "v1.14.5")
+			a.Confirm = func(*ChangePlan) error { return nil }
+			a.Runner = &readBack{fakeCluster: f, fail: fail}
+			err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "asked to be deleted again") {
+				t.Fatalf("on: %v", err)
+			}
+			if k := f.clusterKinds(); k != "" {
+				t.Errorf("outside the namespace after the refusal: %q", k)
+			}
+			if f.has("Role", ManageRBAC) || f.has("RoleBinding", ManageRBAC) {
+				t.Error("the run's Role or RoleBinding stays")
+			}
+		})
+	}
 }
