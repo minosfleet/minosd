@@ -14,7 +14,7 @@ func (w *waiter) Run(ctx context.Context, work func(context.Context)) error {
 	return nil
 }
 
-// A pod learns the control planes' addresses whether or not it holds the
+// A pod learns the API servers' addresses whether or not it holds the
 // Lease: the learning starts before the Lease is taken, runs while another
 // pod holds it, and has ended when the pod's life does.
 func TestAPodLearnsWithoutTheLease(t *testing.T) {
@@ -23,6 +23,9 @@ func TestAPodLearnsWithoutTheLease(t *testing.T) {
 	learn := func(ctx context.Context) {
 		close(started)
 		<-ctx.Done()
+		// It ends late on purpose: the pod's life must wait for it, not
+		// only tell it to stop.
+		time.Sleep(200 * time.Millisecond)
 		close(ended)
 	}
 	w := &waiter{}

@@ -40,7 +40,7 @@ type Config struct {
 	// TalosConfig is the path of the Talos credential the cluster mounts
 	// into the agent's pod.
 	TalosConfig string
-	// TalosEndpoints are the control planes' addresses the agent learned,
+	// TalosEndpoints are the API servers' addresses the agent learned,
 	// dialled beside the credential's own endpoints; nil for none.
 	TalosEndpoints *observe.TalosEndpoints
 	// Kube is the agent's in-cluster configuration of the Kubernetes API.

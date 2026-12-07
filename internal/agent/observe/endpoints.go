@@ -2,6 +2,7 @@ package observe
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"net"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
-	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"google.golang.org/grpc/status"
 )
@@ -23,20 +23,26 @@ import (
 // short: a cluster has a few control planes, each with an address or two.
 const MaxTalosEndpoints = 32
 
-// TalosEndpoints are the addresses of the cluster's control planes that
-// the agent has learned from Talos itself, in this process's memory only.
-// The credential the cluster mounts names Talos by the name of a Service
-// (`talos.default`), which only the cluster's DNS resolves; a client opened
-// with these addresses beside that name reaches Talos while the cluster's
+// TalosEndpoints are the addresses of the cluster's API servers that the
+// agent has learned from Talos, in this process's memory only. The
+// credential the cluster mounts names Talos by the name of a Service
+// (`talos.default`), which only the cluster's DNS resolves. A client opened
+// with these addresses beside that name dials all of them and sends each
+// call through any connection that is ready: once learned, calls go to
+// these addresses also while DNS works, and the client reaches Talos while
 // DNS is down. Nothing of them is written anywhere: Talos rewrites the
 // credential's Secret when its endpoints differ from its own.
 //
-// The addresses are those Talos gives a control plane's members (its
-// routed addresses, Kubernetes ranges excluded), or the addresses of the
-// API servers Talos reads from Kubernetes; Talos puts a machine's
-// addresses into the certificate of its API, so the client verifies each
-// one as it verifies the Service's name. The zero value is empty and ready
-// to use; a nil *TalosEndpoints is always empty.
+// The one source is Talos's resource Endpoints.kubernetes.talos.dev
+// `kube-apiserver` (namespace `controlplane`), which Talos fills from
+// Kubernetes's EndpointSlices of the Service `default/kubernetes`: the
+// addresses the API servers themselves publish, which are the backends of
+// Talos's own Service `talos`. Discovery's members are never used: each
+// member's type and addresses are that machine's own words, and a worker
+// can claim to be a control plane at any address. The agent's client
+// verifies each address against the cluster's CA, as it verifies the
+// Service's name. The zero value is empty and ready to use; a nil
+// *TalosEndpoints is always empty.
 type TalosEndpoints struct {
 	mu    sync.Mutex
 	addrs []netip.Addr
@@ -56,6 +62,8 @@ func (e *TalosEndpoints) Addrs() []netip.Addr {
 
 // dialable says whether an address may stand in the list a client dials:
 // one that names a machine on a network, not this pod, a link or a group.
+// An address with a zone is refused on its own: netip keeps a zone on any
+// IPv6 address, not only a link-local one, and the zone is free text.
 func dialable(a netip.Addr) bool {
 	return a.IsValid() && a.Zone() == "" && !a.IsUnspecified() && !a.IsLoopback() &&
 		!a.IsMulticast() && !a.IsLinkLocalUnicast() && !a.IsInterfaceLocalMulticast()
@@ -87,55 +95,24 @@ func (e *TalosEndpoints) set(addrs []netip.Addr) int {
 	return len(keep)
 }
 
-// controlPlane says whether a member is a control plane by the machine
-// type Talos gives it.
-func controlPlane(m Member) bool {
-	return m.MachineType == machine.TypeControlPlane.String() || m.MachineType == machine.TypeInit.String()
-}
-
-// FromMembers learns the addresses of the control planes among members;
-// workers are never taken (Talos's API access is served by control planes
-// only). It returns how many addresses it learned; with none it keeps the
-// set as it was.
-func (e *TalosEndpoints) FromMembers(members []Member) int {
-	var addrs []netip.Addr
-	for _, m := range members {
-		if controlPlane(m) {
-			addrs = append(addrs, m.Addresses...)
-		}
-	}
-	return e.set(addrs)
-}
-
 // APIServerAddressReader reads the addresses of the cluster's API servers
 // as Talos knows them: the resource Endpoints.kubernetes.talos.dev
 // `kube-apiserver` in the namespace `controlplane`. The reader of the
-// Talos client has it; fakes may not.
+// Talos client has it; a reader without it learns nothing.
 type APIServerAddressReader interface {
 	APIServerAddresses(ctx context.Context) ([]netip.Addr, error)
 }
 
-// Learn reads the control planes' addresses once through r: the member
-// list, or, when it gives no control plane (discovery is off), the API
-// servers' addresses. It returns how many it learned and the class of the
-// failure; a failed or empty read keeps the set as it was.
-func (e *TalosEndpoints) Learn(ctx context.Context, r TalosReader) (int, error) {
-	members, err := r.Members(ctx)
-	if err == nil {
-		if n := e.FromMembers(members); n > 0 {
-			return n, nil
-		}
-	}
-	return e.fromAPIServers(ctx, r, err)
-}
+// errNoAddressRead is Learn's answer for a reader that cannot read the API
+// servers' addresses.
+var errNoAddressRead = errors.New("observe: this reader does not read the API servers' addresses")
 
-// fromAPIServers learns from the API servers' addresses, when r reads
-// them; prior is the error of the read before it, returned when this one
-// cannot be made.
-func (e *TalosEndpoints) fromAPIServers(ctx context.Context, r TalosReader, prior error) (int, error) {
+// Learn reads the API servers' addresses once through r. It returns how
+// many it learned; a failed or empty read keeps the set as it was.
+func (e *TalosEndpoints) Learn(ctx context.Context, r TalosReader) (int, error) {
 	ar, ok := r.(APIServerAddressReader)
 	if !ok {
-		return 0, prior
+		return 0, errNoAddressRead
 	}
 	addrs, err := ar.APIServerAddresses(ctx)
 	if err != nil {
@@ -145,8 +122,9 @@ func (e *TalosEndpoints) fromAPIServers(ctx context.Context, r TalosReader, prio
 }
 
 // endpoints is the list a client is opened with: the context's own
-// endpoints first, as the file names them, then every learned address at
-// Talos's port. Nil, so that the file's own list stands, when nothing is
+// endpoints, as the file names them, and every learned address at Talos's
+// port. The order is not a preference: the client spreads its calls over
+// every endpoint it has a ready connection to. Nil, so that the file's own list stands, when nothing is
 // learned or the context names no endpoint.
 func (e *TalosEndpoints) endpoints(own []string) []string {
 	learned := e.Addrs()
@@ -169,7 +147,7 @@ func (e *TalosEndpoints) endpoints(own []string) []string {
 
 // ClientOptions are the options of a Talos client of the credential cfg:
 // its context (contextName, or the file's current one when empty) and,
-// when addresses were learned, the context's own endpoints followed by
+// when addresses were learned, the context's own endpoints together with
 // them. Every Talos client of the agent is opened with these.
 func ClientOptions(cfg *clientconfig.Config, contextName string, e *TalosEndpoints) []client.OptionFunc {
 	opts := []client.OptionFunc{client.WithConfig(cfg)}
@@ -206,13 +184,17 @@ const (
 // Learner keeps TalosEndpoints current in every pod of the agent, whether
 // or not the pod holds the agent's Lease: a pod that takes the Lease while
 // the cluster's DNS is down reaches Talos with what it learned before. It
-// only reads (the member list, or the API servers' addresses), opens no
-// session with the hub and sends nothing.
+// only reads the API servers' addresses, opens no session with the hub and
+// sends nothing. While Stopped says so it reads nothing.
 type Learner struct {
 	Endpoints *TalosEndpoints
 	// Open opens a reader of the mounted credential.
 	Open func(ctx context.Context) (TalosReader, error)
-	Log  *slog.Logger
+	// Stopped, when set, says that the agent of this process has stopped
+	// (the hub's answer was final for its certificate): no read is made
+	// until it says otherwise.
+	Stopped func() bool
+	Log     *slog.Logger
 	// Zero for the defaults.
 	Every, Retry, Timeout time.Duration
 	// After is the clock's timer; nil for time.After.
@@ -241,17 +223,26 @@ func (l *Learner) Run(ctx context.Context) {
 	}
 	held := -1
 	for {
+		if l.Stopped != nil && l.Stopped() {
+			// The stopped agent reads nothing; it looks again later.
+			select {
+			case <-ctx.Done():
+				return
+			case <-after(retry):
+			}
+			continue
+		}
 		n, err := l.once(ctx, timeout)
 		switch {
 		case ctx.Err() != nil:
 			return
 		case err != nil || n == 0:
 			// The class of the failure only: Talos's text is not logged.
-			log.Debug("agent: the control planes' addresses could not be read; the agent keeps those it has",
+			log.Debug("agent: the API servers' addresses could not be read from Talos; the agent keeps those it has",
 				"kept", len(l.Endpoints.Addrs()), "code", status.Code(err).String())
 		case n != held:
 			held = n
-			log.Info("agent: the control planes' addresses were read from Talos; Talos is reached through them too when the cluster's DNS is down", "addresses", n)
+			log.Info("agent: the API servers' addresses were read from Talos; every Talos client of the agent now dials them beside talos.default and spreads its calls over all of them, so Talos is reached also while the cluster's DNS is down", "addresses", n)
 		}
 		wait := every
 		if len(l.Endpoints.Addrs()) == 0 {

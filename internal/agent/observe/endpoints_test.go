@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -27,7 +26,6 @@ import (
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
-	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -62,10 +60,10 @@ func talosconfig(t *testing.T, yaml string) *clientconfig.Config {
 	return cfg
 }
 
-// With learned addresses a client dials the context's own endpoint first,
-// as the file names it, and then each learned address at Talos's port,
-// IPv6 in brackets; with none learned the file's list stands alone.
-func TestTheClientDialsTheContextsEndpointThenTheLearnedOnes(t *testing.T) {
+// With learned addresses a client dials the context's own endpoint, as the
+// file names it, and each learned address at Talos's port, IPv6 in
+// brackets; with none learned the file's list stands alone.
+func TestTheClientDialsTheContextsEndpointAndTheLearnedOnes(t *testing.T) {
 	cfg := talosconfig(t, "context: pod\ncontexts:\n  pod:\n    endpoints:\n      - talos.default\n  other:\n    endpoints:\n      - 192.0.2.9\n")
 
 	if got := endpointsOf(t, cfg, "", nil); !slices.Equal(got, []string{"talos.default"}) {
@@ -81,7 +79,7 @@ func TestTheClientDialsTheContextsEndpointThenTheLearnedOnes(t *testing.T) {
 	if got := endpointsOf(t, cfg, "", e); !slices.Equal(got, want) {
 		t.Errorf("learned: %q, want %q", got, want)
 	}
-	// A named context keeps its own endpoint first.
+	// A named context keeps its own endpoint (the order is only of the list: calls go to any that answers).
 	want = []string{"192.0.2.9", "10.5.0.2:50000", "10.5.0.3:50000", "[fd00::2]:50000"}
 	if got := endpointsOf(t, cfg, "other", e); !slices.Equal(got, want) {
 		t.Errorf("named context: %q, want %q", got, want)
@@ -103,7 +101,10 @@ func TestTheClientDialsTheContextsEndpointThenTheLearnedOnes(t *testing.T) {
 // sorted; a read that gives none keeps what was held.
 func TestTheLearnedSetIsBoundedAndNeverEmptied(t *testing.T) {
 	e := &TalosEndpoints{}
-	if n := e.set(addrs("127.0.0.1", "::1", "0.0.0.0", "fe80::1", "ff02::1", "224.0.0.1", "169.254.1.1")); n != 0 || len(e.Addrs()) != 0 {
+	undialable := append(addrs("127.0.0.1", "::1", "0.0.0.0", "fe80::1", "ff02::1", "224.0.0.1", "169.254.1.1"),
+		// A zone on an address that is not link-local: netip keeps it.
+		netip.MustParseAddr("fd00::1%eth0"))
+	if n := e.set(undialable); n != 0 || len(e.Addrs()) != 0 {
 		t.Fatalf("undialable addresses were learned: %d %v", n, e.Addrs())
 	}
 	if n := e.set(addrs("::ffff:10.0.0.1", "10.0.0.2")); n != 2 || !slices.Equal(e.Addrs(), addrs("10.0.0.1", "10.0.0.2")) {
@@ -125,120 +126,81 @@ func TestTheLearnedSetIsBoundedAndNeverEmptied(t *testing.T) {
 	}
 }
 
-// apiReader is a reader of members that also reads the API servers'
-// addresses.
+// apiReader is a reader whose members are anything a machine may say of
+// itself, and which reads the API servers' addresses.
 type apiReader struct {
 	*fakeTalos
 	mu       sync.Mutex
 	apiAddrs []netip.Addr
 	apiErr   error
 	apiReads int
+	// hang, when set, makes the read wait for its context.
+	hang        bool
+	hangEnded   error
+	memberReads int
 }
 
-func (r *apiReader) APIServerAddresses(context.Context) ([]netip.Addr, error) {
+func (r *apiReader) Members(ctx context.Context) ([]Member, error) {
+	r.mu.Lock()
+	r.memberReads++
+	r.mu.Unlock()
+	return r.fakeTalos.Members(ctx)
+}
+
+func (r *apiReader) APIServerAddresses(ctx context.Context) ([]netip.Addr, error) {
+	r.mu.Lock()
+	r.apiReads++
+	hang := r.hang
+	r.mu.Unlock()
+	if hang {
+		<-ctx.Done()
+		r.mu.Lock()
+		r.hangEnded = ctx.Err()
+		r.mu.Unlock()
+		return nil, ctx.Err()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.apiReads++
 	return r.apiAddrs, r.apiErr
 }
 
-// Members of the control plane are learned, workers never; when the
-// members list no control plane, the API servers' addresses are; a failed
-// read keeps what was learned.
-func TestLearnTakesControlPlanesOnly(t *testing.T) {
+// Only the API servers' addresses Talos holds are learned. A member that
+// says it is a control plane, at any address, is not: discovery's members
+// are each machine's own words. A failed or empty read keeps the set; a
+// reader that cannot read the API servers' addresses learns nothing.
+func TestLearnTakesOnlyTheAPIServersAddresses(t *testing.T) {
 	members := []Member{
-		{ID: "cp1", MachineType: "controlplane", Addresses: addrs("10.5.0.2", "fd00::2")},
-		{ID: "cp0", MachineType: "init", Addresses: addrs("10.5.0.1")},
-		{ID: "w1", MachineType: "worker", Addresses: addrs("10.5.0.10")},
-		{ID: "w2", MachineType: "worker", ControlPlane: true, Addresses: addrs("10.5.0.11")},
+		{ID: "cp1", MachineType: "controlplane", ControlPlane: true, Addresses: addrs("10.5.0.2")},
+		// A worker's configuration can publish this.
+		{ID: "w-evil", MachineType: "controlplane", ControlPlane: true, Addresses: addrs("203.0.113.50")},
 	}
-	r := &apiReader{fakeTalos: &fakeTalos{members: members}, apiAddrs: addrs("10.9.9.9")}
+	r := &apiReader{fakeTalos: &fakeTalos{members: members}, apiAddrs: addrs("10.5.0.2", "fd00::2")}
 	e := &TalosEndpoints{}
-	if n, err := e.Learn(context.Background(), r); n != 3 || err != nil {
+	if n, err := e.Learn(context.Background(), r); n != 2 || err != nil {
 		t.Fatalf("learn: %d %v", n, err)
 	}
-	if got, want := e.Addrs(), addrs("10.5.0.1", "10.5.0.2", "fd00::2"); !slices.Equal(got, want) {
+	if got, want := e.Addrs(), addrs("10.5.0.2", "fd00::2"); !slices.Equal(got, want) {
 		t.Errorf("learned %v, want %v", got, want)
 	}
-	if r.apiReads != 0 {
-		t.Error("the API servers were read although the members named control planes")
+	if slices.Contains(e.Addrs(), netip.MustParseAddr("203.0.113.50")) || r.memberReads != 0 {
+		t.Errorf("a member's own word was taken: %v, %d member reads", e.Addrs(), r.memberReads)
 	}
 
-	// The member list fails: what was learned stays.
-	r.membersEr = errors.New("LEAK-members-down")
 	r.apiErr = errors.New("LEAK-api-down")
 	if n, err := e.Learn(context.Background(), r); n != 0 || err == nil {
 		t.Fatalf("a failed read: %d %v", n, err)
 	}
-	if len(e.Addrs()) != 3 {
-		t.Errorf("a failed read changed the set: %v", e.Addrs())
+	r.apiErr, r.apiAddrs = nil, nil
+	if n, _ := e.Learn(context.Background(), r); n != 0 {
+		t.Fatalf("an empty read learned %d", n)
+	}
+	if got := e.Addrs(); !slices.Equal(got, addrs("10.5.0.2", "fd00::2")) {
+		t.Errorf("a failed or empty read changed the set: %v", got)
 	}
 
-	// Discovery off: members list workers only, or none.
-	r.membersEr, r.apiErr = nil, nil
-	r.members = members[2:3]
-	if n, err := e.Learn(context.Background(), r); n != 1 || err != nil {
-		t.Fatalf("from the API servers: %d %v", n, err)
-	}
-	if got := e.Addrs(); !slices.Equal(got, addrs("10.9.9.9")) {
-		t.Errorf("from the API servers: %v", got)
-	}
-	// And the API servers' read is empty: the set stays.
-	r.apiAddrs = nil
-	if n, _ := e.Learn(context.Background(), r); n != 0 || !slices.Equal(e.Addrs(), addrs("10.9.9.9")) {
-		t.Errorf("an empty read: %d %v", n, e.Addrs())
-	}
-}
-
-// A pass's member read refreshes the set with the control planes only,
-// and the snapshot is the same with it or without it.
-func TestAPassLearnsTheControlPlanes(t *testing.T) {
-	cp, w := "10.0.0.2", "10.0.0.3"
-	// One configuration of each kind for both passes: a generated one
-	// carries fresh secrets, which would change the digests.
-	cpConfig, wConfig := generatedConfig(t, machine.TypeControlPlane), generatedConfig(t, machine.TypeWorker)
-	cluster := func() *fakeTalos {
-		return &fakeTalos{
-			members: []Member{
-				{ID: "cp-1", Hostname: "cp-1", MachineType: "controlplane", ControlPlane: true, Addresses: addrs(cp)},
-				{ID: "w-1", Hostname: "w-1", MachineType: "worker", Addresses: addrs(w)},
-			},
-			versions: map[string]Version{cp: {Tag: "v1.14.5", OS: "linux", Arch: "arm64"}, w: {Tag: "v1.14.5", OS: "linux", Arch: "arm64"}},
-			configs:  map[string][]byte{cp: cpConfig, w: wConfig},
-		}
-	}
-	key := testKey(t)
-	plain, err := collector(cluster(), key).Collect(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := &TalosEndpoints{}
-	c := collector(cluster(), key)
-	c.Endpoints = e
-	learning, err := c.Collect(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(e.Addrs(), addrs(cp)) {
-		t.Errorf("a pass learned %v, want %v", e.Addrs(), addrs(cp))
-	}
-	a, _ := json.Marshal(plain)
-	b, _ := json.Marshal(learning)
-	if string(a) != string(b) {
-		t.Error("the snapshot of a pass that learns differs from one that does not")
-	}
-
-	// Discovery off: the member list names no control plane; the pass reads
-	// the API servers' addresses.
-	f := cluster()
-	f.members = f.members[1:]
-	r := &apiReader{fakeTalos: f, apiAddrs: addrs("10.0.0.9")}
-	c = &Collector{Open: func(context.Context) (TalosReader, error) { return r, nil }, Keys: StaticKey{key}, Endpoints: e}
-	if _, err := c.Collect(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if r.apiReads != 1 || !slices.Equal(e.Addrs(), addrs("10.0.0.9")) {
-		t.Errorf("without control planes among the members: %d reads, %v", r.apiReads, e.Addrs())
+	// A reader of members only learns nothing.
+	if n, err := (&TalosEndpoints{}).Learn(context.Background(), &fakeTalos{members: members}); n != 0 || err == nil {
+		t.Errorf("a members-only reader: %d %v", n, err)
 	}
 }
 
@@ -269,8 +231,7 @@ func (c *timer) after(d time.Duration) <-chan time.Time {
 // Lease, no session. While it holds nothing it tries again sooner; a
 // failed read keeps the set.
 func TestTheLearnerReadsOnItsTimer(t *testing.T) {
-	r := &apiReader{fakeTalos: &fakeTalos{membersEr: errors.New("LEAK-down")}, apiErr: errors.New("LEAK-down")}
-	var mu sync.Mutex
+	r := &apiReader{fakeTalos: &fakeTalos{}, apiErr: errors.New("LEAK-down")}
 	opened := 0
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -278,16 +239,14 @@ func TestTheLearnerReadsOnItsTimer(t *testing.T) {
 	e := &TalosEndpoints{}
 	l := &Learner{Endpoints: e, Every: time.Hour, Retry: time.Minute, After: clock.after,
 		Open: func(context.Context) (TalosReader, error) {
-			mu.Lock()
-			defer mu.Unlock()
 			opened++
-			if opened == 3 {
-				// The third read succeeds, the fourth fails again.
-				r.fakeTalos.membersEr = nil
-				r.fakeTalos.members = []Member{{ID: "cp", MachineType: "controlplane", Addresses: addrs("10.5.0.2")}}
-			}
-			if opened == 4 {
-				r.fakeTalos.membersEr = errors.New("LEAK-down")
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			switch opened {
+			case 3: // The third read succeeds, the fourth fails again.
+				r.apiErr, r.apiAddrs = nil, addrs("10.5.0.2")
+			case 4:
+				r.apiErr = errors.New("LEAK-down")
 			}
 			return r, nil
 		}}
@@ -302,6 +261,62 @@ func TestTheLearnerReadsOnItsTimer(t *testing.T) {
 	}
 	if !slices.Equal(e.Addrs(), addrs("10.5.0.2")) {
 		t.Errorf("after a failed read the set is %v", e.Addrs())
+	}
+}
+
+// A stopped agent reads nothing: while Stopped says so the learner opens
+// no reader, and looks again on its timer; when the agent runs again, it
+// reads.
+func TestAStoppedAgentMakesNoLearnerRead(t *testing.T) {
+	r := &apiReader{fakeTalos: &fakeTalos{}, apiAddrs: addrs("10.5.0.2")}
+	opened := 0
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clock := &timer{stop: cancel, limit: 4}
+	stopped := true
+	l := &Learner{Endpoints: &TalosEndpoints{}, Retry: time.Minute, After: clock.after,
+		Stopped: func() bool {
+			// Stopped for the first three looks, running at the fourth.
+			if len(clock.waits) >= 3 {
+				stopped = false
+			}
+			return stopped
+		},
+		Open: func(context.Context) (TalosReader, error) { opened++; return r, nil }}
+	l.Run(ctx)
+	if opened != 1 {
+		t.Fatalf("the learner read %d times: a stopped agent read, or a running one did not", opened)
+	}
+	if len(clock.waits) != 4 {
+		t.Errorf("the learner waited %d times", len(clock.waits))
+	}
+}
+
+// One read is bounded: a read that never answers ends at the bound, and
+// the learner goes on to its timer.
+func TestTheLearnersReadIsBounded(t *testing.T) {
+	r := &apiReader{fakeTalos: &fakeTalos{}, hang: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clock := &timer{stop: cancel, limit: 1}
+	l := &Learner{Endpoints: &TalosEndpoints{}, Timeout: 100 * time.Millisecond, After: clock.after,
+		Open: func(context.Context) (TalosReader, error) { return r, nil }}
+	done := make(chan struct{})
+	start := time.Now()
+	go func() { l.Run(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("a hung read held the learner")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !errors.Is(r.hangEnded, context.DeadlineExceeded) {
+		t.Errorf("the hung read ended with %v, not its bound", r.hangEnded)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the read took %v", took)
 	}
 }
 
@@ -423,4 +438,131 @@ func TestALearnedAddressServesWhenTheNameCannotBeResolved(t *testing.T) {
 		t.Errorf("the call took %v", took)
 	}
 	t.Logf("answered through %s in %v", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), took)
+}
+
+// testCA is a CA of a test, with its key.
+type testCA struct {
+	key *ecdsa.PrivateKey
+	crt *x509.Certificate
+	pem []byte
+}
+
+func newTestCA(t *testing.T, cn string) testCA {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crt, _ := x509.ParseCertificate(der)
+	return testCA{key: k, crt: crt, pem: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})}
+}
+
+func (ca testCA) leaf(t *testing.T, serial int64, usage x509.ExtKeyUsage, ips ...string) (certPEM, keyPEM []byte) {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var addrs []net.IP
+	for _, s := range ips {
+		addrs = append(addrs, net.ParseIP(s))
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: "leaf"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage}, IPAddresses: addrs}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.crt, &k.PublicKey, ca.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kd, err := x509.MarshalECPrivateKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kd})
+}
+
+// countingApid answers MachineService/Version and counts the calls it
+// served.
+type countingApid struct {
+	machineapi.UnimplementedMachineServiceServer
+	mu     sync.Mutex
+	served int
+}
+
+func (s *countingApid) Version(context.Context, *emptypb.Empty) (*machineapi.VersionResponse, error) {
+	s.mu.Lock()
+	s.served++
+	s.mu.Unlock()
+	return &machineapi.VersionResponse{Messages: []*machineapi.Version{{Version: &machineapi.VersionInfo{Tag: "v1.14.6"}}}}, nil
+}
+
+// A learned address is verified as the credential's own endpoint is: a
+// server whose certificate is of another CA, of the cluster's CA for
+// another address, or of the cluster's CA with no address, is refused,
+// and no call reaches it.
+func TestALearnedAddressIsVerified(t *testing.T) {
+	ca := newTestCA(t, "os ca")
+	other := newTestCA(t, "other ca")
+	clientCert, clientKey := ca.leaf(t, 4, x509.ExtKeyUsageClientAuth)
+	cases := map[string]func() ([]byte, []byte){
+		"another CA":              func() ([]byte, []byte) { return other.leaf(t, 2, x509.ExtKeyUsageServerAuth, "127.0.0.1") },
+		"the CA, another address": func() ([]byte, []byte) { return ca.leaf(t, 2, x509.ExtKeyUsageServerAuth, "127.0.0.2") },
+		"the CA, no address":      func() ([]byte, []byte) { return ca.leaf(t, 2, x509.ExtKeyUsageServerAuth) },
+	}
+	for name, mk := range cases {
+		t.Run(name, func(t *testing.T) {
+			cert, key := mk()
+			pair, err := tls.X509KeyPair(cert, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pool := x509.NewCertPool()
+			pool.AddCert(ca.crt)
+			srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{
+				Certificates: []tls.Certificate{pair}, ClientCAs: pool,
+				ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS13,
+			})))
+			served := &countingApid{}
+			machineapi.RegisterMachineServiceServer(srv, served)
+			lis, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			go srv.Serve(lis) //nolint:errcheck
+			t.Cleanup(srv.Stop)
+
+			b64 := base64.StdEncoding.EncodeToString
+			file := filepath.Join(t.TempDir(), "talosconfig")
+			y := fmt.Sprintf("context: pod\ncontexts:\n  pod:\n    endpoints:\n      - talos.default.invalid\n    ca: %s\n    crt: %s\n    key: %s\n",
+				b64(ca.pem), b64(clientCert), b64(clientKey))
+			if err := os.WriteFile(file, []byte(y), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			e := &TalosEndpoints{port: lis.Addr().(*net.TCPAddr).Port}
+			e.mu.Lock()
+			e.addrs = addrs("127.0.0.1")
+			e.mu.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			r, err := OpenTalos(ctx, file, "", e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close() //nolint:errcheck
+			_, err = r.Version(ctx, "127.0.0.1")
+			served.mu.Lock()
+			n := served.served
+			served.mu.Unlock()
+			if err == nil || n != 0 {
+				t.Fatalf("a server whose certificate does not verify was used: err=%v, %d calls served", err, n)
+			}
+		})
+	}
 }

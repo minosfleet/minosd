@@ -55,6 +55,38 @@ var talosCalls = map[string]string{
 	"MachineServiceClient.Read":       "MachineService/Read of the one file " + kernelReleaseFile + " (readPaths holds the path to it)",
 }
 
+// pinnedIDs are the resource types read by id whose id is held too: a
+// type that holds more than one resource the agent must tell apart. Of
+// k8s.Endpoint only the API servers' addresses are read, never the
+// discovered endpoints, which come from the machines' own words.
+var pinnedIDs = map[string]string{"*k8s.Endpoint": "kube-apiserver"}
+
+// byIDOf returns the identifier and the type argument of fun when it is
+// safe.StateGetByID instantiated with one type, written in place.
+func byIDOf(info *types.Info, fun ast.Expr, qualifier types.Qualifier) (*ast.Ident, string) {
+	switch f := fun.(type) {
+	case *ast.IndexExpr:
+		fun = f.X
+	case *ast.IndexListExpr:
+		fun = f.X
+	}
+	var id *ast.Ident
+	switch f := fun.(type) {
+	case *ast.Ident:
+		id = f
+	case *ast.SelectorExpr:
+		id = f.Sel
+	default:
+		return nil, ""
+	}
+	inst, ok := info.Instances[id]
+	fn, isFn := info.Uses[id].(*types.Func)
+	if !ok || !isFn || fn.Pkg() == nil || fn.Pkg().Path() != safePkg || fn.Name() != "StateGetByID" || inst.TypeArgs.Len() != 1 {
+		return nil, ""
+	}
+	return id, types.TypeString(inst.TypeArgs.At(0), qualifier)
+}
+
 // readPaths are the paths the agent may pass to the client's Read: a call
 // with any other path, or a path that is not a constant, fails.
 var readPaths = map[string]bool{kernelReleaseFile: true}
@@ -139,10 +171,28 @@ func talosUsesAndReads(t *testing.T, dir string) (resources, calls, reads map[st
 				(fn.Pkg().Path() == clientPkg || fn.Pkg().Path() == machinery+"api/machine")
 		}
 		judged := map[*ast.Ident]bool{}
+		// The resources read by id whose id is pinned: a read of such a
+		// type is judged where it is called, with its id a constant.
+		pinned := map[*ast.Ident]bool{}
 		for _, f := range p.Syntax {
 			ast.Inspect(f, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok {
+					return true
+				}
+				if id, typ := byIDOf(p.TypesInfo, call.Fun, qualifier); id != nil && pinnedIDs[typ] != "" {
+					pinned[id] = true
+					var arg ast.Expr
+					if len(call.Args) == 3 {
+						arg = call.Args[2]
+					}
+					tv, ok := p.TypesInfo.Types[arg]
+					switch {
+					case arg == nil || !ok || tv.Value == nil || tv.Value.Kind() != constant.String:
+						resources["StateGetByID["+typ+"] of an id that is not a constant"] = true
+					case constant.StringVal(tv.Value) != pinnedIDs[typ]:
+						resources["StateGetByID["+typ+"] of the id "+constant.StringVal(tv.Value)] = true
+					}
 					return true
 				}
 				sel, ok := call.Fun.(*ast.SelectorExpr)
@@ -191,6 +241,15 @@ func talosUsesAndReads(t *testing.T, dir string) (resources, calls, reads map[st
 		for id, obj := range p.TypesInfo.Uses {
 			if fn, ok := obj.(*types.Func); ok && isRead(fn) && !judged[id] {
 				reads["a Read used other than called in place"] = true
+			}
+		}
+		for id, inst := range p.TypesInfo.Instances {
+			fn, ok := p.TypesInfo.Uses[id].(*types.Func)
+			if !ok || fn.Pkg() == nil || fn.Pkg().Path() != safePkg || fn.Name() != "StateGetByID" || inst.TypeArgs.Len() != 1 {
+				continue
+			}
+			if typ := types.TypeString(inst.TypeArgs.At(0), qualifier); pinnedIDs[typ] != "" && !pinned[id] {
+				resources["StateGetByID["+typ+"] used other than called in place"] = true
 			}
 		}
 		for _, imp := range p.Imports {
@@ -291,5 +350,8 @@ func TestTheTalosTypeCheckSeesForbiddenReads(t *testing.T) {
 		"Read of a Read used other than called in place",
 		"Read of a Read whose arguments are not written in place",
 		"Read of a request not written in place",
+		"StateGetByID[*k8s.Endpoint] of the id discovery is not on the list of Talos resources the agent reads",
+		"StateGetByID[*k8s.Endpoint] of an id that is not a constant is not on the list of Talos resources the agent reads",
+		"StateGetByID[*k8s.Endpoint] used other than called in place is not on the list of Talos resources the agent reads",
 	)
 }
