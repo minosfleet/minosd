@@ -50,8 +50,10 @@ type Manifests interface {
 	// ready: "" when it did; otherwise one word of ManifestsReasons.
 	// ReasonManifestsUnread, ReasonManifestsOutside,
 	// ReasonManifestsDiffer and ReasonProxyNotOnTarget say that nothing
-	// was applied. kube-proxy is applied only as the target version.
-	Sync(ctx context.Context, node, target string, controlPlanes []string) Reason
+	// was applied. kube-proxy is applied only as the target version. nodes
+	// is how many members the cluster has: the wait for what changed to be
+	// ready grows with it.
+	Sync(ctx context.Context, node, target string, controlPlanes []string, nodes int) Reason
 }
 
 // setManifests changes the manifests step and reports the run, as set does
@@ -102,7 +104,7 @@ func (r *run) manifestsDue() bool {
 // syncManifests is the run's last step. The step mode pauses before it as
 // before a machine; the pause after the first worker does not. A call-off
 // before it begins skips it; once begun it runs to its end, bounded by
-// SyncTimeout, unless the fence ends first. Each control plane is read
+// SyncTimeout and SyncPerNode for each member, unless the fence ends first. Each control plane is read
 // again to run the target in every component before its Manifest
 // resources are read; one that renders kube-proxy at another version, or
 // whose resources cannot be read, is passed over for the next, since
@@ -146,8 +148,8 @@ func (r *run) syncManifests(ctx context.Context) {
 		r.e.cfg.Log.Info("agent: upgrade: syncing the bootstrap manifests", "machine", cp.addr)
 		// What is begun runs to its end whatever a call-off says, and
 		// ends with the fence.
-		sctx, cancel := context.WithTimeout(r.toEnd, r.e.cfg.SyncTimeout)
-		why = r.e.cfg.Manifests.Sync(sctx, cp.addr, r.req.ToVersion, addrs)
+		sctx, cancel := context.WithTimeout(r.toEnd, r.e.cfg.SyncTimeout+time.Duration(len(r.entries))*r.e.cfg.SyncPerNode)
+		why = r.e.cfg.Manifests.Sync(sctx, cp.addr, r.req.ToVersion, addrs, len(r.entries))
 		cancel()
 		if why != ReasonProxyNotOnTarget && why != ReasonManifestsUnread {
 			break

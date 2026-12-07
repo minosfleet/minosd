@@ -754,8 +754,11 @@ type Config struct {
 	LockRetries int
 	LockBackoff time.Duration
 	// SyncTimeout bounds one manifests sync: the apply with its retries,
-	// the prune and the wait for the objects to be ready.
+	// the prune and the wait for the objects to be ready; SyncPerNode is
+	// added for every member of the cluster, since kube-proxy and flannel
+	// roll their pods one node at a time.
 	SyncTimeout time.Duration
+	SyncPerNode time.Duration
 }
 
 // The defaults.
@@ -787,6 +790,9 @@ const (
 	// The apply retries for up to three minutes and the wait for the
 	// objects is bounded by five, as talosctl upgrade-k8s does.
 	DefaultSyncTimeout = 10 * time.Minute
+	// The readiness wait of the sync grows by 15 seconds a node (msync);
+	// its bound grows as much.
+	DefaultSyncPerNode = 15 * time.Second
 	// MaxBatch is the most workers of one batch.
 	MaxBatch = 50
 )
@@ -850,6 +856,7 @@ func New(cfg Config) (*Engine, error) {
 	def(&cfg.ReadRetry, DefaultReadRetry)
 	def(&cfg.LockBackoff, DefaultLockBackoff)
 	def(&cfg.SyncTimeout, DefaultSyncTimeout)
+	def(&cfg.SyncPerNode, DefaultSyncPerNode)
 	if cfg.LockRetries <= 0 {
 		cfg.LockRetries = DefaultLockRetries
 	}

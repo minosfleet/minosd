@@ -37,11 +37,17 @@ already holds the cluster's secrets in memory there.
   a control plane it has just read to run the target in every component
   and applies them with go-kubernetes's `ssa` package exactly as
   `talosctl upgrade-k8s` does (the options above), then waits for the
-  objects it created or changed to be ready, failing on the first that
-  fails. A control plane whose rendered kube-proxy DaemonSet is not at the
-  target, or that does not answer, is passed over for the next one. The
-  sync is bounded to ten minutes; each stage of the apply and the wait to
-  five, as `talosctl`'s defaults.
+  objects it created or changed to be ready (but Secrets and ConfigMaps,
+  which the library's status poller would read by listing every one of the
+  namespace), failing on the first that fails. A control plane whose
+  rendered kube-proxy DaemonSet is not at the target, or that does not
+  answer, is passed over for the next one. Each stage of the apply waits
+  at most five minutes, as `talosctl`'s default. The readiness wait is
+  five minutes and 15 seconds for each member of the cluster, and the
+  whole sync ten minutes and 15 seconds a member: kube-proxy and flannel
+  roll their pods one node at a time, so a fixed bound (`talosctl` waits
+  five minutes whatever the size) would fail an ordinary upgrade of a
+  cluster beyond a few dozen nodes.
 - **Its own step.** Reports carry `manifests` (`pending`,
   `syncingManifests`, `done`, `failed`, `skipped`, with a word of a closed
   list and the control plane's address). In step mode the run pauses before

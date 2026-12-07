@@ -1125,8 +1125,10 @@ observe image says neither and takes no offer of either kind.
   `kube-system/talos-bootstrap-manifests-inventory` (an object no inventory
   holds is adopted), ConfigMaps and Secrets first, a prune of what the
   inventory holds and Talos no longer renders; then it waits up to five
-  minutes for what it created or changed to be ready (`manifestsNotApplied`,
-  `manifestsNotReady`). The report's `manifests` carries the step's state,
+  minutes and 15 seconds for each member of the cluster for what it
+  created or changed, but Secrets and ConfigMaps, to be ready
+  (`manifestsNotApplied`, `manifestsNotReady`); the whole sync is bounded
+  to ten minutes and 15 seconds a member. The report's `manifests` carries the step's state,
   the control plane and a word; in step mode the run pauses before it. A
   call-off before it begins skips it; once begun it runs to its end; a
   takeover runs it again. A sync that fails ends the request `failed`
