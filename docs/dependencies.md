@@ -252,6 +252,7 @@ The chart test on a stand (`make chart-test-stand`, not in CI) also runs:
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
 | distribution (the `registry` image) | 3.1.2, index `sha256:82f6ff4a7f98…` (built 2026-11-05) | Apache-2.0 | A registry that lives for the test only, so that the stand's nodes can pull the image without a remote registry: of the hub in `make chart-test-stand`, of the agent in `make stand-e2e`; the registry `make release-images-rehearse` pushes a release's images and chart to | CNCF project, maintained by several companies. |
+| BusyBox, the Docker official image `busybox:1.37.0` | 1.37.0 (2024-09-26), index `sha256:a7dbc319b143…` (the tag's digest on 2026-12-07) | GPL-2.0 | `nslookup` in a short-lived pod of `make stand-e2e-dns`, which shows that the cluster's DNS is really down while the test runs; pulled by the stand's nodes, removed from them after the run, never linked or shipped | A long-lived project with releases since 1999; the Docker official image is rebuilt by Docker's official-images team. Pinned by the digest of its multi-platform index, raised by hand. |
 
 ## The agent's observation
 
