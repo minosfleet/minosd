@@ -78,6 +78,11 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 	if err != nil {
 		return nil, err
 	}
+	if u.ownErr == nil {
+		// A step on the machine the agent runs on is handed to a ready
+		// standby pod when there is one.
+		u.cfg.Standby = &nodes.Standby{Client: client, Own: u.own}
+	}
 	u.address = func(ctx context.Context) (string, error) { return nodes.OwnAddress(ctx, client, u.own) }
 	return u, nil
 }
@@ -223,6 +228,9 @@ func controlOf(request string, ctl run.UpgradeControl) upgrade.Control {
 		Taken:   ctl.Taken,
 		Fence:   ctl.Fence,
 		Live:    ctl.Live,
+		// The run is handed over to a standby only where the loop can end
+		// its term for it.
+		HandOver: ctl.HandOver,
 	}
 }
 

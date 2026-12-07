@@ -35,7 +35,8 @@ import (
 // that repository's identity (kubeimages.go).
 //
 // Per machine (kubeMachine), control planes one at a time, a first worker
-// alone, workers in batches and the agent's own machine last: the target
+// alone, workers in batches, the agent's own machine handed to a standby
+// or, without one, last: the target
 // images are pulled; on a control plane the API server, then the
 // controller manager, then the scheduler, each one change waited on until
 // its static pod runs the target and is Ready; then the kube-proxy field;
@@ -1469,21 +1470,20 @@ func (r *run) kubeGateOnce(ctx context.Context, t Talos, en *entry, ch kubeChang
 // kubeFirst moves, before any kubelet, the static pods of every chosen
 // control plane when more than one control plane is chosen or the agent's
 // own machine is one of them: each control plane is otherwise whole before
-// the next, and the agent's own last, so a kubelet moved before would be
-// newer than an API server not yet moved, a patch step included.
-func (r *run) kubeFirst(ctx context.Context) bool {
+// the next, and the agent's own machine may be put off after the others
+// (ownTurn), so a kubelet moved before would be newer than an API server
+// not yet moved, a patch step included. turnGo when every static pods'
+// step ended done; turnHanded or turnStop as the run returns.
+func (r *run) kubeFirst(ctx context.Context) turn {
 	var cps []*entry
-	var own *entry
+	own := false
 	changes := false
 	for _, en := range r.entries {
 		if !en.cp || en.resume == "" {
 			continue
 		}
-		if en.own {
-			own = en
-		} else {
-			cps = append(cps, en)
-		}
+		own = own || en.own
+		cps = append(cps, en)
 		changes = changes || len(en.kube) > 0
 	}
 	// A control plane the session taken over left in its static pods'
@@ -1491,18 +1491,28 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 	slices.SortStableFunc(cps, func(a, b *entry) int {
 		return cmp.Compare(b2i(!r.inFlight(a)), b2i(!r.inFlight(b)))
 	})
-	if own != nil {
-		cps = append(cps, own)
+	if !changes || (len(cps) < 2 && !own) {
+		return turnGo
 	}
-	if !changes || (len(cps) < 2 && own == nil) {
-		return true
-	}
-	for _, en := range cps {
+	for i := 0; i < len(cps); i++ {
+		en := cps[i]
 		if en.imagesDone {
 			continue
 		}
+		// The agent's own machine: handed over, or put off after the other
+		// control planes' static pods (once: taken again at the end).
+		last := slices.Index(cps, en) < i
+		switch r.ownTurn(ctx, en, last) {
+		case turnHanded:
+			return turnHanded
+		case turnStop:
+			return turnStop
+		case turnPutOff:
+			cps = append(cps, en)
+			continue
+		}
 		if !r.holdPart(ctx, en, PartImages) || !r.begin(ctx, en) || !r.before(ctx, en) {
-			return false
+			return turnStop
 		}
 		r.set(en, func(s *MachineStep) {
 			en.begun = true
@@ -1511,14 +1521,14 @@ func (r *run) kubeFirst(ctx context.Context) bool {
 			}
 		})
 		if !r.pull(ctx, en) || !r.kubeComponents(ctx, en) {
-			return false
+			return turnStop
 		}
 		// The machine is taken again in its turn, its kubelet's step: its
 		// moved fields are read to run, its kubelet moved.
 		en.begun = false
 		en.imagesDone = true
 	}
-	return true
+	return turnGo
 }
 
 // kubeletStep says whether a control plane's state is one of its kubelet's

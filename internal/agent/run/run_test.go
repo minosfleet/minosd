@@ -353,9 +353,13 @@ func (s *scripted) Leave(ctx context.Context, epoch uint64, stream string) error
 	return err
 }
 
-func (s *scripted) HandOver(ctx context.Context, epoch uint64, stream string) error {
+func (s *scripted) HandOver(ctx context.Context, epoch uint64, stream, upgradeRequest string) error {
 	s.mu.Lock()
-	s.note("handover epoch=%d stream=%s", epoch, stream)
+	if upgradeRequest != "" {
+		s.note("handover epoch=%d stream=%s upgrade=%s", epoch, stream, upgradeRequest)
+	} else {
+		s.note("handover epoch=%d stream=%s", epoch, stream)
+	}
 	hangs, err := s.handOverHangs, s.handOverErr
 	s.mu.Unlock()
 	if ctx.Err() != nil {

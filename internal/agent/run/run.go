@@ -45,8 +45,9 @@ type Link interface {
 	// Leave says goodbye in the session of the epoch and the stream.
 	Leave(ctx context.Context, epoch uint64, stream string) error
 	// HandOver ends the session of the epoch and the stream because this
-	// pod gives up the Lease; not a goodbye.
-	HandOver(ctx context.Context, epoch uint64, stream string) error
+	// pod gives up the Lease; not a goodbye. upgradeRequest names an
+	// upgrade request handed over at a step's boundary, "" for none.
+	HandOver(ctx context.Context, epoch uint64, stream, upgradeRequest string) error
 	// Intent reads the cluster's intent in the session; ok is false when
 	// there is none.
 	Intent(ctx context.Context, epoch uint64, stream string) (in linkclient.Intent, ok bool, err error)
@@ -293,7 +294,12 @@ type Agent struct {
 	// retired is why this process gave up acting as the manage mode for
 	// good, "" while it acts; nextTemplate is when Template is read next.
 	// retired is read by the Lease's holder (Retired) after Run returned.
-	retired      string
+	retired string
+	// yielding is the upgrade request this process handed over at a
+	// step's boundary in its term, "" for none: Run returns, the HandOver
+	// names it, and the Lease's holder waits before it takes the Lease
+	// again (Yielded), so that the standby takes it. Reset by Run.
+	yielding     string
 	nextTemplate time.Time
 	nextPoll     time.Time
 	run          *applyRun
@@ -468,6 +474,9 @@ func grow(d, lo, hi time.Duration) time.Duration {
 func (a *Agent) Run(ctx context.Context) {
 	a.identity, a.session, a.stopped = false, false, ""
 	a.owed = true
+	a.mu.Lock()
+	a.yielding = ""
+	a.mu.Unlock()
 	// A run of this term ends with it: its context is this one. So does
 	// the wait for the hub's words, and an upgrade request's run, which
 	// changes no machine once the term is over.
@@ -477,7 +486,7 @@ func (a *Agent) Run(ctx context.Context) {
 	atOnce := 0
 	for ctx.Err() == nil {
 		wait := a.step(ctx)
-		if ctx.Err() != nil || a.Retired() {
+		if ctx.Err() != nil || a.Retired() || a.Yielded() {
 			return
 		}
 		a.follow(ctx)
@@ -1141,16 +1150,23 @@ func (a *Agent) HandOver(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), HandOverTimeout)
 	defer cancel()
 	epoch, stream := a.epoch, a.stream
+	a.mu.Lock()
+	request := a.yielding
+	a.mu.Unlock()
 	// The session is not this process's any more, whatever the answer: a
 	// next term says Hello again.
 	a.session = false
-	switch err := a.cfg.Link.HandOver(ctx, epoch, stream); {
+	switch err := a.cfg.Link.HandOver(ctx, epoch, stream, request); {
 	case errors.Is(err, linkclient.ErrUnimplemented):
 		a.log.Info("agent: this pod gives up the agent's Lease; the hub does not take a hand-over, so the next pod waits for the hub's session timeout")
 		return false
 	case err != nil:
 		a.log.Info("agent: this pod gives up the agent's Lease; the hand-over was not taken, so the next pod may wait for the hub's session timeout", "why", err.Error())
 		return false
+	}
+	if request != "" {
+		a.log.Info("agent: this pod gives up the agent's Lease and ended its session at the hub, handing the upgrade request over at a step's boundary; a standby pod may take it at once", "epoch", epoch, "request", request)
+		return true
 	}
 	a.log.Info("agent: this pod gives up the agent's Lease and ended its session at the hub; the next pod may take it at once", "epoch", epoch)
 	return true

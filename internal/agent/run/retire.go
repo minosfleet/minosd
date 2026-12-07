@@ -29,6 +29,29 @@ func (a *Agent) Retired() bool {
 	return a.retired != ""
 }
 
+// Yielded says that this process handed an upgrade request over to a
+// standby pod in the term that ended (D184 in the run's words: a step on
+// the machine it runs on): the Lease's holder waits a Lease's duration
+// before it takes the Lease again, so that the standby, which tries every
+// few seconds, takes it. Read after Run returned, like Retired.
+func (a *Agent) Yielded() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.yielding != ""
+}
+
+// yield ends the term for the upgrade request handed over: Run returns
+// after the step.
+func (a *Agent) yield(request string) {
+	a.mu.Lock()
+	first := a.yielding == ""
+	a.yielding = request
+	a.mu.Unlock()
+	if first {
+		a.say(slog.LevelInfo, StateWaiting, "this pod handed the upgrade request over before a step on the machine it runs on; it gives the agent's Lease up so that a standby pod takes it", "request", request)
+	}
+}
+
 // retire ends this process's service for good: Run returns after the
 // step, and the term ends as at a lost Lease (a run is called off, an
 // upgrade request's run is fenced, the session is handed over).

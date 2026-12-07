@@ -15,6 +15,10 @@ type entry struct {
 	cp       bool
 	chosen   bool
 	own      bool
+	// putOff says that the run came to a step on the agent's own machine
+	// with no standby ready to take the run over: the machine goes after
+	// every other, and its row is reported last from then on.
+	putOff bool
 	// from is the version the machine ran when the run read it, as Talos
 	// said it ("" when not read).
 	from string
@@ -468,17 +472,16 @@ func (r *run) snapshot() Report {
 		n := *r.next
 		rep.Next = &n
 	}
-	var own *entry
+	// The machines in the order they run: a machine put off goes last.
+	var later []MachineStep
 	for _, en := range r.entries {
-		if en.own {
-			own = en
+		if en.putOff {
+			later = append(later, en.step)
 			continue
 		}
 		rep.Machines = append(rep.Machines, en.step)
 	}
-	if own != nil {
-		rep.Machines = append(rep.Machines, own.step)
-	}
+	rep.Machines = append(rep.Machines, later...)
 	if r.req.Kind == KindKubernetes {
 		m := r.manifests
 		rep.Manifests = &m

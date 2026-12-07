@@ -74,6 +74,11 @@ type Holder struct {
 	// or unset ends its term as a lost Lease does, and the Lease is taken
 	// again.
 	Retired func() bool
+	// Yielded, when set and true after work has returned on its own, says
+	// that this process handed its work over to another pod: the Lease is
+	// released, and Run waits a LeaseDuration before it tries to take it
+	// again, so that a pod that tries every RetryPeriod takes it first.
+	Yielded func() bool
 
 	// The times of the Lease; zero for the constants of this package.
 	// Tests shorten them.
@@ -319,6 +324,9 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 		cancel()
 		if ownEnd && ctx.Err() == nil && h.Retired != nil && h.Retired() {
 			<-ctx.Done()
+			return nil
+		}
+		if ownEnd && ctx.Err() == nil && h.Yielded != nil && h.Yielded() && !pause(ctx, duration) {
 			return nil
 		}
 	}

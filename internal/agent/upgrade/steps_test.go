@@ -1098,11 +1098,10 @@ func TestAnUnknownCordonOnTheOnlyNodeCrossesASecondTakeover(t *testing.T) {
 	}
 }
 
-// The one exception to "a step in flight goes first": the new session's
-// own machine left in a step stays last, and the first pause finds it in
-// its step: the request ends there (the next machine skipped, unexpected),
-// nothing installed or rebooted, the node the request cordoned given back.
-func TestATakeoverOfTheOwnMachineInAStepEndsAtThePause(t *testing.T) {
+// At a takeover the agent's own machine, left in a step, goes first like
+// any machine in flight: it ends its step, and the run pauses before each
+// machine after it, control planes then workers, its cordon given back.
+func TestATakeoverOfTheOwnMachineInAStepGoesFirst(t *testing.T) {
 	c := newCluster(3, 1)
 	c.cordoned["10.0.0.11"] = true
 	r := req()
@@ -1115,15 +1114,18 @@ func TestATakeoverOfTheOwnMachineInAStepEndsAtThePause(t *testing.T) {
 	}
 	w := &pauseWatch{pauses: PausesEachStep, c: c}
 	rep := engine(t, c, "10.0.0.11").Run(context.Background(), r, w.control())
-	if len(w.at) > 0 || len(c.written("install")) > 0 || len(c.written("reboot")) > 0 {
-		t.Errorf("paused before %v; installs %v; reboots %v", stepsOf(w.at), c.written("install"), c.written("reboot"))
+	eq(t, "installs", c.written("install"), []string{"10.0.0.11", "10.0.0.10", "10.0.0.12", "10.0.1.10"})
+	eq(t, "paused before", stepsOf(w.at), []string{"machine 10.0.0.10", "machine 10.0.0.12", "machine 10.0.1.10"})
+	if len(w.held) > 0 {
+		t.Errorf("a pause held: %v", w.held)
 	}
-	if rep.End != EndMachineFailed {
-		t.Errorf("ended %q, want %q", rep.End, EndMachineFailed)
+	if rep.End != "" {
+		t.Errorf("ended %q", rep.End)
 	}
-	got := states(rep)
-	if got["10.0.0.10"] != "skipped/"+string(ReasonUnexpected) || got["10.0.0.11"] != string(InstalledNotRebooted)+"/"+string(ReasonHalted) {
-		t.Errorf("states %v", got)
+	for m, st := range states(rep) {
+		if st != string(Done)+"/" {
+			t.Errorf("%s: %s", m, st)
+		}
 	}
 	if c.cordoned["10.0.0.11"] {
 		t.Errorf("the own machine's node, cordoned by the request, was not given back")

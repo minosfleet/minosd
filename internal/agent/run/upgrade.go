@@ -53,6 +53,12 @@ type UpgradeControl struct {
 	// Live is false once the fence's deadline has passed by the clock,
 	// also before its timer cut the fence.
 	Live func() bool
+	// HandOver returns once a report of the run made after the call began
+	// was taken by the hub without stop, as Proceed; from then on the run
+	// is handed over: when the Upgrader returns, its end is not reported,
+	// and the agent ends its term, names the request in its HandOver to
+	// the hub and lets a standby pod take the Lease (Yielded).
+	HandOver func(context.Context) error
 }
 
 // How the loop follows an upgrade request.
@@ -94,6 +100,7 @@ var (
 	errFenceStopped = errors.New("the agent stopped reporting")
 	errFenceDropped = errors.New("the hub no longer takes reports of upgrade requests")
 	errFenceRefused = errors.New("the hub refused the end of the upgrade request")
+	errFenceHanded  = errors.New("the upgrade request was handed over to a standby pod")
 )
 
 // upgradeRun is the upgrade request the agent runs, from its offer until
@@ -144,6 +151,10 @@ type upgradeRun struct {
 	// sessionLost says that the hub answered a report Fenced: the loop ends
 	// the session.
 	sessionLost bool
+	// handedOver says that the run was handed over at a step's boundary
+	// (UpgradeControl.HandOver): its end is not reported, and the loop
+	// ends the term once its goroutine ended.
+	handedOver bool
 	// pauses is where the run pauses, as the hub said it last.
 	pauses linkclient.UpgradePauses
 	// resume is the last resume the hub gave and the run did not use yet;
@@ -422,6 +433,13 @@ func (a *Agent) upgradeHeld() {
 	if run == nil {
 		return
 	}
+	if run.isHandedOver() && run.ended() {
+		// Handed over at a step's boundary: the term ends, and the
+		// HandOver names the request.
+		a.up = nil
+		a.yield(run.request)
+		return
+	}
 	switch {
 	case a.stopped != "":
 		a.fenceUp(errFenceStopped)
@@ -565,12 +583,19 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 	a.log.Info("agent: an upgrade request was taken; it changes no machine before the hub took a report of it", "request", offer.Request,
 		"toVersion", offer.ToVersion, "chosenMachines", len(offer.Machines), "drain", offer.Drain, "takeover", offer.Takeover, "lastMachines", len(offer.Last))
 	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: run.waitResume, Pauses: run.getPauses,
-		Fence: fence, Live: run.live}
+		Fence: fence, Live: run.live, HandOver: a.upgradeHandOver(run)}
 	go a.reportUpgrades(run)
 	go func() {
 		defer close(run.done)
 		defer cancel()
 		p := a.cfg.Upgrade.Upgrade(runCtx, offer, ctl)
+		if run.isHandedOver() {
+			// No end: the standby's session takes the request over from the
+			// last report the hub took.
+			run.cut(errFenceHanded)
+			a.log.Info("agent: the upgrade request was handed over at a step's boundary; this pod changes no machine of it any more", "request", offer.Request)
+			return
+		}
 		p.Phase = linkclient.UpgradeEnded
 		run.progress(p)
 		a.log.Info("agent: the upgrade request ended", "request", offer.Request, "reason", p.Reason)
@@ -600,6 +625,29 @@ func (a *Agent) upgradeTaken(run *upgradeRun) func(context.Context) error {
 			}
 		}
 	}
+}
+
+// upgradeHandOver is the run's HandOver: it waits as Proceed does for a
+// report made after the call began to be taken without stop, then marks
+// the run handed over.
+func (a *Agent) upgradeHandOver(run *upgradeRun) func(context.Context) error {
+	taken := a.upgradeTaken(run)
+	return func(ctx context.Context) error {
+		if err := taken(ctx); err != nil {
+			return err
+		}
+		run.mu.Lock()
+		run.handedOver = true
+		run.mu.Unlock()
+		return nil
+	}
+}
+
+// isHandedOver says whether the run was handed over.
+func (r *upgradeRun) isHandedOver() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.handedOver
 }
 
 // reportUpgrades is the run's reporter: it sends every change, and the

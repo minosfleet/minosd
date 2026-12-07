@@ -907,3 +907,43 @@ func TestWorkThatEndsByItselfGivesTheLeaseUp(t *testing.T) {
 		})
 	}
 }
+
+// A holder whose work handed itself over gives the Lease up and leaves it
+// for a Lease's duration: another pod that tries meanwhile takes it, and
+// with none the holder takes it again only after that time.
+func TestAYieldedHolderLeavesTheLeaseForADuration(t *testing.T) {
+	for _, other := range []bool{true, false} {
+		t.Run(fmt.Sprintf("another pod %v", other), func(t *testing.T) {
+			f := &fakeLeases{lease: emptyLease()}
+			var starts atomic.Int32
+			var gaveUp atomic.Int64
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			h := quick(&Holder{Client: f, Name: Lease, Identity: "pod-a", Yielded: func() bool { return starts.Load() == 1 }})
+			go func() {
+				_ = h.Run(ctx, func(ctx context.Context) {
+					if starts.Add(1) == 1 {
+						gaveUp.Store(time.Now().UnixNano())
+						return
+					}
+					<-ctx.Done()
+				})
+			}()
+			eventually(t, "the Lease is given up", func() bool { return starts.Load() == 1 && f.holder() == "" })
+			if other {
+				var b atomic.Int32
+				go quick(&Holder{Client: f, Name: Lease, Identity: "pod-b"}).Run(ctx, func(ctx context.Context) { b.Add(1); <-ctx.Done() })
+				eventually(t, "pod-b works", func() bool { return b.Load() == 1 && f.holder() == "pod-b" })
+				time.Sleep(500 * time.Millisecond)
+				if starts.Load() != 1 {
+					t.Fatalf("the yielded holder worked again beside pod-b: %d", starts.Load())
+				}
+				return
+			}
+			eventually(t, "the holder takes the Lease again", func() bool { return starts.Load() == 2 })
+			if waited := time.Since(time.Unix(0, gaveUp.Load())); waited < 2*time.Second {
+				t.Errorf("taken again after %s, before a Lease's duration", waited)
+			}
+		})
+	}
+}
