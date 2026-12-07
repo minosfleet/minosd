@@ -131,6 +131,13 @@ func (r *run) syncManifests(ctx context.Context) {
 		return
 	}
 	r.setManifests(func(m *ManifestsStep) { m.State, m.Started = SyncingManifests, r.e.cfg.Now() })
+	// The renderings compared are those of the control planes the run
+	// read in the member list at its start (r.entries). A control plane
+	// the member list did not name (discovery off, a machine past the
+	// list's time to live) is neither compared nor synced from: its
+	// configuration could render other objects, and the prune would then
+	// delete what only it renders. The plan refuses nothing for it; this
+	// is the same reading of the members the rest of the run trusts.
 	addrs := make([]string, 0, len(cps))
 	for _, cp := range cps {
 		addrs = append(addrs, cp.addr)
