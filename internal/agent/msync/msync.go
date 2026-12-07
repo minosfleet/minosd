@@ -166,6 +166,10 @@ func (g guarded) Delete(ctx context.Context, o *unstructured.Unstructured, ops f
 // Syncer is the engine's agentupgrade.Manifests in the manage build.
 type Syncer struct {
 	log *slog.Logger
+	// readFor bounds each read of a control plane's manifests, so that one
+	// that does not answer does not take the whole sync's time;
+	// agentupgrade.DefaultReadTimeout when zero.
+	readFor time.Duration
 	// read reads the Manifest resources of the control plane at node.
 	read func(ctx context.Context, node string) ([]*unstructured.Unstructured, error)
 	// inventory reads the entries of Talos's inventory: none when it does
@@ -293,6 +297,18 @@ func checkReason(err error, log *slog.Logger) agentupgrade.Reason {
 	return agentupgrade.ReasonPreCheckUnread
 }
 
+// readOne reads the manifests of the control plane at node, within its
+// own bound.
+func (s *Syncer) readOne(ctx context.Context, node string) ([]*unstructured.Unstructured, error) {
+	d := s.readFor
+	if d <= 0 {
+		d = agentupgrade.DefaultReadTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	return s.read(ctx, node)
+}
+
 // readAll reads the manifests of every control plane and holds them to
 // one set of objects (by kind, namespace and name; their content may
 // differ, as the kube-proxy image does while the upgrade runs): the
@@ -309,7 +325,7 @@ func (s *Syncer) readAll(ctx context.Context, controlPlanes []string, first stri
 	objs := have
 	if objs == nil {
 		var err error
-		if objs, err = s.read(ctx, first); err != nil || len(objs) == 0 {
+		if objs, err = s.readOne(ctx, first); err != nil || len(objs) == 0 {
 			s.log.Warn("agent: upgrade: a control plane did not give its bootstrap manifests", "machine", first, "class", classOf(err))
 			return nil, agentupgrade.ReasonManifestsUnread
 		}
@@ -319,7 +335,7 @@ func (s *Syncer) readAll(ctx context.Context, controlPlanes []string, first stri
 		if n == first {
 			continue
 		}
-		other, err := s.read(ctx, n)
+		other, err := s.readOne(ctx, n)
 		if err != nil || len(other) == 0 {
 			s.log.Warn("agent: upgrade: a control plane did not give its bootstrap manifests", "machine", n, "class", classOf(err))
 			return nil, agentupgrade.ReasonManifestsUnread
@@ -361,7 +377,7 @@ func (s *Syncer) fit(objs []*unstructured.Unstructured) agentupgrade.Reason {
 // target, holds them, every other control plane's and the inventory as
 // Check does, again, right before it applies them.
 func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []string, nodes int) agentupgrade.Reason {
-	objs, err := s.read(ctx, node)
+	objs, err := s.readOne(ctx, node)
 	if err != nil || len(objs) == 0 {
 		s.log.Warn("agent: upgrade: the control plane did not give its bootstrap manifests", "machine", node, "class", classOf(err))
 		return agentupgrade.ReasonManifestsUnread
