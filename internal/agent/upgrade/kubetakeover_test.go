@@ -613,3 +613,100 @@ func TestKubernetesTakeoverOfATryThatSetsAnUnsetKubeProxy(t *testing.T) {
 		t.Error("a try is still pending")
 	}
 }
+
+// A session whose fence ends while its report says a control plane is
+// preparing its kubelet (its gates, before any try) is taken over from that
+// report: the next session, of this process or another, tries that kubelet
+// once, moves no static pod again, never reports that control plane at a
+// static-pod step, and ends done. In the step mode that control plane is
+// between two steps, not in one: the takeover pauses before its kubelet.
+func TestKubernetesTakeoverAtPreparingKubelet(t *testing.T) {
+	for _, tc := range []struct{ same, steps bool }{{true, false}, {false, false}, {true, true}, {false, true}} {
+		same := tc.same
+		name := "other process"
+		if same {
+			name = "same process"
+		}
+		if tc.steps {
+			name += " step mode"
+		}
+		t.Run(name, func(t *testing.T) {
+			c := newKubeCluster(2, 1, k8sFrom)
+			fence, cut := context.WithCancel(context.Background())
+			e := kubeEngine(t, c, "10.0.1.10")
+			var mu sync.Mutex
+			var last Report
+			var at string
+			e.Run(fence, kreq(k8sTo), Control{Fence: fence, Report: func(rp Report) {
+				mu.Lock()
+				defer mu.Unlock()
+				if fence.Err() != nil {
+					return
+				}
+				last = rp
+				for _, s := range rp.Machines {
+					if s.State == PreparingKubelet {
+						at = s.Machine
+						cut()
+						return
+					}
+				}
+			}})
+			mu.Lock()
+			defer mu.Unlock()
+			if at == "" {
+				t.Fatalf("no report said preparingKubelet: %v", c.tries())
+			}
+			if n := c.triedTimes(at, "kubelet"); n != 0 {
+				t.Fatalf("the kubelet of %s was tried before the fence: %v", at, c.tries())
+			}
+			if !same {
+				e = kubeEngine(t, c, "10.0.1.10")
+			}
+			r := kreq(k8sTo)
+			r.Last = last.Machines
+			if tc.steps {
+				r.Pauses = PausesEachStep
+			}
+			var seen []string
+			kubeletAtPause := -1
+			rep := e.Run(context.Background(), r, Control{Resume: func(context.Context) error {
+				if kubeletAtPause < 0 {
+					kubeletAtPause = c.triedTimes(at, "kubelet")
+				}
+				return nil
+			}, Report: func(rp Report) {
+				for _, s := range rp.Machines {
+					if s.Machine == at {
+						seen = append(seen, string(s.State))
+					}
+				}
+			}})
+			if rep.End != "" {
+				t.Fatalf("takeover: end %q (%q), %v", rep.End, rep.Refused, states(rep))
+			}
+			for m, s := range states(rep) {
+				if s != "done/" {
+					t.Errorf("%s ended %s", m, s)
+				}
+			}
+			for _, cp := range []string{"10.0.0.10", "10.0.0.11"} {
+				for _, f := range []string{"apiServer", "controllerManager", "scheduler", "kubeProxy", "kubelet"} {
+					if n := c.triedTimes(cp, f); n != 1 {
+						t.Errorf("%s %s tried %d times: %v", cp, f, n, c.tries())
+					}
+				}
+			}
+			if tc.steps && kubeletAtPause != 0 {
+				t.Errorf("the kubelet of %s was tried %d times before the first pause (-1: none)", at, kubeletAtPause)
+			}
+			for _, s := range seen {
+				switch State(s) {
+				case PreparingKubelet, UpgradingKubelet, Done:
+				default:
+					t.Errorf("the takeover reported %s at %s: %v", at, s, seen)
+				}
+			}
+		})
+	}
+}
