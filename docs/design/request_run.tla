@@ -24,7 +24,8 @@ CONSTANTS
     StepMode,     \* the request pauses after every machine done
     PeerFaults,   \* how many times a control plane may go unhealthy
     LostReplies,  \* how many answers to a disruptive call may be lost
-    Refusals      \* how many disruptive calls may be refused
+    Refusals,     \* how many disruptive calls may be refused
+    Late          \* how many reports may reach the hub after a newer one
 
 Machines == {Order[i] : i \in 1..Len(Order)}
 None == "none"
@@ -59,7 +60,7 @@ VARIABLES
     up,        \* up[m]: the machine is up
     health,    \* health[m]: the control plane's etcd member is healthy
     reboots,   \* reboots[m]: disruptive calls m took
-    faults,    \* [peer, lost, refused]: faults spent
+    faults,    \* [peer, lost, refused, late]: faults spent
     \* the hub
     hubSess,   \* the session the hub takes reports from
     hubRev,    \* the last revision it took from that session
@@ -96,7 +97,7 @@ Init ==
     /\ cord = [m \in Machines |-> FALSE] /\ ver = [m \in Machines |-> "old"]
     /\ up = [m \in Machines |-> TRUE] /\ health = [m \in Machines |-> TRUE]
     /\ reboots = [m \in Machines |-> 0]
-    /\ faults = [peer |-> 0, lost |-> 0, refused |-> 0]
+    /\ faults = [peer |-> 0, lost |-> 0, refused |-> 0, late |-> 0]
     /\ hubSess = 0 /\ hubRev = 0
     /\ hubCk = [m \in Machines |-> "pending"]
     /\ hubKept = [m \in Machines |-> FALSE]
@@ -359,16 +360,21 @@ Boots(m) ==
 
 \* The hub takes a report of the session it follows only when its revision
 \* is newer than the last it took; taking one renews the session's timer.
+\* A session's reports arrive in the order sent, but for Late of them that
+\* overtake an older one still in flight (which then arrives late).
 Accepts(msg) == msg.e = hubSess /\ msg.rev > hubRev /\ hubState \notin HubFinal
+Oldest(msg) == \A o \in net : o.e = msg.e => o.rev >= msg.rev
 Deliver(msg) ==
     /\ msg \in net
+    /\ Oldest(msg) \/ faults.late < Late
+    /\ faults' = IF Oldest(msg) THEN faults ELSE [faults EXCEPT !.late = @ + 1]
     /\ net' = net \ {msg}
     /\ IF Accepts(msg)
          THEN /\ hubCk' = msg.ck /\ hubKept' = msg.kp /\ hubRev' = msg.rev /\ hubState' = msg.st
               /\ tgen' = [tgen EXCEPT ![msg.e] = @ + 1]
               /\ back' = (back \/ \E m \in Machines : Rank(msg.ck[m]) < Rank(hubCk[m]))
          ELSE UNCHANGED <<hubCk, hubKept, hubRev, hubState, tgen, back>>
-    /\ UNCHANGED <<lease, epoch, fence, phase, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, cb, gate, node, hubSess, calledOff, late, badReboot, staleCut>>
+    /\ UNCHANGED <<lease, epoch, fence, phase, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, cb, gate, cord, ver, up, health, reboots, hubSess, calledOff, late, badReboot, staleCut>>
 
 CallOff ==
     /\ hubState \notin HubFinal /\ ~calledOff
