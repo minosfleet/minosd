@@ -210,6 +210,16 @@ describe("what a stopped upgrade leaves", () => {
   it("rolled back by Talos: nothing to undo, and where to read why", () => {
     expect(leftOn({ machine: "10.0.0.8", controlPlane: true, state: "rolledBackByTalos" }, "v1.14.7", undefined, true)?.commands).toEqual(["talosctl -n 10.0.0.8 version", "talosctl -n 10.0.0.8 dmesg"]);
   });
+  it("asked to reboot and not done, in a request that drains: the node is said cordoned, with its command", () => {
+    const rb = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "rolledBackByTalos" }, "v1.14.7", "w-1", true, true);
+    expect(rb?.says).toContain("stays cordoned");
+    expect(rb?.commands).toContain("kubectl uncordon w-1");
+    const nr = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "installedNotRebooted", reason: "rebootNotSeen" }, "v1.14.7", "w-1", true, true);
+    expect(nr?.commands).toEqual(["talosctl -n 10.0.0.8 reboot", "talosctl -n 10.0.0.8 rollback", "kubectl uncordon w-1"]);
+    // Never asked to reboot (its node was given back), or no drain: no cordon is said.
+    expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "installedNotRebooted", reason: "etcdUnhealthy" }, "v1.14.7", "w-1", true, true)?.commands).not.toContain("kubectl uncordon w-1");
+    expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "rolledBackByTalos" }, "v1.14.7", "w-1", true, false)?.says).not.toContain("cordoned");
+  });
   it("a cordon that may be left, given back by its node's name", () => {
     expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "uncordonFailed" }, "v1.14.7", "w-1", true)?.commands).toEqual(["kubectl uncordon w-1"]);
     expect(leftOn({ machine: "10.0.0.8", controlPlane: false, state: "failed", reason: "uncordonFailed" }, "v1.14.7", "w-1", false)).toBeUndefined();
