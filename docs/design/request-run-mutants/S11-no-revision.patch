@@ -1,11 +1,11 @@
---- a/request_run.tla	2026-12-08 09:29:46
-+++ b/request_run.tla	2026-12-08 09:29:46
-@@ -359,7 +359,7 @@
- 
- \* The hub takes a report of the session it follows only when its revision
+--- a/request_run.tla	2026-12-08 10:18:11
++++ b/request_run.tla	2026-12-08 10:18:11
+@@ -362,7 +362,7 @@
  \* is newer than the last it took; taking one renews the session's timer.
+ \* A session's reports arrive in the order sent, but for LateReports of them that
+ \* overtake an older one still in flight (which then arrives late).
 -Accepts(msg) == msg.e = hubSess /\ msg.rev > hubRev /\ hubState \notin HubFinal
 +Accepts(msg) == msg.e = hubSess /\ hubState \notin HubFinal
+ Oldest(msg) == \A o \in net : o.e = msg.e => o.rev >= msg.rev
  Deliver(msg) ==
      /\ msg \in net
-     /\ net' = net \ {msg}
