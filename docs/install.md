@@ -28,6 +28,19 @@ To verify a release, see [releases](release.md).
 - Outbound HTTPS to the provider, `ghcr.io` (or a mirror) and
   `factory.talos.dev`.
 
+## Ports
+
+| Port | Listens | Open to |
+|---|---|---|
+| 8080 | the API and the console; plain HTTP unless the hub has its own certificate | only your TLS proxy or Ingress |
+| 8443 | the agent link, TLS of the hub's link CA | every attached cluster, directly: no proxy may end its TLS |
+| 9090 | health (`/healthz`, `/readyz`) and metrics | only your monitoring |
+| 443 | your proxy, in front of 8080 | people, `minosctl` and API clients |
+
+The hub connects out to the identity provider, `ghcr.io` (or your mirror)
+and `factory.talos.dev`, over HTTPS. It never connects to a cluster: the
+agents dial 8443.
+
 ## One machine
 
 The hub on one Linux machine with systemd: the release's binary, the unit

@@ -22,12 +22,29 @@ end: later steps use the variables of step 1.
 |---|---|
 | Ubuntu 24.04 or Debian 13, amd64 or arm64, 4 CPUs, 8 GB of memory, 30 GB of disk (2 CPUs and 2 GB without the test cluster) | the hub is small; the test cluster is not |
 | A DNS name for the machine | the hub and Dex are served on it, over https |
-| Ports 443 and 8443 open to you and to the clusters | 443: the console and Dex; 8443: the agents' link |
-| Outbound HTTPS to `github.com`, `ghcr.io`, `factory.talos.dev` and the package archives | releases, images, Talos versions |
+| The ports below open in the machine's firewall | people, `minosctl` and the agents reach it |
+| Outbound HTTPS from the machine to the internet | GitHub and `ghcr.io` (releases, images), Docker's and Caddy's package repositories, `factory.talos.dev`, Sigstore (cosign), Let's Encrypt with a public name |
 
-The name either resolves publicly, with port 80 open from the internet
-(Caddy then gets a certificate from Let's Encrypt), or not: then step 4
-makes a certificate of your own and your browser warns about it once.
+**The name.** Either an A record at your DNS provider points it at the
+machine (Caddy then gets a certificate from Let's Encrypt, nothing else
+to do), or the name resolves nowhere: then step 4 makes a certificate of
+your own, and your computer needs a hosts entry for the name. Your
+browser warns about that certificate once.
+
+**The ports.**
+
+| Port | Open to | What |
+|---|---|---|
+| 443 | you, and wherever `minosctl` runs | the console, the API and Dex's sign-in, through Caddy |
+| 8443 | every cluster you attach | the agents' link; TLS of the hub's own CA, never through a proxy |
+| 80 | the internet, with a public name only | Let's Encrypt's check, and the redirect to https |
+| 22 | you | SSH |
+
+Only on the machine itself (127.0.0.1), never opened: 8080 (the hub,
+behind Caddy), 9090 (health and metrics), 5556 (Dex), 2019 (Caddy's admin
+API), and the test cluster's Kubernetes and Talos APIs, which Docker
+publishes on random local ports. The agents dial out to 8443; the hub
+never connects to a cluster.
 
 ## 1. Your values
 
@@ -110,8 +127,17 @@ grep -q " $name\$" /etc/hosts || echo "127.0.0.1 $name" >> /etc/hosts
 tls="tls /etc/minosd-tls/tls.crt /etc/minosd-tls/tls.key"
 ```
 
-On your own computer, point the name at the machine as well (a line
-`203.0.113.10 minosd.example.com` in its hosts file).
+**On your own computer** the name must point at the machine too, or the
+browser cannot open the console. Add a line with the machine's address
+and the name to its hosts file. On macOS or Linux:
+
+```sh
+echo "203.0.113.10 minosd.example.com" | sudo tee -a /etc/hosts
+```
+
+On Windows, as administrator, add the same line to
+`C:\Windows\System32\drivers\etc\hosts`. Do the same on every computer
+that opens the console or runs `minosctl` against this hub.
 
 ## 5. Dex
 
@@ -225,7 +251,7 @@ chgrp minosd /etc/minosd/minosd.json && chmod 0640 /etc/minosd/minosd.json
 install -m 0644 /root/minosd/minosd.service /etc/systemd/system/minosd.service
 systemctl daemon-reload
 systemctl enable --now minosd
-curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:9090/readyz; echo
+timeout 60 sh -c 'until curl -fs http://127.0.0.1:9090/readyz; do sleep 1; done'; echo
 ```
 
 The last command prints `ok`. `journalctl -u minosd` is the hub's log;
@@ -233,7 +259,9 @@ its line `the link CA was loaded` gives the fingerprint agents will check.
 
 ## 8. Sign in
 
-Open `https://minosd.example.com/` (your name) in a browser and sign in
+Open `https://minosd.example.com/` (your name) in a browser; without a
+public name, after the hosts entry of step 4, and accept the certificate
+warning once. Sign in
 as `$email` with your password. The console opens on the Overview; the
 top bar names you and says `admin · all clusters`.
 
