@@ -1027,8 +1027,9 @@ describe("the word budget of upgrading", () => {
     // Continue runs; a Kubernetes request done by an older agent, what is
     // left to finish; one the agent synced, nothing.
     // The machines' table names its columns and each machine's role, as
-    // the chosen mock-up of the running page does.
-    list: 37, pending: 51, running: 69, paused: 70, done: 57, failed: 114, stopped: 120, "step-paused": 86, "k-step-paused": 97, "k-done": 85, "k-done-synced": 77,
+    // the chosen mock-up of the running page does. A failed machine whose
+    // node may stay cordoned says so, with its kubectl uncordon.
+    list: 37, pending: 51, running: 69, paused: 70, done: 57, failed: 122, stopped: 120, "step-paused": 86, "k-step-paused": 97, "k-done": 85, "k-done-synced": 77,
   };
   const manage = { ...alpha, apply: "onRequest", attachment: { ...alpha.attachment, mode: "manage" } };
   const mu = (addr: string, id: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: addr, machineId: id, controlPlane: true, state, fromVersion: "v1.14.5", startedAt: now, ...extra });

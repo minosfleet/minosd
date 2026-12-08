@@ -1022,13 +1022,13 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
   if (m.state === "installedNotRebooted") {
     const asked = drained && m.reason === "rebootNotSeen";
     return {
-      says: `${to} is installed and boots at the machine's next reboot. Reboot it now, or roll back to stay on ${m.fromVersion ?? "its version"} (that reboots it too).${asked ? " Its node may still be cordoned: uncordon it once it runs the version you want." : ""}`,
+      says: `${to} is installed and boots at the machine's next reboot. Reboot it now, or roll back to stay on ${m.fromVersion ?? "its version"} (that reboots it too).${asked ? " Its node may stay cordoned." : ""}`,
       commands: [...t("reboot"), ...t("rollback"), ...(asked ? uncordon : [])],
     };
   }
   if (m.state === "rolledBackByTalos") {
     return {
-      says: `Talos booted ${m.fromVersion ?? "the previous version"} again: nothing to undo. Its kernel log says why ${to} did not stay.${drained ? " Its node may still be cordoned: give it back once you have checked it." : ""}`,
+      says: `Talos booted ${m.fromVersion ?? "the previous version"} again: nothing to undo. Its kernel log says why ${to} did not stay.${drained ? " Its node may stay cordoned." : ""}`,
       commands: [...t("version"), ...t("dmesg"), ...(drained ? uncordon : [])],
     };
   }

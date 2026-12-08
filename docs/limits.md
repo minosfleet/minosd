@@ -42,8 +42,9 @@ virtual machines; larger clusters only in tests.
   ClusterRole and ClusterRoleBinding named `minosd-agent-manage`, and look
   for other bindings to the agent's ServiceAccount.
 - Talos upgrades need a factory installer; secure boot is refused.
-- A cordon the agent cannot prove its own, or after a rolled-back kubelet,
-  stays: check the node and `kubectl uncordon` it.
+- A cordon the agent cannot prove its own, or of a machine that did not
+  come back healthy from its reboot or kubelet try, stays: check the node
+  and `kubectl uncordon` it.
 - In a Kubernetes upgrade on a single control plane, a failing API server
   is rolled back by Talos after ten minutes, not early. On Talos 1.13 and
   1.14.0 an early rollback can be refused and leave the failed image
