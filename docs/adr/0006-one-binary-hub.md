@@ -26,8 +26,6 @@ store of cluster configuration.
 - High availability needs PostgreSQL.
 - Set aside: a Kubernetes-native control plane. It needs a host cluster,
   whose etcd becomes a store of cluster configuration.
-- Decided, not built yet: there is no `minosd` binary and no chart yet.
 
-Later: roles in the one binary, scaling seams and the chart's practice are
-decided in [ADR-0016](0016-roles-and-scaling-seams.md), and the store in
-[ADR-0020](0020-storage.md).
+Later: roles, scaling seams and the chart in
+[0016](0016-roles-and-scaling-seams.md); the store in [0020](0020-storage.md).
