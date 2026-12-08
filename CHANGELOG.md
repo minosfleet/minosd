@@ -5,6 +5,15 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+## 0.2.0-alpha.9
+
+A pre-release that keeps upgrades in the natural order: at its own
+machine the agent hands the request to its standby pod instead of putting
+that machine last. The wizards list every version, the ones not reachable
+now greyed with the reason, and the cordon is made only once the hub holds
+the report that says so. The contract's breaking-change check against
+0.2.0-alpha.8 finds no break.
+
 ### Upgrades
 
 - Machines are upgraded in the natural order again. Before a step on the
@@ -45,6 +54,15 @@ Each release upgrades in place from the previous one. Every version has
   a machine's node is cordoned, now ends `canceled`, not `failed` with
   `pullFailed` or `cordonFailed`. A cordon whose answer the call-off cut
   may stay on the node; the agent's log says so, with the command.
+
+### Documentation
+
+- The decision records are shortened to about 300 words each; their
+  titles, dates and later notes are kept, the long texts stay in the
+  history.
+- A TLA+ model of the agent's request run (`docs/design/request_run.tla`)
+  is checked with TLC, one configuration per kind of fault; its README
+  says what it covers and what it found.
 
 ### Upgrade notes
 
