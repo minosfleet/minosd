@@ -50,6 +50,12 @@
 .chk .res.off { color: var(--fg-3); }
 .chk th { width: 190px; text-align: left; font-weight: 500; }
 .chk td.wrap, .plan td { white-space: normal; }
+/* A second read: rows say CHECKING, a row it changed is marked and says what it was. */
+.chk .res.run { color: var(--fg-2); white-space: nowrap; }
+.chk .res.run .spin { display: inline-block; width: 8px; height: 8px; margin-right: 6px; vertical-align: 0; }
+.chk tr.chg td:first-child { box-shadow: inset 2px 0 var(--warn); }
+.chk .was { margin-left: 8px; color: var(--fg-3); font-size: 12px; white-space: nowrap; }
+.resline { font-size: 12.5px; color: var(--fg-2); }
 
 /* Options: one field per line. */
 .wzo { display: grid; gap: 14px; }

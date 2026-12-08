@@ -10,6 +10,10 @@ Each release upgrades in place from the previous one. Every version has
 - The pages of an upgrade and of an apply request say how long a machine
   has taken in one form ("9 min 11 s") whether it is at work or done; a
   machine at work was shown as a clock ("9:11").
+- "Run checks again" in the upgrade wizards shows that it runs: the rows
+  say CHECKING, then a line says when the hub was read and what changed,
+  and a changed row is marked with what it was. The step says how old the
+  agent's report is; the checks still come from that report.
 
 ## 0.2.0-alpha.9
 
