@@ -18,6 +18,7 @@ var Caps = map[string]int{
 	"docs/brand/README.md":                       300,   // 246 words
 	"docs/dependencies.md":                       2650,  // 2181 words
 	"docs/design/README-link-protocol.md":        21300, // 17733 words
+	"docs/design/README-request-run.md":          880,   // 733 words
 	"docs/design/agent-observe.md":               5100,  // 4215 words
 	"docs/faq.md":                                1100,  // 911 words
 	"docs/hub.md":                                2750,  // 2288 words
