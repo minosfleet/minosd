@@ -30,7 +30,7 @@ import {
   runUpgradeRequestWithoutPauses,
 } from "../api/gen/minosd";
 import type { Cluster, MachineUpgradeProgress, UpgradeManifestsStep, UpgradeProblem, UpgradeRequest, UpgradeRequestState } from "../api/gen/minosd.schemas";
-import { clock, hms, took, underFor } from "../lib/apply";
+import { hms, took } from "../lib/apply";
 import { canOperate, failure } from "../lib/applyStart";
 import { ago, count, plural, utc } from "../lib/format";
 import {
@@ -530,7 +530,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                             </td>
                             <td className="tm">
                               {/* A control plane that waits for its kubelet is not at work: its clock stops (the contract keeps no time for where it stopped). */}
-                              <span data-row>{m.endedAt ? took(m.startedAt, m.endedAt) || "–" : st.live && m.startedAt ? clock(underFor(m.startedAt, now)) : "–"}</span>
+                              <span data-row>{m.endedAt ? took(m.startedAt, m.endedAt) || "–" : st.live && m.startedAt ? took(m.startedAt, new Date(now).toISOString()) : "–"}</span>
                             </td>
                           </tr>
                         );

@@ -513,6 +513,8 @@ describe("an upgrade's page", () => {
     expect(chips("alpha-w-1")).toBe("install:done cordon:done drain:done reboot:now check:todo uncordon:todo");
     expect(chips("alpha-w-2")).toBe("install:todo cordon:todo drain:todo reboot:todo check:todo uncordon:todo");
     expect(row("alpha-w-1").className).toBe("now");
+    // A machine at work says how long it has taken in the same form as one that ended.
+    expect(row("alpha-w-1").querySelector(".tm")?.textContent).toMatch(/^\d+ min \d+ s$/);
     expect(row("alpha-w-1").textContent).toContain("rebooting");
     expect(row("alpha-w-2").textContent).toContain("waiting");
     expect(screen.getAllByText(/Stop is not a rollback/)).toHaveLength(1);

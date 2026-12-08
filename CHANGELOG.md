@@ -5,6 +5,12 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### Fixes
+
+- The pages of an upgrade and of an apply request say how long a machine
+  has taken in one form ("9 min 11 s") whether it is at work or done; a
+  machine at work was shown as a clock ("9:11").
+
 ## 0.2.0-alpha.9
 
 A pre-release that keeps upgrades in the natural order: at its own
