@@ -212,7 +212,7 @@ describe("what a stopped upgrade leaves", () => {
   });
   it("asked to reboot and not done, in a request that drains: the node is said cordoned, with its command", () => {
     const rb = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "rolledBackByTalos" }, "v1.14.7", "w-1", true, true);
-    expect(rb?.says).toContain("may still be cordoned");
+    expect(rb?.says).toContain("may stay cordoned");
     expect(rb?.commands).toContain("kubectl uncordon w-1");
     const nr = leftOn({ machine: "10.0.0.8", controlPlane: false, state: "installedNotRebooted", reason: "rebootNotSeen" }, "v1.14.7", "w-1", true, true);
     expect(nr?.commands).toEqual(["talosctl -n 10.0.0.8 reboot", "talosctl -n 10.0.0.8 rollback", "kubectl uncordon w-1"]);
