@@ -1,6 +1,6 @@
---- a/request_run.tla	2026-12-08 09:26:50
-+++ b/request_run.tla	2026-12-08 09:26:50
-@@ -321,7 +321,7 @@
+--- a/request_run.tla	2026-12-08 09:29:46
++++ b/request_run.tla	2026-12-08 09:29:46
+@@ -359,7 +359,7 @@
  
  \* The hub takes a report of the session it follows only when its revision
  \* is newer than the last it took; taking one renews the session's timer.

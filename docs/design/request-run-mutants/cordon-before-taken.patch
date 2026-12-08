@@ -1,0 +1,11 @@
+--- a/request_run.tla	2026-12-08 09:29:46
++++ b/request_run.tla	2026-12-08 09:29:46
+@@ -206,7 +206,7 @@
+     LET mine == ~cord[m]
+         new == [loc[e] EXCEPT ![m] = "cordoned"]
+         k == [kp[e] EXCEPT ![m] = ~mine] IN
+-    /\ Acting(e) /\ fence[e] /\ ~offSeen[e] /\ loc[e][m] = "cordoning" /\ taken[e]
++    /\ Acting(e) /\ fence[e] /\ ~offSeen[e] /\ loc[e][m] = "cordoning"
+     /\ loc' = [loc EXCEPT ![e] = new]
+     /\ kp' = [kp EXCEPT ![e] = k]
+     /\ own' = [own EXCEPT ![e] = mine]
