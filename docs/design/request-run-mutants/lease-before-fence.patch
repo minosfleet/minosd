@@ -1,0 +1,11 @@
+--- a/request_run.tla	2026-12-08 09:26:50
++++ b/request_run.tla	2026-12-08 09:26:50
+@@ -138,7 +138,7 @@
+ \* The Lease lapses only after its holder's fence ended: the agent's renew
+ \* deadline is shorter than the Lease's duration.
+ LeaseLapse(e) ==
+-    /\ lease = e /\ ~fence[e]
++    /\ lease = e
+     /\ lease' = 0
+     /\ UNCHANGED <<epoch, fence, phase, loc, rev, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
+ 

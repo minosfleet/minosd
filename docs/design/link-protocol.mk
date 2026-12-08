@@ -68,3 +68,12 @@ model-check-mutants: tla-jar
 # a stub stands in.
 model-check-selftest:
 	docs/design/link-protocol-check-test.sh
+
+# The model of the agent's request run (docs/design/README-request-run.md):
+# its configurations must hold, and each broken variant in
+# request-run-mutants/ must break the invariant its row names. Same jar and
+# Java image as the link's model.
+.PHONY: model-check-run
+model-check-run: tla-jar
+	TLA_JAR=$(TLA_JAR) JAVA_IMAGE=$(JAVA_IMAGE) docs/design/request-run-check.sh configs
+	TLA_JAR=$(TLA_JAR) JAVA_IMAGE=$(JAVA_IMAGE) docs/design/request-run-check.sh mutants

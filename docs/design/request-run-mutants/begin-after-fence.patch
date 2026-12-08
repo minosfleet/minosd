@@ -1,0 +1,11 @@
+--- a/request_run.tla	2026-12-08 09:26:50
++++ b/request_run.tla	2026-12-08 09:26:50
+@@ -172,7 +172,7 @@
+ Begin(e) ==
+     LET m == FirstPending(e)
+         new == [loc[e] EXCEPT ![m] = "cordoned"] IN
+-    /\ Acting(e) /\ fence[e] /\ ~offSeen[e] /\ ~Halted(e)
++    /\ Acting(e) /\ ~offSeen[e] /\ ~Halted(e)
+     /\ InFlight(e) = {} /\ m # None
+     /\ loc' = [loc EXCEPT ![e] = new]
+     /\ cord' = [cord EXCEPT ![m] = TRUE]

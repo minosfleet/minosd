@@ -1,0 +1,3 @@
+# name|configuration|what it checks
+safety|MCrequest_run.safety.cfg|R1-R8 with two sessions, one unhealthy peer, one lost answer and one refused call, reports in any order, the call-off at any point
+safety-steps|MCrequest_run.safety-steps.cfg|R1-R8 as above in the step mode: a pause after every machine done, the owner's Continue

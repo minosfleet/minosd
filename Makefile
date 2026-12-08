@@ -55,6 +55,7 @@
 #
 #   make model-check          check the protocol model of the agent link with TLC
 #   make model-check-mutants  prove that each property and rule of that model can fail
+#   make model-check-run      check the model of the agent's request run, and its broken variants
 
 # Recipes stop on errors explicitly (&&, || exit 1): GNU Make 3.81, the one
 # macOS ships, ignores .SHELLFLAGS, so "set -e" cannot be relied on.

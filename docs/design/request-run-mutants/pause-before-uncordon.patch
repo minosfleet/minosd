@@ -1,0 +1,11 @@
+--- a/request_run.tla	2026-12-08 09:26:50
++++ b/request_run.tla	2026-12-08 09:26:50
+@@ -258,7 +258,7 @@
+     /\ Acting(e) /\ fence[e] /\ loc[e][m] = "rebooting" /\ (asked[e] \/ inh[e])
+     /\ up[m] /\ ver[m] = "new"
+     /\ loc' = [loc EXCEPT ![e] = new]
+-    /\ cord' = [cord EXCEPT ![m] = FALSE]
++    /\ cord' = [cord EXCEPT ![m] = p = "paused"]
+     /\ phase' = [phase EXCEPT ![e] = p]
+     /\ Send(e, new, IF p = "paused" THEN "paused" ELSE "running") /\ Late(e)
+     /\ UNCHANGED <<lease, epoch, fence, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
