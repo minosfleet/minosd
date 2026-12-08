@@ -33,6 +33,8 @@ Each release upgrades in place from the previous one. Every version has
   `preparingKubelet`, so the page marks the control plane the agent is at
   work on and shows the others waiting for their kubelet. A field found
   changed back in that turn and tried again is said again.
+  Between one control plane's kubelet and the next one's turn, no control
+  plane is shown at work on its kube-proxy field any more.
 - An upgrade request called off while Talos pulls the installer, or while
   a machine's node is cordoned, now ends `canceled`, not `failed` with
   `pullFailed` or `cordonFailed`. A cordon whose answer the call-off cut
