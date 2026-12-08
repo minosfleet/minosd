@@ -443,6 +443,14 @@ describe("the steps of a machine", () => {
     const cp1k = m("10.0.0.7", true, "upgradingKubelet");
     const r3 = req("kubernetes", [cp1k, m("10.0.0.8", true, "settingKubeProxy"), m("10.0.0.9", true, "settingKubeProxy")]);
     expect(liveMachines(r3)).toEqual([cp1k]);
+    // Between one control plane's kubelet done and the next one's turn (its
+    // gates), the last control plane whose field was set is not at work.
+    const cp1d = m("10.0.0.7", true, "done");
+    const last = m("10.0.0.9", true, "settingKubeProxy");
+    const r4 = req("kubernetes", [cp1d, m("10.0.0.8", true, "settingKubeProxy"), last]);
+    expect(liveMachines(r4)).toEqual([]);
+    expect(machineState(last, r4)).toEqual({ tone: "off", word: "waits for kubelet", live: false });
+    expect(runningWords(r4, names)).toBe("1 of 3 machines done.");
     // Paused between steps: nothing is at work.
     expect(liveMachines(req("kubernetes", [cp1, cp3], { state: "paused" }))).toEqual([]);
     expect(machineState(cp1, req("kubernetes", [cp1, cp3], { state: "paused" })).word).toBe("waits for kubelet");

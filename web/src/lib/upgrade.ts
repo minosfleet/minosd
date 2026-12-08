@@ -598,6 +598,9 @@ function active(state: string): boolean {
   return machineStep(state) !== "";
 }
 
+/** A control plane's states that come only once every control plane's static pods are done. */
+const kubeletTurn = new Set(["preparingKubelet", "upgradingKubelet", "done"]);
+
 /**
  * A control plane of a Kubernetes request whose API server, controller
  * manager, scheduler and kube-proxy field are done and that waits for its
@@ -605,9 +608,13 @@ function active(state: string): boolean {
  * settingKubeProxy until its kubelet's turn begins (preparingKubelet; an
  * older agent has no word for that turn and goes on to upgradingKubelet).
  * It waits when the request is paused (nothing is in flight then), when
- * another machine is at work in any other state, or when a control plane
+ * another machine is at work in any other state, when a control plane
  * later in the agent's order is in settingKubeProxy too (the agent reached
- * that one since). On a final request nothing waits.
+ * that one since), or when another control plane is in its kubelet's turn
+ * or done (the kubelet turn began, so every static pod is behind: between
+ * one kubelet and the next's preparingKubelet nothing else is at work, and
+ * the last field set must not read as live). On a final request nothing
+ * waits.
  */
 export function waitsForKubelet(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "kind" | "state" | "machines">): boolean {
   if (r.kind !== "kubernetes" || !m.controlPlane || !upgradeOpen(r)) {
@@ -622,6 +629,9 @@ export function waitsForKubelet(m: MachineUpgradeProgress, r: Pick<UpgradeReques
     return false;
   }
   if (r.state === "paused") {
+    return true;
+  }
+  if (r.machines.some((o) => o !== m && o.controlPlane && kubeletTurn.has(o.state))) {
     return true;
   }
   const i = r.machines.indexOf(m);
@@ -794,7 +804,7 @@ export function runningWords(r: Pick<UpgradeRequest, "kind" | "state" | "machine
   const pr = upgradeProgress(r.machines);
   const on = first ? `${name(first)}: ${machineStep(first.state)}${live.length > 1 ? `, and ${count(live.length - 1)} more` : ""}. ` : "";
   const images = ["pending", "pullingImages", "upgradingApiServer", "upgradingControllerManager", "upgradingScheduler", "settingKubeProxy"];
-  const kubelets = r.kind === "kubernetes" && r.machines.some((m) => m.controlPlane && images.includes(m.state)) ? "; kubelets go after the last control plane" : "";
+  const kubelets = r.kind === "kubernetes" && r.machines.some((m) => m.controlPlane && images.includes(m.state)) && !r.machines.some((m) => m.controlPlane && kubeletTurn.has(m.state)) ? "; kubelets go after the last control plane" : "";
   return `${on}${count(pr.done)} of ${plural(pr.n, "machine")} done${kubelets}.`;
 }
 
