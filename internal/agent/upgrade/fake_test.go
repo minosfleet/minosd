@@ -133,6 +133,9 @@ type cluster struct {
 	// onCordon, when set, runs in each Cordon, which then fails as one
 	// cut by a call-off does.
 	onCordon func()
+	// onWrite, when set, runs after each write is logged, with the count
+	// of writes so far (c.mu held).
+	onWrite func(n int)
 	// Registry.
 	unreachable, notFound, noSig bool
 	resolved                     string
@@ -208,6 +211,9 @@ func (c *cluster) m(addr string) *fm {
 
 func (c *cluster) write(f string, a ...any) {
 	c.writes = append(c.writes, fmt.Sprintf(f, a...))
+	if c.onWrite != nil {
+		c.onWrite(len(c.writes))
+	}
 }
 
 // written are the writes of a kind ("install", "reboot", "cordon", ...),
