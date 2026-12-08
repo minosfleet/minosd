@@ -41,7 +41,6 @@ want "the tools" "$ALL" tools/ci-changes.sh
 # Documents that Go tests read.
 want "the attach inventory's document" "$GO_ONLY" docs/attach.md
 want "the hub's headers document" "$GO_ONLY" docs/hub.md
-want "the ADR that lists attach's objects" "$GO_ONLY" docs/adr/0026-attach-with-the-owners-tools.md
 # Go code.
 want "the hub's code" "$GO" internal/hub/hub.go
 want "a command" "$GO" cmd/minosctl/main.go
@@ -59,6 +58,7 @@ want "the interface's README" "$WEB" web/README.md
 want "the README" "$NONE" README.md
 want "a document" "$NONE" docs/install.md
 want "an ADR" "$NONE" docs/adr/0008-web-interface.md
+want "the ADR on attach's objects" "$NONE" docs/adr/0026-attach-with-the-owners-tools.md
 want "a document's image" "$NONE" docs/brand/logo.svg
 want "docs alone, several" "$NONE" README.md docs/faq.md docs/limits.md
 # Mixed lists: each path adds what it needs.

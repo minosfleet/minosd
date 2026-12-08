@@ -46,7 +46,7 @@ while IFS= read -r f; do
     Makefile | *.mk | .github/* | go.mod | go.sum | api/* | tools/*) all=true ;;
     # Documents that Go tests read: the attach inventory and the hub's
     # headers are compared with them.
-    docs/attach.md | docs/hub.md | docs/adr/0026-attach-with-the-owners-tools.md) go=true ;;
+    docs/attach.md | docs/hub.md) go=true ;;
     # Go code, and what Go tests read beside it (testdata, schemas). The
     # hub's binary is built from it and the interface's attach inventory is
     # generated from internal/attach: the hub group runs too. The browser

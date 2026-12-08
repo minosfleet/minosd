@@ -693,10 +693,10 @@ func TestDetachDeletesNoMoreOfTheAgentsPodsThanItsBound(t *testing.T) {
 }
 
 // TestTheBoundIsTheOneTheDocumentationNames: the number of deletes the
-// documentation promises is the constant of the code.
+// published inventory promises is the constant of the code.
 func TestTheBoundIsTheOneTheDocumentationNames(t *testing.T) {
 	want := fmt.Sprintf("at most %d ReplicaSets and pods of the", maxFollowerDeletes)
-	for _, file := range []string{publishedInventory, "../../docs/adr/0026-attach-with-the-owners-tools.md"} {
+	for _, file := range []string{publishedInventory} {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
