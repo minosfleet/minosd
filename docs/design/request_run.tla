@@ -6,8 +6,9 @@
 (* next session from the last report the hub took, paused between steps   *)
 (* in the step mode and called off by the owner.                           *)
 (*                                                                         *)
-(* A machine's step is abstracted to: begin (cordon), report the           *)
-(* disruptive call, wait until the hub took that report, the call (a       *)
+(* A machine's step is abstracted to: report the cordon, wait until the   *)
+(* hub took that report, cordon; report the disruptive call, wait until    *)
+(* the hub took that report, the call (a                                   *)
 (* reboot; for Kubernetes and applies a try), then the check that the      *)
 (* machine came back on the target, and the end (uncordon). The gates of   *)
 (* the other control planes are read right before the call, in one step    *)
@@ -28,9 +29,10 @@ CONSTANTS
 Machines == {Order[i] : i \in 1..Len(Order)}
 None == "none"
 Final == {"done", "failed", "kept", "skipped"}
+Mid == {"cordoning", "cordoned", "rebooting"}
 HubFinal == {"done", "failed", "canceled"}
-Rank(s) == CASE s = "pending" -> 0 [] s = "cordoned" -> 1 [] s = "rebooting" -> 2
-               [] OTHER -> 3
+Rank(s) == CASE s = "pending" -> 0 [] s = "cordoning" -> 1 [] s = "cordoned" -> 2
+               [] s = "rebooting" -> 3 [] OTHER -> 4
 
 VARIABLES
     \* the Lease and the sessions
@@ -39,6 +41,8 @@ VARIABLES
     fence,     \* fence[e]: session e's fence is up
     phase,     \* phase[e]: "off", "run", "paused", "over"
     loc,       \* loc[e][m]: what session e holds of machine m
+    kp,        \* kp[e][m]: session e says m's cordon is kept (not given back)
+    own,       \* own[e]: the cordon of the machine in flight is the run's to give back
     rev,       \* rev[e]: the last report revision session e sent
     want,      \* want[e]: the revision the call waits to see taken, 0 none
     taken,     \* taken[e]: the hub took the report of the call
@@ -60,6 +64,7 @@ VARIABLES
     hubSess,   \* the session the hub takes reports from
     hubRev,    \* the last revision it took from that session
     hubCk,     \* hubCk[m]: the checkpoint it holds
+    hubKept,   \* hubKept[m]: the checkpoint says m's cordon is kept
     hubState,  \* "running", "paused", "done", "failed", "canceled"
     calledOff, \* the owner called the request off
     net,       \* reports in flight, delivered in any order
@@ -69,9 +74,9 @@ VARIABLES
     back,      \* the hub's checkpoint of a machine went back
     staleCut   \* a callback of an older timer generation cut a fence
 
-agent == <<lease, epoch, fence, phase, loc, rev, want, taken, asked, calls, inh, offSeen, tgen, cb, gate>>
+agent == <<lease, epoch, fence, phase, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, tgen, cb, gate>>
 node == <<cord, ver, up, health, reboots, faults>>
-hub == <<hubSess, hubRev, hubCk, hubState, calledOff, net>>
+hub == <<hubSess, hubRev, hubCk, hubKept, hubState, calledOff, net>>
 hist == <<late, badReboot, back, staleCut>>
 vars == <<agent, node, hub, hist>>
 
@@ -80,6 +85,8 @@ Init ==
     /\ fence = [e \in Epochs |-> FALSE]
     /\ phase = [e \in Epochs |-> "off"]
     /\ loc = [e \in Epochs |-> [m \in Machines |-> "pending"]]
+    /\ kp = [e \in Epochs |-> [m \in Machines |-> FALSE]]
+    /\ own = [e \in Epochs |-> FALSE]
     /\ rev = [e \in Epochs |-> 0] /\ want = [e \in Epochs |-> 0]
     /\ taken = [e \in Epochs |-> FALSE] /\ asked = [e \in Epochs |-> FALSE]
     /\ calls = [e \in Epochs |-> 0] /\ inh = [e \in Epochs |-> FALSE]
@@ -92,11 +99,12 @@ Init ==
     /\ faults = [peer |-> 0, lost |-> 0, refused |-> 0]
     /\ hubSess = 0 /\ hubRev = 0
     /\ hubCk = [m \in Machines |-> "pending"]
+    /\ hubKept = [m \in Machines |-> FALSE]
     /\ hubState = "running" /\ calledOff = FALSE /\ net = {}
     /\ late = FALSE /\ badReboot = FALSE /\ back = FALSE /\ staleCut = FALSE
 
 Min(S) == CHOOSE i \in S : \A j \in S : i <= j
-InFlight(e) == {m \in Machines : loc[e][m] \in {"cordoned", "rebooting"}}
+InFlight(e) == {m \in Machines : loc[e][m] \in Mid}
 FirstPending(e) ==
     LET is == {i \in 1..Len(Order) : loc[e][Order[i]] = "pending"}
     IN IF is = {} THEN None ELSE Order[Min(is)]
@@ -107,10 +115,12 @@ OthersOK(m) == \A c \in CPs \ {m} : up[c] /\ health[c]
 Acting(e) == phase[e] = "run"
 Late(e) == late' = (late \/ ~fence[e])
 
-\* Session e sends a report of new (its machines) in state st.
-Send(e, new, st) ==
+\* Session e sends a report of new (its machines), k (the cordons it says
+\* are kept), in state st.
+SendK(e, new, k, st) ==
     /\ rev' = [rev EXCEPT ![e] = @ + 1]
-    /\ net' = net \cup {[e |-> e, rev |-> rev[e] + 1, ck |-> new, st |-> st]}
+    /\ net' = net \cup {[e |-> e, rev |-> rev[e] + 1, ck |-> new, kp |-> k, st |-> st]}
+Send(e, new, st) == SendK(e, new, kp[e], st)
 
 ----------------------------------------------------------------------------
 (* The Lease and the fence *)
@@ -123,36 +133,41 @@ Start(e) ==
     /\ fence' = [fence EXCEPT ![e] = TRUE]
     /\ phase' = [phase EXCEPT ![e] = IF hubState = "paused" THEN "paused" ELSE "run"]
     /\ loc' = [loc EXCEPT ![e] = hubCk]
+    /\ kp' = [kp EXCEPT ![e] = hubKept]
+    \* A cordon the checkpoint says the run made is the run's (by the Node's
+    \* UID); one it says was being made is read at the session's own cordon.
+    /\ own' = [own EXCEPT ![e] = TRUE]
+    /\ taken' = [taken EXCEPT ![e] = \E m \in Machines : hubCk[m] = "cordoning"]
     /\ inh' = [inh EXCEPT ![e] = \E m \in Machines : hubCk[m] = "rebooting"]
     /\ asked' = [asked EXCEPT ![e] = FALSE]
     /\ offSeen' = [offSeen EXCEPT ![e] = calledOff]
     /\ hubSess' = e /\ hubRev' = 0
-    /\ UNCHANGED <<rev, want, taken, calls, tgen, cb, gate, node, hubCk, hubState, calledOff, net, hist>>
+    /\ UNCHANGED <<rev, want, calls, tgen, cb, gate, node, hubCk, hubKept, hubState, calledOff, net, hist>>
 
 \* The fence ends: the Lease could not be renewed, or the session hands over.
 FenceEnd(e) ==
     /\ fence[e]
     /\ fence' = [fence EXCEPT ![e] = FALSE]
-    /\ UNCHANGED <<lease, epoch, phase, loc, rev, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
+    /\ UNCHANGED <<lease, epoch, phase, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
 
 \* The Lease lapses only after its holder's fence ended: the agent's renew
 \* deadline is shorter than the Lease's duration.
 LeaseLapse(e) ==
     /\ lease = e /\ ~fence[e]
     /\ lease' = 0
-    /\ UNCHANGED <<epoch, fence, phase, loc, rev, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
+    /\ UNCHANGED <<epoch, fence, phase, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
 
 \* A session whose fence ended stops; it sends nothing more.
 Stop(e) ==
     /\ phase[e] \in {"run", "paused"} /\ ~fence[e]
     /\ phase' = [phase EXCEPT ![e] = "over"]
-    /\ UNCHANGED <<lease, epoch, fence, loc, rev, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
+    /\ UNCHANGED <<lease, epoch, fence, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
 
 \* The hub's acknowledgement is late: the timer of this generation fires.
 TimerFires(e) ==
     /\ phase[e] \in {"run", "paused"} /\ fence[e] /\ tgen[e] \notin cb[e]
     /\ cb' = [cb EXCEPT ![e] = @ \cup {tgen[e]}]
-    /\ UNCHANGED <<lease, epoch, fence, phase, loc, rev, want, taken, asked, calls, inh, offSeen, tgen, gate, node, hub, hist>>
+    /\ UNCHANGED <<lease, epoch, fence, phase, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, tgen, gate, node, hub, hist>>
 
 \* A queued expiry callback runs; it cuts the fence only for the generation
 \* that is still current (a renewal since makes it stale).
@@ -162,25 +177,42 @@ Callback(e, g) ==
     /\ LET cut == g = tgen[e] IN
         /\ fence' = [fence EXCEPT ![e] = IF cut THEN FALSE ELSE @]
         /\ staleCut' = (staleCut \/ (cut /\ g # tgen[e]))
-    /\ UNCHANGED <<lease, epoch, phase, loc, rev, want, taken, asked, calls, inh, offSeen, tgen, gate, node, hub, late, badReboot, back>>
+    /\ UNCHANGED <<lease, epoch, phase, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, tgen, gate, node, hub, late, badReboot, back>>
 
 ----------------------------------------------------------------------------
 (* The machine in flight *)
 
 \* The next machine begins: none in flight, the run not called off, halted
-\* or paused.
+\* or paused. It is reported cordoning, and cordoned only once the hub took
+\* that report.
 Begin(e) ==
     LET m == FirstPending(e)
-        new == [loc[e] EXCEPT ![m] = "cordoned"] IN
+        new == [loc[e] EXCEPT ![m] = "cordoning"] IN
     /\ Acting(e) /\ fence[e] /\ ~offSeen[e] /\ ~Halted(e)
     /\ InFlight(e) = {} /\ m # None
     /\ loc' = [loc EXCEPT ![e] = new]
-    /\ cord' = [cord EXCEPT ![m] = TRUE]
+    /\ want' = [want EXCEPT ![e] = rev[e] + 1]
+    /\ taken' = [taken EXCEPT ![e] = FALSE]
     /\ asked' = [asked EXCEPT ![e] = FALSE]
     /\ calls' = [calls EXCEPT ![e] = 0]
     /\ inh' = [inh EXCEPT ![e] = FALSE]
     /\ Send(e, new, "running") /\ Late(e)
-    /\ UNCHANGED <<lease, epoch, fence, phase, want, taken, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
+    /\ UNCHANGED <<lease, epoch, fence, phase, kp, own, offSeen, tgen, cb, gate, node, hubSess, hubRev, hubCk, hubKept, hubState, calledOff, badReboot, back, staleCut>>
+
+\* The cordon. A node already cordoned is one the session taken over may
+\* have cordoned without hearing the answer: it is not the run's to give
+\* back, and is said kept.
+Cordon(e, m) ==
+    LET mine == ~cord[m]
+        new == [loc[e] EXCEPT ![m] = "cordoned"]
+        k == [kp[e] EXCEPT ![m] = ~mine] IN
+    /\ Acting(e) /\ fence[e] /\ ~offSeen[e] /\ loc[e][m] = "cordoning" /\ taken[e]
+    /\ loc' = [loc EXCEPT ![e] = new]
+    /\ kp' = [kp EXCEPT ![e] = k]
+    /\ own' = [own EXCEPT ![e] = mine]
+    /\ cord' = [cord EXCEPT ![m] = TRUE]
+    /\ SendK(e, new, k, "running") /\ Late(e)
+    /\ UNCHANGED <<lease, epoch, fence, phase, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubKept, hubState, calledOff, badReboot, back, staleCut>>
 
 \* The machine is reported at its disruptive call, and the call waits until
 \* the hub took that report.
@@ -192,13 +224,13 @@ Announce(e, m) ==
     /\ taken' = [taken EXCEPT ![e] = FALSE]
     /\ gate' = [gate EXCEPT ![e] = OthersOK(m)]
     /\ Send(e, new, "running") /\ Late(e)
-    /\ UNCHANGED <<lease, epoch, fence, phase, asked, calls, inh, offSeen, tgen, cb, node, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
+    /\ UNCHANGED <<lease, epoch, fence, phase, kp, own, asked, calls, inh, offSeen, tgen, cb, node, hubSess, hubRev, hubCk, hubKept, hubState, calledOff, badReboot, back, staleCut>>
 
 Taken(e) ==
     /\ Acting(e) /\ want[e] > 0 /\ ~taken[e]
     /\ hubSess = e /\ hubRev >= want[e]
     /\ taken' = [taken EXCEPT ![e] = TRUE]
-    /\ UNCHANGED <<lease, epoch, fence, phase, loc, rev, want, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
+    /\ UNCHANGED <<lease, epoch, fence, phase, loc, kp, own, rev, want, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
 
 \* The gates read right before the call (one step with it).
 GatesNow(e, m) == m \notin CPs \/ OthersOK(m)
@@ -226,7 +258,7 @@ Call(e, m, out) ==
          ELSE UNCHANGED <<reboots, ver, up>>
     /\ badReboot' = (badReboot \/ (m \in CPs /\ ~OthersOK(m)))
     /\ Late(e)
-    /\ UNCHANGED <<lease, epoch, fence, phase, loc, rev, want, taken, inh, offSeen, tgen, cb, gate, cord, health, hub, back, staleCut>>
+    /\ UNCHANGED <<lease, epoch, fence, phase, loc, kp, own, rev, want, taken, inh, offSeen, tgen, cb, gate, cord, health, hub, back, staleCut>>
 
 \* Every call refused, or the gates do not pass before any call: nothing
 \* was asked of the machine, its node is given back.
@@ -235,20 +267,24 @@ GiveUp(e, m) ==
     /\ Acting(e) /\ fence[e] /\ loc[e][m] = "rebooting" /\ taken[e] /\ ~inh[e] /\ ~asked[e]
     /\ (calls[e] = 2 \/ (m \in CPs /\ ~OthersOK(m)))
     /\ loc' = [loc EXCEPT ![e] = new]
-    /\ cord' = [cord EXCEPT ![m] = FALSE]
+    /\ cord' = [cord EXCEPT ![m] = IF own[e] THEN FALSE ELSE @]
     /\ Send(e, new, "running") /\ Late(e)
-    /\ UNCHANGED <<lease, epoch, fence, phase, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
+    /\ UNCHANGED <<lease, epoch, fence, phase, kp, own, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubKept, hubState, calledOff, badReboot, back, staleCut>>
 
 \* The run is called off before anything was asked of the machine: it is
-\* skipped, its node given back.
+\* skipped, its node given back when the cordon is the run's. One still
+\* cordoning (a cordon the session taken over may have made) is said kept.
 Withdraw(e, m) ==
-    LET new == [loc[e] EXCEPT ![m] = "skipped"] IN
+    LET new == [loc[e] EXCEPT ![m] = "skipped"]
+        unknown == loc[e][m] = "cordoning"
+        k == [kp[e] EXCEPT ![m] = @ \/ unknown] IN
     /\ Acting(e) /\ fence[e] /\ offSeen[e]
-    /\ loc[e][m] \in {"cordoned", "rebooting"} /\ ~asked[e] /\ ~inh[e]
+    /\ loc[e][m] \in Mid /\ ~asked[e] /\ ~inh[e]
     /\ loc' = [loc EXCEPT ![e] = new]
-    /\ cord' = [cord EXCEPT ![m] = FALSE]
-    /\ Send(e, new, "running") /\ Late(e)
-    /\ UNCHANGED <<lease, epoch, fence, phase, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
+    /\ kp' = [kp EXCEPT ![e] = k]
+    /\ cord' = [cord EXCEPT ![m] = IF own[e] /\ ~unknown THEN FALSE ELSE @]
+    /\ SendK(e, new, k, "running") /\ Late(e)
+    /\ UNCHANGED <<lease, epoch, fence, phase, own, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubKept, hubState, calledOff, badReboot, back, staleCut>>
 
 \* The machine came back on the target: done, its node given back; in the
 \* step mode the run pauses here.
@@ -258,27 +294,29 @@ Back(e, m) ==
     /\ Acting(e) /\ fence[e] /\ loc[e][m] = "rebooting" /\ (asked[e] \/ inh[e])
     /\ up[m] /\ ver[m] = "new"
     /\ loc' = [loc EXCEPT ![e] = new]
-    /\ cord' = [cord EXCEPT ![m] = FALSE]
+    /\ cord' = [cord EXCEPT ![m] = IF own[e] THEN FALSE ELSE @]
     /\ phase' = [phase EXCEPT ![e] = p]
     /\ Send(e, new, IF p = "paused" THEN "paused" ELSE "running") /\ Late(e)
-    /\ UNCHANGED <<lease, epoch, fence, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
+    /\ UNCHANGED <<lease, epoch, fence, kp, own, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubKept, hubState, calledOff, badReboot, back, staleCut>>
 
 \* No boot since the step began, after the wait: the machine may still take
 \* the call, so its cordon is kept and said.
 NotBack(e, m) ==
-    LET new == [loc[e] EXCEPT ![m] = "kept"] IN
+    LET new == [loc[e] EXCEPT ![m] = "kept"]
+        k == [kp[e] EXCEPT ![m] = TRUE] IN
     /\ Acting(e) /\ fence[e] /\ loc[e][m] = "rebooting" /\ (asked[e] \/ inh[e])
     /\ ver[m] = "old"
     /\ loc' = [loc EXCEPT ![e] = new]
-    /\ Send(e, new, "running") /\ Late(e)
-    /\ UNCHANGED <<lease, epoch, fence, phase, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
+    /\ kp' = [kp EXCEPT ![e] = k]
+    /\ SendK(e, new, k, "running") /\ Late(e)
+    /\ UNCHANGED <<lease, epoch, fence, phase, own, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hubSess, hubRev, hubCk, hubKept, hubState, calledOff, badReboot, back, staleCut>>
 
 \* The owner's Continue after a pause.
 Continue(e) ==
     /\ phase[e] = "paused" /\ fence[e] /\ ~offSeen[e] /\ hubState = "paused"
     /\ phase' = [phase EXCEPT ![e] = "run"]
     /\ Send(e, loc[e], "running")
-    /\ UNCHANGED <<lease, epoch, fence, loc, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hubSess, hubRev, hubCk, hubState, calledOff, hist>>
+    /\ UNCHANGED <<lease, epoch, fence, loc, kp, own, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hubSess, hubRev, hubCk, hubKept, hubState, calledOff, hist>>
 
 \* The run ends when nothing is in flight and nothing more begins: every
 \* machine left pending is skipped.
@@ -292,13 +330,13 @@ Finish(e) ==
     /\ phase' = [phase EXCEPT ![e] = "over"]
     /\ fence' = [fence EXCEPT ![e] = FALSE]
     /\ Send(e, new, st) /\ Late(e)
-    /\ UNCHANGED <<lease, epoch, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
+    /\ UNCHANGED <<lease, epoch, kp, own, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, node, hubSess, hubRev, hubCk, hubKept, hubState, calledOff, badReboot, back, staleCut>>
 
 LearnOff(e) ==
     /\ phase[e] \in {"run", "paused"} /\ calledOff /\ ~offSeen[e]
     /\ offSeen' = [offSeen EXCEPT ![e] = TRUE]
     /\ phase' = [phase EXCEPT ![e] = IF @ = "paused" THEN "run" ELSE @]
-    /\ UNCHANGED <<lease, epoch, fence, loc, rev, want, taken, asked, calls, inh, tgen, cb, gate, node, hub, hist>>
+    /\ UNCHANGED <<lease, epoch, fence, loc, kp, own, rev, want, taken, asked, calls, inh, tgen, cb, gate, node, hub, hist>>
 
 ----------------------------------------------------------------------------
 (* The cluster, the hub and the owner *)
@@ -326,16 +364,16 @@ Deliver(msg) ==
     /\ msg \in net
     /\ net' = net \ {msg}
     /\ IF Accepts(msg)
-         THEN /\ hubCk' = msg.ck /\ hubRev' = msg.rev /\ hubState' = msg.st
+         THEN /\ hubCk' = msg.ck /\ hubKept' = msg.kp /\ hubRev' = msg.rev /\ hubState' = msg.st
               /\ tgen' = [tgen EXCEPT ![msg.e] = @ + 1]
               /\ back' = (back \/ \E m \in Machines : Rank(msg.ck[m]) < Rank(hubCk[m]))
-         ELSE UNCHANGED <<hubCk, hubRev, hubState, tgen, back>>
-    /\ UNCHANGED <<lease, epoch, fence, phase, loc, rev, want, taken, asked, calls, inh, offSeen, cb, gate, node, hubSess, calledOff, late, badReboot, staleCut>>
+         ELSE UNCHANGED <<hubCk, hubKept, hubRev, hubState, tgen, back>>
+    /\ UNCHANGED <<lease, epoch, fence, phase, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, cb, gate, node, hubSess, calledOff, late, badReboot, staleCut>>
 
 CallOff ==
     /\ hubState \notin HubFinal /\ ~calledOff
     /\ calledOff' = TRUE
-    /\ UNCHANGED <<agent, node, hubSess, hubRev, hubCk, hubState, net, hist>>
+    /\ UNCHANGED <<agent, node, hubSess, hubRev, hubCk, hubKept, hubState, net, hist>>
 
 ----------------------------------------------------------------------------
 
@@ -345,7 +383,7 @@ Next ==
         \/ \E g \in cb[e] : Callback(e, g)
         \/ Begin(e) \/ Taken(e) \/ Continue(e) \/ Finish(e) \/ LearnOff(e)
         \/ \E m \in Machines :
-            \/ Announce(e, m) \/ GiveUp(e, m) \/ Withdraw(e, m) \/ Back(e, m) \/ NotBack(e, m)
+            \/ Cordon(e, m) \/ Announce(e, m) \/ GiveUp(e, m) \/ Withdraw(e, m) \/ Back(e, m) \/ NotBack(e, m)
             \/ \E out \in {"ok", "lostTook", "lostNot", "refused"} : Call(e, m, out)
     \/ \E c \in CPs : PeerFails(c) \/ PeerHeals(c)
     \/ \E m \in Machines : Boots(m)
@@ -368,14 +406,14 @@ R3 == ~back
 \* as read after the hub took its report.
 R4 == ~badReboot
 \* R5 Once the request is final, the run's cordon is on no node, unless the
-\* checkpoint says it was kept.
-R5 == hubState \in HubFinal => \A m \in Machines : cord[m] => hubCk[m] = "kept"
+\* checkpoint says it is kept.
+R5 == hubState \in HubFinal => \A m \in Machines : cord[m] => hubKept[m]
 \* R6 The request is done only when the hub holds every machine done.
 R6 == hubState = "done" => \A m \in Machines : hubCk[m] = "done"
 \* R7 While a session is paused nothing is cordoned or in flight.
 R7 == \A e \in Epochs : phase[e] = "paused" =>
         /\ InFlight(e) = {}
-        /\ \A m \in Machines : ~cord[m] \/ loc[e][m] = "kept"
+        /\ \A m \in Machines : ~cord[m] \/ kp[e][m]
 \* R8 A fence is cut by the timer only for the generation still current.
 R8 == ~staleCut
 

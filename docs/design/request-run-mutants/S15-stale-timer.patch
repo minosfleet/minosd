@@ -1,6 +1,6 @@
---- a/request_run.tla	2026-12-08 09:26:50
-+++ b/request_run.tla	2026-12-08 09:26:50
-@@ -159,7 +159,7 @@
+--- a/request_run.tla	2026-12-08 09:29:46
++++ b/request_run.tla	2026-12-08 09:29:46
+@@ -174,7 +174,7 @@
  Callback(e, g) ==
      /\ g \in cb[e]
      /\ cb' = [cb EXCEPT ![e] = @ \ {g}]
@@ -8,4 +8,4 @@
 +    /\ LET cut == TRUE IN
          /\ fence' = [fence EXCEPT ![e] = IF cut THEN FALSE ELSE @]
          /\ staleCut' = (staleCut \/ (cut /\ g # tgen[e]))
-     /\ UNCHANGED <<lease, epoch, phase, loc, rev, want, taken, asked, calls, inh, offSeen, tgen, gate, node, hub, late, badReboot, back>>
+     /\ UNCHANGED <<lease, epoch, phase, loc, kp, own, rev, want, taken, asked, calls, inh, offSeen, tgen, gate, node, hub, late, badReboot, back>>
