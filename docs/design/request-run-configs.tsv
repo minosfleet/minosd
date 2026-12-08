@@ -1,3 +1,7 @@
 # name|configuration|what it checks
-safety|MCrequest_run.safety.cfg|R1-R8 with two sessions, one unhealthy peer, one lost answer and one refused call, reports in any order, the call-off at any point
-safety-steps|MCrequest_run.safety-steps.cfg|R1-R8 as above in the step mode: a pause after every machine done, the owner's Continue
+safety|MCrequest_run.safety.cfg|R1-R8 with two sessions, reports delayed, the fence and the Lease ending at any point, the call-off at any point
+safety-peer|MCrequest_run.safety-peer.cfg|R1-R8 as above with one control plane going unhealthy once
+safety-lost|MCrequest_run.safety-lost.cfg|R1-R8 as above with one answer to a disruptive call lost
+safety-refused|MCrequest_run.safety-refused.cfg|R1-R8 as above with one disruptive call refused
+safety-late|MCrequest_run.safety-late.cfg|R1-R8 as above with one report reaching the hub after a newer one
+safety-steps|MCrequest_run.safety-steps.cfg|R1-R8 as safety in the step mode: a pause after every machine done, the owner's Continue

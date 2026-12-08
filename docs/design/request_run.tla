@@ -416,8 +416,9 @@ R4 == ~badReboot
 R5 == hubState \in HubFinal => \A m \in Machines : cord[m] => hubKept[m]
 \* R6 The request is done only when the hub holds every machine done.
 R6 == hubState = "done" => \A m \in Machines : hubCk[m] = "done"
-\* R7 While a session is paused nothing is cordoned or in flight.
-R7 == \A e \in Epochs : phase[e] = "paused" =>
+\* R7 While a session is paused nothing is cordoned or in flight. A session
+\* whose fence ended acts no more: the pause it was in is not the cluster's.
+R7 == \A e \in Epochs : phase[e] = "paused" /\ fence[e] =>
         /\ InFlight(e) = {}
         /\ \A m \in Machines : ~cord[m] \/ kp[e][m]
 \* R8 A fence is cut by the timer only for the generation still current.

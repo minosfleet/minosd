@@ -75,5 +75,5 @@ model-check-selftest:
 # Java image as the link's model.
 .PHONY: model-check-run
 model-check-run: tla-jar
-	TLA_JAR=$(TLA_JAR) JAVA_IMAGE=$(JAVA_IMAGE) docs/design/request-run-check.sh configs
-	TLA_JAR=$(TLA_JAR) JAVA_IMAGE=$(JAVA_IMAGE) docs/design/request-run-check.sh mutants
+	TLA_JAR=$(TLA_JAR) JAVA_IMAGE=$(JAVA_IMAGE) REQUEST_RUN_ROWS='$(ROWS)' docs/design/request-run-check.sh configs
+	TLA_JAR=$(TLA_JAR) JAVA_IMAGE=$(JAVA_IMAGE) REQUEST_RUN_ROWS='$(ROWS)' docs/design/request-run-check.sh mutants

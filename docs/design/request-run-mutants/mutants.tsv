@@ -1,11 +1,11 @@
 # name|configuration|invariant left to check|what is broken
-S9-gate-before-taken|MCrequest_run.safety.cfg|R4|the gates are read before the wait for the hub to take the report, not again before the call (audit S9)
-S10-call-again|MCrequest_run.safety.cfg|R2|a call whose answer was lost is made again (audit S10)
-S11-no-revision|MCrequest_run.safety.cfg|R3|the hub takes a report of its session whatever its revision (audit S11)
+S9-gate-before-taken|MCrequest_run.safety-peer.cfg|R4|the gates are read before the wait for the hub to take the report, not again before the call (audit S9)
+S10-call-again|MCrequest_run.safety-lost.cfg|R2|a call whose answer was lost is made again (audit S10)
+S11-no-revision|MCrequest_run.safety-late.cfg|R3|the hub takes a report of its session whatever its revision (audit S11)
 S15-stale-timer|MCrequest_run.safety.cfg|R8|the expiry callback cuts the fence without comparing its generation (audit S15)
 lease-before-fence|MCrequest_run.safety.cfg|R1|the Lease can lapse while its holder's fence is up
 begin-after-fence|MCrequest_run.safety.cfg|R1|a machine begins without the fence being read
 cordon-before-taken|MCrequest_run.safety.cfg|R5|the node is cordoned before the hub took the report that says so (the agent before this model: a fence ending in between leaves a cordon nobody says)
-giveup-keeps-cordon|MCrequest_run.safety.cfg|R5|a machine given up before any call keeps its cordon
-done-incomplete|MCrequest_run.safety.cfg|R6|a run that halted on nothing and was not called off ends done with machines skipped
+giveup-keeps-cordon|MCrequest_run.safety-peer.cfg|R5|a machine given up before any call keeps its cordon
+done-incomplete|MCrequest_run.safety.cfg|R6|a called-off run whose last machine was withdrawn ends done with it skipped
 pause-before-uncordon|MCrequest_run.safety-steps.cfg|R7|the step mode pauses before the node of the machine done is given back
