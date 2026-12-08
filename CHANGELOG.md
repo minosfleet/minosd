@@ -13,6 +13,9 @@ Each release upgrades in place from the previous one. Every version has
   minosd"; anything else in that time stays marked. The Applies filter is
   now Requests (applies and upgrades). An API client that refuses entry
   kinds it does not know must take `upgrade`.
+- A quickstart (`docs/quickstart.md`): one clean Linux machine to a hub
+  with a cluster attached, with Dex, Caddy and an optional test Talos
+  cluster. The install guide now starts with one machine.
 
 ### Fixes
 

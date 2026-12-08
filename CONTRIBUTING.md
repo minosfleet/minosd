@@ -143,6 +143,13 @@ and the table in `docs/adr/README.md` says so.
 | [CHANGELOG.md](CHANGELOG.md) | Changes and upgrade notes of every release |
 | [SECURITY.md](SECURITY.md) | How to report a vulnerability, and what the design relies on |
 
+The pages are plain Markdown so that a site can render them from a
+release tag as they are: the first line is the page's `# ` title, there is
+no front matter, links between pages are relative, and images are files in
+the repository. The order of the pages is the table in the README. Every
+page has a word cap (`make docs-words`); the quickstart is run as written
+by `make quickstart-test`.
+
 ## Dependencies
 
 A new dependency is proposed in its pull request with its licence and its

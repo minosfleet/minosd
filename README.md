@@ -45,16 +45,23 @@ also when the hub is gone. Do not use the manage mode in production yet.
 - People sign in with OpenID Connect; roles are viewer, operator, admin.
   The console and `minosctl` call only the public API.
 
-## Install
+## Try it
 
-Releases publish the binaries, the images under `ghcr.io/minosfleet/` and
-the Helm chart `oci://ghcr.io/minosfleet/charts/minosd`. See
-[docs/install.md](docs/install.md).
+[docs/quickstart.md](docs/quickstart.md) takes one clean Linux machine
+to a hub with a cluster attached: the hub under
+systemd, Dex as the identity provider, Caddy for TLS, and a test Talos
+cluster in Docker.
+
+For a real install (one machine, a container or the Helm chart), see
+[docs/install.md](docs/install.md). Releases publish the binaries, the
+images under `ghcr.io/minosfleet/` and the chart
+`oci://ghcr.io/minosfleet/charts/minosd`.
 
 ## Documentation
 
 | Page | What it answers |
 |---|---|
+| [docs/quickstart.md](docs/quickstart.md) | One machine, from empty to a cluster attached |
 | [docs/install.md](docs/install.md) | Installing the hub, sign-in, the store |
 | [docs/attach.md](docs/attach.md) | What attach adds, what detach removes and leaves |
 | [docs/manage.md](docs/manage.md) | The manage mode: applies, upgrades, risks |
