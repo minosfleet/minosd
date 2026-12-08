@@ -851,13 +851,25 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 	}
 	// Cordoned is said before the call, with the word cordoning: a session
 	// that ends during it leaves a report from which the next one cannot
-	// tell who cordoned the node, and leaves it cordoned.
+	// tell who cordoned the node, and leaves it cordoned and said kept.
+	// The call waits until that report was taken (Control.Taken), as the
+	// reboot does: a session whose fence ended after a cordon the hub never
+	// heard of would leave the next one a machine still pending, whose
+	// cordon it would read as the owner's and never name.
 	word := ReasonCordoning
 	if en.uncordon {
 		// Cordoned by the session taken over: the request's already.
 		word = ReasonCordonedByRun
 	}
 	r.set(en, func(s *MachineStep) { s.State, s.Reason = Cordoned, word })
+	if r.ctl.Taken != nil {
+		if err := r.ctl.Taken(ctx); err != nil {
+			return r.giveUp(ctx, en, ReasonCanceled)
+		}
+	}
+	if ctx.Err() != nil || !r.live() {
+		return r.giveUp(ctx, en, ReasonCanceled)
+	}
 	cctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	already, uid, err := e.cfg.Nodes.Cordon(cctx, m)
 	cancel()
@@ -976,10 +988,14 @@ func (r *run) giveBack() {
 		}
 	}
 	// A cordon the session taken over made and did not say the Node of is
-	// kept too, and said.
+	// kept too, and said; so is one it asked and did not hear the answer
+	// of (cordoning), on a machine this run ended before its own cordon.
 	r.mu.Lock()
 	var kept []*entry
 	for _, en := range r.entries {
+		if en.takenCordoning && en.kept == "" && !en.uncordon {
+			en.kept, en.unknownCordon = ReasonCordonKept, true
+		}
 		if en.kept == ReasonCordonKept && !en.uncordon && !en.rebootAsked && en.step.State != Done {
 			kept = append(kept, en)
 		}

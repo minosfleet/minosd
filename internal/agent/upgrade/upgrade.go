@@ -600,11 +600,13 @@ type Control struct {
 	// batch of workers that follows is sized on it. nil is the request's
 	// word.
 	Pauses func() Pauses
-	// Taken is asked after a machine was reported rebooting and before it
+	// Taken is asked after a machine was reported cordoning and before its
+	// node is cordoned, and after it was reported rebooting and before it
 	// is asked to reboot: it blocks until a report given after the call
 	// began was taken by whoever follows the run, without a stop. An
-	// error, or a call-off meanwhile, and the machine is not rebooted: it
-	// ends installed and not rebooted. The agent's own pod ends with its
+	// error, or a call-off meanwhile, and the machine is neither cordoned
+	// nor rebooted: it ends installed and not rebooted (failed, for a
+	// Kubernetes request). The agent's own pod ends with its
 	// machine's reboot, so the next session can take the run over only
 	// from a report that says rebooting. nil asks nothing.
 	Taken func(context.Context) error
