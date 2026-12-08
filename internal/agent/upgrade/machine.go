@@ -989,14 +989,16 @@ func (r *run) giveBack() {
 	}
 	// A cordon the session taken over made and did not say the Node of is
 	// kept too, and said; so is one it asked and did not hear the answer
-	// of (cordoning), on a machine this run ended before its own cordon.
+	// of (cordoning), on a machine this run ended before its own cordon;
+	// also when the machine was asked to reboot and did not end done (a
+	// machine done said its own, finishMachine).
 	r.mu.Lock()
 	var kept []*entry
 	for _, en := range r.entries {
 		if en.takenCordoning && en.kept == "" && !en.uncordon {
 			en.kept, en.unknownCordon = ReasonCordonKept, true
 		}
-		if en.kept == ReasonCordonKept && !en.uncordon && !en.rebootAsked && en.step.State != Done {
+		if en.kept == ReasonCordonKept && !en.uncordon && en.step.State != Done {
 			kept = append(kept, en)
 		}
 	}
@@ -1004,12 +1006,10 @@ func (r *run) giveBack() {
 	for _, en := range kept {
 		r.keptCordon(en)
 	}
-	// A Kubernetes machine whose kubelet was tried and that did not end
-	// done keeps its cordon: the kubelet Talos took back, or the one that
-	// may still run, is not known to be healthy. Said, with the command.
-	if r.req.Kind != KindKubernetes {
-		return
-	}
+	// A machine asked to reboot (a Talos upgrade) or whose kubelet was
+	// tried (Kubernetes) and that did not end done keeps its cordon: what
+	// it booted, or the kubelet Talos took back or that may still run, is
+	// not known to be healthy. Said, with the command.
 	r.mu.Lock()
 	type stays struct {
 		addr, name string
@@ -1026,8 +1026,12 @@ func (r *run) giveBack() {
 		}
 	}
 	r.mu.Unlock()
+	what := "the machine was asked to reboot"
+	if r.req.Kind == KindKubernetes {
+		what = "the machine's kubelet was tried"
+	}
 	for _, m := range tried {
-		r.e.cfg.Log.Warn("agent: upgrade: the machine's kubelet was tried and the machine did not end done; its node stays cordoned; uncordon it by hand once checked", "machine", m.addr,
+		r.e.cfg.Log.Warn("agent: upgrade: "+what+" and the machine did not end done; its node stays cordoned; uncordon it by hand once checked", "machine", m.addr,
 			"reason", string(m.why), "command", "kubectl uncordon "+m.name)
 	}
 }

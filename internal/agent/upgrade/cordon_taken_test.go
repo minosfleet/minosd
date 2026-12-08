@@ -78,3 +78,54 @@ func TestACordoningTakenOverAndCalledOffIsSaidKept(t *testing.T) {
 		t.Errorf("the log does not say the cordon stays:\n%s", s)
 	}
 }
+
+// A machine asked to reboot that did not end done keeps its node cordoned,
+// and the run's end says so with the command, in a Talos upgrade as in a
+// Kubernetes one (found by TestTheEngineUnderRandomFaults).
+func TestARebootAskedAndNotDoneSaysTheCordon(t *testing.T) {
+	for name, set := range map[string]func(*fm){
+		"did not reboot": func(m *fm) { m.ignoresBoot = true },
+		"rolled back":    func(m *fm) { m.rollsBack = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(1, 1)
+			set(c.m("10.0.0.10"))
+			var log bytes.Buffer
+			e := engine(t, c, "10.0.1.10", func(cfg *Config) { cfg.Log = slog.New(slog.NewTextHandler(&log, nil)) })
+			rep := e.Run(context.Background(), req(), Control{})
+			if rep.End == "" || !c.cordoned["10.0.0.10"] {
+				t.Fatalf("end %q, cordoned %v: %v", rep.End, c.cordoned, states(rep))
+			}
+			if s := log.String(); !strings.Contains(s, "asked to reboot and the machine did not end done; its node stays cordoned") || !strings.Contains(s, "kubectl uncordon cp-1") {
+				t.Errorf("the log does not say the cordon:\n%s", s)
+			}
+		})
+	}
+}
+
+// A takeover from a cordon the session before did not hear: this run finds
+// the node cordoned, keeps it (not its own), asks the reboot, and the
+// machine rolls back: the cordon is said at the run's end (found by
+// TestTheEngineUnderRandomFaults, seed 247).
+func TestAKeptCordonOfAMachineAskedToRebootIsSaid(t *testing.T) {
+	c := newCluster(1, 1)
+	c.cordoned["10.0.0.10"] = true
+	c.m("10.0.0.10").rollsBack = true
+	r := req()
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Cordoned, Reason: ReasonCordoning, FromVersion: from},
+		{Machine: "10.0.1.10", State: Pending},
+	}
+	var log bytes.Buffer
+	e := engine(t, c, "10.0.1.10", func(cfg *Config) { cfg.Log = slog.New(slog.NewTextHandler(&log, nil)) })
+	rep := e.Run(context.Background(), r, Control{})
+	if got := states(rep)["10.0.0.10"]; !strings.HasPrefix(got, "rolledBackByTalos") {
+		t.Fatalf("the control plane: %s", got)
+	}
+	if len(c.written("uncordon")) != 0 {
+		t.Errorf("uncordoned: %v", c.written("uncordon"))
+	}
+	if s := log.String(); !strings.Contains(s, "the machine's node stays cordoned") || !strings.Contains(s, "machine=10.0.0.10") {
+		t.Errorf("the log does not say the kept cordon:\n%s", s)
+	}
+}
