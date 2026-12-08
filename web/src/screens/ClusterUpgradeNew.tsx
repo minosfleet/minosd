@@ -25,10 +25,13 @@ import { ApiError } from "../api/fetcher";
 import { createUpgradeRequest, getGetUpgradeRequestQueryKey, getGetUpgradeTargetsQueryOptions } from "../api/gen/minosd";
 import type { Cluster, Machine, UpgradeCreateProblem, UpgradeKind, UpgradeProblem, UpgradeTarget, UpgradeTargets, UpgradeTargetsProblem } from "../api/gen/minosd.schemas";
 import { AT_ONCE, canOperate, failure, type AtOnce } from "../lib/applyStart";
-import { plural, utc } from "../lib/format";
+import { ago, plural, utc } from "../lib/format";
+import { hms } from "../lib/apply";
+import { useNow } from "../lib/useNow";
 import {
   byMinor,
   CHECKS,
+  type CheckName,
   checkName,
   checkSays,
   checksLine,
@@ -204,7 +207,7 @@ function Steps({ c }: { c: Cluster }) {
           <>
             {step === "what" && <What c={c} h={h} kind={kind} pick={(k) => go("what", "", k)} next={() => go("version")} />}
             {step === "version" && <Version h={h} kind={kind} targets={targets} to={to} pick={(v) => go("version", v)} back={() => go("what")} next={() => go("checks")} />}
-            {step === "checks" && picked && targets.data && <Checks t={picked} all={targets.data} c={c} h={h} again={() => void targets.refetch()} busy={targets.isFetching} back={() => go("version")} next={() => go("options")} />}
+            {step === "checks" && picked && targets.data && <Checks t={picked} all={targets.data} c={c} h={h} again={() => targets.refetch().then((r) => !r.isError)} back={() => go("version")} next={() => go("options")} />}
             {step === "options" && picked && <OptionsStep c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} set={setOpts} back={() => go("checks")} next={() => go("review")} />}
             {step === "review" && picked && <Review c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} back={() => go("options")} />}
           </>
@@ -359,25 +362,65 @@ function VersionRow({ v, kind, name, on, pick }: { v: UpgradeTarget; kind: Upgra
 
 // ---------------------------------------------------------------- 3. checks
 
-function Checks({ t, all, c, h, again, busy, back, next }: { t: UpgradeTarget; all: UpgradeTargets; c: Cluster; again(): void; busy: boolean; back(): void; next(): void } & H) {
+/** Each check's result, to tell what a second read changed. */
+type Results = Record<string, string>;
+
+/** How long CHECKING stays on the rows at least, so that a quick read is still seen. */
+export const CHECKING_MS = 600;
+
+function Checks({ t, all, c, h, again, back, next }: { t: UpgradeTarget; all: UpgradeTargets; c: Cluster; again(): Promise<boolean>; back(): void; next(): void } & H) {
   const kube = c.observed?.kubernetesVersion ?? "";
   const kind = all.kind;
   const bad = failing(t).length > 0;
+  const now = useNow(1000);
+  // The second read: what the rows said before it, and when it came back.
+  const [checking, setChecking] = useState(false);
+  const [read, setRead] = useState<{ before: Results; report?: string; at: string; ok: boolean } | null>(null);
+  const live = useRef(true);
+  useEffect(() => () => void (live.current = false), []);
+  async function run() {
+    const before: Results = Object.fromEntries(CHECKS.map((k) => [k, t.checks[k].result]));
+    const report = all.observedAt;
+    setChecking(true);
+    setRead(null);
+    const [ok] = await Promise.all([again(), new Promise((r) => setTimeout(r, CHECKING_MS))]);
+    if (live.current) {
+      setChecking(false);
+      setRead({ before, report, at: new Date().toISOString(), ok });
+    }
+  }
+  const changed = read?.ok ? CHECKS.filter((k) => read.before[k] !== t.checks[k].result) : [];
   return (
     <>
       <h2 ref={h} tabIndex={-1}>
         Checks for {kindName(kind)} {t.version}
         {c.observed ? ` on ${plural(c.observed.machines.total, "machine")}` : ""}
       </h2>
+      {all.observedAt && (
+        <p className="fhint">
+          From the agent&apos;s report of {hms(all.observedAt)} ({ago(all.observedAt, now)} ago). The agent checks {kind === "kubernetes" ? "Talos support and the path" : "path, Kubernetes and etcd"} again first.
+        </p>
+      )}
       <table className="t chk" aria-label="Checks">
         <tbody>
           {CHECKS.map((k) => {
             const [word, tone] = resultMark(t.checks[k].result);
+            const was = changed.includes(k) ? resultMark(read?.before[k] ?? "")[0] : "";
             return (
-              <tr key={k}>
-                <td className={`res ${tone}`}>{word}</td>
+              <tr key={k} className={was ? "chg" : undefined}>
+                {checking ? (
+                  <td className="res run">
+                    <span className="spin" aria-hidden="true" />
+                    CHECKING
+                  </td>
+                ) : (
+                  <td className={`res ${tone}`}>{word}</td>
+                )}
                 <th scope="row">{checkName(k, kind)}</th>
-                <td className="wrap">{checkSays(k, t.checks[k], t.version, kind, kube)}</td>
+                <td className="wrap">
+                  {checkSays(k, t.checks[k], t.version, kind, kube)}
+                  {was && <span className="was">was {was}</span>}
+                </td>
               </tr>
             );
           })}
@@ -393,15 +436,13 @@ function Checks({ t, all, c, h, again, busy, back, next }: { t: UpgradeTarget; a
           })}
         </tbody>
       </table>
-      {all.observedAt && (
-        <p className="fhint pad">
-          From the agent&apos;s report of {utc(all.observedAt)}. The agent checks {kind === "kubernetes" ? "Talos support and the path" : "path, Kubernetes and etcd"} again before it starts.
-        </p>
-      )}
       <div className="wzf">
-        <button type="button" className="btn sm" disabled={busy} onClick={again}>
-          Run checks again
+        <button type="button" className="btn sm" disabled={checking} onClick={() => void run()}>
+          {checking ? "Checking…" : "Run checks again"}
         </button>
+        <span className="resline" role="status">
+          {read && againWords(read, all.observedAt, changed, kind)}
+        </span>
         <span className="sp" />
         <button type="button" className="btn" onClick={back}>
           Back
@@ -412,6 +453,18 @@ function Checks({ t, all, c, h, again, busy, back, next }: { t: UpgradeTarget; a
       </div>
     </>
   );
+}
+
+/** What a second read of the checks found, said beside its button. */
+export function againWords(read: { report?: string; at: string; ok: boolean }, report: string | undefined, changed: CheckName[], kind: UpgradeKind): string {
+  const at = `Checked again at ${hms(read.at)}`;
+  if (!read.ok) {
+    return `${at}: the hub did not answer; the rows are from before.`;
+  }
+  if (changed.length > 0) {
+    return `${at}: ${changed.length} changed, ${changed.map((k) => checkName(k, kind)).join(", ")}.`;
+  }
+  return report && report !== read.report ? `${at}: a newer report, nothing changed.` : `${at}: nothing changed since the report of ${hms(report)}.`;
 }
 
 // ---------------------------------------------------------------- 4. options

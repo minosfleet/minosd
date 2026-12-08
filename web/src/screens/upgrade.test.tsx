@@ -267,9 +267,34 @@ describe("the wizard", () => {
       "AGENTInstaller and signatureChecked by the agent before any machine changes.",
       "AGENTDisruption budgetsA disruption budget stops the drain on its machine.",
     ]);
+    // The report: its time of day and its age.
+    expect(screen.getByText(/^From the agent's report of \d\d:\d\d:\d\d \([^)]+ ago\)\./)).toBeTruthy();
+
+    // A second read that finds etcd healthy now: the rows say CHECKING while it runs, then the row it changed is marked.
     const before = targetReads;
+    targets = () => json(200, { ...baseTargets, versions: [{ ...baseTargets.versions[1], checks }] });
     next("Run checks again");
+    expect(screen.getByRole("button", { name: "Checking…" })).toHaveProperty("disabled", true);
+    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["CHECKING", "CHECKING", "CHECKING", "CHECKING", "CHECKING", "AGENT", "AGENT"]);
     await waitFor(() => expect(targetReads).toBe(before + 1));
+    const status = await screen.findByText(/^Checked again at \d\d:\d\d:\d\d: 1 changed, etcd\.$/, {}, { timeout: 3000 });
+    expect(status.getAttribute("role")).toBe("status");
+    const etcd = [...table.querySelectorAll("tr")].find((r) => r.querySelector("th")?.textContent === "etcd");
+    expect(etcd?.className).toBe("chg");
+    expect(etcd?.querySelector("td.res")?.textContent).toBe("PASS");
+    expect(etcd?.querySelector(".was")?.textContent).toBe("was WARN");
+    expect(table.querySelectorAll("tr.chg")).toHaveLength(1);
+
+    // Again with nothing new: said so, and no row is marked.
+    next("Run checks again");
+    await screen.findByText(/^Checked again at \d\d:\d\d:\d\d: nothing changed since the report of \d\d:\d\d:\d\d\.$/, {}, { timeout: 3000 });
+    expect(table.querySelectorAll("tr.chg")).toHaveLength(0);
+
+    // The hub does not answer: said, the rows stay.
+    targets = () => json(500, { title: "down" });
+    next("Run checks again");
+    await screen.findByText(/^Checked again at \d\d:\d\d:\d\d: the hub did not answer; the rows are from before\.$/, {}, { timeout: 3000 });
+    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["PASS", "PASS", "PASS", "PASS", "PASS", "AGENT", "AGENT"]);
   });
 
   it("Options and Review: chosen machines, no drain, batches, a pause; the plan in order; Start sends that body with a key and opens the request", async () => {
