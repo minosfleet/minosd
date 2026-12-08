@@ -32,16 +32,13 @@ func TestTheGateIsReadAgainAfterTheHubTakesTheReport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCluster(3, 1)
 			var once sync.Once
-			taken := func(context.Context) error {
-				// The first report taken is the first control plane's
-				// rebooting: another member falls ill while it waits.
-				once.Do(func() {
-					c.mu.Lock()
-					tc.ill(c.m("10.0.0.11"))
-					c.mu.Unlock()
-				})
+			// The first wait after a cordon is the first control plane's
+			// rebooting: another member falls ill while it waits (takenLog
+			// answers with c.mu held).
+			taken := takenLog(c, func() error {
+				once.Do(func() { tc.ill(c.m("10.0.0.11")) })
 				return nil
-			}
+			})
 			rep := engine(t, c, "10.0.1.10").Run(context.Background(), req(), Control{Taken: taken})
 			if got := states(rep)["10.0.0.10"]; got != tc.want || rep.End != EndGateFailed || len(c.written("reboot")) != 0 {
 				t.Errorf("the control plane: %s, ended %q, reboots %v", got, rep.End, c.written("reboot"))
@@ -204,7 +201,7 @@ func TestACallOffDuringTheSecondGateIsACallOff(t *testing.T) {
 			return open(octx)
 		}
 	})
-	rep := e.Run(ctx, req(), Control{Taken: func(context.Context) error { taken.Store(true); return nil }})
+	rep := e.Run(ctx, req(), Control{Taken: takenLog(c, func() error { taken.Store(true); return nil })})
 	if got := states(rep)["10.0.0.10"]; got != "installedNotRebooted/canceled" || len(c.written("reboot")) != 0 {
 		t.Errorf("the control plane: %s, ended %q, reboots %v", got, rep.End, c.written("reboot"))
 	}

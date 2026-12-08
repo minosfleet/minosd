@@ -1016,11 +1016,11 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
   const t = (cmd: string) => (addr ? [`talosctl -n ${addr} ${cmd}`] : []);
   const n = node(hostname);
   // A machine asked to reboot that did not end done keeps its node cordoned
-  // (the agent's log says so too); "reboot" is also the word of a reboot
-  // Talos refused every time, whose node was given back: "may".
+  // (the agent's log says so too): "may", because a node that was never
+  // cordoned (the cluster's only schedulable one) ends the same way.
   const uncordon = n ? [`kubectl uncordon ${n}`] : [];
   if (m.state === "installedNotRebooted") {
-    const asked = drained && (m.reason === "rebootNotSeen" || m.reason === "reboot");
+    const asked = drained && m.reason === "rebootNotSeen";
     return {
       says: `${to} is installed and boots at the machine's next reboot. Reboot it now, or roll back to stay on ${m.fromVersion ?? "its version"} (that reboots it too).${asked ? " Its node may still be cordoned: uncordon it once it runs the version you want." : ""}`,
       commands: [...t("reboot"), ...t("rollback"), ...(asked ? uncordon : [])],
@@ -1028,9 +1028,14 @@ export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string |
   }
   if (m.state === "rolledBackByTalos") {
     return {
-      says: `Talos booted ${m.fromVersion ?? "the previous version"} again: nothing to undo. Its kernel log says why ${to} did not stay.${drained ? " Its node stays cordoned until you give it back." : ""}`,
+      says: `Talos booted ${m.fromVersion ?? "the previous version"} again: nothing to undo. Its kernel log says why ${to} did not stay.${drained ? " Its node may still be cordoned: give it back once you have checked it." : ""}`,
       commands: [...t("version"), ...t("dmesg"), ...(drained ? uncordon : [])],
     };
+  }
+  if (drained && m.state === "failed" && (m.reason === "gatesFailed" || m.reason === "machineNotBack" || m.reason === "versionUnexpected")) {
+    // Asked to reboot (or its kubelet tried) and not healthy after it: the
+    // agent keeps the node cordoned.
+    return { says: "Its node may still be cordoned: give it back once the machine is healthy.", commands: n ? [`kubectl get node ${n}`, `kubectl uncordon ${n}`] : [] };
   }
   if (m.reason === "cordonKept") {
     // The agent cannot tell whether the cordon is the request's: an earlier

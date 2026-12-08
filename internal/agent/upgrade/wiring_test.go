@@ -177,11 +177,14 @@ func TestNothingChangesAfterTheFence(t *testing.T) {
 		fence, cut := context.WithCancel(context.Background())
 		ctx, cancel := context.WithCancel(fence)
 		defer cancel()
-		ctl := Control{Fence: fence, Taken: func(context.Context) error {
+		ctl := Control{Fence: fence, Taken: takenLog(c, func() error {
 			cut()
 			return errors.New("fenced")
-		}}
+		})}
 		engine(t, c, "10.0.1.10").Run(ctx, req(), ctl)
+		if got := c.written("cordon"); len(got) != 1 {
+			t.Fatalf("the fence was not cut after the cordon: cordons %v", got)
+		}
 		if got := c.written("reboot"); len(got) != 0 {
 			t.Errorf("rebooted after the fence: %v", got)
 		}
@@ -286,8 +289,11 @@ func TestLiveIsReadBeforeEveryChange(t *testing.T) {
 	c := newCluster(1, 1)
 	var live atomic.Bool
 	live.Store(true)
-	ctl := Control{Live: live.Load, Taken: func(context.Context) error { live.Store(false); return nil }}
+	ctl := Control{Live: live.Load, Taken: takenLog(c, func() error { live.Store(false); return nil })}
 	engine(t, c, "10.0.1.10").Run(context.Background(), req(), ctl)
+	if got := c.written("cordon"); len(got) != 1 {
+		t.Fatalf("the deadline passed before the cordon: cordons %v", got)
+	}
 	if got := c.written("reboot"); len(got) != 0 {
 		t.Errorf("rebooted past the deadline: %v", got)
 	}

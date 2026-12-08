@@ -42,6 +42,10 @@ type entry struct {
 	// the machine's step: the answer to its cordon was not heard, so a
 	// node found cordoned may be the request's or someone else's.
 	takenCordoning bool
+	// cordonDecided says that this run's own cordon call answered and
+	// decided whose the node's cordon is; a cordoning taken over is then
+	// no longer unknown.
+	cordonDecided bool
 	// unknownCordon says that the run took the node as kept cordoned
 	// (cordonKept) after such a step: it leaves it cordoned, and the run
 	// pauses with it at no step's boundary.

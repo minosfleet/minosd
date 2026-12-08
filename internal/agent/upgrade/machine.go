@@ -892,6 +892,7 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 	// when it is the same Node, by its UID. One the run cordons now is the
 	// run's, with the UID of the Node it marked.
 	who := ReasonCordonedBefore
+	en.cordonDecided = true
 	switch {
 	case !already || (en.takenCordonedByRun && en.nodeUID != "" && uid == en.nodeUID):
 		en.uncordon, en.nodeUID, en.kept, who = true, uid, "", ReasonCordonedByRun
@@ -995,7 +996,7 @@ func (r *run) giveBack() {
 	r.mu.Lock()
 	var kept []*entry
 	for _, en := range r.entries {
-		if en.takenCordoning && en.kept == "" && !en.uncordon {
+		if en.takenCordoning && !en.cordonDecided && en.kept == "" && !en.uncordon {
 			en.kept, en.unknownCordon = ReasonCordonKept, true
 		}
 		if en.kept == ReasonCordonKept && !en.uncordon && en.step.State != Done {
