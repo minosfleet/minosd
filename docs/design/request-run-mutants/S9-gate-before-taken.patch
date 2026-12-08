@@ -1,0 +1,11 @@
+--- a/request_run.tla	2026-12-08 09:26:50
++++ b/request_run.tla	2026-12-08 09:26:50
+@@ -201,7 +201,7 @@
+     /\ UNCHANGED <<lease, epoch, fence, phase, loc, rev, want, asked, calls, inh, offSeen, tgen, cb, gate, node, hub, hist>>
+ 
+ \* The gates read right before the call (one step with it).
+-GatesNow(e, m) == m \notin CPs \/ OthersOK(m)
++GatesNow(e, m) == m \notin CPs \/ gate[e]
+ 
+ \* The call: answered, its answer lost (the machine took it, or did not), or
+ \* refused. A refused call may be made once more; a call whose answer was

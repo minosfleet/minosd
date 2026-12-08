@@ -1,0 +1,13 @@
+--- a/request_run.tla	2026-12-08 09:26:50
++++ b/request_run.tla	2026-12-08 09:26:50
+@@ -235,9 +235,8 @@
+     /\ Acting(e) /\ fence[e] /\ loc[e][m] = "rebooting" /\ taken[e] /\ ~inh[e] /\ ~asked[e]
+     /\ (calls[e] = 2 \/ (m \in CPs /\ ~OthersOK(m)))
+     /\ loc' = [loc EXCEPT ![e] = new]
+-    /\ cord' = [cord EXCEPT ![m] = FALSE]
+     /\ Send(e, new, "running") /\ Late(e)
+-    /\ UNCHANGED <<lease, epoch, fence, phase, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
++    /\ UNCHANGED <<lease, epoch, fence, phase, want, taken, asked, calls, inh, offSeen, tgen, cb, gate, cord, ver, up, health, reboots, faults, hubSess, hubRev, hubCk, hubState, calledOff, badReboot, back, staleCut>>
+ 
+ \* The run is called off before anything was asked of the machine: it is
+ \* skipped, its node given back.

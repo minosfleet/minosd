@@ -1,0 +1,11 @@
+--- a/request_run.tla	2026-12-08 09:26:50
++++ b/request_run.tla	2026-12-08 09:26:50
+@@ -321,7 +321,7 @@
+ 
+ \* The hub takes a report of the session it follows only when its revision
+ \* is newer than the last it took; taking one renews the session's timer.
+-Accepts(msg) == msg.e = hubSess /\ msg.rev > hubRev /\ hubState \notin HubFinal
++Accepts(msg) == msg.e = hubSess /\ hubState \notin HubFinal
+ Deliver(msg) ==
+     /\ msg \in net
+     /\ net' = net \ {msg}
