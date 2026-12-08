@@ -209,7 +209,10 @@ const CordonLeft = "**Left by a stopped upgrade, in the manage mode only; stays 
 	"(the agent's log says so), when the cordon's answer was not heard before the agent's session ended (`cordoning`: " +
 	"a takeover does not know who cordoned it, and leaves it), when the agent lost its rights during the drain " +
 	"(`minosctl manage off`), or when a run lost its session or Lease and no later session took the request over " +
-	"(the request then ends `agentLost`). After an upgrade request of kind kubernetes, the node of a machine whose " +
+	"(the request then ends `agentLost`). After a Talos upgrade, the node of a machine asked to reboot stays cordoned " +
+	"when the machine did not end done (`rolledBackByTalos`, `rebootNotSeen`, `machineNotBack`, `versionUnexpected`, " +
+	"`gatesFailed`, or a request stopped after the reboot): what it booted is not known to be healthy, and the agent's " +
+	"log says so with the command. After an upgrade request of kind kubernetes, the node of a machine whose " +
 	"kubelet was tried stays cordoned when the machine did not end done (`tryRolledBack`, `rolledBackEarly`, `rollbackUnconfirmed`, `rollbackNotSeen`, or a request " +
 	"stopped after the try): the kubelet is not known to be healthy, and the agent's log says so with the command. A node an agent of an earlier release cordoned in a run that an agent of " +
 	"this release took over also stays cordoned, whatever the request's end: the step says `cordonKept` when the " +

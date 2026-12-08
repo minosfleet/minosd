@@ -23,6 +23,12 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- The agent cordons a machine's node only once the hub has taken the
+  report that says so, so a session that ends in between leaves no
+  cordon the next one cannot name. A machine asked to reboot in a Talos
+  upgrade that does not end done keeps its node cordoned and says so in
+  the agent's log with the command; the console says the node may still
+  be cordoned.
 - The agent's log no longer says an upgrade request ended (canceled)
   when its session stopped the run at a fence; it says so, and the next
   session takes the request over.
