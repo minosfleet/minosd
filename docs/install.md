@@ -1,7 +1,9 @@
 # Installing the hub
 
-The hub is one static binary: in Kubernetes with the Helm chart (the main
-way), on one machine under systemd, or in a container. Every setting is in
+The hub is one static binary: on one machine under systemd, in a
+container, or in Kubernetes with the Helm chart. To try it from an empty
+machine, with a provider and a test cluster, start with the
+[quickstart](quickstart.md). Every setting is in
 [the hub](hub.md). Each release publishes:
 
 | What | Where |
@@ -25,108 +27,6 @@ To verify a release, see [releases](release.md).
 - An address and port for the agent link, with no TLS-ending proxy.
 - Outbound HTTPS to the provider, `ghcr.io` (or a mirror) and
   `factory.talos.dev`.
-
-## The Helm chart
-
-One Deployment, Services for the API (8080), the agent link (8443) and
-the ops port (9090: health and metrics), a claim, a ServiceAccount without
-a token and a NetworkPolicy. Kubernetes 1.34 or later.
-
-```yaml
-# values.yaml
-hub:
-  publicURL: https://minosd.example.com
-  link:
-    publicAddress: minosd-link.example.com:8443   # where agents reach the link
-  oidc:
-    issuer: https://idp.example.com
-    clientID: minosd
-    clientSecret:
-      existingSecret: minosd-oidc   # leave out for a public client
-  bootstrapAdminSubject: "<your subject>"   # see "The first admin"
-```
-
-```sh
-kubectl create namespace minosd
-kubectl -n minosd create secret generic minosd-oidc --from-file=client-secret=./client-secret
-pulled=$(helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z 2>&1)
-grep -qx 'Digest: sha256:<the chart digest in the release notes>' <<<"$pulled" || exit 1
-# verify that digest and the hub's image: docs/release.md
-helm install minosd ./minosd-X.Y.Z.tgz -n minosd -f values.yaml
-```
-
-- Install the file you verified, not the tag again.
-- Not into `minosd-system`: `minosctl attach` puts the agent there.
-- Upgrade with `--reset-then-reuse-values`; `--reuse-values` keeps old
-  image digests.
-
-| Value | What it does |
-|---|---|
-| `hub.publicTLSTrusted` / `hub.publicTLSPin` | The proxy's certificate is publicly trusted, or its pin. Attach links need one. |
-| `hub.oidc.scopes`, `groupsClaim`, `caConfigMap` | Scopes, the groups claim, the provider's private CA. |
-| `hub.tls.existingSecret` | Certificate and key, when the hub ends TLS itself. |
-| `image.repository`, `hub.agentRegistry` | Mirrors of the hub's image and of the agents' registry. |
-| `hub.agentImage`, `hub.agentManageImage` | Override the agent images, by digest. Leave empty normally. |
-| `store.type` | `sqlite` (default) or `postgres`. |
-| `persistence.*` | The claim (1Gi), `existingClaim`, `keepOnUninstall` (on). |
-| `service.link.*` | How the link is published (load balancer, node port). |
-
-The chart takes no secret as a value: secrets come from Secrets you make,
-mounted as files. The pod meets the "restricted" Pod Security Standard.
-Use a block volume, not NFS: SQLite's write-ahead log fails there.
-
-### PostgreSQL
-
-`store.type: postgres` runs the hub on your database. Give it its own
-database and a user that is not a superuser:
-
-```yaml
-store:
-  type: postgres
-  postgres:
-    host: db.example.com        # one host, required
-    database: minosd
-    user: minosd
-    existingSecret:
-      name: minosd-db           # in the release namespace
-      passwordKey: password
-    sslMode: verify-full        # the default
-    ca:
-      configMap: { name: db-ca, key: ca.crt }   # if not publicly trusted
-```
-
-- CloudNativePG: copy its `<cluster>-app` Secret into the namespace with
-  `userKey: username`; its `<cluster>-ca` goes under `ca.secret`.
-- A new password needs `kubectl rollout restart`.
-- A SQLite store cannot be moved here. Database backups are yours.
-- `roles` can run `api` and `worker` apart with replicas; the agent link
-  always runs one.
-
-### The link CA
-
-`link-ca.crt` and `link-ca.key` on the data volume, made at the first
-start. The hub refuses a key that is a link, another user's or
-group-readable, so a Secret cannot hold it. The volume holds the fleet's
-key: treat its snapshots so.
-
-- `minosctl link-ca --out ca.pem` saves the certificate for
-  `minosctl attach --apply --hub-ca-file`. The key is never served.
-- "mode 0600 or stricter" after a restore: `chmod 600 link-ca.key` from a
-  pod mounting the claim as user 65532 without an `fsGroup`.
-
-### Exposing the hub
-
-The chart makes no Ingress. Put yours in front of port 8080, ending TLS
-and passing `text/event-stream` unbuffered, and set `hub.publicURL`.
-
-The agent link must reach the hub with TLS intact: the hub ends it with
-its own CA and reads the agent's client certificate. Publish the Service
-`<release>-link` (`service.link`), or a TCP pass-through, and set
-`hub.link.publicAddress` to what agents dial.
-
-The NetworkPolicy lets the hub out only to DNS and TCP 443. A provider on
-another port needs `networkPolicy.egress`, which replaces the defaults:
-keep DNS in it.
 
 ## One machine
 
@@ -229,6 +129,109 @@ docker run --read-only --tmpfs /tmp --user 65532:65532 \
 
 Set the store and link CA paths: the defaults are on the read-only root.
 Take the digest from the release notes.
+
+## The Helm chart
+
+For production in Kubernetes, and the way to high availability with
+PostgreSQL. One Deployment, Services for the API (8080), the agent link (8443) and
+the ops port (9090: health and metrics), a claim, a ServiceAccount without
+a token and a NetworkPolicy. Kubernetes 1.34 or later.
+
+```yaml
+# values.yaml
+hub:
+  publicURL: https://minosd.example.com
+  link:
+    publicAddress: minosd-link.example.com:8443   # where agents reach the link
+  oidc:
+    issuer: https://idp.example.com
+    clientID: minosd
+    clientSecret:
+      existingSecret: minosd-oidc   # leave out for a public client
+  bootstrapAdminSubject: "<your subject>"   # see "The first admin"
+```
+
+```sh
+kubectl create namespace minosd
+kubectl -n minosd create secret generic minosd-oidc --from-file=client-secret=./client-secret
+pulled=$(helm pull oci://ghcr.io/minosfleet/charts/minosd --version X.Y.Z 2>&1)
+grep -qx 'Digest: sha256:<the chart digest in the release notes>' <<<"$pulled" || exit 1
+# verify that digest and the hub's image: docs/release.md
+helm install minosd ./minosd-X.Y.Z.tgz -n minosd -f values.yaml
+```
+
+- Install the file you verified, not the tag again.
+- Not into `minosd-system`: `minosctl attach` puts the agent there.
+- Upgrade with `--reset-then-reuse-values`; `--reuse-values` keeps old
+  image digests.
+
+| Value | What it does |
+|---|---|
+| `hub.publicTLSTrusted` / `hub.publicTLSPin` | The proxy's certificate is publicly trusted, or its pin. Attach links need one. |
+| `hub.oidc.scopes`, `groupsClaim`, `caConfigMap` | Scopes, the groups claim, the provider's private CA. |
+| `hub.tls.existingSecret` | Certificate and key, when the hub ends TLS itself. |
+| `image.repository`, `hub.agentRegistry` | Mirrors of the hub's image and of the agents' registry. |
+| `hub.agentImage`, `hub.agentManageImage` | Override the agent images, by digest. Leave empty normally. |
+| `store.type` | `sqlite` (default) or `postgres`. |
+| `persistence.*` | The claim (1Gi), `existingClaim`, `keepOnUninstall` (on). |
+| `service.link.*` | How the link is published (load balancer, node port). |
+
+The chart takes no secret as a value: secrets come from Secrets you make,
+mounted as files. The pod meets the "restricted" Pod Security Standard.
+Use a block volume, not NFS: SQLite's write-ahead log fails there.
+
+### PostgreSQL
+
+`store.type: postgres` runs the hub on your database. Give it its own
+database and a user that is not a superuser:
+
+```yaml
+store:
+  type: postgres
+  postgres:
+    host: db.example.com        # one host, required
+    database: minosd
+    user: minosd
+    existingSecret:
+      name: minosd-db           # in the release namespace
+      passwordKey: password
+    sslMode: verify-full        # the default
+    ca:
+      configMap: { name: db-ca, key: ca.crt }   # if not publicly trusted
+```
+
+- CloudNativePG: copy its `<cluster>-app` Secret into the namespace with
+  `userKey: username`; its `<cluster>-ca` goes under `ca.secret`.
+- A new password needs `kubectl rollout restart`.
+- A SQLite store cannot be moved here. Database backups are yours.
+- `roles` can run `api` and `worker` apart with replicas; the agent link
+  always runs one.
+
+### The link CA
+
+`link-ca.crt` and `link-ca.key` on the data volume, made at the first
+start. The hub refuses a key that is a link, another user's or
+group-readable, so a Secret cannot hold it. The volume holds the fleet's
+key: treat its snapshots so.
+
+- `minosctl link-ca --out ca.pem` saves the certificate for
+  `minosctl attach --apply --hub-ca-file`. The key is never served.
+- "mode 0600 or stricter" after a restore: `chmod 600 link-ca.key` from a
+  pod mounting the claim as user 65532 without an `fsGroup`.
+
+### Exposing the hub
+
+The chart makes no Ingress. Put yours in front of port 8080, ending TLS
+and passing `text/event-stream` unbuffered, and set `hub.publicURL`.
+
+The agent link must reach the hub with TLS intact: the hub ends it with
+its own CA and reads the agent's client certificate. Publish the Service
+`<release>-link` (`service.link`), or a TCP pass-through, and set
+`hub.link.publicAddress` to what agents dial.
+
+The NetworkPolicy lets the hub out only to DNS and TCP 443. A provider on
+another port needs `networkPolicy.egress`, which replaces the defaults:
+keep DNS in it.
 
 ## Set up sign-in
 

@@ -696,6 +696,9 @@ auth-keycloak-test:
 #                            docs/install.md says, under systemd in a container,
 #                            and check /readyz, its sandbox, a backup, a restart
 #                            and a stop (needs Docker; not part of make check)
+#   make quickstart-test     docs/quickstart.md as written, in a privileged
+#                            Ubuntu container with its own Docker (not part of
+#                            make check)
 #   make image-build         build the image of cmd/minosd for linux/amd64 and
 #                            linux/arm64 with ko into tmp/_image/oci, an OCI
 #                            layout; nothing is pushed
@@ -828,6 +831,15 @@ chart-test-stand: $(HELM) $(KO) web-build
 # binary, such as a release's, instead of one built from the tree.
 vm-test:
 	build/vm/unit-test.sh $(VM_BINARY)
+
+# docs/quickstart.md run as written, with the release it names, on a clean
+# Ubuntu 24.04 with systemd and its own Docker, in a privileged container
+# (build/quickstart/test.sh): the hub, Dex, Caddy, a sign-in, a test Talos
+# cluster attached, then removed. Needs Docker, --privileged and outbound
+# HTTPS; not part of make check.
+.PHONY: quickstart-test
+quickstart-test:
+	build/quickstart/test.sh
 
 # $(call ko-build,NAME): build the image into the OCI layout
 # $(IMAGE_WORK)/NAME, emptied first, and write its digest to

@@ -24,6 +24,7 @@ var Caps = map[string]int{
 	"docs/hub.md":                                2750,  // 2288 words
 	"docs/install.md":                            2500,  // 2054 words
 	"docs/limits.md":                             1400,  // 1149 words
+	"docs/quickstart.md":                         1700,  // 1408 words
 	"docs/manage.md":                             2750,  // 2263 words
 	"docs/release.md":                            600,   // 468 words
 	"internal/intent/validate/schemas/README.md": 200,   // 153 words
