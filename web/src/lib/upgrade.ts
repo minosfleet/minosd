@@ -1014,16 +1014,24 @@ function node(s: string | undefined): string | undefined {
 export function leftOn(m: MachineUpgradeProgress, to: string, hostname: string | undefined, ended: boolean, drained = false): { says: string; commands: string[] } | undefined {
   const addr = node(m.machine);
   const t = (cmd: string) => (addr ? [`talosctl -n ${addr} ${cmd}`] : []);
+  const n = node(hostname);
+  // A machine asked to reboot that did not end done keeps its node cordoned
+  // (the agent's log says so too); "reboot" is also the word of a reboot
+  // Talos refused every time, whose node was given back: "may".
+  const uncordon = n ? [`kubectl uncordon ${n}`] : [];
   if (m.state === "installedNotRebooted") {
+    const asked = drained && (m.reason === "rebootNotSeen" || m.reason === "reboot");
     return {
-      says: `${to} is installed and boots at the machine's next reboot. Reboot it now, or roll back to stay on ${m.fromVersion ?? "its version"} (that reboots it too).`,
-      commands: [...t("reboot"), ...t("rollback")],
+      says: `${to} is installed and boots at the machine's next reboot. Reboot it now, or roll back to stay on ${m.fromVersion ?? "its version"} (that reboots it too).${asked ? " Its node may still be cordoned: uncordon it once it runs the version you want." : ""}`,
+      commands: [...t("reboot"), ...t("rollback"), ...(asked ? uncordon : [])],
     };
   }
   if (m.state === "rolledBackByTalos") {
-    return { says: `Talos booted ${m.fromVersion ?? "the previous version"} again: nothing to undo. Its kernel log says why ${to} did not stay.`, commands: [...t("version"), ...t("dmesg")] };
+    return {
+      says: `Talos booted ${m.fromVersion ?? "the previous version"} again: nothing to undo. Its kernel log says why ${to} did not stay.${drained ? " Its node stays cordoned until you give it back." : ""}`,
+      commands: [...t("version"), ...t("dmesg"), ...(drained ? uncordon : [])],
+    };
   }
-  const n = node(hostname);
   if (m.reason === "cordonKept") {
     // The agent cannot tell whether the cordon is the request's: an earlier
     // session did not hear its answer, an agent of an earlier release did
