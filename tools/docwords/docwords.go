@@ -7,9 +7,7 @@
 // space, markup included. The attach inventory that docs/attach.md carries
 // between its generated markers is not counted: its size follows the code.
 //
-// ADRs: one written after the documentation was cut (a number above
-// lastLongADR) is held to adrCap; the older ones are held to their own size
-// until they are shortened.
+// ADRs are held to adrCap, whatever their number.
 package docwords
 
 import (
@@ -17,7 +15,6 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -56,7 +53,7 @@ func (p Problem) String() string {
 }
 
 // Check walks fsys and returns the files it counted and the problems.
-func Check(fsys fs.FS, caps map[string]int, adrCaps map[string]int, adrCap, lastLongADR int) (files []string, problems []Problem, err error) {
+func Check(fsys fs.FS, caps map[string]int, adrCap int) (files []string, problems []Problem, err error) {
 	err = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -77,13 +74,8 @@ func Check(fsys fs.FS, caps map[string]int, adrCaps map[string]int, adrCap, last
 		files = append(files, p)
 		n := Count(string(raw))
 		limit, ok := caps[p]
-		if m := adrName.FindStringSubmatch(p); m != nil && !ok {
-			num, _ := strconv.Atoi(m[1])
-			if num > lastLongADR {
-				limit, ok = adrCap, true
-			} else {
-				limit, ok = adrCaps[p]
-			}
+		if adrName.MatchString(p) && !ok {
+			limit, ok = adrCap, true
 		}
 		if !ok || n > limit {
 			problems = append(problems, Problem{File: p, Words: n, Cap: limit})

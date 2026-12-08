@@ -355,7 +355,7 @@ docs-links:
 	go test -count=1 ./tools/doclinks
 
 # docs-words: fail when a Markdown file of the repository is over its word
-# cap or has none (tools/docwords/caps.go; ADRs after the cut: 360 words).
+# cap or has none (tools/docwords/caps.go; every ADR: 360 words).
 # The generated attach inventory and CHANGELOG.md are not counted.
 docs-words:
 	go test -count=1 ./tools/docwords

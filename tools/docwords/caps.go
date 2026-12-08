@@ -12,7 +12,7 @@ var Caps = map[string]int{
 	"api/README.md":                              400,   // 297 words
 	"api/baseline/accepted-breaks.md":            350,   // 291 words
 	"deploy/helm/minosd/README.md":               1650,  // 1361 words
-	"docs/adr/README.md":                         5700,  // 4713 words
+	"docs/adr/README.md":                         3700,  // 3051 words
 	"docs/agent.md":                              50,    // 8 words
 	"docs/attach.md":                             2400,  // 1981 words
 	"docs/brand/README.md":                       300,   // 246 words
