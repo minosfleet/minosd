@@ -25,7 +25,7 @@ CONSTANTS
     PeerFaults,   \* how many times a control plane may go unhealthy
     LostReplies,  \* how many answers to a disruptive call may be lost
     Refusals,     \* how many disruptive calls may be refused
-    Late          \* how many reports may reach the hub after a newer one
+    LateReports   \* how many reports may reach the hub after a newer one
 
 Machines == {Order[i] : i \in 1..Len(Order)}
 None == "none"
@@ -360,13 +360,13 @@ Boots(m) ==
 
 \* The hub takes a report of the session it follows only when its revision
 \* is newer than the last it took; taking one renews the session's timer.
-\* A session's reports arrive in the order sent, but for Late of them that
+\* A session's reports arrive in the order sent, but for LateReports of them that
 \* overtake an older one still in flight (which then arrives late).
 Accepts(msg) == msg.e = hubSess /\ msg.rev > hubRev /\ hubState \notin HubFinal
 Oldest(msg) == \A o \in net : o.e = msg.e => o.rev >= msg.rev
 Deliver(msg) ==
     /\ msg \in net
-    /\ Oldest(msg) \/ faults.late < Late
+    /\ Oldest(msg) \/ faults.late < LateReports
     /\ faults' = IF Oldest(msg) THEN faults ELSE [faults EXCEPT !.late = @ + 1]
     /\ net' = net \ {msg}
     /\ IF Accepts(msg)
