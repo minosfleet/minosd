@@ -10,6 +10,9 @@
 #                                  must end with TLC exit 12 (an invariant
 #                                  violated), for the invariant its row names
 #
+# REQUEST_RUN_ROWS (make ROWS=a,b), names separated by commas, keeps only
+# those rows, and skips the checks that every file and invariant has a row.
+#
 # It refuses to pass on nothing: an empty table, a configuration file no row
 # lists, a patch no row uses, an invariant of the model no mutant breaks,
 # or a patch that does not apply or changes nothing all fail.
@@ -32,7 +35,10 @@ cleanup() {
 trap 'cleanup; exit 130' INT TERM
 
 # rows FILE: the table's rows without comments and blank lines.
-rows() { grep -v '^#' "$1" | grep -v '^[[:space:]]*$'; }
+rows() {
+  grep -v '^#' "$1" | grep -v '^[[:space:]]*$' |
+    if [ -n "${REQUEST_RUN_ROWS:-}" ]; then grep -E "^($(echo "$REQUEST_RUN_ROWS" | tr ',' '|'))\|"; else cat; fi
+}
 
 # tlc DIR CFG: run TLC on DIR/MCrequest_run.tla with DIR/CFG.
 tlc() {
@@ -63,8 +69,9 @@ fail=0
 case "${1:-}" in
 configs)
   table=$(rows "$here/request-run-configs.tsv")
+  if [ -z "$table" ] && [ -n "${REQUEST_RUN_ROWS:-}" ]; then echo "skip  no row of request-run-configs.tsv is in ROWS"; exit 0; fi
   [ -n "$table" ] || { echo "FAIL  request-run-configs.tsv has no row"; exit 1; }
-  for c in "$here"/MCrequest_run.*.cfg; do
+  [ -n "${REQUEST_RUN_ROWS:-}" ] || for c in "$here"/MCrequest_run.*.cfg; do
     echo "$table" | cut -d'|' -f2 | grep -qxF "$(basename "$c")" || { echo "FAIL  $(basename "$c") is listed by no row"; fail=1; }
   done
   while IFS='|' read -r name cfg what; do
@@ -80,11 +87,12 @@ configs)
   ;;
 mutants)
   table=$(rows "$here/request-run-mutants/mutants.tsv")
+  if [ -z "$table" ] && [ -n "${REQUEST_RUN_ROWS:-}" ]; then echo "skip  no row of mutants.tsv is in ROWS"; exit 0; fi
   [ -n "$table" ] || { echo "FAIL  mutants.tsv has no row"; exit 1; }
-  for p in "$here"/request-run-mutants/*.patch; do
+  [ -n "${REQUEST_RUN_ROWS:-}" ] || for p in "$here"/request-run-mutants/*.patch; do
     echo "$table" | cut -d'|' -f1 | grep -qxF "$(basename "$p" .patch)" || { echo "FAIL  $(basename "$p") is used by no row"; fail=1; }
   done
-  for inv in $(grep -oE '^R[0-9]+ ==' "$here/request_run.tla" | cut -d' ' -f1); do
+  [ -n "${REQUEST_RUN_ROWS:-}" ] || for inv in $(grep -oE '^R[0-9]+ ==' "$here/request_run.tla" | cut -d' ' -f1); do
     echo "$table" | cut -d'|' -f3 | grep -qxF "$inv" || { echo "FAIL  no mutant breaks $inv"; fail=1; }
   done
   while IFS='|' read -r name cfg inv what; do

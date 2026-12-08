@@ -35,6 +35,17 @@ with a reboot, and the model states that limit instead of hiding it.
 | R7 | While paused, nothing is in flight and nothing is cordoned but what is said kept. |
 | R8 | The timer cuts the fence only for its current generation. |
 
+## Bounds
+
+Two control planes (each is cordoned, drained and rebooted as a worker
+is, and the gate of one reads the other), two sessions, at most two reports
+in flight. Each fault class is checked in its own configuration (none, one
+unhealthy control plane, one lost answer, one refused call, one late
+report, and the step mode without faults): with all of them at once, or a
+worker added, the state space did not finish (over 33 million distinct
+states with the queue still growing). A fault that needs two classes at
+once is outside what the model shows.
+
 ## Checks
 
 `make model-check-run` runs TLC (pinned jar, a Java container without a

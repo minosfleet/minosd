@@ -1,11 +1,11 @@
---- a/request_run.tla	2026-12-08 09:29:46
-+++ b/request_run.tla	2026-12-08 09:29:46
-@@ -322,7 +322,7 @@
+--- a/request_run.tla	2026-12-08 12:04:13
++++ b/request_run.tla	2026-12-08 12:04:13
+@@ -323,7 +323,7 @@
  \* machine left pending is skipped.
  Finish(e) ==
      LET new == [m \in Machines |-> IF loc[e][m] = "pending" THEN "skipped" ELSE loc[e][m]]
 -        st == IF \A m \in Machines : loc[e][m] = "done" THEN "done"
-+        st == IF ~Halted(e) /\ ~offSeen[e] THEN "done"
++        st == IF ~Halted(e) /\ FirstPending(e) = None THEN "done"
                ELSE IF Halted(e) THEN "failed" ELSE "canceled" IN
      /\ phase[e] \in {"run", "paused"} /\ fence[e] /\ InFlight(e) = {}
      /\ (FirstPending(e) = None \/ offSeen[e] \/ Halted(e))
