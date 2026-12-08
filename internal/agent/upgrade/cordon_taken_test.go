@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -127,5 +128,65 @@ func TestAKeptCordonOfAMachineAskedToRebootIsSaid(t *testing.T) {
 	}
 	if s := log.String(); !strings.Contains(s, "the machine's node stays cordoned") || !strings.Contains(s, "machine=10.0.0.10") {
 		t.Errorf("the log does not say the kept cordon:\n%s", s)
+	}
+}
+
+// A takeover from a cordoning whose cordon never reached the node: this
+// run cordons it as its own, is called off, and gives it back; its log
+// says the node was uncordoned and never that it stays cordoned.
+func TestACordoningTakenOverThenCordonedByThisRunIsNotSaidKept(t *testing.T) {
+	c := newCluster(1, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.onWrite = func(int) {
+		if w := c.writes[len(c.writes)-1]; strings.HasPrefix(w, "cordon ") {
+			cancel()
+		}
+	}
+	r := req()
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Cordoned, Reason: ReasonCordoning, FromVersion: from},
+		{Machine: "10.0.1.10", State: Pending},
+	}
+	var log bytes.Buffer
+	e := engine(t, c, "10.0.1.10", func(cfg *Config) { cfg.Log = slog.New(slog.NewTextHandler(&log, nil)) })
+	e.Run(ctx, r, Control{})
+	if len(c.written("cordon")) != 1 || c.cordoned["10.0.0.10"] {
+		t.Fatalf("cordon %v uncordon %v, cordoned %v", c.written("cordon"), c.written("uncordon"), c.cordoned)
+	}
+	if s := log.String(); strings.Contains(s, "stays cordoned") {
+		t.Errorf("the log says a cordon stays on an uncordoned node:\n%s", s)
+	}
+}
+
+// The call-off, the fence and the deadline are read again after the wait
+// before a cordon: a wait that answers after any of them ended writes no
+// cordon.
+func TestNoCordonAfterItsWaitIfTheRunEnded(t *testing.T) {
+	for _, how := range []string{"called off", "fenced", "past the deadline"} {
+		t.Run(how, func(t *testing.T) {
+			c := newCluster(1, 1)
+			fence, cut := context.WithCancel(context.Background())
+			defer cut()
+			ctx, cancel := context.WithCancel(fence)
+			defer cancel()
+			var live atomic.Bool
+			live.Store(true)
+			ctl := Control{Fence: fence, Live: live.Load, Taken: func(context.Context) error {
+				switch how {
+				case "called off":
+					cancel()
+				case "fenced":
+					cut()
+				default:
+					live.Store(false)
+				}
+				return nil
+			}}
+			engine(t, c, "10.0.1.10").Run(ctx, req(), ctl)
+			if got := c.written("cordon"); len(got) != 0 {
+				t.Errorf("cordoned after the run ended: %v", got)
+			}
+		})
 	}
 }

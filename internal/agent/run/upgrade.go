@@ -31,8 +31,8 @@ type Upgrader interface {
 type UpgradeControl struct {
 	// Report is given the run each time it changes; it is quick.
 	Report func(linkclient.UpgradeProgress)
-	// Proceed, before each machine or batch, and Taken, before each
-	// reboot, return once a report of the run given after the call began
+	// Proceed, before each machine or batch, and Taken, before each cordon
+	// and each reboot, return once a report of the run given after the call began
 	// was taken by the hub in the run's session without stop; an error
 	// when the run was called off or fenced first.
 	Proceed, Taken func(context.Context) error
