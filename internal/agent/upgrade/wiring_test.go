@@ -17,6 +17,19 @@ func takenLog(c *cluster, answer func() error) func(context.Context) error {
 	return func(context.Context) error {
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		// In a request with a drain, Taken is asked before each cordon too:
+		// the wait before a reboot is the one that follows a cordon. The
+		// wait before a cordon is logged on its own and always answered.
+		last := ""
+		for _, w := range c.writes {
+			if k := kindOf(w); k == "cordon" || k == "taken" || k == "taken-cordon" {
+				last = k
+			}
+		}
+		if last != "cordon" {
+			c.write("taken-cordon -")
+			return nil
+		}
 		c.write("taken -")
 		if answer != nil {
 			return answer()
@@ -112,8 +125,11 @@ func TestACallOffRightBeforeTheRebootIsHeard(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ctl := Control{Taken: func(context.Context) error {
-		// Taken, and the run called off at once after.
-		cancel()
+		// The report of rebooting taken (the wait before the cordon passes),
+		// and the run called off at once after.
+		if len(c.written("cordon")) > 0 {
+			cancel()
+		}
 		return nil
 	}}
 	rep := engine(t, c, "10.0.1.10").Run(ctx, req(), ctl)
