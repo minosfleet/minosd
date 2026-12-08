@@ -732,7 +732,7 @@ function Machines({ c, r, name, now, reports }: { c: Cluster; r: ApplyRequest; n
                         <span data-row>{m.startedAt ? hms(m.startedAt) : "–"}</span>
                       </td>
                       <td className="tm">
-                        <span data-row>{m.endedAt ? took(m.startedAt, m.endedAt) || "–" : applying && m.startedAt ? clock(underFor(m.startedAt, now)) : "–"}</span>
+                        <span data-row>{m.endedAt ? took(m.startedAt, m.endedAt) || "–" : applying && m.startedAt ? took(m.startedAt, new Date(now).toISOString()) : "–"}</span>
                       </td>
                       <td className="stp">
                         {steps.length > 0 && (
