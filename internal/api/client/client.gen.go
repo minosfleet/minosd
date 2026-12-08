@@ -1015,6 +1015,7 @@ func (e HistoryChangeEntryKind) Valid() bool {
 const (
 	HistoryKindApply   HistoryKind = "apply"
 	HistoryKindChange  HistoryKind = "change"
+	HistoryKindUpgrade HistoryKind = "upgrade"
 	HistoryKindVersion HistoryKind = "version"
 )
 
@@ -1024,6 +1025,8 @@ func (e HistoryKind) Valid() bool {
 	case HistoryKindApply:
 		return true
 	case HistoryKindChange:
+		return true
+	case HistoryKindUpgrade:
 		return true
 	case HistoryKindVersion:
 		return true
@@ -1083,6 +1086,21 @@ func (e HistorySort) Valid() bool {
 	case HistoryAscending:
 		return true
 	case HistoryDescending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryUpgradeEntryKind.
+const (
+	HistoryEntryUpgrade HistoryUpgradeEntryKind = "upgrade"
+)
+
+// Valid indicates whether the value is a known member of the HistoryUpgradeEntryKind enum.
+func (e HistoryUpgradeEntryKind) Valid() bool {
+	switch e {
+	case HistoryEntryUpgrade:
 		return true
 	default:
 		return false
@@ -4086,7 +4104,7 @@ type HistoryApplyEntryKind string
 
 // HistoryChangeEntry The changes the agent observed on one machine at one time, as the changes of the fleet list them, without their values.
 type HistoryChangeEntry struct {
-	// ApplyRequestId The apply request that explains the change, when throughMinosd is true.
+	// ApplyRequestId The apply request that explains the change, when throughMinosd is true because of one.
 	ApplyRequestId *string `json:"applyRequestId,omitempty"`
 
 	// At When the changes were observed.
@@ -4105,12 +4123,18 @@ type HistoryChangeEntry struct {
 	// PathsLeftOut How many more paths changed than are listed.
 	PathsLeftOut int32 `json:"pathsLeftOut"`
 
-	// ThroughMinosd False when no apply request of the cluster explains the change: none sent the machine a
-	// configuration within the time the change was observed in (from one minute before the machine's
-	// step began to five minutes after it ended). A change made with talosctl, or by any other way past
-	// the hub, is false. True does not prove that the request made the change, only that one could
+	// ThroughMinosd False when no request of the cluster explains the change. An apply request explains it when it
+	// sent the machine a configuration within the time the change was observed in (from one minute
+	// before the machine's step began to five minutes after it ended); an upgrade request explains the
+	// changes HistoryUpgradeEntry calls its own. A change made with talosctl, or by any other way past
+	// the hub, is false. True does not prove that the request made the change, only that it could
 	// have.
 	ThroughMinosd bool `json:"throughMinosd"`
+
+	// UpgradeRequestId The upgrade request whose own the changes are, when throughMinosd is true because of one. Such
+	// an entry is listed only when the kinds asked include change and not upgrade; otherwise its
+	// changes are in the upgrade's entry.
+	UpgradeRequestId *string `json:"upgradeRequestId,omitempty"`
 }
 
 // HistoryChangeEntryKind defines model for HistoryChangeEntry.Kind.
@@ -4168,6 +4192,77 @@ type HistoryPathsNotShown string
 
 // HistorySort defines model for HistorySort.
 type HistorySort string
+
+// HistoryUpgradeChange One observed change that an upgrade request explains, without its values.
+type HistoryUpgradeChange struct {
+	// At When the change was observed.
+	At time.Time `json:"at"`
+
+	// MachineId The machine.
+	MachineId string `json:"machineId"`
+
+	// Name The field's name in words, as a path of the history gives it; absent when the schema has none.
+	Name *string `json:"name,omitempty"`
+
+	// Path The field path, as the changes name it.
+	Path string `json:"path"`
+}
+
+// HistoryUpgradeEntry An upgrade request of the cluster, as its own read gives it, with the observed changes it explains.
+// A change is the request's own when all of these hold: it is of a machine the request reported; it
+// was observed from one minute before that machine's step began to five minutes after it ended (or
+// now, while it runs); it is a modification of a field the request moves (for kind kubernetes the
+// images of the API server, the controller manager, the scheduler, kube-proxy and the kubelet; for
+// kind talos the installer image); and the new value is an image whose tag is toVersion, or begins
+// with it and a hyphen. Any other change, in that time or not, is an entry of its own.
+type HistoryUpgradeEntry struct {
+	// At When the request was made.
+	At time.Time `json:"at"`
+
+	// Changes The changes that are the request's own, in the order observed; at most 100.
+	Changes []HistoryUpgradeChange `json:"changes"`
+
+	// ChangesLeftOut How many more of its own changes there are than are listed.
+	ChangesLeftOut int32 `json:"changesLeftOut"`
+
+	// Id The entry's id, unique in the cluster's history: the request's id.
+	Id   string                  `json:"id"`
+	Kind HistoryUpgradeEntryKind `json:"kind"`
+
+	// NotItsOwn How many entries of observed changes on the request's machines, in the time of their steps, are
+	// not the request's own: each is an entry of its own in the history, its throughMinosd as an apply
+	// request decides it.
+	NotItsOwn int32 `json:"notItsOwn"`
+
+	// Request The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
+	// control planes first, one at a time, then a first worker alone, then workers one at a time or in
+	// batches (workersAtOnce); each machine installed without a reboot, then (when drain is true)
+	// cordoned and drained, rebooted, checked to run the version and pass the health gates, and
+	// uncordoned. The request is the record of that work: it is created pending, and its state and
+	// its machines change as the agent reports.
+	//
+	// A request is made only when the cluster's setting apply is onRequest, its agent said in its
+	// session that it is in the manage mode (which the owner sets in the cluster; the hub cannot), and
+	// no other upgrade request, apply request or agent update of the cluster is unfinished. One of them
+	// runs at a time.
+	//
+	// A request is made only for a cluster whose agent said in its session that it runs upgrade
+	// requests. Until it has, the hub refuses an upgrade request with
+	// agentCannotUpgrade. A request of kind kubernetes also needs the agent to have said in that
+	// session that it runs upgrades of Kubernetes; until then the hub refuses it with
+	// agentCannotUpgradeKubernetes.
+	//
+	// Of kind kubernetes, each machine changes only image fields of its configuration and none
+	// reboots; drain applies before a machine's kubelet changes. Once every machine is done, the agent
+	// syncs the cluster's bootstrap manifests (manifests), as `talosctl upgrade-k8s` does; the request
+	// ends done only when that sync is done. An agent of an earlier release does not sync them and says
+	// no manifests step: there, a request that ends done leaves the manifests to the owner's
+	// `talosctl upgrade-k8s --to <toVersion>`.
+	Request UpgradeRequest `json:"request"`
+}
+
+// HistoryUpgradeEntryKind defines model for HistoryUpgradeEntry.Kind.
+type HistoryUpgradeEntryKind string
 
 // HistoryVersionEntry A saved version of the cluster's intent, with the paths that changed against the kept version before it.
 type HistoryVersionEntry struct {
@@ -6914,6 +7009,40 @@ func (t *HistoryEntry) MergeHistoryChangeEntry(v HistoryChangeEntry) error {
 	return err
 }
 
+// AsHistoryUpgradeEntry returns the union data inside the HistoryEntry as a HistoryUpgradeEntry
+func (t HistoryEntry) AsHistoryUpgradeEntry() (HistoryUpgradeEntry, error) {
+	var body HistoryUpgradeEntry
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHistoryUpgradeEntry overwrites any union data inside the HistoryEntry as the provided HistoryUpgradeEntry
+func (t *HistoryEntry) FromHistoryUpgradeEntry(v HistoryUpgradeEntry) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"upgrade"}`))
+	t.union = b
+	return err
+}
+
+// MergeHistoryUpgradeEntry performs a merge with any union data inside the HistoryEntry, using the provided HistoryUpgradeEntry
+func (t *HistoryEntry) MergeHistoryUpgradeEntry(v HistoryUpgradeEntry) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"upgrade"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t HistoryEntry) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -6932,6 +7061,8 @@ func (t HistoryEntry) ValueByDiscriminator() (interface{}, error) {
 		return t.AsHistoryApplyEntry()
 	case "change":
 		return t.AsHistoryChangeEntry()
+	case "upgrade":
+		return t.AsHistoryUpgradeEntry()
 	case "version":
 		return t.AsHistoryVersionEntry()
 	default:
@@ -7436,9 +7567,11 @@ type ClientInterface interface {
 
 	// ListClusterHistory performs a GET /api/v1alpha1/clusters/{clusterId}/history (the `ListClusterHistory` operationId) request.
 	//
-	// List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
-	// changes its agent observed, in one feed. Old values are not given, and no value of an observed
-	// change. The same readers as the cluster.
+	// List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+	// requests and the changes its agent observed, in one feed. A change an upgrade request explains
+	// is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+	// include change and not upgrade. Old values are not given, and no value of an observed change.
+	// The same readers as the cluster.
 	ListClusterHistory(ctx context.Context, clusterId string, params *ListClusterHistoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteClusterIntent performs a DELETE /api/v1alpha1/clusters/{clusterId}/intent (the `DeleteClusterIntent` operationId) request.
@@ -8567,9 +8700,11 @@ func (c *Client) GetClusterHealth(ctx context.Context, clusterId string, reqEdit
 
 // ListClusterHistory performs a GET /api/v1alpha1/clusters/{clusterId}/history (the `ListClusterHistory` operationId) request.
 //
-// List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
-// changes its agent observed, in one feed. Old values are not given, and no value of an observed
-// change. The same readers as the cluster.
+// List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+// requests and the changes its agent observed, in one feed. A change an upgrade request explains
+// is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+// include change and not upgrade. Old values are not given, and no value of an observed change.
+// The same readers as the cluster.
 func (c *Client) ListClusterHistory(ctx context.Context, clusterId string, params *ListClusterHistoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListClusterHistoryRequest(c.Server, clusterId, params)
 	if err != nil {
@@ -15940,9 +16075,11 @@ type ClientWithResponsesInterface interface {
 
 	// ListClusterHistoryWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/history (the `ListClusterHistory` operationId) request.
 	//
-	// List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
-	// changes its agent observed, in one feed. Old values are not given, and no value of an observed
-	// change. The same readers as the cluster.
+	// List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+	// requests and the changes its agent observed, in one feed. A change an upgrade request explains
+	// is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+	// include change and not upgrade. Old values are not given, and no value of an observed change.
+	// The same readers as the cluster.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListClusterHistoryWithResponse(ctx context.Context, clusterId string, params *ListClusterHistoryParams, reqEditors ...RequestEditorFn) (*ListClusterHistoryResponse, error)
@@ -24809,9 +24946,11 @@ func (c *ClientWithResponses) GetClusterHealthWithResponse(ctx context.Context, 
 
 // ListClusterHistoryWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/history (the `ListClusterHistory` operationId) request.
 //
-// List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
-// changes its agent observed, in one feed. Old values are not given, and no value of an observed
-// change. The same readers as the cluster.
+// List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+// requests and the changes its agent observed, in one feed. A change an upgrade request explains
+// is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+// include change and not upgrade. Old values are not given, and no value of an observed change.
+// The same readers as the cluster.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListClusterHistoryWithResponse(ctx context.Context, clusterId string, params *ListClusterHistoryParams, reqEditors ...RequestEditorFn) (*ListClusterHistoryResponse, error) {

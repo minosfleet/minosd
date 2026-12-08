@@ -1559,6 +1559,9 @@ func historyEntry(e client.HistoryEntry) (kind, id string, at time.Time) {
 	case string(client.HistoryKindChange):
 		v, _ := e.AsHistoryChangeEntry()
 		return kind, v.Id, v.At
+	case string(client.HistoryKindUpgrade):
+		v, _ := e.AsHistoryUpgradeEntry()
+		return kind, v.Id, v.At
 	}
 	return kind, "", time.Time{}
 }

@@ -1,6 +1,6 @@
 // The history of a cluster: one feed, newest first, of what the hub already
-// keeps about it: the saved versions of its intent, its apply requests, and
-// the changes its agent observed. It is a read of those records and nothing
+// keeps about it: the saved versions of its intent, its apply and upgrade
+// requests, and the changes its agent observed. It is a read of those records and nothing
 // more: the feed itself is not stored.
 
 import "@typespec/http";
@@ -13,7 +13,7 @@ namespace Minosd;
 
 /** What an entry of a cluster's history is. */
 // The Go names say whose values they are: "version", "apply" and "change" alone name other things.
-@extension("x-enum-varnames", #["HistoryKindVersion", "HistoryKindApply", "HistoryKindChange"])
+@extension("x-enum-varnames", #["HistoryKindVersion", "HistoryKindApply", "HistoryKindChange", "HistoryKindUpgrade"])
 enum HistoryKind {
   /** A version of the cluster's intent was saved. */
   version,
@@ -23,6 +23,9 @@ enum HistoryKind {
 
   /** The agent observed a change of a machine's configuration. */
   change,
+
+  /** An upgrade request of the cluster, with the observed changes it explains. */
+  upgrade,
 }
 
 /** How a path changed. */
@@ -134,6 +137,64 @@ model HistoryApplyEntry {
   request: ApplyRequest;
 }
 
+/** One observed change that an upgrade request explains, without its values. */
+model HistoryUpgradeChange {
+  /** The machine. */
+  @minLength(1)
+  machineId: string;
+
+  /** When the change was observed. */
+  at: utcDateTime;
+
+  /** The field path, as the changes name it. */
+  @minLength(1)
+  path: string;
+
+  /** The field's name in words, as a path of the history gives it; absent when the schema has none. */
+  @minLength(1)
+  @maxLength(160)
+  name?: string;
+}
+
+/**
+ * An upgrade request of the cluster, as its own read gives it, with the observed changes it explains.
+ * A change is the request's own when all of these hold: it is of a machine the request reported; it
+ * was observed from one minute before that machine's step began to five minutes after it ended (or
+ * now, while it runs); it is a modification of a field the request moves (for kind kubernetes the
+ * images of the API server, the controller manager, the scheduler, kube-proxy and the kubelet; for
+ * kind talos the installer image); and the new value is an image whose tag is toVersion, or begins
+ * with it and a hyphen. Any other change, in that time or not, is an entry of its own.
+ */
+model HistoryUpgradeEntry {
+  @extension("x-enum-varnames", #["HistoryEntryUpgrade"])
+  kind: "upgrade";
+
+  /** The entry's id, unique in the cluster's history: the request's id. */
+  @minLength(1)
+  id: string;
+
+  /** When the request was made. */
+  at: utcDateTime;
+
+  request: UpgradeRequest;
+
+  /** The changes that are the request's own, in the order observed; at most 100. */
+  @maxItems(100)
+  changes: HistoryUpgradeChange[];
+
+  /** How many more of its own changes there are than are listed. */
+  @minValue(0)
+  changesLeftOut: int32;
+
+  /**
+   * How many entries of observed changes on the request's machines, in the time of their steps, are
+   * not the request's own: each is an entry of its own in the history, its throughMinosd as an apply
+   * request decides it.
+   */
+  @minValue(0)
+  notItsOwn: int32;
+}
+
 /** The changes the agent observed on one machine at one time, as the changes of the fleet list them, without their values. */
 model HistoryChangeEntry {
   @extension("x-enum-varnames", #["HistoryEntryChange"])
@@ -158,17 +219,26 @@ model HistoryChangeEntry {
   pathsLeftOut: int32;
 
   /**
-   * False when no apply request of the cluster explains the change: none sent the machine a
-   * configuration within the time the change was observed in (from one minute before the machine's
-   * step began to five minutes after it ended). A change made with talosctl, or by any other way past
-   * the hub, is false. True does not prove that the request made the change, only that one could
+   * False when no request of the cluster explains the change. An apply request explains it when it
+   * sent the machine a configuration within the time the change was observed in (from one minute
+   * before the machine's step began to five minutes after it ended); an upgrade request explains the
+   * changes HistoryUpgradeEntry calls its own. A change made with talosctl, or by any other way past
+   * the hub, is false. True does not prove that the request made the change, only that it could
    * have.
    */
   throughMinosd: boolean;
 
-  /** The apply request that explains the change, when throughMinosd is true. */
+  /** The apply request that explains the change, when throughMinosd is true because of one. */
   @minLength(1)
   applyRequestId?: string;
+
+  /**
+   * The upgrade request whose own the changes are, when throughMinosd is true because of one. Such
+   * an entry is listed only when the kinds asked include change and not upgrade; otherwise its
+   * changes are in the upgrade's entry.
+   */
+  @minLength(1)
+  upgradeRequestId?: string;
 }
 
 /** One entry of a cluster's history. */
@@ -177,6 +247,7 @@ union HistoryEntry {
   version: HistoryVersionEntry,
   apply: HistoryApplyEntry,
   change: HistoryChangeEntry,
+  upgrade: HistoryUpgradeEntry,
 }
 
 // The Go names say whose values they are: "at" alone would name nothing.
@@ -190,9 +261,11 @@ enum HistorySort {
 @tag("History")
 interface ClusterHistory {
   /**
-   * List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
-   * changes its agent observed, in one feed. Old values are not given, and no value of an observed
-   * change. The same readers as the cluster.
+   * List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+   * requests and the changes its agent observed, in one feed. A change an upgrade request explains
+   * is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+   * include change and not upgrade. Old values are not given, and no value of an observed change.
+   * The same readers as the cluster.
    */
   @operationId("listClusterHistory")
   @get

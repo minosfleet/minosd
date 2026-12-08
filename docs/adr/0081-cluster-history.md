@@ -34,3 +34,6 @@ whether a change came through the hub. Talos's schema, already embedded
 - No old values yet: which may leave the agent is not decided.
 - "Not through minosd" is a judgement in time, not proof.
 - The cost per read is bounded by the kept records.
+
+Later: 2026-12-08, upgrade requests are entries too and own the image
+changes they made ([ADR-0122](0122-upgrades-in-the-history.md)).

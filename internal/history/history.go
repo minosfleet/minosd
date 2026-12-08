@@ -1,7 +1,9 @@
 // Package history builds the history of a cluster, as the hub and the
 // in-memory server answer it: one feed, newest first, of the kept versions
-// of its intent, its apply requests and the changes its agent observed.
-// Nothing here is stored: the feed is read from those records each time.
+// of its intent, its apply and upgrade requests and the changes its agent
+// observed. Nothing here is stored: the feed is read from those records
+// each time. An observed change that an upgrade request explains (upgrade.go)
+// is listed inside that request's entry.
 //
 // A version's entry lists the paths that changed against the kept version
 // before it, named in words from the schema of the cluster's Talos line,
@@ -108,10 +110,13 @@ func (n Namer) path(p string) *string {
 }
 
 // Entries are the entries of a cluster's feed of the kinds asked for (all
-// when kinds is empty). versions are the kept versions, applies the
-// cluster's requests as their read gives them, changes the cluster's
-// observed changes; now ends a machine's step that has not ended.
-func Entries(versions []Version, applies []server.ApplyRequest, changes []server.Change, kinds []server.HistoryKind, n Namer, now time.Time) ([]Entry, error) {
+// when kinds is empty). versions are the kept versions, applies and
+// upgrades the cluster's requests as their reads give them, changes the
+// cluster's observed changes; now ends a machine's step that has not ended.
+// A change an upgrade explains is in that upgrade's entry, unless change is
+// asked for and upgrade is not: then it is an entry of its own that names
+// the upgrade.
+func Entries(versions []Version, applies []server.ApplyRequest, upgrades []server.UpgradeRequest, changes []server.Change, kinds []server.HistoryKind, n Namer, now time.Time) ([]Entry, error) {
 	want := func(k server.HistoryKind) bool { return len(kinds) == 0 || slices.Contains(kinds, k) }
 	var out []Entry
 	if want(server.HistoryKindVersion) {
@@ -134,12 +139,26 @@ func Entries(versions []Version, applies []server.ApplyRequest, changes []server
 			out = append(out, Entry{ID: r.Id, At: r.CreatedAt, Kind: server.HistoryKindApply, Item: item})
 		}
 	}
+	owner := ownChanges(changes, upgrades, now)
+	groups, err := changeEntries(changes, owner, applies, n, now)
+	if err != nil {
+		return nil, err
+	}
+	folded := want(server.HistoryKindUpgrade)
 	if want(server.HistoryKindChange) {
-		groups, err := changeEntries(changes, applies, n, now)
+		for _, g := range groups {
+			if folded && g.upgrade != "" {
+				continue
+			}
+			out = append(out, g.Entry)
+		}
+	}
+	if folded {
+		ups, err := upgradeEntries(upgrades, changes, owner, groups, n, now)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, groups...)
+		out = append(out, ups...)
 	}
 	return out, nil
 }
@@ -149,17 +168,27 @@ func versionID(v int64) string {
 	return "version-" + string(b)
 }
 
-// changeEntries groups the observed changes by machine and time, one entry
-// each.
-func changeEntries(changes []server.Change, applies []server.ApplyRequest, n Namer, now time.Time) ([]Entry, error) {
+// changeGroup is an entry of observed changes, with what it needs to be
+// counted against an upgrade: its machine, its time, and the upgrade whose
+// own its changes are ("" when they are not).
+type changeGroup struct {
+	Entry
+	machine string
+	upgrade string
+}
+
+// changeEntries groups the observed changes by machine, time and the
+// upgrade whose own they are, one entry each.
+func changeEntries(changes []server.Change, owner map[string]string, applies []server.ApplyRequest, n Namer, now time.Time) ([]changeGroup, error) {
 	type group struct {
 		machine string
 		at      time.Time
+		upgrade string
 	}
 	by := map[group][]server.Change{}
 	var order []group
 	for _, c := range changes {
-		g := group{at: c.ObservedAt.UTC()}
+		g := group{at: c.ObservedAt.UTC(), upgrade: owner[c.Id]}
 		if c.MachineId != nil {
 			g.machine = *c.MachineId
 		}
@@ -168,7 +197,7 @@ func changeEntries(changes []server.Change, applies []server.ApplyRequest, n Nam
 		}
 		by[g] = append(by[g], c)
 	}
-	out := make([]Entry, 0, len(order))
+	out := make([]changeGroup, 0, len(order))
 	for _, g := range order {
 		cs := by[g]
 		slices.SortFunc(cs, func(a, b server.Change) int { return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Id, b.Id)) })
@@ -181,7 +210,10 @@ func changeEntries(changes []server.Change, applies []server.ApplyRequest, n Nam
 			}
 			e.Paths = append(e.Paths, server.HistoryPath{Path: c.Path, Name: n.path(c.Path), Change: pathChange(c.Kind)})
 		}
-		if g.machine != "" {
+		switch {
+		case g.upgrade != "":
+			e.ThroughMinosd, e.UpgradeRequestId = true, &g.upgrade
+		case g.machine != "":
 			if id := coveredBy(g.machine, g.at, applies, now); id != "" {
 				e.ThroughMinosd, e.ApplyRequestId = true, &id
 			}
@@ -190,7 +222,7 @@ func changeEntries(changes []server.Change, applies []server.ApplyRequest, n Nam
 		if err := item.FromHistoryChangeEntry(e); err != nil {
 			return nil, err
 		}
-		out = append(out, Entry{ID: first, At: g.at, Kind: server.HistoryKindChange, Item: item})
+		out = append(out, changeGroup{Entry: Entry{ID: first, At: g.at, Kind: server.HistoryKindChange, Item: item}, machine: g.machine, upgrade: g.upgrade})
 	}
 	return out, nil
 }
@@ -375,7 +407,7 @@ func WithoutValues(item server.HistoryEntry) (server.HistoryEntry, error) {
 		return server.HistoryEntry{}, fmt.Errorf("history: an entry whose kind cannot be read: %w", err)
 	}
 	switch kind {
-	case string(server.HistoryKindApply), string(server.HistoryKindChange):
+	case string(server.HistoryKindApply), string(server.HistoryKindChange), string(server.HistoryKindUpgrade):
 		return item, nil
 	case string(server.HistoryEntryVersion):
 	default:

@@ -46,6 +46,12 @@ func (s *Server) ListClusterHistory(_ context.Context, req server.ListClusterHis
 			applies = append(applies, clone(*r))
 		}
 	}
+	var upgrades []server.UpgradeRequest
+	for _, r := range s.upgradeRequests {
+		if r.ClusterId == req.ClusterId {
+			upgrades = append(upgrades, clone(*r))
+		}
+	}
 	var changes []server.Change
 	for _, c := range s.changes {
 		if c.ClusterId == req.ClusterId {
@@ -63,7 +69,7 @@ func (s *Server) ListClusterHistory(_ context.Context, req server.ListClusterHis
 		kinds = *p.Kind
 	}
 	n := history.NamerFor(machines)
-	entries, err := history.Entries(versions, applies, changes, kinds, n, s.now())
+	entries, err := history.Entries(versions, applies, upgrades, changes, kinds, n, s.now())
 	if err != nil {
 		return nil, err
 	}

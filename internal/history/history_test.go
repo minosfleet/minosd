@@ -57,7 +57,7 @@ func TestChangesAreOneEntryPerMachineAndTime(t *testing.T) {
 		{Id: "ch-2", MachineId: &m2, ObservedAt: t0, Path: "machine.install.image", Kind: server.Removed},
 		{Id: "ch-4", MachineId: &m1, ObservedAt: t0.Add(time.Second), Path: "machine.install.disk", Kind: server.Modified},
 	}
-	es, err := Entries(nil, nil, changes, nil, Namer{line: "1.14"}, t0)
+	es, err := Entries(nil, nil, nil, changes, nil, Namer{line: "1.14"}, t0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestEntriesKeepTheKindsAskedFor(t *testing.T) {
 	versions := []Version{{Version: 2, SavedAt: t0.Add(2 * time.Minute)}, {Version: 1, SavedAt: t0}}
 	applies := []server.ApplyRequest{{Id: "ar-1", CreatedAt: t0.Add(3 * time.Minute)}}
 	changes := []server.Change{{Id: "ch-1", MachineId: &m, ObservedAt: t0.Add(time.Minute), Path: "machine.install.image", Kind: server.Modified}}
-	es, err := Entries(versions, applies, changes, nil, Namer{line: "1.14"}, t0)
+	es, err := Entries(versions, applies, nil, changes, nil, Namer{line: "1.14"}, t0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestEntriesKeepTheKindsAskedFor(t *testing.T) {
 	if es[1].Previous != 1 || es[3].Previous != 0 {
 		t.Errorf("the version before: v2 %d, v1 %d", es[1].Previous, es[3].Previous)
 	}
-	only, _ := Entries(versions, applies, changes, []server.HistoryKind{server.HistoryKindApply}, Namer{line: "1.14"}, t0)
+	only, _ := Entries(versions, applies, nil, changes, []server.HistoryKind{server.HistoryKindApply}, Namer{line: "1.14"}, t0)
 	if len(only) != 1 || only[0].Kind != server.HistoryKindApply {
 		t.Errorf("kind apply: %+v", only)
 	}
