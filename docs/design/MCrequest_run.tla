@@ -5,8 +5,8 @@
 (***************************************************************************)
 EXTENDS request_run
 
-\* Three control planes, so that one may be down and etcd keep quorum, and
-\* one worker.
-MCOrder == <<"c1", "c2", "c3", "w1">>
-MCCPs == {"c1", "c2", "c3"}
+\* Two control planes (the gate of one reads the other) and a worker: the
+\* smallest cluster in which every rule has a machine to act on.
+MCOrder == <<"c1", "c2", "w1">>
+MCCPs == {"c1", "c2"}
 =============================================================================
