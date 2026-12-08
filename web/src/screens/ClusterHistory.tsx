@@ -1,5 +1,6 @@
 // A cluster's Activity: one table, newest first, of the saved versions of
-// its intent, its apply requests and the changes its agent observed, read
+// its intent, its apply and upgrade requests and the changes its agent
+// observed (an upgrade's own changes inside its entry), read
 // from the hub's history list. Each row says what happened in a line; its
 // details open below it: what changed in words where the line's schema names
 // the field, a value only where the intent sets it, the machines of an
@@ -21,12 +22,14 @@ import type {
   HistoryEntry,
   HistoryKind,
   HistoryPath,
+  HistoryUpgradeEntry,
   HistoryVersionEntry,
 } from "../api/gen/minosd.schemas";
 import { useServerPages } from "../api/paged";
 import { isOpen, machineWord, requestWord, took } from "../lib/apply";
 import { canOperate } from "../lib/applyStart";
 import { ago, count, plural } from "../lib/format";
+import { kindName, requestMark, upgradeProgress } from "../lib/upgrade";
 import { useNow } from "../lib/useNow";
 import { Icon, type IconName } from "../shell/icons";
 import { meQuery } from "../shell/session";
@@ -46,11 +49,13 @@ export default function ClusterHistory() {
   return <ClusterFrame>{(c) => <History c={c} />}</ClusterFrame>;
 }
 
-const KINDS: [HistoryKind | "", string][] = [
-  ["", "All"],
-  ["version", "Versions"],
-  ["apply", "Applies"],
-  ["change", "Changes"],
+// Each choice, its word, and the kinds it asks the hub for (none: all). Requests are applies and
+// upgrades; Changes lists every observed change, an upgrade's own included.
+const KINDS: [string, string, HistoryKind[]][] = [
+  ["", "All", []],
+  ["version", "Versions", ["version"]],
+  ["requests", "Requests", ["apply", "upgrade"]],
+  ["change", "Changes", ["change"]],
 ];
 
 const PAGE = 50;
@@ -58,8 +63,9 @@ const PAGE = 50;
 function History({ c }: { c: Cluster }) {
   const [search, setSearch] = useSearchParams();
   const asked = search.get("kind") ?? "";
-  const kind = KINDS.some(([k]) => k !== "" && k === asked) ? (asked as HistoryKind) : undefined;
-  const params = kind ? { kind: [kind] } : {};
+  const choice = KINDS.find(([k]) => k !== "" && k === asked);
+  const kind = choice?.[0];
+  const params = choice ? { kind: choice[2] } : {};
   // "Revert…" on an ended apply opens its panel here (?revert=<request id>).
   const reverting = search.get("revert");
   const onRevert = (id: string | null) =>
@@ -112,7 +118,7 @@ function History({ c }: { c: Cluster }) {
 
   return (
     <section className="panel act" aria-label="Activity">
-      <PageHead facts="versions, applies and changes, newest first" />
+      <PageHead facts="versions, requests and changes, newest first" />
       <div className="toolbar">
         <div className="seg" role="group" aria-label="Show">
           {KINDS.map(([k, word]) => (
@@ -167,7 +173,7 @@ function History({ c }: { c: Cluster }) {
             {pages.isSuccess && pages.rows.length === 0 && (
               <tr>
                 <td colSpan={7} className="empty">
-                  {kind ? "Nothing of this kind is kept." : "Nothing is kept yet: no version saved, no apply, no change observed."}
+                  {kind ? "Nothing of this kind is kept." : "Nothing is kept yet: no version saved, no request, no change observed."}
                 </td>
               </tr>
             )}
@@ -274,6 +280,24 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
     machines = reached.length ? `${count(kept)} of ${count(reached.length)} kept` : none;
     by = <Who a={r.requestedBy} />;
     result = <StateBadge tone={t} word={w} />;
+  } else if (e.kind === "upgrade") {
+    const r = e.request;
+    const [t, w] = requestMark(r.state);
+    const p = upgradeProgress(r.machines);
+    const spent = took(r.startedAt, r.endedAt);
+    const own = e.changes.length + e.changesLeftOut;
+    icon = "circle-arrow-up";
+    tone = t === "crit" ? "err" : t === "warn" ? "warn" : "";
+    title = `Upgrade of ${kindName(r.kind)} to ${r.toVersion}`;
+    line = (
+      <>
+        {[p.n ? `on ${plural(p.n, "machine")}` : "", spent ? `took ${spent}` : "", own || e.notItsOwn ? `${plural(own, "change")} its own` : ""].filter(Boolean).join(" · ")}
+        {e.notItsOwn > 0 && <span className="warn">{`, ${count(e.notItsOwn)} in its time ${e.notItsOwn === 1 ? "is" : "are"} not`}</span>}
+      </>
+    );
+    machines = p.n ? `${count(p.done)} of ${count(p.n)} done` : none;
+    by = <Who a={r.requestedBy} />;
+    result = <StateBadge tone={t} word={w} />;
   } else {
     const machine = e.machineId ? (hostnames.get(e.machineId) ?? e.machineId) : undefined;
     icon = e.throughMinosd ? "activity" : "triangle-alert";
@@ -318,7 +342,15 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
 
 /** What an entry holds below its row: the paths, the machines, the kept text. */
 function Detail({ c, e, hostnames, byAddress, onRevert }: { c: Cluster; e: HistoryEntry; hostnames: Map<string, string>; byAddress: Map<string, string>; onRevert(id: string): void }) {
-  return e.kind === "version" ? <VersionEntry c={c} v={e} /> : e.kind === "apply" ? <ApplyEntry c={c} a={e} hostnames={hostnames} byAddress={byAddress} onRevert={onRevert} /> : <ChangeEntry c={c} ch={e} />;
+  return e.kind === "version" ? (
+    <VersionEntry c={c} v={e} />
+  ) : e.kind === "apply" ? (
+    <ApplyEntry c={c} a={e} hostnames={hostnames} byAddress={byAddress} onRevert={onRevert} />
+  ) : e.kind === "upgrade" ? (
+    <UpgradeEntry c={c} u={e} hostnames={hostnames} />
+  ) : (
+    <ChangeEntry c={c} ch={e} />
+  );
 }
 
 const changeWords: Record<string, string> = { added: "added", removed: "removed", changed: "changed" };
@@ -433,13 +465,50 @@ function ChangeEntry({ c, ch }: { c: Cluster; ch: HistoryChangeEntry }) {
   return (
     <div className="xin">
       <Paths paths={ch.paths} left={ch.pathsLeftOut} />
-      {ch.applyRequestId && (
+      {(ch.applyRequestId || ch.upgradeRequestId) && (
         <p className="xacts">
-          <Link className="btn sm" to={`/clusters/${encodeURIComponent(c.id)}/intent/requests/${encodeURIComponent(ch.applyRequestId)}`}>
-            Apply
-          </Link>
+          {ch.applyRequestId && (
+            <Link className="btn sm" to={`/clusters/${encodeURIComponent(c.id)}/intent/requests/${encodeURIComponent(ch.applyRequestId)}`}>
+              Apply
+            </Link>
+          )}
+          {ch.upgradeRequestId && (
+            <Link className="btn sm" to={`/clusters/${encodeURIComponent(c.id)}/upgrades/${encodeURIComponent(ch.upgradeRequestId)}`}>
+              Upgrade
+            </Link>
+          )}
         </p>
       )}
+    </div>
+  );
+}
+
+/** An upgrade's own changes, by machine in the order observed, and the request's page. */
+function UpgradeEntry({ c, u, hostnames }: { c: Cluster; u: HistoryUpgradeEntry; hostnames: Map<string, string> }) {
+  const by = new Map<string, string[]>();
+  for (const ch of u.changes) {
+    by.set(ch.machineId, [...(by.get(ch.machineId) ?? []), ch.name ?? ch.path]);
+  }
+  return (
+    <div className="xin">
+      {by.size > 0 ? (
+        <ul className="chg">
+          {[...by].map(([m, paths]) => (
+            <li key={m}>
+              <span data-row>{hostnames.get(m) ?? m}</span> <span className="dim">changed</span> <span data-row>{paths.join(", ")}</span>
+            </li>
+          ))}
+          {u.changesLeftOut > 0 && <li className="dim">and {plural(u.changesLeftOut, "change")} more</li>}
+        </ul>
+      ) : (
+        <p className="note dim">No change observed is its own yet.</p>
+      )}
+      {u.notItsOwn > 0 && <p className="note">{`${plural(u.notItsOwn, "change")} on its machines in its time ${u.notItsOwn === 1 ? "is" : "are"} not its own: listed as entries of their own.`}</p>}
+      <p className="xacts">
+        <Link className="btn sm" to={`/clusters/${encodeURIComponent(c.id)}/upgrades/${encodeURIComponent(u.id)}`}>
+          Details
+        </Link>
+      </p>
     </div>
   );
 }

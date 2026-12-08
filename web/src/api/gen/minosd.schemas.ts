@@ -2226,18 +2226,26 @@ export interface HistoryChangeEntry {
      */
   pathsLeftOut: number;
   /**
-     * False when no apply request of the cluster explains the change: none sent the machine a
-     * configuration within the time the change was observed in (from one minute before the machine's
-     * step began to five minutes after it ended). A change made with talosctl, or by any other way past
-     * the hub, is false. True does not prove that the request made the change, only that one could
+     * False when no request of the cluster explains the change. An apply request explains it when it
+     * sent the machine a configuration within the time the change was observed in (from one minute
+     * before the machine's step began to five minutes after it ended); an upgrade request explains the
+     * changes HistoryUpgradeEntry calls its own. A change made with talosctl, or by any other way past
+     * the hub, is false. True does not prove that the request made the change, only that it could
      * have.
      */
   throughMinosd: boolean;
   /**
-     * The apply request that explains the change, when throughMinosd is true.
+     * The apply request that explains the change, when throughMinosd is true because of one.
      * @minLength 1
      */
   applyRequestId?: string;
+  /**
+     * The upgrade request whose own the changes are, when throughMinosd is true because of one. Such
+     * an entry is listed only when the kinds asked include change and not upgrade; otherwise its
+     * changes are in the upgrade's entry.
+     * @minLength 1
+     */
+  upgradeRequestId?: string;
   [key: string]: unknown;
 }
 
@@ -2298,10 +2306,407 @@ export interface HistoryVersionEntry {
   [key: string]: unknown;
 }
 
+export type HistoryUpgradeEntryKind = typeof HistoryUpgradeEntryKind[keyof typeof HistoryUpgradeEntryKind];
+
+
+export const HistoryUpgradeEntryKind = {
+  HistoryEntryUpgrade: 'upgrade',
+} as const;
+
+/**
+ * What an upgrade request upgrades.
+ */
+export type UpgradeKind = typeof UpgradeKind[keyof typeof UpgradeKind];
+
+
+export const UpgradeKind = {
+  UpgradeKindTalos: 'talos',
+  UpgradeKindKubernetes: 'kubernetes',
+} as const;
+
+/**
+ * What a step of an upgrade request changes.
+ */
+export type UpgradeStepPart = typeof UpgradeStepPart[keyof typeof UpgradeStepPart];
+
+
+export const UpgradeStepPart = {
+  UpgradeStepMachine: 'machine',
+  UpgradeStepControlPlaneImages: 'controlPlaneImages',
+  UpgradeStepKubelet: 'kubelet',
+  UpgradeStepManifests: 'manifests',
+} as const;
+
+/**
+ * One step of an upgrade request: the machine it changes and what it changes there.
+ */
+export interface UpgradeStep {
+  /**
+     * The machine's address as the agent names it.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine: string;
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+  part: UpgradeStepPart;
+  [key: string]: unknown;
+}
+
+/**
+ * Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says.
+ */
+export type ManifestsSyncState = typeof ManifestsSyncState[keyof typeof ManifestsSyncState];
+
+
+export const ManifestsSyncState = {
+  ManifestsSyncPending: 'pending',
+  ManifestsSyncSyncing: 'syncingManifests',
+  ManifestsSyncDone: 'done',
+  ManifestsSyncFailed: 'failed',
+  ManifestsSyncSkipped: 'skipped',
+} as const;
+
+/**
+ * The last step of a Kubernetes upgrade request: the agent reads the bootstrap manifests Talos renders
+ * for toVersion (kube-proxy, CoreDNS, the network plugin, RBAC and the bootstrap Secrets) from a
+ * control plane that runs toVersion, and applies them as `talosctl upgrade-k8s` does: server-side,
+ * with Talos's field manager and inventory, pruning what Talos no longer renders, then waits for them
+ * to be ready. Nothing of a manifest leaves the cluster.
+ */
+export interface UpgradeManifestsStep {
+  state: ManifestsSyncState;
+  /**
+     * Why the step is in its state, as one word of the agent's closed list; never a text of Kubernetes or Talos.
+     * @pattern ^[a-zA-Z]{1,64}$
+     */
+  reason?: string;
+  /**
+     * The address of the control plane the agent read the manifests from, as the agent names it.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine?: string;
+  /** The hub's id of that machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+  /** When the agent began the sync, by the agent's clock. */
+  startedAt?: string;
+  /** When the sync ended, by the agent's clock. */
+  endedAt?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Where an upgrade request is.
+ */
+export type UpgradeRequestState = typeof UpgradeRequestState[keyof typeof UpgradeRequestState];
+
+
+export const UpgradeRequestState = {
+  UpgradePending: 'pending',
+  UpgradeSent: 'sent',
+  UpgradeRunning: 'running',
+  UpgradePaused: 'paused',
+  UpgradeDone: 'done',
+  UpgradeFailed: 'failed',
+  UpgradeCanceled: 'canceled',
+} as const;
+
+/**
+ * Why an upgrade request is failed or canceled.
+ */
+export type UpgradeRequestReason = typeof UpgradeRequestReason[keyof typeof UpgradeRequestReason];
+
+
+export const UpgradeRequestReason = {
+  UpgradeReasonAgentLost: 'agentLost',
+  UpgradeReasonAgentObserves: 'agentObserves',
+  UpgradeReasonCanceled: 'canceled',
+  UpgradeReasonMachineFailed: 'machineFailed',
+  UpgradeReasonRolledBackByTalos: 'rolledBackByTalos',
+  UpgradeReasonDrainBlocked: 'drainBlocked',
+  UpgradeReasonGateFailed: 'gateFailed',
+  UpgradeReasonPathRefused: 'pathRefused',
+  UpgradeReasonSignatureRefused: 'signatureRefused',
+  UpgradeReasonRefused: 'refused',
+  UpgradeReasonNotTaken: 'notTaken',
+  UpgradeReasonManifestsSyncFailed: 'manifestsSyncFailed',
+} as const;
+
+/**
+ * Where a machine is in an upgrade, as the agent says.
+ */
+export type MachineUpgradeState = typeof MachineUpgradeState[keyof typeof MachineUpgradeState];
+
+
+export const MachineUpgradeState = {
+  MachineUpgradePending: 'pending',
+  MachineUpgradeInstalling: 'installing',
+  MachineUpgradeInstalled: 'installed',
+  MachineUpgradeCordoned: 'cordoned',
+  MachineUpgradeDraining: 'draining',
+  MachineUpgradeRebooting: 'rebooting',
+  MachineUpgradeChecking: 'checking',
+  MachineUpgradeDone: 'done',
+  MachineUpgradeFailed: 'failed',
+  MachineUpgradeRolledBackByTalos: 'rolledBackByTalos',
+  MachineUpgradeInstalledNotRebooted: 'installedNotRebooted',
+  MachineUpgradeSkipped: 'skipped',
+  MachineUpgradeNotChosen: 'notChosen',
+  MachineUpgradeAlreadyAt: 'alreadyAt',
+  MachineUpgradePullingImages: 'pullingImages',
+  MachineUpgradeUpgradingApiServer: 'upgradingApiServer',
+  MachineUpgradeUpgradingControllerManager: 'upgradingControllerManager',
+  MachineUpgradeUpgradingScheduler: 'upgradingScheduler',
+  MachineUpgradeSettingKubeProxy: 'settingKubeProxy',
+  MachineUpgradeUpgradingKubelet: 'upgradingKubelet',
+  MachineUpgradePreparingKubelet: 'preparingKubelet',
+} as const;
+
+/**
+ * One machine of an upgrade, as the agent last reported it.
+ */
+export interface MachineUpgradeProgress {
+  /**
+     * The machine's address as the agent names it, the address it is read at.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine: string;
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+  controlPlane: boolean;
+  state: MachineUpgradeState;
+  /**
+     * Why the machine is in its state, as one word of the agent's closed list; never a text of Talos.
+     * @pattern ^[a-zA-Z]{1,64}$
+     */
+  reason?: string;
+  /**
+     * The version the machine ran before it was upgraded: Talos's for a Talos upgrade; for a
+     * Kubernetes upgrade, the lowest of its API server's, controller manager's, scheduler's and
+     * kubelet's.
+     * @maxLength 64
+     */
+  fromVersion?: string;
+  /** When the agent began the machine, by the agent's clock. */
+  startedAt?: string;
+  /** When the machine ended, by the agent's clock. */
+  endedAt?: string;
+  /**
+     * The digest of the installer image the agent installed on the machine, after it checked its
+     * signature (`sha256:` and 64 hex digits).
+     * @pattern ^sha256:[0-9a-f]{64}$
+     */
+  installedDigest?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
+ * control planes first, one at a time, then a first worker alone, then workers one at a time or in
+ * batches (workersAtOnce); each machine installed without a reboot, then (when drain is true)
+ * cordoned and drained, rebooted, checked to run the version and pass the health gates, and
+ * uncordoned. The request is the record of that work: it is created pending, and its state and
+ * its machines change as the agent reports.
+ *
+ * A request is made only when the cluster's setting apply is onRequest, its agent said in its
+ * session that it is in the manage mode (which the owner sets in the cluster; the hub cannot), and
+ * no other upgrade request, apply request or agent update of the cluster is unfinished. One of them
+ * runs at a time.
+ *
+ * A request is made only for a cluster whose agent said in its session that it runs upgrade
+ * requests. Until it has, the hub refuses an upgrade request with
+ * agentCannotUpgrade. A request of kind kubernetes also needs the agent to have said in that
+ * session that it runs upgrades of Kubernetes; until then the hub refuses it with
+ * agentCannotUpgradeKubernetes.
+ *
+ * Of kind kubernetes, each machine changes only image fields of its configuration and none
+ * reboots; drain applies before a machine's kubelet changes. Once every machine is done, the agent
+ * syncs the cluster's bootstrap manifests (manifests), as `talosctl upgrade-k8s` does; the request
+ * ends done only when that sync is done. An agent of an earlier release does not sync them and says
+ * no manifests step: there, a request that ends done leaves the manifests to the owner's
+ * `talosctl upgrade-k8s --to <toVersion>`.
+ */
+export interface UpgradeRequest {
+  /**
+     * Identifier assigned by the server; never given to another object.
+     * @minLength 1
+     */
+  readonly id: string;
+  readonly clusterId: string;
+  readonly kind: UpgradeKind;
+  /**
+     * The version to upgrade to, as the request named it: of Talos (`v1.14.7`) or of Kubernetes (`v1.37.2`), as kind says.
+     * @maxLength 64
+     */
+  readonly toVersion: string;
+  /** The request allows toVersion to be a pre-release (`v1.15.0-beta.1`). */
+  readonly allowPreRelease: boolean;
+  /**
+     * The machines the request is limited to, by their ids (a machine's id as the machines of the
+     * cluster read it), in the order they were sent. Absent: every machine of the cluster.
+     * @minItems 1
+     * @maxItems 256
+     */
+  readonly machineIds?: readonly string[];
+  /**
+     * How many workers go at once after the first worker, as an apply request takes it. Absent: one at a time.
+     * @pattern ^([1-9]|[1-4][0-9]|50)%?$
+     */
+  readonly workersAtOnce?: string;
+  /** Each machine's node is cordoned and drained before its reboot. */
+  readonly drain: boolean;
+  /**
+     * How long a drain may take before the rollout stops (drainBlocked).
+     * @minimum 60
+     * @maximum 3600
+     */
+  readonly drainTimeoutSeconds: number;
+  /** The agent stops after the first worker (paused) until a caller resumes the request. */
+  readonly pauseAfterFirstWorker: boolean;
+  /**
+     * The request runs in step mode: the agent pauses after each step (one machine taken whole; for
+     * kind kubernetes also one control plane's images, one machine's kubelet, or the sync of the
+     * bootstrap manifests), and a resume lets exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
+     * request was made so, or by a pause of a running request; cleared by a run without pauses.
+     */
+  readonly pauseAfterEachStep: boolean;
+  /**
+     * A caller asked to run the rest of the request without pauses: the agent pauses no more, after
+     * the first worker included, until a caller pauses the request again.
+     */
+  readonly runsWithoutPauses: boolean;
+  /**
+     * Present while the request is paused and the agent named the step that runs next, which a
+     * resume lets run. Absent from an agent of an earlier release.
+     */
+  readonly nextStep?: UpgradeStep;
+  /**
+     * Kind kubernetes: the sync of the bootstrap manifests that ends the request, as the agent last
+     * reported it. Absent for kind talos, before the agent reported it, and from an agent of an
+     * earlier release, which does not sync them.
+     */
+  readonly manifests?: UpgradeManifestsStep;
+  /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes. */
+  readonly allowTwoControlPlanes: boolean;
+  /**
+     * The image factory schematic the request named for every chosen machine's installer, its 64
+     * lowercase hex digits; the agent takes only a schematic of official system extensions, whose
+     * content it checks. Absent: each machine's own schematic, found by the agent. Always absent for
+     * kind kubernetes.
+     * @pattern ^[0-9a-f]{64}$
+     */
+  readonly schematic?: string;
+  /**
+     * The caller acknowledged that the named schematic changes the extensions of machines whose own
+     * schematic differs from it.
+     */
+  readonly schematicOverride: boolean;
+  readonly state: UpgradeRequestState;
+  /** Present when state is failed or canceled. */
+  readonly reason?: UpgradeRequestReason;
+  /**
+     * Present when reason is pathRefused, signatureRefused or refused and the agent said why: the one
+     * word of the agent's closed list of a machine's reasons that refused the whole request before any
+     * machine changed, also when it was decided on no machine (the same words as a machine's reason).
+     * Absent for an agent of an earlier release, which does not say it.
+     * @pattern ^[a-zA-Z]{1,64}$
+     */
+  readonly refusedBecause?: string;
+  /**
+     * A caller asked to cancel the request after it was given to the agent: the agent begins no
+     * further machine, and ends the machine it is on before it stops.
+     */
+  readonly cancelRequested: boolean;
+  /** Who made the request. */
+  readonly requestedBy: Actor;
+  /** Who canceled it, when someone did. */
+  readonly canceledBy?: Actor;
+  readonly createdAt: string;
+  /** When the state or the machines last changed. */
+  readonly updatedAt: string;
+  /** When the agent said that it runs it. */
+  readonly startedAt?: string;
+  /** When it reached a final state. */
+  readonly endedAt?: string;
+  /**
+     * The machines of the rollout as the agent last reported them, in the order the agent takes them.
+     * Empty until the agent reports.
+     * @maxItems 256
+     */
+  readonly machines: readonly MachineUpgradeProgress[];
+  [key: string]: unknown;
+}
+
+/**
+ * One observed change that an upgrade request explains, without its values.
+ */
+export interface HistoryUpgradeChange {
+  /**
+     * The machine.
+     * @minLength 1
+     */
+  machineId: string;
+  /** When the change was observed. */
+  at: string;
+  /**
+     * The field path, as the changes name it.
+     * @minLength 1
+     */
+  path: string;
+  /**
+     * The field's name in words, as a path of the history gives it; absent when the schema has none.
+     * @minLength 1
+     * @maxLength 160
+     */
+  name?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * An upgrade request of the cluster, as its own read gives it, with the observed changes it explains.
+ * A change is the request's own when all of these hold: it is of a machine the request reported; it
+ * was observed from one minute before that machine's step began to five minutes after it ended (or
+ * now, while it runs); it is a modification of a field the request moves (for kind kubernetes the
+ * images of the API server, the controller manager, the scheduler, kube-proxy and the kubelet; for
+ * kind talos the installer image); and the new value is an image whose tag is toVersion, or begins
+ * with it and a hyphen. Any other change, in that time or not, is an entry of its own.
+ */
+export interface HistoryUpgradeEntry {
+  kind: HistoryUpgradeEntryKind;
+  /**
+     * The entry's id, unique in the cluster's history: the request's id.
+     * @minLength 1
+     */
+  id: string;
+  /** When the request was made. */
+  at: string;
+  request: UpgradeRequest;
+  /**
+     * The changes that are the request's own, in the order observed; at most 100.
+     * @maxItems 100
+     */
+  changes: HistoryUpgradeChange[];
+  /**
+     * How many more of its own changes there are than are listed.
+     * @minimum 0
+     */
+  changesLeftOut: number;
+  /**
+     * How many entries of observed changes on the request's machines, in the time of their steps, are
+     * not the request's own: each is an entry of its own in the history, its throughMinosd as an apply
+     * request decides it.
+     * @minimum 0
+     */
+  notItsOwn: number;
+  [key: string]: unknown;
+}
+
 /**
  * One entry of a cluster's history.
  */
-export type HistoryEntry = HistoryVersionEntry | HistoryApplyEntry | HistoryChangeEntry;
+export type HistoryEntry = HistoryVersionEntry | HistoryApplyEntry | HistoryChangeEntry | HistoryUpgradeEntry;
 
 /**
  * One page of a list.
@@ -2323,6 +2728,7 @@ export const HistoryKind = {
   HistoryKindVersion: 'version',
   HistoryKindApply: 'apply',
   HistoryKindChange: 'change',
+  HistoryKindUpgrade: 'upgrade',
 } as const;
 
 export type HistorySort = typeof HistorySort[keyof typeof HistorySort];
@@ -3547,89 +3953,6 @@ export const MachineSort = {
 } as const;
 
 /**
- * Where a machine is in an upgrade, as the agent says.
- */
-export type MachineUpgradeState = typeof MachineUpgradeState[keyof typeof MachineUpgradeState];
-
-
-export const MachineUpgradeState = {
-  MachineUpgradePending: 'pending',
-  MachineUpgradeInstalling: 'installing',
-  MachineUpgradeInstalled: 'installed',
-  MachineUpgradeCordoned: 'cordoned',
-  MachineUpgradeDraining: 'draining',
-  MachineUpgradeRebooting: 'rebooting',
-  MachineUpgradeChecking: 'checking',
-  MachineUpgradeDone: 'done',
-  MachineUpgradeFailed: 'failed',
-  MachineUpgradeRolledBackByTalos: 'rolledBackByTalos',
-  MachineUpgradeInstalledNotRebooted: 'installedNotRebooted',
-  MachineUpgradeSkipped: 'skipped',
-  MachineUpgradeNotChosen: 'notChosen',
-  MachineUpgradeAlreadyAt: 'alreadyAt',
-  MachineUpgradePullingImages: 'pullingImages',
-  MachineUpgradeUpgradingApiServer: 'upgradingApiServer',
-  MachineUpgradeUpgradingControllerManager: 'upgradingControllerManager',
-  MachineUpgradeUpgradingScheduler: 'upgradingScheduler',
-  MachineUpgradeSettingKubeProxy: 'settingKubeProxy',
-  MachineUpgradeUpgradingKubelet: 'upgradingKubelet',
-  MachineUpgradePreparingKubelet: 'preparingKubelet',
-} as const;
-
-/**
- * One machine of an upgrade, as the agent last reported it.
- */
-export interface MachineUpgradeProgress {
-  /**
-     * The machine's address as the agent names it, the address it is read at.
-     * @minLength 1
-     * @maxLength 64
-     */
-  machine: string;
-  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
-  machineId?: string;
-  controlPlane: boolean;
-  state: MachineUpgradeState;
-  /**
-     * Why the machine is in its state, as one word of the agent's closed list; never a text of Talos.
-     * @pattern ^[a-zA-Z]{1,64}$
-     */
-  reason?: string;
-  /**
-     * The version the machine ran before it was upgraded: Talos's for a Talos upgrade; for a
-     * Kubernetes upgrade, the lowest of its API server's, controller manager's, scheduler's and
-     * kubelet's.
-     * @maxLength 64
-     */
-  fromVersion?: string;
-  /** When the agent began the machine, by the agent's clock. */
-  startedAt?: string;
-  /** When the machine ended, by the agent's clock. */
-  endedAt?: string;
-  /**
-     * The digest of the installer image the agent installed on the machine, after it checked its
-     * signature (`sha256:` and 64 hex digits).
-     * @pattern ^sha256:[0-9a-f]{64}$
-     */
-  installedDigest?: string;
-  [key: string]: unknown;
-}
-
-/**
- * Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says.
- */
-export type ManifestsSyncState = typeof ManifestsSyncState[keyof typeof ManifestsSyncState];
-
-
-export const ManifestsSyncState = {
-  ManifestsSyncPending: 'pending',
-  ManifestsSyncSyncing: 'syncingManifests',
-  ManifestsSyncDone: 'done',
-  ManifestsSyncFailed: 'failed',
-  ManifestsSyncSkipped: 'skipped',
-} as const;
-
-/**
  * What a notification is about. A later version may add a kind.
  */
 export type NotificationKind = typeof NotificationKind[keyof typeof NotificationKind];
@@ -4262,46 +4585,6 @@ export interface UpgradeCreateProblem {
 }
 
 /**
- * What an upgrade request upgrades.
- */
-export type UpgradeKind = typeof UpgradeKind[keyof typeof UpgradeKind];
-
-
-export const UpgradeKind = {
-  UpgradeKindTalos: 'talos',
-  UpgradeKindKubernetes: 'kubernetes',
-} as const;
-
-/**
- * The last step of a Kubernetes upgrade request: the agent reads the bootstrap manifests Talos renders
- * for toVersion (kube-proxy, CoreDNS, the network plugin, RBAC and the bootstrap Secrets) from a
- * control plane that runs toVersion, and applies them as `talosctl upgrade-k8s` does: server-side,
- * with Talos's field manager and inventory, pruning what Talos no longer renders, then waits for them
- * to be ready. Nothing of a manifest leaves the cluster.
- */
-export interface UpgradeManifestsStep {
-  state: ManifestsSyncState;
-  /**
-     * Why the step is in its state, as one word of the agent's closed list; never a text of Kubernetes or Talos.
-     * @pattern ^[a-zA-Z]{1,64}$
-     */
-  reason?: string;
-  /**
-     * The address of the control plane the agent read the manifests from, as the agent names it.
-     * @minLength 1
-     * @maxLength 64
-     */
-  machine?: string;
-  /** The hub's id of that machine, when the cluster's view has a machine at that address. */
-  machineId?: string;
-  /** When the agent began the sync, by the agent's clock. */
-  startedAt?: string;
-  /** When the sync ended, by the agent's clock. */
-  endedAt?: string;
-  [key: string]: unknown;
-}
-
-/**
  * What the hub does not check before a request, and the agent checks when it runs one.
  */
 export type UpgradeNotChecked = typeof UpgradeNotChecked[keyof typeof UpgradeNotChecked];
@@ -4346,209 +4629,6 @@ export const UpgradeRelation = {
   UpgradeRelationNextMinor: 'nextMinor',
   UpgradeRelationOther: 'other',
 } as const;
-
-/**
- * What a step of an upgrade request changes.
- */
-export type UpgradeStepPart = typeof UpgradeStepPart[keyof typeof UpgradeStepPart];
-
-
-export const UpgradeStepPart = {
-  UpgradeStepMachine: 'machine',
-  UpgradeStepControlPlaneImages: 'controlPlaneImages',
-  UpgradeStepKubelet: 'kubelet',
-  UpgradeStepManifests: 'manifests',
-} as const;
-
-/**
- * One step of an upgrade request: the machine it changes and what it changes there.
- */
-export interface UpgradeStep {
-  /**
-     * The machine's address as the agent names it.
-     * @minLength 1
-     * @maxLength 64
-     */
-  machine: string;
-  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
-  machineId?: string;
-  part: UpgradeStepPart;
-  [key: string]: unknown;
-}
-
-/**
- * Where an upgrade request is.
- */
-export type UpgradeRequestState = typeof UpgradeRequestState[keyof typeof UpgradeRequestState];
-
-
-export const UpgradeRequestState = {
-  UpgradePending: 'pending',
-  UpgradeSent: 'sent',
-  UpgradeRunning: 'running',
-  UpgradePaused: 'paused',
-  UpgradeDone: 'done',
-  UpgradeFailed: 'failed',
-  UpgradeCanceled: 'canceled',
-} as const;
-
-/**
- * Why an upgrade request is failed or canceled.
- */
-export type UpgradeRequestReason = typeof UpgradeRequestReason[keyof typeof UpgradeRequestReason];
-
-
-export const UpgradeRequestReason = {
-  UpgradeReasonAgentLost: 'agentLost',
-  UpgradeReasonAgentObserves: 'agentObserves',
-  UpgradeReasonCanceled: 'canceled',
-  UpgradeReasonMachineFailed: 'machineFailed',
-  UpgradeReasonRolledBackByTalos: 'rolledBackByTalos',
-  UpgradeReasonDrainBlocked: 'drainBlocked',
-  UpgradeReasonGateFailed: 'gateFailed',
-  UpgradeReasonPathRefused: 'pathRefused',
-  UpgradeReasonSignatureRefused: 'signatureRefused',
-  UpgradeReasonRefused: 'refused',
-  UpgradeReasonNotTaken: 'notTaken',
-  UpgradeReasonManifestsSyncFailed: 'manifestsSyncFailed',
-} as const;
-
-/**
- * The owner's request that the cluster's agent upgrade Talos on the cluster's machines to a version:
- * control planes first, one at a time, then a first worker alone, then workers one at a time or in
- * batches (workersAtOnce); each machine installed without a reboot, then (when drain is true)
- * cordoned and drained, rebooted, checked to run the version and pass the health gates, and
- * uncordoned. The request is the record of that work: it is created pending, and its state and
- * its machines change as the agent reports.
- *
- * A request is made only when the cluster's setting apply is onRequest, its agent said in its
- * session that it is in the manage mode (which the owner sets in the cluster; the hub cannot), and
- * no other upgrade request, apply request or agent update of the cluster is unfinished. One of them
- * runs at a time.
- *
- * A request is made only for a cluster whose agent said in its session that it runs upgrade
- * requests. Until it has, the hub refuses an upgrade request with
- * agentCannotUpgrade. A request of kind kubernetes also needs the agent to have said in that
- * session that it runs upgrades of Kubernetes; until then the hub refuses it with
- * agentCannotUpgradeKubernetes.
- *
- * Of kind kubernetes, each machine changes only image fields of its configuration and none
- * reboots; drain applies before a machine's kubelet changes. Once every machine is done, the agent
- * syncs the cluster's bootstrap manifests (manifests), as `talosctl upgrade-k8s` does; the request
- * ends done only when that sync is done. An agent of an earlier release does not sync them and says
- * no manifests step: there, a request that ends done leaves the manifests to the owner's
- * `talosctl upgrade-k8s --to <toVersion>`.
- */
-export interface UpgradeRequest {
-  /**
-     * Identifier assigned by the server; never given to another object.
-     * @minLength 1
-     */
-  readonly id: string;
-  readonly clusterId: string;
-  readonly kind: UpgradeKind;
-  /**
-     * The version to upgrade to, as the request named it: of Talos (`v1.14.7`) or of Kubernetes (`v1.37.2`), as kind says.
-     * @maxLength 64
-     */
-  readonly toVersion: string;
-  /** The request allows toVersion to be a pre-release (`v1.15.0-beta.1`). */
-  readonly allowPreRelease: boolean;
-  /**
-     * The machines the request is limited to, by their ids (a machine's id as the machines of the
-     * cluster read it), in the order they were sent. Absent: every machine of the cluster.
-     * @minItems 1
-     * @maxItems 256
-     */
-  readonly machineIds?: readonly string[];
-  /**
-     * How many workers go at once after the first worker, as an apply request takes it. Absent: one at a time.
-     * @pattern ^([1-9]|[1-4][0-9]|50)%?$
-     */
-  readonly workersAtOnce?: string;
-  /** Each machine's node is cordoned and drained before its reboot. */
-  readonly drain: boolean;
-  /**
-     * How long a drain may take before the rollout stops (drainBlocked).
-     * @minimum 60
-     * @maximum 3600
-     */
-  readonly drainTimeoutSeconds: number;
-  /** The agent stops after the first worker (paused) until a caller resumes the request. */
-  readonly pauseAfterFirstWorker: boolean;
-  /**
-     * The request runs in step mode: the agent pauses after each step (one machine taken whole; for
-     * kind kubernetes also one control plane's images, one machine's kubelet, or the sync of the
-     * bootstrap manifests), and a resume lets exactly one next step run. Workers go one at a time, whatever workersAtOnce says. Set when the
-     * request was made so, or by a pause of a running request; cleared by a run without pauses.
-     */
-  readonly pauseAfterEachStep: boolean;
-  /**
-     * A caller asked to run the rest of the request without pauses: the agent pauses no more, after
-     * the first worker included, until a caller pauses the request again.
-     */
-  readonly runsWithoutPauses: boolean;
-  /**
-     * Present while the request is paused and the agent named the step that runs next, which a
-     * resume lets run. Absent from an agent of an earlier release.
-     */
-  readonly nextStep?: UpgradeStep;
-  /**
-     * Kind kubernetes: the sync of the bootstrap manifests that ends the request, as the agent last
-     * reported it. Absent for kind talos, before the agent reported it, and from an agent of an
-     * earlier release, which does not sync them.
-     */
-  readonly manifests?: UpgradeManifestsStep;
-  /** The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes. */
-  readonly allowTwoControlPlanes: boolean;
-  /**
-     * The image factory schematic the request named for every chosen machine's installer, its 64
-     * lowercase hex digits; the agent takes only a schematic of official system extensions, whose
-     * content it checks. Absent: each machine's own schematic, found by the agent. Always absent for
-     * kind kubernetes.
-     * @pattern ^[0-9a-f]{64}$
-     */
-  readonly schematic?: string;
-  /**
-     * The caller acknowledged that the named schematic changes the extensions of machines whose own
-     * schematic differs from it.
-     */
-  readonly schematicOverride: boolean;
-  readonly state: UpgradeRequestState;
-  /** Present when state is failed or canceled. */
-  readonly reason?: UpgradeRequestReason;
-  /**
-     * Present when reason is pathRefused, signatureRefused or refused and the agent said why: the one
-     * word of the agent's closed list of a machine's reasons that refused the whole request before any
-     * machine changed, also when it was decided on no machine (the same words as a machine's reason).
-     * Absent for an agent of an earlier release, which does not say it.
-     * @pattern ^[a-zA-Z]{1,64}$
-     */
-  readonly refusedBecause?: string;
-  /**
-     * A caller asked to cancel the request after it was given to the agent: the agent begins no
-     * further machine, and ends the machine it is on before it stops.
-     */
-  readonly cancelRequested: boolean;
-  /** Who made the request. */
-  readonly requestedBy: Actor;
-  /** Who canceled it, when someone did. */
-  readonly canceledBy?: Actor;
-  readonly createdAt: string;
-  /** When the state or the machines last changed. */
-  readonly updatedAt: string;
-  /** When the agent said that it runs it. */
-  readonly startedAt?: string;
-  /** When it reached a final state. */
-  readonly endedAt?: string;
-  /**
-     * The machines of the rollout as the agent last reported them, in the order the agent takes them.
-     * Empty until the agent reports.
-     * @maxItems 256
-     */
-  readonly machines: readonly MachineUpgradeProgress[];
-  [key: string]: unknown;
-}
 
 /**
  * The fields a client sends to create an upgrade request.

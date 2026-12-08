@@ -11,7 +11,7 @@ import (
 )
 
 // ListClusterHistory lists a cluster's history: its kept intent versions,
-// its apply requests and its observed changes, newest first. The feed is
+// its apply and upgrade requests and its observed changes, newest first. The feed is
 // built from those records at each read; only the page's versions have
 // their texts read, to list what changed.
 func (s *Server) ListClusterHistory(ctx context.Context, req server.ListClusterHistoryRequestObject) (server.ListClusterHistoryResponseObject, error) {
@@ -39,6 +39,23 @@ func (s *Server) ListClusterHistory(ctx context.Context, req server.ListClusterH
 		}
 		named(&v, names)
 		applies = append(applies, v)
+	}
+	ups, upMachines, upNames, found, err := s.upgradeRows(ctx, req.ClusterId)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return server.ListClusterHistory404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
+	}
+	upgrades := make([]server.UpgradeRequest, 0, len(ups))
+	for _, r := range ups {
+		v, err := upgradeView(r, now, s.upgradeNotTaken(), s.applyLostAfter(), upMachines)
+		if err != nil {
+			return nil, err
+		}
+		upNames.fill(&v.RequestedBy)
+		upNames.fill(v.CanceledBy)
+		upgrades = append(upgrades, v)
 	}
 	var kinds []server.HistoryKind
 	if p.Kind != nil {
@@ -82,7 +99,7 @@ func (s *Server) ListClusterHistory(ctx context.Context, req server.ListClusterH
 			return err
 		}
 		n := history.NamerFor(machines)
-		entries, err := history.Entries(versions, applies, changes, kinds, n, now)
+		entries, err := history.Entries(versions, applies, upgrades, changes, kinds, n, now)
 		if err != nil {
 			return err
 		}

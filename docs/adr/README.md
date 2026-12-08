@@ -86,7 +86,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0078](0078-agent-takes-layers.md) | The agent compares and applies each machine on the text and the layers that reach it | 2026-11-27 | accepted |
 | [0079](0079-search-in-lists.md) | A list's search: words found as parts of the row, ignoring case, matched in the hub | 2026-11-29 | accepted |
 | [0080](0080-apply-log-per-machine.md) | The apply log per machine: the agent's own steps, never Talos's text | 2026-11-29 | accepted |
-| [0081](0081-cluster-history.md) | A cluster's history: versions, applies and observed changes in one read-only feed, in words, without old values | 2026-11-29 | accepted |
+| [0081](0081-cluster-history.md) | A cluster's history: versions, applies and observed changes in one read-only feed, in words, without old values | 2026-11-29 | accepted, amended by 0122 |
 | [0082](0082-revert-of-an-apply.md) | The revert of an apply: the earlier version again, with field removals only the hub writes | 2026-11-29 | accepted |
 | [0083](0083-bindings-by-labels.md) | Role bindings by labels; a cluster's labels change only by a fleet admin | 2026-11-29 | accepted |
 | [0084](0084-cluster-settings.md) | A cluster's settings: the fields the manage mode may change, a value only where it is safe by type | 2026-11-29 | accepted |
@@ -127,3 +127,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0119](0119-talos-without-cluster-dns.md) | The agent reaches Talos through the API servers' addresses it learned, beside the name the credential gives | 2026-12-07 | accepted |
 | [0120](0120-two-agent-pods.md) | The agent runs as two pods on one Lease, placed apart and on control planes first, with a rolling update and no disruption budget | 2026-12-07 | accepted, amended by 0121 |
 | [0121](0121-own-machine-handed-to-the-standby.md) | Before a step on its own machine the agent hands the upgrade request to its standby pod | 2026-12-07 | accepted |
+| [0122](0122-upgrades-in-the-history.md) | An upgrade request is an entry of the history, and the image changes it made are its own | 2026-12-08 | accepted |

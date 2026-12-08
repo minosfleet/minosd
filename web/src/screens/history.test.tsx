@@ -262,11 +262,94 @@ describe("the Activity page", () => {
     expect(screen.getByRole("button", { name: "Changes" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("lists the changes an upgrade made inside its entry, and one in its time that is not its own on its own", async () => {
+    shown = [
+      {
+        kind: "change",
+        id: "ch-20",
+        at: "2026-11-26T21:03:00Z",
+        machineId: "mc-3",
+        paths: [{ path: "machine.certSANs", change: "added" }],
+        pathsLeftOut: 0,
+        throughMinosd: false,
+      },
+      {
+        kind: "upgrade",
+        id: "ur-1",
+        at: "2026-11-26T21:00:00Z",
+        request: {
+          id: "ur-1",
+          clusterId: "cl-a",
+          kind: "kubernetes",
+          toVersion: "v1.37.3",
+          allowPreRelease: false,
+          drain: true,
+          drainTimeoutSeconds: 600,
+          pauseAfterFirstWorker: false,
+          pauseAfterEachStep: false,
+          runsWithoutPauses: false,
+          allowTwoControlPlanes: false,
+          schematicOverride: false,
+          state: "done",
+          cancelRequested: false,
+          requestedBy: ada,
+          createdAt: "2026-11-26T21:00:00Z",
+          updatedAt: now,
+          startedAt: "2026-11-26T21:00:00Z",
+          endedAt: "2026-11-26T21:14:22Z",
+          machines: [
+            { machine: "10.7.0.9", machineId: "mc-3", controlPlane: true, state: "done" },
+            { machine: "10.7.0.2", machineId: "mc-2", controlPlane: false, state: "done" },
+          ],
+        },
+        changes: [
+          { machineId: "mc-3", at: "2026-11-26T21:01:00Z", path: "KubeAPIServerConfig.image" },
+          { machineId: "mc-3", at: "2026-11-26T21:02:00Z", path: "KubeSchedulerConfig.image" },
+          { machineId: "mc-2", at: "2026-11-26T21:12:00Z", path: "KubeletConfig.image" },
+        ],
+        changesLeftOut: 0,
+        notItsOwn: 1,
+      },
+    ];
+    hub();
+    show();
+    const table = await screen.findByRole("table", { name: "Activity of alpha" });
+    await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(2));
+    await waitFor(() => expect(within(table).getAllByText("cp-1").length).toBeGreaterThan(0));
+    for (const b of within(table).getAllByRole("button", { name: /^Details of / })) {
+      fireEvent.click(b);
+    }
+    const rows = [...table.querySelectorAll("tbody > tr.ev")];
+    expect(rows[0]?.textContent).toContain("Changed by hand, not through minosd");
+    const up = `${rows[1]?.textContent ?? ""} ${rows[1]?.nextElementSibling?.textContent ?? ""}`;
+    expect(up).toContain("Upgrade of Kubernetes to v1.37.3");
+    expect(up).toContain("on 2 machines · took 14 min 22 s · 3 changes its own, 1 in its time is not");
+    expect(up).toContain("2 of 2 done");
+    expect(up).toContain("cp-1 changed KubeAPIServerConfig.image, KubeSchedulerConfig.image");
+    expect(up).toContain("worker-2 changed KubeletConfig.image");
+    expect(up).toContain("1 change on its machines in its time is not its own: listed as entries of their own.");
+    expect(within(rows[1]?.nextElementSibling as HTMLElement).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/clusters/cl-a/upgrades/ur-1");
+    // Only the change by hand is marked.
+    expect(table.querySelectorAll("tbody > tr.ev.hl")).toHaveLength(1);
+  });
+
+  it("asks the hub for applies and upgrades under Requests, and a change of an upgrade links it", async () => {
+    shown = [{ kind: "change", id: "ch-21", at: now, machineId: "mc-2", paths: [{ path: "KubeletConfig.image", change: "changed" }], pathsLeftOut: 0, throughMinosd: true, upgradeRequestId: "ur-1" }];
+    hub();
+    show("/clusters/cl-a/history?kind=change");
+    const table = await screen.findByRole("table", { name: "Activity of alpha" });
+    fireEvent.click(await within(table).findByRole("button", { name: /^Details of / }));
+    expect(within(table).getByRole("link", { name: "Upgrade" }).getAttribute("href")).toBe("/clusters/cl-a/upgrades/ur-1");
+    expect(table.querySelectorAll("tbody > tr.ev.hl")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Requests" }));
+    await waitFor(() => expect(asked.some((u) => u.pathname.endsWith("/history") && u.searchParams.getAll("kind").join() === "apply,upgrade")).toBe(true));
+  });
+
   it("says when nothing is kept", async () => {
     shown = [];
     hub();
     show();
-    expect(await screen.findByText("Nothing is kept yet: no version saved, no apply, no change observed.")).toBeTruthy();
+    expect(await screen.findByText("Nothing is kept yet: no version saved, no request, no change observed.")).toBeTruthy();
   });
 
   it("does not show a version whose kept text this hub refuses", () => {

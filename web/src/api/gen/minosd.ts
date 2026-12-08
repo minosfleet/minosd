@@ -2582,9 +2582,11 @@ export const getListClusterHistoryUrl = (clusterId: string,
 }
 
 /**
- * List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
- * changes its agent observed, in one feed. Old values are not given, and no value of an observed
- * change. The same readers as the cluster.
+ * List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+ * requests and the changes its agent observed, in one feed. A change an upgrade request explains
+ * is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+ * include change and not upgrade. Old values are not given, and no value of an observed change.
+ * The same readers as the cluster.
  */
 export const listClusterHistory = async (clusterId: string,
     params?: ListClusterHistoryParams, options?: Parameters<typeof apiFetch>[1]): Promise<HistoryEntryPage> => {
@@ -2634,9 +2636,11 @@ export type ListClusterHistoryQueryError = Problem
 
 
 /**
- * List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
- * changes its agent observed, in one feed. Old values are not given, and no value of an observed
- * change. The same readers as the cluster.
+ * List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+ * requests and the changes its agent observed, in one feed. A change an upgrade request explains
+ * is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+ * include change and not upgrade. Old values are not given, and no value of an observed change.
+ * The same readers as the cluster.
  */
 export function useListClusterHistory<TData = Awaited<ReturnType<typeof listClusterHistory>>, TError = Problem>(
  clusterId: string,
@@ -2650,9 +2654,11 @@ export function useListClusterHistory<TData = Awaited<ReturnType<typeof listClus
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
- * changes its agent observed, in one feed. Old values are not given, and no value of an observed
- * change. The same readers as the cluster.
+ * List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+ * requests and the changes its agent observed, in one feed. A change an upgrade request explains
+ * is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+ * include change and not upgrade. Old values are not given, and no value of an observed change.
+ * The same readers as the cluster.
  */
 export function useListClusterHistory<TData = Awaited<ReturnType<typeof listClusterHistory>>, TError = Problem>(
  clusterId: string,
@@ -2666,9 +2672,11 @@ export function useListClusterHistory<TData = Awaited<ReturnType<typeof listClus
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
- * changes its agent observed, in one feed. Old values are not given, and no value of an observed
- * change. The same readers as the cluster.
+ * List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+ * requests and the changes its agent observed, in one feed. A change an upgrade request explains
+ * is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+ * include change and not upgrade. Old values are not given, and no value of an observed change.
+ * The same readers as the cluster.
  */
 export function useListClusterHistory<TData = Awaited<ReturnType<typeof listClusterHistory>>, TError = Problem>(
  clusterId: string,
@@ -2676,9 +2684,11 @@ export function useListClusterHistory<TData = Awaited<ReturnType<typeof listClus
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * List the cluster's history, newest first by default: its kept intent versions, its apply requests and the
- * changes its agent observed, in one feed. Old values are not given, and no value of an observed
- * change. The same readers as the cluster.
+ * List the cluster's history, newest first by default: its kept intent versions, its apply and upgrade
+ * requests and the changes its agent observed, in one feed. A change an upgrade request explains
+ * is listed inside that request's entry, not as an entry of its own, unless the kinds asked
+ * include change and not upgrade. Old values are not given, and no value of an observed change.
+ * The same readers as the cluster.
  */
 export function useListClusterHistory<TData = Awaited<ReturnType<typeof listClusterHistory>>, TError = Problem>(
  clusterId: string,

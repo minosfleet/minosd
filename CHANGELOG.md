@@ -5,6 +5,15 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### Changes
+
+- History lists upgrade requests. The image changes an upgrade made (its
+  machines, in their steps, the fields it moves, to its version) are
+  listed inside its entry instead of as "Changed by hand, not through
+  minosd"; anything else in that time stays marked. The Applies filter is
+  now Requests (applies and upgrades). An API client that refuses entry
+  kinds it does not know must take `upgrade`.
+
 ### Fixes
 
 - The pages of an upgrade and of an apply request say how long a machine
