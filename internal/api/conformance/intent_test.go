@@ -92,7 +92,11 @@ func testIntent(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "read", read.StatusCode(), http.StatusOK, read.Body)
-		wantSame(t, "read after create", read.Body, asJSON(t, resp.Body))
+		// The warnings of an apply are computed at each read from the
+		// machines the hub knows (read only): the rest is what was sent.
+		got, _ := asJSON(t, read.Body).(map[string]any)
+		delete(got, "applyWarnings")
+		wantSame(t, "read after create", got, asJSON(t, resp.Body))
 
 		again, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, &client.CreateClusterIntentParams{IdempotencyKey: ptr("intent-1")}, client.ClusterIntentCreate{Patches: ptr(intentV1)})
 		if err != nil {
