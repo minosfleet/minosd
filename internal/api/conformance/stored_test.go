@@ -590,7 +590,7 @@ func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic, kube
 		if s.upgradeEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
 			return nil, err
 		}
-		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, schematic, kubernetes, steps, s.upgradeNow())
+		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, schematic, kubernetes, steps, steps, s.upgradeNow())
 	})
 }
 

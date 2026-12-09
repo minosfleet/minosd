@@ -62,7 +62,7 @@ type fm struct {
 	holdsHidden bool
 	clearAfter  int
 	holdsRead   int
-	sourceFails  bool
+	sourceFails bool
 	// More of what a machine does.
 	bootAt        time.Time // when it booted, by its clock
 	bootsTo       string    // the version it boots after its reboot, when not the target

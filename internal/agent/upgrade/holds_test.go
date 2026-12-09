@@ -30,12 +30,12 @@ func (p *pick) read() []PodPick { return slices.Clone(p.uids) }
 // named. A resume that picks the pod lets the drain delete it, and the
 // machine ends done.
 func TestAHoldFoundBeforeTheInstallPausesAndAPickDeletes(t *testing.T) {
-	c := newCluster(1, 1)
+	c := newCluster(1, 2)
 	c.m("10.0.1.10").holds = []Hold{held}
 	reps, p := &reports{}, &pick{}
 	var atPause Report
 	installs, cordons := -1, -1
-	rep := engine(t, c, "10.0.0.10").Run(context.Background(), heldReq(), Control{Report: reps.add, Picks: p.read,
+	rep := engine(t, c, "10.0.1.11").Run(context.Background(), heldReq(), Control{Report: reps.add, Picks: p.read,
 		Resume: func(context.Context) error {
 			atPause = reps.last()
 			installs, cordons = len(c.written("install")), len(c.written("cordon"))
@@ -159,17 +159,18 @@ func TestAFailedBudgetReadIsNoHold(t *testing.T) {
 // A takeover of a request paused for a held drain pauses at the same
 // machine without waiting again.
 func TestATakeoverOfAHeldPausePausesAtOnce(t *testing.T) {
-	c := newCluster(1, 1)
+	c := newCluster(1, 2)
 	c.m("10.0.1.10").holds = []Hold{held}
 	c.m("10.0.0.10").version = target
 	r := heldReq()
 	r.Last = []MachineStep{
-		{Machine: "10.0.0.10", ControlPlane: true, State: Done},
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
 		{Machine: "10.0.1.10", State: Pending, Reason: ReasonDrainHeld},
+		{Machine: "10.0.1.11", State: Pending},
 	}
 	paused := 0
 	reads := -1
-	rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{Resume: func(context.Context) error {
+	rep := engine(t, c, "10.0.1.11").Run(context.Background(), r, Control{Resume: func(context.Context) error {
 		paused++
 		reads = c.m("10.0.1.10").holdsRead
 		c.m("10.0.1.10").holds = nil

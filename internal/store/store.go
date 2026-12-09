@@ -215,6 +215,12 @@ type Cluster struct {
 	// takes a pause or a run without pauses, only while it is the epoch of
 	// the cluster's session.
 	AgentUpgradeStepsEpoch int64
+	// AgentUpgradeDrainHoldsEpoch is the session epoch in whose Hello the
+	// agent said, with that it runs upgrades in steps, that a held drain
+	// pauses its run with the pods named and that it deletes the pods a
+	// resume picks; 0 when its last Hello did not. The hub takes picks
+	// only while it is the epoch of the cluster's session.
+	AgentUpgradeDrainHoldsEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -406,6 +412,16 @@ type UpgradeRequest struct {
 	// SentEpoch the next session is given the request at once. NULL for
 	// none.
 	HandedOverEpoch sql.NullInt64
+	// PausedFor is why a paused request paused, as its agent said:
+	// firstWorker, step or drainHeld; NULL when not said.
+	PausedFor sql.NullString
+	// PodDeletions is JSON of every pod a caller picked to delete past its
+	// disruption budgets: machine, namespace, pod, its UID, who and when;
+	// NULL for none.
+	PodDeletions sql.NullString
+	// ResumePicks is JSON of the picks of the resume the agent has not yet
+	// said it took: namespace, pod and UID; NULL for none.
+	ResumePicks sql.NullString
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store
@@ -899,7 +915,9 @@ type Queries interface {
 	// that the agent takes a named schematic: AgentUpgradeSchematicEpoch is
 	// then epoch, else 0; kubernetes, whether it said that it runs requests
 	// of kind kubernetes: AgentUpgradeKubernetesEpoch likewise.
-	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes, steps bool) (bool, error)
+	// steps and drainHolds likewise (AgentUpgradeStepsEpoch,
+	// AgentUpgradeDrainHoldsEpoch).
+	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes, steps, drainHolds bool) (bool, error)
 	InsertUpgradeRequest(ctx context.Context, r UpgradeRequest) error
 	GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error)
 	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest

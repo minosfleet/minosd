@@ -61,7 +61,7 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 		return nil, err
 	}
 	u := &upgrader{log: log, allowed: func(ctx context.Context) error { return nodes.Allowed(ctx, client) },
-		syncAllowed: func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, msync.Rights) },
+		syncAllowed:  func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, msync.Rights) },
 		holdsAllowed: func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, nodes.HoldRights) }}
 	u.own, u.ownErr = podFromEnv(os.Getenv)
 	var n upgrade.Nodes
@@ -246,8 +246,8 @@ func controlOf(request string, ctl run.UpgradeControl) upgrade.Control {
 		Taken:   ctl.Taken,
 		// The pods callers picked to delete past their budgets.
 		Picks: picksOf(ctl.Picks),
-		Fence:   ctl.Fence,
-		Live:    ctl.Live,
+		Fence: ctl.Fence,
+		Live:  ctl.Live,
 		// The run is handed over to a standby only where the loop can end
 		// its term for it.
 		HandOver: ctl.HandOver,

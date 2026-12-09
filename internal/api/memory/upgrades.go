@@ -153,7 +153,7 @@ var machineUpgradeReasons = map[string]bool{
 	"installFailed": true, "installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true,
 	"bootIDUnread": true, "rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true,
 	"gatesFailed": true, "uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true, "notDrainedOnlyNode": true, "rightsMissing": true,
-	"nodeReplaced": true, "cordonKept": true,
+	"nodeReplaced": true, "cordonKept": true, "drainHeld": true,
 	"controlPlanesFirst": true, "configUnread": true, "imageNotSet": true, "imagePinned": true, "imageNotBuilt": true,
 	"tryPending": true, "configChanged": true, "configLocked": true, "applyRefused": true, "tryRolledBack": true,
 	"rollbackNotSeen": true, "apiServerBehind": true, "rolledBackEarly": true, "rollbackUnconfirmed": true,
@@ -460,11 +460,16 @@ func (s *Server) ReportUpgradeStep(id string, phase UpgradePhase, reason server.
 		}
 	case UpgradePhasePaused:
 		same := run.next == nil || (next != nil && *run.next == *next)
+		// A pause before a machine whose drain disruption budgets hold, as
+		// the hub reads it: the agent pauses whatever the request asked.
+		held := next != nil && s.agentSteps[r.ClusterId] && slices.ContainsFunc(machines, func(m server.MachineUpgradeProgress) bool {
+			return m.Machine == next.Machine && m.Reason != nil && *m.Reason == "drainHeld"
+		})
 		switch {
-		case !r.PauseAfterFirstWorker && !r.PauseAfterEachStep && !r.RunsWithoutPauses:
+		case !held && !r.PauseAfterFirstWorker && !r.PauseAfterEachStep && !r.RunsWithoutPauses:
 			return errors.New("a pause of a request that asked for none")
 		case r.State == server.UpgradeRunning && s.upgradeResumes[r.Id] && same:
-		case r.RunsWithoutPauses && r.State != server.UpgradePaused:
+		case !held && r.RunsWithoutPauses && r.State != server.UpgradePaused:
 			// Run without pauses after the agent was last told: resumed at
 			// once.
 			s.upgradeResumes[r.Id] = true
@@ -480,6 +485,10 @@ func (s *Server) ReportUpgradeStep(id string, phase UpgradePhase, reason server.
 			n.MachineId = nil
 			run.next = &n
 		}
+		r.PausedFor = nil
+		if held {
+			r.PausedFor = ptr(server.UpgradePausedForDrainHeld)
+		}
 	case UpgradePhaseRunning:
 		switch {
 		case r.State == server.UpgradePaused && run.pauseHeld:
@@ -490,6 +499,7 @@ func (s *Server) ReportUpgradeStep(id string, phase UpgradePhase, reason server.
 			state = server.UpgradeRunning
 			delete(s.upgradeResumes, r.Id)
 			run.next = nil
+			r.PausedFor = nil
 		}
 	default:
 		return errors.New("not a phase")
@@ -837,6 +847,25 @@ func (s *Server) ResumeUpgradeRequest(_ context.Context, req server.ResumeUpgrad
 	if r.State != server.UpgradePaused || r.CancelRequested {
 		return server.ResumeUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the request is not paused: only a paused request is resumed", server.UpgradeConflictNotPaused)), nil
 	}
+	if req.Body != nil && req.Body.DeletePods != nil && len(*req.Body.DeletePods) > 0 {
+		picks := *req.Body.DeletePods
+		if p := s.picksRefused(r, picks); p != nil {
+			return server.ResumeUpgradeRequest409ApplicationProblemPlusJSONResponse(*p), nil
+		}
+		now := s.now()
+		var dels []server.UpgradePodDeletion
+		if r.PodDeletions != nil {
+			dels = *r.PodDeletions
+		}
+		for _, p := range picks {
+			dels = append(dels, server.UpgradePodDeletion{At: now, By: server.Actor{Kind: server.ActorKindAnonymous},
+				Machine: r.NextStep.Machine, Namespace: p.Namespace, Pod: p.Pod, PodUid: p.PodUid})
+		}
+		if len(dels) > 256 {
+			dels = dels[len(dels)-256:]
+		}
+		r.PodDeletions = &dels
+	}
 	s.resumeUpgrade(r)
 	return server.ResumeUpgradeRequest200JSONResponse(clone(*r)), nil
 }
@@ -849,6 +878,41 @@ func (s *Server) resumeUpgrade(r *server.UpgradeRequest) {
 	}
 	s.showNext(r)
 	s.events.publish(server.ResourceKindUpgradeRequest, r.Id, server.Updated, r.ClusterId)
+}
+
+// picksRefused is why a resume's picks are refused, as the hub refuses
+// them: only at a pause for a held drain, by an agent that pauses on one,
+// and each a held pod of the machine the pause waits before, once.
+func (s *Server) picksRefused(r *server.UpgradeRequest, picks []server.PodPick) *server.UpgradeProblem {
+	refuse := func(detail string, why server.UpgradeConflict) *server.UpgradeProblem {
+		p := upgradeProblem(detail, why)
+		return &p
+	}
+	if r.PausedFor == nil || *r.PausedFor != server.UpgradePausedForDrainHeld || r.NextStep == nil {
+		return refuse("pods are picked only at a pause for a held drain", server.UpgradeConflictPodNotHeld)
+	}
+	if !s.agentSteps[r.ClusterId] {
+		return refuse("the cluster's agent has not said that it deletes picked pods", server.UpgradeConflictAgentCannotDeletePods)
+	}
+	if len(picks) > 32 {
+		return refuse("more than 32 pods picked", server.UpgradeConflictPodNotHeld)
+	}
+	i := slices.IndexFunc(r.Machines, func(m server.MachineUpgradeProgress) bool { return m.Machine == r.NextStep.Machine })
+	var holds []server.DrainHold
+	if i >= 0 && r.Machines[i].Holds != nil {
+		holds = *r.Machines[i].Holds
+	}
+	seen := map[string]bool{}
+	for _, p := range picks {
+		ok := slices.ContainsFunc(holds, func(h server.DrainHold) bool {
+			return h.PodUid == p.PodUid && h.Namespace == p.Namespace && h.Pod == p.Pod
+		})
+		if !ok || seen[p.PodUid] {
+			return refuse("pod "+p.Namespace+"/"+p.Pod+" is not a held pod of "+r.NextStep.Machine+", or is picked twice", server.UpgradeConflictPodNotHeld)
+		}
+		seen[p.PodUid] = true
+	}
+	return nil
 }
 
 const agentCannotStepDetail = "the cluster's agent has not said that it runs upgrades in steps (an agent of an earlier release): update the agent, or leave the request's pauses as they are"

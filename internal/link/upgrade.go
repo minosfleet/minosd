@@ -75,8 +75,11 @@ type UpgradeHooks interface {
 	// a request's named schematic. kubernetes likewise, when it said
 	// upgrade_kubernetes: the agent runs requests of kind kubernetes. steps
 	// likewise, when it said upgrade_steps: the agent runs requests in steps
-	// and takes the pauses a caller asks while one runs.
-	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps bool, now time.Time) (announce func(), err error)
+	// and takes the pauses a caller asks while one runs. drainHolds
+	// likewise, with steps, when it said upgrade_drain_holds: the agent
+	// pauses on a drain disruption budgets hold, names the held pods and
+	// deletes the pods a resume picks.
+	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps, drainHolds bool, now time.Time) (announce func(), err error)
 	// Offer returns the upgrade request to give the cluster's agent in the
 	// session of epoch, marked sent, or the resume of the request the agent
 	// paused, or neither.

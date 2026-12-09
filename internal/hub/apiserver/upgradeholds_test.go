@@ -1,0 +1,231 @@
+package apiserver
+
+import (
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/audit"
+	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+)
+
+const (
+	heldUID  = "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01"
+	otherUID = "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b02"
+)
+
+// heldFixture is a request that asked for no pause, run by an agent whose
+// Hello said that it pauses on a held drain.
+type heldFixture struct{ *stepFixture }
+
+func newHeldFixture(t *testing.T, holds bool) *heldFixture {
+	t.Helper()
+	f := newUpFixture(t)
+	f.steps, f.noHolds = true, !holds
+	f.hello(true)
+	f.s.audit = audit.NewRecorder(f.db, events.NewLog(100), slog.New(slog.DiscardHandler))
+	r := f.created()
+	sf := &stepFixture{upFixture: f, id: r.Id}
+	if o, _ := sf.poll(); o.GetRequest() != r.Id {
+		t.Fatalf("the offer: %v", o)
+	}
+	return &heldFixture{sf}
+}
+
+func heldPod() *linkv1alpha1.DrainHold {
+	return &linkv1alpha1.DrainHold{Namespace: "istio-system", Name: "istiod-7d9f8-x2x", Uid: heldUID, Budgets: []string{"istiod"},
+		DisruptionsAllowed: 0, CurrentHealthy: 1, DesiredHealthy: 1, ExpectedPods: 1, ControllerKind: "Deployment", ControllerName: "istiod"}
+}
+
+// pause reports a pause for a held drain before the machine.
+func (f *heldFixture) pause(why linkv1alpha1.UpgradePausedFor, holds ...*linkv1alpha1.DrainHold) error {
+	f.t.Helper()
+	f.rev++
+	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED,
+		Revision: f.rev, Next: stepNext, PausedFor: why, Machines: []*linkv1alpha1.UpgradeMachineStep{
+			{Machine: stepMachine, ControlPlane: true, State: "pending", Reason: "drainHeld", Holds: holds}}}
+	return f.db.Write(f.ctx, func(q store.Queries) error {
+		_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", req, f.clock)
+		return err
+	})
+}
+
+func (f *heldFixture) resume(picks ...server.PodPick) server.ResumeUpgradeRequestResponseObject {
+	f.t.Helper()
+	req := server.ResumeUpgradeRequestRequestObject{ClusterId: "cl-1", Id: f.id}
+	if picks != nil {
+		req.Body = &server.ResumeUpgradeRequestJSONRequestBody{DeletePods: &picks}
+	}
+	op := auth.WithPrincipal(f.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-op", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+	resp, err := f.s.ResumeUpgradeRequest(op, req)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return resp
+}
+
+func conflictOf(resp server.ResumeUpgradeRequestResponseObject) server.UpgradeConflict {
+	if p, ok := resp.(server.ResumeUpgradeRequest409ApplicationProblemPlusJSONResponse); ok {
+		return p.Conflict
+	}
+	return ""
+}
+
+// A request that asked for no pause pauses on a held drain: the view says
+// why and names the held pods; a resume that picks one of them gives the
+// agent the pick, keeps it among the deletions with who and when, and
+// audits it.
+func TestAHeldDrainPausesAndAPickReachesTheAgent(t *testing.T) {
+	f := newHeldFixture(t, true)
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+		t.Fatal(err)
+	}
+	v := f.view()
+	if v.State != server.UpgradePaused || v.PausedFor == nil || *v.PausedFor != server.UpgradePausedForDrainHeld {
+		t.Fatalf("not paused for a held drain: %+v", v)
+	}
+	if len(v.Machines) != 1 || v.Machines[0].Holds == nil || len(*v.Machines[0].Holds) != 1 {
+		t.Fatalf("the holds: %+v", v.Machines)
+	}
+	h := (*v.Machines[0].Holds)[0]
+	if h.Pod != "istiod-7d9f8-x2x" || h.PodUid != heldUID || h.DisruptionsAllowed == nil || *h.DisruptionsAllowed != 0 ||
+		h.ControllerName == nil || *h.ControllerName != "istiod" {
+		t.Fatalf("the hold: %+v", h)
+	}
+	if c := conflictOf(f.resume(server.PodPick{Namespace: "istio-system", Pod: "istiod-7d9f8-x2x", PodUid: otherUID})); c != server.UpgradeConflictPodNotHeld {
+		t.Fatalf("a pod not held: %q", c)
+	}
+	pick := server.PodPick{Namespace: "istio-system", Pod: "istiod-7d9f8-x2x", PodUid: heldUID}
+	if c := conflictOf(f.resume(pick, pick)); c != server.UpgradeConflictPodNotHeld {
+		t.Fatalf("a pod picked twice: %q", c)
+	}
+	if _, ok := f.resume(pick).(server.ResumeUpgradeRequest200JSONResponse); !ok {
+		t.Fatal("the resume with a held pod was refused")
+	}
+	_, r := f.poll()
+	if r.GetNext().GetMachine() != stepMachine || len(r.GetDeletePods()) != 1 || r.GetDeletePods()[0].GetUid() != heldUID {
+		t.Fatalf("the resume given: %v", r)
+	}
+	v = f.view()
+	if v.PodDeletions == nil || len(*v.PodDeletions) != 1 || (*v.PodDeletions)[0].PodUid != heldUID || (*v.PodDeletions)[0].Machine != stepMachine ||
+		(*v.PodDeletions)[0].By.Id == nil || *(*v.PodDeletions)[0].By.Id != "us-op" {
+		t.Fatalf("the deletions: %+v", v.PodDeletions)
+	}
+	var entries []store.AuditEvent
+	f.write(func(q store.Queries) (err error) {
+		entries, err = q.ListAuditEvents(f.ctx, store.AuditFromStart(false, 10))
+		return err
+	})
+	n := 0
+	for _, e := range entries {
+		if e.Action == auditPodDelete && e.ResourceID.String == f.id && strings.Contains(e.Reason.String, "istio-system/istiod-7d9f8-x2x") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("audited %d times: %+v", n, entries)
+	}
+	// The agent went on: the picks are not given again.
+	if _, _, _, err := f.report(linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING, "installing", nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.row(); r.ResumePicks.Valid || r.PausedFor.Valid {
+		t.Fatalf("kept after the agent went on: %+v %+v", r.ResumePicks, r.PausedFor)
+	}
+	if v := f.view(); v.PausedFor != nil || v.PodDeletions == nil {
+		t.Fatalf("the view after the agent went on: %+v", v)
+	}
+}
+
+// A plain resume of a held pause carries no picks: the agent waits for
+// the budgets again.
+func TestAPlainResumeOfAHeldPausePicksNothing(t *testing.T) {
+	f := newHeldFixture(t, true)
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.resume().(server.ResumeUpgradeRequest200JSONResponse); !ok {
+		t.Fatal("refused")
+	}
+	if _, r := f.poll(); r.GetNext().GetMachine() != stepMachine || len(r.GetDeletePods()) != 0 {
+		t.Fatalf("the resume: %v", r)
+	}
+}
+
+// Picks are taken only at a pause for a held drain.
+func TestPicksAreRefusedAtAnotherPause(t *testing.T) {
+	f := newStepFixture(t)
+	f.paused()
+	resp, err := f.s.ResumeUpgradeRequest(f.ctx, server.ResumeUpgradeRequestRequestObject{ClusterId: "cl-1", Id: f.id,
+		Body: &server.ResumeUpgradeRequestJSONRequestBody{DeletePods: &[]server.PodPick{{Namespace: "a", Pod: "b", PodUid: heldUID}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := conflictOf(resp); c != server.UpgradeConflictPodNotHeld {
+		t.Fatalf("picks at a step's pause: %q", c)
+	}
+}
+
+// A pause for a held drain from a session that did not say it pauses for
+// one is refused, and so is one before a machine the report does not say
+// held.
+func TestAHeldPauseNeedsTheAgentsWord(t *testing.T) {
+	f := newHeldFixture(t, false)
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err == nil {
+		t.Fatal("a held pause from an agent that did not say it")
+	}
+	g := newHeldFixture(t, true)
+	g.rev++
+	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(g.epoch), Stream: "s1", Request: g.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED,
+		Revision: g.rev, Next: stepNext, PausedFor: linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD,
+		Machines: []*linkv1alpha1.UpgradeMachineStep{{Machine: stepMachine, ControlPlane: true, State: "pending"}}}
+	if err := g.db.Write(g.ctx, func(q store.Queries) error {
+		_, _, _, _, err := g.link.Progress(g.ctx, q, "cl-1", req, g.clock)
+		return err
+	}); err == nil {
+		t.Fatal("a held pause before a machine not said held")
+	}
+}
+
+// A held pause is not ended by "run without pauses": a person decides.
+func TestRunWithoutPausesLeavesAHeldPause(t *testing.T) {
+	f := newHeldFixture(t, true)
+	f.write(func(q store.Queries) error {
+		r, err := q.GetUpgradeRequest(f.ctx, f.id)
+		if err != nil {
+			return err
+		}
+		r.WithoutPauses = true
+		_, err = q.UpdateUpgradeRequest(f.ctx, r)
+		return err
+	})
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.view(); v.State != server.UpgradePaused {
+		t.Fatalf("a held pause resumed by itself: %s", v.State)
+	}
+}
+
+// A session that takes the request over is given the picks of machines
+// not done, so that a pick made before the takeover is not lost.
+func TestATakeoverIsGivenThePicks(t *testing.T) {
+	f := newHeldFixture(t, true)
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.resume(server.PodPick{Namespace: "istio-system", Pod: "istiod-7d9f8-x2x", PodUid: heldUID}).(server.ResumeUpgradeRequest200JSONResponse); !ok {
+		t.Fatal("refused")
+	}
+	f.clock = f.clock.Add(UpgradeTakeoverQuiet + time.Minute)
+	f.hello(true)
+	o, _ := f.poll()
+	if o.GetRequest() != f.id || !o.GetTakeover() || len(o.GetDeletePods()) != 1 || o.GetDeletePods()[0].GetUid() != heldUID {
+		t.Fatalf("the takeover's offer: %v", o)
+	}
+}

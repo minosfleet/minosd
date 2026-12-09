@@ -89,7 +89,7 @@ func (u *UpgradeLink) announce(e *upgradeEnder) func() {
 // apply hooks, in the same transaction, before this. schematic, kubernetes
 // and steps are the agent's words that come with upgrades, each bound to
 // this session.
-func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps bool, now time.Time) (func(), error) {
+func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps, drainHolds bool, now time.Time) (func(), error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
 		return nil, err
@@ -102,7 +102,11 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 		said = epoch
 	}
 	schematic, kubernetes, steps = upgrades && schematic, upgrades && kubernetes, upgrades && steps
-	saidSchematic, saidKubernetes, saidSteps := int64(0), int64(0), int64(0)
+	drainHolds = steps && drainHolds
+	saidSchematic, saidKubernetes, saidSteps, saidHolds := int64(0), int64(0), int64(0), int64(0)
+	if drainHolds {
+		saidHolds = epoch
+	}
 	if schematic {
 		saidSchematic = epoch
 	}
@@ -113,8 +117,8 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 		saidSteps = epoch
 	}
 	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades || c.AgentUpgradeSchematicEpoch != saidSchematic ||
-		c.AgentUpgradeKubernetesEpoch != saidKubernetes || c.AgentUpgradeStepsEpoch != saidSteps {
-		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic, kubernetes, steps); err != nil {
+		c.AgentUpgradeKubernetesEpoch != saidKubernetes || c.AgentUpgradeStepsEpoch != saidSteps || c.AgentUpgradeDrainHoldsEpoch != saidHolds {
+		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic, kubernetes, steps, drainHolds); err != nil {
 			return nil, err
 		}
 	}
@@ -198,7 +202,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 				// Reports of the earlier session are refused from now on.
 				// Until then nothing is given to the new session: the request
 				// is open.
-				offer, err := u.takeover(ctx, q, e, r, epoch, now)
+				offer, err := u.takeover(ctx, q, e, r, epoch, c.AgentUpgradeDrainHoldsEpoch == epoch, now)
 				if err != nil {
 					return nil, nil, nil, err
 				}
@@ -212,7 +216,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		if r.TakeoverSent {
 			// Taken over by this session, which has not reported it yet:
 			// the answer may have been lost.
-			offer, err := upgradeOfferOf(*r, true)
+			offer, err := upgradeOfferOf(*r, true, c.AgentUpgradeDrainHoldsEpoch == epoch)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -224,7 +228,15 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		// a caller asked to cancel it. It names the step the agent said it
 		// waits before, so that the agent never lets another step run on it.
 		if r.State == string(server.UpgradeRunning) && r.ResumeAsked && !r.CancelRequested {
-			return nil, &linkv1alpha1.UpgradeResume{Request: r.ID, Next: upgradeNextOf(*r)}, u.announce(e), nil
+			resume := &linkv1alpha1.UpgradeResume{Request: r.ID, Next: upgradeNextOf(*r)}
+			if c.AgentUpgradeDrainHoldsEpoch == epoch {
+				picks, err := upgradeResumePicksOf(*r)
+				if err != nil {
+					return nil, nil, nil, err
+				}
+				resume.DeletePods = picks
+			}
+			return nil, resume, u.announce(e), nil
 		}
 		return nil, nil, u.announce(e), nil
 	case server.UpgradeSent:
@@ -240,7 +252,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 			return nil, nil, u.announce(e), nil
 		}
 		// Given to this session before: the answer may have been lost.
-		offer, err := upgradeOfferOf(*r, false)
+		offer, err := upgradeOfferOf(*r, false, false)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -299,7 +311,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		}
 		r.FrozenMachines = sql.NullString{String: string(b), Valid: true}
 	}
-	offer, err := upgradeOfferOf(*r, false)
+	offer, err := upgradeOfferOf(*r, false, false)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -322,7 +334,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 // has no bound, so a cancel asked of it counts the bound from the newest
 // takeover, and a resume counts it from the caller's action, which this
 // takeover carries to the new session.
-func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeEnder, r *store.UpgradeRequest, epoch int64, now time.Time) (*linkv1alpha1.UpgradeOffer, error) {
+func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeEnder, r *store.UpgradeRequest, epoch int64, holds bool, now time.Time) (*linkv1alpha1.UpgradeOffer, error) {
 	if !r.TakeoverSent || r.ResumeAsked || r.State == string(server.UpgradePaused) {
 		r.SentAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
 	}
@@ -344,7 +356,10 @@ func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeE
 		// moved, control planes included, is refused (upgradePauseHeld).
 		r.PauseHeld = true
 	}
-	offer, err := upgradeOfferOf(*r, true)
+	// The picks of a resume this session's predecessor did not take
+	// travel in the offer with the rest of the request's picks.
+	r.ResumePicks = sql.NullString{}
+	offer, err := upgradeOfferOf(*r, true, holds)
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +379,7 @@ var upgradeKinds = map[server.UpgradeKind]linkv1alpha1.UpgradeKind{
 	server.UpgradeKindKubernetes: linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES,
 }
 
-func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.UpgradeOffer, error) {
+func upgradeOfferOf(r store.UpgradeRequest, takeover, holds bool) (*linkv1alpha1.UpgradeOffer, error) {
 	machines, err := upgradeMachinesOf(r)
 	if err != nil {
 		return nil, err
@@ -403,6 +418,16 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 			NodeUid: m.NodeUID})
 	}
 	offer.Resumed, offer.Takeover = r.Resumed || r.ResumeAsked, true
+	if holds {
+		// The pods callers picked on machines not done, so that the session
+		// that takes the request over deletes them when it tries their
+		// machine.
+		picks, err := upgradeOfferPicksOf(r, last)
+		if err != nil {
+			return nil, err
+		}
+		offer.DeletePods = picks
+	}
 	return offer, nil
 }
 
@@ -566,9 +591,13 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 		if u := m.GetNodeUid(); u != "" && !nodeUID.MatchString(u) {
 			return nil, upgradeRefusedReport("a Node UID that is not one")
 		}
+		holds, err := upgradeHoldsOf(m.GetHolds())
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, upgradeMachine{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
 			FromVersion: m.GetFromVersion(), StartedAt: keep(m.GetStartedMicros()), EndedAt: keep(m.GetEndedMicros()), InstalledDigest: m.GetInstalledDigest(),
-			NodeUID: m.GetNodeUid()})
+			NodeUID: m.GetNodeUid(), Holds: holds})
 	}
 	if !agentUpgradeEnds[r.GetReason()] {
 		return nil, upgradeRefusedReport("an end of the run that is not one of the list")
@@ -677,7 +706,7 @@ var machineUpgradeReasons = map[string]bool{
 	"installNotAnswered": true, "cordonFailed": true, "cordoning": true, "cordonedByRun": true, "cordonedBefore": true, "drainBlocked": true, "drainFailed": true, "bootIDUnread": true,
 	"rebootNotSeen": true, "machineNotBack": true, "rolledBackByTalos": true, "versionUnexpected": true, "gatesFailed": true,
 	"uncordonFailed": true, "canceled": true, "halted": true, "unexpected": true, "endedBefore": true, "notDrainedOnlyNode": true, "rightsMissing": true,
-	"nodeReplaced": true, "cordonKept": true,
+	"nodeReplaced": true, "cordonKept": true, "drainHeld": true,
 	// A Kubernetes request's.
 	"controlPlanesFirst": true, "configUnread": true, "imageNotSet": true, "imagePinned": true, "imageNotBuilt": true,
 	"tryPending": true, "configChanged": true, "configLocked": true, "applyRefused": true, "tryRolledBack": true,
@@ -1062,20 +1091,26 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		}
 		return true, true, unsaid, u.announce(e), nil
 	case linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED:
-		if !r.PauseAfterFirstWorker && !r.PauseAfterEachStep && !r.WithoutPauses {
+		pausedFor, err := upgradePausedForOf(ctx, q, *r, req, steps)
+		if err != nil {
+			return false, false, unsaid, nil, err
+		}
+		held := pausedFor.String == string(server.UpgradePausedForDrainHeld)
+		if !held && !r.PauseAfterFirstWorker && !r.PauseAfterEachStep && !r.WithoutPauses {
 			return false, false, unsaid, nil, upgradeRefusedReport("a pause of a request that asked for none")
 		}
 		nextMachine, nextPart, err := upgradeNextStep(*r, req.GetNext(), steps, stored)
 		if err != nil {
 			return false, false, unsaid, nil, err
 		}
+		r.PausedFor = pausedFor
 		samePause := (!r.NextMachine.Valid && !r.NextPart.Valid) || (r.NextMachine == nextMachine && r.NextPart == nextPart)
 		switch {
 		case r.State == string(server.UpgradeRunning) && r.ResumeAsked && samePause:
 			// A caller resumed it and the agent has not taken the resume
 			// yet: it stays running, and the next poll gives the resume.
 			r.NextMachine, r.NextPart = nextMachine, nextPart
-		case r.WithoutPauses && r.State != string(server.UpgradePaused):
+		case r.WithoutPauses && !held && r.State != string(server.UpgradePaused):
 			// A caller ran the rest without pauses after the agent was last
 			// told its pauses: the pause is resumed at once, for the step it
 			// names, and the next poll gives the resume.
@@ -1087,7 +1122,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 			// pause, no longer counts, and a takeover's pause is the agent's
 			// own again.
 			r.State, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradePaused), false, false, false
-			r.NextMachine, r.NextPart = nextMachine, nextPart
+			r.NextMachine, r.NextPart, r.ResumePicks = nextMachine, nextPart, sql.NullString{}
 		}
 	default:
 		if r.State == string(server.UpgradePaused) {
@@ -1104,6 +1139,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		// paused agent says paused again, and a caller resumes once more.
 		r.State, r.ResumeAsked = string(server.UpgradeRunning), false
 		r.NextMachine, r.NextPart = sql.NullString{}, sql.NullString{}
+		r.PausedFor, r.ResumePicks = sql.NullString{}, sql.NullString{}
 	}
 	if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 		return false, false, unsaid, nil, err

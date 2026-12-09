@@ -1068,7 +1068,7 @@ func Run(t *testing.T, d Dialect) {
 				schematic bool
 				want      int64
 			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
-				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, c.schematic, false, false); err != nil {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, c.schematic, false, false, false); err != nil {
 					return err
 				}
 				got, err := q.GetCluster(ctx, "cl-1")
@@ -1126,7 +1126,7 @@ func Run(t *testing.T, d Dialect) {
 				kubernetes bool
 				want       int64
 			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
-				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, c.kubernetes, false); err != nil {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, c.kubernetes, false, false); err != nil {
 					return err
 				}
 				got, err := q.GetCluster(ctx, "cl-1")
@@ -1189,7 +1189,20 @@ func Run(t *testing.T, d Dialect) {
 				return err
 			})
 		}
+		// Paused for a held drain, with pods picked: the word, the
+		// deletions and the resume's picks round-trip.
+		stepped.State, stepped.Reason, stepped.NextMachine, stepped.NextPart = "paused", sql.NullString{}, ns("10.5.0.4"), ns("kubelet")
+		stepped.PausedFor = ns("drainHeld")
+		stepped.PodDeletions = ns(`[{"machine":"10.5.0.4","namespace":"istio-system","pod":"istiod-1","podUid":"6f0c1a52-6d3b-4a7e-9a55-0d1f9b2c3e4f","byKind":"user","byId":"us-1","at":1}]`)
+		stepped.ResumePicks = ns(`[{"namespace":"istio-system","pod":"istiod-1","podUid":"6f0c1a52-6d3b-4a7e-9a55-0d1f9b2c3e4f"}]`)
+		write(t, s, func(q store.Queries) error { _, err := q.UpdateUpgradeRequest(ctx, stepped); return err })
+		read(t, s, func(q store.Queries) error {
+			got, err := q.GetUpgradeRequest(ctx, "up-steps")
+			same(t, "a request paused for a held drain", got, stepped)
+			return err
+		})
 		for name, bad := range map[string]func(r *store.UpgradeRequest){
+			"another pause":  func(r *store.UpgradeRequest) { r.PausedFor = ns("drain") },
 			"another part":   func(r *store.UpgradeRequest) { r.NextPart = ns("etcd") },
 			"an empty part":  func(r *store.UpgradeRequest) { r.NextPart = ns("") },
 			"an empty step":  func(r *store.UpgradeRequest) { r.NextMachine = ns("") },
@@ -1203,19 +1216,20 @@ func Run(t *testing.T, d Dialect) {
 		}
 		write(t, s, func(q store.Queries) error {
 			for _, c := range []struct {
-				epoch int64
-				steps bool
-				want  int64
-			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
-				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, false, c.steps); err != nil {
+				epoch           int64
+				steps, holds    bool
+				want, wantHolds int64
+			}{{7, true, false, 7, 0}, {8, false, true, 0, 0}, {0, true, true, 0, 0}, {9, true, true, 9, 9}} {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, false, c.steps, c.holds); err != nil {
 					return err
 				}
 				got, err := q.GetCluster(ctx, "cl-1")
 				if err != nil {
 					return err
 				}
-				if got.AgentUpgradesEpoch != c.epoch || got.AgentUpgradeStepsEpoch != c.want || got.AgentUpgradeKubernetesEpoch != 0 || got.AgentUpgradeSchematicEpoch != 0 {
-					t.Errorf("epoch %d, steps %v: %d, %d", c.epoch, c.steps, got.AgentUpgradesEpoch, got.AgentUpgradeStepsEpoch)
+				if got.AgentUpgradesEpoch != c.epoch || got.AgentUpgradeStepsEpoch != c.want || got.AgentUpgradeDrainHoldsEpoch != c.wantHolds ||
+					got.AgentUpgradeKubernetesEpoch != 0 || got.AgentUpgradeSchematicEpoch != 0 {
+					t.Errorf("epoch %d, steps %v, holds %v: %d, %d, %d", c.epoch, c.steps, c.holds, got.AgentUpgradesEpoch, got.AgentUpgradeStepsEpoch, got.AgentUpgradeDrainHoldsEpoch)
 				}
 			}
 			return nil

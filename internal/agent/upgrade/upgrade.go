@@ -180,19 +180,19 @@ const (
 	// with the node not cordoned (PausedForDrainHeld), the machine as it
 	// was before its drain (pending, or installed and not rebooted). Said
 	// while the run waits and while it is paused.
-	ReasonDrainHeld Reason = "drainHeld"
-	ReasonDrain          Reason = "drainFailed"
-	ReasonBootID         Reason = "bootIDUnread"
-	ReasonReboot         Reason = "rebootNotSeen"
-	ReasonBootLost       Reason = "machineNotBack"
-	ReasonRolledBack     Reason = "rolledBackByTalos"
-	ReasonOtherVersion   Reason = "versionUnexpected"
-	ReasonGates          Reason = "gatesFailed"
-	ReasonUncordon       Reason = "uncordonFailed"
-	ReasonCanceled       Reason = "canceled"
-	ReasonHalted         Reason = "halted"
-	ReasonUnexpected     Reason = "unexpected"
-	ReasonResumedFailed  Reason = "endedBefore"
+	ReasonDrainHeld     Reason = "drainHeld"
+	ReasonDrain         Reason = "drainFailed"
+	ReasonBootID        Reason = "bootIDUnread"
+	ReasonReboot        Reason = "rebootNotSeen"
+	ReasonBootLost      Reason = "machineNotBack"
+	ReasonRolledBack    Reason = "rolledBackByTalos"
+	ReasonOtherVersion  Reason = "versionUnexpected"
+	ReasonGates         Reason = "gatesFailed"
+	ReasonUncordon      Reason = "uncordonFailed"
+	ReasonCanceled      Reason = "canceled"
+	ReasonHalted        Reason = "halted"
+	ReasonUnexpected    Reason = "unexpected"
+	ReasonResumedFailed Reason = "endedBefore"
 	// The machine's node is the cluster's only Ready, schedulable node: it
 	// was neither cordoned nor drained.
 	ReasonOnlyNode Reason = "notDrainedOnlyNode"

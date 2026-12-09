@@ -65,6 +65,9 @@ func Answer(clusterID string, l List, c Cluster) server.UpgradeTargets {
 	a := server.UpgradeTargets{
 		ClusterId: clusterID, Kind: server.UpgradeKindTalos, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
 		Versions: versions, Truncated: truncated, NotChecked: append([]server.UpgradeNotChecked(nil), NotChecked...),
+		// The agent does not report the budgets that hold a pod yet: the
+		// agent checks them before each machine and pauses on a hold.
+		Budgets: check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonBudgetsUnread),
 	}
 	if !c.ObservedAt.IsZero() {
 		at := c.ObservedAt.UTC()

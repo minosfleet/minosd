@@ -338,6 +338,9 @@ type upgradeMachine struct {
 	// with the word cordonedByRun: given back in a takeover, so that the
 	// next session uncordons only that Node. Never shown by the API.
 	NodeUID string `json:"nodeUid,omitempty"`
+	// Holds are the pods of the machine's node disruption budgets hold,
+	// as the agent said them with the word drainHeld: names and counts.
+	Holds []upgradeHold `json:"holds,omitempty"`
 }
 
 // upgradeManifests is the sync of the bootstrap manifests of a request of
@@ -482,6 +485,14 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 			out.NextStep.MachineId = ptr(id)
 		}
 	}
+	if r.State == string(server.UpgradePaused) && r.PausedFor.Valid {
+		out.PausedFor = ptr(server.UpgradePausedFor(r.PausedFor.String))
+	}
+	dels, err := upgradeDeletionsOf(r)
+	if err != nil {
+		return out, err
+	}
+	out.PodDeletions = upgradeDeletionsView(dels)
 	if r.CanceledByKind.Valid {
 		out.CanceledBy = &server.Actor{Kind: server.ActorKind(r.CanceledByKind.String), Id: store.StringPtr(r.CanceledByID)}
 	}
@@ -509,6 +520,7 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 		if m.InstalledDigest != "" {
 			v.InstalledDigest = ptr(m.InstalledDigest)
 		}
+		v.Holds = upgradeHoldsView(m.Holds)
 		out.Machines = append(out.Machines, v)
 	}
 	if r.Manifests.Valid {
@@ -999,8 +1011,9 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 	resumed := false
 	now := s.now()
 	ender := &upgradeEnder{audit: s.audit, batch: &events.Batch{}}
+	var announces []func()
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
-		resumed = false
+		resumed, announces = false, nil
 		ender.batch, ender.announces = ev, nil
 		if _, err := expireOpenUpgrades(ctx, q, ender, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter()); err != nil {
 			return err
@@ -1021,6 +1034,23 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 			resp = server.ResumeUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, server.UpgradeConflictNotPaused))
 			return nil
 		}
+		var picks []server.PodPick
+		if req.Body != nil && req.Body.DeletePods != nil {
+			picks = *req.Body.DeletePods
+		}
+		if len(picks) > 0 {
+			c, err := q.GetCluster(ctx, req.ClusterId)
+			if err != nil {
+				return err
+			}
+			if detail, why := upgradePicksRefused(*r, c, picks); detail != "" {
+				resp = server.ResumeUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, why))
+				return nil
+			}
+			if announces, err = s.keepPicks(ctx, q, r, picks, now); err != nil {
+				return err
+			}
+		}
 		// The agent is given the resume in the reply of its next poll,
 		// until it says that it went on.
 		r.State, r.UpdatedAt, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradeRunning), store.Micros(now), true, true, false
@@ -1038,6 +1068,9 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 	})
 	if err == nil {
 		ender.flush(nil)
+		for _, a := range announces {
+			a()
+		}
 	}
 	if err == nil && resumed && s.applyWord != nil {
 		s.applyWord(req.ClusterId)
