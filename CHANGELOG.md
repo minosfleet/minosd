@@ -23,6 +23,17 @@ Each release upgrades in place from the previous one. Every version has
 - When several machines of a batch are held, one Continue may pick pods
   on each of them. A request paused on a held drain says since when
   (`pausedAt`) and rings the bell once (`upgradeHeld`).
+- An apply now changes every patch Talos accepts, not only a short list
+  of fields. Secrets, the cluster's identity and arguments that would lock
+  you or the agent out stay refused. Each changed path carries warnings
+  of a closed list (`mayCutNetwork`, `restartsKubelet`, `notUndone`, ...),
+  shown by the intent's read and its validation; an apply request must
+  acknowledge them in `acknowledgedWarnings`, or the hub answers 409
+  `warningsNotAcknowledged`. The agent checks again and refuses a machine
+  `warningNotAcknowledged`.
+- After each try the agent opens new connections to the machine's Talos
+  API and kubelet; one that stops answering fails the gate
+  `newConnectionRefused` and the try rolls back.
 - The manage mode's ClusterRole grants `list` of PodDisruptionBudgets and
   `delete` of pods. The agent deletes only a pod a person picked, by its
   UID, on the machine being drained.
@@ -32,6 +43,9 @@ Each release upgrades in place from the previous one. Every version has
 - Run `minosctl manage on` again on clusters in the manage mode so that
   the agent gets the two new rights. Until then an agent drains as
   before and a held drain fails the machine `drainBlocked`.
+- Until the agent is updated, it refuses the newly allowed paths as
+  before (`fieldNotLive`). Scripts that create apply requests must send
+  `acknowledgedWarnings` when the version carries warnings.
 
 ## 0.2.0-alpha.10
 

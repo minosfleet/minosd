@@ -122,9 +122,9 @@ const (
 	// A change carries a word (livelist.Words) the request did not
 	// acknowledge.
 	ReasonNotAcknowledged Reason = "warningNotAcknowledged"
-	ReasonSecret        Reason = "secretField"
-	ReasonNotMatched    Reason = "resultNotMatched"
-	ReasonUnexpected    Reason = "unexpected"
+	ReasonSecret          Reason = "secretField"
+	ReasonNotMatched      Reason = "resultNotMatched"
+	ReasonUnexpected      Reason = "unexpected"
 	// Refusals before the write.
 	ReasonUnreachable Reason = "unreachable"
 	ReasonNotHealthy  Reason = "notHealthyBefore"
@@ -1508,7 +1508,7 @@ func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tr
 			last = failedGate{GatePodNotRestarted, tg.addr}
 		case !e.apiAnswers(ctx):
 			last = failedGate{GateAPIRefused, ""}
-		case len(e.freshPorts(ctx, tg.addr, fresh...)) != len(fresh):
+		case len(fresh) > 0 && len(e.freshPorts(ctx, tg.addr, fresh...)) != len(fresh):
 			last = failedGate{GateNewConnection, tg.addr}
 		default:
 			last = failedGate{}

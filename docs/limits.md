@@ -24,7 +24,7 @@ Do not switch it on in production yet. It has run on stands of two
 virtual machines; larger clusters only in tests.
 
 - **Whoever controls the hub can change a cluster in the manage mode**:
-  its configuration (fields Talos changes without a reboot), its Talos
+  its configuration (whatever Talos accepts), its Talos
   version, and its Kubernetes version (same or next minor). That is what
   you grant by switching it on.
 - **For the Kubernetes manifests sync it holds rights close to
@@ -58,11 +58,14 @@ virtual machines; larger clusters only in tests.
   overwritten: the last one wins.
 - The agent holds the machines' secrets in memory while it applies,
   inside the cluster.
-- Free-form fields (files, environments, manifests) are stored and
-  compared, not applied. A CRI fragment of reviewed keys is applied on
-  Talos 1.14 and cannot be reverted: remove it with `talosctl`. It
-  replaces a machine's fragment of the same name whole, whatever that
-  held (a registry password included), and a revert cannot bring it back.
+- An apply changes whatever Talos accepts, with warnings you
+  acknowledge. The gates read health and fresh connections, not every
+  path: a firewall rule against other traffic, or a change Talos makes
+  only at the next boot, passes them.
+- A CRI fragment replaces a machine's fragment of the same name whole,
+  whatever that held (a registry password included). Changes marked
+  `notUndone` (kernel modules, volumes, udev rules, a CRI fragment) are
+  not taken back by a revert: remove them with `talosctl`.
 - A revert makes a new version and removes a value from the machines
   only in narrow cases.
 - An apply request ends failed when the agent's pod running it stops; ask
