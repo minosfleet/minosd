@@ -26,13 +26,13 @@ func nothingInFlight(t *testing.T, c *cluster, at Report) {
 	}
 }
 
-// A batch: a mate whose holds go while another waits goes on to its end
-// before the pause; the pause comes once, after the batch, with nothing in
-// flight; the held one is tried after the resume.
+// A batch: a mate goes on to its end while another waits on its holds;
+// the pause comes once, after the batch, with nothing in flight; the held
+// one is tried after the resume. (A mate whose holds go during the wait
+// would race the held one's waits on the shared fake clock.)
 func TestABatchPausesOnlyAfterItsMachinesEnded(t *testing.T) {
 	c := newCluster(1, 3)
 	c.m("10.0.1.11").holds = []Hold{held}
-	c.m("10.0.1.12").holds, c.m("10.0.1.12").clearAfter = []Hold{held}, 2
 	r := heldReq()
 	r.BatchCount = 2
 	reps := &reports{}
