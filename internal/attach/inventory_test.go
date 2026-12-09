@@ -634,8 +634,9 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 	}
 	wantCluster := []string{
 		"groups=[] resources=[nodes] names=<nil> verbs=[list patch]",
-		"groups=[] resources=[pods] names=<nil> verbs=[list]",
+		"groups=[] resources=[pods] names=<nil> verbs=[list delete]",
 		"groups=[] resources=[pods/eviction] names=<nil> verbs=[create]",
+		"groups=[policy] resources=[poddisruptionbudgets] names=<nil> verbs=[list]",
 		"groups=[] resources=[namespaces] names=[kube-system] verbs=[get]",
 		"groups=[rbac.authorization.k8s.io] resources=[clusterroles clusterrolebindings] names=<nil> verbs=[get list create patch delete]",
 		"groups=[rbac.authorization.k8s.io] resources=[clusterroles] names=<nil> verbs=[escalate bind]",
@@ -663,7 +664,8 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 // fmt prints them: the drain of an upgrade, then the sync of the bootstrap
 // manifests. The agent's own test holds the same list to the rights its
 // code asks the cluster for.
-const manageClusterRules = "[map[apiGroups:[] resources:[nodes] verbs:[list patch]] map[apiGroups:[] resources:[pods] verbs:[list]] map[apiGroups:[] resources:[pods/eviction] verbs:[create]] " +
+const manageClusterRules = "[map[apiGroups:[] resources:[nodes] verbs:[list patch]] map[apiGroups:[] resources:[pods] verbs:[list delete]] map[apiGroups:[] resources:[pods/eviction] verbs:[create]] " +
+	"map[apiGroups:[policy] resources:[poddisruptionbudgets] verbs:[list]] " +
 	"map[apiGroups:[] resourceNames:[kube-system] resources:[namespaces] verbs:[get]] " +
 	"map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles clusterrolebindings] verbs:[get list create patch delete]] map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles] verbs:[escalate bind]] " +
 	"map[apiGroups:[apiextensions.k8s.io] resources:[customresourcedefinitions] verbs:[get list create patch]] " +

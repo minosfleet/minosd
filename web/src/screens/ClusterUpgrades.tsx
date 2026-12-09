@@ -29,7 +29,7 @@ import {
   resumeUpgradeRequest,
   runUpgradeRequestWithoutPauses,
 } from "../api/gen/minosd";
-import type { Cluster, MachineUpgradeProgress, UpgradeManifestsStep, UpgradeProblem, UpgradeRequest, UpgradeRequestState } from "../api/gen/minosd.schemas";
+import type { Cluster, MachineUpgradeProgress, PodPick, UpgradeManifestsStep, UpgradeProblem, UpgradeRequest, UpgradeRequestState } from "../api/gen/minosd.schemas";
 import { hms, took } from "../lib/apply";
 import { canOperate, failure } from "../lib/applyStart";
 import { ago, count, plural, utc } from "../lib/format";
@@ -67,6 +67,7 @@ import { PageHead } from "../ui/head";
 import { StateBadge } from "../ui/page";
 import { Card, Details } from "../ui/parts";
 import { Who } from "../ui/who";
+import { HeldPods } from "./HeldPods";
 
 export default function ClusterUpgrades() {
   return <ClusterFrame>{(c) => <Page c={c} />}</ClusterFrame>;
@@ -354,7 +355,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const name = (m: Pick<MachineUpgradeProgress, "machine" | "machineId">) => (m.machineId && hosts.get(m.machineId)) || byAddress.get(m.machine) || m.machine;
-  const act = async (what: Exclude<UpgradeAction, "start">) => {
+  const act = async (what: Exclude<UpgradeAction, "start">, picks: PodPick[] = []) => {
     if (busy) {
       return;
     }
@@ -362,7 +363,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
     setErr("");
     try {
       const call = { stop: cancelUpgradeRequest, resume: resumeUpgradeRequest, pause: pauseUpgradeRequest, rest: runUpgradeRequestWithoutPauses }[what];
-      const fresh = await call(c.id, r.id);
+      const fresh = picks.length > 0 ? await resumeUpgradeRequest(c.id, r.id, { deletePods: picks }) : await call(c.id, r.id);
       client.setQueryData(getGetUpgradeRequestQueryKey(c.id, r.id), fresh);
       head.current?.focus();
     } catch (e) {
@@ -383,6 +384,8 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   const canResume = mayAct && paused;
   const canRest = mayAct && r.pauseAfterEachStep;
   const next = paused && r.nextStep ? stepWords(r.nextStep, name(r.nextStep)) : undefined;
+  // A pause on a disruption budget: the pods are picked under the machine's row, and Continue tries the machine again.
+  const held = paused && r.pausedFor === "drainHeld" && r.nextStep ? name(r.nextStep) : undefined;
   const at = liveMachines(r)[0];
   const left = useMemo(
     () =>
@@ -414,7 +417,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
             {canResume && (
               <button type="button" className="btn primary" disabled={busy} onClick={() => void act("resume")}>
                 <Icon name="play" />
-                {next ? `Continue: ${next}` : "Continue"}
+                {held ? `Continue: try ${held} again` : next ? `Continue: ${next}` : "Continue"}
               </button>
             )}
             {canRest && (
@@ -501,10 +504,12 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                         const st = machineState(m, r);
                         const isNext = paused && r.nextStep?.machine === m.machine;
                         // The step is in the chips and the line above; the reason is said once the agent is not at work on it.
-                        const why = isNext && next ? `next: ${next}` : st.live ? "" : machineReasonWords(m.reason);
+                        const holds = isNext && held ? (m.holds ?? []) : [];
+                        const why = isNext && held ? machineReasonWords("drainHeld") : isNext && next ? `next: ${next}` : st.live ? "" : machineReasonWords(m.reason);
                         const shown = name(m);
                         return (
-                          <tr key={m.machine} className={st.live ? "now" : st.tone === "crit" || st.tone === "warn" ? "bad" : undefined}>
+                          <Fragment key={m.machine}>
+                          <tr className={st.live ? "now" : st.tone === "crit" || st.tone === "warn" ? "bad" : undefined}>
                             <td className="host">
                               <b data-row>{shown}</b>
                               {shown !== m.machine && (
@@ -533,6 +538,14 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                               <span data-row>{m.endedAt ? took(m.startedAt, m.endedAt) || "–" : st.live && m.startedAt ? took(m.startedAt, new Date(now).toISOString()) : "–"}</span>
                             </td>
                           </tr>
+                          {holds.length > 0 && (
+                            <tr className="heldrow">
+                              <td colSpan={COLS}>
+                                <HeldPods key={r.nextStep?.machine} machine={shown} holds={holds} mayAct={canResume} busy={busy} onContinue={(picks) => void act("resume", picks)} />
+                              </td>
+                            </tr>
+                          )}
+                          </Fragment>
                         );
                       })}
                     </Fragment>
@@ -604,7 +617,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
 }
 
 /** What the request does now, first; next is the step a paused request runs on Continue, in words. */
-function stateLine(r: UpgradeRequest, on: string | undefined, next: string | undefined, name: (m: MachineUpgradeProgress) => string): { tone: string; text: string } {
+function stateLine(r: UpgradeRequest, on: string | undefined, next: string | undefined, name: (m: Pick<MachineUpgradeProgress, "machine" | "machineId">) => string): { tone: string; text: string } {
   if (upgradeOpen(r) && r.cancelRequested) {
     return { tone: "warn", text: on ? `Stopping: the agent ends ${on}, then begins no other machine.` : "Stopping: the agent begins no other machine." };
   }
@@ -616,7 +629,7 @@ function stateLine(r: UpgradeRequest, on: string | undefined, next: string | und
     case "running":
       return { tone: "", text: runningWords(r, name) + (r.pauseAfterEachStep ? " It pauses after this step." : "") };
     case "paused":
-      return { tone: "warn", text: pausedWords(r, next) };
+      return { tone: "warn", text: pausedWords(r, next, r.nextStep ? name(r.nextStep) : undefined) };
     case "done":
       return r.kind === "kubernetes" ? { tone: "ok", text: "Components and kubelets run the version." } : { tone: "ok", text: "Every machine runs the version." };
     case "canceled":

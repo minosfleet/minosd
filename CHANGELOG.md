@@ -5,6 +5,27 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### Changes
+
+- An upgrade whose drain a disruption budget holds no longer fails the
+  machine. The agent checks the budgets before it cordons a machine and
+  waits up to the drain timeout with the node untouched; a hold found
+  then, or met during the drain, pauses the request on that machine with
+  its node uncordoned and the held pods named (`pausedFor: drainHeld`,
+  the machine's `holds`). Continue tries the machine again; a person may
+  instead pick held pods, which the agent deletes (with their own grace
+  period) when it tries the machine again. Each pick is kept on the
+  request with who made it and recorded in the audit log.
+- The manage mode's ClusterRole grants `list` of PodDisruptionBudgets and
+  `delete` of pods. The agent deletes only a pod a person picked, by its
+  UID, on the machine being drained.
+
+### Upgrade notes
+
+- Run `minosctl manage on` again on clusters in the manage mode so that
+  the agent gets the two new rights. Until then an agent drains as
+  before and a held drain fails the machine `drainBlocked`.
+
 ## 0.2.0-alpha.10
 
 A pre-release that shows upgrades in a cluster's history as requests of

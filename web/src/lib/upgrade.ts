@@ -246,6 +246,12 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
       return "More than one minor on: upgrade one minor at a time.";
     case "agentCannotUpgradeKubernetes":
       return "The agent does not upgrade Kubernetes: update the agent, or use talosctl upgrade-k8s.";
+    case "noBudgetHolds":
+      return "No disruption budget holds a pod now.";
+    case "budgetsHold":
+      return `A disruption budget holds a pod on ${plural(n, "machine")}: the upgrade pauses there.`;
+    case "budgetsUnread":
+      return "Not reported yet: the agent checks the budgets before each machine and pauses on a hold.";
     default:
       return `The hub says ${String(c.reason)}.`;
   }
@@ -438,7 +444,10 @@ export function stepWords(s: Pick<UpgradeStep, "part">, name: string): string {
  * meanwhile, and what Continue runs. next is the step the agent named,
  * in words (stepWords); absent from an agent of an earlier release.
  */
-export function pausedWords(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "kind">, next: string | undefined): string {
+export function pausedWords(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "kind" | "pausedFor">, next: string | undefined, held?: string): string {
+  if (r.pausedFor === "drainHeld") {
+    return `Paused${held ? ` at ${held}` : ""}: a disruption budget held its drain; its node is uncordoned.`;
+  }
   if (!r.pauseAfterEachStep) {
     return "Paused after the first worker, as asked: Continue goes on with the workers.";
   }
@@ -852,6 +861,7 @@ const MACHINE_REASON: Record<string, string> = {
   cordonedByRun: "its node was cordoned by this upgrade",
   cordonedBefore: "its node was cordoned before",
   drainBlocked: "a disruption budget blocked the drain",
+  drainHeld: "a disruption budget held the drain",
   drainFailed: "the drain failed",
   bootIDUnread: "its boot could not be read",
   rebootNotSeen: "no reboot was seen",
@@ -947,6 +957,10 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined, ac
       return "The agent does not run upgrades step by step: update the agent first.";
     case "cancelRequested":
       return "A stop was asked already: the request is ending.";
+    case "podNotHeld":
+      return "A picked pod is no longer held on this machine: read the list again.";
+    case "agentCannotDeletePods":
+      return "The agent may not delete pods: run minosctl manage on with this release, then Continue.";
     default:
       return c ? `The hub refused it (${c}).` : "The hub refused it.";
   }

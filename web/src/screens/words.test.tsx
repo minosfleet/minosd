@@ -1029,7 +1029,7 @@ describe("the word budget of upgrading", () => {
     // The machines' table names its columns and each machine's role, as
     // the chosen mock-up of the running page does. A failed machine whose
     // node may stay cordoned says so, with its kubectl uncordon.
-    list: 37, pending: 51, running: 69, paused: 70, done: 57, failed: 122, stopped: 120, "step-paused": 86, "k-step-paused": 97, "k-done": 85, "k-done-synced": 77,
+    list: 37, pending: 51, running: 69, paused: 70, done: 57, failed: 122, stopped: 120, "step-paused": 86, "held-paused": 126, "k-step-paused": 97, "k-done": 85, "k-done-synced": 77,
   };
   const manage = { ...alpha, apply: "onRequest", attachment: { ...alpha.attachment, mode: "manage" } };
   const mu = (addr: string, id: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: addr, machineId: id, controlPlane: true, state, fromVersion: "v1.14.5", startedAt: now, ...extra });
@@ -1071,6 +1071,8 @@ describe("the word budget of upgrading", () => {
     ["stopped", "/clusters/cl-a/upgrades/ur-1", [u({ state: "canceled", reason: "canceled", cancelRequested: true, canceledBy: { kind: "user", id: "us-1" }, endedAt: later, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "installedNotRebooted", { reason: "canceled", endedAt: later }), mu("10.0.0.9", "mc-3", "skipped", { reason: "canceled" })] })]],
     // Step mode: paused between steps, with the step Continue runs.
     ["step-paused", "/clusters/cl-a/upgrades/ur-1", [u({ state: "paused", pauseAfterEachStep: true, nextStep: { machine: "10.0.0.8", machineId: "mc-2", part: "machine" }, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "pending"), mu("10.0.0.9", "mc-3", "pending")] })]],
+    // Paused on a disruption budget: the held pods under the machine's row.
+    ["held-paused", "/clusters/cl-a/upgrades/ur-1", [u({ state: "paused", pausedFor: "drainHeld", nextStep: { machine: "10.0.0.8", machineId: "mc-2", part: "machine" }, machines: [mu("10.0.0.7", "mc-1", "done", { endedAt: later }), mu("10.0.0.8", "mc-2", "pending", { reason: "drainHeld", holds: [{ namespace: "istio-system", pod: "istiod-79d674fb96-b6jkk", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01", budgets: ["istiod"], disruptionsAllowed: 0, currentHealthy: 1, desiredHealthy: 1, expectedPods: 1, always: false, controllerKind: "Deployment", controllerName: "istiod" }] }), mu("10.0.0.9", "mc-3", "pending")] })]],
   ];
   // Kubernetes: paused before a kubelet, done by an older agent with the
   // manifests left to the owner, and done with the manifests synced.

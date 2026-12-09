@@ -224,11 +224,11 @@ func TestTheClusterRoleIsTheRightsOfTheCalls(t *testing.T) {
 				t.Errorf("a rule of the ClusterRole of several groups: %+v", r)
 				continue
 			}
-			if r.APIGroups[0] != "" {
+			if r.APIGroups[0] != "" && r.APIGroups[0] != "policy" {
 				continue
 			}
 			for _, res := range r.Resources {
-				if res != "nodes" && res != "pods" && res != "pods/eviction" {
+				if res != "nodes" && res != "pods" && res != "pods/eviction" && res != "poddisruptionbudgets" {
 					continue
 				}
 				if len(r.ResourceNames) != 0 {

@@ -32,6 +32,18 @@ var unset = map[string]string{
 	"HealthCondition.Since":    "no code keeps when a condition began",
 	"MachineExtension.Name":    "the agent reads no Talos extensions yet",
 	"MachineExtension.Version": "the agent reads no Talos extensions yet",
+	// The wizard's early warning of budgets that hold a pod: the agent does
+	// not report them before a request yet (it checks them before each
+	// machine of a run, and pauses on a hold).
+	"UpgradeTargets.BudgetHolds":  "the agent does not report budget holds before a request yet",
+	"MachineDrainHolds.Holds":     "the agent does not report budget holds before a request yet",
+	"MachineDrainHolds.Machine":   "the agent does not report budget holds before a request yet",
+	"MachineDrainHolds.MachineId": "the agent does not report budget holds before a request yet",
+	// A resume's picks: sent by the console, read by the hub.
+	"UpgradeResume.DeletePods": "a request body only the console sends",
+	"PodPick.Namespace":        "a request body only the console sends",
+	"PodPick.Pod":              "a request body only the console sends",
+	"PodPick.PodUid":           "a request body only the console sends",
 	// The forms of a value in a report: decoded from the agent's JSON to be
 	// checked, and answered as that JSON, never built field by field.
 	"ClearValue.Text":    "decoded and checked, answered as the agent's JSON",

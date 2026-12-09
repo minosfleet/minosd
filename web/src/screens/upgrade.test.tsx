@@ -691,6 +691,44 @@ describe("an upgrade's page", () => {
     expect(screen.getByRole("region", { name: "Details" }).textContent).toContain("none, run without pauses");
   });
 
+  it("paused on a disruption budget: names the held pods under the machine, and deletes only the picked ones after a confirmation", async () => {
+    const hold = { namespace: "istio-system", pod: "istiod-79d674fb96-b6jkk", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01", budgets: ["istiod"], disruptionsAllowed: 0, currentHealthy: 1, desiredHealthy: 1, expectedPods: 1, always: false, controllerKind: "Deployment", controllerName: "istiod" };
+    const paused = up({
+      state: "paused",
+      startedAt: now,
+      pausedFor: "drainHeld",
+      nextStep: { machine: "10.0.0.8", machineId: "mc-2", part: "machine" },
+      machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "pending", { reason: "drainHeld", holds: [hold] })],
+    });
+    requests = [paused];
+    answer = () => json(200, { ...paused, state: "running", pausedFor: undefined });
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText("Paused at alpha-w-1: a disruption budget held its drain; its node is uncordoned.");
+    const held = screen.getByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
+    expect(held.textContent).toContain("istio-system/istiod-79d674fb96-b6jkk");
+    expect(held.textContent).toContain("Deployment istiod");
+    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("a disruption budget held the drain");
+    const del = screen.getByRole("button", { name: "Delete picked pods and continue" }) as HTMLButtonElement;
+    expect(del.disabled).toBe(true);
+    // Continue alone tries the machine again and deletes nothing.
+    next("Continue: try this machine again");
+    await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`));
+    expect(sent[0]?.body ?? {}).toEqual({});
+    cleanup();
+    sent = [];
+    requests = [paused];
+    show("/clusters/cl-a/upgrades/ur-1");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Delete istio-system/istiod-79d674fb96-b6jkk" }));
+    next("Delete 1 pod and continue");
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete 1 pod past its budget?" });
+    expect(dialog.textContent).toContain("On alpha-w-1, when its drain runs again:");
+    expect(sent).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 1 pod and continue" }));
+    await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`));
+    expect(sent[0]?.body).toEqual({ deletePods: [{ namespace: "istio-system", pod: "istiod-79d674fb96-b6jkk", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01" }] });
+  });
+
   it("paused in step mode by an agent that names no step: Continue runs the next step", async () => {
     requests = [up({ state: "paused", pauseAfterEachStep: true, machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "pending")] })];
     hub();
