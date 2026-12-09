@@ -1,6 +1,9 @@
 package livelist
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // Word names one risk of applying a change to a running machine. The list
 // is closed: the hub, the agent and the console know the same words, and a
@@ -94,13 +97,45 @@ var refusedAlways = []rule{
 	refusedAt("SideroLinkConfig"),
 	refusedAt("DiscoveryIdentityConfig"),
 	refusedAt("RegistryAuthConfig"),
+	// What lets the hub choose the code a machine runs: static pods,
+	// manifests, files, extension services, trusted roots and image
+	// verification (and every field named image, in Classify). The
+	// manage mode runs only released code; these change with talosctl.
+	refusedAt(legacy, "machine", "pods"),
+	refusedAt(legacy, "machine", "files"),
+	refusedAt(legacy, "cluster", "inlineManifests"),
+	refusedAt(legacy, "cluster", "extraManifests"),
+	refusedAt(legacy, "cluster", "externalCloudProvider"),
+	refusedAt("KubeStaticPodConfig"),
+	refusedAt("KubeInlineManifestConfig"),
+	refusedAt("KubeExternalManifestConfig"),
+	refusedAt("EtcFileConfig"),
+	refusedAt("ExtensionServiceConfig"),
+	refusedAt("TrustedRootsConfig"),
+	refusedAt("ImageVerificationConfig"),
+	// etcd's arguments Talos sets itself (the machinery's field comment;
+	// its validation does not check them).
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "name"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "data-dir"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "initial-cluster-state"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "listen-peer-urls"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "listen-client-urls"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "cert-file"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "key-file"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "trusted-ca-file"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "peer-cert-file"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "peer-key-file"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "peer-trusted-ca-file"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "client-cert-auth"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "peer-client-cert-auth"),
 }
 
-// neverApplied is neverChanged less what D191 applies with a word: the
-// installation (acts at the next upgrade) and etcd's settings (at its next
-// start); etcd's CA stays refused (refusedAlways). neverChanged itself
+// neverApplied is neverChanged less what the manage mode applies with a
+// word: etcd's settings (at its next start); etcd's CA, image and the
+// arguments Talos sets stay refused (refusedAlways). The installation
+// stays refused: its image and extensions are code. neverChanged itself
 // stays as it was for what the agent reports as settings (Settable).
-var neverApplied = slicesDeleteFields(neverChanged, f(legacy, "machine", "install"), f(legacy, "cluster", "etcd"))
+var neverApplied = slicesDeleteFields(neverChanged, f(legacy, "cluster", "etcd"))
 
 func slicesDeleteFields(in []Field, out ...Field) []Field {
 	return slices.DeleteFunc(slices.Clone(in), func(x Field) bool {
@@ -133,7 +168,7 @@ var table = []rule{
 	r(legacy, p("machine", "features", "imageCache")),
 	r(legacy, p("machine", "features", "nodeAddressSortAlgorithm")),
 	r(legacy, p("machine", "features", "rbac"), NoEffect),
-	r(legacy, p("machine", "features", "stableHostname"), NoEffect),
+	r(legacy, p("machine", "features", "stableHostname"), RenamesNode),
 	r(legacy, p("machine", "features", "apidCheckExtKeyUsage"), NoEffect),
 	r(legacy, p("machine", "udev"), NotUndone),
 	r(legacy, p("machine", "kernel"), NotUndone),
@@ -154,7 +189,9 @@ var table = []rule{
 	r(legacy, p("cluster", "extraManifests"), CreatedOnlyIfMissing),
 	r(legacy, p("cluster", "inlineManifests"), CreatedOnlyIfMissing),
 	r(legacy, p("cluster", "etcd"), NextEtcdStart),
-	r(legacy, p("cluster", "allowSchedulingOnControlPlanes")),
+	r(legacy, p("cluster", "allowSchedulingOnControlPlanes"), NotTried),
+	r(legacy, p("machine", "kubelet", "registerWithFQDN"), RestartsKubelet, RenamesNode),
+	r(legacy, p("machine", "kubelet", "extraArgs", "hostname-override"), RestartsKubelet, RenamesNode),
 
 	// Network documents.
 	r("BGPInstanceConfig", nil, MayCutNetwork),
@@ -181,7 +218,7 @@ var table = []rule{
 	r("KubeSpanConfig", nil, MayCutNetwork),
 	r("KubeSpanEndpointsConfig", nil, MayCutNetwork),
 	r("HostnameConfig", nil, RenamesNode),
-	r("TimeSyncConfig", nil),
+	r("TimeSyncConfig", nil, NotTried),
 
 	// The runtime.
 	r("CRIBaseRuntimeSpecConfig", nil, RestartsContainerd),
@@ -189,8 +226,8 @@ var table = []rule{
 	r("EnvironmentConfig", nil, NextBoot),
 	r("SecurityProfileConfig", nil, NextBoot),
 	r("UnattendedInstallConfig", nil, NextUpgrade),
-	r("SysctlConfig", nil),
-	r("SysfsConfig", nil),
+	r("SysctlConfig", nil, NotTried),
+	r("SysfsConfig", nil, NotTried),
 	r("KernelModuleConfig", nil, NotUndone),
 	r("UdevRulesConfig", nil, NotUndone),
 	r("PCIDriverRebindConfig", nil, NotUndone, MayCutNetwork),
@@ -223,7 +260,7 @@ var table = []rule{
 	r("KubeNodeConfig", p("registerWithFQDN"), RestartsKubelet, RenamesNode),
 	r("KubeletConfig", nil, RestartsKubelet),
 	r("KubeCredentialProviderConfig", nil, RestartsKubelet),
-	r("KubePrismConfig", nil),
+	r("KubePrismConfig", nil, NotTried),
 	r("KubeAPIServerConfig", nil, RestartsControlPlanePods),
 	r("KubeControllerManagerConfig", nil, RestartsControlPlanePods),
 	r("KubeSchedulerConfig", nil, RestartsControlPlanePods),
@@ -269,7 +306,12 @@ type Class struct {
 // map keys from the document's root, without list positions; an empty path
 // is the document's identity (a document added or taken away whole).
 func (l Line) Classify(kind string, path []string) Class {
+	path = dashed(path)
 	refused := func() bool {
+		// Any field named image chooses the code a machine runs.
+		if slices.Contains(path, "image") {
+			return true
+		}
 		for _, x := range refusedAlways {
 			if x.at.Kind == kind && len(path) >= len(x.at.Path) && slices.Equal(path[:len(x.at.Path)], x.at.Path) {
 				return true
@@ -349,4 +391,17 @@ func Known(ws []string) []Word {
 		}
 	}
 	return Union(cs...)
+}
+
+// dashed is path with the name of an extra argument written with dashes:
+// the components take "_" as "-", so etcd_servers is etcd-servers.
+func dashed(path []string) []string {
+	for i := 0; i+1 < len(path); i++ {
+		if path[i] == "extraArgs" && strings.Contains(path[i+1], "_") {
+			out := slices.Clone(path)
+			out[i+1] = strings.ReplaceAll(out[i+1], "_", "-")
+			return out
+		}
+	}
+	return path
 }

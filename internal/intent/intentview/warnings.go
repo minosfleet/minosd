@@ -19,27 +19,33 @@ func ApplyWarnings(leaves []core.Leaf, line string) server.ApplyWarningsLine {
 	out.Managed = true
 	var classes []livelist.Class
 	seen := map[[2]string]bool{}
-	for _, leaf := range leaves {
-		kind := leaf.Kind
-		if kind == "" {
-			kind = "v1alpha1"
+	// The paths never applied first, then the warned ones: the cap of the
+	// list never hides a refused path behind warned ones.
+	for _, refused := range []bool{true, false} {
+		for _, leaf := range leaves {
+			kind := leaf.Kind
+			if kind == "" {
+				kind = "v1alpha1"
+			}
+			c := l.Classify(kind, leaf.Names)
+			if refused {
+				classes = append(classes, c)
+			}
+			if c.Refused != refused || (!c.Refused && len(c.Words) == 0) {
+				continue
+			}
+			key := [2]string{leaf.Document, leaf.Path.Path}
+			if seen[key] || len(out.Paths) >= MaxWarningPaths {
+				continue
+			}
+			seen[key] = true
+			p := server.ApplyWarningPath{Document: leaf.Document, NotApplied: c.Refused, Warnings: Warnings(c.Words)}
+			if leaf.Path.Path != "" {
+				text := leaf.Path.Path
+				p.Path = &text
+			}
+			out.Paths = append(out.Paths, p)
 		}
-		c := l.Classify(kind, leaf.Names)
-		classes = append(classes, c)
-		if !c.Refused && len(c.Words) == 0 {
-			continue
-		}
-		key := [2]string{leaf.Document, leaf.Path.Path}
-		if seen[key] || len(out.Paths) >= MaxWarningPaths {
-			continue
-		}
-		seen[key] = true
-		p := server.ApplyWarningPath{Document: leaf.Document, NotApplied: c.Refused, Warnings: Warnings(c.Words)}
-		if leaf.Path.Path != "" {
-			text := leaf.Path.Path
-			p.Path = &text
-		}
-		out.Paths = append(out.Paths, p)
 	}
 	out.Warnings = Warnings(livelist.Union(classes...))
 	return out

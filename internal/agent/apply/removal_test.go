@@ -100,8 +100,8 @@ func TestARemovalOfAnAbsentFieldIsMet(t *testing.T) {
 }
 
 // Every gate still holds for a removal, on a configuration that has the
-// field: one the comparison cannot read back, one that locks the hub
-// out, and a secret (the classification refuses it first).
+// field: one the manage mode never changes, one that locks the hub out,
+// and a secret (the classification refuses it first).
 func TestBuildRefusesARemovalOffTheLiveList(t *testing.T) {
 	for _, line := range []string{"1.13", "1.14"} {
 		for _, c := range []struct {
@@ -109,10 +109,7 @@ func TestBuildRefusesARemovalOffTheLiveList(t *testing.T) {
 			own   string
 			want  Reason
 		}{
-			// Applied, but the machinery keeps a removed boolean as false,
-			// which the comparison does not read as removed: refused after
-			// the build, before any machine changes.
-			{[]string{"machine", "install", "wipe"}, "machine:\n  install:\n    wipe: true\n", ReasonNotMatched},
+			{[]string{"machine", "install", "wipe"}, "machine:\n  install:\n    wipe: true\n", ReasonNotLive},
 			{[]string{"cluster", "apiServer", "extraArgs", "bind-address"}, "cluster:\n  apiServer:\n    extraArgs:\n      bind-address: 0.0.0.0\n", ReasonLocksOut},
 		} {
 			raw := node(t, line, machine.TypeControlPlane, c.own)

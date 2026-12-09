@@ -7,10 +7,8 @@ Status: accepted. Amends the apply allow-list of the manage mode.
 ## Context
 
 An apply changed only a short list of fields that Talos changes on a
-running machine. An owner's patch outside it (a `LinkConfig`, say) passed
-the hub's validation and was refused by the agent only after Apply. Many
-of the refused changes are safe enough with a warning, and the owner can
-make every one of them with `talosctl` anyway.
+running machine. A patch outside it passed the hub's validation and was
+refused only after Apply. Many refused changes are safe with a warning.
 
 ## Decision
 
@@ -23,8 +21,11 @@ make every one of them with `talosctl` anyway.
   or field the table does not know is `notTriedByMinosd`.
 - Still refused: secrets and the cluster's identity (CAs, tokens,
   `machine.type`, service-account and encryption keys, the agent's own
-  Talos API access, SideroLink and discovery identity), arguments Talos
-  sets itself, arguments that would lock the owner or the agent out, and
+  Talos API access, SideroLink and discovery identity), what lets the
+  hub choose the code a machine runs (every image field, static pods,
+  manifests, files, extension services, trusted roots, image
+  verification, the installer), arguments Talos sets itself (etcd's
+  too), arguments that would lock the owner or the agent out, and
   on Talos 1.13 the fields it changes only at boot.
 - The intent's read and the validation answer say the warnings per Talos
   line and per path. An apply request must carry `acknowledgedWarnings`
@@ -38,8 +39,7 @@ make every one of them with `talosctl` anyway.
 
 ## Consequences
 
-- A firewall rule that blocks new connections is caught by the new gate;
-  one that blocks only other traffic is not.
+- A firewall rule against other traffic passes the gates.
 - An agent older than this release refuses the new paths as before.
 - `notUndone` changes (kernel modules, volumes, udev) stay after a
   revert; remove them with `talosctl`.

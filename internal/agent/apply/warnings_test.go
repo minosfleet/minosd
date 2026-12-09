@@ -107,3 +107,51 @@ func TestANewConnectionRefusedFailsTheGates(t *testing.T) {
 		})
 	}
 }
+
+// A change of a control-plane component through a 1.14 document restarts
+// its static pod, as the same change through the legacy fields does.
+func TestTheDocumentsRestartTheirStaticPods(t *testing.T) {
+	raw := node(t, "1.14", machine.TypeControlPlane, "")
+	for kind, part := range map[string]string{
+		"KubeAPIServerConfig":         "apiServer",
+		"KubeControllerManagerConfig": "controllerManager",
+		"KubeSchedulerConfig":         "scheduler",
+	} {
+		sent := patched(t, raw, "apiVersion: v1alpha1\nkind: "+kind+"\nextraArgs:\n  v: \"3\"\n")
+		if got := restarts(raw, sent); len(got) != 1 || got[0] != restartedBy[part] {
+			t.Errorf("%s restarts %v, want %s", kind, got, restartedBy[part])
+		}
+	}
+}
+
+// A control plane is never renamed: the change is refused before any try.
+func TestAControlPlaneIsNotRenamed(t *testing.T) {
+	text := "machine:\n  kubelet:\n    registerWithFQDN: true\n"
+	if _, why := Build(node(t, "1.13", machine.TypeControlPlane, ""), "v1.13.12", leaves(t, text), livelist.Words); why != ReasonNotLive {
+		t.Errorf("a control plane: Build gives %q, want %q", why, ReasonNotLive)
+	}
+	if _, why := Build(node(t, "1.13", machine.TypeWorker, ""), "v1.13.12", leaves(t, text), livelist.Words); why != "" {
+		t.Errorf("a worker: Build gives %q", why)
+	}
+}
+
+// With no port reached before the try, a request that acknowledges a cut
+// of the network tries nothing; one that does not is tried.
+func TestNoBaselineRefusesACutOfTheNetwork(t *testing.T) {
+	refused := errors.New("connection refused")
+	for _, c := range []struct {
+		ack  []livelist.Word
+		want string
+	}{
+		{[]livelist.Word{livelist.MayCutNetwork}, "worker-a refused notHealthyBefore"},
+		{nil, "worker-a confirmed"},
+	} {
+		cl := newCluster(t, "1.13", "worker")
+		e := cl.engineWith(t, &events{}, func(cfg *Config) {
+			long(cfg)
+			cfg.Dial = func(context.Context, string, int) error { return refused }
+		})
+		r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Acknowledged: c.ack}, nil)
+		wantOutcome(t, cl, r, c.want)
+	}
+}

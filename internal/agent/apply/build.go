@@ -42,8 +42,9 @@ const marker = constants.Redacted
 // the machine's configuration; an intent that is invalid on this machine or
 // that the comparison cannot judge; an intent the machine meets already
 // (no change); a result that holds the redaction marker anywhere, in text or
-// inside an encoded value; a result that changes a field outside the line's
-// live list; a result that changes, adds or removes a secret; a result in
+// inside an encoded value; a result that changes a field the line's
+// classification refuses, or with a warning the request did not
+// acknowledge; a result that changes, adds or removes a secret; a result in
 // which the comparison does not find every path of the intent met.
 //
 // Neither the configuration nor anything the machinery says about it leaves
@@ -151,6 +152,12 @@ func Build(raw []byte, tag string, leaves []intent.Leaf, ack []livelist.Word) (o
 			}
 			return nil, ReasonNotLive
 		}
+		// A control plane renamed leaves a second Node at its address,
+		// which the gates read as no API server there: never tried on a
+		// stand, so refused until it is.
+		if slices.Contains(c.Words, livelist.RenamesNode) && controlPlane(fb) {
+			return nil, ReasonNotLive
+		}
 		for _, w := range c.Words {
 			if !slices.Contains(ack, w) {
 				return nil, ReasonNotAcknowledged
@@ -223,6 +230,17 @@ func leafHoldsMarker(cfg config.Provider) bool {
 			if d, err := enc.DecodeString(s); err == nil && bytes.Contains(d, []byte(marker)) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// controlPlane says whether a flattened configuration is a control
+// plane's (machine.type init or controlplane).
+func controlPlane(f map[string]entry) bool {
+	for _, e := range f {
+		if e.kind == legacy && slices.Equal(e.path, []string{"machine", "type"}) {
+			return e.text == "controlplane" || e.text == "init"
 		}
 	}
 	return false
@@ -377,6 +395,18 @@ func loadQuiet(raw []byte) (p config.Provider, err error) {
 // restarts are the static pods (by the start of their ids) that a change
 // from before to sent restarts on a control plane: the extra arguments of
 // the API server, the controller manager or the scheduler.
+// restartedByDocument names the control-plane component, as restartedBy
+// keys it, whose static pod a change of a Talos 1.14 document restarts.
+var restartedByDocument = map[string]string{
+	"KubeAPIServerConfig":         "apiServer",
+	"KubeAdmissionControlConfig":  "apiServer",
+	"KubeAuditPolicyConfig":       "apiServer",
+	"KubeAuthenticationConfig":    "apiServer",
+	"KubeAuthorizerConfig":        "apiServer",
+	"KubeControllerManagerConfig": "controllerManager",
+	"KubeSchedulerConfig":         "scheduler",
+}
+
 func restarts(before, sent []byte) (out []string) {
 	// A change that cannot be read restarts all three: the gates then wait
 	// for each.
@@ -410,11 +440,16 @@ func restarts(before, sent []byte) (out []string) {
 		if !ok {
 			x = fb[k]
 		}
-		if x.kind == legacy && len(x.path) >= 2 && x.path[0] == "cluster" {
-			if p, ok := restartedBy[x.path[1]]; ok && !seen[p] {
-				seen[p] = true
-				out = append(out, p)
-			}
+		part := ""
+		switch {
+		case x.kind == legacy && len(x.path) >= 2 && x.path[0] == "cluster":
+			part = x.path[1]
+		default:
+			part = restartedByDocument[x.kind]
+		}
+		if p, ok := restartedBy[part]; ok && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
 		}
 	}
 	sort.Strings(out)

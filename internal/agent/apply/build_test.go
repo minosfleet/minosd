@@ -202,8 +202,8 @@ func TestBuildRefuses(t *testing.T) {
 		{name: "machine.env on 1.14", line: "1.14", leaf: legacyLeaf([]string{"machine", "env", "MINOSD_TEST"}, "1"), want: ""},
 		{name: "machine.env on 1.13", line: "1.13", leaf: legacyLeaf([]string{"machine", "env", "MINOSD_TEST"}, "1"), want: ReasonNotLive},
 		{name: "machine.files", line: "1.14", leaf: legacyLeaf([]string{"machine", "files"},
-			[]any{map[string]any{"path": "/var/minosd-test", "op": "create", "content": "x", "permissions": 0o644}}), want: ""},
-		{name: "machine.install", line: "1.13", intent: "machine:\n  install:\n    wipe: true\n", want: ""},
+			[]any{map[string]any{"path": "/var/minosd-test", "op": "create", "content": "x", "permissions": 0o644}}), want: ReasonNotLive},
+		{name: "machine.install", line: "1.13", intent: "machine:\n  install:\n    wipe: true\n", want: ReasonNotLive},
 		{name: "etcd's arguments", line: "1.13", controlPlane: true, intent: "cluster:\n  etcd:\n    extraArgs:\n      log-level: info\n", want: ""},
 		{name: "the cluster's network", line: "1.13", intent: "cluster:\n  network:\n    dnsDomain: other.local\n", want: ReasonNotLive},
 		{name: "the cluster's name", line: "1.13", intent: "cluster:\n  clusterName: other\n", want: ReasonNotLive},
@@ -502,7 +502,8 @@ func dropDocument(kind string) func([]byte) []byte {
 
 // The fields of the owner's free text are applied like any other, with
 // their warnings acknowledged, on both lines; on 1.13 those Talos changes
-// only at boot are refused, and the manifests' headers always are.
+// only at boot are refused, and so is whatever lets the hub choose the
+// code a machine runs (static pods, manifests, files, extension services).
 func TestTheOwnersTextIsApplied(t *testing.T) {
 	legacyTexts := map[string]string{
 		"machine.files":       "machine:\n  files:\n    - content: x\n      path: /var/minosd-test\n      op: create\n      permissions: 420\n",
@@ -558,17 +559,16 @@ func TestTheOwnersTextIsApplied(t *testing.T) {
 			}
 		})
 	}
+	// What would let the hub choose the code a machine runs.
+	codeOfTheHub := map[string]bool{"manifest headers": true, "inline manifests": true, "extra manifests": true, "machine.pods": true, "machine.files": true,
+		"KubeStaticPodConfig": true, "EtcFileConfig": true, "KubeInlineManifestConfig": true, "ExtensionServiceConfig": true}
 	// Talos 1.13 changes these only at boot.
 	bootOnly113 := map[string]bool{"machine.files": true, "machine.env": true, "runtime spec": true}
 	// legacyWant is what a legacy field builds to on a machine of a line.
 	legacyWant := func(name, contract, line string) Reason {
 		switch {
-		case name == "manifest headers":
+		case codeOfTheHub[name]:
 			return ReasonNotLive
-		case name == "inline manifests":
-			// Talos's patch of a list of manifests is not what the
-			// comparison reads back: refused after the build.
-			return ReasonNotMatched
 		case line == "1.13" && bootOnly113[name]:
 			return ReasonNotLive
 		case contract == "1.14" && movedIn114[name]:
@@ -588,10 +588,13 @@ func TestTheOwnersTextIsApplied(t *testing.T) {
 	}
 	for name, text := range documents {
 		var want Reason
-		if name == "KubeExternalManifestConfig" {
-			// Its headers are refused; the build of the document is
-			// invalid on this machinery before that is read.
+		switch {
+		case name == "KubeExternalManifestConfig":
+			// Refused too; the build of the document is invalid on this
+			// machinery before that is read.
 			want = ReasonInvalid
+		case codeOfTheHub[name]:
+			want = ReasonNotLive
 		}
 		run(name, "1.14", "1.14", text, want)
 	}

@@ -146,18 +146,18 @@ setting `apply` at `onRequest`. The console shows both as the
 An apply never reboots. It may be limited to chosen machines.
 
 **What it may change.** Every patch Talos accepts, except secrets, the
-cluster's identity (CAs, tokens, `machine.type`, the agent's own access,
-SideroLink), arguments Talos sets itself and arguments that would cut you
-or the agent off; on Talos 1.13 also fields it changes only at boot. Each
-changed path carries warnings, which a request must acknowledge
-(`acknowledgedWarnings`) or the hub answers 409. It manages Talos 1.13
-and 1.14.
+cluster's identity (CAs, tokens, `machine.type`, the agent's access),
+what chooses the code machines run (images, static pods, manifests,
+files, extensions, trusted roots, the installer), arguments Talos sets
+and arguments that would cut you off; on 1.13 also boot-only fields. A
+control plane is never renamed. Warnings must be acknowledged
+(`acknowledgedWarnings`), or the hub answers 409.
 
 | Warning | Meaning |
 |---|---|
 | `mayCutNetwork` | the machine may stop answering; the try rolls back |
 | `renamesNode` | a Node of the old name may stay |
-| `restartsKubelet`, `restartsContainerd`, `restartsControlPlanePods` | that restarts |
+| `restarts...` | that component restarts |
 | `nextBoot`, `nextUpgrade`, `nextEtcdStart` | in effect only then |
 | `notUndone` | a revert does not take it back |
 | `mayBlockImages` | pulls may fail |
@@ -165,8 +165,7 @@ and 1.14.
 | `noEffect` | ignored once installed |
 | `notTriedByMinosd` | unclassified |
 
-After each try the agent opens new connections to Talos and the
-kubelet; a port that stops answering fails.
+Fresh connections to Talos and the kubelet are a gate too.
 
 **Gates read Talos and Kubernetes, not workloads.** A label that moves a
 workload passes them. That is why workers go one at a time by default.

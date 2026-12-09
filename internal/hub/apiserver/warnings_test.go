@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -81,5 +82,24 @@ func TestAVersionOfAPathNeverAppliedIsRefused(t *testing.T) {
 	}
 	if got := (*p.NotApplied)[0]; got.Path == nil || *got.Path != "cluster.clusterName" || !got.NotApplied {
 		t.Errorf("the path named: %#v", got)
+	}
+}
+
+// A path never applied is named however many warned paths come before it.
+func TestAPathNeverAppliedIsNotHiddenByTheCap(t *testing.T) {
+	h := newChosenHub(t, false, "10.0.0.1")
+	text := "machine:\n  sysctls:\n"
+	for i := range intent.MaxWarningPaths + 1 {
+		text += "    net.minosd.k" + strconv.Itoa(i) + ": \"1\"\n"
+	}
+	text += "  kubelet:\n    extraArgs:\n"
+	for i := range intent.MaxWarningPaths + 1 {
+		text += "      minosd-k" + strconv.Itoa(i) + ": \"1\"\n"
+	}
+	text += "cluster:\n  clusterName: other\n"
+	h.putVersion(2, text)
+	p, ok := h.createAck(2, server.ApplyWarningRestartsKubelet).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+	if !ok || p.Conflict != server.ApplyConflictIntentNotApplied || p.NotApplied == nil || len(*p.NotApplied) != 1 {
+		t.Fatalf("got %#v", p)
 	}
 }
