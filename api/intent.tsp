@@ -78,6 +78,16 @@ model ClusterIntent {
   refused?: IntentRefusedPart[];
 
   /**
+   * What applying the intent (its text and every layer) means through the manage mode, per Talos line
+   * of the cluster's machines, in ascending order: the warnings an apply request acknowledges and the
+   * paths never applied. Computed at each read, never stored; absent when the hub refuses the stored
+   * intent, and for a viewer.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(8)
+  applyWarnings?: ApplyWarningsLine[];
+
+  /**
    * The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
    * revert of an apply writes them (revertClusterIntent); no client sends one, and a text that holds
    * a strategic-merge directive is refused (patchDirective). A write of this part's text drops them.
@@ -1034,6 +1044,12 @@ model IntentValidationLine {
   /** At most the first 100, in the order of the text; problems without a line last. */
   @maxItems(100)
   problems: IntentValidationProblem[];
+
+  /**
+   * What applying the text means on this line through the manage mode: its warnings and the paths
+   * never applied. Present when validated is true.
+   */
+  apply?: ApplyWarningsLine;
 }
 
 /**

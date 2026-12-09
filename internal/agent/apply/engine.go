@@ -51,6 +51,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/apigate"
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/siderolabs/talos/pkg/machinery/config/config"
@@ -118,6 +119,9 @@ const (
 	ReasonNotLive       Reason = "fieldNotLive"
 	ReasonLocksOut      Reason = "fieldLocksOut"
 	ReasonDeniedByTalos Reason = "fieldDeniedByTalos"
+	// A change carries a word (livelist.Words) the request did not
+	// acknowledge.
+	ReasonNotAcknowledged Reason = "warningNotAcknowledged"
 	ReasonSecret        Reason = "secretField"
 	ReasonNotMatched    Reason = "resultNotMatched"
 	ReasonUnexpected    Reason = "unexpected"
@@ -212,7 +216,12 @@ type Config struct {
 	// a label its kubelet cannot set: the API server of a machine whose
 	// Node does not is not asked, so the agent's token does not go to it.
 	Roles Roles
-	Log   *slog.Logger
+	// Dial, when not nil, opens a new TCP connection to a machine's port
+	// and closes it: the gates ask it for the Talos API (50000) and the
+	// kubelet (10250) of the machine changed, when it worked before the
+	// try (freshPorts). nil skips the gate.
+	Dial func(ctx context.Context, addr string, port int) error
+	Log  *slog.Logger
 
 	// Seams for tests; zero means the defaults below.
 	Now    func() time.Time
@@ -288,6 +297,9 @@ type Engine struct {
 	nodes   map[string]*sync.Mutex
 	// steps is the log of the rollout that runs; a rollout at a time.
 	steps atomic.Pointer[stepLog]
+	// ack are the words the rollout that runs acknowledged (Batch); set
+	// before its first machine is judged, read by its machines only.
+	ack []livelist.Word
 	// apiSaid is the last class the log said of each control plane's API
 	// server, so that a gate read every few seconds logs a change, not
 	// every read.
@@ -566,6 +578,8 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 		return Report{Refused: ReasonBusy}
 	}
 	defer e.running.Store(false)
+	e.ack = slices.Clone(batch.Acknowledged)
+	defer func() { e.ack = nil }()
 	log := newStepLog(e.cfg.Steps)
 	e.steps.Store(log)
 	defer func() {
@@ -1002,7 +1016,7 @@ func (e *Engine) judge(ctx context.Context, t Talos, node string, leaves []inten
 	if why != "" {
 		return why
 	}
-	_, why = Build(raw, tag, leaves)
+	_, why = Build(raw, tag, leaves, e.ack)
 	return why
 }
 
@@ -1140,6 +1154,9 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, leaves []
 	// nw is set for a change of the node metadata class: the gates then
 	// wait for the Node to show it instead of the settling time.
 	var nw *metaWait
+	// fresh are the ports a new connection reached before the try: the
+	// gates hold them to it after.
+	var fresh []int
 	wait := e.cfg.LockBackoff
 	for try := 0; ; try++ {
 		// A lock answer comes back here: the configuration is read and
@@ -1151,7 +1168,7 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, leaves []
 			return refuse(StepReadConfig, why)
 		}
 		e.note(tg.addr, LogStep{Kind: StepReadConfig, Outcome: OutcomeDone})
-		if sent, why = Build(before, tag, leaves); why != "" {
+		if sent, why = Build(before, tag, leaves, e.ack); why != "" {
 			return refuse(StepBuilt, why)
 		}
 		e.note(tg.addr, LogStep{Kind: StepBuilt, Outcome: OutcomeDone, Paths: touched(before, tag, leaves)})
@@ -1193,6 +1210,7 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, leaves []
 			return refuse(StepReadAgain, why)
 		}
 		e.note(tg.addr, LogStep{Kind: StepReadAgain, Outcome: OutcomeDone})
+		fresh = e.freshPorts(ctx, tg.addr)
 		tw = e.timingFor(pods, settle)
 		if try == 0 && settle > DefaultSettle {
 			e.cfg.Log.Info("agent: apply: the settling time follows the controller manager's node monitor", "machine", tg.addr, "settle", tw.settle, "window", tw.window)
@@ -1229,7 +1247,7 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, leaves []
 		break
 	}
 
-	if !e.gates(ctx, t, tg, cps, tried, pods, tw, nw) {
+	if !e.gates(ctx, t, tg, cps, tried, pods, tw, nw, fresh) {
 		return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, ReasonGates)
 	}
 	// The workers confirmed before (the batch before) pass their gates
@@ -1452,7 +1470,7 @@ func (e *Engine) restarting(ctx context.Context, t Talos, tg target, before, sen
 // The settling time, or the wait for the Node, is a step of the machine's
 // log; so is the outcome of the gates, with the last gate that did not
 // pass.
-func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tried time.Time, pods map[string]uint64, tw timing, nw *metaWait) bool {
+func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tried time.Time, pods map[string]uint64, tw timing, nw *metaWait, fresh []int) bool {
 	if nw != nil {
 		shown, took := e.nodeShows(ctx, nw.r, tg.addr, nw.exp, tried)
 		if !shown {
@@ -1490,6 +1508,8 @@ func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tr
 			last = failedGate{GatePodNotRestarted, tg.addr}
 		case !e.apiAnswers(ctx):
 			last = failedGate{GateAPIRefused, ""}
+		case len(e.freshPorts(ctx, tg.addr, fresh...)) != len(fresh):
+			last = failedGate{GateNewConnection, tg.addr}
 		default:
 			last = failedGate{}
 		}
@@ -1508,6 +1528,34 @@ func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tr
 			return failed(ReasonCanceled)
 		}
 	}
+}
+
+// The ports a new connection is opened to: the Talos API and the kubelet.
+const (
+	talosPort   = 50000
+	kubeletPort = 10250
+)
+
+// freshPorts are the ports of only (all of talosPort and kubeletPort when
+// none is named) that a new connection to addr reached now. None without
+// cfg.Dial.
+func (e *Engine) freshPorts(ctx context.Context, addr string, only ...int) []int {
+	if e.cfg.Dial == nil {
+		return nil
+	}
+	if len(only) == 0 {
+		only = []int{talosPort, kubeletPort}
+	}
+	var out []int
+	for _, port := range only {
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		err := e.cfg.Dial(rctx, addr, port)
+		cancel()
+		if err == nil {
+			out = append(out, port)
+		}
+	}
+	return out
 }
 
 // metaWait is what the gates of a change of the node metadata class wait

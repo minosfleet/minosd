@@ -242,7 +242,8 @@ enum MachineApplyState {
     "MachineApplyReasonCanceled",
     "MachineApplyReasonControlPlanesUnhealthy",
     "MachineApplyReasonPreviousUnhealthy",
-    "MachineApplyReasonLabelsUnknown"
+    "MachineApplyReasonLabelsUnknown",
+    "MachineApplyReasonWarningNotAcknowledged"
   ]
 )
 enum MachineApplyReason {
@@ -295,6 +296,13 @@ enum MachineApplyReason {
    * no machine.
    */
   labelsUnknown,
+
+  /**
+   * The machine's change carries a warning (ApplyWarning) the request did not acknowledge: the agent
+   * judged what it would change on this machine and found a risk the hub did not name. Nothing was
+   * sent to the machine.
+   */
+  warningNotAcknowledged,
 }
 
 /** One step of the agent's own log of a machine. */
@@ -376,7 +384,8 @@ enum ApplyStepOutcome {
     "ApplyGateApiServerNotReady",
     "ApplyGateStaticPodNotRestarted",
     "ApplyGateKubernetesApiRefused",
-    "ApplyGateNodeNotShown"
+    "ApplyGateNodeNotShown",
+    "ApplyGateNewConnectionRefused"
   ]
 )
 enum ApplyGate {
@@ -418,6 +427,13 @@ enum ApplyGate {
 
   /** The machine's Node did not show the change of its labels or annotations within the wait. */
   nodeNotShown,
+
+  /**
+   * A new connection from the agent to the machine's Talos API or kubelet port did not open, though
+   * one did before the try: a firewall that keeps open connections and refuses new ones passes every
+   * other gate.
+   */
+  newConnectionRefused,
 }
 
 /** A field path of the intent, as the intent's paths name it. */
@@ -540,6 +556,11 @@ model ApplyRequest {
   @pattern("^([1-9]|[1-4][0-9]|50)%?$")
   workersAtOnce?: string;
 
+  /** The warnings the request acknowledged, in the list's order; empty for none. */
+  @visibility(Lifecycle.Read)
+  @maxItems(32)
+  acknowledgedWarnings: ApplyWarning[];
+
   @visibility(Lifecycle.Read)
   state: ApplyRequestState;
 
@@ -618,6 +639,123 @@ model ApplyRequestCreate {
    */
   @pattern("^([1-9]|[1-4][0-9]|50)%?$")
   workersAtOnce?: string;
+
+  /**
+   * The warnings the caller acknowledges, each once, in any order: exactly the warnings the version
+   * carries for the Talos lines of the machines the request reaches (the intent's applyWarnings), or
+   * the hub refuses the request (409 warningsNotAcknowledged, naming them). Absent: none. The agent
+   * judges each machine's change again and refuses a machine whose change carries a warning not
+   * named here.
+   */
+  @maxItems(32)
+  acknowledgedWarnings?: ApplyWarning[];
+}
+
+/**
+ * One risk of applying a change to a running machine, of a closed list the hub and the agent share.
+ * A change that carries one goes only in a request that acknowledged it.
+ */
+@extension(
+  "x-enum-varnames",
+  #[
+    "ApplyWarningMayCutNetwork",
+    "ApplyWarningRenamesNode",
+    "ApplyWarningRestartsKubelet",
+    "ApplyWarningRestartsContainerd",
+    "ApplyWarningRestartsControlPlanePods",
+    "ApplyWarningNextBoot",
+    "ApplyWarningNextUpgrade",
+    "ApplyWarningNextEtcdStart",
+    "ApplyWarningNotUndone",
+    "ApplyWarningMayBlockImages",
+    "ApplyWarningCreatedOnlyIfMissing",
+    "ApplyWarningNoEffect",
+    "ApplyWarningNotTriedByMinosd"
+  ]
+)
+enum ApplyWarning {
+  /**
+   * The change can cut the machine off the network: links, addresses, routes, DHCP, firewall rules,
+   * resolvers, VIPs, KubeSpan. Talos's try brings the machine back by itself at the end of its
+   * window when it does.
+   */
+  mayCutNetwork,
+
+  /** The machine's name changes: a new Node appears and the old one stays NotReady, also after a rollback. */
+  renamesNode,
+
+  /** The kubelet restarts. */
+  restartsKubelet,
+
+  /** containerd restarts; running pods stay. */
+  restartsContainerd,
+
+  /** The control plane's own pods (API server, controller manager, scheduler) restart. */
+  restartsControlPlanePods,
+
+  /** Talos takes the change only at the machine's next boot; minosd does not reboot it. */
+  nextBoot,
+
+  /** The change acts at the machine's next install or upgrade. */
+  nextUpgrade,
+
+  /** etcd takes the change when it next starts; nothing restarts it on a running machine. */
+  nextEtcdStart,
+
+  /** Talos's rollback does not undo what the change did: a volume made, a module loaded, a device rebound. */
+  notUndone,
+
+  /** The change can stop images from being pulled or trusted: registries, mirrors, image verification. */
+  mayBlockImages,
+
+  /** The manifests are created when missing and never updated by Talos. */
+  createdOnlyIfMissing,
+
+  /** Talos reads nothing from the field on this line. */
+  noEffect,
+
+  /** minosd has no class for the field: neither minosd nor its tests know what Talos does with it on a running machine. */
+  notTriedByMinosd,
+}
+
+/** A path of the intent and what applying it means on one Talos line. */
+model ApplyWarningPath {
+  /**
+   * The document, as the intent's paths name it: its kind, "kind/name" for a named document,
+   * "v1alpha1" for the machine configuration.
+   */
+  @maxLength(256)
+  document: string;
+
+  /** The field path in the document, as the intent's paths are written; absent for the document itself. */
+  @maxLength(1024)
+  path?: string;
+
+  /** The warnings applying the path carries, in the list's order; empty when it is not applied. */
+  @maxItems(32)
+  warnings: ApplyWarning[];
+
+  /** True when the manage mode never changes the path on this line: a request of it is refused. */
+  notApplied: boolean;
+}
+
+/** What applying a text means on one Talos line. */
+model ApplyWarningsLine {
+  line: TalosLine;
+
+  /** False when the manage mode does not manage this line: nothing of the text is applied there. */
+  managed: boolean;
+
+  /** The warnings a request of machines of this line acknowledges, in the list's order. */
+  @maxItems(32)
+  warnings: ApplyWarning[];
+
+  /**
+   * The paths that carry a warning or are not applied, in the order of the text (the intent's text,
+   * then its layers), at most the first 100; the paths applied without a word are not listed.
+   */
+  @maxItems(100)
+  paths: ApplyWarningPath[];
 }
 
 /** Which rule refused the machines of a request (422). */
@@ -669,7 +807,9 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictMachineLayerUnresolved",
     "ApplyConflictAgentCannotBatch",
     "ApplyConflictAgentUpdateOpen",
-    "ApplyConflictUpgradeOpen"
+    "ApplyConflictUpgradeOpen",
+    "ApplyConflictWarningsNotAcknowledged",
+    "ApplyConflictIntentNotApplied"
   ]
 )
 enum ApplyConflict {
@@ -729,12 +869,33 @@ enum ApplyConflict {
 
   /** An upgrade request of the cluster is not finished: cancel it first. */
   upgradeOpen,
+
+  /**
+   * The version carries warnings for the chosen machines' Talos lines that acknowledgedWarnings does
+   * not name exactly: warnings says which the request must acknowledge.
+   */
+  warningsNotAcknowledged,
+
+  /**
+   * The version changes a path the manage mode never changes on the chosen machines' Talos lines (the
+   * cluster's authorities, keys and identity): notApplied names them. The owner changes them with
+   * talosctl, or takes them out of the intent.
+   */
+  intentNotApplied,
 }
 
 /** Problem details of a refused apply request or cancel (409): conflict says which rule refused it. */
 model ApplyProblem {
   ...Problem;
   conflict: ApplyConflict;
+
+  /** On warningsNotAcknowledged: the warnings the request must acknowledge, in the list's order. */
+  @maxItems(32)
+  warnings?: ApplyWarning[];
+
+  /** On intentNotApplied: the paths the manage mode never changes, at most the first 100. */
+  @maxItems(100)
+  notApplied?: ApplyWarningPath[];
 }
 
 /** A refused apply request or cancel. */

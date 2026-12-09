@@ -45,7 +45,7 @@ func TestBuildRemovesTheFieldAndNothingElse(t *testing.T) {
 			if err != nil || len(now) != 1 || now[0].State != linkclient.Differs {
 				t.Fatalf("%s %s: a removal of a field the machine has: %v %v", line, mt, now, err)
 			}
-			out, why := Build(raw, tags[line], l)
+			out, why := Build(raw, tags[line], l, nil)
 			if why != "" {
 				t.Fatalf("%s %s: refused: %s", line, mt, why)
 			}
@@ -66,7 +66,7 @@ func TestBuildRemovesTheFieldAndNothingElse(t *testing.T) {
 			if err != nil || got[0].State != linkclient.Matches {
 				t.Errorf("%s %s: the removal is not met after it was built: %v %v", line, mt, got, err)
 			}
-			if _, why := Build(out, tags[line], l); why != ReasonNoChange {
+			if _, why := Build(out, tags[line], l, nil); why != ReasonNoChange {
 				t.Errorf("%s %s: built again gives %q, want %q", line, mt, why, ReasonNoChange)
 			}
 		}
@@ -84,7 +84,7 @@ func TestARemovalOfAnAbsentFieldIsMet(t *testing.T) {
 		if err != nil || got[0].State != linkclient.Matches {
 			t.Errorf("%s: a removal of an absent field: %v %v", line, got, err)
 		}
-		if _, why := Build(raw, tags[line], l); why != ReasonNoChange {
+		if _, why := Build(raw, tags[line], l, nil); why != ReasonNoChange {
 			t.Errorf("%s: a removal of an absent field builds %q, want %q", line, why, ReasonNoChange)
 		}
 		mixed := append(leaves(t, strings.ReplaceAll(labels[line], "apply-test", "other")), l...)
@@ -92,7 +92,7 @@ func TestARemovalOfAnAbsentFieldIsMet(t *testing.T) {
 		if err != nil || got[0].State != linkclient.Absent || got[1].State != linkclient.Matches {
 			t.Errorf("%s: a set beside an absent removal: %v %v", line, got, err)
 		}
-		if _, why := Build(raw, tags[line], mixed); why != "" {
+		if _, why := Build(raw, tags[line], mixed, nil); why != "" {
 			t.Errorf("%s: a set beside an absent removal is refused: %s", line, why)
 		}
 	}
@@ -119,7 +119,7 @@ func TestBuildRefusesARemovalOffTheLiveList(t *testing.T) {
 			if got, err := compare.Machine(raw, tags[line], l); err != nil || got[0].State != linkclient.Differs {
 				t.Fatalf("%s: the configuration does not have %v: %v %v", line, c.names, got, err)
 			}
-			if _, why := Build(raw, tags[line], l); why != c.want {
+			if _, why := Build(raw, tags[line], l, nil); why != c.want {
 				t.Errorf("%s: the removal of %v builds %q, want %q", line, c.names, why, c.want)
 			}
 		}
@@ -144,10 +144,10 @@ func TestARemovalOfAMapOrAListIsRefused(t *testing.T) {
 			if err != nil || (got[0].State != linkclient.Invalid && got[0].State != linkclient.Matches) {
 				t.Errorf("%s: the removal of %v is judged %v %v, want invalid", line, names, got, err)
 			}
-			if _, why := Build(raw, tags[line], l); why != ReasonInvalid && why != ReasonNoChange {
+			if _, why := Build(raw, tags[line], l, nil); why != ReasonInvalid && why != ReasonNoChange {
 				t.Errorf("%s: the removal of %v builds %q", line, names, why)
 			}
-			if after, _ := Build(raw, tags[line], l); after != nil {
+			if after, _ := Build(raw, tags[line], l, nil); after != nil {
 				t.Errorf("%s: the removal of %v gives a configuration", line, names)
 			}
 		}
@@ -167,7 +167,7 @@ func TestAnAnnotationKeyIsRemoved(t *testing.T) {
 		if err != nil || got[0].State != linkclient.Differs {
 			t.Fatalf("%s: an annotation key removal is judged %+v %v", line, got, err)
 		}
-		out, why := Build(raw, tags[line], l)
+		out, why := Build(raw, tags[line], l, nil)
 		if why != "" || strings.Contains(string(out), "only:") {
 			t.Errorf("%s: an annotation key removal builds %q", line, why)
 		}
@@ -186,7 +186,7 @@ func TestARemovalOfAFieldAtItsDefaultIsMet(t *testing.T) {
 		if got, err := compare.Machine(raw, tags[line], l); err != nil || got[0].State != linkclient.Matches {
 			t.Errorf("%s: the removal of %v is judged %v %v, want matches", line, names, got, err)
 		}
-		if _, why := Build(raw, tags[line], l); why != ReasonNoChange {
+		if _, why := Build(raw, tags[line], l, nil); why != ReasonNoChange {
 			t.Errorf("%s: the removal of %v builds %q, want %q", line, names, why, ReasonNoChange)
 		}
 	}

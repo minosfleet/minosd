@@ -103,6 +103,11 @@ const (
 	// GateNodeNotShown: the machine's Node did not show the change of its
 	// labels or annotations within the wait.
 	GateNodeNotShown Gate = "nodeNotShown"
+	// GateNewConnection: a new connection to the machine's Talos API or
+	// kubelet port was refused or timed out, though one opened before the
+	// try: a firewall that keeps open connections and refuses new ones
+	// passes every other gate (a stand saw it).
+	GateNewConnection Gate = "newConnectionRefused"
 )
 
 // kubeletCondition is the name of Talos's unmet condition for the

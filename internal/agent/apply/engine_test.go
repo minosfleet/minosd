@@ -63,7 +63,7 @@ func TestARolloutGoesControlPlanesFirstOneAtATime(t *testing.T) {
 				if !sameConfig(n.stored, n.active) || sameConfig(n.stored, genConfig(t, line, n.cp)) {
 					t.Errorf("%s does not keep the new configuration", n.hostname)
 				}
-				if _, why := Build(n.stored, n.tag, leaves(t, labels[line])); why != ReasonNoChange {
+				if _, why := Build(n.stored, n.tag, leaves(t, labels[line]), nil); why != ReasonNoChange {
 					t.Errorf("%s does not meet the intent afterwards: %s", n.hostname, why)
 				}
 			}

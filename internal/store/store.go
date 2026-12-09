@@ -267,6 +267,9 @@ type ApplyRequest struct {
 	// WorkersAtOnce is how many workers go at once after the first, as the
 	// caller wrote it ("5", "10%"); NULL for one at a time.
 	WorkersAtOnce sql.NullString
+	// AcknowledgedWarnings is JSON of the warnings the request
+	// acknowledged, words of livelist's closed list; NULL for none.
+	AcknowledgedWarnings sql.NullString
 }
 
 // ApplyRequestsKept is how many requests of a cluster the store keeps: a

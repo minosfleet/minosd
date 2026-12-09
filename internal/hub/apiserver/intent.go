@@ -238,6 +238,19 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 		}
 		v := intentView(row)
 		view = &v
+		if readsText(ctx, req.ClusterId) {
+			if set, found, err := readIntentSet(ctx, q, req.ClusterId); err != nil {
+				return err
+			} else if found && set.served() {
+				w, err := setWarnings(ctx, q, set)
+				if err != nil {
+					return err
+				}
+				if w != nil {
+					v.ApplyWarnings = &w
+				}
+			}
+		}
 		return nameActors(ctx, q, &v.SavedBy)
 	})
 	if err != nil || view == nil {

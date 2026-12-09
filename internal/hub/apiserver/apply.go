@@ -420,6 +420,11 @@ func applyView(r store.ApplyRequest, now time.Time, lost time.Duration, machines
 		EndedAt:         store.NullTime(r.EndedAt),
 		Machines:        []server.MachineApplyProgress{},
 	}
+	ack, err := acknowledgedOf(r)
+	if err != nil {
+		return out, err
+	}
+	out.AcknowledgedWarnings = warningWords(ack)
 	chosen, err := chosenOf(r)
 	if err != nil {
 		return out, err
@@ -695,6 +700,33 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen))
 			return nil
 		}
+		// What the version means on the request's machines: a path the
+		// manage mode never changes refuses the request, and the warnings
+		// must be acknowledged exactly.
+		machines, err := clusterMachines(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		if body.MachineIds != nil {
+			ids = *body.MachineIds
+		}
+		need, notApplied, readable := requestWarnings(machines, ids, cur)
+		switch {
+		case !readable:
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused))
+			return nil
+		case len(notApplied) > 0:
+			p := applyProblem("the intent changes paths the manage mode never changes on these machines (the cluster's authorities, keys or identity): change them with talosctl, or take them out of the intent", server.ApplyConflictIntentNotApplied)
+			p.NotApplied = &notApplied
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(p)
+			return nil
+		case !sameWarnings(body.AcknowledgedWarnings, need):
+			p := applyProblem("the intent carries warnings for these machines that the request does not acknowledge exactly: acknowledge the warnings named here", server.ApplyConflictWarningsNotAcknowledged)
+			p.Warnings = &need
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(p)
+			return nil
+		}
 		kind, id := actorOf(ctx)
 		row := store.ApplyRequest{
 			ID: newID(applyPrefix), ClusterID: req.ClusterId, IntentVersion: cur.Version, IntentDigest: cur.digest,
@@ -710,6 +742,13 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		}
 		if body.WorkersAtOnce != nil {
 			row.WorkersAtOnce = sql.NullString{String: *body.WorkersAtOnce, Valid: true}
+		}
+		if len(need) > 0 {
+			b, err := json.Marshal(need)
+			if err != nil {
+				return err
+			}
+			row.AcknowledgedWarnings = sql.NullString{String: string(b), Valid: true}
 		}
 		// What the machines had at the intent's paths now, for a later
 		// revert of this request to tell a field it adds from one it
@@ -1252,8 +1291,16 @@ func (a *ApplyLink) Offer(ctx context.Context, q store.Queries, clusterID string
 		}
 		e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, clusterID)
 	}
+	ack, err := acknowledgedOf(*r)
+	if err != nil {
+		return nil, nil, err
+	}
+	words := make([]string, 0, len(ack))
+	for _, w := range ack {
+		words = append(words, string(w))
+	}
 	return &linkv1alpha1.ApplyOffer{Request: r.ID, IntentVersion: uint64(r.IntentVersion), IntentDigest: r.IntentDigest, Machines: chosen,
-		BatchCount: batch.count, BatchPercent: batch.percent}, a.announce(e), nil
+		BatchCount: batch.count, BatchPercent: batch.percent, AcknowledgedWarnings: words}, a.announce(e), nil
 }
 
 // ErrApplyReportRefused is wrapped, with content.ErrRefused, by every

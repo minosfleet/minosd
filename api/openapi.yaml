@@ -6659,6 +6659,8 @@ components:
         - agentCannotBatch
         - agentUpdateOpen
         - upgradeOpen
+        - warningsNotAcknowledged
+        - intentNotApplied
       description: Why an apply request was not made, or not canceled (409).
       x-enum-varnames:
         - ApplyConflictApplyOff
@@ -6674,6 +6676,8 @@ components:
         - ApplyConflictAgentCannotBatch
         - ApplyConflictAgentUpdateOpen
         - ApplyConflictUpgradeOpen
+        - ApplyConflictWarningsNotAcknowledged
+        - ApplyConflictIntentNotApplied
     ApplyCreateProblem:
       type: object
       required:
@@ -6719,6 +6723,7 @@ components:
         - staticPodNotRestarted
         - kubernetesApiRefused
         - nodeNotShown
+        - newConnectionRefused
       description: The health gate that did not pass in a step's check.
       x-enum-varnames:
         - ApplyGateMachineUnreachable
@@ -6733,6 +6738,7 @@ components:
         - ApplyGateStaticPodNotRestarted
         - ApplyGateKubernetesApiRefused
         - ApplyGateNodeNotShown
+        - ApplyGateNewConnectionRefused
     ApplyMachinesRule:
       type: string
       enum:
@@ -6769,6 +6775,18 @@ components:
           description: An explanation specific to this occurrence.
         conflict:
           $ref: '#/components/schemas/ApplyConflict'
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarning'
+          maxItems: 32
+          description: "On warningsNotAcknowledged: the warnings the request must acknowledge, in the list's order."
+        notApplied:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarningPath'
+          maxItems: 100
+          description: 'On intentNotApplied: the paths the manage mode never changes, at most the first 100.'
       unevaluatedProperties:
         not: {}
       description: 'Problem details of a refused apply request or cancel (409): conflict says which rule refused it.'
@@ -6778,6 +6796,7 @@ components:
         - id
         - clusterId
         - intentVersion
+        - acknowledgedWarnings
         - state
         - cancelRequested
         - requestedBy
@@ -6817,6 +6836,13 @@ components:
             of the rollout goes alone, control planes always one at a time, and the first worker alone;
             every control plane is gated before each batch, each machine of a batch has its own try and
             gates, and a machine of a batch that does not end confirmed stops every later batch.
+        acknowledgedWarnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarning'
+          maxItems: 32
+          description: The warnings the request acknowledged, in the list's order; empty for none.
+          readOnly: true
         state:
           $ref: '#/components/schemas/ApplyRequestState'
           readOnly: true
@@ -6917,6 +6943,17 @@ components:
             of the rollout goes alone, control planes always one at a time, and the first worker alone;
             every control plane is gated before each batch, each machine of a batch has its own try and
             gates, and a machine of a batch that does not end confirmed stops every later batch.
+        acknowledgedWarnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarning'
+          maxItems: 32
+          description: |-
+            The warnings the caller acknowledges, each once, in any order: exactly the warnings the version
+            carries for the Talos lines of the machines the request reaches (the intent's applyWarnings), or
+            the hub refuses the request (409 warningsNotAcknowledged, naming them). Absent: none. The agent
+            judges each machine's change again and refuses a machine whose change carries a warning not
+            named here.
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to create an apply request.
@@ -7059,6 +7096,98 @@ components:
       unevaluatedProperties:
         not: {}
       description: A field path of the intent, as the intent's paths name it.
+    ApplyWarning:
+      type: string
+      enum:
+        - mayCutNetwork
+        - renamesNode
+        - restartsKubelet
+        - restartsContainerd
+        - restartsControlPlanePods
+        - nextBoot
+        - nextUpgrade
+        - nextEtcdStart
+        - notUndone
+        - mayBlockImages
+        - createdOnlyIfMissing
+        - noEffect
+        - notTriedByMinosd
+      description: |-
+        One risk of applying a change to a running machine, of a closed list the hub and the agent share.
+        A change that carries one goes only in a request that acknowledged it.
+      x-enum-varnames:
+        - ApplyWarningMayCutNetwork
+        - ApplyWarningRenamesNode
+        - ApplyWarningRestartsKubelet
+        - ApplyWarningRestartsContainerd
+        - ApplyWarningRestartsControlPlanePods
+        - ApplyWarningNextBoot
+        - ApplyWarningNextUpgrade
+        - ApplyWarningNextEtcdStart
+        - ApplyWarningNotUndone
+        - ApplyWarningMayBlockImages
+        - ApplyWarningCreatedOnlyIfMissing
+        - ApplyWarningNoEffect
+        - ApplyWarningNotTriedByMinosd
+    ApplyWarningPath:
+      type: object
+      required:
+        - document
+        - warnings
+        - notApplied
+      properties:
+        document:
+          type: string
+          maxLength: 256
+          description: |-
+            The document, as the intent's paths name it: its kind, "kind/name" for a named document,
+            "v1alpha1" for the machine configuration.
+        path:
+          type: string
+          maxLength: 1024
+          description: The field path in the document, as the intent's paths are written; absent for the document itself.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarning'
+          maxItems: 32
+          description: The warnings applying the path carries, in the list's order; empty when it is not applied.
+        notApplied:
+          type: boolean
+          description: 'True when the manage mode never changes the path on this line: a request of it is refused.'
+      unevaluatedProperties:
+        not: {}
+      description: A path of the intent and what applying it means on one Talos line.
+    ApplyWarningsLine:
+      type: object
+      required:
+        - line
+        - managed
+        - warnings
+        - paths
+      properties:
+        line:
+          $ref: '#/components/schemas/TalosLine'
+        managed:
+          type: boolean
+          description: 'False when the manage mode does not manage this line: nothing of the text is applied there.'
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarning'
+          maxItems: 32
+          description: The warnings a request of machines of this line acknowledges, in the list's order.
+        paths:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarningPath'
+          maxItems: 100
+          description: |-
+            The paths that carry a warning or are not applied, in the order of the text (the intent's text,
+            then its layers), at most the first 100; the paths applied without a word are not listed.
+      unevaluatedProperties:
+        not: {}
+      description: What applying a text means on one Talos line.
     AttachLink:
       type: object
       required:
@@ -7805,6 +7934,17 @@ components:
             was saved before the hub learned to refuse it (a later hub, or one built with a later Talos
             version that redacts a field the text names). Lists the refused parts as the paths read does,
             never a value. The text is not served; the owner replaces it with a new one, with the etag.
+          readOnly: true
+        applyWarnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplyWarningsLine'
+          maxItems: 8
+          description: |-
+            What applying the intent (its text and every layer) means through the manage mode, per Talos line
+            of the cluster's machines, in ascending order: the warnings an apply request acknowledges and the
+            paths never applied. Computed at each read, never stored; absent when the hub refuses the stored
+            intent, and for a viewer.
           readOnly: true
         removals:
           type: array
@@ -10104,6 +10244,11 @@ components:
             $ref: '#/components/schemas/IntentValidationProblem'
           maxItems: 100
           description: At most the first 100, in the order of the text; problems without a line last.
+        apply:
+          $ref: '#/components/schemas/ApplyWarningsLine'
+          description: |-
+            What applying the text means on this line through the manage mode: its warnings and the paths
+            never applied. Present when validated is true.
       unevaluatedProperties:
         not: {}
       description: The problems of a text for one Talos line.
@@ -10517,6 +10662,7 @@ components:
         - controlPlanesUnhealthy
         - previousUnhealthy
         - labelsUnknown
+        - warningNotAcknowledged
       description: 'Why a machine is in its state: one of a fixed list, never a text of Talos.'
       x-enum-varnames:
         - MachineApplyReasonLineNotManaged
@@ -10552,6 +10698,7 @@ components:
         - MachineApplyReasonControlPlanesUnhealthy
         - MachineApplyReasonPreviousUnhealthy
         - MachineApplyReasonLabelsUnknown
+        - MachineApplyReasonWarningNotAcknowledged
     MachineApplyState:
       type: string
       enum:

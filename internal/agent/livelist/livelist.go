@@ -83,6 +83,9 @@ type live struct {
 	// creates are the kinds of document the engine may add to a machine
 	// that has none (creatable).
 	creates map[string]bool
+	// v113 is the 1.13 line, whose Talos refuses in TRY and NO_REBOOT every
+	// v1alpha1 change outside its own list (Classify).
+	v113 bool
 }
 
 func f(kind string, path ...string) Field { return Field{Kind: kind, Path: path} }
@@ -233,7 +236,7 @@ var criFragment114 = []Field{f("CRICustomizationConfig", "content")}
 var creatable114 = map[string]bool{"CRICustomizationConfig": true}
 
 var lines = map[string]live{
-	"1.13": {allow: engineList(), refuse: append(slices.Clone(neverChanged), ownerText...), denied: deniedByTalos("1.13")},
+	"1.13": {allow: engineList(), refuse: append(slices.Clone(neverChanged), ownerText...), denied: deniedByTalos("1.13"), v113: true},
 	"1.14": {
 		allow:   append(append(engineList(), nodeMeta114...), criFragment114...),
 		creates: creatable114,

@@ -46,7 +46,7 @@ func (q *Queries) DeleteApplyRequestsBeyond(ctx context.Context, arg DeleteApply
 }
 
 const getApplyRequest = `-- name: GetApplyRequest :one
-SELECT id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once FROM apply_requests WHERE id = $1
+SELECT id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once, acknowledged_warnings FROM apply_requests WHERE id = $1
 `
 
 func (q *Queries) GetApplyRequest(ctx context.Context, id string) (ApplyRequest, error) {
@@ -76,6 +76,7 @@ func (q *Queries) GetApplyRequest(ctx context.Context, id string) (ApplyRequest,
 		&i.ChosenMachines,
 		&i.PathsBefore,
 		&i.WorkersAtOnce,
+		&i.AcknowledgedWarnings,
 	)
 	return i, err
 }
@@ -83,34 +84,35 @@ func (q *Queries) GetApplyRequest(ctx context.Context, id string) (ApplyRequest,
 const insertApplyRequest = `-- name: InsertApplyRequest :exec
 INSERT INTO apply_requests (id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested,
     requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at,
-    sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+    sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once, acknowledged_warnings)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
 `
 
 type InsertApplyRequestParams struct {
-	ID              string
-	ClusterID       string
-	IntentVersion   int64
-	IntentDigest    string
-	State           string
-	Reason          sql.NullString
-	CancelRequested bool
-	RequestedByKind string
-	RequestedByID   sql.NullString
-	CanceledByKind  sql.NullString
-	CanceledByID    sql.NullString
-	CreatedAt       int64
-	UpdatedAt       int64
-	SentAt          sql.NullInt64
-	StartedAt       sql.NullInt64
-	EndedAt         sql.NullInt64
-	HeardAt         sql.NullInt64
-	SentEpoch       sql.NullInt64
-	AgentEnded      bool
-	Machines        string
-	ChosenMachines  sql.NullString
-	PathsBefore     sql.NullString
-	WorkersAtOnce   sql.NullString
+	ID                   string
+	ClusterID            string
+	IntentVersion        int64
+	IntentDigest         string
+	State                string
+	Reason               sql.NullString
+	CancelRequested      bool
+	RequestedByKind      string
+	RequestedByID        sql.NullString
+	CanceledByKind       sql.NullString
+	CanceledByID         sql.NullString
+	CreatedAt            int64
+	UpdatedAt            int64
+	SentAt               sql.NullInt64
+	StartedAt            sql.NullInt64
+	EndedAt              sql.NullInt64
+	HeardAt              sql.NullInt64
+	SentEpoch            sql.NullInt64
+	AgentEnded           bool
+	Machines             string
+	ChosenMachines       sql.NullString
+	PathsBefore          sql.NullString
+	WorkersAtOnce        sql.NullString
+	AcknowledgedWarnings sql.NullString
 }
 
 func (q *Queries) InsertApplyRequest(ctx context.Context, arg InsertApplyRequestParams) error {
@@ -138,12 +140,13 @@ func (q *Queries) InsertApplyRequest(ctx context.Context, arg InsertApplyRequest
 		arg.ChosenMachines,
 		arg.PathsBefore,
 		arg.WorkersAtOnce,
+		arg.AcknowledgedWarnings,
 	)
 	return err
 }
 
 const listApplyRequests = `-- name: ListApplyRequests :many
-SELECT id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once FROM apply_requests WHERE cluster_id = $1 ORDER BY created_at, id
+SELECT id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once, acknowledged_warnings FROM apply_requests WHERE cluster_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) ListApplyRequests(ctx context.Context, clusterID string) ([]ApplyRequest, error) {
@@ -179,6 +182,7 @@ func (q *Queries) ListApplyRequests(ctx context.Context, clusterID string) ([]Ap
 			&i.ChosenMachines,
 			&i.PathsBefore,
 			&i.WorkersAtOnce,
+			&i.AcknowledgedWarnings,
 		); err != nil {
 			return nil, err
 		}
@@ -194,7 +198,7 @@ func (q *Queries) ListApplyRequests(ctx context.Context, clusterID string) ([]Ap
 }
 
 const listOpenApplyRequests = `-- name: ListOpenApplyRequests :many
-SELECT id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once FROM apply_requests WHERE state IN ('pending', 'sent', 'running') ORDER BY created_at, id
+SELECT id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once, acknowledged_warnings FROM apply_requests WHERE state IN ('pending', 'sent', 'running') ORDER BY created_at, id
 `
 
 func (q *Queries) ListOpenApplyRequests(ctx context.Context) ([]ApplyRequest, error) {
@@ -230,6 +234,7 @@ func (q *Queries) ListOpenApplyRequests(ctx context.Context) ([]ApplyRequest, er
 			&i.ChosenMachines,
 			&i.PathsBefore,
 			&i.WorkersAtOnce,
+			&i.AcknowledgedWarnings,
 		); err != nil {
 			return nil, err
 		}
@@ -245,7 +250,7 @@ func (q *Queries) ListOpenApplyRequests(ctx context.Context) ([]ApplyRequest, er
 }
 
 const listOpenApplyRequestsOfCluster = `-- name: ListOpenApplyRequestsOfCluster :many
-SELECT id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once FROM apply_requests WHERE cluster_id = $1 AND state IN ('pending', 'sent', 'running') ORDER BY created_at, id
+SELECT id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once, acknowledged_warnings FROM apply_requests WHERE cluster_id = $1 AND state IN ('pending', 'sent', 'running') ORDER BY created_at, id
 `
 
 func (q *Queries) ListOpenApplyRequestsOfCluster(ctx context.Context, clusterID string) ([]ApplyRequest, error) {
@@ -281,6 +286,7 @@ func (q *Queries) ListOpenApplyRequestsOfCluster(ctx context.Context, clusterID 
 			&i.ChosenMachines,
 			&i.PathsBefore,
 			&i.WorkersAtOnce,
+			&i.AcknowledgedWarnings,
 		); err != nil {
 			return nil, err
 		}
