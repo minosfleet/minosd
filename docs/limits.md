@@ -32,15 +32,12 @@ virtual machines; larger clusters only in tests.
   cluster-admin**, including writing ClusterRoles and their bindings. That
   the agent uses them only for what Talos renders is held by its code, not
   by the cluster.
-- **The agent runs only signed, released code.** Its updates must be this
-  project's signed release, never older. Kubernetes images must come from
-  `registry.k8s.io` or `ghcr.io/siderolabs/kubelet` with a valid upstream
-  signature; a private registry is upgraded with `talosctl upgrade-k8s`.
-  What a machine pulls is governed by its registry mirrors (which an apply
-  may change), not by that check. The hub's refusals of images, static
-  pods, files and extension services do not make the whole configuration
-  safe: an apply may still set arguments of the API server or the kubelet
-  that hand the cluster to whoever controls the hub.
+- **In the manage mode the hub manages the cluster in full**: an apply may
+  set images, static pods, manifests, files and arguments. Give access to
+  such a hub as you give cluster-admin. The agent's own updates must still be this project's
+  signed release, and an upgrade request's Kubernetes images must come
+  from `registry.k8s.io` or `ghcr.io/siderolabs/kubelet` with a valid
+  signature; an apply is not held to that.
 - **Taking it back**: `minosctl manage off` or detach, also without the
   hub. After a compromise, also delete the Roles, RoleBindings,
   ClusterRole and ClusterRoleBinding named `minosd-agent-manage`, and look

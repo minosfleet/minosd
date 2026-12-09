@@ -109,7 +109,7 @@ func TestBuildRefusesARemovalOffTheLiveList(t *testing.T) {
 			own   string
 			want  Reason
 		}{
-			{[]string{"machine", "install", "wipe"}, "machine:\n  install:\n    wipe: true\n", ReasonNotLive},
+			{[]string{"machine", "features", "kubernetesTalosAPIAccess", "enabled"}, "machine:\n  features:\n    kubernetesTalosAPIAccess:\n      enabled: true\n      allowedRoles: [os:reader]\n      allowedKubernetesNamespaces: [minosd-system]\n", ReasonNotLive},
 			{[]string{"cluster", "apiServer", "extraArgs", "bind-address"}, "cluster:\n  apiServer:\n    extraArgs:\n      bind-address: 0.0.0.0\n", ReasonLocksOut},
 		} {
 			raw := node(t, line, machine.TypeControlPlane, c.own)

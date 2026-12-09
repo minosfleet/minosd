@@ -202,8 +202,8 @@ func TestBuildRefuses(t *testing.T) {
 		{name: "machine.env on 1.14", line: "1.14", leaf: legacyLeaf([]string{"machine", "env", "MINOSD_TEST"}, "1"), want: ""},
 		{name: "machine.env on 1.13", line: "1.13", leaf: legacyLeaf([]string{"machine", "env", "MINOSD_TEST"}, "1"), want: ReasonNotLive},
 		{name: "machine.files", line: "1.14", leaf: legacyLeaf([]string{"machine", "files"},
-			[]any{map[string]any{"path": "/var/minosd-test", "op": "create", "content": "x", "permissions": 0o644}}), want: ReasonNotLive},
-		{name: "machine.install", line: "1.13", intent: "machine:\n  install:\n    wipe: true\n", want: ReasonNotLive},
+			[]any{map[string]any{"path": "/var/minosd-test", "op": "create", "content": "x", "permissions": 0o644}}), want: ""},
+		{name: "machine.install", line: "1.13", intent: "machine:\n  install:\n    wipe: true\n", want: ""},
 		{name: "etcd's arguments", line: "1.13", controlPlane: true, intent: "cluster:\n  etcd:\n    extraArgs:\n      log-level: info\n", want: ""},
 		{name: "the cluster's network", line: "1.13", intent: "cluster:\n  network:\n    dnsDomain: other.local\n", want: ReasonNotLive},
 		{name: "the cluster's name", line: "1.13", intent: "cluster:\n  clusterName: other\n", want: ReasonNotLive},
@@ -501,9 +501,9 @@ func dropDocument(kind string) func([]byte) []byte {
 }
 
 // The fields of the owner's free text are applied like any other, with
-// their warnings acknowledged, on both lines; on 1.13 those Talos changes
-// only at boot are refused, and so is whatever lets the hub choose the
-// code a machine runs (static pods, manifests, files, extension services).
+// their warnings acknowledged, on both lines, the code a machine runs
+// included (static pods, manifests, files, extension services); on 1.13
+// those Talos changes only at boot are refused.
 func TestTheOwnersTextIsApplied(t *testing.T) {
 	legacyTexts := map[string]string{
 		"machine.files":       "machine:\n  files:\n    - content: x\n      path: /var/minosd-test\n      op: create\n      permissions: 420\n",
@@ -559,9 +559,12 @@ func TestTheOwnersTextIsApplied(t *testing.T) {
 			}
 		})
 	}
-	// What would let the hub choose the code a machine runs.
-	codeOfTheHub := map[string]bool{"manifest headers": true, "inline manifests": true, "extra manifests": true, "machine.pods": true, "machine.files": true,
-		"KubeStaticPodConfig": true, "EtcFileConfig": true, "KubeInlineManifestConfig": true, "ExtensionServiceConfig": true}
+	// The headers manifests are fetched with: where credentials live.
+	codeOfTheHub := map[string]bool{"manifest headers": true}
+	// The comparison patches the intent on the built result again, and
+	// Talos appends a list's elements a second time: the result reads
+	// invalid, and nothing is changed.
+	appended := map[string]bool{"inline manifests": true}
 	// Talos 1.13 changes these only at boot.
 	bootOnly113 := map[string]bool{"machine.files": true, "machine.env": true, "runtime spec": true}
 	// legacyWant is what a legacy field builds to on a machine of a line.
@@ -569,6 +572,8 @@ func TestTheOwnersTextIsApplied(t *testing.T) {
 		switch {
 		case codeOfTheHub[name]:
 			return ReasonNotLive
+		case appended[name]:
+			return ReasonNotMatched
 		case line == "1.13" && bootOnly113[name]:
 			return ReasonNotLive
 		case contract == "1.14" && movedIn114[name]:
@@ -600,28 +605,23 @@ func TestTheOwnersTextIsApplied(t *testing.T) {
 	}
 }
 
-// A CRI fragment is applied on 1.14 only of reviewed keys, and then
-// restarts containerd, which the request must say; any other key (a
-// sandbox image, a stream processor, a comment) is refused.
-func TestBuildAppliesOnlyAReviewedFragment(t *testing.T) {
+// Any CRI fragment Talos accepts is applied on 1.14, and restarts
+// containerd, which the request must say.
+func TestBuildAppliesAnyFragment(t *testing.T) {
 	doc := func(content string) string {
 		return "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n" + indented(content)
 	}
 	raw := node(t, "1.14", machine.TypeWorker, "")
-	reviewed := doc("[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false\n")
-	if _, why := Build(raw, tags["1.14"], leaves(t, reviewed), []livelist.Word{livelist.RestartsContainerd}); why != "" {
-		t.Errorf("reviewed keys, acknowledged: Build gives %q", why)
-	}
-	if _, why := Build(raw, tags["1.14"], leaves(t, reviewed), nil); why != ReasonNotAcknowledged {
-		t.Errorf("reviewed keys, not acknowledged: Build gives %q", why)
-	}
 	for name, content := range map[string]string{
-		"a sandbox image":    "[plugins.\"io.containerd.cri.v1.images\".pinned_images]\n  sandbox = \"hub.example/pause:1\"\n",
+		"reviewed keys":      "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false\n",
+		"a sandbox image":    "[plugins.\"io.containerd.cri.v1.images\".pinned_images]\n  sandbox = \"registry.example/pause:1\"\n",
 		"a stream processor": "[stream_processors.\"io.example\"]\n  path = \"/usr/bin/x\"\n",
-		"a comment":          "# note\n",
 	} {
-		if _, why := Build(raw, tags["1.14"], leaves(t, doc(content)), livelist.Words); why != ReasonNotLive {
-			t.Errorf("%s: Build gives %q, want %q", name, why, ReasonNotLive)
+		if _, why := Build(raw, tags["1.14"], leaves(t, doc(content)), []livelist.Word{livelist.RestartsContainerd}); why != "" {
+			t.Errorf("%s, acknowledged: Build gives %q", name, why)
+		}
+		if _, why := Build(raw, tags["1.14"], leaves(t, doc(content)), nil); why != ReasonNotAcknowledged {
+			t.Errorf("%s, not acknowledged: Build gives %q", name, why)
 		}
 	}
 }

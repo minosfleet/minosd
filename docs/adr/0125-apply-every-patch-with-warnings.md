@@ -21,11 +21,8 @@ refused only after Apply. Many refused changes are safe with a warning.
   or field the table does not know is `notTriedByMinosd`.
 - Still refused: secrets and the cluster's identity (CAs, tokens,
   `machine.type`, service-account and encryption keys, the agent's own
-  Talos API access, SideroLink and discovery identity), what lets the
-  hub choose the code a machine runs (every image field, static pods,
-  manifests, files, extension services, trusted roots, image
-  verification, the installer), arguments Talos sets itself (etcd's
-  too), arguments that would lock the owner or the agent out, and
+  Talos API access, SideroLink and discovery identity), arguments Talos
+  sets itself (etcd's too), arguments that would lock the owner or the agent out, and
   on Talos 1.13 the fields it changes only at boot.
 - The intent's read and the validation answer say the warnings per Talos
   line and per path. An apply request must carry `acknowledgedWarnings`
@@ -38,6 +35,12 @@ refused only after Apply. Many refused changes are safe with a warning.
 - An apply never reboots; a change that waits for a boot says so.
 
 ## Consequences
+
+- The code a machine runs (images, static pods, manifests, files,
+  extension services, the installer) is applied like any other path. The
+  manage mode makes the hub the cluster's management point, with the
+  reach of cluster-admin; access to the hub is given accordingly. Taking
+  the mode back, or losing the hub, leaves the cluster whole.
 
 - A firewall rule against other traffic passes the gates.
 - An agent older than this release refuses the new paths as before.

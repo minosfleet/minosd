@@ -145,10 +145,9 @@ setting `apply` at `onRequest`. The console shows both as the
 
 An apply never reboots. It may be limited to chosen machines.
 
-**What it may change.** Every patch Talos accepts, except secrets, the
-cluster's identity (CAs, tokens, `machine.type`, the agent's access),
-what chooses the code machines run (images, static pods, manifests,
-files, extensions, trusted roots, the installer), arguments Talos sets
+**What it may change.** Every patch Talos accepts, images, static pods,
+manifests and files included, except secrets, the cluster's identity
+(CAs, tokens, `machine.type`, the agent's access), arguments Talos sets
 and arguments that would cut you off; on 1.13 also boot-only fields. A
 control plane is never renamed. Warnings must be acknowledged
 (`acknowledgedWarnings`), or the hub answers 409.
@@ -286,21 +285,23 @@ minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \
 The same command updates an agent that refuses the hub's offer (an older
 built-in root, an image set by `kubectl edit`, your own build).
 
-## What a compromised hub can do
+## What the manage mode grants
 
-In the observe mode, nothing to the cluster. In the manage mode it can:
+In the observe mode the hub changes nothing in the cluster. In the manage
+mode the hub is the cluster's management point, as any management system
+is: it can
 
-- change the configuration within the fields above, registry mirrors
-  included, and so steer what machines pull; arguments of the API server
-  (an authorization mode, for one) can give it the cluster itself;
+- change any configuration Talos accepts within the rules above, the
+  images, pods and files machines run included;
 - upgrade Talos and add official extensions; on a machine with no readable
   schematic, an acknowledged override drops what else its image carried;
 - upgrade Kubernetes by one minor, draining nodes;
 - update the agent to a newer signed release.
 
-It cannot read the cluster's secrets, add kernel arguments or an overlay,
-move the agent back, run agent code the release workflow did not sign, or
-switch the manage mode on.
+Give access to such a hub as you give cluster-admin. The hub cannot
+switch the manage mode on, move the agent back, or update the agent to
+code the release workflow did not sign. `minosctl manage off`, or
+deleting the hub, leaves the cluster whole.
 
 With the cluster-wide rights it could strip attach's mark from the six
 objects or add bindings of its own, which `manage off` and detach would

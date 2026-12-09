@@ -24,9 +24,9 @@ Each release upgrades in place from the previous one. Every version has
   on each of them. A request paused on a held drain says since when
   (`pausedAt`) and rings the bell once (`upgradeHeld`).
 - An apply now changes every patch Talos accepts, not only a short list
-  of fields. Secrets, the cluster's identity, what chooses the code
-  machines run (images, static pods, manifests, files, extensions, trusted
-  roots, the installer) and arguments that would lock you or the agent out
+  of fields, the code machines run included (images, static pods,
+  manifests, files, extension services, the installer). Secrets, the
+  cluster's identity and arguments that would lock you or the agent out
   stay refused, and a control plane is never renamed. Each changed path carries warnings
   of a closed list (`mayCutNetwork`, `restartsKubelet`, `notUndone`, ...),
   shown by the intent's read and its validation; an apply request must

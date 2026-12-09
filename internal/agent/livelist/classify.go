@@ -79,8 +79,9 @@ func p(s ...string) []string { return s }
 // neverChanged, the arguments Talos denies and those that lock the owner or
 // the agent out: the machine's role and token, the documents that carry
 // the cluster's authorities, keys and identity in the 1.14 form, the link
-// to a hub, the discovery identity, registry credentials and the headers
-// manifests are fetched with.
+// to a hub, the discovery identity, registry credentials, the headers
+// manifests are fetched with, and the arguments of etcd that Talos sets
+// itself (a wrong one breaks etcd at its next start, after the try).
 var refusedAlways = []rule{
 	refusedAt(legacy, "machine", "type"),
 	refusedAt(legacy, "machine", "token"),
@@ -97,22 +98,6 @@ var refusedAlways = []rule{
 	refusedAt("SideroLinkConfig"),
 	refusedAt("DiscoveryIdentityConfig"),
 	refusedAt("RegistryAuthConfig"),
-	// What lets the hub choose the code a machine runs: static pods,
-	// manifests, files, extension services, trusted roots and image
-	// verification (and every field named image, in Classify). The
-	// manage mode runs only released code; these change with talosctl.
-	refusedAt(legacy, "machine", "pods"),
-	refusedAt(legacy, "machine", "files"),
-	refusedAt(legacy, "cluster", "inlineManifests"),
-	refusedAt(legacy, "cluster", "extraManifests"),
-	refusedAt(legacy, "cluster", "externalCloudProvider"),
-	refusedAt("KubeStaticPodConfig"),
-	refusedAt("KubeInlineManifestConfig"),
-	refusedAt("KubeExternalManifestConfig"),
-	refusedAt("EtcFileConfig"),
-	refusedAt("ExtensionServiceConfig"),
-	refusedAt("TrustedRootsConfig"),
-	refusedAt("ImageVerificationConfig"),
 	// etcd's arguments Talos sets itself (the machinery's field comment;
 	// its validation does not check them).
 	refusedAt(legacy, "cluster", "etcd", "extraArgs", "name"),
@@ -137,20 +122,14 @@ var refusedAlways = []rule{
 	refusedAt(legacy, "cluster", "etcd", "extraArgs", "experimental-initial-corrupt-check"),
 	refusedAt(legacy, "cluster", "etcd", "extraArgs", "experimental-watch-progress-notify-interval"),
 	refusedAt(legacy, "cluster", "etcd", "extraArgs", "experimental-compact-hash-check-enabled"),
-	// The kubelet's own sources of static pods.
-	refusedAt(legacy, "machine", "kubelet", "extraArgs", "manifest-url"),
-	refusedAt(legacy, "machine", "kubelet", "extraArgs", "manifest-url-header"),
-	refusedAt(legacy, "machine", "kubelet", "extraArgs", "pod-manifest-path"),
-	// A container Talos runs on the host.
-	refusedAt("ContainerConfig"),
 }
 
 // neverApplied is neverChanged less what the manage mode applies with a
-// word: etcd's settings (at its next start); etcd's CA, image and the
-// arguments Talos sets stay refused (refusedAlways). The installation
-// stays refused: its image and extensions are code. neverChanged itself
-// stays as it was for what the agent reports as settings (Settable).
-var neverApplied = slicesDeleteFields(neverChanged, f(legacy, "cluster", "etcd"))
+// word: etcd's settings (at its next start; its CA and the arguments Talos
+// sets stay refused, refusedAlways) and the installation (at the next
+// upgrade). neverChanged itself stays as it was for what the agent reports
+// as settings (Settable).
+var neverApplied = slicesDeleteFields(neverChanged, f(legacy, "cluster", "etcd"), f(legacy, "machine", "install"))
 
 func slicesDeleteFields(in []Field, out ...Field) []Field {
 	return slices.DeleteFunc(slices.Clone(in), func(x Field) bool {
@@ -324,10 +303,6 @@ type Class struct {
 func (l Line) Classify(kind string, path []string) Class {
 	path = dashed(path)
 	refused := func() bool {
-		// Any field named image chooses the code a machine runs.
-		if slices.Contains(path, "image") {
-			return true
-		}
 		for _, x := range refusedAlways {
 			if x.at.Kind == kind && len(path) >= len(x.at.Path) && slices.Equal(path[:len(x.at.Path)], x.at.Path) {
 				return true

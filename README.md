@@ -23,9 +23,9 @@ The owner sets the mode per cluster, in the cluster; the hub cannot.
 | Manage (experimental) | Apply the cluster's intent, upgrade Talos and Kubernetes machine by machine, and update the agent to a signed release. Switched on with `minosctl manage on`. |
 
 In the manage mode, whoever controls the hub can change that cluster's
-configuration and reboot, drain and upgrade its machines. The agent's
-Kubernetes rights in this mode are close to cluster-admin. The cluster's
-secrets still never leave it. `minosctl manage off` takes the grant back,
+configuration, the code its machines run included, and reboot, drain and
+upgrade its machines: access to the hub is then access to the cluster.
+The hub stores none of the cluster's secrets. `minosctl manage off` takes the grant back,
 also when the hub is gone. Do not use the manage mode in production yet.
 
 ## How it works
