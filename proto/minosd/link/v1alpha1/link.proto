@@ -267,6 +267,18 @@ message HelloRequest {
   // release says it; the observe agent never does. A hub that does not know
   // the field ignores it.
   bool upgrade_steps = 16;
+
+  // Only with upgrade_steps: a drain disruption budgets hold pauses the
+  // run before that machine (UpgradeProgressRequest.paused_for
+  // UPGRADE_PAUSED_FOR_DRAIN_HELD) with the pods held
+  // (UpgradeMachineStep.holds), its node given back, instead of ending it
+  // drainBlocked; and the agent deletes the pods a resume picks
+  // (UpgradeResume.delete_pods, UpgradeOffer.delete_pods) when it tries the
+  // machine again. The hub takes picks only while the session whose Hello
+  // said it is the cluster's. The manage agent of this release says it when
+  // its account may delete pods and list disruption budgets; the observe
+  // agent never does. A hub that does not know the field ignores it.
+  bool upgrade_drain_holds = 17;
 }
 
 message HelloResponse {
@@ -845,6 +857,12 @@ message UpgradeOffer {
   // In a takeover of a request in step mode the agent ends a step it finds
   // begun and pauses before the next one.
   UpgradePauses pauses = 16;
+
+  // The pods callers picked to delete past their budgets on machines not
+  // yet done (UpgradeResume.delete_pods kept by the hub), so that a session
+  // that takes the request over deletes them when it tries their machine.
+  // Only to a session whose Hello said upgrade_drain_holds.
+  repeated PodPick delete_pods = 17;
 }
 
 // How an upgrade request pauses, as a caller last set it.
@@ -895,6 +913,50 @@ message UpgradeResume {
   // release, whose only pause is the one after the first worker): a resume
   // given for an earlier pause never lets a later step run.
   UpgradeStep next = 2;
+  // Only for a run paused for a held drain: pods of next's machine's holds
+  // a caller picked to delete when the machine is tried again, by UID; at
+  // most 32. The agent deletes a pod only when it is on that machine's node
+  // with that UID, with its own grace period, and evicts every other.
+  repeated PodPick delete_pods = 3;
+}
+
+// A pod, by its namespace, name and UID.
+message PodPick {
+  string namespace = 1;
+  string name = 2;
+  string uid = 3;
+}
+
+// A pod whose eviction disruption budgets refuse now, as the agent read
+// it: names and counts only, nothing of either object's specification.
+message DrainHold {
+  string namespace = 1;
+  string name = 2;
+  string uid = 3;
+  // The budgets of the pod's namespace that select it, by name; at most 8.
+  // More than one: the Eviction API refuses the pod whatever they allow.
+  repeated string budgets = 4;
+  // Of the one budget (absent with more than one): its status.
+  int32 disruptions_allowed = 5;
+  int32 current_healthy = 6;
+  int32 desired_healthy = 7;
+  int32 expected_pods = 8;
+  // The budget holds the pod also with every pod it counts healthy.
+  bool always = 9;
+  // The pod's controller by its owner reference (a ReplicaSet's
+  // Deployment, when the ReplicaSet names one): kind and name.
+  string controller_kind = 10;
+  string controller_name = 11;
+}
+
+// Why a paused run paused.
+enum UpgradePausedFor {
+  UPGRADE_PAUSED_FOR_UNSPECIFIED = 0;
+  UPGRADE_PAUSED_FOR_FIRST_WORKER = 1;
+  UPGRADE_PAUSED_FOR_STEP = 2;
+  // Before next's machine, whose drain disruption budgets hold; its step
+  // names the pods (UpgradeMachineStep.holds). Its node is not cordoned.
+  UPGRADE_PAUSED_FOR_DRAIN_HELD = 3;
 }
 
 // An agent update the owner asked for through the API: the agent changes
@@ -1177,6 +1239,10 @@ message UpgradeMachineStep {
   // no UID (an agent of an earlier release cordoned it), keeps its cordon,
   // and the machine says nodeReplaced or cordonKept.
   string node_uid = 9;
+  // The pods of the machine's node disruption budgets hold, when the run
+  // paused before it for them (reason drainHeld), or foresaw them before
+  // it was reached; at most 32.
+  repeated DrainHold holds = 10;
 }
 
 message UpgradeProgressRequest {
@@ -1229,6 +1295,10 @@ message UpgradeProgressRequest {
   // such an agent, and the request ends agentLost. With reason
   // manifestsSyncFailed it says why the sync did not end done.
   UpgradeManifestsStep manifests = 10;
+
+  // Only with UPGRADE_PHASE_PAUSED, from an agent whose Hello said
+  // upgrade_drain_holds: why it paused.
+  UpgradePausedFor paused_for = 11;
 }
 
 // The bootstrap manifests sync of a Kubernetes upgrade request: the agent
