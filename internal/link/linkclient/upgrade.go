@@ -69,6 +69,120 @@ type UpgradeOffer struct {
 	// Pauses is where the run pauses, as the hub says it now; PausesUnsaid
 	// from a hub that does not say it.
 	Pauses UpgradePauses
+	// DeletePods are the pods callers picked, on resumes of earlier
+	// sessions' held drains, to delete past their budgets when their
+	// machine is tried: each a pod's namespace, name and UID.
+	DeletePods []PodPick
+	// DrainHolds is set by the agent, not read from the offer: the
+	// session's Hello said upgrade_drain_holds, so a held drain pauses the
+	// run with the pods named instead of ending the machine.
+	DrainHolds bool
+}
+
+// PodPick names a pod by its namespace, name and UID.
+type PodPick struct {
+	Namespace, Name, UID string
+}
+
+// DrainHold is a pod whose eviction disruption budgets refuse: names and
+// counts only.
+type DrainHold struct {
+	Namespace, Name, UID string
+	Budgets              []string
+	Allowed              int32
+	CurrentHealthy       int32
+	DesiredHealthy       int32
+	Expected             int32
+	Always               bool
+	ControllerKind       string
+	ControllerName       string
+}
+
+// UpgradePausedFor is why a paused run paused.
+type UpgradePausedFor int
+
+const (
+	// PausedForUnsaid: not said (a run that is not paused).
+	PausedForUnsaid UpgradePausedFor = iota
+	// PausedForFirstWorker: after the first worker, as the request asked.
+	PausedForFirstWorker
+	// PausedForStep: after a step, in step mode.
+	PausedForStep
+	// PausedForDrainHeld: before a machine whose drain disruption budgets
+	// hold; its step names the pods.
+	PausedForDrainHeld
+)
+
+var pausedFors = map[UpgradePausedFor]linkv1alpha1.UpgradePausedFor{
+	PausedForFirstWorker: linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_FIRST_WORKER,
+	PausedForStep:        linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_STEP,
+	PausedForDrainHeld:   linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD,
+}
+
+// The bounds of pods named on the link.
+const (
+	// MaxPicks is the most pods an offer or a resume picks; an offer
+	// carries the picks of every machine not yet done, so it may have more.
+	MaxPicks      = 32
+	maxOfferPicks = 256
+	MaxHolds      = 32
+	maxBudgets    = 8
+)
+
+var (
+	// namespaceForm is a Kubernetes namespace: a DNS label.
+	namespaceForm = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+	// objectNameForm is a Kubernetes object's name: a DNS subdomain.
+	objectNameForm = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
+	// kindForm is the kind of an owner reference.
+	kindForm = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,62}$`)
+)
+
+// picksOf reads pods named on the link: each in its forms, once by UID, at
+// most limit; ok is false for any other.
+func picksOf(in []*linkv1alpha1.PodPick, limit int) ([]PodPick, bool) {
+	if len(in) > limit {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	var out []PodPick
+	for _, p := range in {
+		if !namespaceForm.MatchString(p.GetNamespace()) || !objectNameForm.MatchString(p.GetName()) ||
+			!nodeUIDForm.MatchString(p.GetUid()) || seen[p.GetUid()] {
+			return nil, false
+		}
+		seen[p.GetUid()] = true
+		out = append(out, PodPick{Namespace: p.GetNamespace(), Name: p.GetName(), UID: p.GetUid()})
+	}
+	return out, true
+}
+
+// holdsOf is a machine's holds on the link; ok is false for one this
+// client does not send.
+func holdsOf(in []DrainHold) ([]*linkv1alpha1.DrainHold, bool) {
+	if len(in) > MaxHolds {
+		return nil, false
+	}
+	var out []*linkv1alpha1.DrainHold
+	for _, h := range in {
+		if !namespaceForm.MatchString(h.Namespace) || !objectNameForm.MatchString(h.Name) || !nodeUIDForm.MatchString(h.UID) ||
+			len(h.Budgets) == 0 || len(h.Budgets) > maxBudgets ||
+			(h.ControllerKind != "" && !kindForm.MatchString(h.ControllerKind)) ||
+			(h.ControllerName != "" && !objectNameForm.MatchString(h.ControllerName)) ||
+			(h.ControllerKind == "") != (h.ControllerName == "") {
+			return nil, false
+		}
+		for _, b := range h.Budgets {
+			if !objectNameForm.MatchString(b) {
+				return nil, false
+			}
+		}
+		out = append(out, &linkv1alpha1.DrainHold{Namespace: h.Namespace, Name: h.Name, Uid: h.UID,
+			Budgets: append([]string(nil), h.Budgets...), DisruptionsAllowed: h.Allowed, CurrentHealthy: h.CurrentHealthy,
+			DesiredHealthy: h.DesiredHealthy, ExpectedPods: h.Expected, Always: h.Always,
+			ControllerKind: h.ControllerKind, ControllerName: h.ControllerName})
+	}
+	return out, true
 }
 
 // UpgradePauses is where an upgrade run pauses, as the hub tells it in the
@@ -154,6 +268,9 @@ func stepOf(n *linkv1alpha1.UpgradeStep) (*UpgradeStep, bool) {
 type UpgradeResume struct {
 	Request string
 	Next    *UpgradeStep
+	// DeletePods, only for a pause on a held drain, are the pods of Next's
+	// machine a caller picked to delete past their budgets.
+	DeletePods []PodPick
 }
 
 var (
@@ -238,19 +355,25 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer, kubernetes bool) (ApplyOffer, bo
 	if !ok {
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
+	picks, ok := picksOf(o.GetDeletePods(), maxOfferPicks)
+	if !ok {
+		return ApplyOffer{}, false, ErrBadAnswer
+	}
 	return ApplyOffer{Upgrade: &UpgradeOffer{Request: o.GetRequest(), Kubernetes: kind == linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES, ToVersion: o.GetToVersion(), Machines: append([]string(nil), o.GetMachines()...),
 		BatchCount: int(c), BatchPercent: int(p), Drain: o.GetDrain(), DrainTimeout: time.Duration(o.GetDrainTimeoutSeconds()) * time.Second,
 		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes(),
 		Last: last, Resumed: o.GetResumed(), Takeover: o.GetTakeover(), Schematic: o.GetSchematic(), SchematicOverride: o.GetSchematicOverride(),
-		Pauses: pausesOf(o.GetPauses())}}, true, nil
+		Pauses: pausesOf(o.GetPauses()), DeletePods: picks}}, true, nil
 }
 
 func upgradeResume(r *linkv1alpha1.UpgradeResume) (ApplyOffer, bool, error) {
 	next, ok := stepOf(r.GetNext())
-	if !upgradeForm.MatchString(r.GetRequest()) || !ok {
+	picks, picksOK := picksOf(r.GetDeletePods(), MaxPicks)
+	// Picks are of a named machine's pause.
+	if !upgradeForm.MatchString(r.GetRequest()) || !ok || !picksOK || (len(picks) > 0 && next == nil) {
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
-	return ApplyOffer{Resume: &UpgradeResume{Request: r.GetRequest(), Next: next}}, true, nil
+	return ApplyOffer{Resume: &UpgradeResume{Request: r.GetRequest(), Next: next, DeletePods: picks}}, true, nil
 }
 
 // UpgradePhase is where an upgrade run is.
@@ -278,6 +401,9 @@ type UpgradeMachineStep struct {
 	// NodeUID is the UID of the Kubernetes Node the run cordoned; "" for
 	// none.
 	NodeUID string
+	// Holds are the pods of the machine's node disruption budgets hold,
+	// when the run paused before it for them or foresaw them.
+	Holds []DrainHold
 }
 
 // UpgradeManifestsStep is a Kubernetes request's bootstrap manifests
@@ -309,6 +435,9 @@ type UpgradeProgress struct {
 	// Manifests, only for a request of kind kubernetes, is its manifests
 	// sync; nil for none.
 	Manifests *UpgradeManifestsStep
+	// PausedFor, only with UpgradePaused, is why; PausedForUnsaid is sent
+	// as not said.
+	PausedFor UpgradePausedFor
 }
 
 var upgradePhases = map[UpgradePhase]linkv1alpha1.UpgradePhase{
@@ -335,6 +464,13 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 	}
 	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: epoch, Stream: stream, Request: p.Request, Phase: phase, Reason: p.Reason,
 		Refused: p.Refused, Revision: p.Revision}
+	if p.PausedFor != PausedForUnsaid {
+		w, ok := pausedFors[p.PausedFor]
+		if p.Phase != UpgradePaused || !ok {
+			return false, PausesUnsaid, ErrBadAnswer
+		}
+		req.PausedFor = w
+	}
 	if p.Next != nil {
 		part, ok := stepParts[p.Next.Part]
 		if p.Phase != UpgradePaused || !ok {
@@ -355,12 +491,13 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 			StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended)}
 	}
 	for _, m := range p.Machines {
-		if m.NodeUID != "" && !nodeUIDForm.MatchString(m.NodeUID) {
+		holds, ok := holdsOf(m.Holds)
+		if (m.NodeUID != "" && !nodeUIDForm.MatchString(m.NodeUID)) || !ok {
 			return false, PausesUnsaid, ErrBadAnswer
 		}
 		req.Machines = append(req.Machines, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
-			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID})
+			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.UpgradeProgress(ctx, connect.NewRequest(req))

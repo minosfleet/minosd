@@ -55,6 +55,15 @@ var Rights = []authorizationv1.ResourceAttributes{
 	{Verb: "create", Resource: "pods", Subresource: "eviction"},
 }
 
+// HoldRights are the rights a held drain uses, cluster-wide, beside Rights:
+// reading the disruption budgets that hold a pod, and deleting the pods a
+// person picked past them. An agent whose account lacks one ends a held
+// drain as before (drainBlocked) and says nothing of holds.
+var HoldRights = []authorizationv1.ResourceAttributes{
+	{Verb: "list", Group: "policy", Resource: "poddisruptionbudgets"},
+	{Verb: "delete", Resource: "pods"},
+}
+
 // Allowed asks the API server, by a SelfSubjectAccessReview of each of
 // Rights, whether the agent's account has them now: nil when it has every
 // one; ErrNoRight when one is denied or the API server refuses the

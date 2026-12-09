@@ -18,8 +18,8 @@ type hookNodes struct {
 	onDrain func(m Machine)
 }
 
-func (h hookNodes) Drain(ctx context.Context, m Machine, d time.Duration) error {
-	if err := h.fn.Drain(ctx, m, d); err != nil {
+func (h hookNodes) Drain(ctx context.Context, m Machine, d time.Duration, picks []PodPick) error {
+	if err := h.fn.Drain(ctx, m, d, picks); err != nil {
 		return err
 	}
 	if h.onDrain != nil {
