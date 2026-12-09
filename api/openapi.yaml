@@ -3998,7 +3998,9 @@ paths:
         session is gone, a later session of the agent takes the request over, finishes a step it finds
         begun and pauses again before the next one, so that the resume may have to be given again.
         Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-        it is.
+        it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
+        may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+        agent that does not delete); the picks are kept in podDeletions and the audit log.
       parameters:
         - name: clusterId
           in: path
@@ -4061,6 +4063,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Upgrade requests
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpgradeResume'
   /api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}/run-without-pauses:
     post:
       operationId: runUpgradeRequestWithoutPauses
@@ -8279,6 +8287,75 @@ components:
       unevaluatedProperties:
         not: {}
       description: A value known only by its digest.
+    DrainHold:
+      type: object
+      required:
+        - namespace
+        - pod
+        - podUid
+        - budgets
+        - always
+      properties:
+        namespace:
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+        pod:
+          type: string
+          maxLength: 253
+          pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+        podUid:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          description: "The pod's UID: a pod made again under the same name is another pod."
+        budgets:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 8
+          description: |-
+            The budgets of the pod's namespace that select it, by name. More than one: the Eviction API
+            refuses every eviction of the pod, whatever they allow.
+        disruptionsAllowed:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 'Of the one budget: the disruptions it allows now (0 holds the pod). Absent with more than one budget.'
+        currentHealthy:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 'Of the one budget: its pods that are healthy now, and how many it requires healthy.'
+        desiredHealthy:
+          type: integer
+          format: int32
+          minimum: 0
+        expectedPods:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 'Of the one budget: the pods it counts.'
+        always:
+          type: boolean
+          description: |-
+            The budget would hold the pod also when every pod it counts is healthy (desiredHealthy is at
+            least expectedPods): it never lets a drain of its node pass. A hold that is not always one clears
+            once its pods are healthy again (Rook's budgets while Ceph recovers).
+        controllerKind:
+          type: string
+          pattern: ^[A-Za-z][A-Za-z0-9]{0,62}$
+          description: The pod's controller, as its owner reference names it (Deployment for a ReplicaSet's pod).
+        controllerName:
+          type: string
+          maxLength: 253
+          pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A pod whose eviction one or more disruption budgets refuse now, as the cluster's agent read it.
+        Names only: no field of the pod's or the budget's specification leaves the cluster but the
+        counts below.
     EtcdMember:
       type: object
       required:
@@ -10570,6 +10647,29 @@ components:
       unevaluatedProperties:
         not: {}
       description: Number of machines by role and readiness.
+    MachineDrainHolds:
+      type: object
+      required:
+        - machine
+        - holds
+      properties:
+        machine:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The machine's address, as the agent names it.
+        machineId:
+          type: string
+          description: The hub's id of the machine, when the cluster's view has a machine at that address.
+        holds:
+          type: array
+          items:
+            $ref: '#/components/schemas/DrainHold'
+          minItems: 1
+          maxItems: 32
+      unevaluatedProperties:
+        not: {}
+      description: The pods of one machine that disruption budgets hold now.
     MachineExtension:
       type: object
       required:
@@ -10667,6 +10767,16 @@ components:
           description: |-
             The digest of the installer image the agent installed on the machine, after it checked its
             signature (`sha256:` and 64 hex digits).
+        holds:
+          type: array
+          items:
+            $ref: '#/components/schemas/DrainHold'
+          maxItems: 32
+          description: |-
+            The pods of the machine's node whose eviction a disruption budget refuses, as the agent read
+            them when the request paused before this machine for them (pausedFor drainHeld), or foresaw
+            before the machine was reached (state pending). At most 32: the first the agent read. Absent
+            when nothing holds the machine, and from an agent of an earlier release.
       unevaluatedProperties:
         not: {}
       description: One machine of an upgrade, as the agent last reported it.
@@ -10961,6 +11071,27 @@ components:
         - running
         - succeeded
         - failed
+    PodPick:
+      type: object
+      required:
+        - namespace
+        - pod
+        - podUid
+      properties:
+        namespace:
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+        pod:
+          type: string
+          maxLength: 253
+          pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+        podUid:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      unevaluatedProperties:
+        not: {}
+      description: A pod of a held machine that a caller picks to delete past its budgets.
     Problem:
       type: object
       required:
@@ -11613,6 +11744,9 @@ components:
         - viewNotCurrent
         - skipsMinor
         - agentCannotUpgradeKubernetes
+        - noBudgetHolds
+        - budgetsHold
+        - budgetsUnread
       description: 'Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.'
       x-enum-varnames:
         - UpgradeCheckReasonSupported
@@ -11641,6 +11775,9 @@ components:
         - UpgradeCheckReasonViewNotCurrent
         - UpgradeCheckReasonSkipsMinor
         - UpgradeCheckReasonAgentCannotUpgradeKubernetes
+        - UpgradeCheckReasonNoBudgetHolds
+        - UpgradeCheckReasonBudgetsHold
+        - UpgradeCheckReasonBudgetsUnread
     UpgradeCheckResult:
       type: string
       enum:
@@ -11669,6 +11806,8 @@ components:
         - agentCannotUpgradeKubernetes
         - agentCannotStep
         - cancelRequested
+        - podNotHeld
+        - agentCannotDeletePods
       description: Why an upgrade request was not made, canceled or resumed (409).
       x-enum-varnames:
         - UpgradeConflictApplyOff
@@ -11683,6 +11822,8 @@ components:
         - UpgradeConflictAgentCannotUpgradeKubernetes
         - UpgradeConflictAgentCannotStep
         - UpgradeConflictCancelRequested
+        - UpgradeConflictPodNotHeld
+        - UpgradeConflictAgentCannotDeletePods
     UpgradeCreateProblem:
       type: object
       required:
@@ -11804,6 +11945,52 @@ components:
         - UpgradeNotCheckedRemovedApis
         - UpgradeNotCheckedRemovedFlags
         - UpgradeNotCheckedImageSignatures
+    UpgradePausedFor:
+      type: string
+      enum:
+        - firstWorker
+        - step
+        - drainHeld
+      description: Why a paused upgrade request paused.
+      x-enum-varnames:
+        - UpgradePausedForFirstWorker
+        - UpgradePausedForStep
+        - UpgradePausedForDrainHeld
+    UpgradePodDeletion:
+      type: object
+      required:
+        - namespace
+        - pod
+        - podUid
+        - machine
+        - by
+        - at
+      properties:
+        namespace:
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+        pod:
+          type: string
+          maxLength: 253
+          pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+        podUid:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        machine:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The machine's address, as the request's machines name it.
+        by:
+          $ref: '#/components/schemas/Actor'
+          description: Who picked it.
+        at:
+          type: string
+          format: date-time
+      unevaluatedProperties:
+        not: {}
+      description: A pod a caller picked to delete past its budgets, on a machine the request paused before.
     UpgradeProblem:
       type: object
       required:
@@ -11934,6 +12121,20 @@ components:
           description: |-
             Present while the request is paused and the agent named the step that runs next, which a
             resume lets run. Absent from an agent of an earlier release.
+          readOnly: true
+        pausedFor:
+          $ref: '#/components/schemas/UpgradePausedFor'
+          description: Present while the request is paused, from an agent that says why.
+          readOnly: true
+        podDeletions:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpgradePodDeletion'
+          maxItems: 256
+          description: |-
+            The pods callers picked to delete past their budgets, in the order they were picked; each is
+            deleted when its machine is tried again (the agent deletes only a pod of that UID on that
+            machine's node). Also in the audit log.
           readOnly: true
         manifests:
           $ref: '#/components/schemas/UpgradeManifestsStep'
@@ -12216,6 +12417,21 @@ components:
         - UpgradeDone
         - UpgradeFailed
         - UpgradeCanceled
+    UpgradeResume:
+      type: object
+      properties:
+        deletePods:
+          type: array
+          items:
+            $ref: '#/components/schemas/PodPick'
+          maxItems: 32
+          description: |-
+            Pods of the holds of the machine the request paused before (pausedFor drainHeld) to delete past
+            their disruption budgets when the machine is tried again; every other pod is evicted as before.
+            Their controllers make them again; what they serve may stop until then.
+      unevaluatedProperties:
+        not: {}
+      description: What a caller may send with a resume.
     UpgradeStep:
       type: object
       required:
@@ -12323,6 +12539,7 @@ components:
         - source
         - listedAt
         - stale
+        - budgets
         - truncated
         - versions
         - notChecked
@@ -12345,6 +12562,18 @@ components:
           type: string
           format: date-time
           description: When the cluster's view the checks read was reported by its agent; absent when it never reported.
+        budgets:
+          $ref: '#/components/schemas/UpgradeCheck'
+          description: |-
+            The disruption budgets that hold a pod now, as the agent's last report read them; the same for
+            every version. warn with budgetsHold names them in budgetHolds; unknown with budgetsUnread when
+            the agent does not report them.
+        budgetHolds:
+          type: array
+          items:
+            $ref: '#/components/schemas/MachineDrainHolds'
+          maxItems: 256
+          description: "With budgetsHold: per machine, the pods held (at most 32 each), in the order of the cluster's machines."
         truncated:
           type: boolean
           description: 'More versions qualified than the 100 listed: the oldest were left out.'
