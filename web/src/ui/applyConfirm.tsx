@@ -257,7 +257,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                 </li>
               ))}
             </ul>
-            <p>The cluster&apos;s authorities, keys and identity change only with talosctl. Take these out of the intent to apply the rest.</p>
+            <p>The cluster&apos;s authorities, keys, identity and the code it runs change only with talosctl. Take these out of the intent to apply the rest.</p>
           </Alert>
         ) : (
           need.words.length > 0 && (

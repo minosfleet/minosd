@@ -24,7 +24,8 @@ Do not switch it on in production yet. It has run on stands of two
 virtual machines; larger clusters only in tests.
 
 - **Whoever controls the hub can change a cluster in the manage mode**:
-  its configuration (whatever Talos accepts), its Talos
+  its configuration (whatever Talos accepts, except what chooses the
+  code machines run), its Talos
   version, and its Kubernetes version (same or next minor). That is what
   you grant by switching it on.
 - **For the Kubernetes manifests sync it holds rights close to

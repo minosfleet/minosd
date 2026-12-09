@@ -1204,13 +1204,21 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, leaves []
 			}
 			e.cfg.Log.Info("agent: apply: trying a configuration on a machine", "machine", tg.addr, "state", string(Applying))
 		}
+		// The ports a new connection reaches now, before the read right
+		// before the try. With none, the gate after the try could tell
+		// nothing: a change that may cut the network is not tried then.
+		fresh = e.freshPorts(ctx, tg.addr)
+		if e.cfg.Dial != nil && len(fresh) == 0 && slices.Contains(e.ack, livelist.MayCutNetwork) {
+			e.cfg.Log.Warn("agent: apply: no new connection reaches the machine's Talos or kubelet before the try; a change that may cut the network is not tried",
+				"machine", tg.addr)
+			return refuse(StepChecksBefore, ReasonNotHealthy)
+		}
 		// The static pods the change restarts are counted only once their
 		// status changed after the try.
 		if pods, why = e.restarting(ctx, t, tg, before, sent); why != "" {
 			return refuse(StepReadAgain, why)
 		}
 		e.note(tg.addr, LogStep{Kind: StepReadAgain, Outcome: OutcomeDone})
-		fresh = e.freshPorts(ctx, tg.addr)
 		tw = e.timingFor(pods, settle)
 		if try == 0 && settle > DefaultSettle {
 			e.cfg.Log.Info("agent: apply: the settling time follows the controller manager's node monitor", "machine", tg.addr, "settle", tw.settle, "window", tw.window)
