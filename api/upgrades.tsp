@@ -124,7 +124,11 @@ enum UpgradeRequestReason {
   /** A machine booted its previous version again after the reboot (Talos rolled it back), and the rollout stopped there. */
   rolledBackByTalos,
 
-  /** A machine could not be drained within drainTimeoutSeconds (a disruption budget, for one), and the rollout stopped there. */
+  /**
+   * A machine could not be drained within drainTimeoutSeconds (a disruption budget, for one), and the
+   * rollout stopped there. An agent that pauses on held drains (pausedFor drainHeld) ends a request so
+   * only when the node it cordoned could not be given back.
+   */
   drainBlocked,
 
   /** A health gate (etcd, the control planes, the machine or its node) did not pass, and the rollout stopped there. */
@@ -297,6 +301,134 @@ model MachineUpgradeProgress {
    */
   @pattern("^sha256:[0-9a-f]{64}$")
   installedDigest?: string;
+
+  /**
+   * The pods of the machine's node whose eviction a disruption budget refuses, as the agent read
+   * them when the request paused before this machine for them (pausedFor drainHeld), or foresaw
+   * before the machine was reached (state pending). At most 32: the first the agent read. Absent
+   * when nothing holds the machine, and from an agent of an earlier release.
+   */
+  @maxItems(32)
+  holds?: DrainHold[];
+}
+
+/**
+ * A pod whose eviction one or more disruption budgets refuse now, as the cluster's agent read it.
+ * Names only: no field of the pod's or the budget's specification leaves the cluster but the
+ * counts below.
+ */
+model DrainHold {
+  @pattern("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+  @maxLength(63)
+  `namespace`: string;
+
+  @pattern("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
+  @maxLength(253)
+  pod: string;
+
+  /** The pod's UID: a pod made again under the same name is another pod. */
+  @pattern("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+  podUid: string;
+
+  /**
+   * The budgets of the pod's namespace that select it, by name. More than one: the Eviction API
+   * refuses every eviction of the pod, whatever they allow.
+   */
+  @minItems(1)
+  @maxItems(8)
+  budgets: string[];
+
+  /** Of the one budget: the disruptions it allows now (0 holds the pod). Absent with more than one budget. */
+  @minValue(0)
+  disruptionsAllowed?: int32;
+
+  /** Of the one budget: its pods that are healthy now, and how many it requires healthy. */
+  @minValue(0)
+  currentHealthy?: int32;
+
+  @minValue(0)
+  desiredHealthy?: int32;
+
+  /** Of the one budget: the pods it counts. */
+  @minValue(0)
+  expectedPods?: int32;
+
+  /**
+   * The budget would hold the pod also when every pod it counts is healthy (desiredHealthy is at
+   * least expectedPods): it never lets a drain of its node pass. A hold that is not always one clears
+   * once its pods are healthy again (Rook's budgets while Ceph recovers).
+   */
+  always: boolean;
+
+  /** The pod's controller, as its owner reference names it (Deployment for a ReplicaSet's pod). */
+  @pattern("^[A-Za-z][A-Za-z0-9]{0,62}$")
+  controllerKind?: string;
+
+  @pattern("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
+  @maxLength(253)
+  controllerName?: string;
+}
+
+/** The pods of one machine that disruption budgets hold now. */
+model MachineDrainHolds {
+  /** The machine's address, as the agent names it. */
+  @minLength(1)
+  @maxLength(64)
+  machine: string;
+
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+
+  @minItems(1)
+  @maxItems(32)
+  holds: DrainHold[];
+}
+
+/** A pod of a held machine that a caller picks to delete past its budgets. */
+model PodPick {
+  @pattern("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+  @maxLength(63)
+  `namespace`: string;
+
+  @pattern("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
+  @maxLength(253)
+  pod: string;
+
+  @pattern("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+  podUid: string;
+}
+
+/** A pod a caller picked to delete past its budgets, on a machine the request paused before. */
+model UpgradePodDeletion {
+  ...PodPick;
+
+  /** The machine's address, as the request's machines name it. */
+  @minLength(1)
+  @maxLength(64)
+  machine: string;
+
+  /** Who picked it. */
+  by: Actor;
+
+  at: utcDateTime;
+}
+
+/** Why a paused upgrade request paused. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["UpgradePausedForFirstWorker", "UpgradePausedForStep", "UpgradePausedForDrainHeld"])
+enum UpgradePausedFor {
+  /** After the first worker, as the request asked (pauseAfterFirstWorker). */
+  firstWorker,
+
+  /** After a step, in step mode (pauseAfterEachStep). */
+  step,
+
+  /**
+   * Before nextStep's machine, whose drain disruption budgets hold: its holds name the pods. The
+   * node is not cordoned while paused (the agent gave it back, or never cordoned it). A resume
+   * tries the machine again; it may name pods of its holds to delete past their budgets.
+   */
+  drainHeld,
 }
 
 /** What a step of an upgrade request changes. */
@@ -492,6 +624,19 @@ model UpgradeRequest {
    */
   @visibility(Lifecycle.Read)
   nextStep?: UpgradeStep;
+
+  /** Present while the request is paused, from an agent that says why. */
+  @visibility(Lifecycle.Read)
+  pausedFor?: UpgradePausedFor;
+
+  /**
+   * The pods callers picked to delete past their budgets, in the order they were picked; each is
+   * deleted when its machine is tried again (the agent deletes only a pod of that UID on that
+   * machine's node). Also in the audit log.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(256)
+  podDeletions?: UpgradePodDeletion[];
 
   /**
    * Kind kubernetes: the sync of the bootstrap manifests that ends the request, as the agent last
@@ -779,7 +924,9 @@ model UpgradeCreateRefusedResponse {
     "UpgradeConflictAgentCannotNameSchematic",
     "UpgradeConflictAgentCannotUpgradeKubernetes",
     "UpgradeConflictAgentCannotStep",
-    "UpgradeConflictCancelRequested"
+    "UpgradeConflictCancelRequested",
+    "UpgradeConflictPodNotHeld",
+    "UpgradeConflictAgentCannotDeletePods"
   ]
 )
 enum UpgradeConflict {
@@ -833,6 +980,31 @@ enum UpgradeConflict {
 
   /** A caller asked to cancel the request: it is neither paused nor run without pauses. */
   cancelRequested,
+
+  /**
+   * The resume names a pod to delete that is not one of the holds of the machine the request paused
+   * before for them (pausedFor drainHeld), by namespace, name and UID, or the request is not paused
+   * so.
+   */
+  podNotHeld,
+
+  /**
+   * The resume names pods to delete and the cluster's agent has not said in its session that it
+   * deletes picked pods: an agent of an earlier release, or a manage agent whose rights lack the
+   * delete (minosctl manage on again).
+   */
+  agentCannotDeletePods,
+}
+
+/** What a caller may send with a resume. */
+model UpgradeResume {
+  /**
+   * Pods of the holds of the machine the request paused before (pausedFor drainHeld) to delete past
+   * their disruption budgets when the machine is tried again; every other pod is evicted as before.
+   * Their controllers make them again; what they serve may stop until then.
+   */
+  @maxItems(32)
+  deletePods?: PodPick[];
 }
 
 /** Problem details of a refused upgrade request, cancel, resume, pause or run without pauses (409): conflict says which rule refused it. */
@@ -930,12 +1102,14 @@ interface UpgradeRequests {
    * session is gone, a later session of the agent takes the request over, finishes a step it finds
    * begun and pauses again before the next one, so that the resume may have to be given again.
    * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-   * it is.
+   * it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
+   * may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+   * agent that does not delete); the picks are kept in podDeletions and the audit log.
    */
   @operationId("resumeUpgradeRequest")
   @post
   @route("/{id}/resume")
-  resume(...ClusterPath, @path id: string):
+  resume(...ClusterPath, @path id: string, @bodyRoot body?: UpgradeResume):
     | {
         @statusCode statusCode: 200;
         @body body: UpgradeRequest;
@@ -1081,7 +1255,10 @@ enum UpgradeCheckResult {
     "UpgradeCheckReasonWouldDowngrade",
     "UpgradeCheckReasonViewNotCurrent",
     "UpgradeCheckReasonSkipsMinor",
-    "UpgradeCheckReasonAgentCannotUpgradeKubernetes"
+    "UpgradeCheckReasonAgentCannotUpgradeKubernetes",
+    "UpgradeCheckReasonNoBudgetHolds",
+    "UpgradeCheckReasonBudgetsHold",
+    "UpgradeCheckReasonBudgetsUnread"
   ]
 )
 enum UpgradeCheckReason {
@@ -1186,6 +1363,19 @@ enum UpgradeCheckReason {
 
   /** agent, kind kubernetes: the cluster's agent runs upgrade requests and has not said in its session that it runs upgrades of Kubernetes. */
   agentCannotUpgradeKubernetes,
+
+  /** budgets: the agent's last report names no disruption budget that holds a pod now. */
+  noBudgetHolds,
+
+  /**
+   * budgets: disruption budgets hold pods now (budgetHolds names them): a request pauses before the
+   * drain of each such machine until the budget lets the pod go or a caller picks the pod to
+   * delete. machines says how many machines.
+   */
+  budgetsHold,
+
+  /** budgets: the cluster's agent does not report budgets (an observe agent, or one of an earlier release). */
+  budgetsUnread,
 }
 
 /** One check of an upgrade target. */
@@ -1274,7 +1464,11 @@ enum UpgradeNotChecked {
    */
   installer,
 
-  /** Disruption budgets that would block a drain: a machine whose drain they block ends the rollout (drainBlocked). */
+  /**
+   * Disruption budgets that would block a drain, when the agent did not report them (an observe
+   * agent, or one of an earlier release); otherwise see budgets. The agent reads them again before
+   * each machine.
+   */
   disruptionBudgets,
 
   /**
@@ -1325,6 +1519,17 @@ model UpgradeTargets {
 
   /** When the cluster's view the checks read was reported by its agent; absent when it never reported. */
   observedAt?: utcDateTime;
+
+  /**
+   * The disruption budgets that hold a pod now, as the agent's last report read them; the same for
+   * every version. warn with budgetsHold names them in budgetHolds; unknown with budgetsUnread when
+   * the agent does not report them.
+   */
+  budgets: UpgradeCheck;
+
+  /** With budgetsHold: per machine, the pods held (at most 32 each), in the order of the cluster's machines. */
+  @maxItems(256)
+  budgetHolds?: MachineDrainHolds[];
 
   /** More versions qualified than the 100 listed: the oldest were left out. */
   truncated: boolean;

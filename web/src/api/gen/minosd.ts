@@ -143,6 +143,7 @@ import type {
   UpgradeRequest,
   UpgradeRequestCreate,
   UpgradeRequestPage,
+  UpgradeResume,
   UpgradeTargets,
   UpgradeTargetsProblem,
   User,
@@ -6044,17 +6045,34 @@ export const getResumeUpgradeRequestUrl = (clusterId: string,
  * session is gone, a later session of the agent takes the request over, finishes a step it finds
  * begun and pauses again before the next one, so that the resume may have to be given again.
  * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
- * it is.
+ * it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
+ * may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+ * agent that does not delete); the picks are kept in podDeletions and the audit log.
  */
 export const resumeUpgradeRequest = async (clusterId: string,
-    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequest> => {
+    id: string,
+    upgradeResume?: UpgradeResume, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeRequest> => {
 
-  return apiFetch<UpgradeRequest>(getResumeUpgradeRequestUrl(clusterId,id),
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<UpgradeRequest>(getResumeUpgradeRequestUrl(clusterId,id),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(upgradeResume)
   }
 );}
 
@@ -6079,9 +6097,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof resumeUpgradeRequest>>, ResumeUpgradeRequestMutationVariables> = (props) => {
-          const {clusterId,id} = props ?? {};
+          const {clusterId,id,data} = props ?? {};
 
-          return  resumeUpgradeRequest(clusterId,id,requestOptions)
+          return  resumeUpgradeRequest(clusterId,id,data,requestOptions)
         }
 
 
@@ -6092,9 +6110,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type ResumeUpgradeRequestMutationResult = NonNullable<Awaited<ReturnType<typeof resumeUpgradeRequest>>>
-
+    export type ResumeUpgradeRequestMutationBody = UpgradeResume | undefined
     export type ResumeUpgradeRequestMutationError = Problem | UpgradeProblem
-    export type ResumeUpgradeRequestMutationVariables = {clusterId: string;id: string}
+    export type ResumeUpgradeRequestMutationVariables = {clusterId: string;id: string;data?: UpgradeResume}
 
     /**
  * Resume a paused upgrade request: it goes back to running, and the agent takes the next worker
@@ -6103,7 +6121,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * session is gone, a later session of the agent takes the request over, finishes a step it finds
  * begun and pauses again before the next one, so that the resume may have to be given again.
  * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
- * it is.
+ * it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
+ * may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+ * agent that does not delete); the picks are kept in podDeletions and the audit log.
  */
 export const useResumeUpgradeRequest = <TError = Problem | UpgradeProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeUpgradeRequest>>, TError,ResumeUpgradeRequestMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}

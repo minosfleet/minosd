@@ -2073,6 +2073,70 @@ export const ClusterSort = {
 } as const;
 
 /**
+ * A pod whose eviction one or more disruption budgets refuse now, as the cluster's agent read it.
+ * Names only: no field of the pod's or the budget's specification leaves the cluster but the
+ * counts below.
+ */
+export interface DrainHold {
+  /**
+     * @maxLength 63
+     * @pattern ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+     */
+  namespace: string;
+  /**
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  pod: string;
+  /**
+     * The pod's UID: a pod made again under the same name is another pod.
+     * @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+     */
+  podUid: string;
+  /**
+     * The budgets of the pod's namespace that select it, by name. More than one: the Eviction API
+     * refuses every eviction of the pod, whatever they allow.
+     * @minItems 1
+     * @maxItems 8
+     */
+  budgets: string[];
+  /**
+     * Of the one budget: the disruptions it allows now (0 holds the pod). Absent with more than one budget.
+     * @minimum 0
+     */
+  disruptionsAllowed?: number;
+  /**
+     * Of the one budget: its pods that are healthy now, and how many it requires healthy.
+     * @minimum 0
+     */
+  currentHealthy?: number;
+  /** @minimum 0 */
+  desiredHealthy?: number;
+  /**
+     * Of the one budget: the pods it counts.
+     * @minimum 0
+     */
+  expectedPods?: number;
+  /**
+     * The budget would hold the pod also when every pod it counts is healthy (desiredHealthy is at
+     * least expectedPods): it never lets a drain of its node pass. A hold that is not always one clears
+     * once its pods are healthy again (Rook's budgets while Ceph recovers).
+     */
+  always: boolean;
+  /**
+     * The pod's controller, as its owner reference names it (Deployment for a ReplicaSet's pod).
+     * @pattern ^[A-Za-z][A-Za-z0-9]{0,62}$
+     */
+  controllerKind?: string;
+  /**
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  controllerName?: string;
+  [key: string]: unknown;
+}
+
+/**
  * A group the hub has seen in the groups claim of a user's last sign-in. The hub keeps only each
  * user's last sign-in, so a group that no user's last sign-in carried is not listed, however often
  * it was seen before.
@@ -2354,6 +2418,46 @@ export interface UpgradeStep {
 }
 
 /**
+ * Why a paused upgrade request paused.
+ */
+export type UpgradePausedFor = typeof UpgradePausedFor[keyof typeof UpgradePausedFor];
+
+
+export const UpgradePausedFor = {
+  UpgradePausedForFirstWorker: 'firstWorker',
+  UpgradePausedForStep: 'step',
+  UpgradePausedForDrainHeld: 'drainHeld',
+} as const;
+
+/**
+ * A pod a caller picked to delete past its budgets, on a machine the request paused before.
+ */
+export interface UpgradePodDeletion {
+  /**
+     * @maxLength 63
+     * @pattern ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+     */
+  namespace: string;
+  /**
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  pod: string;
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  podUid: string;
+  /**
+     * The machine's address, as the request's machines name it.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine: string;
+  /** Who picked it. */
+  by: Actor;
+  at: string;
+  [key: string]: unknown;
+}
+
+/**
  * Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says.
  */
 export type ManifestsSyncState = typeof ManifestsSyncState[keyof typeof ManifestsSyncState];
@@ -2499,6 +2603,14 @@ export interface MachineUpgradeProgress {
      * @pattern ^sha256:[0-9a-f]{64}$
      */
   installedDigest?: string;
+  /**
+     * The pods of the machine's node whose eviction a disruption budget refuses, as the agent read
+     * them when the request paused before this machine for them (pausedFor drainHeld), or foresaw
+     * before the machine was reached (state pending). At most 32: the first the agent read. Absent
+     * when nothing holds the machine, and from an agent of an earlier release.
+     * @maxItems 32
+     */
+  holds?: DrainHold[];
   [key: string]: unknown;
 }
 
@@ -2582,6 +2694,15 @@ export interface UpgradeRequest {
      * resume lets run. Absent from an agent of an earlier release.
      */
   readonly nextStep?: UpgradeStep;
+  /** Present while the request is paused, from an agent that says why. */
+  readonly pausedFor?: UpgradePausedFor;
+  /**
+     * The pods callers picked to delete past their budgets, in the order they were picked; each is
+     * deleted when its machine is tried again (the agent deletes only a pod of that UID on that
+     * machine's node). Also in the audit log.
+     * @maxItems 256
+     */
+  readonly podDeletions?: readonly UpgradePodDeletion[];
   /**
      * Kind kubernetes: the sync of the bootstrap manifests that ends the request, as the agent last
      * reported it. Absent for kind talos, before the agent reported it, and from an agent of an
@@ -3933,6 +4054,26 @@ export interface Machine {
 }
 
 /**
+ * The pods of one machine that disruption budgets hold now.
+ */
+export interface MachineDrainHolds {
+  /**
+     * The machine's address, as the agent names it.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine: string;
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+  /**
+     * @minItems 1
+     * @maxItems 32
+     */
+  holds: DrainHold[];
+  [key: string]: unknown;
+}
+
+/**
  * One page of a list.
  */
 export interface MachinePage {
@@ -4136,6 +4277,25 @@ export const OperationSort = {
   createdAt: 'createdAt',
   '-createdAt': '-createdAt',
 } as const;
+
+/**
+ * A pod of a held machine that a caller picks to delete past its budgets.
+ */
+export interface PodPick {
+  /**
+     * @maxLength 63
+     * @pattern ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+     */
+  namespace: string;
+  /**
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  pod: string;
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  podUid: string;
+  [key: string]: unknown;
+}
 
 /**
  * The data of an event named "reset": the stream cannot resume from the Last-Event-ID the client
@@ -4502,6 +4662,9 @@ export const UpgradeCheckReason = {
   UpgradeCheckReasonViewNotCurrent: 'viewNotCurrent',
   UpgradeCheckReasonSkipsMinor: 'skipsMinor',
   UpgradeCheckReasonAgentCannotUpgradeKubernetes: 'agentCannotUpgradeKubernetes',
+  UpgradeCheckReasonNoBudgetHolds: 'noBudgetHolds',
+  UpgradeCheckReasonBudgetsHold: 'budgetsHold',
+  UpgradeCheckReasonBudgetsUnread: 'budgetsUnread',
 } as const;
 
 /**
@@ -4537,6 +4700,8 @@ export const UpgradeConflict = {
   UpgradeConflictAgentCannotUpgradeKubernetes: 'agentCannotUpgradeKubernetes',
   UpgradeConflictAgentCannotStep: 'agentCannotStep',
   UpgradeConflictCancelRequested: 'cancelRequested',
+  UpgradeConflictPodNotHeld: 'podNotHeld',
+  UpgradeConflictAgentCannotDeletePods: 'agentCannotDeletePods',
 } as const;
 
 /**
@@ -4736,6 +4901,20 @@ export const UpgradeRequestSort = {
 } as const;
 
 /**
+ * What a caller may send with a resume.
+ */
+export interface UpgradeResume {
+  /**
+     * Pods of the holds of the machine the request paused before (pausedFor drainHeld) to delete past
+     * their disruption budgets when the machine is tried again; every other pod is evicted as before.
+     * Their controllers make them again; what they serve may stop until then.
+     * @maxItems 32
+     */
+  deletePods?: PodPick[];
+  [key: string]: unknown;
+}
+
+/**
  * The checks the hub makes of an upgrade target from what it holds: the cluster's view as the
  * agent last reported it, and its own records. The agent checks path, Kubernetes and etcd again
  * before it changes any machine, and etcd again before each control plane. The same five checks
@@ -4803,6 +4982,17 @@ export interface UpgradeTargets {
   stale: boolean;
   /** When the cluster's view the checks read was reported by its agent; absent when it never reported. */
   observedAt?: string;
+  /**
+     * The disruption budgets that hold a pod now, as the agent's last report read them; the same for
+     * every version. warn with budgetsHold names them in budgetHolds; unknown with budgetsUnread when
+     * the agent does not report them.
+     */
+  budgets: UpgradeCheck;
+  /**
+     * With budgetsHold: per machine, the pods held (at most 32 each), in the order of the cluster's machines.
+     * @maxItems 256
+     */
+  budgetHolds?: MachineDrainHolds[];
   /** More versions qualified than the 100 listed: the oldest were left out. */
   truncated: boolean;
   /**
