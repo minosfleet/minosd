@@ -707,14 +707,20 @@ func (r *run) machine(ctx context.Context, en *entry) (ok bool) {
 			s.Reason = ReasonCordoning
 		}
 	})
-	// Budgets that hold pods of the node are waited for, and paused on,
-	// before anything changes on the machine.
+	// Budgets that hold pods of the node are waited for before anything
+	// changes on the machine; a hold still there stops the machine held.
 	if r.req.Drain && r.state(en) == Pending && !r.clearHolds(ctx, en) {
 		return false
 	}
 	// A machine this run installed, whose drain a hold stopped, is not
-	// installed again when it is tried after the pause.
-	if !(en.installedHere && r.state(en) == Installed) {
+	// installed again when it is tried after the pause; its version is
+	// read again, as before an install: the pause has no bound, and the
+	// machine may have rebooted into the new version meanwhile.
+	if en.installedHere && r.state(en) == Installed {
+		if again, ok := r.stillFrom(ctx, en); !again {
+			return ok
+		}
+	} else {
 		installed, ok := r.install(ctx, en)
 		if !installed {
 			return ok
@@ -760,6 +766,33 @@ func (r *run) finishMachine(ctx context.Context, en *entry) bool {
 
 // install has Talos pull the verified installer by its digest and install
 // it without a reboot. reached is true when it was installed.
+// stillFrom reads the version of a machine this run installed and has not
+// rebooted: reached says that it still runs the version it ran before, so
+// that its drain and reboot go on. One at the target is passed; one at
+// another version, or unread, ends the machine as before an install.
+func (r *run) stillFrom(ctx context.Context, en *entry) (reached, ok bool) {
+	e := r.e
+	if ctx.Err() != nil || !r.live() {
+		return false, r.giveUp(ctx, en, ReasonCanceled)
+	}
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return false, r.fail(en, InstalledNotRebooted, ReasonUnreachable)
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	tag, why := e.version(ctx, t, en.addr)
+	switch {
+	case why != "":
+		return false, r.fail(en, InstalledNotRebooted, why)
+	case tag == r.req.ToVersion:
+		r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Ended = AlreadyAt, "", e.cfg.Now() })
+		return false, true
+	case tag != en.from:
+		return false, r.fail(en, InstalledNotRebooted, ReasonVersionChange)
+	}
+	return true, true
+}
+
 func (r *run) install(ctx context.Context, en *entry) (reached, ok bool) {
 	e := r.e
 	if ctx.Err() != nil || !r.live() {
@@ -833,25 +866,15 @@ func (r *run) install(ctx context.Context, en *entry) (reached, ok bool) {
 }
 
 // drain cordons and drains the machine's node. The node stays cordoned
-// when the drain fails: the machine is installed and not rebooted. A drain
-// disruption budgets hold is waited for and paused on before the cordon,
-// and paused on when it holds the drain to its bound (holds.go): the
-// machine is then tried again from its cordon.
+// when the drain fails: the machine is installed and not rebooted. Budgets
+// that hold pods of the node are waited for before the cordon; a hold met
+// then, or one that holds the drain to its bound, gives the node back and
+// stops the machine held (holds.go): its batch pauses on it once every
+// machine of the batch ended, and tries it again after the resume.
 func (r *run) drain(ctx context.Context, en *entry) bool {
-	for {
-		ok, again := r.drainOnce(ctx, en)
-		if !again {
-			return ok
-		}
-	}
-}
-
-// drainOnce is one try of drain; again says that a held drain was paused
-// on and resumed: the machine is tried again.
-func (r *run) drainOnce(ctx context.Context, en *entry) (ok, again bool) {
 	e := r.e
 	if ctx.Err() != nil || !r.live() {
-		return r.giveUp(ctx, en, ReasonCanceled), false
+		return r.giveUp(ctx, en, ReasonCanceled)
 	}
 	m := Machine{Address: en.addr, Hostname: en.hostname}
 	// A node that is the cluster's only Ready, schedulable node has nowhere
@@ -863,7 +886,7 @@ func (r *run) drainOnce(ctx context.Context, en *entry) (ok, again bool) {
 		alone, err := e.cfg.Nodes.Alone(actx, m)
 		cancel()
 		if err != nil {
-			return r.giveUp(ctx, en, r.calledOffOr(ctx, ReasonCordon)), false
+			return r.giveUp(ctx, en, r.calledOffOr(ctx, ReasonCordon))
 		}
 		if alone {
 			en.onlyNode = true
@@ -880,13 +903,13 @@ func (r *run) drainOnce(ctx context.Context, en *entry) (ok, again bool) {
 				why = en.kept
 			}
 			r.set(en, func(s *MachineStep) { s.Reason = why })
-			return true, false
+			return true
 		}
 	}
-	// Budgets that hold pods of the node are waited for, and paused on,
-	// with the node untouched.
+	// Budgets that hold pods of the node are waited for with the node
+	// untouched; a hold still there stops the machine held.
 	if !en.uncordon && en.kept == "" && !r.clearHolds(ctx, en) {
-		return false, false
+		return false
 	}
 	// Cordoned is said before the call, with the word cordoning: a session
 	// that ends during it leaves a report from which the next one cannot
@@ -903,11 +926,11 @@ func (r *run) drainOnce(ctx context.Context, en *entry) (ok, again bool) {
 	r.set(en, func(s *MachineStep) { s.State, s.Reason = Cordoned, word })
 	if r.ctl.Taken != nil {
 		if err := r.ctl.Taken(ctx); err != nil {
-			return r.giveUp(ctx, en, ReasonCanceled), false
+			return r.giveUp(ctx, en, ReasonCanceled)
 		}
 	}
 	if ctx.Err() != nil || !r.live() {
-		return r.giveUp(ctx, en, ReasonCanceled), false
+		return r.giveUp(ctx, en, ReasonCanceled)
 	}
 	cctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	already, uid, err := e.cfg.Nodes.Cordon(cctx, m)
@@ -924,7 +947,7 @@ func (r *run) drainOnce(ctx context.Context, en *entry) (ok, again bool) {
 			e.cfg.Log.Warn("agent: upgrade: the run was called off while the machine's node was being cordoned; it may stay cordoned: uncordon it by hand once checked", "machine", en.addr,
 				"command", "kubectl uncordon "+name)
 		}
-		return r.giveUp(ctx, en, why), false
+		return r.giveUp(ctx, en, why)
 	}
 	// A node cordoned before the run is left cordoned; one the session
 	// taken over said it cordoned (cordonedByRun) is the run's own only
@@ -961,7 +984,7 @@ func (r *run) drainOnce(ctx context.Context, en *entry) (ok, again bool) {
 		}
 	})
 	if ctx.Err() != nil || !r.live() {
-		return r.giveUp(ctx, en, ReasonCanceled), false
+		return r.giveUp(ctx, en, ReasonCanceled)
 	}
 	// The drain has its own bound; a call-off ends it. The pods picked to
 	// delete are deleted instead of evicted.
@@ -969,16 +992,16 @@ func (r *run) drainOnce(ctx context.Context, en *entry) (ok, again bool) {
 	var held *DrainHeld
 	switch {
 	case errors.As(err, &held) && ctx.Err() == nil:
-		return r.heldAfterCordon(ctx, en, held), false
+		return r.heldAfterCordon(ctx, en, held)
 	case errors.Is(err, ErrDrainTimeout):
-		return r.giveUp(ctx, en, ReasonDrainBlocked), false
+		return r.giveUp(ctx, en, ReasonDrainBlocked)
 	case err != nil && ctx.Err() != nil:
-		return r.giveUp(ctx, en, ReasonCanceled), false
+		return r.giveUp(ctx, en, ReasonCanceled)
 	case err != nil:
-		return r.giveUp(ctx, en, ReasonDrain), false
+		return r.giveUp(ctx, en, ReasonDrain)
 	}
 	r.clearSaid(en)
-	return true, false
+	return true
 }
 
 // giveUp ends a machine the run installed and did not reboot, after it

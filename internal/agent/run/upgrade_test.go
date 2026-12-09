@@ -325,13 +325,24 @@ func TestStopEndsTheUpgradeRun(t *testing.T) {
 	f.end()
 }
 
-// The resume of the pause comes in the reply of a poll, and one that comes
-// before the run reaches its pause is kept for it.
-func TestAResumeIsLatched(t *testing.T) {
+// The resume of the pause comes in the reply of a poll. One that comes
+// before the hub took the report of the pause is of an earlier pause (the
+// hub gives a resume on each poll until it takes a report that shows the
+// run went on): it is dropped, and the copy the hub gives after it took
+// the pause ends it.
+func TestAResumeBeforeThePauseWasTakenIsDropped(t *testing.T) {
 	resume := linkclient.ApplyOffer{Resume: &linkclient.UpgradeResume{Request: upRequest}}
 	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer(), resume}}
 	f := newFixture(t, link)
-	resumed := make(chan error, 1)
+	resumed := make(chan error, 2)
+	paused := func() bool {
+		for _, p := range link.upgradeReports() {
+			if p.Phase == linkclient.UpgradePaused {
+				return true
+			}
+		}
+		return false
+	}
 	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
 		ctl.Report(step("done"))
 		// The pause is reached only after the resume was polled.
@@ -346,18 +357,41 @@ func TestAResumeIsLatched(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 		ctl.Report(linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradePaused, Machines: step("done").Machines})
-		resumed <- ctl.Resume(ctx)
-		return step("done")
+		rctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		resumed <- ctl.Resume(rctx)
+		cancel()
+		for !paused() {
+			time.Sleep(time.Millisecond)
+		}
+		// The hub gives the resume on each poll, as it does until the run
+		// reports that it went on.
+		done := make(chan error, 1)
+		go func() { done <- ctl.Resume(ctx) }()
+		for {
+			link.mu.Lock()
+			if len(link.offers) == 0 {
+				link.offers = append(link.offers, resume)
+			}
+			link.mu.Unlock()
+			select {
+			case err := <-done:
+				resumed <- err
+				return step("done")
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
 	}}
 	upgrading(f, u)
 	f.start()
-	select {
-	case err := <-resumed:
-		if err != nil {
-			t.Errorf("the resume: %v", err)
+	for i, want := range []bool{false, true} {
+		select {
+		case err := <-resumed:
+			if (err == nil) != want {
+				t.Errorf("resume %d: %v, want resumed %v", i+1, err, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("resume %d: no answer", i+1)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the resume that came before the pause was lost")
 	}
 	f.end()
 	// A resume of another request is not this run's.

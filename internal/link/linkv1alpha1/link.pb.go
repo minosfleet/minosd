@@ -6473,7 +6473,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x06update\x18\x05 \x01(\v2&.minosd.link.v1alpha1.AgentUpdateOfferH\x00R\x06update\x12>\n" +
 	"\aupgrade\x18\x06 \x01(\v2\".minosd.link.v1alpha1.UpgradeOfferH\x00R\aupgrade\x12L\n" +
 	"\x0eupgrade_resume\x18\a \x01(\v2#.minosd.link.v1alpha1.UpgradeResumeH\x00R\rupgradeResumeB\a\n" +
-	"\x05reply\"\x9a\x05\n" +
+	"\x05reply\"\xad\x05\n" +
 	"\fUpgradeOffer\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x125\n" +
 	"\x04kind\x18\x02 \x01(\x0e2!.minosd.link.v1alpha1.UpgradeKindR\x04kind\x12\x1d\n" +
@@ -6493,7 +6493,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\btakeover\x18\r \x01(\bR\btakeover\x12\x1c\n" +
 	"\tschematic\x18\x0e \x01(\tR\tschematic\x12-\n" +
 	"\x12schematic_override\x18\x0f \x01(\bR\x11schematicOverride\x12;\n" +
-	"\x06pauses\x18\x10 \x01(\x0e2#.minosd.link.v1alpha1.UpgradePausesR\x06pauses\"b\n" +
+	"\x06pauses\x18\x10 \x01(\x0e2#.minosd.link.v1alpha1.UpgradePausesR\x06pausesJ\x04\b\x11\x10\x12R\vdelete_pods\"b\n" +
 	"\vUpgradeStep\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x129\n" +
 	"\x04part\x18\x02 \x01(\x0e2%.minosd.link.v1alpha1.UpgradeStepPartR\x04part\"\xa0\x01\n" +

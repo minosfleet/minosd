@@ -261,3 +261,30 @@ func TestPicksNeedTheSessionThatPaused(t *testing.T) {
 		t.Fatalf("picks to an agent that does not delete: %q", c)
 	}
 }
+
+// A pause on a held drain keeps the resume of the first worker's pause: a
+// later takeover is told the run was resumed, and does not pause after
+// the first worker again.
+func TestAHeldPauseKeepsTheFirstWorkersResume(t *testing.T) {
+	f := newHeldFixture(t, true)
+	r := f.row()
+	r.Resumed = true
+	f.write(func(q store.Queries) error {
+		_, err := q.UpdateUpgradeRequest(f.ctx, r)
+		return err
+	})
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+		t.Fatal(err)
+	}
+	if !f.row().Resumed {
+		t.Fatal("the held pause forgot the first worker's resume")
+	}
+	if _, ok := f.resume().(server.ResumeUpgradeRequest200JSONResponse); !ok {
+		t.Fatal("refused")
+	}
+	f.clock = f.clock.Add(UpgradeTakeoverQuiet + time.Minute)
+	f.hello(true)
+	if o, _ := f.poll(); !o.GetTakeover() || !o.GetResumed() {
+		t.Fatalf("the takeover's offer: %v", o)
+	}
+}

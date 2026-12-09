@@ -253,3 +253,23 @@ func (c *cluster) kindsOf(addr string) []string {
 	}
 	return out
 }
+
+// A machine installed and held after its cordon that reboots into the new
+// version during the pause (the owner's reboot, a crash) is passed after
+// the resume: its version is read again, and it is not cordoned, drained
+// or rebooted once more; a pick deletes nothing there.
+func TestAHeldMachineThatRebootedDuringThePauseIsPassed(t *testing.T) {
+	c := newCluster(1, 1)
+	c.m("10.0.1.10").holds, c.m("10.0.1.10").holdsHidden = []Hold{held}, true
+	p := &pick{}
+	rep := engine(t, c, "10.0.0.10").Run(context.Background(), heldReq(), Control{Picks: p.read,
+		Resume: func(context.Context) error {
+			c.m("10.0.1.10").version = target
+			p.uids = []PodPick{{Namespace: held.Namespace, Name: held.Name, UID: held.UID}}
+			return nil
+		}})
+	if rep.End != "" || states(rep)["10.0.1.10"] != string(AlreadyAt)+"/" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	eq(t, "the worker's writes", c.kindsOf("10.0.1.10"), []string{"pull", "install", "cordon", "drain", "uncordon"})
+}

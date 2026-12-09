@@ -275,18 +275,30 @@ func (r *run) heldPause(ctx context.Context, held []*entry) bool {
 
 // heldTaken pauses a run taken over whose session paused, or was about
 // to pause, on held drains: before anything of the run, so that nothing
-// changes on a machine until a person resumed. Without another machine in
-// a step only; else the held machines run in their order and are waited
-// for again.
+// changes on a machine until a person resumed. A run that does not pause
+// on held drains (its session did not say it, or its rights went) ends
+// those machines drainBlocked, untouched. With another machine in a step
+// the held machines run in their order instead: a hold met again ends the
+// run drainBlocked, which fails closed.
 func (r *run) heldTaken(ctx context.Context) bool {
 	var held []*entry
+	ended := false
 	for _, en := range r.entries {
-		if en.takenHeld {
-			en.takenHeld = false
-			if r.req.DrainHolds && r.req.Drain {
-				held = append(held, en)
-			}
+		if !en.takenHeld {
+			continue
 		}
+		en.takenHeld = false
+		switch {
+		case r.req.DrainHolds && r.req.Drain:
+			held = append(held, en)
+		default:
+			r.e.cfg.Log.Warn("agent: upgrade: a machine taken over held by its budgets ends: this run does not pause on held drains", "machine", en.addr)
+			r.heldEnd(en, ReasonDrainBlocked)
+			ended = true
+		}
+	}
+	if ended {
+		return false
 	}
 	if len(held) == 0 {
 		return true
