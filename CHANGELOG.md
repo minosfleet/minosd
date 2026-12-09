@@ -3,7 +3,13 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.11
+
+A pre-release in which the manage mode applies every patch Talos accepts,
+with warnings an apply request acknowledges, and an upgrade's drain that a
+disruption budget holds pauses on that machine instead of failing it. The
+contract's breaking-change check against 0.2.0-alpha.10 finds no breaking
+change. The hub's database gains three migrations, run at start.
 
 ### Changes
 
@@ -48,6 +54,9 @@ Each release upgrades in place from the previous one. Every version has
 - Until the agent is updated, it refuses the newly allowed paths as
   before (`fieldNotLive`). Scripts that create apply requests must send
   `acknowledgedWarnings` when the version carries warnings.
+- Upgrade the hub in place; its store migrates at start. Then update the
+  agent of each cluster in the manage mode from the console or with
+  `minosctl manage on`.
 
 ## 0.2.0-alpha.10
 
