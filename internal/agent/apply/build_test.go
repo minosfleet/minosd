@@ -19,6 +19,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/talostest"
@@ -139,7 +140,7 @@ func cutByAddress(worker netip.Addr, mac string) string {
 func TestTheEndToEndBreakingIntentIsBuilt(t *testing.T) {
 	for _, line := range []string{"1.13", "1.14"} {
 		for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
-			if _, why := Build(node(t, line, mt, ""), tags[line], leaves(t, cutByAddress(netip.MustParseAddr("10.99.0.3"), "52:54:00:12:34:56")), nil); why != "" {
+			if _, why := Build(node(t, line, mt, ""), tags[line], leaves(t, cutByAddress(netip.MustParseAddr("10.99.0.3"), "52:54:00:12:34:56")), livelist.Words); why != "" {
 				t.Errorf("%s %s: refused: %s", line, mt, why)
 			}
 		}
@@ -150,7 +151,7 @@ func TestTheEndToEndBreakingIntentIsBuilt(t *testing.T) {
 // stops it on a stand is the gates alone.
 func TestTheStandsBreakingIntentIsBuilt(t *testing.T) {
 	for _, line := range []string{"1.13", "1.14"} {
-		if _, why := Build(node(t, line, machine.TypeWorker, ""), tags[line], leaves(t, cutFor(netip.MustParseAddr("10.99.0.3"))), nil); why != "" {
+		if _, why := Build(node(t, line, machine.TypeWorker, ""), tags[line], leaves(t, cutFor(netip.MustParseAddr("10.99.0.3"))), livelist.Words); why != "" {
 			t.Errorf("%s: the cut is refused: %s", line, why)
 		}
 	}
@@ -196,19 +197,19 @@ func TestBuildRefuses(t *testing.T) {
 		{name: "a version that is no Talos version", line: "1.14", tag: "1.14.5", intent: labels["1.14"], want: ReasonLine},
 		{name: "what the machine meets already", line: "1.13", own: labels["1.13"], intent: labels["1.13"], want: ReasonNoChange},
 		{name: "the legacy labels on 1.14", line: "1.14", intent: labels["1.13"], want: ReasonInvalid},
-		// The hub refuses machine.env and machine.files as text where
-		// secrets live; the engine refuses them on its own.
-		{name: "machine.env on 1.14", line: "1.14", leaf: legacyLeaf([]string{"machine", "env", "MINOSD_TEST"}, "1"), want: ReasonNotLive},
+		// Talos changes machine.env only at boot: applied for the next
+		// boot on 1.14, refused on 1.13.
+		{name: "machine.env on 1.14", line: "1.14", leaf: legacyLeaf([]string{"machine", "env", "MINOSD_TEST"}, "1"), want: ""},
 		{name: "machine.env on 1.13", line: "1.13", leaf: legacyLeaf([]string{"machine", "env", "MINOSD_TEST"}, "1"), want: ReasonNotLive},
 		{name: "machine.files", line: "1.14", leaf: legacyLeaf([]string{"machine", "files"},
-			[]any{map[string]any{"path": "/var/minosd-test", "op": "create", "content": "x", "permissions": 0o644}}), want: ReasonNotLive},
-		{name: "machine.install", line: "1.13", intent: "machine:\n  install:\n    wipe: true\n", want: ReasonNotLive},
-		{name: "etcd's arguments", line: "1.13", controlPlane: true, intent: "cluster:\n  etcd:\n    extraArgs:\n      log-level: info\n", want: ReasonNotLive},
+			[]any{map[string]any{"path": "/var/minosd-test", "op": "create", "content": "x", "permissions": 0o644}}), want: ""},
+		{name: "machine.install", line: "1.13", intent: "machine:\n  install:\n    wipe: true\n", want: ""},
+		{name: "etcd's arguments", line: "1.13", controlPlane: true, intent: "cluster:\n  etcd:\n    extraArgs:\n      log-level: info\n", want: ""},
 		{name: "the cluster's network", line: "1.13", intent: "cluster:\n  network:\n    dnsDomain: other.local\n", want: ReasonNotLive},
 		{name: "the cluster's name", line: "1.13", intent: "cluster:\n  clusterName: other\n", want: ReasonNotLive},
 		{name: "the agent's own access", line: "1.13", intent: "machine:\n  features:\n    kubernetesTalosAPIAccess:\n      enabled: false\n", want: ReasonNotLive},
-		{name: "another 1.14 document", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeletConfig\nextraArgs:\n  v: \"2\"\n", want: ReasonNotLive},
-		{name: "a 1.13 document", line: "1.13", intent: "apiVersion: v1alpha1\nkind: TimeSyncConfig\nenabled: false\n", want: ReasonNotLive},
+		{name: "another 1.14 document", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeletConfig\nextraArgs:\n  v: \"2\"\n", want: ""},
+		{name: "a 1.13 document", line: "1.13", intent: "apiVersion: v1alpha1\nkind: TimeSyncConfig\nenabled: false\n", want: ""},
 		{name: "the marker in the machine's text", line: "1.13", intent: labels["1.13"], own: "machine:\n  nodeAnnotations:\n    note: REDACTED\n", want: ReasonRedaction},
 		{name: "the marker in a value of bytes", line: "1.13", intent: labels["1.13"],
 			own: "machine:\n  nodeAnnotations:\n    note: " + base64.StdEncoding.EncodeToString([]byte("..REDACTED..")) + "\n", want: ReasonRedaction},
@@ -224,12 +225,12 @@ func TestBuildRefuses(t *testing.T) {
 		{name: "a taint on 1.13", line: "1.13", intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n", want: ""},
 		{name: "a taint on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n", want: ""},
 		// A new document whose only field Talos's encoder leaves out shows
-		// nothing but its identity: refused unless its kind may be added.
-		{name: "a new route of an empty metric on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: BlackholeRouteConfig\nname: 10.96.0.0/12\nmetric: 0\n", want: ReasonNotLive},
-		{name: "a new route of an empty metric on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: BlackholeRouteConfig\nname: 10.96.0.0/12\nmetric: 0\n", want: ReasonNotLive},
-		{name: "a new kernel module of no parameters on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: nbd\nparameters: []\n", want: ReasonNotLive},
-		{name: "a time sync of a zero timeout on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: TimeSyncConfig\nbootTimeout: 0s\n", want: ReasonNotLive},
-		{name: "a node config onto a 1.14 machine without one", line: "1.14", raw: dropDocument("KubeNodeConfig"), intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  team: x\n", want: ReasonNotLive},
+		// nothing but its identity: added like any other document.
+		{name: "a new route of an empty metric on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: BlackholeRouteConfig\nname: 10.96.0.0/12\nmetric: 0\n", want: ""},
+		{name: "a new route of an empty metric on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: BlackholeRouteConfig\nname: 10.96.0.0/12\nmetric: 0\n", want: ""},
+		{name: "a new kernel module of no parameters on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: nbd\nparameters: []\n", want: ""},
+		{name: "a time sync of a zero timeout on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: TimeSyncConfig\nbootTimeout: 0s\n", want: ""},
+		{name: "a node config onto a 1.14 machine without one", line: "1.14", raw: dropDocument("KubeNodeConfig"), intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  team: x\n", want: ""},
 		{name: "a CRI fragment on 1.13", line: "1.13", intent: "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", want: ReasonInvalid},
 		{name: "a CRI fragment on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", want: ""},
 		{name: "the legacy annotations on 1.14", line: "1.14", intent: "machine:\n  nodeAnnotations:\n    a: b\n", want: ReasonInvalid},
@@ -260,7 +261,7 @@ func TestBuildRefuses(t *testing.T) {
 				widen(t, f(legacy, "machine", "registries"))
 				unrefuse(t, f(legacy, "machine", "registries", "config"))
 			}
-			out, why := Build(raw, tag, l, nil)
+			out, why := Build(raw, tag, l, livelist.Words)
 			if why != c.want {
 				t.Errorf("Build gives %q, want %q", why, c.want)
 			}
@@ -499,10 +500,10 @@ func dropDocument(kind string) func([]byte) []byte {
 	}
 }
 
-// The fields of the owner's free text are stored by the hub and compared,
-// never applied by the engine until tried on a stand: each is refused as not
-// live on both lines, set alone through the intent as the hub keeps it.
-func TestBuildRefusesTheOwnersText(t *testing.T) {
+// The fields of the owner's free text are applied like any other, with
+// their warnings acknowledged, on both lines; on 1.13 those Talos changes
+// only at boot are refused, and the manifests' headers always are.
+func TestTheOwnersTextIsApplied(t *testing.T) {
 	legacyTexts := map[string]string{
 		"machine.files":       "machine:\n  files:\n    - content: x\n      path: /var/minosd-test\n      op: create\n      permissions: 420\n",
 		"machine.env":         "machine:\n  env:\n    MINOSD_TEST: \"1\"\n",
@@ -552,61 +553,68 @@ func TestBuildRefusesTheOwnersText(t *testing.T) {
 			if strings.HasPrefix(text, "cluster:") || strings.HasPrefix(text, "apiVersion:") {
 				mt = machine.TypeControlPlane
 			}
-			if _, why := Build(node(t, contract, mt, ""), tags[line], leaves(t, text), nil); why != want {
+			if _, why := Build(node(t, contract, mt, ""), tags[line], leaves(t, text), livelist.Words); why != want {
 				t.Errorf("Build gives %q, want %q", why, want)
 			}
 		})
 	}
+	// Talos 1.13 changes these only at boot.
+	bootOnly113 := map[string]bool{"machine.files": true, "machine.env": true, "runtime spec": true}
+	// legacyWant is what a legacy field builds to on a machine of a line.
+	legacyWant := func(name, contract, line string) Reason {
+		switch {
+		case name == "manifest headers":
+			return ReasonNotLive
+		case name == "inline manifests":
+			// Talos's patch of a list of manifests is not what the
+			// comparison reads back: refused after the build.
+			return ReasonNotMatched
+		case line == "1.13" && bootOnly113[name]:
+			return ReasonNotLive
+		case contract == "1.14" && movedIn114[name]:
+			return ReasonInvalid
+		}
+		return ""
+	}
 	for _, line := range []string{"1.13", "1.14"} {
 		for name, text := range legacyTexts {
-			want := ReasonNotLive
-			if line == "1.14" && movedIn114[name] {
-				want = ReasonInvalid
-			}
-			run(name, line, line, text, want)
+			run(name, line, line, text, legacyWant(name, line, line))
 		}
 	}
 	// A machine upgraded to 1.14 that keeps the configuration of the 1.13
-	// contract: every legacy field is refused as not live.
+	// contract.
 	for name, text := range legacyTexts {
-		run(name, "1.13", "1.14", text, ReasonNotLive)
+		run(name, "1.13", "1.14", text, legacyWant(name, "1.13", "1.14"))
 	}
 	for name, text := range documents {
-		want := ReasonNotLive
+		var want Reason
 		if name == "KubeExternalManifestConfig" {
-			// Refused before the list is read: the build of a valid
-			// document is invalid on this machinery (not looked into
-			// further; it is refused either way).
+			// Its headers are refused; the build of the document is
+			// invalid on this machinery before that is read.
 			want = ReasonInvalid
 		}
 		run(name, "1.14", "1.14", text, want)
 	}
 }
 
-// The hub keeps any CRI fragment as the owner's text; the engine applies one
-// on 1.14 only when every key it sets is on the reviewed list: a fragment
-// with a registry's credentials, a stream processor, a comment, an array or
-// another key is refused as not live, and one of reviewed keys builds.
-func TestBuildAppliesOnlyAReviewedFragment(t *testing.T) {
+// Any CRI fragment Talos accepts is applied on 1.14, whatever it sets: it
+// restarts containerd, and the request must say so.
+func TestBuildAppliesAnyFragment(t *testing.T) {
 	doc := func(content string) string {
 		return "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n" + indented(content)
 	}
-	reviewed := "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false\n"
-	for name, c := range map[string]struct {
-		content string
-		want    Reason
-	}{
-		"reviewed keys":        {reviewed, ""},
-		"a registry's auth":    {"[plugins.\"io.containerd.cri.v1.images\".registry.configs.\"r.example\".auth]\n  username = \"u\"\n  password = \"p\"\n", ReasonNotLive},
-		"a stream processor":   {"[stream_processors.\"io.example\"]\n  path = \"/usr/bin/x\"\n", ReasonNotLive},
-		"reviewed and more":    {reviewed + "  snapshotter = \"native\"\n", ReasonNotLive},
-		"a comment":            {"# note\n" + reviewed, ReasonNotLive},
-		"a value of a type":    {"[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = \"false\"\n", ReasonNotLive},
-		"text that is no TOML": {"[plugins\n", ReasonNotLive},
+	for name, content := range map[string]string{
+		"reviewed keys":      "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false\n",
+		"a stream processor": "[stream_processors.\"io.example\"]\n  path = \"/usr/bin/x\"\n",
+		"a comment":          "# note\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, why := Build(node(t, "1.14", machine.TypeWorker, ""), tags["1.14"], leaves(t, doc(c.content)), nil); why != c.want {
-				t.Errorf("Build gives %q, want %q", why, c.want)
+			raw := node(t, "1.14", machine.TypeWorker, "")
+			if _, why := Build(raw, tags["1.14"], leaves(t, doc(content)), []livelist.Word{livelist.RestartsContainerd}); why != "" {
+				t.Errorf("acknowledged: Build gives %q", why)
+			}
+			if _, why := Build(raw, tags["1.14"], leaves(t, doc(content)), nil); why != ReasonNotAcknowledged {
+				t.Errorf("not acknowledged: Build gives %q, want %q", why, ReasonNotAcknowledged)
 			}
 		})
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
@@ -99,8 +100,8 @@ func TestARemovalOfAnAbsentFieldIsMet(t *testing.T) {
 }
 
 // Every gate still holds for a removal, on a configuration that has the
-// field: off the line's live list, one that locks the hub out, and a
-// secret (the live list refuses it first).
+// field: one the comparison cannot read back, one that locks the hub
+// out, and a secret (the classification refuses it first).
 func TestBuildRefusesARemovalOffTheLiveList(t *testing.T) {
 	for _, line := range []string{"1.13", "1.14"} {
 		for _, c := range []struct {
@@ -108,7 +109,10 @@ func TestBuildRefusesARemovalOffTheLiveList(t *testing.T) {
 			own   string
 			want  Reason
 		}{
-			{[]string{"machine", "install", "wipe"}, "machine:\n  install:\n    wipe: true\n", ReasonNotLive},
+			// Applied, but the machinery keeps a removed boolean as false,
+			// which the comparison does not read as removed: refused after
+			// the build, before any machine changes.
+			{[]string{"machine", "install", "wipe"}, "machine:\n  install:\n    wipe: true\n", ReasonNotMatched},
 			{[]string{"cluster", "apiServer", "extraArgs", "bind-address"}, "cluster:\n  apiServer:\n    extraArgs:\n      bind-address: 0.0.0.0\n", ReasonLocksOut},
 		} {
 			raw := node(t, line, machine.TypeControlPlane, c.own)
@@ -119,7 +123,7 @@ func TestBuildRefusesARemovalOffTheLiveList(t *testing.T) {
 			if got, err := compare.Machine(raw, tags[line], l); err != nil || got[0].State != linkclient.Differs {
 				t.Fatalf("%s: the configuration does not have %v: %v %v", line, c.names, got, err)
 			}
-			if _, why := Build(raw, tags[line], l, nil); why != c.want {
+			if _, why := Build(raw, tags[line], l, livelist.Words); why != c.want {
 				t.Errorf("%s: the removal of %v builds %q, want %q", line, c.names, why, c.want)
 			}
 		}
