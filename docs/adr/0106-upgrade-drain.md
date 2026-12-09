@@ -42,3 +42,6 @@ only schedulable node is never drained. 2026-12-06: a machine whose every
 Reboot was refused gets its node back;
 [0109](0109-upgrade-reports-revision-and-node-uid.md): only a Node of the
 cordoned UID is uncordoned.
+2026-12-09, [0123](0123-held-drain-pause-and-picked-pods.md): a held drain
+pauses the request on its machine, and the agent deletes the pods a person
+picks there.

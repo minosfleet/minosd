@@ -29,7 +29,6 @@ const (
 	maxHolds        = 32
 	maxHoldBudgets  = 8
 	maxPicks        = 32
-	maxOfferPicks   = 256
 	maxPodDeletions = 256
 )
 
@@ -178,37 +177,19 @@ func upgradeResumePicksOf(r store.UpgradeRequest) ([]*linkv1alpha1.PodPick, erro
 	return out, nil
 }
 
-// upgradeOfferPicksOf are the pods callers picked on machines of the
-// request that are not done, for a session that takes it over: once by
-// UID, at most maxOfferPicks, the newest kept.
-func upgradeOfferPicksOf(r store.UpgradeRequest, last []upgradeMachine) ([]*linkv1alpha1.PodPick, error) {
-	dels, err := upgradeDeletionsOf(r)
-	if err != nil {
-		return nil, err
-	}
-	over := func(addr string) bool {
-		i := slices.IndexFunc(last, func(m upgradeMachine) bool { return m.Machine == addr })
-		if i < 0 {
-			return false
+// upgradeHoldsProto is a machine's holds as the link carries them, for
+// the steps of a takeover's offer.
+func upgradeHoldsProto(holds []upgradeHold) []*linkv1alpha1.DrainHold {
+	var out []*linkv1alpha1.DrainHold
+	for _, h := range holds {
+		v := &linkv1alpha1.DrainHold{Namespace: h.Namespace, Name: h.Pod, Uid: h.PodUID, Budgets: slices.Clone(h.Budgets), Always: h.Always,
+			ControllerKind: h.ControllerKind, ControllerName: h.ControllerName}
+		if h.Allowed != nil && h.CurrentHealthy != nil && h.DesiredHealthy != nil && h.Expected != nil {
+			v.DisruptionsAllowed, v.CurrentHealthy, v.DesiredHealthy, v.ExpectedPods = *h.Allowed, *h.CurrentHealthy, *h.DesiredHealthy, *h.Expected
 		}
-		switch server.MachineUpgradeState(last[i].State) {
-		case server.MachineUpgradeDone, server.MachineUpgradeAlreadyAt, server.MachineUpgradeNotChosen:
-			return true
-		}
-		return false
+		out = append(out, v)
 	}
-	seen := map[string]bool{}
-	var out []*linkv1alpha1.PodPick
-	for i := len(dels) - 1; i >= 0 && len(out) < maxOfferPicks; i-- {
-		d := dels[i]
-		if over(d.Machine) || seen[d.PodUID] {
-			continue
-		}
-		seen[d.PodUID] = true
-		out = append(out, &linkv1alpha1.PodPick{Namespace: d.Namespace, Name: d.Pod, Uid: d.PodUID})
-	}
-	slices.Reverse(out)
-	return out, nil
+	return out
 }
 
 // upgradeHoldsView is a machine's holds as the API shows them.

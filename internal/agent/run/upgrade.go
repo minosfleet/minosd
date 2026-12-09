@@ -176,8 +176,10 @@ type upgradeRun struct {
 	resumePicks []linkclient.PodPick
 	resumeGot   bool
 	resumeCh    chan struct{}
-	// picks are the pods picked to delete: the offer's, then those of each
-	// resume that ended a pause, by UID.
+	// picks are the pods picked to delete: those of the resume that ended
+	// the last pause, by UID, until the next pause ends. An offer's are
+	// not taken: a session that takes a request over deletes nothing a
+	// person did not pick at a pause it reached itself.
 	picks []linkclient.PodPick
 
 	// Used by the loop only: the session was ended for this run's silence.
@@ -385,8 +387,10 @@ func (r *upgradeRun) waitResume(ctx context.Context) error {
 			got, picks := r.resume, r.resumePicks
 			r.resume, r.resumePicks, r.resumeGot = nil, nil, false
 			if resumes(got, want, steps) {
-				// Only the picks of the resume that ends the pause count.
-				r.picks = addPicks(r.picks, picks)
+				// Only the picks of the resume that ends the pause count,
+				// and only until the next pause: a plain resume picks
+				// nothing, also of what an earlier one picked.
+				r.picks = addPicks(nil, picks)
 				r.mu.Unlock()
 				return ctx.Err()
 			}
@@ -632,7 +636,7 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 	}
 	run := &upgradeRun{request: offer.Request, takeover: offer.Takeover, epoch: a.epoch, stream: a.stream, cancel: cancel, fence: fence, cut: cut, done: make(chan struct{}),
 		reporter: make(chan struct{}), wake: make(chan struct{}, 1), resumeCh: make(chan struct{}), dur: a.cfg.UpgradeFence, revs: a.upRevisions,
-		pauses: offer.Pauses, picks: addPicks(nil, offer.DeletePods)}
+		pauses: offer.Pauses}
 	// A held drain pauses the run only when the session's Hello said so.
 	offer.DrainHolds = a.drainHolds
 	run.expired = func() {

@@ -355,7 +355,9 @@ func e2eUpgrade(t *testing.T, r *e2eUpgradeRun) {
 		schedulable("after the stop")
 
 		// 2. A budget that holds the worker's drain, and the agent's pod
-		// deleted while the control plane is installed.
+		// deleted while the control plane is installed: the session that
+		// takes the run over pauses on the worker with the budget's pod
+		// named, the resume picks it, and the worker ends done.
 		budget := fmt.Sprintf(`apiVersion: v1
 kind: Namespace
 metadata:
@@ -394,8 +396,9 @@ spec:
 		mustKubectl(t, a, []byte(budget), "apply", "-f", "-")
 		mustKubectl(t, a, nil, "--namespace", e2eUpgradeNS, "rollout", "status", "deployment/minosd-e2e-held", "--timeout=300s")
 		ur = create("a held drain and a takeover", first, 60)
+		var picked string
 		ur = watch("a held drain and a takeover", ur.Id, 45*time.Minute, func(ur client.UpgradeRequest) bool {
-			if m := machine(ur, cp.Address); m != nil && (m.State == client.MachineUpgradeInstalling || m.State == client.MachineUpgradeInstalled ||
+			if m := machine(ur, cp.Address); killed == "" && m != nil && (m.State == client.MachineUpgradeInstalling || m.State == client.MachineUpgradeInstalled ||
 				m.State == client.MachineUpgradeDraining || m.State == client.MachineUpgradeCordoned) {
 				pod, node := agentPod()
 				if pod == "" {
@@ -406,28 +409,59 @@ spec:
 				}
 				killed = pod
 				t.Logf("a held drain and a takeover: the agent's pod %s on %s deleted with no grace period while the control plane was %s", pod, node, m.State)
+				return false
+			}
+			// The held drain pauses the request on the worker with the
+			// budget's pod named; the resume picks it.
+			if ur.State != client.UpgradePaused || ur.PausedFor == nil || *ur.PausedFor != client.UpgradePausedForDrainHeld {
+				return false
+			}
+			m := machine(ur, worker.Address)
+			if m == nil || m.Holds == nil || len(*m.Holds) != 1 || !strings.HasPrefix((*m.Holds)[0].Pod, "minosd-e2e-held-") || (*m.Holds)[0].Namespace != e2eUpgradeNS {
+				t.Errorf("a held drain and a takeover: paused with the holds %s, want the pod of minosd-e2e-held on the worker", describe(ur))
 				return true
 			}
-			return false
+			h := (*m.Holds)[0]
+			if cp := machine(ur, cp.Address); cp == nil || cp.State != client.MachineUpgradeDone {
+				t.Errorf("a held drain and a takeover: paused on the worker before the control plane was done: %s", describe(ur))
+			}
+			body := client.UpgradeResume{DeletePods: &[]client.PodPick{{Namespace: h.Namespace, Pod: h.Pod, PodUid: h.PodUid}}}
+			var raw json.RawMessage
+			if code := hub.callWith(http.MethodPost, base+"/upgrade-requests/"+ur.Id+"/resume", body, &raw); code != http.StatusOK {
+				t.Errorf("a held drain and a takeover: the resume that picks %s/%s: %d %s", h.Namespace, h.Pod, code, raw)
+			}
+			picked = h.PodUid
+			t.Logf("a held drain and a takeover: paused on the worker for %s/%s; resumed with it picked", h.Namespace, h.Pod)
+			return true
 		})
 		if killed == "" {
 			t.Error("a held drain and a takeover: the agent's pod was never deleted mid-run")
 		}
-		if ur.State != client.UpgradeFailed || ur.Reason == nil || *ur.Reason != client.UpgradeReasonDrainBlocked {
-			t.Errorf("a held drain and a takeover: %s, want failed drainBlocked", describe(ur))
+		if picked == "" {
+			t.Errorf("a held drain and a takeover: never paused on the held drain: %s", describe(ur))
+		}
+		if ur.State != client.UpgradeDone {
+			t.Errorf("a held drain and a takeover: %s, want done", describe(ur))
 		}
 		if m := machine(ur, cp.Address); m == nil || m.State != client.MachineUpgradeDone {
 			t.Errorf("a held drain and a takeover: the control plane did not end done after the takeover")
 		}
-		if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradeInstalledNotRebooted || m.Reason == nil || *m.Reason != "drainBlocked" {
-			t.Errorf("a held drain and a takeover: the worker did not end installedNotRebooted drainBlocked")
+		if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradeDone {
+			t.Errorf("a held drain and a takeover: the worker did not end done after the pick")
+		}
+		if ur.PodDeletions == nil || len(*ur.PodDeletions) != 1 || (*ur.PodDeletions)[0].PodUid != picked {
+			t.Errorf("a held drain and a takeover: the request's pod deletions do not name the pick")
+		}
+		uids := string(mustKubectl(t, a, nil, "--namespace", e2eUpgradeNS, "get", "pods", "-o", "jsonpath={.items[*].metadata.uid}"))
+		if picked != "" && strings.Contains(uids, picked) {
+			t.Errorf("a held drain and a takeover: the picked pod %s is still there", picked)
 		}
 		f = facts()
 		if v := talosOf(f, cp.Address); v != first {
 			t.Errorf("a held drain and a takeover: the control plane runs %s, want %s", v, first)
 		}
-		if v := talosOf(f, worker.Address); v != worker.Talos && !below(v, first) {
-			t.Errorf("a held drain and a takeover: the worker runs %s, want its version before", v)
+		if v := talosOf(f, worker.Address); v != first {
+			t.Errorf("a held drain and a takeover: the worker runs %s, want %s", v, first)
 		}
 		schedulable("after the held drain (the worker given back)")
 		if strings.Contains(r.agentLog(), "takeover") {

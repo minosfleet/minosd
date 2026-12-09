@@ -226,7 +226,7 @@ func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, c
 		// The rights went since the Hello: a held drain ends the machine
 		// drainBlocked, as an agent without them does.
 		u.log.Warn("agent: upgrade: the agent's account may no longer list disruption budgets or delete pods; a held drain ends its machine drainBlocked")
-		offer.DrainHolds, offer.DeletePods = false, nil
+		offer.DrainHolds = false
 	}
 	if why != "" {
 		u.log.Warn("agent: upgrade: the request is refused before any machine changed", "reason", string(why))

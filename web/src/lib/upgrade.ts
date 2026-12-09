@@ -251,7 +251,7 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
     case "budgetsHold":
       return `A disruption budget holds a pod on ${plural(n, "machine")}: the upgrade pauses there.`;
     case "budgetsUnread":
-      return "Not reported yet: the agent checks the budgets before each machine and pauses on a hold.";
+      return "Not known before the run: an agent of this release checks them before each machine and pauses on a hold.";
     default:
       return `The hub says ${String(c.reason)}.`;
   }

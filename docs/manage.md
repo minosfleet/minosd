@@ -226,7 +226,10 @@ and budgets named (`pausedFor: drainHeld`). A drain still held at its
 bound gives the node back and pauses the same way. On Continue you may
 pick pods of that machine to delete: the agent deletes exactly those, by
 UID, with their own grace period, and evicts the rest. Nothing is deleted
-unless someone picks it. An agent installed by an earlier `minosctl
+unless someone picks it, and a pick counts for that retry only: if the
+drain is held again, or another agent pod takes the request over, it
+pauses again and asks anew. In a batch of workers the pause comes once
+every machine of the batch has ended or is held. An agent installed by an earlier `minosctl
 manage on` lacks the rights for this (run it again) and ends such a
 machine `drainBlocked`. The only schedulable node
 is never drained. A node cordoned before stays cordoned. When the agent

@@ -1053,7 +1053,10 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 		}
 		// The agent is given the resume in the reply of its next poll,
 		// until it says that it went on.
-		r.State, r.UpdatedAt, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradeRunning), store.Micros(now), true, true, false
+		// The resume of a pause on a held drain is not the resume of the
+		// pause after the first worker: that pause stays due.
+		pastFirst := r.Resumed || r.PausedFor.String != string(server.UpgradePausedForDrainHeld)
+		r.State, r.UpdatedAt, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradeRunning), store.Micros(now), true, pastFirst, false
 		if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 			return err
 		}

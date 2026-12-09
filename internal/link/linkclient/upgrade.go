@@ -69,10 +69,6 @@ type UpgradeOffer struct {
 	// Pauses is where the run pauses, as the hub says it now; PausesUnsaid
 	// from a hub that does not say it.
 	Pauses UpgradePauses
-	// DeletePods are the pods callers picked, on resumes of earlier
-	// sessions' held drains, to delete past their budgets when their
-	// machine is tried: each a pod's namespace, name and UID.
-	DeletePods []PodPick
 	// DrainHolds is set by the agent, not read from the offer: the
 	// session's Hello said upgrade_drain_holds, so a held drain pauses the
 	// run with the pods named instead of ending the machine.
@@ -121,12 +117,10 @@ var pausedFors = map[UpgradePausedFor]linkv1alpha1.UpgradePausedFor{
 
 // The bounds of pods named on the link.
 const (
-	// MaxPicks is the most pods an offer or a resume picks; an offer
-	// carries the picks of every machine not yet done, so it may have more.
-	MaxPicks      = 32
-	maxOfferPicks = 256
-	MaxHolds      = 32
-	maxBudgets    = 8
+	// MaxPicks is the most pods a resume picks.
+	MaxPicks   = 32
+	MaxHolds   = 32
+	maxBudgets = 8
 )
 
 var (
@@ -157,6 +151,23 @@ func picksOf(in []*linkv1alpha1.PodPick, limit int) ([]PodPick, bool) {
 	return out, true
 }
 
+// holdForm says whether a hold is in the form this client sends and takes.
+func holdForm(h DrainHold) bool {
+	if !namespaceForm.MatchString(h.Namespace) || !objectNameForm.MatchString(h.Name) || !nodeUIDForm.MatchString(h.UID) ||
+		len(h.Budgets) == 0 || len(h.Budgets) > maxBudgets ||
+		(h.ControllerKind != "" && !kindForm.MatchString(h.ControllerKind)) ||
+		(h.ControllerName != "" && !objectNameForm.MatchString(h.ControllerName)) ||
+		(h.ControllerKind == "") != (h.ControllerName == "") {
+		return false
+	}
+	for _, b := range h.Budgets {
+		if !objectNameForm.MatchString(b) {
+			return false
+		}
+	}
+	return true
+}
+
 // holdsOf is a machine's holds on the link; ok is false for one this
 // client does not send.
 func holdsOf(in []DrainHold) ([]*linkv1alpha1.DrainHold, bool) {
@@ -165,22 +176,32 @@ func holdsOf(in []DrainHold) ([]*linkv1alpha1.DrainHold, bool) {
 	}
 	var out []*linkv1alpha1.DrainHold
 	for _, h := range in {
-		if !namespaceForm.MatchString(h.Namespace) || !objectNameForm.MatchString(h.Name) || !nodeUIDForm.MatchString(h.UID) ||
-			len(h.Budgets) == 0 || len(h.Budgets) > maxBudgets ||
-			(h.ControllerKind != "" && !kindForm.MatchString(h.ControllerKind)) ||
-			(h.ControllerName != "" && !objectNameForm.MatchString(h.ControllerName)) ||
-			(h.ControllerKind == "") != (h.ControllerName == "") {
+		if !holdForm(h) {
 			return nil, false
-		}
-		for _, b := range h.Budgets {
-			if !objectNameForm.MatchString(b) {
-				return nil, false
-			}
 		}
 		out = append(out, &linkv1alpha1.DrainHold{Namespace: h.Namespace, Name: h.Name, Uid: h.UID,
 			Budgets: append([]string(nil), h.Budgets...), DisruptionsAllowed: h.Allowed, CurrentHealthy: h.CurrentHealthy,
 			DesiredHealthy: h.DesiredHealthy, ExpectedPods: h.Expected, Always: h.Always,
 			ControllerKind: h.ControllerKind, ControllerName: h.ControllerName})
+	}
+	return out, true
+}
+
+// holdsFrom are a takeover's last holds of a machine; ok is false for
+// any not in the form this client sends.
+func holdsFrom(in []*linkv1alpha1.DrainHold) ([]DrainHold, bool) {
+	if len(in) > MaxHolds {
+		return nil, false
+	}
+	var out []DrainHold
+	for _, p := range in {
+		h := DrainHold{Namespace: p.GetNamespace(), Name: p.GetName(), UID: p.GetUid(), Budgets: append([]string(nil), p.GetBudgets()...),
+			Allowed: p.GetDisruptionsAllowed(), CurrentHealthy: p.GetCurrentHealthy(), DesiredHealthy: p.GetDesiredHealthy(),
+			Expected: p.GetExpectedPods(), Always: p.GetAlways(), ControllerKind: p.GetControllerKind(), ControllerName: p.GetControllerName()}
+		if !holdForm(h) {
+			return nil, false
+		}
+		out = append(out, h)
 	}
 	return out, true
 }
@@ -307,9 +328,13 @@ func lastSteps(in []*linkv1alpha1.UpgradeMachineStep) ([]UpgradeMachineStep, boo
 			m.GetStartedMicros() < 0 || m.GetEndedMicros() < 0 {
 			return nil, false
 		}
+		holds, ok := holdsFrom(m.GetHolds())
+		if !ok {
+			return nil, false
+		}
 		seen[m.GetMachine()] = true
 		st := UpgradeMachineStep{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
-			FromVersion: m.GetFromVersion(), InstalledDigest: m.GetInstalledDigest(), NodeUID: m.GetNodeUid()}
+			FromVersion: m.GetFromVersion(), InstalledDigest: m.GetInstalledDigest(), NodeUID: m.GetNodeUid(), Holds: holds}
 		if us := m.GetStartedMicros(); us > 0 {
 			st.Started = time.UnixMicro(us).UTC()
 		}
@@ -355,15 +380,11 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer, kubernetes bool) (ApplyOffer, bo
 	if !ok {
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
-	picks, ok := picksOf(o.GetDeletePods(), maxOfferPicks)
-	if !ok {
-		return ApplyOffer{}, false, ErrBadAnswer
-	}
 	return ApplyOffer{Upgrade: &UpgradeOffer{Request: o.GetRequest(), Kubernetes: kind == linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES, ToVersion: o.GetToVersion(), Machines: append([]string(nil), o.GetMachines()...),
 		BatchCount: int(c), BatchPercent: int(p), Drain: o.GetDrain(), DrainTimeout: time.Duration(o.GetDrainTimeoutSeconds()) * time.Second,
 		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes(),
 		Last: last, Resumed: o.GetResumed(), Takeover: o.GetTakeover(), Schematic: o.GetSchematic(), SchematicOverride: o.GetSchematicOverride(),
-		Pauses: pausesOf(o.GetPauses()), DeletePods: picks}}, true, nil
+		Pauses: pausesOf(o.GetPauses())}}, true, nil
 }
 
 func upgradeResume(r *linkv1alpha1.UpgradeResume) (ApplyOffer, bool, error) {

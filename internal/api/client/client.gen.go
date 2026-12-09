@@ -5942,9 +5942,11 @@ type UpgradeRequest struct {
 	// PausedFor Present while the request is paused, from an agent that says why.
 	PausedFor *UpgradePausedFor `json:"pausedFor,omitempty"`
 
-	// PodDeletions The pods callers picked to delete past their budgets, in the order they were picked; each is
-	// deleted when its machine is tried again (the agent deletes only a pod of that UID on that
-	// machine's node). Also in the audit log.
+	// PodDeletions The pods callers picked to delete past their budgets, in the order they were picked, newest 256.
+	// A pick is for the retry of its machine that its resume starts: the agent deletes only a pod of
+	// that UID on that machine's node, and a pick it did not act on (the run stopped, or another
+	// session took the request over) is not carried to a later try. So a pick says who asked, not
+	// that the pod was deleted. Also in the audit log.
 	PodDeletions *[]UpgradePodDeletion `json:"podDeletions,omitempty"`
 
 	// Reason Present when state is failed or canceled.
@@ -6081,8 +6083,8 @@ type UpgradeRequestState string
 // UpgradeResume What a caller may send with a resume.
 type UpgradeResume struct {
 	// DeletePods Pods of the holds of the machine the request paused before (pausedFor drainHeld) to delete past
-	// their disruption budgets when the machine is tried again; every other pod is evicted as before.
-	// Their controllers make them again; what they serve may stop until then.
+	// their disruption budgets when the machine is tried again, at this retry only; every other pod is
+	// evicted as before. Their controllers make them again; what they serve may stop until then.
 	DeletePods *[]PodPick `json:"deletePods,omitempty"`
 }
 

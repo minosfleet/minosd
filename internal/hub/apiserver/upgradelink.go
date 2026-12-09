@@ -202,7 +202,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 				// Reports of the earlier session are refused from now on.
 				// Until then nothing is given to the new session: the request
 				// is open.
-				offer, err := u.takeover(ctx, q, e, r, epoch, c.AgentUpgradeDrainHoldsEpoch == epoch, now)
+				offer, err := u.takeover(ctx, q, e, r, epoch, now)
 				if err != nil {
 					return nil, nil, nil, err
 				}
@@ -216,7 +216,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		if r.TakeoverSent {
 			// Taken over by this session, which has not reported it yet:
 			// the answer may have been lost.
-			offer, err := upgradeOfferOf(*r, true, c.AgentUpgradeDrainHoldsEpoch == epoch)
+			offer, err := upgradeOfferOf(*r, true)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -252,7 +252,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 			return nil, nil, u.announce(e), nil
 		}
 		// Given to this session before: the answer may have been lost.
-		offer, err := upgradeOfferOf(*r, false, false)
+		offer, err := upgradeOfferOf(*r, false)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -311,7 +311,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		}
 		r.FrozenMachines = sql.NullString{String: string(b), Valid: true}
 	}
-	offer, err := upgradeOfferOf(*r, false, false)
+	offer, err := upgradeOfferOf(*r, false)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -334,7 +334,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 // has no bound, so a cancel asked of it counts the bound from the newest
 // takeover, and a resume counts it from the caller's action, which this
 // takeover carries to the new session.
-func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeEnder, r *store.UpgradeRequest, epoch int64, holds bool, now time.Time) (*linkv1alpha1.UpgradeOffer, error) {
+func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeEnder, r *store.UpgradeRequest, epoch int64, now time.Time) (*linkv1alpha1.UpgradeOffer, error) {
 	if !r.TakeoverSent || r.ResumeAsked || r.State == string(server.UpgradePaused) {
 		r.SentAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
 	}
@@ -347,7 +347,8 @@ func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeE
 	// A resume a caller asked for travels in the takeover (resumed), and
 	// a pause already resumed is not waited for again: the run goes on,
 	// as the earlier session was told.
-	resumed := r.Resumed || r.ResumeAsked
+	// A resume of a pause on a held drain is not the first worker's.
+	resumed := r.Resumed || (r.ResumeAsked && r.PausedFor.String != string(server.UpgradePausedForDrainHeld))
 	r.Resumed, r.ResumeAsked = resumed, false
 	if r.State == string(server.UpgradePaused) {
 		// Paused and nobody resumed it: it stays paused across the
@@ -356,10 +357,11 @@ func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeE
 		// moved, control planes included, is refused (upgradePauseHeld).
 		r.PauseHeld = true
 	}
-	// The picks of a resume this session's predecessor did not take
-	// travel in the offer with the rest of the request's picks.
+	// The picks of a resume the session taken over did not take are
+	// dropped: the new session pauses on the held drain again, and a
+	// person picks again there.
 	r.ResumePicks = sql.NullString{}
-	offer, err := upgradeOfferOf(*r, true, holds)
+	offer, err := upgradeOfferOf(*r, true)
 	if err != nil {
 		return nil, err
 	}
@@ -379,7 +381,7 @@ var upgradeKinds = map[server.UpgradeKind]linkv1alpha1.UpgradeKind{
 	server.UpgradeKindKubernetes: linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES,
 }
 
-func upgradeOfferOf(r store.UpgradeRequest, takeover, holds bool) (*linkv1alpha1.UpgradeOffer, error) {
+func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.UpgradeOffer, error) {
 	machines, err := upgradeMachinesOf(r)
 	if err != nil {
 		return nil, err
@@ -415,19 +417,14 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover, holds bool) (*linkv1alpha1
 	for _, m := range last {
 		offer.Last = append(offer.Last, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane, State: m.State,
 			Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: m.StartedAt, EndedMicros: m.EndedAt, InstalledDigest: m.InstalledDigest,
-			NodeUid: m.NodeUID})
+			NodeUid: m.NodeUID, Holds: upgradeHoldsProto(m.Holds)})
 	}
-	offer.Resumed, offer.Takeover = r.Resumed || r.ResumeAsked, true
-	if holds {
-		// The pods callers picked on machines not done, so that the session
-		// that takes the request over deletes them when it tries their
-		// machine.
-		picks, err := upgradeOfferPicksOf(r, last)
-		if err != nil {
-			return nil, err
-		}
-		offer.DeletePods = picks
-	}
+	// A resume of a pause on a held drain is not the resume of the pause
+	// after the first worker. No pick goes with a takeover: the session
+	// that takes the request over pauses on a held drain again, and only a
+	// person's resume of that pause picks.
+	offer.Resumed = r.Resumed || (r.ResumeAsked && r.PausedFor.String != string(server.UpgradePausedForDrainHeld))
+	offer.Takeover = true
 	return offer, nil
 }
 

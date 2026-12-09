@@ -80,14 +80,18 @@ type entry struct {
 	// clean says, for a Kubernetes upgrade, that the plan read the
 	// machine keeping what it runs: no try pending.
 	clean bool
-	// held says that the run is paused, or waits to pause, before the
-	// machine for its drain's holds (heldPause): its node is not cordoned
-	// by the run and it is in no step, so it holds no other pause.
-	held bool
+	// heldOut says that its holds stopped the machine (clearHolds,
+	// heldAfterCordon): its node is not cordoned by the run and it is in no
+	// step, so it holds no pause; the run pauses on it once its batch ended
+	// (settle).
+	heldOut bool
 	// takenHeld says that the session taken over said drainHeld on the
-	// machine: a hold found again pauses there without waiting first.
+	// machine: the run pauses there before anything else (heldTaken).
 	takenHeld bool
-	step      MachineStep
+	// installedHere says that this run installed the version on the
+	// machine, on its other boot slot.
+	installedHere bool
+	step          MachineStep
 }
 
 // installer is an installer image, by its digest, whose signature passed.
@@ -117,8 +121,6 @@ type run struct {
 	// why.
 	next      *Step
 	pausedFor PausedFor
-	// heldMu lets one machine of a batch at a time pause for its holds.
-	heldMu sync.Mutex
 	// manifests is a Kubernetes upgrade's last step (msync.go).
 	manifests ManifestsStep
 	// stepped says that a step ended done before the next one, in this run
@@ -351,6 +353,7 @@ func (r *run) takeover() (*entry, Reason) {
 		en.takenCordonedByRun = s.Reason == ReasonCordonedByRun
 		en.takenCordoning = s.Reason == ReasonCordoning
 		en.takenHeld = s.Reason == ReasonDrainHeld
+		en.step.Holds = slices.Clone(s.Holds)
 		en.rebootAsked = s.State == Rebooting || s.State == Checking
 		if r.req.Kind == KindKubernetes {
 			// A kubelet change may have been sent: its node's cordon is

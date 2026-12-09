@@ -176,7 +176,8 @@ func TestATakeoverOfAHeldPausePausesAtOnce(t *testing.T) {
 		c.m("10.0.1.10").holds = nil
 		return nil
 	}})
-	if rep.End != "" || paused != 1 || reads != 1 {
+	// Paused before anything of the run, the budgets not read yet.
+	if rep.End != "" || paused != 1 || reads != 0 {
 		t.Errorf("ended %q, %v; paused %d after %d reads", rep.End, states(rep), paused, reads)
 	}
 }

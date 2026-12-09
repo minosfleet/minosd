@@ -213,8 +213,11 @@ func TestRunWithoutPausesLeavesAHeldPause(t *testing.T) {
 }
 
 // A session that takes the request over is given the picks of machines
-// not done, so that a pick made before the takeover is not lost.
-func TestATakeoverIsGivenThePicks(t *testing.T) {
+// A takeover is given no picks: they were the earlier session's to delete
+// at its retry, and the new session pauses again on the held machine. It
+// is given the held pods in the machine's last step, and a resume of that
+// pause is not a resume past the first worker's pause.
+func TestATakeoverIsGivenNoPicksAndTheHolds(t *testing.T) {
 	f := newHeldFixture(t, true)
 	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
 		t.Fatal(err)
@@ -222,10 +225,39 @@ func TestATakeoverIsGivenThePicks(t *testing.T) {
 	if _, ok := f.resume(server.PodPick{Namespace: "istio-system", Pod: "istiod-7d9f8-x2x", PodUid: heldUID}).(server.ResumeUpgradeRequest200JSONResponse); !ok {
 		t.Fatal("refused")
 	}
+	if r := f.row(); r.Resumed {
+		t.Fatal("a resume of a held pause was taken as the resume after the first worker")
+	}
 	f.clock = f.clock.Add(UpgradeTakeoverQuiet + time.Minute)
 	f.hello(true)
-	o, _ := f.poll()
-	if o.GetRequest() != f.id || !o.GetTakeover() || len(o.GetDeletePods()) != 1 || o.GetDeletePods()[0].GetUid() != heldUID {
+	o, r := f.poll()
+	if o.GetRequest() != f.id || !o.GetTakeover() || o.GetResumed() {
 		t.Fatalf("the takeover's offer: %v", o)
+	}
+	if len(r.GetDeletePods()) != 0 {
+		t.Fatalf("the takeover was given picks: %v", r)
+	}
+	if row := f.row(); row.ResumePicks.Valid {
+		t.Fatalf("the picks kept after the takeover: %v", row.ResumePicks)
+	}
+	if len(o.GetLast()) != 1 || len(o.GetLast()[0].GetHolds()) != 1 || o.GetLast()[0].GetHolds()[0].GetUid() != heldUID {
+		t.Fatalf("the takeover's last steps: %v", o.GetLast())
+	}
+}
+
+// Picks are refused once the session that paused is gone and the new
+// one did not say it deletes them: no session may be given a pick it
+// would not act on. (A request sent to a session that did not say it
+// never pauses for a held drain: TestAHeldPauseNeedsTheAgentsWord.)
+func TestPicksNeedTheSessionThatPaused(t *testing.T) {
+	f := newHeldFixture(t, true)
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+		t.Fatal(err)
+	}
+	f.noHolds = true
+	f.hello(true)
+	pick := server.PodPick{Namespace: "istio-system", Pod: "istiod-7d9f8-x2x", PodUid: heldUID}
+	if c := conflictOf(f.resume(pick)); c != server.UpgradeConflictAgentCannotDeletePods {
+		t.Fatalf("picks to an agent that does not delete: %q", c)
 	}
 }
