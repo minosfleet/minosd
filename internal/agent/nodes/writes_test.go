@@ -291,8 +291,11 @@ func TestTheRightsAskedAreTheRightsOfTheCalls(t *testing.T) {
 		want[r] = true
 	}
 	got := map[string]bool{}
-	for _, r := range Rights {
-		if r.Group != "" || r.Namespace != "" || r.Name != "" {
+	// The drain's rights, and the rights of a held drain, which the agent
+	// asks apart: without them it drains as before.
+	asked := append(slices.Clone(Rights), HoldRights...)
+	for _, r := range asked {
+		if (r.Group != "" && !(r.Group == "policy" && r.Resource == "poddisruptionbudgets")) || r.Namespace != "" || r.Name != "" {
 			t.Errorf("a right asked outside the core group, in one namespace or by name: %+v", r)
 		}
 		res := r.Resource
@@ -301,8 +304,8 @@ func TestTheRightsAskedAreTheRightsOfTheCalls(t *testing.T) {
 		}
 		got[res+" "+r.Verb] = true
 	}
-	if len(got) != len(Rights) {
-		t.Errorf("a right is asked twice: %+v", Rights)
+	if len(got) != len(asked) {
+		t.Errorf("a right is asked twice: %+v", asked)
 	}
 	for r := range want {
 		if !got[r] {
