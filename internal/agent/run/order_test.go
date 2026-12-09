@@ -443,3 +443,56 @@ func TestTheAgentSendsKernelAndBootOnlyToAHubThatTakesThem(t *testing.T) {
 		}
 	}
 }
+
+// holdsUpgrader is an upgrader whose account may list budgets, or not.
+type holdsUpgrader struct {
+	*upgrader
+	may bool
+}
+
+func (h holdsUpgrader) DrainHolds(context.Context) bool { return h.may }
+
+// The pods disruption budgets hold go only to a hub whose session says it
+// takes them, and only in a session whose Hello said that a held drain
+// pauses: the hub reads them of no other.
+func TestTheAgentSendsHoldsOnlyWhenTheSessionTakesThemAndTheHelloSaidIt(t *testing.T) {
+	clear := func(s string) observe.Value { return observe.Value{Kind: observe.KindClear, Clear: s} }
+	read := observe.Snapshot{KeyGen: "k1",
+		Objects: []observe.Object{
+			{Machine: "10.0.0.1", Kind: observe.KindVersion, Fields: []observe.Field{{Path: "tag", Value: clear("v1.14.5")}}},
+			{Machine: "10.0.0.1", Kind: observe.KindDrainHold, Name: clear("0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01")},
+		},
+	}
+	for _, tc := range []struct{ takes, may bool }{{false, true}, {true, false}, {true, true}} {
+		link := &scripted{has: true, applyRequests: true, upgradeRequests: true, drainHolds: tc.takes}
+		f := newFixture(t, link)
+		managing(f, newEngine())
+		f.agent.cfg.Upgrade = holdsUpgrader{upgrader: &upgrader{}, may: tc.may}
+		var mu sync.Mutex
+		skipped := map[bool]int{}
+		f.agent.cfg.Collect = func(ctx context.Context) (observe.Snapshot, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			skipped[observe.DrainHoldsSkipped(ctx)]++
+			return read, nil
+		}
+		f.start()
+		f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
+		f.end()
+		link.mu.Lock()
+		kinds := link.sentKinds
+		link.mu.Unlock()
+		if kinds[observe.KindVersion] == 0 {
+			t.Fatalf("%+v: nothing was sent: %v", tc, kinds)
+		}
+		if sent, want := kinds[observe.KindDrainHold] > 0, tc.takes && tc.may; sent != want {
+			t.Errorf("%+v: holds sent %v, want %v", tc, sent, want)
+		}
+		// Holds that would not be sent are not read.
+		mu.Lock()
+		if want := !(tc.takes && tc.may); skipped[!want] != 0 || skipped[want] == 0 {
+			t.Errorf("%+v: passes that read the holds or skipped them: %v", tc, skipped)
+		}
+		mu.Unlock()
+	}
+}

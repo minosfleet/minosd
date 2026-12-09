@@ -1,6 +1,7 @@
 package upgradetargets
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -235,5 +236,47 @@ func TestAnswerSaysWhatIsNotChecked(t *testing.T) {
 	c.ObservedAt = time.Date(2026, 12, 4, 9, 0, 0, 0, time.FixedZone("x", 3600))
 	if a := Answer("cl-1", List{Versions: []string{"v1.14.7"}}, c); a.ObservedAt == nil || !a.ObservedAt.Equal(c.ObservedAt) || a.ObservedAt.Location() != time.UTC {
 		t.Errorf("observedAt %v, want %v in UTC", a.ObservedAt, c.ObservedAt)
+	}
+}
+
+// The budgets check: unknown until the agent reports the holds (or when its
+// reading failed), unknown on a view that is not current, pass with none,
+// warn naming the machines with some; the hub then no longer lists the
+// budgets as not checked.
+func TestBudgetsCheck(t *testing.T) {
+	held := []server.MachineDrainHolds{{Machine: "10.5.0.3", Holds: []server.DrainHold{{Namespace: "a", Pod: "b", PodUid: "u", Budgets: []string{"c"}}}}}
+	for _, tc := range []struct {
+		name   string
+		c      Cluster
+		result server.UpgradeCheckResult
+		reason server.UpgradeCheckReason
+		read   bool
+	}{
+		{"not reported", Cluster{ViewCurrent: true, Holds: held}, server.UpgradeCheckUnknown, server.UpgradeCheckReasonBudgetsUnread, false},
+		{"unread", Cluster{ViewCurrent: true, HoldsReported: true, HoldsUnread: true}, server.UpgradeCheckUnknown, server.UpgradeCheckReasonBudgetsUnread, false},
+		{"old view", Cluster{HoldsReported: true, Holds: held}, server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent, true},
+		{"none", Cluster{ViewCurrent: true, HoldsReported: true}, server.UpgradeCheckPass, server.UpgradeCheckReasonNoBudgetHolds, true},
+		{"held", Cluster{ViewCurrent: true, HoldsReported: true, Holds: held}, server.UpgradeCheckWarn, server.UpgradeCheckReasonBudgetsHold, true},
+		// What a reading that was not whole found: named, and the budgets stay the agent's.
+		{"partly read", Cluster{ViewCurrent: true, HoldsReported: true, HoldsUnread: true, Holds: held}, server.UpgradeCheckWarn, server.UpgradeCheckReasonBudgetsHold, false},
+	} {
+		a := Answer("cl-1", List{}, tc.c)
+		if a.Budgets.Result != tc.result || a.Budgets.Reason != tc.reason {
+			t.Errorf("%s: %+v", tc.name, a.Budgets)
+		}
+		if listed := slices.Contains(a.NotChecked, server.UpgradeNotCheckedDisruptionBudgets); listed == tc.read {
+			t.Errorf("%s: not checked %v", tc.name, a.NotChecked)
+		}
+		k := KubernetesAnswer("cl-1", List{}, tc.c)
+		if k.Budgets.Result != a.Budgets.Result || k.Budgets.Reason != a.Budgets.Reason || slices.Contains(k.NotChecked, server.UpgradeNotCheckedDisruptionBudgets) == tc.read {
+			t.Errorf("%s, kubernetes: %+v %v", tc.name, k.Budgets, k.NotChecked)
+		}
+		if tc.reason == server.UpgradeCheckReasonBudgetsHold {
+			if a.BudgetHolds == nil || len(*a.BudgetHolds) != 1 || a.Budgets.Machines == nil || *a.Budgets.Machines != 1 {
+				t.Errorf("held: %+v %+v", a.BudgetHolds, a.Budgets)
+			}
+		} else if a.BudgetHolds != nil {
+			t.Errorf("%s: holds named: %+v", tc.name, a.BudgetHolds)
+		}
 	}
 }

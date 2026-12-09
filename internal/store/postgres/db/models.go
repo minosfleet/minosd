@@ -284,13 +284,14 @@ type Machine struct {
 }
 
 type Notification struct {
-	Seq            int64
-	NaturalKey     string
-	At             int64
-	ClusterID      string
-	Kind           string
-	Outcome        sql.NullString
-	ApplyRequestID sql.NullString
+	Seq              int64
+	NaturalKey       string
+	At               int64
+	ClusterID        string
+	Kind             string
+	Outcome          sql.NullString
+	ApplyRequestID   sql.NullString
+	UpgradeRequestID sql.NullString
 }
 
 type NotificationReadMark struct {
@@ -398,6 +399,7 @@ type UpgradeRequest struct {
 	PausedFor             sql.NullString
 	PodDeletions          sql.NullString
 	ResumePicks           sql.NullString
+	PausedAt              sql.NullInt64
 }
 
 type User struct {

@@ -128,4 +128,5 @@ earlier one's final "Later" paragraph and in the status below.
 | [0120](0120-two-agent-pods.md) | The agent runs as two pods on one Lease, placed apart and on control planes first, with a rolling update and no disruption budget | 2026-12-07 | accepted, amended by 0121 |
 | [0121](0121-own-machine-handed-to-the-standby.md) | Before a step on its own machine the agent hands the upgrade request to its standby pod | 2026-12-07 | accepted |
 | [0122](0122-upgrades-in-the-history.md) | An upgrade request is an entry of the history, and the image changes it made are its own | 2026-12-08 | accepted |
-| [0123](0123-held-drain-pause-and-picked-pods.md) | A drain a disruption budget holds pauses the request on that machine; a person may pick pods to delete | 2026-12-09 | accepted |
+| [0123](0123-held-drain-pause-and-picked-pods.md) | A drain a disruption budget holds pauses the request on that machine; a person may pick pods to delete | 2026-12-09 | accepted, amended by 0124 |
+| [0124](0124-holds-before-a-request.md) | Disruption budgets are reported before a request; one resume picks for every held machine; a held pause says since when | 2026-12-09 | accepted |

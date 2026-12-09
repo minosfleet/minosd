@@ -72,6 +72,9 @@ describe("the list of the bell", () => {
     expect(noteWords({ ...notes[1]!, kind: "upgraded" as Notification["kind"] })).toBe("upgraded");
     expect(noteWords({ ...notes[0]!, outcome: "paused" as Notification["outcome"] })).toBe("Apply paused");
     expect(noteHref({ ...notes[1]!, kind: "upgraded" as Notification["kind"] })).toBe("/clusters/cl-b");
+    const held: Notification = { id: "9", sequence: 9, at: "2026-12-02T11:00:00Z", clusterId: "cl-a", kind: "upgradeHeld", upgradeRequestId: "up-1" };
+    expect(noteWords(held)).toBe("Upgrade paused: a disruption budget holds pods");
+    expect(noteHref(held)).toBe("/clusters/cl-a/upgrades/up-1");
   });
 
   it("marks all read up to the newest one shown", async () => {

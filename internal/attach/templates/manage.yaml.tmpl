@@ -29,10 +29,13 @@
 # server for /readyz. The rule covers every field of every Node; the agent's code
 # changes only spec.unschedulable, and evicts no DaemonSet pod, no mirror
 # pod and not itself. The same ClusterRole lets it list
-# PodDisruptionBudgets in every namespace (names and counts leave the
-# agent, nothing of their selectors) and delete Pods in every namespace:
-# when a budget holds a drain the request pauses on that machine with the
-# held pods named, and the agent deletes a pod only when a person picked
+# PodDisruptionBudgets in every namespace and delete Pods in every
+# namespace: with each report the agent sends the names of the pods
+# budgets hold now, with the budgets' names and counts and the pods'
+# controllers (nothing else of a pod or a budget leaves), so that the hub
+# can say before an upgrade where a drain would pause; when a budget holds
+# a drain the request pauses on that machine with the held pods named, and
+# the agent deletes a pod only when a person picked
 # it at that pause, only on that machine's node, by its UID, with its own
 # grace period. Without a pick it deletes no pod.
 #

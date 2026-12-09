@@ -10,8 +10,10 @@ import (
 	"github.com/minosfleet/minosd/internal/audit"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 const (
@@ -23,9 +25,18 @@ const (
 // Hello said that it pauses on a held drain.
 type heldFixture struct{ *stepFixture }
 
-func newHeldFixture(t *testing.T, holds bool) *heldFixture {
+func newHeldFixture(t *testing.T, holds bool, extra ...string) *heldFixture {
 	t.Helper()
 	f := newUpFixture(t)
+	f.write(func(q store.Queries) error {
+		for _, a := range extra {
+			id := MachineID("cl-1", a)
+			if err := q.UpsertMachine(f.ctx, store.Machine{ID: id, ClusterID: "cl-1", Doc: `{"id":"` + id + `","addresses":["` + a + `"]}`}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	f.steps, f.noHolds = true, !holds
 	f.hello(true)
 	f.s.audit = audit.NewRecorder(f.db, events.NewLog(100), slog.New(slog.DiscardHandler))
@@ -326,5 +337,260 @@ func TestATakeoverWithoutHoldsMayEndTheHeldMachine(t *testing.T) {
 	}
 	if v := f.view(); v.State != server.UpgradeFailed {
 		t.Fatalf("the request: %s", v.State)
+	}
+}
+
+// A pause on a batch whose two machines are held takes picks of either
+// machine's holds in one resume, and keeps each deletion with its own
+// machine; a pod of a machine the pause does not hold is refused.
+func TestOneResumePicksPodsOfEveryHeldMachine(t *testing.T) {
+	const second, third = "10.5.0.3", "10.5.0.4"
+	f := newHeldFixture(t, true, second, third)
+	other := &linkv1alpha1.DrainHold{Namespace: "rook-ceph", Name: "rook-ceph-osd-2-5c9", Uid: otherUID, Budgets: []string{"rook-ceph-osd"},
+		DisruptionsAllowed: 0, CurrentHealthy: 3, DesiredHealthy: 3, ExpectedPods: 3}
+	stray := &linkv1alpha1.DrainHold{Namespace: "web", Name: "front-1", Uid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b03", Budgets: []string{"front"}}
+	f.rev++
+	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED,
+		Revision: f.rev, Next: stepNext, PausedFor: linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, Machines: []*linkv1alpha1.UpgradeMachineStep{
+			{Machine: stepMachine, State: "pending", Reason: "drainHeld", Holds: []*linkv1alpha1.DrainHold{heldPod()}},
+			{Machine: second, State: "pending", Reason: "drainHeld", Holds: []*linkv1alpha1.DrainHold{other}},
+			// Not held: its holds, which the agent still says, are not picked.
+			{Machine: third, State: "done", Holds: []*linkv1alpha1.DrainHold{stray}},
+		}}
+	f.write(func(q store.Queries) error {
+		_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", req, f.clock)
+		return err
+	})
+	if c := conflictOf(f.resume(server.PodPick{Namespace: "web", Pod: "front-1", PodUid: stray.Uid})); c != server.UpgradeConflictPodNotHeld {
+		t.Fatalf("a pod no held machine holds: %q", c)
+	}
+	picks := []server.PodPick{
+		{Namespace: "istio-system", Pod: "istiod-7d9f8-x2x", PodUid: heldUID},
+		{Namespace: "rook-ceph", Pod: "rook-ceph-osd-2-5c9", PodUid: otherUID},
+	}
+	if _, ok := f.resume(picks...).(server.ResumeUpgradeRequest200JSONResponse); !ok {
+		t.Fatal("the resume with pods of both held machines was refused")
+	}
+	if _, r := f.poll(); len(r.GetDeletePods()) != 2 {
+		t.Fatalf("the resume given: %v", r)
+	}
+	v := f.view()
+	if v.PodDeletions == nil || len(*v.PodDeletions) != 2 {
+		t.Fatalf("the deletions: %+v", v.PodDeletions)
+	}
+	on := map[string]string{}
+	for _, d := range *v.PodDeletions {
+		on[d.PodUid] = d.Machine
+	}
+	if on[heldUID] != stepMachine || on[otherUID] != second {
+		t.Fatalf("each deletion's machine: %v", on)
+	}
+}
+
+// The holds a manage agent's snapshot names reach the upgrade targets'
+// budgets check, of the machines the view has only; an agent session
+// whose Hello did not say that a held drain pauses leaves it unknown.
+func TestTheSnapshotsHoldsReachTheBudgetsCheck(t *testing.T) {
+	for _, holds := range []bool{true, false} {
+		f := newHeldFixture(t, holds)
+		clear := func(s string) *linkv1alpha1.ObservedValue {
+			return &linkv1alpha1.ObservedValue{Form: &linkv1alpha1.ObservedValue_Clear{Clear: s}}
+		}
+		hold := func(machine, uid string) *linkv1alpha1.ObservedObject {
+			return &linkv1alpha1.ObservedObject{Machine: machine, Kind: content.KindDrainHold, Name: clear(uid), Fields: []*linkv1alpha1.ObservedField{
+				{Path: "always", Value: clear("true")}, {Path: "budgets[0]", Value: clear("istiod")},
+				{Path: "disruptionsAllowed", Value: clear("0")}, {Path: "namespace", Value: clear("istio-system")}, {Path: "pod", Value: clear("istiod-1")},
+			}}
+		}
+		v := View{Objects: []*linkv1alpha1.ObservedObject{
+			{Machine: stepMachine, Kind: content.KindVersion, Fields: []*linkv1alpha1.ObservedField{{Path: "tag", Value: clear("v1.14.5")}}},
+			hold(stepMachine, heldUID),
+			// Of no machine of the view: no machine is made of it.
+			hold("10.9.9.9", otherUID),
+		}}
+		// Without the mark that the pass read the budgets (an agent of an
+		// earlier build that says a held drain pauses), nothing is said.
+		if h := HoldsOf("cl-1", v, []string{stepMachine}); h.Read {
+			t.Fatal("read without the mark")
+		}
+		v.Objects = append(v.Objects, &linkv1alpha1.ObservedObject{Kind: content.KindDrainHoldsRead})
+		// The budgets could not be read on one machine: that is no
+		// problem of the cluster's health.
+		v.Problems = []*linkv1alpha1.Problem{{Machine: stepMachine, What: content.KindDrainHold, Code: "too-many"}}
+		o, _, err := ObservationOf(f.ctx, "cl-1", v, f.clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(o.Machines) != 1 {
+			t.Fatalf("machines %+v", o.Machines)
+		}
+		for _, c := range o.Health.Conditions {
+			if c.Type == "observed" {
+				t.Fatalf("a holds problem is a condition of the cluster's health: %+v", c)
+			}
+		}
+		// The hold of no machine of the view is not left out unsaid.
+		if o.Holds == nil || !o.Holds.Unread {
+			t.Fatalf("holds %+v", o.Holds)
+		}
+		o.Holds.Unread = false
+		// A view of an earlier session, whose Hello may not have said the
+		// holds, says nothing of them; the snapshot of this session does.
+		o.Holds.Epoch = f.epoch - 1
+		f.write(func(q store.Queries) error {
+			_, err := WriteObservation(f.ctx, q, "cl-1", o, f.clock)
+			return err
+		})
+		f.s.versions = upgradetargets.Fixed{List: upgradetargets.List{Versions: []string{"v1.14.7"}, Source: server.TalosVersionSourceFile, ListedAt: f.clock}}
+		if resp, err := f.s.GetUpgradeTargets(f.ctx, server.GetUpgradeTargetsRequestObject{ClusterId: "cl-1"}); err != nil {
+			t.Fatal(err)
+		} else if got := resp.(server.GetUpgradeTargets200JSONResponse); got.Budgets.Reason != server.UpgradeCheckReasonBudgetsUnread {
+			t.Fatalf("holds of an earlier session: %+v", got.Budgets)
+		}
+		o.Holds.Epoch = f.epoch
+		f.write(func(q store.Queries) error {
+			_, err := WriteObservation(f.ctx, q, "cl-1", o, f.clock)
+			return err
+		})
+		f.s.versions = upgradetargets.Fixed{List: upgradetargets.List{Versions: []string{"v1.14.7"}, Source: server.TalosVersionSourceFile, ListedAt: f.clock}}
+		resp, err := f.s.GetUpgradeTargets(f.ctx, server.GetUpgradeTargetsRequestObject{ClusterId: "cl-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := resp.(server.GetUpgradeTargets200JSONResponse)
+		if !holds {
+			if got.Budgets.Reason != server.UpgradeCheckReasonBudgetsUnread || got.BudgetHolds != nil {
+				t.Errorf("without the agent's word: %+v %+v", got.Budgets, got.BudgetHolds)
+			}
+			continue
+		}
+		if got.Budgets.Result != server.UpgradeCheckWarn || got.Budgets.Reason != server.UpgradeCheckReasonBudgetsHold || got.BudgetHolds == nil || len(*got.BudgetHolds) != 1 {
+			t.Fatalf("the budgets check: %+v %+v", got.Budgets, got.BudgetHolds)
+		}
+		m := (*got.BudgetHolds)[0]
+		if m.Machine != stepMachine || len(m.Holds) != 1 || m.Holds[0].PodUid != heldUID || m.Holds[0].DisruptionsAllowed == nil || *m.Holds[0].DisruptionsAllowed != 0 {
+			t.Errorf("the holds: %+v", m)
+		}
+	}
+}
+
+// A pause on a held drain says since when, and the bell says it once per
+// pause: a report of the same pause again neither moves the time nor rings
+// again; a resume clears the time; the next held pause rings again. A
+// pause in step mode does not ring.
+func TestAHeldPauseSaysSinceWhenAndRingsOnce(t *testing.T) {
+	f := newHeldFixture(t, true)
+	held := func() int {
+		n := 0
+		f.write(func(q store.Queries) error {
+			rows, err := q.ListNotifications(f.ctx)
+			for _, r := range rows {
+				if r.Kind == store.NotificationUpgradeHeld && r.UpgradeRequestID.String == f.id {
+					n++
+				}
+			}
+			return err
+		})
+		return n
+	}
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+		t.Fatal(err)
+	}
+	since := f.clock
+	v := f.view()
+	if v.PausedAt == nil || !v.PausedAt.Equal(since) || held() != 1 {
+		t.Fatalf("paused at %v, rang %d", v.PausedAt, held())
+	}
+	f.clock = f.clock.Add(time.Minute)
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.view(); v.PausedAt == nil || !v.PausedAt.Equal(since) || held() != 1 {
+		t.Fatalf("the same pause again: paused at %v, rang %d", v.PausedAt, held())
+	}
+	if _, ok := f.resume().(server.ResumeUpgradeRequest200JSONResponse); !ok {
+		t.Fatal("not resumed")
+	}
+	if v := f.view(); v.PausedAt != nil {
+		t.Fatalf("resumed, still paused at %v", v.PausedAt)
+	}
+	if _, _, _, err := f.report(linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING, "pending", nil); err != nil {
+		t.Fatal(err)
+	}
+	f.clock = f.clock.Add(time.Minute)
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.view(); v.PausedAt == nil || !v.PausedAt.Equal(f.clock) || held() != 2 {
+		t.Fatalf("the next held pause: paused at %v, rang %d", v.PausedAt, held())
+	}
+	// A pause between steps, which a person asked for, does not ring.
+	if _, ok := f.resume().(server.ResumeUpgradeRequest200JSONResponse); !ok {
+		t.Fatal("not resumed")
+	}
+	if _, _, _, err := f.report(linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING, "pending", nil); err != nil {
+		t.Fatal(err)
+	}
+	f.clock = f.clock.Add(time.Minute)
+	f.write(func(q store.Queries) error {
+		r, err := q.GetUpgradeRequest(f.ctx, f.id)
+		if err != nil {
+			return err
+		}
+		r.PauseAfterEachStep = true
+		_, err = q.UpdateUpgradeRequest(f.ctx, r)
+		return err
+	})
+	if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_STEP); err != nil {
+		t.Fatal(err)
+	}
+	if held() != 2 {
+		t.Fatalf("a pause between steps rang: %d", held())
+	}
+}
+
+// A hold the hub cannot read leaves the budgets unread, not passed; a
+// problem of the reading of the whole cluster too.
+func TestHoldsTheHubCannotReadAreNotNothingHeld(t *testing.T) {
+	clear := func(s string) *linkv1alpha1.ObservedValue {
+		return &linkv1alpha1.ObservedValue{Form: &linkv1alpha1.ObservedValue_Clear{Clear: s}}
+	}
+	ver := &linkv1alpha1.ObservedObject{Machine: stepMachine, Kind: content.KindVersion, Fields: []*linkv1alpha1.ObservedField{{Path: "tag", Value: clear("v1.14.5")}}}
+	for name, v := range map[string]View{
+		"no names": {Objects: []*linkv1alpha1.ObservedObject{ver, {Machine: stepMachine, Kind: content.KindDrainHold}}},
+		"the cluster's reading": {Objects: []*linkv1alpha1.ObservedObject{ver},
+			Problems: []*linkv1alpha1.Problem{{What: content.KindDrainHold, Code: "too-many"}}},
+	} {
+		if h := HoldsOf("cl-1", v, []string{stepMachine}); !h.Unread || len(h.Machines) != 0 {
+			t.Errorf("%s: %+v", name, h)
+		}
+	}
+}
+
+// Holds of a snapshot with no mark that its pass read the budgets leave
+// the check unknown, also from the session whose Hello said a held drain
+// pauses.
+func TestHoldsWithoutTheReadMarkSayNothing(t *testing.T) {
+	f := newHeldFixture(t, true)
+	clear := func(s string) *linkv1alpha1.ObservedValue {
+		return &linkv1alpha1.ObservedValue{Form: &linkv1alpha1.ObservedValue_Clear{Clear: s}}
+	}
+	v := View{Objects: []*linkv1alpha1.ObservedObject{{Machine: stepMachine, Kind: content.KindVersion, Fields: []*linkv1alpha1.ObservedField{{Path: "tag", Value: clear("v1.14.5")}}}}}
+	o, _, err := ObservationOf(f.ctx, "cl-1", v, f.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Holds.Epoch = f.epoch
+	f.write(func(q store.Queries) error {
+		_, err := WriteObservation(f.ctx, q, "cl-1", o, f.clock)
+		return err
+	})
+	f.s.versions = upgradetargets.Fixed{List: upgradetargets.List{Versions: []string{"v1.14.7"}, Source: server.TalosVersionSourceFile, ListedAt: f.clock}}
+	resp, err := f.s.GetUpgradeTargets(f.ctx, server.GetUpgradeTargetsRequestObject{ClusterId: "cl-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.(server.GetUpgradeTargets200JSONResponse); got.Budgets.Reason != server.UpgradeCheckReasonBudgetsUnread {
+		t.Fatalf("no mark: %+v", got.Budgets)
 	}
 }

@@ -39,15 +39,20 @@ export function noteWords(n: Notification): string {
       return "Reporting again";
     case "goodbye":
       return "Agent said goodbye";
+    case "upgradeHeld":
+      return "Upgrade paused: a disruption budget holds pods";
   }
   return n.kind;
 }
 
-/** Where a notification leads: its apply request, or its cluster. */
+/** Where a notification leads: its apply or upgrade request, or its cluster. */
 export function noteHref(n: Notification): string {
   const base = `/clusters/${encodeURIComponent(n.clusterId)}`;
   if (n.kind === "applyEnded" && n.applyRequestId) {
     return `${base}/intent/requests/${encodeURIComponent(n.applyRequestId)}`;
+  }
+  if (n.kind === "upgradeHeld" && n.upgradeRequestId) {
+    return `${base}/upgrades/${encodeURIComponent(n.upgradeRequestId)}`;
   }
   return n.kind === "disconnected" || n.kind === "reconnected" || n.kind === "goodbye" ? `${base}/attachment` : base;
 }

@@ -73,6 +73,8 @@ type Publication struct {
 	// known, and what was shown before stays.
 	AgentVersion      string
 	AgentVersionKnown bool
+	// Epoch is the epoch of the session that sent the snapshot.
+	Epoch int64
 }
 
 // assembly is the snapshot of one cluster that is being assembled.
@@ -560,6 +562,7 @@ func (s *Server) snapshotChunk(ctx context.Context, id pki.AgentIdentity, req *l
 		Objects:  append(append([]*linkv1alpha1.ObservedObject(nil), asm.objects...), req.GetObjects()...),
 		Problems: append(append([]*linkv1alpha1.Problem(nil), asm.problems...), req.GetProblems()...)}
 	pub.AgentVersion, pub.AgentVersionKnown = s.sessions.versionOf(id.ClusterID, held.epoch)
+	pub.Epoch = int64(held.epoch)
 	// H2.8, S6: the objects of the old view are held against the snapshot
 	// only when both were published under one binding and carry digests of
 	// one key generation.

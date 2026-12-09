@@ -65,6 +65,9 @@ type Collector struct {
 	// Workloads reads the Deployments and DaemonSets of kube-system once a
 	// pass, as Tables. Nil reads none.
 	Workloads SystemWorkloads
+	// Holds reads the pods disruption budgets hold now, once a pass: set
+	// only in the manage build. Nil reads none.
+	Holds DrainHolds
 
 	// nodeIPs is the last node IP read of each member, by member id, kept
 	// for the passes that cannot read it: a machine is not renamed by a
@@ -210,6 +213,17 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 	}
 	if c.Workloads != nil {
 		b.workloads(ctx, c.Workloads, timeout)
+	}
+	if c.Holds != nil && !DrainHoldsSkipped(ctx) {
+		// Only of the machines this pass named: the hub makes no machine of
+		// a hold.
+		named := map[string]bool{}
+		for _, o := range b.snap.Objects {
+			if o.Machine != "" {
+				named[o.Machine] = true
+			}
+		}
+		b.drainHolds(ctx, c.Holds, timeout, named)
 	}
 	// A pass that was called off is not a view of the cluster: its problems
 	// would say that every machine failed.

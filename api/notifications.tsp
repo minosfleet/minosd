@@ -34,6 +34,12 @@ enum NotificationKind {
 
   /** The cluster's agent said goodbye: its Deployment was deleted in the cluster. */
   goodbye,
+
+  /**
+   * An upgrade request of the cluster paused before a machine whose drain disruption budgets hold
+   * (pausedFor drainHeld): it waits for a caller; upgradeRequestId says which. Once per pause.
+   */
+  upgradeHeld,
 }
 
 /** How an apply request ended, in one word. */
@@ -97,6 +103,10 @@ model Notification {
   /** For applyEnded only: the request, which may no longer be kept. */
   @minLength(1)
   applyRequestId?: string;
+
+  /** For upgradeHeld only: the request, which may no longer be kept. */
+  @minLength(1)
+  upgradeRequestId?: string;
 }
 
 // The Go names say whose values they are.

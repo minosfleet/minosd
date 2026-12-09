@@ -1,6 +1,7 @@
 package upgradetargets
 
 import (
+	"slices"
 	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
@@ -54,6 +55,52 @@ type Cluster struct {
 
 	// What is unfinished on the cluster.
 	UpgradeOpen, ApplyOpen, AgentUpdateOpen bool
+
+	// HoldsReported says that the cluster's agent reports the pods
+	// disruption budgets hold (its session's Hello said that a held drain
+	// pauses its runs) and the view holds such a report; HoldsUnread that
+	// its last reading failed. Holds are the machines with a pod held, in
+	// the order of the cluster's machines.
+	HoldsReported, HoldsUnread bool
+	Holds                      []server.MachineDrainHolds
+}
+
+// BudgetsCheck is the budgets check of an answer, and whether the hub read
+// them (then the answer does not list disruptionBudgets as not checked).
+func BudgetsCheck(c Cluster) (server.UpgradeCheck, *[]server.MachineDrainHolds, bool) {
+	switch {
+	case !c.HoldsReported || (c.HoldsUnread && len(c.Holds) == 0):
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonBudgetsUnread), nil, false
+	case !c.ViewCurrent:
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent), nil, true
+	case len(c.Holds) == 0:
+		return check(server.UpgradeCheckPass, server.UpgradeCheckReasonNoBudgetHolds), nil, true
+	}
+	holds := c.Holds
+	if len(holds) > MaxHeldMachines {
+		holds = holds[:MaxHeldMachines]
+	}
+	holds = slices.Clone(holds)
+	// A reading that was not whole names what it found and leaves the
+	// budgets among what the agent checks: the list may not be all.
+	return counted(server.UpgradeCheckWarn, server.UpgradeCheckReasonBudgetsHold, len(c.Holds)), &holds, !c.HoldsUnread
+}
+
+// MaxHeldMachines is the most machines an answer names holds of, as the
+// contract bounds it.
+const MaxHeldMachines = 256
+
+// notCheckedWith is the list of what the hub does not check, without the
+// budgets when it read them.
+func notCheckedWith(list []server.UpgradeNotChecked, budgetsRead bool) []server.UpgradeNotChecked {
+	out := make([]server.UpgradeNotChecked, 0, len(list))
+	for _, k := range list {
+		if budgetsRead && k == server.UpgradeNotCheckedDisruptionBudgets {
+			continue
+		}
+		out = append(out, k)
+	}
+	return out
 }
 
 // NotChecked is what the hub never checks, said in every answer.
@@ -64,11 +111,11 @@ func Answer(clusterID string, l List, c Cluster) server.UpgradeTargets {
 	versions, truncated := targets(l.Versions, c)
 	a := server.UpgradeTargets{
 		ClusterId: clusterID, Kind: server.UpgradeKindTalos, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
-		Versions: versions, Truncated: truncated, NotChecked: append([]server.UpgradeNotChecked(nil), NotChecked...),
-		// The agent does not report the budgets that hold a pod yet: the
-		// agent checks them before each machine and pauses on a hold.
-		Budgets: check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonBudgetsUnread),
+		Versions: versions, Truncated: truncated,
 	}
+	var read bool
+	a.Budgets, a.BudgetHolds, read = BudgetsCheck(c)
+	a.NotChecked = notCheckedWith(NotChecked, read)
 	if !c.ObservedAt.IsZero() {
 		at := c.ObservedAt.UTC()
 		a.ObservedAt = &at

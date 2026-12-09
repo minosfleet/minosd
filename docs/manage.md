@@ -41,7 +41,9 @@ bootstrap manifests name.
 **What leaves the cluster**, only to the pinned hub: the snapshot
 (allowed values in clear, the rest as keyed digests), the comparison with
 your intent as path states, never values, the machines' host names, the
-reports of apply and upgrade requests (steps and paths per machine), the
+reports of apply and upgrade requests (steps and paths per machine), in
+the manage mode the names of pods disruption budgets hold with their
+budgets and counts, the
 agent's version, its certificate request and the join token. The Talos certificate, the machine
 configurations and the agent's keys never leave the pod. The agent
 listens on nothing and writes no file. What attach creates is listed in
@@ -229,7 +231,10 @@ UID, with their own grace period, and evicts the rest. Nothing is deleted
 unless someone picks it, and a pick counts for that retry only: if the
 drain is held again, or another agent pod takes the request over, it
 pauses again and asks anew. In a batch of workers the pause comes once
-every machine of the batch has ended or is held. An agent installed by an earlier `minosctl
+every machine of the batch has ended or is held, and you may pick pods on
+each held machine in one Continue. Such a pause says since when and rings
+the bell once; it has no time bound. The wizard's Checks step shows the
+pods budgets hold now, from the agent's last report. An agent installed by an earlier `minosctl
 manage on` lacks the rights for this (run it again) and ends such a
 machine `drainBlocked`. The only schedulable node
 is never drained. A node cordoned before stays cordoned. When the agent

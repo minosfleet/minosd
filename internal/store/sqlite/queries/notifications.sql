@@ -1,6 +1,6 @@
 -- name: InsertNotification :one
-INSERT INTO notifications (natural_key, at, cluster_id, kind, outcome, apply_request_id)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO notifications (natural_key, at, cluster_id, kind, outcome, apply_request_id, upgrade_request_id)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (natural_key) DO NOTHING
 RETURNING seq;
 
@@ -16,7 +16,7 @@ WHERE notifications.cluster_id = sqlc.arg(cluster_id) AND notifications.seq NOT 
     ORDER BY kept.seq DESC LIMIT sqlc.arg(keep));
 
 -- name: ListNotifications :many
-SELECT seq, natural_key, at, cluster_id, kind, outcome, apply_request_id
+SELECT seq, natural_key, at, cluster_id, kind, outcome, apply_request_id, upgrade_request_id
 FROM notifications ORDER BY seq DESC;
 
 -- name: GetUserNotificationReadMark :one

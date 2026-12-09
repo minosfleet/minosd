@@ -166,11 +166,16 @@ func (s *Server) targetsCluster(ctx context.Context, q store.Queries, clusterID 
 	case err != nil:
 		return c, true, err
 	default:
-		var cc server.ClusterComponents
+		var cc storedComponents
 		if err := json.Unmarshal([]byte(comps.Doc), &cc); err != nil {
 			return c, true, fmt.Errorf("components of cluster %s: %w", clusterID, err)
 		}
-		c.ControlPlaneVersions, c.ComponentsKnown = upgradetargets.ControlPlaneVersionsOf(cc)
+		c.ControlPlaneVersions, c.ComponentsKnown = upgradetargets.ControlPlaneVersionsOf(cc.ClusterComponents)
+		// Only a session whose Hello said that a held drain pauses sends
+		// the holds; of any other, none in the view says nothing.
+		if cc.Holds != nil && (cc.Holds.Read || cc.Holds.Unread) && cc.Holds.Epoch != 0 && c.RunsUpgrades && row.AgentUpgradeDrainHoldsEpoch == row.AgentUpgradesEpoch && cc.Holds.Epoch == row.AgentUpgradeDrainHoldsEpoch {
+			c.HoldsReported, c.HoldsUnread, c.Holds = true, cc.Holds.Unread, cc.Holds.Machines
+		}
 	}
 	return c, true, nil
 }

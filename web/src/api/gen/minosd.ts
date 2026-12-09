@@ -6045,8 +6045,8 @@ export const getResumeUpgradeRequestUrl = (clusterId: string,
  * session is gone, a later session of the agent takes the request over, finishes a step it finds
  * begun and pauses again before the next one, so that the resume may have to be given again.
  * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
- * it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
- * may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+ * it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+ * may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
  * agent that does not delete); the picks are kept in podDeletions and the audit log.
  */
 export const resumeUpgradeRequest = async (clusterId: string,
@@ -6121,8 +6121,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * session is gone, a later session of the agent takes the request over, finishes a step it finds
  * begun and pauses again before the next one, so that the resume may have to be given again.
  * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
- * it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
- * may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+ * it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+ * may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
  * agent that does not delete); the picks are kept in podDeletions and the audit log.
  */
 export const useResumeUpgradeRequest = <TError = Problem | UpgradeProblem,

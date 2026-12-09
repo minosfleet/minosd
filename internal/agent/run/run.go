@@ -271,6 +271,9 @@ type Agent struct {
 	// kernelAndBoot says that the hub of the session takes a machine's
 	// kernel release and boot time; another hub is sent neither.
 	kernelAndBoot bool
+	// holdsTaken says that it takes the pods disruption budgets hold in a
+	// snapshot.
+	holdsTaken bool
 	// noIntent says that the hub of the session has no intent calls: the
 	// agent asks no more until its next session. intent is the last intent
 	// read, in memory only; nil for none.
@@ -440,7 +443,7 @@ func name() string {
 func (a *Agent) newStream() {
 	a.stream, a.highestSent = name(), 0
 	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.applyRequests, a.applyWaits, a.agentUpdates, a.upgradeRequests = false, 0, false, false, false, false, false, false, false, false, false, false
-	a.drainHolds = false
+	a.drainHolds, a.holdsTaken = false, false
 	a.pending, a.owed = nil, true
 }
 
@@ -897,6 +900,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// The hub may say that deltas can go on; this agent has none, and a
 	// snapshot is what follows either way.
 	a.session, a.epoch, a.owed, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot = true, sess.Epoch, true, sess.Numbered, sess.Components, sess.Settings, sess.HostNames, sess.EtcdMemberStatus, sess.KernelAndBoot
+	a.holdsTaken = sess.DrainHolds
 	// A hub of the new session may have the intent calls that the last
 	// one had not, and may take apply requests.
 	a.noIntent = false
@@ -940,7 +944,12 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		if !a.owed && now.Before(a.nextAt) {
 			return a.nextAt.Sub(now)
 		}
-		observed, err := a.cfg.Collect(ctx)
+		cctx := ctx
+		if !a.holdsTaken || !a.drainHolds {
+			// Holds that would not be sent are not read.
+			cctx = observe.SkipDrainHolds(ctx)
+		}
+		observed, err := a.cfg.Collect(cctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return 0
@@ -966,6 +975,12 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		}
 		if !a.kernelAndBoot {
 			observed = observe.WithoutKernelAndBoot(observed)
+		}
+		if !a.holdsTaken || !a.drainHolds {
+			// Only a session whose Hello said that a held drain pauses
+			// (its account may list the budgets) sends them: the hub reads
+			// them only of such a session.
+			observed = observe.WithoutDrainHolds(observed)
 		}
 		chunks, err := report.Chunks(observed)
 		if err != nil {

@@ -2430,7 +2430,7 @@ export const UpgradePausedFor = {
 } as const;
 
 /**
- * A pod a caller picked to delete past its budgets, on a machine the request paused before.
+ * A pod a caller picked to delete past its budgets, on a machine the request paused on.
  */
 export interface UpgradePodDeletion {
   /**
@@ -2696,6 +2696,12 @@ export interface UpgradeRequest {
   readonly nextStep?: UpgradeStep;
   /** Present while the request is paused, from an agent that says why. */
   readonly pausedFor?: UpgradePausedFor;
+  /**
+     * While the request is paused: since when, as the hub first took the agent's report of this pause.
+     * A paused request holds nothing in the cluster and has no time bound: it waits for a caller to
+     * resume or cancel it. Absent while it is not paused.
+     */
+  readonly pausedAt?: string;
   /**
      * The pods callers picked to delete past their budgets, in the order they were picked, newest 256.
      * A pick is for the retry of its machine that its resume starts: the agent deletes only a pod of
@@ -4106,6 +4112,7 @@ export const NotificationKind = {
   NotificationDisconnected: 'disconnected',
   NotificationReconnected: 'reconnected',
   NotificationGoodbye: 'goodbye',
+  upgradeHeld: 'upgradeHeld',
 } as const;
 
 /**
@@ -4152,6 +4159,11 @@ export interface Notification {
      * @minLength 1
      */
   applyRequestId?: string;
+  /**
+     * For upgradeHeld only: the request, which may no longer be kept.
+     * @minLength 1
+     */
+  upgradeRequestId?: string;
   [key: string]: unknown;
 }
 
@@ -4907,9 +4919,10 @@ export const UpgradeRequestSort = {
  */
 export interface UpgradeResume {
   /**
-     * Pods of the holds of the machine the request paused before (pausedFor drainHeld) to delete past
-     * their disruption budgets when the machine is tried again, at this retry only; every other pod is
-     * evicted as before. Their controllers make them again; what they serve may stop until then.
+     * Pods of the holds of the machines the request paused on (pausedFor drainHeld: the machine it
+     * paused before and every other machine said drainHeld) to delete past their disruption budgets
+     * when those machines are tried again, at this retry only, each on its own machine; every other pod
+     * is evicted as before. Their controllers make them again; what they serve may stop until then.
      * @maxItems 32
      */
   deletePods?: PodPick[];
@@ -4987,7 +5000,7 @@ export interface UpgradeTargets {
   /**
      * The disruption budgets that hold a pod now, as the agent's last report read them; the same for
      * every version. warn with budgetsHold names them in budgetHolds; unknown with budgetsUnread when
-     * the agent does not report them.
+     * they are not known.
      */
   budgets: UpgradeCheck;
   /**

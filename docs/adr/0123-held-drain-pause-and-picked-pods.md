@@ -38,3 +38,6 @@ pod past every budget.
   a picked pod on the drained node is held by its code and tests.
 - A picked pod's service may stop until its controller makes it again.
 - A pause on a held drain has no bound: it waits for a person.
+
+Later: [ADR-0124](0124-holds-before-a-request.md) reports holds before a
+request and lets one resume pick pods of every held machine.

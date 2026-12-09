@@ -61,19 +61,20 @@ func (q *Queries) GetUserNotificationReadMark(ctx context.Context, userID sql.Nu
 }
 
 const insertNotification = `-- name: InsertNotification :one
-INSERT INTO notifications (natural_key, at, cluster_id, kind, outcome, apply_request_id)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO notifications (natural_key, at, cluster_id, kind, outcome, apply_request_id, upgrade_request_id)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (natural_key) DO NOTHING
 RETURNING seq
 `
 
 type InsertNotificationParams struct {
-	NaturalKey     string
-	At             int64
-	ClusterID      string
-	Kind           string
-	Outcome        sql.NullString
-	ApplyRequestID sql.NullString
+	NaturalKey       string
+	At               int64
+	ClusterID        string
+	Kind             string
+	Outcome          sql.NullString
+	ApplyRequestID   sql.NullString
+	UpgradeRequestID sql.NullString
 }
 
 func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) (int64, error) {
@@ -84,6 +85,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.Kind,
 		arg.Outcome,
 		arg.ApplyRequestID,
+		arg.UpgradeRequestID,
 	)
 	var seq int64
 	err := row.Scan(&seq)
@@ -106,7 +108,7 @@ func (q *Queries) InsertNotificationReadMark(ctx context.Context, arg InsertNoti
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT seq, natural_key, at, cluster_id, kind, outcome, apply_request_id
+SELECT seq, natural_key, at, cluster_id, kind, outcome, apply_request_id, upgrade_request_id
 FROM notifications ORDER BY seq DESC
 `
 
@@ -127,6 +129,7 @@ func (q *Queries) ListNotifications(ctx context.Context) ([]Notification, error)
 			&i.Kind,
 			&i.Outcome,
 			&i.ApplyRequestID,
+			&i.UpgradeRequestID,
 		); err != nil {
 			return nil, err
 		}

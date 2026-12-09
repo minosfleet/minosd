@@ -181,3 +181,51 @@ func TestHoldsNamesThisNodesPodsAndTheirBudgets(t *testing.T) {
 		t.Errorf("the controller: %s %s", is.ControllerKind, is.ControllerName)
 	}
 }
+
+// ClusterHolds names the held pods of every node, by the node's address,
+// and reads only the namespaces where a budget may hold one.
+func TestClusterHoldsNamesTheHeldPodsByNodeAddress(t *testing.T) {
+	lbl := func(p *corev1.Pod, k, v string) *corev1.Pod { p.Labels = map[string]string{k: v}; return p }
+	one := ready(lbl(pod("istio-system", "istiod-a", "worker-1", ctrl("StatefulSet", "apps/v1", "istiod")), "app", "istiod"))
+	two := ready(lbl(pod("db", "pg-0", "worker-2", ctrl("StatefulSet", "apps/v1", "pg")), "app", "pg"))
+	free := ready(lbl(pod("default", "web-1", "worker-1", nil), "app", "web"))
+	c := newCluster(t, node("worker-1", "10.0.1.11", false), node("worker-2", "10.0.1.12", false), one, two, free,
+		pdb("istio-system", "istiod", map[string]string{"app": "istiod"}, 0, 1, 1, 1),
+		pdb("db", "pg-a", map[string]string{"app": "pg"}, 1, 3, 2, 3),
+		pdb("db", "pg-b", map[string]string{"app": "pg"}, 1, 3, 2, 3),
+		// Allows one: its namespace is not read.
+		pdb("default", "web", map[string]string{"app": "web"}, 1, 2, 1, 2),
+	)
+	got, err := newNodes(t, c).ClusterHolds(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || strings.Join(got[0].Addresses, ",") != "10.0.1.11" || len(got[0].Holds) != 1 || strings.Join(got[1].Addresses, ",") != "10.0.1.12" || len(got[1].Holds) != 1 {
+		t.Fatalf("holds %+v", got)
+	}
+	if h := got[0].Holds[0]; h.Namespace+"/"+h.Name != "istio-system/istiod-a" || h.UID != string(one.UID) || !h.Always {
+		t.Errorf("worker-1: %+v", h)
+	}
+	if h := got[1].Holds[0]; h.Namespace+"/"+h.Name != "db/pg-0" || strings.Join(h.Budgets, ",") != "pg-a,pg-b" {
+		t.Errorf("worker-2: %+v", h)
+	}
+	for _, a := range c.Actions() {
+		if a.GetVerb() == "list" && a.GetResource().Resource == "pods" && a.GetNamespace() == "default" {
+			t.Errorf("the pods of a namespace whose budgets all allow a disruption were listed")
+		}
+	}
+}
+
+// Without a budget that may hold, nothing but the budgets is read.
+func TestClusterHoldsWithoutAHoldReadsOnlyTheBudgets(t *testing.T) {
+	c := newCluster(t, node("worker-1", "10.0.1.11", false), pdb("default", "web", map[string]string{"app": "web"}, 1, 2, 1, 2))
+	got, err := newNodes(t, c).ClusterHolds(context.Background())
+	if err != nil || len(got) != 0 {
+		t.Fatalf("holds %+v %v", got, err)
+	}
+	for _, a := range c.Actions() {
+		if a.GetResource().Resource != "poddisruptionbudgets" {
+			t.Errorf("read %s %s", a.GetVerb(), a.GetResource().Resource)
+		}
+	}
+}

@@ -95,6 +95,10 @@
 .held .pick td:first-child, .held .pick th:first-child { width: 28px; }
 .held .pick tr.pk td { background: var(--sel); }
 .held .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+/* One bar under the table deletes the picks of every held machine. */
+.heldbar { padding: 10px 16px; border-top: 1px solid var(--line); }
+.heldbar .fhint { margin: 0 0 8px; }
+.heldbar .acts { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 760px) {
   .vr { grid-template-columns: auto 1fr; }
   .vr .marks, .vr .cl { grid-column: 2; }

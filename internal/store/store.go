@@ -422,6 +422,9 @@ type UpgradeRequest struct {
 	// ResumePicks is JSON of the picks of the resume the agent has not yet
 	// said it took: namespace, pod and UID; NULL for none.
 	ResumePicks sql.NullString
+	// PausedAt is when the hub first took the report of the pause the
+	// request is in; NULL while it is not paused.
+	PausedAt sql.NullInt64
 }
 
 // UpgradeRequestsKept is how many upgrade requests of a cluster the store
@@ -811,6 +814,7 @@ const (
 	NotificationDisconnected = "disconnected"
 	NotificationReconnected  = "reconnected"
 	NotificationGoodbye      = "goodbye"
+	NotificationUpgradeHeld  = "upgradeHeld"
 )
 
 // Notification is one notification of the bell (minosd-owned): an event the
@@ -826,6 +830,8 @@ type Notification struct {
 	// Outcome and ApplyRequestID are of NotificationApplyEnded only.
 	Outcome        sql.NullString
 	ApplyRequestID sql.NullString
+	// UpgradeRequestID is of NotificationUpgradeHeld only.
+	UpgradeRequestID sql.NullString
 }
 
 // The kinds of principal a read mark belongs to.

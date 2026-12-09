@@ -3998,8 +3998,8 @@ paths:
         session is gone, a later session of the agent takes the request over, finishes a step it finds
         begun and pauses again before the next one, so that the resume may have to be given again.
         Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-        it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-        may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+        it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+        may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
         agent that does not delete); the picks are kept in podDeletions and the audit log.
       parameters:
         - name: clusterId
@@ -10897,6 +10897,10 @@ components:
           type: string
           minLength: 1
           description: 'For applyEnded only: the request, which may no longer be kept.'
+        upgradeRequestId:
+          type: string
+          minLength: 1
+          description: 'For upgradeHeld only: the request, which may no longer be kept.'
       unevaluatedProperties:
         not: {}
       description: |-
@@ -10909,6 +10913,7 @@ components:
         - disconnected
         - reconnected
         - goodbye
+        - upgradeHeld
       description: What a notification is about. A later version may add a kind.
       x-enum-varnames:
         - NotificationApplyEnded
@@ -11990,7 +11995,7 @@ components:
           format: date-time
       unevaluatedProperties:
         not: {}
-      description: A pod a caller picked to delete past its budgets, on a machine the request paused before.
+      description: A pod a caller picked to delete past its budgets, on a machine the request paused on.
     UpgradeProblem:
       type: object
       required:
@@ -12125,6 +12130,14 @@ components:
         pausedFor:
           $ref: '#/components/schemas/UpgradePausedFor'
           description: Present while the request is paused, from an agent that says why.
+          readOnly: true
+        pausedAt:
+          type: string
+          format: date-time
+          description: |-
+            While the request is paused: since when, as the hub first took the agent's report of this pause.
+            A paused request holds nothing in the cluster and has no time bound: it waits for a caller to
+            resume or cancel it. Absent while it is not paused.
           readOnly: true
         podDeletions:
           type: array
@@ -12428,9 +12441,10 @@ components:
             $ref: '#/components/schemas/PodPick'
           maxItems: 32
           description: |-
-            Pods of the holds of the machine the request paused before (pausedFor drainHeld) to delete past
-            their disruption budgets when the machine is tried again, at this retry only; every other pod is
-            evicted as before. Their controllers make them again; what they serve may stop until then.
+            Pods of the holds of the machines the request paused on (pausedFor drainHeld: the machine it
+            paused before and every other machine said drainHeld) to delete past their disruption budgets
+            when those machines are tried again, at this retry only, each on its own machine; every other pod
+            is evicted as before. Their controllers make them again; what they serve may stop until then.
       unevaluatedProperties:
         not: {}
       description: What a caller may send with a resume.
@@ -12569,7 +12583,7 @@ components:
           description: |-
             The disruption budgets that hold a pod now, as the agent's last report read them; the same for
             every version. warn with budgetsHold names them in budgetHolds; unknown with budgetsUnread when
-            the agent does not report them.
+            they are not known.
         budgetHolds:
           type: array
           items:

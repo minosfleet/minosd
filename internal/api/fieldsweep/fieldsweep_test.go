@@ -35,10 +35,6 @@ var unset = map[string]string{
 	// The wizard's early warning of budgets that hold a pod: the agent does
 	// not report them before a request yet (it checks them before each
 	// machine of a run, and pauses on a hold).
-	"UpgradeTargets.BudgetHolds":  "the agent does not report budget holds before a request yet",
-	"MachineDrainHolds.Holds":     "the agent does not report budget holds before a request yet",
-	"MachineDrainHolds.Machine":   "the agent does not report budget holds before a request yet",
-	"MachineDrainHolds.MachineId": "the agent does not report budget holds before a request yet",
 	// A resume's picks: sent by the console, read by the hub.
 	"UpgradeResume.DeletePods": "a request body only the console sends",
 	"PodPick.Namespace":        "a request body only the console sends",
