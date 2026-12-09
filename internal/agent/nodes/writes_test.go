@@ -18,17 +18,21 @@ const module = "github.com/minosfleet/minosd"
 // kubeCalls are this package's uses of client-go: the reads and the two
 // writes the manage mode's ClusterRole allows, and nothing else. The verbs
 // of the ClusterRole (internal/attach, TestTheManageSwitch) are the verbs
-// of this list: nodes list and patch, pods list, pods/eviction create.
+// of this list: nodes list and patch, pods list and delete, pods/eviction
+// create, poddisruptionbudgets list.
 var kubeCalls = map[string]string{
-	"(k8s.io/client-go/kubernetes.Interface).CoreV1":                          "selects the core group; no request",
-	"(k8s.io/client-go/kubernetes.Interface).PolicyV1":                        "selects the policy group; no request",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.NodesGetter).Nodes":           "selects Nodes; no request",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.PodsGetter).Pods":             "selects the Pods of a namespace (all); no request",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).List":          "nodes list: finds the machine's node by its address",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).Patch":         "WRITE nodes patch: spec.unschedulable only",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).List":           "pods list: the pods of the node",
-	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionsGetter).Evictions": "selects the evictions of a namespace; no request",
-	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict":   "WRITE pods/eviction create: one pod, by its UID",
+	"(k8s.io/client-go/kubernetes.Interface).CoreV1":                                                "selects the core group; no request",
+	"(k8s.io/client-go/kubernetes.Interface).PolicyV1":                                              "selects the policy group; no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodesGetter).Nodes":                                 "selects Nodes; no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodsGetter).Pods":                                   "selects the Pods of a namespace (all); no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).List":                                "nodes list: finds the machine's node by its address",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).Patch":                               "WRITE nodes patch: spec.unschedulable only",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).List":                                 "pods list: the pods of the node",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionsGetter).Evictions":                       "selects the evictions of a namespace; no request",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict":                         "WRITE pods/eviction create: one pod, by its UID",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).Delete":                               "WRITE pods delete: one pod a person picked past its budgets, by its UID",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.PodDisruptionBudgetsGetter).PodDisruptionBudgets": "selects the budgets of a namespace (all); no request",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.PodDisruptionBudgetInterface).List":               "poddisruptionbudgets list: the budgets that hold a drain",
 	// What runs upgrade requests asks before the agent says it does
 	// (ready.go): the client of the pod's account, the rights it has, the
 	// node its pod runs on.
@@ -51,11 +55,12 @@ var askAboutSelf = map[string]bool{
 var writes = []string{
 	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).Patch",
 	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).Delete",
 }
 
 // The package reaches Kubernetes through the calls on its list only, and
-// its two writes once each, in nodes.go: no delete, no update, no create
-// of anything but an eviction. A new call, a read or a write, is read
+// its three writes once each, in nodes.go: no update, no create of
+// anything but an eviction, no delete but of a pod a person picked. A new call, a read or a write, is read
 // before it is added, together with the ClusterRole that would allow it.
 func TestTheNodesUseTheListedKubernetesCalls(t *testing.T) {
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo, Dir: "."}, ".")
@@ -161,10 +166,12 @@ func TestTheObserveBuildNeverReachesTheNodes(t *testing.T) {
 // rightOf is the right of the cluster each request of kubeCalls needs, as
 // resource and verb; the calls that make no request need none.
 var rightOf = map[string]string{
-	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).List":        "nodes list",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).Patch":       "nodes patch",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).List":         "pods list",
-	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict": "pods/eviction create",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).List":                  "nodes list",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).Patch":                 "nodes patch",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).List":                   "pods list",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict":           "pods/eviction create",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).Delete":                 "pods delete",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.PodDisruptionBudgetInterface).List": "poddisruptionbudgets list",
 }
 
 // The manage mode's ClusterRole, as the template minosctl applies holds

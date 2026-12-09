@@ -101,7 +101,9 @@ asked for through the hub, and only to a signed release of the manage agent
 newer than its own. It also holds the ClusterRole and ClusterRoleBinding
 `minosd-agent-manage`, of no namespace, which let the agent cordon, drain
 by eviction and uncordon the nodes of an upgrade (list and patch of
-Nodes, list of Pods, create of `pods/eviction`), and write ClusterRoles
+Nodes, list of Pods, create of `pods/eviction`), read the disruption
+budgets that hold a drain and delete the pods a person picks past them
+(list of PodDisruptionBudgets, delete of Pods), and write ClusterRoles
 and ClusterRoleBindings (with escalate and bind) and CRDs; and the Role
 and RoleBinding `minosd-agent-manage` in `kube-system`, which let it write
 ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets

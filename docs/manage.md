@@ -219,7 +219,16 @@ runs `upgrade-k8s`'s pre-checks.
 
 **Drain.** With `drain`, each node is cordoned and drained like `kubectl
 drain --ignore-daemonsets --delete-emptydir-data` without `--force`:
-disruption budgets hold and no pod is deleted. The only schedulable node
+disruption budgets hold. Before a machine's cordon the agent reads the
+budgets over its pods; if one holds, it waits up to the drain timeout with
+the node untouched, then pauses the request on that machine with the pods
+and budgets named (`pausedFor: drainHeld`). A drain still held at its
+bound gives the node back and pauses the same way. On Continue you may
+pick pods of that machine to delete: the agent deletes exactly those, by
+UID, with their own grace period, and evicts the rest. Nothing is deleted
+unless someone picks it. An agent installed by an earlier `minosctl
+manage on` lacks the rights for this (run it again) and ends such a
+machine `drainBlocked`. The only schedulable node
 is never drained. A node cordoned before stays cordoned. When the agent
 cannot prove a cordon is its own, the machine says `cordonKept` or
 `nodeReplaced`: check the node and run `kubectl uncordon NODE`. A hub

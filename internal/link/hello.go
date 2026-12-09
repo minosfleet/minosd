@@ -253,7 +253,8 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 				// again at every Hello.
 				upgrades := manage && req.GetUpgradeRequests()
 				upgradesSaid, err = s.upgrade.Hello(ctx, q, id.ClusterID, epoch, upgrades, upgrades && req.GetUpgradeSchematic(),
-					upgrades && req.GetUpgradeKubernetes(), upgrades && req.GetUpgradeSteps(), now)
+					upgrades && req.GetUpgradeKubernetes(), upgrades && req.GetUpgradeSteps(),
+					upgrades && req.GetUpgradeSteps() && req.GetUpgradeDrainHolds(), now)
 			}
 		}
 		return err

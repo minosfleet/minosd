@@ -99,7 +99,7 @@ func testUpgrades(t *testing.T, h *harness) {
 	}
 	resume := func(id string) *client.ResumeUpgradeRequestResponse {
 		t.Helper()
-		r, err := h.c.ResumeUpgradeRequestWithResponse(ctx, cl.Id, id)
+		r, err := h.c.ResumeUpgradeRequestWithResponse(ctx, cl.Id, id, client.ResumeUpgradeRequestJSONRequestBody{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -462,7 +462,7 @@ func testUpgrades(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "cancel under another cluster", c.StatusCode(), http.StatusNotFound, c.Body)
-		re, err := h.c.ResumeUpgradeRequestWithResponse(ctx, other.Id, id)
+		re, err := h.c.ResumeUpgradeRequestWithResponse(ctx, other.Id, id, client.ResumeUpgradeRequestJSONRequestBody{})
 		if err != nil {
 			t.Fatal(err)
 		}

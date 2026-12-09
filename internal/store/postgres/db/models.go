@@ -115,6 +115,7 @@ type Cluster struct {
 	AgentUpgradeSchematicEpoch  int64
 	AgentUpgradeKubernetesEpoch int64
 	AgentUpgradeStepsEpoch      int64
+	AgentUpgradeDrainHoldsEpoch int64
 }
 
 type ClusterComponent struct {
@@ -394,6 +395,9 @@ type UpgradeRequest struct {
 	NextPart              sql.NullString
 	Manifests             sql.NullString
 	HandedOverEpoch       sql.NullInt64
+	PausedFor             sql.NullString
+	PodDeletions          sql.NullString
+	ResumePicks           sql.NullString
 }
 
 type User struct {

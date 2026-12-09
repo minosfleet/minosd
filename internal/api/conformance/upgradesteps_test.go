@@ -155,7 +155,7 @@ func testUpgradeSteps(t *testing.T, h *harness) {
 			got.NextStep.MachineId == nil || *got.NextStep.MachineId != memory.MachineID(cl.Id, cp2) {
 			t.Fatalf("paused before the images of %s: %+v", cp2, got)
 		}
-		re, err := h.c.ResumeUpgradeRequestWithResponse(ctx, cl.Id, id)
+		re, err := h.c.ResumeUpgradeRequestWithResponse(ctx, cl.Id, id, client.ResumeUpgradeRequestJSONRequestBody{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +250,7 @@ func testUpgradeSteps(t *testing.T, h *harness) {
 		if got := read(id); got.State != client.UpgradePaused || got.EndedAt != nil || got.NextStep == nil || got.NextStep.Machine != cp1 {
 			t.Fatalf("after a long pause: %+v", got)
 		}
-		re, err := h.c.ResumeUpgradeRequestWithResponse(ctx, cl.Id, id)
+		re, err := h.c.ResumeUpgradeRequestWithResponse(ctx, cl.Id, id, client.ResumeUpgradeRequestJSONRequestBody{})
 		if err != nil {
 			t.Fatal(err)
 		}
