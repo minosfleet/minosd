@@ -2,7 +2,8 @@
 // step: it cordons a machine's node, drains it by eviction, uncordons it,
 // and reads whether it is Ready. It implements upgrade.Nodes, in the manage
 // build of the agent only, on the rights of the manage mode's ClusterRole:
-// nodes list and patch; pods list; pods/eviction create. Nothing more.
+// nodes list and patch; pods list; pods/eviction create; pods delete, of
+// pods a caller picked; poddisruptionbudgets list. Nothing more.
 // Roles is its read of a control plane's role for the gates of both
 // engines, the apply engine's included (nodes list only).
 //
@@ -18,8 +19,10 @@
 //
 // The drain follows "kubectl drain --ignore-daemonsets
 // --delete-emptydir-data" without --force: it evicts through the policy/v1
-// Eviction API, so every PodDisruptionBudget holds, and never deletes a pod
-// itself. The pods it evicts are those of its first listing, by UID: a pod
+// Eviction API, so every PodDisruptionBudget holds, and deletes a pod
+// itself only when a caller picked it (by namespace, name and UID) after a
+// drain of that node was held: then past its budgets, with its own grace
+// period and a precondition on its UID. The pods it evicts are those of its first listing, by UID: a pod
 // that lands on the node later (a replacement that tolerates the cordon) is
 // not evicted. It leaves the pods a drain leaves (DaemonSet pods of apps,
 // mirror pods of static pods) and the agent's own pod, named by its
@@ -31,7 +34,10 @@
 // (429, a disruption budget) is asked again every Retry; a pod counts as
 // gone only when a later listing no longer holds its UID, whatever an
 // eviction answered. When the drain does not end in its time while an
-// eviction is refused by a budget, the answer is upgrade.ErrDrainTimeout;
+// eviction is refused by a budget, the answer is a *upgrade.DrainHeld (an
+// upgrade.ErrDrainTimeout) that names the pods, read again from the
+// budgets; a pod two budgets select (the Eviction API's 500) counts as
+// refused by a budget;
 // otherwise ErrDrainStalled. A listing that fails is tried again within the
 // time.
 //
@@ -46,12 +52,15 @@ import (
 	"log/slog"
 	"net/netip"
 	"regexp"
+	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
@@ -125,6 +134,14 @@ var (
 	// ErrForbidden is a listing the API refused for want of the right:
 	// no retry gives it.
 	ErrForbidden = errors.New("nodes: the Kubernetes API refused the listing of pods: the agent's account lacks the right")
+	// ErrBudgetsForbidden is a listing of pods or disruption budgets the
+	// API refused for want of the right (a manage mode switched on by an
+	// earlier release: minosctl manage on again).
+	ErrBudgetsForbidden = errors.New("nodes: the Kubernetes API refused the listing of disruption budgets or pods: the agent's account lacks the right")
+	// ErrDeleteForbidden: the API refused to delete a picked pod for want
+	// of the right.
+	ErrDeleteForbidden = errors.New("nodes: the Kubernetes API refused to delete a picked pod: the agent's account lacks the right")
+	ErrDelete          = errors.New("nodes: the Kubernetes API refused to delete a picked pod")
 )
 
 // New returns the Nodes of the config. It refuses a config that does not
@@ -406,7 +423,7 @@ func (n *Nodes) Alone(ctx context.Context, m upgrade.Machine) (bool, error) {
 // holds, for at most timeout, and waits until a listing no longer holds
 // them. The node must be cordoned already, and the agent's own pod must be
 // found under its name and UID.
-func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Duration) error {
+func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Duration, picks []upgrade.PodPick) error {
 	if timeout <= 0 {
 		return ErrNoTimeout
 	}
@@ -425,7 +442,10 @@ func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Durat
 	if !node.Spec.Unschedulable {
 		return ErrNotCordoned
 	}
-	d := &drain{n: n, node: node.Name, asked: map[types.UID]answer{}}
+	d := &drain{n: n, node: node.Name, asked: map[types.UID]answer{}, picks: map[types.UID]upgrade.PodPick{}}
+	for _, p := range picks {
+		d.picks[types.UID(p.UID)] = p
+	}
 	for round := 1; ; round++ {
 		done, err := d.round(dctx)
 		switch {
@@ -443,7 +463,7 @@ func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Durat
 			case ctx.Err() != nil:
 				return ctx.Err()
 			case d.blocked() > 0:
-				return upgrade.ErrDrainTimeout
+				return d.held(ctx)
 			}
 			return ErrDrainStalled
 		}
@@ -468,6 +488,34 @@ type drain struct {
 	node  string
 	want  map[types.UID]*corev1.Pod
 	asked map[types.UID]answer
+	// picks are the pods a caller picked to delete past their budgets, by
+	// UID; deleted are those this drain asked to delete.
+	picks map[types.UID]upgrade.PodPick
+}
+
+// held names the pods budgets still refused at the drain's bound: read
+// again from the budgets, in a short read of its own (the drain's time is
+// over). A reading that fails names none.
+func (d *drain) held(ctx context.Context) error {
+	var refused []*corev1.Pod
+	for uid, p := range d.want {
+		if d.asked[uid] == budget {
+			refused = append(refused, p)
+		}
+	}
+	h := &upgrade.DrainHeld{}
+	if ctx.Err() != nil {
+		return h
+	}
+	rctx, cancel := context.WithTimeout(ctx, holdsReadTimeout)
+	defer cancel()
+	holds, err := d.n.holdsOf(rctx, refused, true)
+	if err != nil {
+		d.n.cfg.Log.Warn("nodes: the budgets that held the drain could not be read", "error", err.Error())
+		return h
+	}
+	h.Holds = holds
+	return h
 }
 
 var errListFailed = errors.New("nodes: a listing of the node's pods failed")
@@ -533,6 +581,16 @@ func (d *drain) round(ctx context.Context) (done bool, err error) {
 	}
 	for uid, p := range d.want {
 		if p.DeletionTimestamp != nil || d.asked[uid] == accepted {
+			continue
+		}
+		if pick, ok := d.picks[uid]; ok && pick.Namespace == p.Namespace && pick.Name == p.Name {
+			a, err := n.deletePicked(ctx, p)
+			if err != nil {
+				return false, err
+			}
+			if a != cutOff {
+				d.asked[uid] = a
+			}
 			continue
 		}
 		a, err := n.evict(ctx, p)
@@ -625,7 +683,7 @@ func (n *Nodes) evict(ctx context.Context, p *corev1.Pod) (answer, error) {
 	switch {
 	case err == nil:
 		return accepted, nil
-	case apierrors.IsTooManyRequests(err):
+	case apierrors.IsTooManyRequests(err), twoBudgets(err):
 		return budget, nil
 	case apierrors.IsNotFound(err), apierrors.IsConflict(err):
 		// Gone, or another pod under its name, or a conflict of the
@@ -642,4 +700,180 @@ func (n *Nodes) evict(ctx context.Context, p *corev1.Pod) (answer, error) {
 		return again, nil
 	}
 	return notAsked, ErrEvict
+}
+
+// holdsReadTimeout bounds the reading of the budgets after a drain's time
+// ended.
+const holdsReadTimeout = 10 * time.Second
+
+// twoBudgets is the Eviction API's answer to a pod more than one budget
+// selects: a 500 whose message says so, which kubectl does not retry. It
+// is a budget's refusal, not a fault of the API: asked again as one.
+func twoBudgets(err error) bool {
+	var st apierrors.APIStatus
+	if !errors.As(err, &st) {
+		return false
+	}
+	s := st.Status()
+	return s.Code == 500 && strings.Contains(s.Message, "more than one PodDisruptionBudget")
+}
+
+// deletePicked deletes a pod a caller picked, past its budgets, by its UID,
+// with its own grace period. Like an eviction's, its answer never says
+// that the pod is gone: only a later listing does.
+func (n *Nodes) deletePicked(ctx context.Context, p *corev1.Pod) (answer, error) {
+	uid := p.UID
+	err := n.cfg.Client.CoreV1().Pods(p.Namespace).Delete(ctx, p.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
+	switch {
+	case err == nil:
+		n.cfg.Log.Warn("nodes: a pod a caller picked was deleted past its disruption budgets", "namespace", p.Namespace, "pod", p.Name, "uid", string(uid))
+		return accepted, nil
+	case apierrors.IsNotFound(err), apierrors.IsConflict(err):
+		// Gone, or another pod under its name: not deleted; a listing says.
+		return again, nil
+	case ctx.Err() != nil:
+		return cutOff, nil
+	case apierrors.IsInternalError(err), apierrors.IsServerTimeout(err), apierrors.IsTimeout(err), apierrors.IsServiceUnavailable(err), apierrors.IsTooManyRequests(err):
+		return again, nil
+	case apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err):
+		return notAsked, ErrDeleteForbidden
+	}
+	return notAsked, ErrDelete
+}
+
+// Holds reads the pods of the machine's node a drain would evict whose
+// eviction disruption budgets would refuse now.
+func (n *Nodes) Holds(ctx context.Context, m upgrade.Machine) ([]upgrade.Hold, error) {
+	node, err := n.node(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	list, err := n.cfg.Client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + node.Name})
+	if err != nil {
+		return nil, listError(ctx, err)
+	}
+	var pods []*corev1.Pod
+	for i := range list.Items {
+		p := &list.Items[i]
+		if p.Spec.NodeName != node.Name || n.kind(p) != evictable {
+			continue
+		}
+		pods = append(pods, p)
+	}
+	return n.holdsOf(ctx, pods, false)
+}
+
+// holdsOf reads the budgets of every namespace once and says which of pods
+// they hold, as the Eviction API decides (pkg/registry/core/pod/storage/
+// eviction.go): a pod Pending, Succeeded, Failed or being deleted is never
+// held; more than one budget always holds; a budget not yet observed at its
+// generation holds; a pod not Ready passes under AlwaysAllow, and under
+// IfHealthyBudget when the budget has its desired healthy pods; otherwise a
+// budget that allows no disruption holds. refused says the API refused
+// these pods already: one whose budgets now let it go is still named, as
+// held when refused (the budget's status may lag the refusal).
+func (n *Nodes) holdsOf(ctx context.Context, pods []*corev1.Pod, refused bool) ([]upgrade.Hold, error) {
+	if len(pods) == 0 {
+		return nil, nil
+	}
+	pdbs, err := n.cfg.Client.PolicyV1().PodDisruptionBudgets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, listError(ctx, err)
+	}
+	var out []upgrade.Hold
+	for _, p := range pods {
+		if !refused && ignoresBudgets(p) {
+			continue
+		}
+		var match []*policyv1.PodDisruptionBudget
+		for i := range pdbs.Items {
+			b := &pdbs.Items[i]
+			if b.Namespace != p.Namespace || b.Spec.Selector == nil {
+				continue
+			}
+			sel, err := metav1.LabelSelectorAsSelector(b.Spec.Selector)
+			if err != nil || !sel.Matches(labels.Set(p.Labels)) {
+				continue
+			}
+			match = append(match, b)
+		}
+		if len(match) == 0 {
+			continue
+		}
+		h := upgrade.Hold{Namespace: p.Namespace, Name: p.Name, UID: string(p.UID)}
+		h.ControllerKind, h.ControllerName = controllerOf(p)
+		for i, b := range match {
+			if i == 8 {
+				break
+			}
+			h.Budgets = append(h.Budgets, b.Name)
+		}
+		sort.Strings(h.Budgets)
+		if len(match) > 1 {
+			h.Always = true
+			out = append(out, h)
+			continue
+		}
+		b := match[0]
+		st := b.Status
+		h.Allowed, h.CurrentHealthy, h.DesiredHealthy, h.Expected = st.DisruptionsAllowed, st.CurrentHealthy, st.DesiredHealthy, st.ExpectedPods
+		h.Always = st.ExpectedPods > 0 && st.DesiredHealthy >= st.ExpectedPods
+		held := refused
+		switch {
+		case held:
+		case st.ObservedGeneration < b.Generation:
+			held = true
+		case !podReady(p) && (b.Spec.UnhealthyPodEvictionPolicy != nil && *b.Spec.UnhealthyPodEvictionPolicy == policyv1.AlwaysAllow):
+		case !podReady(p) && st.CurrentHealthy >= st.DesiredHealthy && st.DesiredHealthy > 0:
+		default:
+			held = st.DisruptionsAllowed <= 0
+		}
+		if held {
+			out = append(out, h)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Namespace != out[j].Namespace {
+			return out[i].Namespace < out[j].Namespace
+		}
+		return out[i].Name < out[j].Name
+	})
+	if len(out) > upgrade.MaxHolds {
+		out = out[:upgrade.MaxHolds]
+	}
+	return out, nil
+}
+
+// ignoresBudgets: the Eviction API deletes such a pod whatever its budgets
+// say (canIgnorePDB).
+func ignoresBudgets(p *corev1.Pod) bool {
+	switch p.Status.Phase {
+	case corev1.PodPending, corev1.PodSucceeded, corev1.PodFailed:
+		return true
+	}
+	return p.DeletionTimestamp != nil
+}
+
+// controllerOf names the pod's controller by its owner reference; a
+// ReplicaSet whose name is a Deployment's (the name, a dash and the pod's
+// pod-template-hash) is named as that Deployment, without reading it.
+func controllerOf(p *corev1.Pod) (kind, name string) {
+	c := metav1.GetControllerOf(p)
+	if c == nil {
+		return "", ""
+	}
+	if c.Kind == "ReplicaSet" && groupOf(c.APIVersion) == "apps" {
+		if h := p.Labels["pod-template-hash"]; h != "" && strings.HasSuffix(c.Name, "-"+h) && len(c.Name) > len(h)+1 {
+			return "Deployment", strings.TrimSuffix(c.Name, "-"+h)
+		}
+	}
+	return c.Kind, c.Name
+}
+
+// listError classes a listing the API refused.
+func listError(ctx context.Context, err error) error {
+	if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+		return ErrBudgetsForbidden
+	}
+	return readError(ctx, err)
 }

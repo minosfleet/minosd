@@ -52,6 +52,16 @@ type fm struct {
 	nodeUID      string
 	drainTimeout bool
 	drainFails   bool
+	// holds are what Holds reads and what holds the drain to its bound
+	// (a *DrainHeld) while any is not picked; holdsFail fails the read.
+	holds     []Hold
+	holdsFail bool
+	// holdsHidden: Holds reads none, the drain still holds (budgets that
+	// change once the node is cordoned); clearAfter > 0: the holds go at
+	// that read of Holds.
+	holdsHidden bool
+	clearAfter  int
+	holdsRead   int
 	sourceFails  bool
 	// More of what a machine does.
 	bootAt        time.Time // when it booted, by its clock
@@ -582,17 +592,46 @@ func (n fn) Cordon(_ context.Context, m Machine) (bool, string, error) {
 	return already, n.c.m(m.Address).uid(), nil
 }
 
-func (n fn) Drain(_ context.Context, m Machine, _ time.Duration) error {
+func (n fn) Drain(_ context.Context, m Machine, _ time.Duration, picks []PodPick) error {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
 	n.c.write("drain %s", m.Address)
-	switch fm := n.c.m(m.Address); {
+	fm := n.c.m(m.Address)
+	var left []Hold
+	for _, h := range fm.holds {
+		if slices.ContainsFunc(picks, func(p PodPick) bool { return p.UID == h.UID }) {
+			n.c.write("delete %s/%s", h.Namespace, h.Name)
+			continue
+		}
+		left = append(left, h)
+	}
+	fm.holds = left
+	switch {
+	case len(left) > 0:
+		return &DrainHeld{Holds: slices.Clone(left)}
 	case fm.drainTimeout:
 		return ErrDrainTimeout
 	case fm.drainFails:
 		return errFake
 	}
 	return nil
+}
+
+func (n fn) Holds(_ context.Context, m Machine) ([]Hold, error) {
+	n.c.mu.Lock()
+	defer n.c.mu.Unlock()
+	n.c.write("holds %s", m.Address)
+	fm := n.c.m(m.Address)
+	fm.holdsRead++
+	switch {
+	case fm.holdsFail:
+		return nil, errFake
+	case fm.clearAfter > 0 && fm.holdsRead >= fm.clearAfter:
+		fm.holds = nil
+	case fm.holdsHidden:
+		return nil, nil
+	}
+	return slices.Clone(fm.holds), nil
 }
 
 func (n fn) Uncordon(_ context.Context, m Machine, uid string) error {

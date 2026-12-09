@@ -175,6 +175,12 @@ const (
 	ReasonCordonedByRun  Reason = "cordonedByRun"
 	ReasonCordonedBefore Reason = "cordonedBefore"
 	ReasonDrainBlocked   Reason = "drainBlocked"
+	// Disruption budgets hold pods of the machine's node (Holds on its
+	// step): before its cordon the run waits for them, then pauses there
+	// with the node not cordoned (PausedForDrainHeld), the machine as it
+	// was before its drain (pending, or installed and not rebooted). Said
+	// while the run waits and while it is paused.
+	ReasonDrainHeld Reason = "drainHeld"
 	ReasonDrain          Reason = "drainFailed"
 	ReasonBootID         Reason = "bootIDUnread"
 	ReasonReboot         Reason = "rebootNotSeen"
@@ -442,6 +448,9 @@ type MachineStep struct {
 	// run, and a session that takes it over, uncordons only a Node of that
 	// UID. "" when the run cordoned no node.
 	NodeUID string
+	// Holds are the pods of the machine's node disruption budgets hold,
+	// with the word drainHeld; nil for none.
+	Holds []Hold
 }
 
 // ManifestsStep is the last step of a Kubernetes upgrade: the bootstrap
@@ -475,12 +484,28 @@ type Report struct {
 	// Next is, while the run is paused, the step that waits for the
 	// resume; nil otherwise.
 	Next *Step
+	// PausedFor is, while the run is paused, why.
+	PausedFor PausedFor
 	// HandedOver says that the run stopped at a step's boundary, before a
 	// step on the agent's own machine, so that the session of a standby
 	// pod takes it over (Control.HandOver): it has no end, and its
 	// machines are as the last report taken said them.
 	HandedOver bool
 }
+
+// PausedFor is why a paused run paused.
+type PausedFor int
+
+const (
+	PausedForNone PausedFor = iota
+	// PausedForFirstWorker: after the first worker, as asked.
+	PausedForFirstWorker
+	// PausedForStep: after a step, in step mode.
+	PausedForStep
+	// PausedForDrainHeld: before Next's machine, whose drain disruption
+	// budgets hold.
+	PausedForDrainHeld
+)
 
 // Pauses is where a run pauses, as whoever follows the run says it.
 type Pauses int
@@ -575,6 +600,12 @@ type Request struct {
 	// whose own schematic differs; such a machine is refused without it.
 	Schematic         string
 	SchematicOverride bool
+	// DrainHolds says that whoever follows the run takes a pause on a held
+	// drain (PausedForDrainHeld) and its picks (Control.Picks): a drain
+	// disruption budgets hold is waited for before the cordon and then
+	// paused on, the node given back. Without it the machine ends
+	// drainBlocked, as before.
+	DrainHolds bool
 }
 
 // Control is how the run is driven from outside: each must be safe to call
@@ -622,6 +653,10 @@ type Control struct {
 	// changes a machine or a node: false says that the fence's deadline has
 	// passed by the clock, also before its timer cut the fence.
 	Live func() bool
+	// Picks are the pods callers picked to delete past their disruption
+	// budgets, read when a held machine is tried again: the drain deletes
+	// those on the machine's node instead of evicting them. nil for none.
+	Picks func() []PodPick
 	// HandOver is asked at a step's boundary, before a step on the
 	// agent's own machine, when a standby is ready (Config.Standby) and
 	// nothing of the run is held (no step in flight, no try pending, no
@@ -657,6 +692,45 @@ var ErrNodeReplaced = errors.New("upgrade: the Node at the machine's address is 
 // time (a disruption budget, for one).
 var ErrDrainTimeout = errors.New("upgrade: the drain did not end in its time")
 
+// MaxHolds is the most pods a machine's holds name.
+const MaxHolds = 32
+
+// PodPick names a pod by its namespace, name and UID: a pod a caller picked
+// to delete past its disruption budgets.
+type PodPick struct {
+	Namespace, Name, UID string
+}
+
+// Hold is a pod whose eviction disruption budgets refuse now: names and
+// counts only, nothing of either object's specification.
+type Hold struct {
+	Namespace, Name, UID string
+	// Budgets are the names of the budgets of the pod's namespace that
+	// select it; more than one refuses every eviction of the pod.
+	Budgets []string
+	// Of the one budget: its status.
+	Allowed, CurrentHealthy, DesiredHealthy, Expected int32
+	// Always: the budget holds the pod also with every pod it counts
+	// healthy (its desired healthy is at least the pods it counts), or two
+	// budgets select it.
+	Always bool
+	// The pod's controller (a ReplicaSet's Deployment, by the name a
+	// Deployment gives its ReplicaSets).
+	ControllerKind, ControllerName string
+}
+
+// DrainHeld is Nodes.Drain's answer when disruption budgets still refused
+// evictions at the drain's bound, and Nodes.Holds's reading of a node: the
+// pods held, at most MaxHolds, sorted by namespace and name. It is
+// ErrDrainTimeout (errors.Is). Holds may be empty when the reading after
+// the bound failed: a budget held the drain, unnamed.
+type DrainHeld struct {
+	Holds []Hold
+}
+
+func (h *DrainHeld) Error() string { return ErrDrainTimeout.Error() }
+func (h *DrainHeld) Unwrap() error { return ErrDrainTimeout }
+
 // APIServer reads a control plane's API server where it runs: an HTTPS
 // GET of /readyz at the address the agent names the machine by, which the
 // API server's certificate names, and the port of its configuration, as
@@ -681,8 +755,16 @@ type Nodes interface {
 	// gives it, never empty without an error.
 	Cordon(ctx context.Context, m Machine) (already bool, uid string, err error)
 	// Drain evicts the node's pods, respecting their disruption budgets,
-	// for at most timeout: ErrDrainTimeout when it did not end in it.
-	Drain(ctx context.Context, m Machine, timeout time.Duration) error
+	// for at most timeout: ErrDrainTimeout when it did not end in it, a
+	// *DrainHeld that names the pods when budgets still refused evictions.
+	// A pod of picks (by namespace, name and UID) on the node is deleted
+	// instead, past its budgets, with its own grace period; a pick that
+	// is not on the node is not deleted.
+	Drain(ctx context.Context, m Machine, timeout time.Duration, picks []PodPick) error
+	// Holds reads the pods of the machine's node, those a drain would
+	// evict, that disruption budgets would refuse now, as the Eviction API
+	// decides: none, or a *DrainHeld's list. It changes nothing.
+	Holds(ctx context.Context, m Machine) ([]Hold, error)
 	// Uncordon makes the node schedulable again, only when the Node at the
 	// machine's address has the UID uid: ErrNodeReplaced when it has
 	// another and is cordoned, nil when it has another and is schedulable;
@@ -858,6 +940,7 @@ type Config struct {
 	BootWait      time.Duration // from the reboot to a new boot ID and the version read
 	GateWait      time.Duration // from the version read to the gates passed
 	Poll          time.Duration // between two reads while waiting
+	HoldPoll      time.Duration // between two reads of the budgets that hold a node's pods before its cordon
 	Stable        int           // gates passed this many reads in a row
 	MaxMachines   int
 	MaxBundles    int // signature bundles read of one installer
@@ -900,6 +983,7 @@ const (
 	DefaultBootWait      = 20 * time.Minute
 	DefaultGateWait      = 15 * time.Minute
 	DefaultPoll          = 5 * time.Second
+	DefaultHoldPoll      = 15 * time.Second
 	DefaultStable        = 3
 	DefaultMaxMachines   = 256
 	DefaultMaxBundles    = 4
@@ -976,6 +1060,7 @@ func New(cfg Config) (*Engine, error) {
 	def(&cfg.BootWait, DefaultBootWait)
 	def(&cfg.GateWait, DefaultGateWait)
 	def(&cfg.Poll, DefaultPoll)
+	def(&cfg.HoldPoll, DefaultHoldPoll)
 	if cfg.Stable <= 0 {
 		cfg.Stable = DefaultStable
 	}

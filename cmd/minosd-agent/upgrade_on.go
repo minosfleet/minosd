@@ -61,7 +61,8 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 		return nil, err
 	}
 	u := &upgrader{log: log, allowed: func(ctx context.Context) error { return nodes.Allowed(ctx, client) },
-		syncAllowed: func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, msync.Rights) }}
+		syncAllowed: func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, msync.Rights) },
+		holdsAllowed: func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, nodes.HoldRights) }}
 	u.own, u.ownErr = podFromEnv(os.Getenv)
 	var n upgrade.Nodes
 	if u.ownErr == nil {
@@ -169,6 +170,10 @@ type upgrader struct {
 	// manifests sync (msync.Rights): asked at the start of a Kubernetes
 	// upgrade only, so that a Talos upgrade does not need them.
 	syncAllowed func(ctx context.Context) error
+	// holdsAllowed asks whether the account may list disruption budgets
+	// and delete pods (nodes.HoldRights): a held drain then pauses the run
+	// with the pods named, and a resume's picks are deleted.
+	holdsAllowed func(ctx context.Context) error
 	// rightsPause is the pause between two questions of the rights that
 	// got no answer; zero for 10 s.
 	rightsPause time.Duration
@@ -195,6 +200,13 @@ func (u *upgrader) Ready(ctx context.Context) error {
 	return err
 }
 
+// DrainHolds says whether the agent may say that a held drain pauses its
+// runs: its account has the rights of nodes.HoldRights now. A review that
+// got no answer is a no for this Hello.
+func (u *upgrader) DrainHolds(ctx context.Context) bool {
+	return u.holdsAllowed != nil && u.holdsAllowed(ctx) == nil
+}
+
 // Upgrade runs the request of the offer on the one engine.
 func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, ctl run.UpgradeControl) linkclient.UpgradeProgress {
 	e, why := u.engineOf(ctx)
@@ -209,6 +221,12 @@ func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, c
 				why = upgrade.ReasonRights
 			}
 		}
+	}
+	if why == "" && offer.DrainHolds && (u.holdsAllowed == nil || u.rightsNow(ctx, u.holdsAllowed, rightsBound(len(nodes.HoldRights))) != nil) {
+		// The rights went since the Hello: a held drain ends the machine
+		// drainBlocked, as an agent without them does.
+		u.log.Warn("agent: upgrade: the agent's account may no longer list disruption budgets or delete pods; a held drain ends its machine drainBlocked")
+		offer.DrainHolds, offer.DeletePods = false, nil
 	}
 	if why != "" {
 		u.log.Warn("agent: upgrade: the request is refused before any machine changed", "reason", string(why))
@@ -226,6 +244,8 @@ func controlOf(request string, ctl run.UpgradeControl) upgrade.Control {
 		Resume:  ctl.Resume,
 		Pauses:  pausesOf(ctl.Pauses),
 		Taken:   ctl.Taken,
+		// The pods callers picked to delete past their budgets.
+		Picks: picksOf(ctl.Picks),
 		Fence:   ctl.Fence,
 		Live:    ctl.Live,
 		// The run is handed over to a standby only where the loop can end
@@ -285,6 +305,15 @@ func (u *upgrader) engineOf(ctx context.Context) (*upgrade.Engine, upgrade.Reaso
 	}
 	u.engine = e
 	return e, ""
+}
+
+// picksOf is the engine's reading of the picks the loop holds; nil when
+// the loop gives none.
+func picksOf(read func() []linkclient.PodPick) func() []upgrade.PodPick {
+	if read == nil {
+		return nil
+	}
+	return func() []upgrade.PodPick { return upgrade.PicksOf(read()) }
 }
 
 // pausesOf is the engine's reading of where the hub says the run pauses;

@@ -1,6 +1,8 @@
 package upgrade
 
 import (
+	"slices"
+
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -17,7 +19,7 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 		Drain: o.Drain, DrainTimeout: o.DrainTimeout,
 		PauseAfterFirstWorker: o.PauseAfterFirstWorker, AllowTwoControlPlanes: o.AllowTwoControlPlanes,
 		Schematic: o.Schematic, SchematicOverride: o.SchematicOverride,
-		Pauses: PausesOf(o.Pauses),
+		Pauses: PausesOf(o.Pauses), DrainHolds: o.DrainHolds,
 	}
 	if o.Kubernetes {
 		r.Kind = KindKubernetes
@@ -60,6 +62,7 @@ func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
 	}
 	if p.Phase == linkclient.UpgradePaused && rep.Next != nil {
 		p.Next = &linkclient.UpgradeStep{Machine: rep.Next.Machine, Part: linkclient.UpgradeStepPart(rep.Next.Part)}
+		p.PausedFor = pausedFors[rep.PausedFor]
 	}
 	if m := rep.Manifests; m != nil {
 		p.Manifests = &linkclient.UpgradeManifestsStep{State: string(m.State), Reason: string(m.Reason), Machine: m.Machine,
@@ -68,9 +71,36 @@ func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
 	for _, m := range rep.Machines {
 		p.Machines = append(p.Machines, linkclient.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: string(m.State), Reason: string(m.Reason), FromVersion: m.FromVersion, Started: m.Started, Ended: m.Ended,
-			InstalledDigest: m.InstalledDigest, NodeUID: m.NodeUID})
+			InstalledDigest: m.InstalledDigest, NodeUID: m.NodeUID, Holds: holdsOf(m.Holds)})
 	}
 	return p
+}
+
+// pausedFors are the link's words of why a run paused.
+var pausedFors = map[PausedFor]linkclient.UpgradePausedFor{
+	PausedForFirstWorker: linkclient.PausedForFirstWorker,
+	PausedForStep:        linkclient.PausedForStep,
+	PausedForDrainHeld:   linkclient.PausedForDrainHeld,
+}
+
+// holdsOf are a machine's holds in the link's form.
+func holdsOf(in []Hold) []linkclient.DrainHold {
+	var out []linkclient.DrainHold
+	for _, h := range in {
+		out = append(out, linkclient.DrainHold{Namespace: h.Namespace, Name: h.Name, UID: h.UID, Budgets: slices.Clone(h.Budgets),
+			Allowed: h.Allowed, CurrentHealthy: h.CurrentHealthy, DesiredHealthy: h.DesiredHealthy, Expected: h.Expected,
+			Always: h.Always, ControllerKind: h.ControllerKind, ControllerName: h.ControllerName})
+	}
+	return out
+}
+
+// PicksOf are the link's picks in the engine's form.
+func PicksOf(in []linkclient.PodPick) []PodPick {
+	var out []PodPick
+	for _, p := range in {
+		out = append(out, PodPick{Namespace: p.Namespace, Name: p.Name, UID: p.UID})
+	}
+	return out
 }
 
 // PausesOf is the engine's word for where the hub says the run pauses: a

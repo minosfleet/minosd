@@ -695,14 +695,14 @@ func TestAResumeEndsOnlyThePauseItNames(t *testing.T) {
 		{"none, where the pause named none", linkclient.PausesAsAsked, nil, nil, true},
 	} {
 		r := paused(c.pauses, c.next)
-		r.gotResume(c.got)
+		r.gotResume(c.got, nil)
 		if got := ends(r); got != c.want {
 			t.Errorf("%s: ended %v, want %v", c.name, got, c.want)
 		}
 	}
 	// A resume ends one pause only.
 	r := paused(linkclient.PausesEachStep, w1)
-	r.gotResume(w1)
+	r.gotResume(w1, nil)
 	if !ends(r) {
 		t.Fatal("the resume did not end its pause")
 	}
@@ -714,8 +714,8 @@ func TestAResumeEndsOnlyThePauseItNames(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- r.waitResume(context.Background()) }()
 	time.Sleep(10 * time.Millisecond)
-	r.gotResume(w1)
-	r.gotResume(cp2)
+	r.gotResume(w1, nil)
+	r.gotResume(cp2, nil)
 	select {
 	case err := <-done:
 		if err != nil {

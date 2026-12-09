@@ -485,7 +485,7 @@ func TestTheDrainLeavesTheOwnPodDaemonSetsAndMirrors(t *testing.T) {
 	done.Status.Phase = corev1.PodSucceeded
 	elsewhere := pod("default", "web-6f7-99999", "worker-2", rs)
 	c := newCluster(t, node(on, "10.0.1.11", true), own, lookalike, sameName, ds, mirror, web, scratch, done, elsewhere)
-	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute); err != nil {
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, nil); err != nil {
 		t.Fatalf("drain: %v", err)
 	}
 	got := strings.Join(sortedCopy(c.evictions()), " ")
@@ -526,7 +526,7 @@ func TestABudgetHoldsTheDrainUntilItsTime(t *testing.T) {
 	c := newCluster(t, node(on, "10.0.1.11", true), web)
 	c.budget["default/web-6f7-12345"] = true
 	start := time.Now()
-	err := newNodes(t, c).Drain(context.Background(), machine, 200*time.Millisecond)
+	err := newNodes(t, c).Drain(context.Background(), machine, 200*time.Millisecond, nil)
 	if !errors.Is(err, upgrade.ErrDrainTimeout) {
 		t.Fatalf("a drain a budget holds: %v", err)
 	}
@@ -551,7 +551,7 @@ func TestACallOffIsNotATimeout(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	n := newNodes(t, c)
 	n.cfg.Sleep = func(context.Context, time.Duration) error { cancel(); return context.Canceled }
-	if err := n.Drain(ctx, machine, time.Hour); !errors.Is(err, context.Canceled) || errors.Is(err, upgrade.ErrDrainTimeout) {
+	if err := n.Drain(ctx, machine, time.Hour, nil); !errors.Is(err, context.Canceled) || errors.Is(err, upgrade.ErrDrainTimeout) {
 		t.Errorf("a called-off drain: %v", err)
 	}
 }
@@ -592,7 +592,7 @@ func TestTheDrainWaitsForEvictedPodsAndTakesGoneOnes(t *testing.T) {
 	var sleeps int
 	n := newNodes(t, c)
 	n.cfg.Sleep = func(context.Context, time.Duration) error { sleeps++; return nil }
-	if err := n.Drain(context.Background(), machine, time.Minute); err != nil {
+	if err := n.Drain(context.Background(), machine, time.Minute, nil); err != nil {
 		t.Fatalf("drain: %v", err)
 	}
 	if sleeps < 2 {
@@ -619,7 +619,7 @@ func TestABarePodRefusesTheDrain(t *testing.T) {
 	web := pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7"))
 	bare := pod("default", "debug", on, nil)
 	c := newCluster(t, node(on, "10.0.1.11", true), web, bare)
-	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute); !errors.Is(err, ErrUnreplicated) {
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, nil); !errors.Is(err, ErrUnreplicated) {
 		t.Fatalf("a drain with a bare pod: %v", err)
 	}
 	if e := c.evictions(); len(e) != 0 {
@@ -630,13 +630,13 @@ func TestABarePodRefusesTheDrain(t *testing.T) {
 // A node that is not cordoned is not drained: new pods would land on it.
 func TestAnUncordonedNodeIsNotDrained(t *testing.T) {
 	c := newCluster(t, node("worker-1", "10.0.1.11", false), pod("default", "w", "worker-1", ctrl("ReplicaSet", "apps/v1", "w")))
-	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute); !errors.Is(err, ErrNotCordoned) {
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, nil); !errors.Is(err, ErrNotCordoned) {
 		t.Errorf("a drain of a schedulable node: %v", err)
 	}
 	if e := c.evictions(); len(e) != 0 {
 		t.Errorf("evicted: %v", e)
 	}
-	if err := newNodes(t, c).Drain(context.Background(), machine, 0); !errors.Is(err, ErrNoTimeout) {
+	if err := newNodes(t, c).Drain(context.Background(), machine, 0, nil); !errors.Is(err, ErrNoTimeout) {
 		t.Errorf("a drain without a bound: %v", err)
 	}
 }
@@ -648,13 +648,13 @@ func TestNoErrorCarriesTheAPIText(t *testing.T) {
 	web := pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7"))
 	c := newCluster(t, node(on, "10.0.1.11", true), web)
 	c.evictErr = apierrors.NewBadRequest(marker)
-	err := newNodes(t, c).Drain(ctx, machine, time.Minute)
+	err := newNodes(t, c).Drain(ctx, machine, time.Minute, nil)
 	if !errors.Is(err, ErrEvict) || strings.Contains(err.Error(), marker) {
 		t.Errorf("a refused eviction: %v", err)
 	}
 	// A server in trouble is asked again, and the drain ends stalled.
 	c.evictErr = apierrors.NewInternalError(errors.New(marker))
-	err = newNodes(t, c).Drain(ctx, machine, 50*time.Millisecond)
+	err = newNodes(t, c).Drain(ctx, machine, 50*time.Millisecond, nil)
 	if !errors.Is(err, ErrDrainStalled) || strings.Contains(err.Error(), marker) {
 		t.Errorf("an eviction the server failed: %v", err)
 	}
@@ -666,7 +666,7 @@ func TestNoErrorCarriesTheAPIText(t *testing.T) {
 	_, _, e1 := n.Cordon(ctx, machine)
 	e2 := n.Uncordon(ctx, machine, uidOf(on))
 	_, e3 := n.Ready(ctx, machine)
-	e4 := n.Drain(ctx, machine, time.Minute)
+	e4 := n.Drain(ctx, machine, time.Minute, nil)
 	for i, e := range []error{e1, e2, e3, e4} {
 		if e == nil || strings.Contains(e.Error(), marker) {
 			t.Errorf("call %d: %v", i+1, e)

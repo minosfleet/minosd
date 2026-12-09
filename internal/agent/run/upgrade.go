@@ -26,6 +26,14 @@ type Upgrader interface {
 	Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, ctl UpgradeControl) linkclient.UpgradeProgress
 }
 
+// DrainHolder is an Upgrader whose runs may pause on a held drain with the
+// pods named, and delete the pods a resume picks: DrainHolds says whether
+// the agent's account has the rights for it now (listing disruption
+// budgets, deleting pods). An Upgrader that is not one never says it.
+type DrainHolder interface {
+	DrainHolds(ctx context.Context) bool
+}
+
 // UpgradeControl is how the loop drives an upgrade run: the engine's
 // upgrade.Control in the link's words.
 type UpgradeControl struct {
@@ -53,6 +61,10 @@ type UpgradeControl struct {
 	// Live is false once the fence's deadline has passed by the clock,
 	// also before its timer cut the fence.
 	Live func() bool
+	// Picks are the pods callers picked to delete past their disruption
+	// budgets, from the offer and from each resume the run used: the
+	// engine reads them when it tries a held machine again.
+	Picks func() []linkclient.PodPick
 	// HandOver returns once a report of the run made after the call began
 	// was taken by the hub without stop, as Proceed; from then on the run
 	// is handed over: when the Upgrader returns, its end is not reported,
@@ -160,9 +172,13 @@ type upgradeRun struct {
 	// resume is the last resume the hub gave and the run did not use yet;
 	// resumeGot says there is one. resumeCh is closed, and made again, at
 	// each resume.
-	resume    *linkclient.UpgradeStep
-	resumeGot bool
-	resumeCh  chan struct{}
+	resume      *linkclient.UpgradeStep
+	resumePicks []linkclient.PodPick
+	resumeGot   bool
+	resumeCh    chan struct{}
+	// picks are the pods picked to delete: the offer's, then those of each
+	// resume that ended a pause, by UID.
+	picks []linkclient.PodPick
 
 	// Used by the loop only: the session was ended for this run's silence.
 	ended0 bool
@@ -316,12 +332,29 @@ func (r *upgradeRun) mark() uint64 {
 // gotResume latches the hub's resume of the run's pause: a resume that
 // comes before the engine reaches its pause is kept for it, until the next
 // resume replaces it.
-func (r *upgradeRun) gotResume(next *linkclient.UpgradeStep) {
+func (r *upgradeRun) gotResume(next *linkclient.UpgradeStep, picks []linkclient.PodPick) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.resume, r.resumeGot = next, true
+	r.resume, r.resumePicks, r.resumeGot = next, picks, true
 	close(r.resumeCh)
 	r.resumeCh = make(chan struct{})
+}
+
+// addPicks adds picks to have, once by UID.
+func addPicks(have, picks []linkclient.PodPick) []linkclient.PodPick {
+	for _, p := range picks {
+		if !slices.ContainsFunc(have, func(h linkclient.PodPick) bool { return h.UID == p.UID }) {
+			have = append(have, p)
+		}
+	}
+	return have
+}
+
+// getPicks are the pods picked to delete so far.
+func (r *upgradeRun) getPicks() []linkclient.PodPick {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.picks)
 }
 
 func (r *upgradeRun) getPauses() linkclient.UpgradePauses {
@@ -349,9 +382,11 @@ func (r *upgradeRun) waitResume(ctx context.Context) error {
 		r.mu.Lock()
 		want, steps := r.last.Next, r.pauses == linkclient.PausesEachStep
 		if r.resumeGot {
-			got := r.resume
-			r.resume, r.resumeGot = nil, false
+			got, picks := r.resume, r.resumePicks
+			r.resume, r.resumePicks, r.resumeGot = nil, nil, false
 			if resumes(got, want, steps) {
+				// Only the picks of the resume that ends the pause count.
+				r.picks = addPicks(r.picks, picks)
 				r.mu.Unlock()
 				return ctx.Err()
 			}
@@ -385,6 +420,28 @@ func (r *upgradeRun) ended() bool {
 // with the manage build's Upgrader, and not after it took an agent update.
 // Whether it may say so in a Hello is upgradesNow's to decide.
 func (a *Agent) upgrades() bool { return a.manage() && a.cfg.Upgrade != nil && !a.updated }
+
+// drainHoldsNow says whether the next Hello says that a held drain pauses
+// the agent's runs: its Upgrader is a DrainHolder whose account has the
+// rights now. A question that got no answer is a no for this session.
+func (a *Agent) drainHoldsNow(ctx context.Context) bool {
+	h, ok := a.cfg.Upgrade.(DrainHolder)
+	if !ok {
+		return false
+	}
+	rctx, cancel := context.WithTimeout(ctx, upgradeReady)
+	defer cancel()
+	yes := h.DrainHolds(rctx)
+	if said := map[bool]string{true: "yes", false: "no"}[yes]; said != a.drainHoldsSaid {
+		a.drainHoldsSaid = said
+		if yes {
+			a.log.Info("agent: a drain disruption budgets hold pauses the upgrade request with the pods named: the agent's account may list disruption budgets and delete pods")
+		} else {
+			a.log.Warn("agent: a drain disruption budgets hold ends the machine drainBlocked: the agent's account may not list disruption budgets or delete pods (an earlier manage manifest), or that could not be read")
+		}
+	}
+	return yes
+}
 
 // upgradesNow says whether the next Hello says that the agent runs upgrade
 // requests: only when upgrades() and the Upgrader is ready now. Why it is
@@ -520,8 +577,9 @@ func (a *Agent) upgradeStep(ctx context.Context, woken bool) (wait time.Duration
 	}
 	switch {
 	case offer.Resume != nil && offer.Resume.Request == run.request:
-		a.log.Info("agent: the hub gave the resume of the upgrade request's pause", "request", run.request, "step", stepWords(offer.Resume.Next))
-		run.gotResume(offer.Resume.Next)
+		a.log.Info("agent: the hub gave the resume of the upgrade request's pause", "request", run.request, "step", stepWords(offer.Resume.Next),
+			"podsPicked", len(offer.Resume.DeletePods))
+		run.gotResume(offer.Resume.Next, offer.Resume.DeletePods)
 	case offer.Upgrade != nil && offer.Upgrade.Request == run.request:
 		// The same request given again: the answer that took it may have
 		// been lost. It is the run that goes on, never a second one.
@@ -574,7 +632,9 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 	}
 	run := &upgradeRun{request: offer.Request, takeover: offer.Takeover, epoch: a.epoch, stream: a.stream, cancel: cancel, fence: fence, cut: cut, done: make(chan struct{}),
 		reporter: make(chan struct{}), wake: make(chan struct{}, 1), resumeCh: make(chan struct{}), dur: a.cfg.UpgradeFence, revs: a.upRevisions,
-		pauses: offer.Pauses}
+		pauses: offer.Pauses, picks: addPicks(nil, offer.DeletePods)}
+	// A held drain pauses the run only when the session's Hello said so.
+	offer.DrainHolds = a.drainHolds
 	run.expired = func() {
 		a.log.Warn("agent: the hub has taken no report of the upgrade request in time; it changes no machine any more", "request", offer.Request, "fence", run.dur.String())
 	}
@@ -585,7 +645,7 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 	a.log.Info("agent: an upgrade request was taken; it changes no machine before the hub took a report of it", "request", offer.Request,
 		"toVersion", offer.ToVersion, "chosenMachines", len(offer.Machines), "drain", offer.Drain, "takeover", offer.Takeover, "lastMachines", len(offer.Last))
 	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: run.waitResume, Pauses: run.getPauses,
-		Fence: fence, Live: run.live, HandOver: a.upgradeHandOver(run)}
+		Picks: run.getPicks, Fence: fence, Live: run.live, HandOver: a.upgradeHandOver(run)}
 	go a.reportUpgrades(run)
 	go func() {
 		defer close(run.done)

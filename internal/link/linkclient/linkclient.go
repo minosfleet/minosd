@@ -639,6 +639,11 @@ type Hello struct {
 	// manage mode, and only when its own pod is named to it and its account
 	// has the rights of the manage mode's ClusterRole.
 	Upgrades bool
+	// DrainHolds says that a held drain pauses the agent's run with the
+	// pods named, and that it deletes the pods a resume picks: only with
+	// Upgrades, in a build that runs steps, and when its account may list
+	// disruption budgets and delete pods.
+	DrainHolds bool
 }
 
 // Session is a granted session.
@@ -718,6 +723,8 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		UpgradeKubernetes: h.Manage && h.Upgrades && c.kubernetes,
 		// And in steps, by a build that runs them.
 		UpgradeSteps: h.Manage && h.Upgrades && c.steps,
+		// And pauses on a held drain, when its account has the rights.
+		UpgradeDrainHolds: h.Manage && h.Upgrades && c.steps && h.DrainHolds,
 	}))
 	if err != nil {
 		return Session{}, try.failed("hello", true, err)

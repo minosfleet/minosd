@@ -311,6 +311,11 @@ type Agent struct {
 	// was not read began, zero when none.
 	upgradeRequests bool
 	upgradeWhy      string
+	// drainHolds says that the session's Hello said that a held drain
+	// pauses the run with the pods named (Upgrader's DrainHolds).
+	drainHolds bool
+	// drainHoldsSaid is what drainHoldsNow logged last: "", "yes", "no".
+	drainHoldsSaid string
 	// rightsUnread counts the reviews of the rights in a row that got no
 	// answer before this Hello.
 	rightsUnread int
@@ -435,6 +440,7 @@ func name() string {
 func (a *Agent) newStream() {
 	a.stream, a.highestSent = name(), 0
 	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.applyRequests, a.applyWaits, a.agentUpdates, a.upgradeRequests = false, 0, false, false, false, false, false, false, false, false, false, false
+	a.drainHolds = false
 	a.pending, a.owed = nil, true
 }
 
@@ -841,13 +847,14 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 		// at most rightsTries times, then the Hello goes out without it.
 		return max(a.fail(), a.cfg.RightsPause)
 	}
+	holds := upgrades && a.drainHoldsNow(ctx)
 	var sess linkclient.Session
 	err = a.call(func() (err error) {
 		// The buffer is empty: this agent buffers nothing. An empty
 		// buffer is one above the highest position sent.
 		sess, err = a.cfg.Link.Hello(ctx, linkclient.Hello{Stream: a.stream, KeyGeneration: gen,
 			BufferedLow: a.highestSent + 1, BufferedHigh: a.highestSent, AgentVersion: a.version, Manage: a.manage(),
-			Image: image, Updates: a.updates(), Upgrades: upgrades})
+			Image: image, Updates: a.updates(), Upgrades: upgrades, DrainHolds: holds})
 		return err
 	})
 	switch {
@@ -900,6 +907,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// Upgrade requests, when this agent said it runs them and the hub
 	// takes them. A run given in an earlier session changes nothing more.
 	a.upgradeRequests, a.unread = upgrades && sess.UpgradeRequests, time.Time{}
+	a.drainHolds = holds && a.upgradeRequests
 	a.upgradeHeld()
 	// A snapshot read before this session is not sent in it: it is read
 	// anew. Another process of the agent may have published a newer one
