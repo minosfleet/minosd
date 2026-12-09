@@ -16,6 +16,13 @@ Each release upgrades in place from the previous one. Every version has
   instead pick held pods, which the agent deletes (with their own grace
   period) when it tries the machine again. Each pick is kept on the
   request with who made it and recorded in the audit log.
+- The manage agent reports which pods disruption budgets hold, with each
+  observation; the upgrade wizard's Checks step shows them by machine
+  before a request is made (`budgets` and `budgetHolds` in the upgrade
+  targets). Pod, budget and controller names leave the cluster in clear.
+- When several machines of a batch are held, one Continue may pick pods
+  on each of them. A request paused on a held drain says since when
+  (`pausedAt`) and rings the bell once (`upgradeHeld`).
 - The manage mode's ClusterRole grants `list` of PodDisruptionBudgets and
   `delete` of pods. The agent deletes only a pod a person picked, by its
   UID, on the machine being drained.

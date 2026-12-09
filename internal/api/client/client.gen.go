@@ -2094,6 +2094,7 @@ const (
 	NotificationDisconnected NotificationKind = "disconnected"
 	NotificationGoodbye      NotificationKind = "goodbye"
 	NotificationReconnected  NotificationKind = "reconnected"
+	UpgradeHeld              NotificationKind = "upgradeHeld"
 )
 
 // Valid indicates whether the value is a known member of the NotificationKind enum.
@@ -2106,6 +2107,8 @@ func (e NotificationKind) Valid() bool {
 	case NotificationGoodbye:
 		return true
 	case NotificationReconnected:
+		return true
+	case UpgradeHeld:
 		return true
 	default:
 		return false
@@ -5333,6 +5336,9 @@ type Notification struct {
 
 	// Sequence The hub's sequence number: a later notification has a larger one, and none is given twice.
 	Sequence int64 `json:"sequence"`
+
+	// UpgradeRequestId For upgradeHeld only: the request, which may no longer be kept.
+	UpgradeRequestId *string `json:"upgradeRequestId,omitempty"`
 }
 
 // NotificationKind What a notification is about. A later version may add a kind.
@@ -5823,7 +5829,7 @@ type UpgradeNotChecked string
 // UpgradePausedFor Why a paused upgrade request paused.
 type UpgradePausedFor string
 
-// UpgradePodDeletion A pod a caller picked to delete past its budgets, on a machine the request paused before.
+// UpgradePodDeletion A pod a caller picked to delete past its budgets, on a machine the request paused on.
 type UpgradePodDeletion struct {
 	At time.Time `json:"at"`
 
@@ -5938,6 +5944,11 @@ type UpgradeRequest struct {
 
 	// PauseAfterFirstWorker The agent stops after the first worker (paused) until a caller resumes the request.
 	PauseAfterFirstWorker bool `json:"pauseAfterFirstWorker"`
+
+	// PausedAt While the request is paused: since when, as the hub first took the agent's report of this pause.
+	// A paused request holds nothing in the cluster and has no time bound: it waits for a caller to
+	// resume or cancel it. Absent while it is not paused.
+	PausedAt *time.Time `json:"pausedAt,omitempty"`
 
 	// PausedFor Present while the request is paused, from an agent that says why.
 	PausedFor *UpgradePausedFor `json:"pausedFor,omitempty"`
@@ -6082,9 +6093,10 @@ type UpgradeRequestState string
 
 // UpgradeResume What a caller may send with a resume.
 type UpgradeResume struct {
-	// DeletePods Pods of the holds of the machine the request paused before (pausedFor drainHeld) to delete past
-	// their disruption budgets when the machine is tried again, at this retry only; every other pod is
-	// evicted as before. Their controllers make them again; what they serve may stop until then.
+	// DeletePods Pods of the holds of the machines the request paused on (pausedFor drainHeld: the machine it
+	// paused before and every other machine said drainHeld) to delete past their disruption budgets
+	// when those machines are tried again, at this retry only, each on its own machine; every other pod
+	// is evicted as before. Their controllers make them again; what they serve may stop until then.
 	DeletePods *[]PodPick `json:"deletePods,omitempty"`
 }
 
@@ -6161,7 +6173,7 @@ type UpgradeTargets struct {
 
 	// Budgets The disruption budgets that hold a pod now, as the agent's last report read them; the same for
 	// every version. warn with budgetsHold names them in budgetHolds; unknown with budgetsUnread when
-	// the agent does not report them.
+	// they are not known.
 	Budgets   UpgradeCheck `json:"budgets"`
 	ClusterId string       `json:"clusterId"`
 
@@ -8120,8 +8132,8 @@ type ClientInterface interface {
 	// session is gone, a later session of the agent takes the request over, finishes a step it finds
 	// begun and pauses again before the next one, so that the resume may have to be given again.
 	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-	// it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-	// may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+	// it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+	// may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
 	// agent that does not delete); the picks are kept in podDeletions and the audit log.
 	ResumeUpgradeRequestWithBody(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -8134,8 +8146,8 @@ type ClientInterface interface {
 	// session is gone, a later session of the agent takes the request over, finishes a step it finds
 	// begun and pauses again before the next one, so that the resume may have to be given again.
 	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-	// it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-	// may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+	// it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+	// may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
 	// agent that does not delete); the picks are kept in podDeletions and the audit log.
 	ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, body ResumeUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -9700,8 +9712,8 @@ func (c *Client) PauseUpgradeRequest(ctx context.Context, clusterId string, id s
 // session is gone, a later session of the agent takes the request over, finishes a step it finds
 // begun and pauses again before the next one, so that the resume may have to be given again.
 // Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-// it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-// may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+// it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+// may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
 // agent that does not delete); the picks are kept in podDeletions and the audit log.
 func (c *Client) ResumeUpgradeRequestWithBody(ctx context.Context, clusterId string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewResumeUpgradeRequestRequestWithBody(c.Server, clusterId, id, contentType, body)
@@ -9724,8 +9736,8 @@ func (c *Client) ResumeUpgradeRequestWithBody(ctx context.Context, clusterId str
 // session is gone, a later session of the agent takes the request over, finishes a step it finds
 // begun and pauses again before the next one, so that the resume may have to be given again.
 // Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-// it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-// may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+// it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+// may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
 // agent that does not delete); the picks are kept in podDeletions and the audit log.
 func (c *Client) ResumeUpgradeRequest(ctx context.Context, clusterId string, id string, body ResumeUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewResumeUpgradeRequestRequest(c.Server, clusterId, id, body)
@@ -16749,8 +16761,8 @@ type ClientWithResponsesInterface interface {
 	// session is gone, a later session of the agent takes the request over, finishes a step it finds
 	// begun and pauses again before the next one, so that the resume may have to be given again.
 	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-	// it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-	// may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+	// it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+	// may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
 	// agent that does not delete); the picks are kept in podDeletions and the audit log.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -16765,8 +16777,8 @@ type ClientWithResponsesInterface interface {
 	// session is gone, a later session of the agent takes the request over, finishes a step it finds
 	// begun and pauses again before the next one, so that the resume may have to be given again.
 	// Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-	// it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-	// may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+	// it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+	// may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
 	// agent that does not delete); the picks are kept in podDeletions and the audit log.
 	ResumeUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, body ResumeUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*ResumeUpgradeRequestResponse, error)
 
@@ -25895,8 +25907,8 @@ func (c *ClientWithResponses) PauseUpgradeRequestWithResponse(ctx context.Contex
 // session is gone, a later session of the agent takes the request over, finishes a step it finds
 // begun and pauses again before the next one, so that the resume may have to be given again.
 // Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-// it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-// may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+// it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+// may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
 // agent that does not delete); the picks are kept in podDeletions and the audit log.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -25917,8 +25929,8 @@ func (c *ClientWithResponses) ResumeUpgradeRequestWithBodyWithResponse(ctx conte
 // session is gone, a later session of the agent takes the request over, finishes a step it finds
 // begun and pauses again before the next one, so that the resume may have to be given again.
 // Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-// it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-// may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+// it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+// may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
 // agent that does not delete); the picks are kept in podDeletions and the audit log.
 func (c *ClientWithResponses) ResumeUpgradeRequestWithResponse(ctx context.Context, clusterId string, id string, body ResumeUpgradeRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*ResumeUpgradeRequestResponse, error) {
 	rsp, err := c.ResumeUpgradeRequest(ctx, clusterId, id, body, reqEditors...)

@@ -1327,8 +1327,14 @@ type Session struct {
 	// resume of one, in the reply of ApplyPoll. An agent runs an upgrade
 	// request only when told this in its session.
 	UpgradeRequests bool `protobuf:"varint,13,opt,name=upgrade_requests,json=upgradeRequests,proto3" json:"upgrade_requests,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The hub takes the pods disruption budgets hold now in a snapshot:
+	// objects and problems of the kind "kube/drain-hold", which only a manage
+	// agent whose account may list the budgets reads. A hub that does not
+	// say so refuses a chunk that holds one, and an agent sends them only
+	// when told this in its session.
+	DrainHolds    bool `protobuf:"varint,14,opt,name=drain_holds,json=drainHolds,proto3" json:"drain_holds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -1448,6 +1454,13 @@ func (x *Session) GetKernelAndBoot() bool {
 func (x *Session) GetUpgradeRequests() bool {
 	if x != nil {
 		return x.UpgradeRequests
+	}
+	return false
+}
+
+func (x *Session) GetDrainHolds() bool {
+	if x != nil {
+		return x.DrainHolds
 	}
 	return false
 }
@@ -4083,10 +4096,12 @@ type UpgradeResume struct {
 	// release, whose only pause is the one after the first worker): a resume
 	// given for an earlier pause never lets a later step run.
 	Next *UpgradeStep `protobuf:"bytes,2,opt,name=next,proto3" json:"next,omitempty"`
-	// Only for a run paused for a held drain: pods of next's machine's holds
-	// a caller picked to delete when the machine is tried again, by UID; at
-	// most 32. The agent deletes a pod only when it is on that machine's node
-	// with that UID, with its own grace period, and evicts every other.
+	// Only for a run paused for a held drain: pods of the holds of the
+	// machines the run paused on (next's machine and the others it said
+	// drainHeld) a caller picked to delete when they are tried again, by
+	// UID; at most 32. The agent deletes a pod only when it is on the node of
+	// the machine it drains with that UID, with its own grace period, and
+	// evicts every other.
 	DeletePods    []*PodPick `protobuf:"bytes,3,rep,name=delete_pods,json=deletePods,proto3" json:"delete_pods,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6315,7 +6330,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
-	"\x05reply\"\xf9\x03\n" +
+	"\x05reply\"\x9a\x04\n" +
 	"\aSession\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x124\n" +
 	"\x06resume\x18\x02 \x01(\x0e2\x1c.minosd.link.v1alpha1.ResumeR\x06resume\x12\x1f\n" +
@@ -6334,7 +6349,9 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	" \x01(\bR\x10etcdMemberStatus\x12#\n" +
 	"\ragent_updates\x18\v \x01(\bR\fagentUpdates\x12&\n" +
 	"\x0fkernel_and_boot\x18\f \x01(\bR\rkernelAndBoot\x12)\n" +
-	"\x10upgrade_requests\x18\r \x01(\bR\x0fupgradeRequestsB\v\n" +
+	"\x10upgrade_requests\x18\r \x01(\bR\x0fupgradeRequests\x12\x1f\n" +
+	"\vdrain_holds\x18\x0e \x01(\bR\n" +
+	"drainHoldsB\v\n" +
 	"\t_position\"\x06\n" +
 	"\x04Busy\"\x81\x03\n" +
 	"\x14SnapshotChunkRequest\x12\x14\n" +

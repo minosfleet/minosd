@@ -44,6 +44,19 @@ func goodbyeKey(clusterID string, epoch int64) string {
 	return store.NotificationGoodbye + "/" + clusterID + "/" + strconv.FormatInt(epoch, 10)
 }
 
+// upgradeHeldKey is one pause of an upgrade request on a held drain: by the
+// time the hub took it.
+func upgradeHeldKey(requestID string, pausedAt int64) string {
+	return store.NotificationUpgradeHeld + "/" + requestID + "/" + strconv.FormatInt(pausedAt, 10)
+}
+
+// upgradeHeldNotification is the notification of an upgrade request that
+// paused on a held drain, at r.PausedAt.
+func upgradeHeldNotification(r store.UpgradeRequest, now time.Time) store.Notification {
+	return store.Notification{Key: upgradeHeldKey(r.ID, r.PausedAt.Int64), At: store.Micros(now), ClusterID: r.ClusterID, Kind: store.NotificationUpgradeHeld,
+		UpgradeRequestID: sql.NullString{String: r.ID, Valid: true}}
+}
+
 // applyOutcome is the word of the bell for how an apply request ended:
 // succeeded, canceled, refused when the request ended for one of the
 // reasons that come before any machine and the agent never took it (started
@@ -126,6 +139,9 @@ func notificationView(n store.Notification) server.Notification {
 	}
 	if n.ApplyRequestID.Valid {
 		v.ApplyRequestId = ptr(n.ApplyRequestID.String)
+	}
+	if n.UpgradeRequestID.Valid {
+		v.UpgradeRequestId = ptr(n.UpgradeRequestID.String)
 	}
 	return v
 }

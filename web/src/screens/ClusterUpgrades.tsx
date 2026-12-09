@@ -67,7 +67,7 @@ import { PageHead } from "../ui/head";
 import { StateBadge } from "../ui/page";
 import { Card, Details } from "../ui/parts";
 import { Who } from "../ui/who";
-import { HeldPods } from "./HeldPods";
+import { HeldDelete, HeldPods, type HeldPick } from "./HeldPods";
 
 export default function ClusterUpgrades() {
   return <ClusterFrame>{(c) => <Page c={c} />}</ClusterFrame>;
@@ -386,6 +386,20 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   const next = paused && r.nextStep ? stepWords(r.nextStep, name(r.nextStep)) : undefined;
   // A pause on a disruption budget: the pods are picked under the machine's row, and Continue tries the machine again.
   const held = paused && r.pausedFor === "drainHeld" && r.nextStep ? name(r.nextStep) : undefined;
+  // Every machine the pause holds: the one it names and the others of its batch said drainHeld.
+  const heldOn = held ? r.machines.filter((m) => (m.machine === r.nextStep?.machine || m.reason === "drainHeld") && (m.holds?.length ?? 0) > 0) : [];
+  // Picks are of one pause: the next one (a new pausedAt) starts with none.
+  const [pick, setPick] = useState<{ at?: string; uids: ReadonlySet<string> }>({ uids: new Set() });
+  const picked: ReadonlySet<string> = pick.at === r.pausedAt ? pick.uids : new Set();
+  const flip = (uid: string) => {
+    const n = new Set(picked);
+    if (!n.delete(uid)) {
+      n.add(uid);
+    }
+    setPick({ at: r.pausedAt, uids: n });
+  };
+  // A pod no longer held (the agent read again) is no longer picked.
+  const picks: HeldPick[] = heldOn.flatMap((m) => (m.holds ?? []).filter((h) => picked.has(h.podUid)).map((h) => ({ namespace: h.namespace, pod: h.pod, podUid: h.podUid, machine: name(m) })));
   const at = liveMachines(r)[0];
   const left = useMemo(
     () =>
@@ -395,7 +409,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
       }),
     [r, hosts, byAddress, open],
   );
-  const line = stateLine(r, at ? name(at) : undefined, next, name);
+  const line = stateLine(r, at ? name(at) : undefined, next, name, heldOn.map(name), now);
   const chosen = r.machineIds?.length;
   const finish = manifestsLeft(r);
   const ms = r.manifests;
@@ -504,8 +518,8 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                         const st = machineState(m, r);
                         const isNext = paused && r.nextStep?.machine === m.machine;
                         // The step is in the chips and the line above; the reason is said once the agent is not at work on it.
-                        const holds = isNext && held ? (m.holds ?? []) : [];
-                        const why = isNext && held ? machineReasonWords("drainHeld") : isNext && next ? `next: ${next}` : st.live ? "" : machineReasonWords(m.reason);
+                        const holds = heldOn.includes(m) ? (m.holds ?? []) : [];
+                        const why = holds.length > 0 ? machineReasonWords("drainHeld") : isNext && next ? `next: ${next}` : st.live ? "" : machineReasonWords(m.reason);
                         const shown = name(m);
                         return (
                           <Fragment key={m.machine}>
@@ -541,7 +555,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                           {holds.length > 0 && (
                             <tr className="heldrow">
                               <td colSpan={COLS}>
-                                <HeldPods key={r.nextStep?.machine} machine={shown} holds={holds} mayAct={canResume} busy={busy} onDelete={(picks) => void act("resume", picks)} />
+                                <HeldPods machine={shown} holds={holds} picked={picked} onFlip={flip} mayAct={canResume} busy={busy} />
                               </td>
                             </tr>
                           )}
@@ -554,6 +568,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                 </tbody>
               </table>
             )}
+            {heldOn.length > 0 && <HeldDelete picks={picks} mayAct={canResume} busy={busy} onDelete={(p) => void act("resume", p)} />}
             <p className="fhint ufoot">Stop is not a rollback: machines already upgraded stay upgraded.</p>
           </section>
         </div>
@@ -617,7 +632,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
 }
 
 /** What the request does now, first; next is the step a paused request runs on Continue, in words. */
-function stateLine(r: UpgradeRequest, on: string | undefined, next: string | undefined, name: (m: Pick<MachineUpgradeProgress, "machine" | "machineId">) => string): { tone: string; text: string } {
+function stateLine(r: UpgradeRequest, on: string | undefined, next: string | undefined, name: (m: Pick<MachineUpgradeProgress, "machine" | "machineId">) => string, held: string[] = [], now = Date.now()): { tone: string; text: string } {
   if (upgradeOpen(r) && r.cancelRequested) {
     return { tone: "warn", text: on ? `Stopping: the agent ends ${on}, then begins no other machine.` : "Stopping: the agent begins no other machine." };
   }
@@ -629,7 +644,7 @@ function stateLine(r: UpgradeRequest, on: string | undefined, next: string | und
     case "running":
       return { tone: "", text: runningWords(r, name) + (r.pauseAfterEachStep ? " It pauses after this step." : "") };
     case "paused":
-      return { tone: "warn", text: pausedWords(r, next, r.nextStep ? name(r.nextStep) : undefined) };
+      return { tone: "warn", text: pausedWords(r, next, held.length > 0 ? held : r.nextStep ? [name(r.nextStep)] : [], r.pausedAt ? `${ago(r.pausedAt, now)}, since ${hms(r.pausedAt)} UTC` : undefined) };
     case "done":
       return r.kind === "kubernetes" ? { tone: "ok", text: "Components and kubelets run the version." } : { tone: "ok", text: "Every machine runs the version." };
     case "canceled":

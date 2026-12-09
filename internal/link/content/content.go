@@ -81,11 +81,20 @@ const (
 	KindEtcdStatus    = "talos/etcd-status"
 	KindDeployment    = "kube/deployment"
 	KindDaemonSet     = "kube/daemonset"
+
+	// KindDrainHold is a pod that disruption budgets hold now, of the
+	// machine its node is, named by the pod's UID (sent only by a manage
+	// agent to a hub whose session says it takes them): names and counts.
+	KindDrainHold = "kube/drain-hold"
+	// KindDrainHoldsRead says that the pass read the budgets: without it,
+	// no hold in a snapshot says that nothing holds. It belongs to the
+	// cluster, and has no name and no field.
+	KindDrainHoldsRead = "kube/drain-holds-read"
 )
 
 // ofTheCluster are the kinds whose objects and problems belong to the
 // cluster as a whole: their machine is empty, never an address.
-var ofTheCluster = map[string]bool{KindDeployment: true, KindDaemonSet: true}
+var ofTheCluster = map[string]bool{KindDeployment: true, KindDaemonSet: true, KindDrainHoldsRead: true}
 
 // controlPlanePods are the names a static pod object may have.
 var controlPlanePods = map[string]bool{"kube-apiserver": true, "kube-controller-manager": true, "kube-scheduler": true}
@@ -132,17 +141,20 @@ var problemCodes = map[string]bool{
 type form int
 
 const (
-	digestOnly  form = iota // never in clear
-	flag                    // "true" or "false"
-	word                    // one short word (allowlist.Word)
-	version                 // allowlist.FormatVersion
-	address                 // an address without a zone
-	image                   // allowlist.FormatImage
-	count                   // a whole number of at most six digits
-	hostname                // allowlist.FormatHostname: a member's host name
-	memberID                // an etcd member id: lowercase hexadecimal, at most 16 digits
-	kernel                  // allowlist.FormatKernel: a kernel release
-	unixSeconds             // a time as whole seconds since 1970, 10 or 11 digits
+	digestOnly   form = iota // never in clear
+	flag                     // "true" or "false"
+	word                     // one short word (allowlist.Word)
+	version                  // allowlist.FormatVersion
+	address                  // an address without a zone
+	image                    // allowlist.FormatImage
+	count                    // a whole number of at most six digits
+	hostname                 // allowlist.FormatHostname: a member's host name
+	memberID                 // an etcd member id: lowercase hexadecimal, at most 16 digits
+	kernel                   // allowlist.FormatKernel: a kernel release
+	unixSeconds              // a time as whole seconds since 1970, 10 or 11 digits
+	dnsLabel                 // a Kubernetes name of the DNS label form: a namespace
+	dnsSubdomain             // a Kubernetes name of the DNS subdomain form: a pod, a budget
+	kubeKind                 // a Kubernetes kind: a letter, then letters and digits
 )
 
 // reported is, for each kind of what Talos reports about itself, every path
@@ -194,8 +206,17 @@ var reported = map[string][]struct {
 		{regexp.MustCompile(`^errors$`), count},
 		{regexp.MustCompile(`^hasLeader$`), flag},
 	},
-	KindDeployment: workloadPaths,
-	KindDaemonSet:  workloadPaths,
+	KindDeployment:     workloadPaths,
+	KindDaemonSet:      workloadPaths,
+	KindDrainHoldsRead: {},
+	KindDrainHold: {
+		{regexp.MustCompile(`^namespace$`), dnsLabel},
+		{regexp.MustCompile(`^(pod|controllerName)$`), dnsSubdomain},
+		{regexp.MustCompile(`^budgets\[[0-7]\]$`), dnsSubdomain},
+		{regexp.MustCompile(`^(disruptionsAllowed|currentHealthy|desiredHealthy|expectedPods)$`), count},
+		{regexp.MustCompile(`^always$`), flag},
+		{regexp.MustCompile(`^controllerKind$`), kubeKind},
+	},
 }
 
 // workloadPaths are the paths of a Deployment's or a DaemonSet's object:
@@ -213,6 +234,15 @@ var reCount = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})$`)
 
 // reUnixSeconds is a time between 2001 and 5138 in whole seconds.
 var reUnixSeconds = regexp.MustCompile(`^[1-9][0-9]{9,10}$`)
+
+// The forms of Kubernetes' names (k8s.io/apimachinery validation), and
+// of a UID as the API server makes it.
+var (
+	reDNSLabel     = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+	reDNSSubdomain = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
+	reKubeKind     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,62}$`)
+	reUID          = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
 
 // reMemberID is an etcd member id as strconv.FormatUint(id, 16) writes it.
 var reMemberID = regexp.MustCompile(`^[1-9a-f][0-9a-f]{0,15}$`)
@@ -239,6 +269,12 @@ func (f form) has(s string) bool {
 		return allowlist.HasForm(allowlist.FormatKernel, s)
 	case unixSeconds:
 		return reUnixSeconds.MatchString(s)
+	case dnsLabel:
+		return reDNSLabel.MatchString(s)
+	case dnsSubdomain:
+		return reDNSSubdomain.MatchString(s)
+	case kubeKind:
+		return reKubeKind.MatchString(s)
 	}
 	return false
 }
@@ -475,6 +511,9 @@ func Check(objects []*linkv1alpha1.ObservedObject, problems []*linkv1alpha1.Prob
 			}
 			return false, false, nil
 		}
+		if kind == KindDrainHold && o.GetName() == nil {
+			return refused("%s: a held pod without its UID", where)
+		}
 		if o.GetName() != nil {
 			var allowed func(string) bool
 			switch {
@@ -486,7 +525,9 @@ func Check(objects []*linkv1alpha1.ObservedObject, problems []*linkv1alpha1.Prob
 				allowed = reEtcdID.MatchString
 			case kind == KindStaticPod:
 				allowed = func(s string) bool { return controlPlanePods[s] }
-			case ofTheCluster[kind]:
+			case kind == KindDrainHold:
+				allowed = reUID.MatchString
+			case ofTheCluster[kind] && kind != KindDrainHoldsRead:
 				allowed = func(s string) bool { return allowlist.HasForm(allowlist.FormatName, s) }
 			}
 			if allowed == nil {

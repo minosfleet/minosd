@@ -293,6 +293,9 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		if obj.GetMachine() == "" {
 			continue // of the cluster as a whole: a workload of kube-system
 		}
+		if obj.GetKind() == content.KindDrainHold {
+			continue // a pod held on a machine: read by HoldsOf, never a machine of its own
+		}
 		m := byAddr[obj.GetMachine()]
 		if m == nil {
 			if len(order) == MaxViewMachines {
@@ -425,7 +428,9 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 	for _, pr := range v.Problems {
 		// What could not be read of the system components is said with
 		// them, not as the cluster's health.
-		if componentKinds[pr.GetWhat()] || pr.GetWhat() == content.WhatSettings {
+		// Nor what could not be read of the budgets: the upgrade targets
+		// say it as their budgets check.
+		if componentKinds[pr.GetWhat()] || pr.GetWhat() == content.WhatSettings || pr.GetWhat() == content.KindDrainHold {
 			continue
 		}
 		problems++
@@ -501,6 +506,12 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 
 	comps := ComponentsOf(v, o.Machines)
 	o.Components = &comps
+	addrs := make([]string, 0, len(order))
+	for _, m := range order {
+		addrs = append(addrs, m.addr)
+	}
+	holds := HoldsOf(clusterID, v, addrs)
+	o.Holds = &holds
 	set := SettingsOf(clusterID, v)
 	o.Settings = &set
 	facts := RewriteFactsOf(clusterID, v)

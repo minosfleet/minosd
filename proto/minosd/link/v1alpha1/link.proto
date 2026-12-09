@@ -366,6 +366,13 @@ message Session {
   // resume of one, in the reply of ApplyPoll. An agent runs an upgrade
   // request only when told this in its session.
   bool upgrade_requests = 13;
+
+  // The hub takes the pods disruption budgets hold now in a snapshot:
+  // objects and problems of the kind "kube/drain-hold", which only a manage
+  // agent whose account may list the budgets reads. A hub that does not
+  // say so refuses a chunk that holds one, and an agent sends them only
+  // when told this in its session.
+  bool drain_holds = 14;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
@@ -911,10 +918,12 @@ message UpgradeResume {
   // release, whose only pause is the one after the first worker): a resume
   // given for an earlier pause never lets a later step run.
   UpgradeStep next = 2;
-  // Only for a run paused for a held drain: pods of next's machine's holds
-  // a caller picked to delete when the machine is tried again, by UID; at
-  // most 32. The agent deletes a pod only when it is on that machine's node
-  // with that UID, with its own grace period, and evicts every other.
+  // Only for a run paused for a held drain: pods of the holds of the
+  // machines the run paused on (next's machine and the others it said
+  // drainHeld) a caller picked to delete when they are tried again, by
+  // UID; at most 32. The agent deletes a pod only when it is on the node of
+  // the machine it drains with that UID, with its own grace period, and
+  // evicts every other.
   repeated PodPick delete_pods = 3;
 }
 

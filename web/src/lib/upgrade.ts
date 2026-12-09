@@ -444,9 +444,11 @@ export function stepWords(s: Pick<UpgradeStep, "part">, name: string): string {
  * meanwhile, and what Continue runs. next is the step the agent named,
  * in words (stepWords); absent from an agent of an earlier release.
  */
-export function pausedWords(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "kind" | "pausedFor">, next: string | undefined, held?: string): string {
+export function pausedWords(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "kind" | "pausedFor">, next: string | undefined, held: string[] = [], since?: string): string {
   if (r.pausedFor === "drainHeld") {
-    return `Paused${held ? ` at ${held}` : ""}: a disruption budget held its drain; its node is uncordoned.`;
+    const at = held.length > 0 ? ` at ${held.join(", ")}` : "";
+    const its = held.length > 1 ? "their drains; their nodes are" : "its drain; its node is";
+    return `Paused${at}: a disruption budget held ${its} uncordoned.${since ? ` Paused for ${since}.` : ""}`;
   }
   if (!r.pauseAfterEachStep) {
     return "Paused after the first worker, as asked: Continue goes on with the workers.";

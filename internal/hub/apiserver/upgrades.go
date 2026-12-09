@@ -485,6 +485,9 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 			out.NextStep.MachineId = ptr(id)
 		}
 	}
+	if r.State == string(server.UpgradePaused) && r.PausedAt.Valid {
+		out.PausedAt = ptr(store.Time(r.PausedAt.Int64))
+	}
 	if r.State == string(server.UpgradePaused) && r.PausedFor.Valid {
 		out.PausedFor = ptr(server.UpgradePausedFor(r.PausedFor.String))
 	}
@@ -1043,11 +1046,12 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 			if err != nil {
 				return err
 			}
-			if detail, why := upgradePicksRefused(*r, c, picks); detail != "" {
+			on, detail, why := upgradePicksOn(*r, c, picks)
+			if detail != "" {
 				resp = server.ResumeUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, why))
 				return nil
 			}
-			if announces, err = s.keepPicks(ctx, q, r, picks, now); err != nil {
+			if announces, err = s.keepPicks(ctx, q, r, picks, on, now); err != nil {
 				return err
 			}
 		}
@@ -1057,6 +1061,7 @@ func (s *Server) ResumeUpgradeRequest(ctx context.Context, req server.ResumeUpgr
 		// pause after the first worker: that pause stays due.
 		pastFirst := r.Resumed || r.PausedFor.String != string(server.UpgradePausedForDrainHeld)
 		r.State, r.UpdatedAt, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradeRunning), store.Micros(now), true, pastFirst, false
+		r.PausedAt = sql.NullInt64{}
 		if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 			return err
 		}

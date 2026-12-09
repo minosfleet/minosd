@@ -676,6 +676,9 @@ type Session struct {
 	// KernelAndBoot says that the hub takes a machine's kernel release and
 	// boot time.
 	KernelAndBoot bool
+	// DrainHolds says that the hub takes the pods disruption budgets hold
+	// in a snapshot (the kind kube/drain-hold).
+	DrainHolds bool
 	// ApplyRequests says that the hub takes ApplyPoll and ApplyProgress.
 	// An agent asks them only of a hub that says so.
 	ApplyRequests bool
@@ -734,7 +737,7 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		return Session{}, ErrBusy
 	case *linkv1alpha1.HelloResponse_Session:
 		s := r.Session
-		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), ApplyRequests: s.GetApplyRequests(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests()}
+		out := Session{Epoch: s.GetEpoch(), Position: s.GetPosition(), HasPosition: s.Position != nil, Numbered: s.GetNumberedSnapshots(), Components: s.GetComponents(), Settings: s.GetSettings(), HostNames: s.GetHostNames(), EtcdMemberStatus: s.GetEtcdMemberStatus(), KernelAndBoot: s.GetKernelAndBoot(), DrainHolds: s.GetDrainHolds(), ApplyRequests: s.GetApplyRequests(), ApplyWait: s.GetApplyWait(), AgentUpdates: s.GetAgentUpdates(), UpgradeRequests: s.GetUpgradeRequests()}
 		switch s.GetResume() {
 		case linkv1alpha1.Resume_RESUME_SNAPSHOT:
 			out.Snapshot = true

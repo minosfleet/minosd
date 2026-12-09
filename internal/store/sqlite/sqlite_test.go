@@ -325,3 +325,62 @@ func TestTheKindMigrationKeepsUpgradeRequests(t *testing.T) {
 		return s
 	})
 }
+
+// The migration that adds the bell's upgradeHeld makes the notifications
+// table again: its rows stay, and the sequence goes on from where the old
+// table's stood, also when the newest rows went with their cluster, so that
+// no number is given twice (a read mark names one).
+func TestTheBellMigrationKeepsTheNotificationsAndTheirSequence(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	old, err := open(ctx, path, upTo(t, 37))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO clusters (id, name, etag, created_at, attachment_state) VALUES ('cl-1', 'one', 'e1', 1, 'connected'), ('cl-2', 'two', 'e2', 1, 'connected')`,
+		`INSERT INTO notifications (natural_key, at, cluster_id, kind, outcome, apply_request_id) VALUES
+			('a', 1, 'cl-1', 'applyEnded', 'succeeded', 'ar-1'), ('b', 2, 'cl-1', 'goodbye', NULL, NULL),
+			('c', 3, 'cl-2', 'disconnected', NULL, NULL), ('d', 4, 'cl-2', 'reconnected', NULL, NULL)`,
+		`DELETE FROM clusters WHERE id = 'cl-2'`,
+	} {
+		if _, err := old.write.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	var seq int64
+	if err := s.Write(ctx, func(q store.Queries) error {
+		rows, err := q.ListNotifications(ctx)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 2 || rows[1].Kind != store.NotificationApplyEnded || rows[1].ApplyRequestID.String != "ar-1" || rows[0].Seq != 2 {
+			t.Errorf("the rows kept: %+v", rows)
+		}
+		seq, err = q.InsertNotification(ctx, store.Notification{Key: "e", At: 5, ClusterID: "cl-1", Kind: store.NotificationUpgradeHeld,
+			UpgradeRequestID: sql.NullString{String: "up-1", Valid: true}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seq != 5 {
+		t.Errorf("the first number after the migration is %d, want 5: 3 and 4 were given before", seq)
+	}
+	if err := s.Write(ctx, func(q store.Queries) error {
+		_, err := q.InsertNotification(ctx, store.Notification{Key: "f", At: 6, ClusterID: "cl-1", Kind: store.NotificationUpgradeHeld})
+		return err
+	}); err == nil {
+		t.Error("an upgradeHeld without its request was kept")
+	}
+	if _, err := s.write.ExecContext(ctx, `UPDATE notifications SET at = 9`); err == nil {
+		t.Error("a notification was updated: the trigger did not come back")
+	}
+}

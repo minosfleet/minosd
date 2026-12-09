@@ -126,6 +126,19 @@ func TestTheHubTakesWhatTheAgentSends(t *testing.T) {
 				{Name: "many-images", Images: strings.Split(strings.Repeat("registry.k8s.io/x:v1,", 17)+"registry.k8s.io/x:v1", ","), Desired: 1, Ready: 1}},
 			more: true,
 		}
+		// The pods budgets hold, in and out of form, of a machine the pass
+		// names and of one it does not.
+		c.Holds = func(context.Context) ([]HeldNode, error) {
+			out := []HeldNode{{Addresses: []string{"10.99.0.1"}, Holds: []DrainHold{{Namespace: "x", Pod: "y", UID: holdUID, Budgets: []string{"z"}}}}}
+			for _, o := range []string{cp, w} {
+				out = append(out, HeldNode{Addresses: []string{"10.99.0.2", o}, Holds: []DrainHold{
+					{Namespace: "istio-system", Pod: "istiod-7d9f8-x2x", UID: holdUID, Budgets: []string{"istiod"}, Allowed: 0, CurrentHealthy: 1, DesiredHealthy: 1, Expected: 1, Always: true, ControllerKind: "Deployment", ControllerName: "istiod"},
+					{Namespace: "db", Pod: "pg-0", UID: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b02", Budgets: []string{"pg-a", "pg-b"}, Always: true},
+					{Namespace: "Not A Name", Pod: "p", UID: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b03", Budgets: []string{"b"}},
+				}})
+			}
+			return out, nil
+		}
 		snap, err := c.Collect(context.Background())
 		if err != nil {
 			t.Fatal(err)
@@ -134,7 +147,20 @@ func TestTheHubTakesWhatTheAgentSends(t *testing.T) {
 		for _, o := range snap.Objects {
 			kinds[o.Kind] = true
 		}
-		for _, k := range []string{KindStaticPod, KindKubeletStatus, KindEtcdStatus, KindDeployment, KindDaemonSet} {
+		for _, o := range snap.Objects {
+			if o.Kind == KindDrainHold && o.Machine == "10.99.0.1" {
+				t.Errorf("a hold of a machine the pass did not name was sent")
+			}
+		}
+		// That hold, and the one out of form, are not left out unsaid.
+		said := false
+		for _, p := range snap.Problems {
+			said = said || (p.What == KindDrainHold && p.Machine == "" && p.Code == ProblemRead)
+		}
+		if !said {
+			t.Errorf("holds left out with no problem: %+v", snap.Problems)
+		}
+		for _, k := range []string{KindStaticPod, KindKubeletStatus, KindEtcdStatus, KindDeployment, KindDaemonSet, KindDrainHold, KindDrainHoldsRead} {
 			if !kinds[k] {
 				t.Errorf("the snapshot has no object of the kind %s to hold against the hub", k)
 			}
@@ -146,6 +172,8 @@ func TestTheHubTakesWhatTheAgentSends(t *testing.T) {
 	})
 }
 
+const holdUID = "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01"
+
 // The names of the kinds are written down twice, here and where the hub
 // checks a chunk.
 func TestTheKindsAreTheHubsKinds(t *testing.T) {
@@ -154,6 +182,7 @@ func TestTheKindsAreTheHubsKinds(t *testing.T) {
 		KindMachineStatus: content.KindMachineStatus, KindService: content.KindService, KindEtcdMember: content.KindEtcdMember,
 		WhatConfig: content.WhatConfig, KindStaticPod: content.KindStaticPod, KindKubeletStatus: content.KindKubeletStatus,
 		KindEtcdStatus: content.KindEtcdStatus, KindDeployment: content.KindDeployment, KindDaemonSet: content.KindDaemonSet,
+		KindDrainHold: content.KindDrainHold, KindDrainHoldsRead: content.KindDrainHoldsRead,
 	} {
 		if mine != hubs {
 			t.Errorf("the agent says %q where the hub says %q", mine, hubs)

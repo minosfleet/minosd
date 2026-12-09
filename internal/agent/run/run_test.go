@@ -89,7 +89,9 @@ type scripted struct {
 	// kernelAndBoot is what the session says; sentPaths counts the fields
 	// sent, by kind and path.
 	kernelAndBoot bool
-	sentPaths     map[string]int
+	// drainHolds is what the session says of the holds in a snapshot.
+	drainHolds bool
+	sentPaths  map[string]int
 	// etcdFields counts the fields of etcd statuses sent, by path.
 	etcdFields map[string]int
 	// clearNames counts host names sent in clear.
@@ -285,7 +287,7 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 		}
 	}
 	s.epoch++
-	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
+	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, DrainHolds: s.drainHolds, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
 		UpgradeRequests: s.upgradeRequests && h.Upgrades}, nil
 }
 

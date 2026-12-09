@@ -85,7 +85,37 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 		u.cfg.Standby = &nodes.Standby{Client: client, Own: u.own}
 	}
 	u.address = func(ctx context.Context) (string, error) { return nodes.OwnAddress(ctx, client, u.own) }
+	if u.ownErr == nil {
+		u.holds = n.(*nodes.Nodes)
+	}
 	return u, nil
+}
+
+// ClusterHolds reads the pods disruption budgets hold now on every machine,
+// for the snapshot (observe.Collector.Holds); the observe build has no
+// such reader.
+func (u *upgrader) ClusterHolds(ctx context.Context) ([]observe.HeldNode, error) {
+	if u.holds == nil {
+		return nil, u.ownErr
+	}
+	by, err := u.holds.ClusterHolds(ctx)
+	if errors.Is(err, nodes.ErrBudgetsForbidden) {
+		return nil, observe.ErrHoldsDenied
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]observe.HeldNode, 0, len(by))
+	for _, n := range by {
+		o := observe.HeldNode{Addresses: n.Addresses}
+		for _, h := range n.Holds {
+			o.Holds = append(o.Holds, observe.DrainHold{Namespace: h.Namespace, Pod: h.Name, UID: h.UID, Budgets: h.Budgets,
+				Allowed: h.Allowed, CurrentHealthy: h.CurrentHealthy, DesiredHealthy: h.DesiredHealthy, Expected: h.Expected,
+				Always: h.Always, ControllerKind: h.ControllerKind, ControllerName: h.ControllerName})
+		}
+		out = append(out, o)
+	}
+	return out, nil
 }
 
 // apiServerOf is the read of a control plane's API server the command
@@ -183,6 +213,10 @@ type upgrader struct {
 	// one engine, which runs one request at a time.
 	mu     sync.Mutex
 	engine *upgrade.Engine
+
+	// holds reads the holds of the whole cluster for the snapshot; nil
+	// without the agent's own pod.
+	holds *nodes.Nodes
 }
 
 // Ready says whether the agent may say that it runs upgrade requests: its

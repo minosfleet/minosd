@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -226,45 +227,56 @@ func upgradeDeletionsView(dels []upgradePodDeletion) *[]server.UpgradePodDeletio
 	return &out
 }
 
-// upgradePicksRefused says why a resume's picks are refused for r: "" when
-// none is, or they are taken. Each pick must name, by namespace, pod and
-// UID, a pod of the holds of the machine r paused before for a held drain,
-// once; and the cluster's agent must have said, in its current session,
-// that it deletes picked pods.
-func upgradePicksRefused(r store.UpgradeRequest, c store.Cluster, picks []server.PodPick) (string, server.UpgradeConflict) {
+// upgradePicksOn says why a resume's picks are refused for r: "" when
+// none is, or they are taken, with the machine of each pick in the order of
+// picks. Each pick must name, by namespace, pod and UID, a pod of the holds
+// of a machine r paused on for a held drain (the machine it paused before,
+// and every other machine of its batch said drainHeld: the run tries them
+// all again at the resume), once; and the cluster's agent must have said,
+// in its current session, that it deletes picked pods.
+func upgradePicksOn(r store.UpgradeRequest, c store.Cluster, picks []server.PodPick) ([]string, string, server.UpgradeConflict) {
 	if len(picks) == 0 {
-		return "", ""
+		return nil, "", ""
 	}
 	if len(picks) > maxPicks {
-		return fmt.Sprintf("a resume picks at most %d pods", maxPicks), server.UpgradeConflictPodNotHeld
+		return nil, fmt.Sprintf("a resume picks at most %d pods", maxPicks), server.UpgradeConflictPodNotHeld
 	}
 	if !r.PausedFor.Valid || r.PausedFor.String != string(server.UpgradePausedForDrainHeld) || !r.NextMachine.Valid {
-		return "the request is not paused for a held drain: a resume picks no pod", server.UpgradeConflictPodNotHeld
+		return nil, "the request is not paused for a held drain: a resume picks no pod", server.UpgradeConflictPodNotHeld
 	}
 	if !r.SentEpoch.Valid || c.AgentUpgradesEpoch != r.SentEpoch.Int64 || c.AgentUpgradeDrainHoldsEpoch != r.SentEpoch.Int64 {
-		return "the cluster's agent has not said, in the session that runs the request, that it deletes picked pods (an agent of an earlier release, or one whose account may not delete pods): resume without picks, or delete the pods yourself", server.UpgradeConflictAgentCannotDeletePods
+		return nil, "the cluster's agent has not said, in the session that runs the request, that it deletes picked pods (an agent of an earlier release, or one whose account may not delete pods): resume without picks, or delete the pods yourself", server.UpgradeConflictAgentCannotDeletePods
 	}
 	var ms []upgradeMachine
 	if err := json.Unmarshal([]byte(r.Machines), &ms); err != nil {
-		return "the request's machines cannot be read", server.UpgradeConflictPodNotHeld
+		return nil, "the request's machines cannot be read", server.UpgradeConflictPodNotHeld
 	}
-	i := slices.IndexFunc(ms, func(m upgradeMachine) bool { return m.Machine == r.NextMachine.String })
-	if i < 0 {
-		return "the machine the request paused before has no holds", server.UpgradeConflictPodNotHeld
+	// The machines the pause holds: the one it paused before, and the
+	// others the agent said held with it.
+	var held []upgradeMachine
+	for _, m := range ms {
+		if m.Machine == r.NextMachine.String || m.Reason == "drainHeld" {
+			held = append(held, m)
+		}
 	}
+	on := make([]string, 0, len(picks))
 	seen := map[string]bool{}
 	for _, p := range picks {
 		if seen[p.PodUid] {
-			return "a pod is picked twice", server.UpgradeConflictPodNotHeld
+			return nil, "a pod is picked twice", server.UpgradeConflictPodNotHeld
 		}
 		seen[p.PodUid] = true
-		if !slices.ContainsFunc(ms[i].Holds, func(h upgradeHold) bool {
-			return h.Namespace == p.Namespace && h.Pod == p.Pod && h.PodUID == p.PodUid
-		}) {
-			return "pod " + quoteName(p.Namespace) + "/" + quoteName(p.Pod) + " with that UID is not among the pods the machine's budgets hold", server.UpgradeConflictPodNotHeld
+		i := slices.IndexFunc(held, func(m upgradeMachine) bool {
+			return slices.ContainsFunc(m.Holds, func(h upgradeHold) bool {
+				return h.Namespace == p.Namespace && h.Pod == p.Pod && h.PodUID == p.PodUid
+			})
+		})
+		if i < 0 {
+			return nil, "pod " + quoteName(p.Namespace) + "/" + quoteName(p.Pod) + " with that UID is not among the pods the budgets hold on the machines the request paused on", server.UpgradeConflictPodNotHeld
 		}
+		on = append(on, held[i].Machine)
 	}
-	return "", ""
+	return on, "", ""
 }
 
 // quoteName is a caller's name for a message, cut to its form's bound.
@@ -282,17 +294,19 @@ const auditPodDelete = "deleteHeldPod"
 // the same transaction. The deletions keep the newest maxPodDeletions. It
 // returns the functions that announce the entries once the transaction
 // committed.
-func (s *Server) keepPicks(ctx context.Context, q store.Queries, r *store.UpgradeRequest, picks []server.PodPick, now time.Time) ([]func(), error) {
+func (s *Server) keepPicks(ctx context.Context, q store.Queries, r *store.UpgradeRequest, picks []server.PodPick, on []string, now time.Time) ([]func(), error) {
 	dels, err := upgradeDeletionsOf(*r)
 	if err != nil {
 		return nil, err
 	}
+	if len(on) != len(picks) {
+		return nil, errors.New("upgrade: a pick without its machine")
+	}
 	kind, id := actorOf(ctx)
-	machine := r.NextMachine.String
 	keep := make([]upgradePick, 0, len(picks))
-	for _, p := range picks {
+	for i, p := range picks {
 		keep = append(keep, upgradePick{Namespace: p.Namespace, Pod: p.Pod, PodUID: p.PodUid})
-		dels = append(dels, upgradePodDeletion{Machine: machine, Namespace: p.Namespace, Pod: p.Pod, PodUID: p.PodUid,
+		dels = append(dels, upgradePodDeletion{Machine: on[i], Namespace: p.Namespace, Pod: p.Pod, PodUID: p.PodUid,
 			ByKind: kind, ByID: id.String, At: store.Micros(now)})
 	}
 	if len(dels) > maxPodDeletions {
@@ -312,8 +326,8 @@ func (s *Server) keepPicks(ctx context.Context, q store.Queries, r *store.Upgrad
 		return nil, nil
 	}
 	var announces []func()
-	for _, p := range picks {
-		why := p.Namespace + "/" + p.Pod + " on " + machine + " past its disruption budget"
+	for i, p := range picks {
+		why := p.Namespace + "/" + p.Pod + " on " + on[i] + " past its disruption budget"
 		if len(why) > 256 {
 			why = why[:256]
 		}

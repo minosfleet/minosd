@@ -52,6 +52,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -780,14 +781,23 @@ func (n *Nodes) holdsOf(ctx context.Context, pods []*corev1.Pod, refused bool) (
 	if err != nil {
 		return nil, listError(ctx, err)
 	}
+	out := judge(pdbs.Items, pods, refused)
+	if len(out) > upgrade.MaxHolds {
+		out = out[:upgrade.MaxHolds]
+	}
+	return out, nil
+}
+
+// judge is holdsOf on budgets already read.
+func judge(pdbs []policyv1.PodDisruptionBudget, pods []*corev1.Pod, refused bool) []upgrade.Hold {
 	var out []upgrade.Hold
 	for _, p := range pods {
 		if !refused && ignoresBudgets(p) {
 			continue
 		}
 		var match []*policyv1.PodDisruptionBudget
-		for i := range pdbs.Items {
-			b := &pdbs.Items[i]
+		for i := range pdbs {
+			b := &pdbs[i]
 			if b.Namespace != p.Namespace || b.Spec.Selector == nil {
 				continue
 			}
@@ -838,10 +848,131 @@ func (n *Nodes) holdsOf(ctx context.Context, pods []*corev1.Pod, refused bool) (
 		}
 		return out[i].Name < out[j].Name
 	})
-	if len(out) > upgrade.MaxHolds {
-		out = out[:upgrade.MaxHolds]
+	return out
+}
+
+// maxHoldPods is the most pods ClusterHolds reads, over every namespace
+// it lists: past it the reading fails (ErrTooManyPods).
+const maxHoldPods = 20_000
+
+// holdPage is how many pods one list call of ClusterHolds asks for.
+const holdPage = 500
+
+// ErrTooManyPods: the namespaces a budget may hold in had more pods than
+// one reading takes.
+var ErrTooManyPods = errors.New("nodes: too many pods under disruption budgets to read at once")
+
+// HeldNode is a node with the pods disruption budgets hold on it, by every
+// InternalIP of the node (a snapshot names its machine by one of them),
+// sorted; none when the node has none.
+type HeldNode struct {
+	Addresses []string
+	Holds     []upgrade.Hold
+}
+
+// ClusterHolds reads the pods disruption budgets hold now on every node, as
+// Holds reads one node, before any drain, sorted by node name; every hold of
+// a node, uncut. Only the pods of namespaces where a budget may hold one are
+// listed, in pages, and only what judging them needs is kept: a budget that
+// allows no disruption or was not observed at its generation, or two
+// budgets that may select one pod.
+func (n *Nodes) ClusterHolds(ctx context.Context) ([]HeldNode, error) {
+	pdbs, err := n.cfg.Client.PolicyV1().PodDisruptionBudgets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, listError(ctx, err)
+	}
+	count := map[string]int{}
+	may := map[string]bool{}
+	for i := range pdbs.Items {
+		b := &pdbs.Items[i]
+		count[b.Namespace]++
+		if b.Status.DisruptionsAllowed <= 0 || b.Status.ObservedGeneration < b.Generation || count[b.Namespace] > 1 {
+			may[b.Namespace] = true
+		}
+	}
+	if len(may) == 0 {
+		return nil, nil
+	}
+	nss := make([]string, 0, len(may))
+	for ns := range may {
+		nss = append(nss, ns)
+	}
+	sort.Strings(nss)
+	byNode := map[string][]*corev1.Pod{}
+	read := 0
+	for _, ns := range nss {
+		next := ""
+		for {
+			list, err := n.cfg.Client.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{Limit: holdPage, Continue: next})
+			if err != nil {
+				return nil, listError(ctx, err)
+			}
+			if read += len(list.Items); read > maxHoldPods {
+				return nil, ErrTooManyPods
+			}
+			for i := range list.Items {
+				p := &list.Items[i]
+				if p.Spec.NodeName == "" || n.kind(p) != evictable {
+					continue
+				}
+				byNode[p.Spec.NodeName] = append(byNode[p.Spec.NodeName], slim(p))
+			}
+			if next = list.Continue; next == "" {
+				break
+			}
+		}
+	}
+	held := map[string][]upgrade.Hold{}
+	for name, pods := range byNode {
+		if hs := judge(pdbs.Items, pods, false); len(hs) > 0 {
+			held[name] = hs
+		}
+	}
+	if len(held) == 0 {
+		return nil, nil
+	}
+	nodes, err := n.cfg.Client.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, readError(ctx, err)
+	}
+	addrs := map[string][]string{}
+	for i := range nodes.Items {
+		for _, a := range nodes.Items[i].Status.Addresses {
+			if a.Type != corev1.NodeInternalIP {
+				continue
+			}
+			if got, err := netip.ParseAddr(a.Address); err == nil && got.Zone() == "" {
+				addrs[nodes.Items[i].Name] = append(addrs[nodes.Items[i].Name], got.Unmap().String())
+			}
+		}
+	}
+	names := make([]string, 0, len(held))
+	for name := range held {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]HeldNode, 0, len(names))
+	for _, name := range names {
+		a := addrs[name]
+		sort.Strings(a)
+		out = append(out, HeldNode{Addresses: slices.Compact(a), Holds: held[name]})
 	}
 	return out, nil
+}
+
+// slim is what judging a pod reads of it, so that a reading of many pods
+// does not keep their specs: names, labels, owners, the mirror mark, its
+// phase and conditions, its node and whether it is being deleted.
+func slim(p *corev1.Pod) *corev1.Pod {
+	out := &corev1.Pod{}
+	out.Namespace, out.Name, out.UID, out.Labels, out.OwnerReferences = p.Namespace, p.Name, p.UID, p.Labels, p.OwnerReferences
+	out.DeletionTimestamp = p.DeletionTimestamp
+	if v, ok := p.Annotations[mirrorAnnotation]; ok {
+		out.Annotations = map[string]string{mirrorAnnotation: v}
+	}
+	out.Spec.NodeName = p.Spec.NodeName
+	out.Status.Phase, out.Status.Conditions = p.Status.Phase, p.Status.Conditions
+	return out
 }
 
 // ignoresBudgets: the Eviction API deletes such a pod whatever its budgets

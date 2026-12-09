@@ -398,7 +398,7 @@ model PodPick {
   podUid: string;
 }
 
-/** A pod a caller picked to delete past its budgets, on a machine the request paused before. */
+/** A pod a caller picked to delete past its budgets, on a machine the request paused on. */
 model UpgradePodDeletion {
   ...PodPick;
 
@@ -424,9 +424,10 @@ enum UpgradePausedFor {
   step,
 
   /**
-   * Before nextStep's machine, whose drain disruption budgets hold: its holds name the pods. The
-   * node is not cordoned while paused (the agent gave it back, or never cordoned it). A resume
-   * tries the machine again; it may name pods of its holds to delete past their budgets.
+   * Before nextStep's machine, whose drain disruption budgets hold: its holds name the pods. Other
+   * machines of its batch held as well are said drainHeld with their holds. No held node is cordoned
+   * while paused (the agent gave it back, or never cordoned it). A resume tries every held machine
+   * again; it may name pods of their holds to delete past their budgets.
    */
   drainHeld,
 }
@@ -628,6 +629,14 @@ model UpgradeRequest {
   /** Present while the request is paused, from an agent that says why. */
   @visibility(Lifecycle.Read)
   pausedFor?: UpgradePausedFor;
+
+  /**
+   * While the request is paused: since when, as the hub first took the agent's report of this pause.
+   * A paused request holds nothing in the cluster and has no time bound: it waits for a caller to
+   * resume or cancel it. Absent while it is not paused.
+   */
+  @visibility(Lifecycle.Read)
+  pausedAt?: utcDateTime;
 
   /**
    * The pods callers picked to delete past their budgets, in the order they were picked, newest 256.
@@ -984,9 +993,8 @@ enum UpgradeConflict {
   cancelRequested,
 
   /**
-   * The resume names a pod to delete that is not one of the holds of the machine the request paused
-   * before for them (pausedFor drainHeld), by namespace, name and UID, or the request is not paused
-   * so.
+   * The resume names a pod to delete that is not one of the holds of the machines the request paused
+   * on for them (pausedFor drainHeld), by namespace, name and UID, or the request is not paused so.
    */
   podNotHeld,
 
@@ -1001,9 +1009,10 @@ enum UpgradeConflict {
 /** What a caller may send with a resume. */
 model UpgradeResume {
   /**
-   * Pods of the holds of the machine the request paused before (pausedFor drainHeld) to delete past
-   * their disruption budgets when the machine is tried again, at this retry only; every other pod is
-   * evicted as before. Their controllers make them again; what they serve may stop until then.
+   * Pods of the holds of the machines the request paused on (pausedFor drainHeld: the machine it
+   * paused before and every other machine said drainHeld) to delete past their disruption budgets
+   * when those machines are tried again, at this retry only, each on its own machine; every other pod
+   * is evicted as before. Their controllers make them again; what they serve may stop until then.
    */
   @maxItems(32)
   deletePods?: PodPick[];
@@ -1104,8 +1113,8 @@ interface UpgradeRequests {
    * session is gone, a later session of the agent takes the request over, finishes a step it finds
    * begun and pauses again before the next one, so that the resume may have to be given again.
    * Any request that is not paused, or that a caller asked to cancel, gets 409 notPaused and stays as
-   * it is. A request paused for a held drain (pausedFor drainHeld) tries that machine again; the body
-   * may pick pods of its holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
+   * it is. A request paused for a held drain (pausedFor drainHeld) tries its held machines again; the body
+   * may pick pods of their holds to delete (409 podNotHeld for any other, agentCannotDeletePods for an
    * agent that does not delete); the picks are kept in podDeletions and the audit log.
    */
   @operationId("resumeUpgradeRequest")
@@ -1372,11 +1381,15 @@ enum UpgradeCheckReason {
   /**
    * budgets: disruption budgets hold pods now (budgetHolds names them): a request pauses before the
    * drain of each such machine until the budget lets the pod go or a caller picks the pod to
-   * delete. machines says how many machines.
+   * delete. machines says how many machines. When the agent could not read every machine, the list
+   * may not be all, and disruptionBudgets stays in notChecked.
    */
   budgetsHold,
 
-  /** budgets: the cluster's agent does not report budgets (an observe agent, or one of an earlier release). */
+  /**
+   * budgets: not known: the cluster's agent does not report budgets (an observe agent, or one of an
+   * earlier release), its last reading failed, or the view is of an earlier session of the agent.
+   */
   budgetsUnread,
 }
 
@@ -1525,7 +1538,7 @@ model UpgradeTargets {
   /**
    * The disruption budgets that hold a pod now, as the agent's last report read them; the same for
    * every version. warn with budgetsHold names them in budgetHolds; unknown with budgetsUnread when
-   * the agent does not report them.
+   * they are not known.
    */
   budgets: UpgradeCheck;
 

@@ -35,6 +35,7 @@ import {
   checkName,
   checkSays,
   checksLine,
+  checkWords,
   clusterBlock,
   DRAIN_MINUTES,
   failing,
@@ -59,6 +60,7 @@ import { ClusterFrame } from "../ui/ClusterFrame";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { PageHead } from "../ui/head";
 import { Alert } from "../ui/parts";
+import { HeldPods } from "./HeldPods";
 
 export default function ClusterUpgradeNew() {
   return <ClusterFrame>{(c) => <Wizard c={c} />}</ClusterFrame>;
@@ -207,7 +209,7 @@ function Steps({ c }: { c: Cluster }) {
           <>
             {step === "what" && <What c={c} h={h} kind={kind} pick={(k) => go("what", "", k)} next={() => go("version")} />}
             {step === "version" && <Version h={h} kind={kind} targets={targets} to={to} pick={(v) => go("version", v)} back={() => go("what")} next={() => go("checks")} />}
-            {step === "checks" && picked && targets.data && <Checks t={picked} all={targets.data} c={c} h={h} again={() => targets.refetch().then((r) => !r.isError)} back={() => go("version")} next={() => go("options")} />}
+            {step === "checks" && picked && targets.data && <Checks t={picked} all={targets.data} c={c} h={h} names={machines.hostnames} again={() => targets.refetch().then((r) => !r.isError)} back={() => go("version")} next={() => go("options")} />}
             {step === "options" && picked && <OptionsStep c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} set={setOpts} back={() => go("checks")} next={() => go("review")} />}
             {step === "review" && picked && <Review c={c} h={h} kind={kind} t={picked} machines={machines.machines} opts={opts} back={() => go("options")} />}
           </>
@@ -368,7 +370,7 @@ type Results = Record<string, string>;
 /** How long CHECKING stays on the rows at least, so that a quick read is still seen. */
 export const CHECKING_MS = 600;
 
-function Checks({ t, all, c, h, again, back, next }: { t: UpgradeTarget; all: UpgradeTargets; c: Cluster; again(): Promise<boolean>; back(): void; next(): void } & H) {
+function Checks({ t, all, c, h, names, again, back, next }: { t: UpgradeTarget; all: UpgradeTargets; c: Cluster; names: Map<string, string>; again(): Promise<boolean>; back(): void; next(): void } & H) {
   const kube = c.observed?.kubernetesVersion ?? "";
   const kind = all.kind;
   const bad = failing(t).length > 0;
@@ -424,6 +426,20 @@ function Checks({ t, all, c, h, again, back, next }: { t: UpgradeTarget; all: Up
               </tr>
             );
           })}
+          {all.budgets && (
+            <tr>
+              <td className={`res ${checking ? "run" : resultMark(all.budgets.result)[1]}`}>{checking ? "CHECKING" : resultMark(all.budgets.result)[0]}</td>
+              <th scope="row">Disruption budgets</th>
+              <td className="wrap">{checkWords(all.budgets, t.version)}</td>
+            </tr>
+          )}
+          {!checking && (all.budgetHolds?.length ?? 0) > 0 && (
+            <tr>
+              <td colSpan={3} className="held">
+                {all.budgetHolds?.map((m) => <HeldPods key={m.machine} machine={(m.machineId && names.get(m.machineId)) || m.machine} holds={m.holds} showMachine />)}
+              </td>
+            </tr>
+          )}
           {all.notChecked.map((k) => {
             const x = notCheckedRow(k);
             return (

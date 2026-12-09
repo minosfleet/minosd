@@ -15,7 +15,7 @@ import (
 // cluster and the newest store.NotificationsKept of the hub.
 func (a queries) InsertNotification(ctx context.Context, n store.Notification) (int64, error) {
 	seq, err := a.q.InsertNotification(ctx, db.InsertNotificationParams{NaturalKey: n.Key, At: n.At, ClusterID: n.ClusterID, Kind: n.Kind,
-		Outcome: n.Outcome, ApplyRequestID: n.ApplyRequestID})
+		Outcome: n.Outcome, ApplyRequestID: n.ApplyRequestID, UpgradeRequestID: n.UpgradeRequestID})
 	if errors.Is(err, sql.ErrNoRows) {
 		// ON CONFLICT DO NOTHING: another write recorded the same event.
 		return 0, nil
@@ -36,7 +36,7 @@ func (a queries) ListNotifications(ctx context.Context) ([]store.Notification, e
 	rows, err := a.q.ListNotifications(ctx)
 	return many(rows, err, func(r db.Notification) store.Notification {
 		return store.Notification{Seq: r.Seq, Key: r.NaturalKey, At: r.At, ClusterID: r.ClusterID, Kind: r.Kind, Outcome: r.Outcome,
-			ApplyRequestID: r.ApplyRequestID}
+			ApplyRequestID: r.ApplyRequestID, UpgradeRequestID: r.UpgradeRequestID}
 	})
 }
 

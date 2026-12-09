@@ -1105,6 +1105,8 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		if err != nil {
 			return false, false, unsaid, nil, err
 		}
+		// The same pause goes on: its time and its notification stay.
+		stillPaused := r.State == string(server.UpgradePaused) && r.PausedFor == pausedFor && r.NextMachine == nextMachine && r.NextPart == nextPart
 		r.PausedFor = pausedFor
 		samePause := (!r.NextMachine.Valid && !r.NextPart.Valid) || (r.NextMachine == nextMachine && r.NextPart == nextPart)
 		switch {
@@ -1126,6 +1128,16 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 			// a resume of that one still counts after it.
 			r.State, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradePaused), false, held && r.Resumed, false
 			r.NextMachine, r.NextPart, r.ResumePicks = nextMachine, nextPart, sql.NullString{}
+			if !stillPaused || !r.PausedAt.Valid {
+				r.PausedAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
+				if held {
+					// A pause nobody asked for, with no time bound: the bell
+					// says it, once per pause.
+					if err := notify(ctx, q, e.batch, upgradeHeldNotification(*r, now)); err != nil {
+						return false, false, unsaid, nil, err
+					}
+				}
+			}
 		}
 	default:
 		if r.State == string(server.UpgradePaused) {
@@ -1142,7 +1154,7 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 		// paused agent says paused again, and a caller resumes once more.
 		r.State, r.ResumeAsked = string(server.UpgradeRunning), false
 		r.NextMachine, r.NextPart = sql.NullString{}, sql.NullString{}
-		r.PausedFor, r.ResumePicks = sql.NullString{}, sql.NullString{}
+		r.PausedFor, r.ResumePicks, r.PausedAt = sql.NullString{}, sql.NullString{}, sql.NullInt64{}
 	}
 	if _, err := q.UpdateUpgradeRequest(ctx, *r); err != nil {
 		return false, false, unsaid, nil, err

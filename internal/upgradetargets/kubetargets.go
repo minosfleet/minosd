@@ -93,11 +93,10 @@ func runningOf(c Cluster) running {
 func KubernetesAnswer(clusterID string, l List, c Cluster) server.UpgradeTargets {
 	a := server.UpgradeTargets{
 		ClusterId: clusterID, Kind: server.UpgradeKindKubernetes, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
-		NotChecked: slices.Clone(KubeNotChecked),
-		// The agent does not report the budgets that hold a pod yet: the
-		// agent checks them before each machine and pauses on a hold.
-		Budgets: check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonBudgetsUnread),
 	}
+	var read bool
+	a.Budgets, a.BudgetHolds, read = BudgetsCheck(c)
+	a.NotChecked = notCheckedWith(KubeNotChecked, read)
 	a.Versions, a.Truncated = kubernetesTargets(l.Versions, c)
 	if !c.ObservedAt.IsZero() {
 		at := c.ObservedAt.UTC()

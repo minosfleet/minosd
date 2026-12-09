@@ -733,6 +733,12 @@ func ViewPublisher(log *slog.Logger, to func() events.Publisher) func(ctx contex
 		// hub that started again since does not know it and keeps the one
 		// shown before.
 		o.AgentVersion, o.AgentVersionSaid = p.AgentVersion, p.AgentVersionKnown
+		// The holds count only for the session that sent them: a view of
+		// an earlier session says nothing of the budgets (none sent is not
+		// none held).
+		if o.Holds != nil {
+			o.Holds.Epoch = p.Epoch
+		}
 		if err == nil {
 			err = apiserver.CheckObservation(o)
 		}
