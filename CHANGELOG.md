@@ -5,6 +5,13 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+## 0.2.0-alpha.10
+
+A pre-release that shows upgrades in a cluster's history as requests of
+their own, and leads the documentation with a quickstart on one machine.
+The contract's breaking-change check against 0.2.0-alpha.9 finds one
+accepted change: a new kind of history entry.
+
 ### Changes
 
 - History lists upgrade requests. The image changes an upgrade made (its
@@ -16,6 +23,9 @@ Each release upgrades in place from the previous one. Every version has
 - A quickstart (`docs/quickstart.md`): one clean Linux machine to a hub
   with a cluster attached, with Dex, Caddy and an optional test Talos
   cluster. The install guide now starts with one machine.
+- The install guide lists the ports the hub listens on and connects to,
+  and which must be open; the quickstart says which hosts entry a
+  computer needs when the hub's name is in no DNS.
 
 ### Fixes
 
@@ -26,6 +36,14 @@ Each release upgrades in place from the previous one. Every version has
   say CHECKING, then a line says when the hub was read and what changed,
   and a changed row is marked with what it was. The step says how old the
   agent's report is; the checks still come from that report.
+
+### Upgrade notes
+
+- No change to the hub's database. Upgrade the hub in place. The agent's
+  code is the same as in 0.2.0-alpha.9: updating it is optional.
+- `GET /clusters/{clusterId}/history` may answer an entry of kind
+  `upgrade`. An API client that refuses entry kinds it does not know must
+  be updated before the hub.
 
 ## 0.2.0-alpha.9
 
