@@ -288,3 +288,43 @@ func TestAHeldPauseKeepsTheFirstWorkersResume(t *testing.T) {
 		t.Fatalf("the takeover's offer: %v", o)
 	}
 }
+
+// A paused request taken over by a session that does not pause on held
+// drains: its end, the installed held machine ended drainBlocked where it
+// stood, is taken, and the request ends; any other move is still refused.
+func TestATakeoverWithoutHoldsMayEndTheHeldMachine(t *testing.T) {
+	f := newHeldFixture(t, true)
+	f.rev++
+	req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED,
+		Revision: f.rev, Next: stepNext, PausedFor: linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, Machines: []*linkv1alpha1.UpgradeMachineStep{
+			{Machine: stepMachine, ControlPlane: true, State: "installed", Reason: "drainHeld", FromVersion: "v1.14.6", Holds: []*linkv1alpha1.DrainHold{heldPod()}}}}
+	f.write(func(q store.Queries) error {
+		_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", req, f.clock)
+		return err
+	})
+	f.clock = f.clock.Add(UpgradeTakeoverQuiet + time.Minute)
+	f.noHolds = true
+	f.hello(true)
+	if o, _ := f.poll(); !o.GetTakeover() {
+		t.Fatalf("no takeover: %v", o)
+	}
+	end := func(state, reason string) error {
+		f.rev++
+		req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_ENDED,
+			Reason: "drainBlocked", Revision: f.rev, Machines: []*linkv1alpha1.UpgradeMachineStep{
+				{Machine: stepMachine, ControlPlane: true, State: state, Reason: reason, FromVersion: "v1.14.6"}}}
+		return f.db.Write(f.ctx, func(q store.Queries) error {
+			_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", req, f.clock)
+			return err
+		})
+	}
+	if err := end("rebooting", "cordonedByRun"); err == nil {
+		t.Fatal("a move other than drainBlocked was taken while paused")
+	}
+	if err := end("installedNotRebooted", "drainBlocked"); err != nil {
+		t.Fatalf("the held machine's end was refused: %v", err)
+	}
+	if v := f.view(); v.State != server.UpgradeFailed {
+		t.Fatalf("the request: %s", v.State)
+	}
+}

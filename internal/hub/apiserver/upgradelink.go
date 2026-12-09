@@ -781,17 +781,22 @@ func (u *UpgradeLink) HandedOver(ctx context.Context, q store.Queries, clusterID
 // A pending machine, or one the kept report did not name, may be found at
 // the version already (alreadyAt), be passed over by the run's end
 // (skipped), or, unnamed, be pending or not chosen: none of it changes it.
+// A machine the kept report said held (drainHeld) may end drainBlocked
+// where it stands: a session that does not pause on held drains ends it
+// so, untouched.
 func upgradePauseHeld(stored, steps []upgradeMachine) error {
 	for _, st := range steps {
-		was, named := string(server.MachineUpgradePending), false
+		was, wasWhy, named := string(server.MachineUpgradePending), "", false
 		if i := slices.IndexFunc(stored, func(m upgradeMachine) bool { return m.Machine == st.Machine }); i >= 0 {
-			was, named = stored[i].State, true
+			was, wasWhy, named = stored[i].State, stored[i].Reason, true
 		}
 		switch {
 		case st.State == was:
 		case !named && st.State == string(server.MachineUpgradeNotChosen):
 		case was == string(server.MachineUpgradePending) &&
 			(st.State == string(server.MachineUpgradeAlreadyAt) || st.State == string(server.MachineUpgradeSkipped)):
+		case wasWhy == "drainHeld" && st.Reason == "drainBlocked" &&
+			(st.State == string(server.MachineUpgradeInstalledNotRebooted) || st.State == string(server.MachineUpgradeFailed)):
 		default:
 			return upgradeRefusedReport("a machine that moved while the run is paused and nobody resumed it")
 		}

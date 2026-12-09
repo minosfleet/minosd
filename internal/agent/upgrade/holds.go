@@ -217,8 +217,8 @@ func (r *run) heldEnds(held []*entry, why Reason) {
 
 // heldPause pauses the run before the first of the machines holds
 // stopped, each said with its holds; true after the resume. A run that
-// cannot pause (another machine keeps something of the run, as for D167's
-// pauses) ends them drainBlocked, as before; a call-off ends them
+// cannot pause (another machine keeps something of the run, as for the
+// step mode's pauses) ends them drainBlocked, as before; a call-off ends them
 // canceled.
 func (r *run) heldPause(ctx context.Context, held []*entry) bool {
 	e := r.e
@@ -278,8 +278,8 @@ func (r *run) heldPause(ctx context.Context, held []*entry) bool {
 // changes on a machine until a person resumed. A run that does not pause
 // on held drains (its session did not say it, or its rights went) ends
 // those machines drainBlocked, untouched. With another machine in a step
-// the held machines run in their order instead: a hold met again ends the
-// run drainBlocked, which fails closed.
+// the held machines run in their order instead and are held again; the run
+// pauses on them once nothing is in a step, or ends them drainBlocked.
 func (r *run) heldTaken(ctx context.Context) bool {
 	var held []*entry
 	ended := false

@@ -44,9 +44,11 @@ type UpgradeControl struct {
 	// was taken by the hub in the run's session without stop; an error
 	// when the run was called off or fenced first.
 	Proceed, Taken func(context.Context) error
-	// Resume returns when the hub gave the resume of the run's pause,
-	// also one given before the run came to it; an error when the run was
-	// called off first. The pause is the one the last report (Paused)
+	// Resume returns when the hub gave the resume of the run's pause
+	// after it took the report of that pause; an error when the run was
+	// called off first. A resume given before is of an earlier pause and
+	// is dropped (the hub gives it again while the pause is the one it
+	// was given for). The pause is the one the last report (Paused)
 	// named: a resume that names another step is dropped, and while the
 	// run pauses after each step a resume must name it.
 	Resume func(context.Context) error
@@ -62,8 +64,8 @@ type UpgradeControl struct {
 	// also before its timer cut the fence.
 	Live func() bool
 	// Picks are the pods callers picked to delete past their disruption
-	// budgets, from the offer and from each resume the run used: the
-	// engine reads them when it tries a held machine again.
+	// budgets in the resume that ended the run's last pause, until the
+	// next one: the engine reads them when it tries a held machine again.
 	Picks func() []linkclient.PodPick
 	// HandOver returns once a report of the run made after the call began
 	// was taken by the hub without stop, as Proceed; from then on the run
@@ -349,11 +351,10 @@ func (r *upgradeRun) mark() uint64 {
 	return seq
 }
 
-// gotResume latches the hub's resume of the run's pause: a resume that
-// comes before the engine reaches its pause is kept for it, until the next
-// resume replaces it or the run enters a pause; one that comes while the
-// run is paused and before the hub took the report of that pause is
-// dropped.
+// gotResume latches the hub's resume of the run's pause, until the next
+// resume replaces it. One that comes while the run is paused and before
+// the hub took the report of that pause is dropped, and entering a pause
+// drops one latched before: either is of an earlier pause.
 func (r *upgradeRun) gotResume(next *linkclient.UpgradeStep, picks []linkclient.PodPick) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -401,7 +402,7 @@ func resumes(got, want *linkclient.UpgradeStep, steps bool) bool {
 }
 
 // waitResume returns once a resume of the pause the last report named was
-// given, also before the run came to it; a resume of another pause is used
+// given after the hub took that report; a resume of another pause is used
 // up and dropped. Each resume ends one pause.
 func (r *upgradeRun) waitResume(ctx context.Context) error {
 	for {
