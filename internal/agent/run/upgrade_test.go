@@ -726,6 +726,36 @@ func TestAResumeEndsOnlyThePauseItNames(t *testing.T) {
 	}
 }
 
+// The picks are those of the resume that ended the last pause: a plain
+// resume of the next pause picks nothing, also of what an earlier one
+// picked, and a resume of another pause brings none.
+func TestPicksLastUntilTheNextPause(t *testing.T) {
+	w1 := &linkclient.UpgradeStep{Machine: "10.5.0.4", Part: linkclient.StepImages}
+	cp2 := &linkclient.UpgradeStep{Machine: "10.5.0.3", Part: linkclient.StepImages}
+	r := &upgradeRun{resumeCh: make(chan struct{}), pauses: linkclient.PausesAsAsked}
+	r.last = linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradePaused, Next: w1}
+	istiod := linkclient.PodPick{Namespace: "istio-system", Name: "istiod-1", UID: "0000aaaa-0000-4000-8000-000000000001"}
+	wait := func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := r.waitResume(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.gotResume(cp2, []linkclient.PodPick{{Namespace: "default", Name: "web-1", UID: "0000aaaa-0000-4000-8000-000000000002"}})
+	r.gotResume(w1, []linkclient.PodPick{istiod, istiod})
+	wait()
+	if got := r.getPicks(); len(got) != 1 || got[0] != istiod {
+		t.Fatalf("the picks after the resume that picked: %v", got)
+	}
+	r.gotResume(w1, nil)
+	wait()
+	if got := r.getPicks(); len(got) != 0 {
+		t.Fatalf("a plain resume kept the earlier picks: %v", got)
+	}
+}
+
 // Where the run pauses is the hub's word: the offer's first, then the
 // answer to each report taken, which a Proceed that returned has heard; an
 // answer that says nothing keeps the last word.

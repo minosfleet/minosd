@@ -541,7 +541,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                           {holds.length > 0 && (
                             <tr className="heldrow">
                               <td colSpan={COLS}>
-                                <HeldPods key={r.nextStep?.machine} machine={shown} holds={holds} mayAct={canResume} busy={busy} onContinue={(picks) => void act("resume", picks)} />
+                                <HeldPods key={r.nextStep?.machine} machine={shown} holds={holds} mayAct={canResume} busy={busy} onDelete={(picks) => void act("resume", picks)} />
                               </td>
                             </tr>
                           )}

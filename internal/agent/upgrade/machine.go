@@ -64,6 +64,11 @@ func (r *run) execute(ctx context.Context) Report {
 	if r.req.Kind == KindKubernetes {
 		r.kubeTaken()
 	}
+	// A pause on held drains the session taken over reached, or was about
+	// to reach, comes before anything of this run.
+	if len(r.req.Last) > 0 && !r.heldTaken(ctx) {
+		return r.finish()
+	}
 	// A takeover: a machine the session taken over left in a step (a
 	// worker, a control plane, or a control plane in its kubelet's step)
 	// runs to its end first, whatever its place in the order, so that the
@@ -108,7 +113,7 @@ func (r *run) execute(ctx context.Context) Report {
 			later = append(later, en)
 			continue
 		}
-		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
+		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.settle(ctx, []*entry{en}) {
 			return r.finish()
 		}
 	}
@@ -162,7 +167,7 @@ func (r *run) execute(ctx context.Context) Report {
 		if !r.begin(ctx, group[0]) || !r.before(ctx, group[0]) {
 			return r.finish()
 		}
-		if !r.batch(ctx, group) {
+		if !r.settle(ctx, group) {
 			return r.finish()
 		}
 		at += len(group)
@@ -187,7 +192,7 @@ func (r *run) execute(ctx context.Context) Report {
 		case turnStop:
 			return r.finish()
 		}
-		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
+		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.settle(ctx, []*entry{en}) {
 			return r.finish()
 		}
 	}
@@ -315,7 +320,7 @@ func (r *run) inFlightFirst(ctx context.Context, list []*entry) ([]*entry, bool)
 			continue
 		}
 		r.e.cfg.Log.Info("agent: upgrade: a machine the earlier session left in a step goes first", "machine", en.addr)
-		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.machine(ctx, en) {
+		if !r.hold(ctx, en) || !r.begin(ctx, en) || !r.before(ctx, en) || !r.settle(ctx, []*entry{en}) {
 			return nil, false
 		}
 	}
@@ -470,8 +475,8 @@ func (r *run) holding() *entry {
 	for _, en := range r.entries {
 		s := en.step.State
 		switch {
-		case en.held:
-			// Paused, or waiting to pause, for its holds: nothing of the
+		case en.heldOut:
+			// Stopped by its holds, its node given back: nothing of the
 			// run is cordoned or in a step there.
 		case r.e.triedOn(en.addr) != nil,
 			en.uncordon && s != Done,
@@ -628,7 +633,7 @@ func (r *run) controlPlanes() []*entry {
 // false when one of them did not end done.
 func (r *run) batch(ctx context.Context, group []*entry) bool {
 	if len(group) == 1 {
-		return r.machine(ctx, group[0])
+		return r.machine(ctx, group[0]) || r.isHeld(group[0])
 	}
 	ok := make([]bool, len(group))
 	var wg sync.WaitGroup
@@ -643,7 +648,7 @@ func (r *run) batch(ctx context.Context, group []*entry) bool {
 					r.fail(en, Failed, ReasonUnexpected)
 				}
 			}()
-			ok[i] = r.machine(ctx, en)
+			ok[i] = r.machine(ctx, en) || r.isHeld(en)
 		}()
 	}
 	wg.Wait()
@@ -707,9 +712,13 @@ func (r *run) machine(ctx context.Context, en *entry) (ok bool) {
 	if r.req.Drain && r.state(en) == Pending && !r.clearHolds(ctx, en) {
 		return false
 	}
-	installed, ok := r.install(ctx, en)
-	if !installed {
-		return ok
+	// A machine this run installed, whose drain a hold stopped, is not
+	// installed again when it is tried after the pause.
+	if !(en.installedHere && r.state(en) == Installed) {
+		installed, ok := r.install(ctx, en)
+		if !installed {
+			return ok
+		}
 	}
 	if r.req.Drain && !r.drain(ctx, en) {
 		return false
@@ -819,6 +828,7 @@ func (r *run) install(ctx context.Context, en *entry) (reached, ok bool) {
 		return false, r.fail(en, Failed, ReasonInstallLost)
 	}
 	r.set(en, func(s *MachineStep) { s.State, s.InstalledDigest = Installed, en.inst.digest })
+	en.installedHere = true
 	return true, true
 }
 
@@ -959,10 +969,7 @@ func (r *run) drainOnce(ctx context.Context, en *entry) (ok, again bool) {
 	var held *DrainHeld
 	switch {
 	case errors.As(err, &held) && ctx.Err() == nil:
-		if !r.heldAfterCordon(ctx, en, held) {
-			return false, false
-		}
-		return false, true
+		return r.heldAfterCordon(ctx, en, held), false
 	case errors.Is(err, ErrDrainTimeout):
 		return r.giveUp(ctx, en, ReasonDrainBlocked), false
 	case err != nil && ctx.Err() != nil:

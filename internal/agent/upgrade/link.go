@@ -32,7 +32,7 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 	r.Resumed = o.Resumed
 	for _, s := range o.Last {
 		r.Last = append(r.Last, MachineStep{Machine: s.Machine, ControlPlane: s.ControlPlane, State: State(s.State), Reason: Reason(s.Reason),
-			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest, NodeUID: s.NodeUID})
+			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest, NodeUID: s.NodeUID, Holds: holdsFrom(s.Holds)})
 	}
 	return r
 }
@@ -88,6 +88,17 @@ func holdsOf(in []Hold) []linkclient.DrainHold {
 	var out []linkclient.DrainHold
 	for _, h := range in {
 		out = append(out, linkclient.DrainHold{Namespace: h.Namespace, Name: h.Name, UID: h.UID, Budgets: slices.Clone(h.Budgets),
+			Allowed: h.Allowed, CurrentHealthy: h.CurrentHealthy, DesiredHealthy: h.DesiredHealthy, Expected: h.Expected,
+			Always: h.Always, ControllerKind: h.ControllerKind, ControllerName: h.ControllerName})
+	}
+	return out
+}
+
+// holdsFrom are a takeover's last holds in the engine's form.
+func holdsFrom(in []linkclient.DrainHold) []Hold {
+	var out []Hold
+	for _, h := range in {
+		out = append(out, Hold{Namespace: h.Namespace, Name: h.Name, UID: h.UID, Budgets: slices.Clone(h.Budgets),
 			Allowed: h.Allowed, CurrentHealthy: h.CurrentHealthy, DesiredHealthy: h.DesiredHealthy, Expected: h.Expected,
 			Always: h.Always, ControllerKind: h.ControllerKind, ControllerName: h.ControllerName})
 	}

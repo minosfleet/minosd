@@ -4,25 +4,29 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 )
 
 // A drain disruption budgets hold.
 //
 // Before a machine's cordon (kind talos: before its install too) the run
 // reads the budgets over the pods of its node, as the Eviction API would
-// decide them now (Nodes.Holds). Pods a caller picked to delete past their
-// budgets do not count. A hold is said on the machine's step (drainHeld,
-// with the pods) and waited for, the node untouched, up to the request's
-// drain timeout; still held, the run pauses before the machine
-// (PausedForDrainHeld). A drain that the budgets still hold at its bound
-// gives the node back and pauses the same way. A resume tries the machine
-// again, its picks deleted instead of evicted. Without Request.DrainHolds
-// nothing is read before the cordon and a held drain ends the machine
-// drainBlocked, as before.
+// decide them now (Nodes.Holds). Pods a person picked at the last pause do
+// not count. A hold is said on the machine's step (drainHeld, with the
+// pods) and waited for, the node untouched, up to the request's drain
+// timeout; still held, the machine stops, held. A drain that the budgets
+// still hold at its bound gives the node back and stops it the same way.
+// Once every machine of its batch ended its step, the run pauses before
+// the held machines (PausedForDrainHeld); a resume tries them again, the
+// pods it picks deleted instead of evicted. Without Request.DrainHolds
+// nothing is read before the cordon, no pick is deleted, and a held drain
+// ends the machine drainBlocked, as before.
 
 // picked are the pods callers picked to delete, as the run reads them now.
 func (r *run) picked() []PodPick {
-	if r.ctl.Picks == nil {
+	// Only a run that pauses on held drains deletes: one whose rights were
+	// not confirmed deletes nothing, whatever it was given.
+	if !r.req.DrainHolds || r.ctl.Picks == nil {
 		return nil
 	}
 	return r.ctl.Picks()
@@ -60,16 +64,17 @@ func (r *run) heldState(en *entry) State {
 
 // clearHolds reads the budgets over the machine's pods before its cordon:
 // true once none holds a pod no pick names, or the read failed (the drain
-// itself then judges); a hold is waited for up to the request's drain
-// timeout, then paused on (heldPause), and read again after the resume.
-// false ends the machine (heldPause's).
+// itself then judges). A hold is waited for up to the request's drain
+// timeout with the node untouched; still held, the machine stops here,
+// held (heldOut): the run pauses on it once the machines of its batch
+// ended (settle). false also ends the machine when the run is called off.
 func (r *run) clearHolds(ctx context.Context, en *entry) bool {
 	if !r.req.DrainHolds {
 		return true
 	}
 	e := r.e
 	m := Machine{Address: en.addr, Hostname: en.hostname}
-	waitedSince, waited := e.cfg.Now(), false
+	var waitedSince time.Time
 	for {
 		if ctx.Err() != nil || !r.live() {
 			return r.heldEnd(en, ReasonCanceled)
@@ -86,35 +91,50 @@ func (r *run) clearHolds(ctx context.Context, en *entry) bool {
 			r.clearSaid(en)
 			return true
 		}
-		holds = unpicked(holds, r.picked())
-		if len(holds) == 0 {
-			if waited {
+		picks := r.picked()
+		if len(unpicked(holds, picks)) == 0 {
+			if !waitedSince.IsZero() {
 				e.cfg.Log.Info("agent: upgrade: the disruption budgets over the machine's pods no longer hold", "machine", en.addr)
 			}
 			r.clearSaid(en)
 			return true
 		}
-		state := r.heldState(en)
-		if !waited {
-			waited = true
+		if waitedSince.IsZero() {
 			waitedSince = e.cfg.Now()
 			e.cfg.Log.Info("agent: upgrade: disruption budgets hold pods of the machine's node; the run waits, the node untouched", "machine", en.addr,
-				"pods", holdNames(holds), "wait", r.req.DrainTimeout.String())
+				"pods", holdNames(unpicked(holds, picks)), "wait", r.req.DrainTimeout.String())
 		}
+		// Every pod held is said, the picked ones too: a pick lasts until
+		// the next pause, which shows what may be picked again.
+		state := r.heldState(en)
 		r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Holds = state, ReasonDrainHeld, holds })
-		// A session taken over paused here already: no second wait.
-		if en.takenHeld || e.cfg.Now().Sub(waitedSince) >= r.req.DrainTimeout {
-			en.takenHeld = false
-			if !r.heldPause(ctx, en, state) {
-				return false
-			}
-			waited = false
-			continue
+		if e.cfg.Now().Sub(waitedSince) >= r.req.DrainTimeout {
+			r.setHeld(en, true)
+			return false
 		}
 		if err := e.cfg.Sleep(ctx, min(e.cfg.HoldPoll, r.req.DrainTimeout-e.cfg.Now().Sub(waitedSince))); err != nil {
 			return r.heldEnd(en, ReasonCanceled)
 		}
 	}
+}
+
+// setHeld marks the machine stopped by its holds, or takes the mark off.
+func (r *run) setHeld(en *entry, held bool) {
+	r.mu.Lock()
+	en.heldOut = held
+	if held && r.req.Kind == KindKubernetes && en.cp {
+		// Its static pods and kube-proxy were moved and kept: its next
+		// step is its kubelet's.
+		en.imagesDone = true
+	}
+	r.mu.Unlock()
+}
+
+// isHeld says whether a hold stopped the machine.
+func (r *run) isHeld(en *entry) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return en.heldOut
 }
 
 // clearSaid takes the word drainHeld and the holds off the machine's step,
@@ -132,10 +152,10 @@ func (r *run) clearSaid(en *entry) {
 }
 
 // heldAfterCordon is a drain the budgets still held at its bound: the
-// node the run cordoned is given back and the run pauses before the
-// machine; true to try it again. A cordon the run cannot give back, or
-// keeps (cordonKept, nodeReplaced), or a run that does not pause on held
-// drains, ends the machine drainBlocked, its node cordoned, as before.
+// node the run cordoned is given back and the machine stops, held, as
+// before its cordon. A cordon the run cannot give back, or keeps
+// (cordonKept, nodeReplaced), or a run that does not pause on held drains,
+// ends the machine drainBlocked, its node cordoned, as before.
 func (r *run) heldAfterCordon(ctx context.Context, en *entry, held *DrainHeld) bool {
 	e := r.e
 	if !r.req.DrainHolds || en.kept != "" {
@@ -148,61 +168,82 @@ func (r *run) heldAfterCordon(ctx context.Context, en *entry, held *DrainHeld) b
 		}
 		en.uncordon, en.nodeUID = false, ""
 	}
-	holds := unpicked(held.Holds, r.picked())
-	e.cfg.Log.Warn("agent: upgrade: disruption budgets held the drain to its bound; the node was given back and the run pauses before the machine", "machine", en.addr,
-		"pods", holdNames(holds))
+	e.cfg.Log.Warn("agent: upgrade: disruption budgets held the drain to its bound; the node was given back", "machine", en.addr,
+		"pods", holdNames(held.Holds))
 	state := r.heldState(en)
-	r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Holds, s.NodeUID = state, ReasonDrainHeld, holds, "" })
-	return r.heldPause(ctx, en, state)
+	r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Holds, s.NodeUID = state, ReasonDrainHeld, held.Holds, "" })
+	r.setHeld(en, true)
+	return false
 }
 
-// heldPause pauses the run before the machine for its holds, said on its
-// step: once no other machine holds something of the run (the other
-// machines of its batch ended), as D167's pauses do; one machine at a time.
-// true after the resume; false ends the machine (canceled), or ends it
-// unexpected when another machine keeps something of the run.
-func (r *run) heldPause(ctx context.Context, en *entry, state State) bool {
-	e := r.e
-	r.heldMu.Lock()
-	defer r.heldMu.Unlock()
-	r.mu.Lock()
-	en.held = true
-	if r.req.Kind == KindKubernetes && en.cp {
-		// Its static pods and kube-proxy were moved and kept: its next
-		// step is its kubelet's.
-		en.imagesDone = true
-	}
-	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		en.held = false
-		r.mu.Unlock()
-	}()
-	// The other machines of a batch end first.
-	for r.holding() != nil {
-		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
-			return r.heldEnd(en, ReasonCanceled)
+// settle runs a group of machines (one, or a batch) and, while a hold
+// stopped some of them, pauses before the first of those and tries them
+// again: the pause comes once every machine of the group ended its step,
+// so that nothing is in flight or cordoned by the run while it is paused.
+// false stops the run.
+func (r *run) settle(ctx context.Context, group []*entry) bool {
+	ok := r.batch(ctx, group)
+	for {
+		var held []*entry
+		for _, en := range group {
+			if r.isHeld(en) {
+				held = append(held, en)
+			}
 		}
+		if len(held) == 0 {
+			return ok
+		}
+		if !ok {
+			// Another machine of the group did not end done: the run
+			// stops after it, and the held ones are not tried again.
+			r.heldEnds(held, ReasonDrainBlocked)
+			return false
+		}
+		if !r.heldPause(ctx, held) {
+			return false
+		}
+		group = held
+		ok = r.batch(ctx, group)
 	}
-	if r.failedOther(en) {
-		// Another machine of the batch did not end done: the run stops
-		// after it, and this one is not tried again.
-		return r.heldEnd(en, ReasonDrainBlocked)
+}
+
+// heldEnds ends machines a hold stopped, for why.
+func (r *run) heldEnds(held []*entry, why Reason) {
+	for _, en := range held {
+		r.setHeld(en, false)
+		r.heldEnd(en, why)
+	}
+}
+
+// heldPause pauses the run before the first of the machines holds
+// stopped, each said with its holds; true after the resume. A run that
+// cannot pause (another machine keeps something of the run, as for D167's
+// pauses) ends them drainBlocked, as before; a call-off ends them
+// canceled.
+func (r *run) heldPause(ctx context.Context, held []*entry) bool {
+	e := r.e
+	if who := r.holding(); who != nil {
+		e.cfg.Log.Error("agent: upgrade: the run cannot pause on a held drain: a machine is still in a step or keeps the run's cordon", "machine", who.addr)
+		r.heldEnds(held, ReasonDrainBlocked)
+		return false
 	}
 	if ctx.Err() == nil && r.ctl.Proceed != nil {
 		if err := r.ctl.Proceed(ctx); err != nil {
-			return r.heldEnd(en, ReasonCanceled)
+			r.heldEnds(held, ReasonCanceled)
+			return false
 		}
 	}
-	if ctx.Err() != nil {
-		return r.heldEnd(en, ReasonCanceled)
+	if ctx.Err() != nil || !r.live() {
+		r.heldEnds(held, ReasonCanceled)
+		return false
 	}
+	en := held[0]
 	r.mu.Lock()
 	r.phase, r.pausedFor = PhasePaused, PausedForDrainHeld
 	r.next = &Step{Machine: en.addr, Part: r.partOf(en)}
 	r.mu.Unlock()
 	r.report()
-	e.cfg.Log.Info("agent: upgrade: paused before the machine whose drain disruption budgets hold", "machine", en.addr, "state", string(state))
+	e.cfg.Log.Info("agent: upgrade: paused before the machine whose drain disruption budgets hold", "machine", en.addr, "held", len(held))
 	err := errors.New("no resume")
 	if r.ctl.Resume != nil {
 		err = r.ctl.Resume(ctx)
@@ -211,33 +252,55 @@ func (r *run) heldPause(ctx context.Context, en *entry, state State) bool {
 	r.phase, r.pausedFor, r.next = PhaseRunning, PausedForNone, nil
 	r.mu.Unlock()
 	if err != nil || ctx.Err() != nil {
-		return r.heldEnd(en, ReasonCanceled)
+		r.heldEnds(held, ReasonCanceled)
+		return false
+	}
+	for _, h := range held {
+		r.setHeld(h, false)
 	}
 	r.report()
-	e.cfg.Log.Info("agent: upgrade: the machine whose drain was held is tried again", "machine", en.addr, "podsPicked", len(r.picked()))
+	e.cfg.Log.Info("agent: upgrade: the machines whose drain was held are tried again", "machine", en.addr, "podsPicked", len(r.picked()))
 	if ctx.Err() == nil && r.ctl.Proceed != nil {
 		if err := r.ctl.Proceed(ctx); err != nil {
-			return r.heldEnd(en, ReasonCanceled)
+			r.heldEnds(held, ReasonCanceled)
+			return false
 		}
 	}
-	return ctx.Err() == nil || r.heldEnd(en, ReasonCanceled)
+	if ctx.Err() != nil {
+		r.heldEnds(held, ReasonCanceled)
+		return false
+	}
+	return true
 }
 
-// failedOther says whether another machine of the run ended neither done
-// nor at its version: the run stops after it.
-func (r *run) failedOther(en *entry) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, o := range r.entries {
-		if o == en {
-			continue
-		}
-		switch o.step.State {
-		case Failed, InstalledNotRebooted, RolledBackByTalos:
-			return true
+// heldTaken pauses a run taken over whose session paused, or was about
+// to pause, on held drains: before anything of the run, so that nothing
+// changes on a machine until a person resumed. Without another machine in
+// a step only; else the held machines run in their order and are waited
+// for again.
+func (r *run) heldTaken(ctx context.Context) bool {
+	var held []*entry
+	for _, en := range r.entries {
+		if en.takenHeld {
+			en.takenHeld = false
+			if r.req.DrainHolds && r.req.Drain {
+				held = append(held, en)
+			}
 		}
 	}
-	return false
+	if len(held) == 0 {
+		return true
+	}
+	for _, en := range held {
+		r.setHeld(en, true)
+	}
+	if r.holding() != nil {
+		for _, en := range held {
+			r.setHeld(en, false)
+		}
+		return true
+	}
+	return r.heldPause(ctx, held)
 }
 
 // heldEnd ends a machine the run waited or paused on, for why: one not

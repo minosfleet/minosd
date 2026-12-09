@@ -273,8 +273,9 @@ message HelloRequest {
   // UPGRADE_PAUSED_FOR_DRAIN_HELD) with the pods held
   // (UpgradeMachineStep.holds), its node given back, instead of ending it
   // drainBlocked; and the agent deletes the pods a resume picks
-  // (UpgradeResume.delete_pods, UpgradeOffer.delete_pods) when it tries the
-  // machine again. The hub takes picks only while the session whose Hello
+  // (UpgradeResume.delete_pods) when it tries the machine again, and only
+  // then: a pick lasts until the next pause, and a session that takes the
+  // request over is given none. The hub takes picks only while the session whose Hello
   // said it is the cluster's. The manage agent of this release says it when
   // its account may delete pods and list disruption budgets; the observe
   // agent never does. A hub that does not know the field ignores it.
@@ -858,11 +859,6 @@ message UpgradeOffer {
   // begun and pauses before the next one.
   UpgradePauses pauses = 16;
 
-  // The pods callers picked to delete past their budgets on machines not
-  // yet done (UpgradeResume.delete_pods kept by the hub), so that a session
-  // that takes the request over deletes them when it tries their machine.
-  // Only to a session whose Hello said upgrade_drain_holds.
-  repeated PodPick delete_pods = 17;
 }
 
 // How an upgrade request pauses, as a caller last set it.

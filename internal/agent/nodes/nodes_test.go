@@ -82,6 +82,8 @@ type cluster struct {
 	lingers map[string]int
 	// evictErr, when set, answers every eviction.
 	evictErr error
+	// deleted are the pods deletes asked for, once deletes() is set.
+	deleted *[]string
 }
 
 func newCluster(t *testing.T, objs ...runtime.Object) *cluster {

@@ -111,7 +111,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0103](0103-upgrade-targets.md) | Upgrade targets: the versions a request may name, with the hub's checks | 2026-12-04 | accepted, a kind added by 0111 |
 | [0104](0104-upgrade-engine.md) | The agent's Talos upgrade engine: the factory's signature checked in the agent, its own machine last | 2026-12-04 | accepted, amended by 0118, 0121 |
 | [0105](0105-upgrade-takeover.md) | Upgrade requests: a later session of the agent takes a run over | 2026-12-04 | accepted |
-| [0106](0106-upgrade-drain.md) | The drain of an upgrade: our own eviction loop on client-go, and a ClusterRole of the manage mode | 2026-12-04 | accepted |
+| [0106](0106-upgrade-drain.md) | The drain of an upgrade: our own eviction loop on client-go, and a ClusterRole of the manage mode | 2026-12-04 | accepted, amended by 0123 |
 | [0107](0107-upgrade-wiring.md) | The agent runs upgrade requests: said only with its rights, a reboot only after its report was taken, fenced before the hub's takeover | 2026-12-04 | accepted, amended by 0120 |
 | [0108](0108-upgrade-schematic.md) | The installer's schematic: the machine's own by default, the empty schematic for a stock amd64 machine, and an override of official extensions only that the owner acknowledges | 2026-12-04 | accepted |
 | [0109](0109-upgrade-reports-revision-and-node-uid.md) | Upgrade reports carry a number, a whole request's refusal word and the UID of the Node the run cordoned; the fence's timer has a generation | 2026-12-06 | accepted |
@@ -128,3 +128,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0120](0120-two-agent-pods.md) | The agent runs as two pods on one Lease, placed apart and on control planes first, with a rolling update and no disruption budget | 2026-12-07 | accepted, amended by 0121 |
 | [0121](0121-own-machine-handed-to-the-standby.md) | Before a step on its own machine the agent hands the upgrade request to its standby pod | 2026-12-07 | accepted |
 | [0122](0122-upgrades-in-the-history.md) | An upgrade request is an entry of the history, and the image changes it made are its own | 2026-12-08 | accepted |
+| [0123](0123-held-drain-pause-and-picked-pods.md) | A drain a disruption budget holds pauses the request on that machine; a person may pick pods to delete | 2026-12-09 | accepted |

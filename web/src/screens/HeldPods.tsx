@@ -1,6 +1,6 @@
 // The pods a disruption budget holds on the machine a paused upgrade waits
 // before: one box each, and the way to delete the picked ones past their
-// budgets when the machine is tried again. Under the machine's row, so that
+// budgets when the machine is tried again (Continue alone is the page's). Under the machine's row, so that
 // the pause is read where the machine is.
 
 import { useState } from "react";
@@ -21,7 +21,7 @@ function allowed(h: DrainHold): { n: string; why: string } {
   return { n, why: `${h.currentHealthy} healthy of ${h.desiredHealthy} kept` };
 }
 
-export function HeldPods(p: { machine: string; holds: DrainHold[]; mayAct: boolean; busy: boolean; onContinue(picks: PodPick[]): void }) {
+export function HeldPods(p: { machine: string; holds: DrainHold[]; mayAct: boolean; busy: boolean; onDelete(picks: PodPick[]): void }) {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState(false);
   // A pod no longer held (the agent read again) is no longer picked.
@@ -73,9 +73,6 @@ export function HeldPods(p: { machine: string; holds: DrainHold[]; mayAct: boole
       <p className="fhint">Fix the cause (a second replica) and Continue, or delete picked pods past their budgets: what they serve may be down until made again.</p>
       {p.mayAct && (
         <div className="acts">
-          <button type="button" className={picks.length ? "btn" : "btn primary"} disabled={p.busy} onClick={() => p.onContinue([])}>
-            Continue: try this machine again
-          </button>
           <button type="button" className="btn danger" disabled={p.busy || picks.length === 0} onClick={() => setAsking(true)}>
             {picks.length ? `Delete ${pods} and continue` : "Delete picked pods and continue"}
           </button>
@@ -91,7 +88,7 @@ export function HeldPods(p: { machine: string; holds: DrainHold[]; mayAct: boole
               </li>
             ))}
           </ul>
-          <p className="dim">Only these, only on this machine, only in this request; every other pod is evicted as before. The audit log records it under your name.</p>
+          <p className="dim">Only these, only on this machine, only at this try; every other pod is evicted as before. The audit log records it under your name.</p>
           <div className="acts">
             <button type="button" className="btn" data-focus onClick={() => setAsking(false)}>
               Back
@@ -102,7 +99,7 @@ export function HeldPods(p: { machine: string; holds: DrainHold[]; mayAct: boole
               disabled={p.busy}
               onClick={() => {
                 setAsking(false);
-                p.onContinue(picks);
+                p.onDelete(picks);
               }}
             >
               Delete {pods} and continue

@@ -712,7 +712,8 @@ describe("an upgrade's page", () => {
     const del = screen.getByRole("button", { name: "Delete picked pods and continue" }) as HTMLButtonElement;
     expect(del.disabled).toBe(true);
     // Continue alone tries the machine again and deletes nothing.
-    next("Continue: try this machine again");
+    expect(screen.queryByRole("button", { name: "Continue: try this machine again" })).toBeNull();
+    next("Continue: try alpha-w-1 again");
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`));
     expect(sent[0]?.body ?? {}).toEqual({});
     cleanup();

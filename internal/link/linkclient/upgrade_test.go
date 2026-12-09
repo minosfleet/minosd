@@ -234,6 +234,18 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 	if l := got.Upgrade.Last[0]; l.Machine != "10.5.0.3" || l.State != "rebooting" || l.FromVersion != "v1.13.12" || !l.Started.Equal(started) || !l.Ended.IsZero() || l.InstalledDigest == "" {
 		t.Errorf("the last step: %+v", l)
 	}
+	// A machine paused on a held drain carries its held pods.
+	hold := func() *linkv1alpha1.DrainHold {
+		return &linkv1alpha1.DrainHold{Namespace: "istio-system", Name: "istiod-1", Uid: "0000aaaa-0000-4000-8000-000000000001", Budgets: []string{"istiod"},
+			CurrentHealthy: 1, DesiredHealthy: 1, ExpectedPods: 1, Always: true, ControllerKind: "Deployment", ControllerName: "istiod"}
+	}
+	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Last[0].Holds = []*linkv1alpha1.DrainHold{hold()} })}).Poll(context.Background(), 1, "s1", true)
+	if err != nil || !ok || len(got.Upgrade.Last) != 1 || len(got.Upgrade.Last[0].Holds) != 1 {
+		t.Fatalf("a takeover with holds: %+v %v %v", got.Upgrade, ok, err)
+	}
+	if h := got.Upgrade.Last[0].Holds[0]; h.UID != "0000aaaa-0000-4000-8000-000000000001" || h.Budgets[0] != "istiod" || h.Expected != 1 || !h.Always || h.ControllerName != "istiod" {
+		t.Errorf("the hold: %+v", h)
+	}
 	// A takeover whose earlier session reported no machine: still one.
 	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Last, o.Resumed = nil, false })}).Poll(context.Background(), 1, "s1", true)
 	if err != nil || !ok || !got.Upgrade.Takeover || len(got.Upgrade.Last) != 0 {
@@ -252,6 +264,16 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 		"not a version":            edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.FromVersion = "1.13.12" }),
 		"not a digest":             edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.InstalledDigest = "sha512:ab" }),
 		"a time before the epoch":  edit(func(m *linkv1alpha1.UpgradeMachineStep) { m.StartedMicros = -1 }),
+		"a hold of no budget": edit(func(m *linkv1alpha1.UpgradeMachineStep) {
+			h := hold()
+			h.Budgets = nil
+			m.Holds = []*linkv1alpha1.DrainHold{h}
+		}),
+		"a hold's UID not one": edit(func(m *linkv1alpha1.UpgradeMachineStep) {
+			h := hold()
+			h.Uid = "pod-1"
+			m.Holds = []*linkv1alpha1.DrainHold{h}
+		}),
 	} {
 		if got, ok, err := clientOf(t, upgradeHub{resp: offer(e)}).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
 			t.Errorf("%s: taken: %+v %v %v", name, got.Upgrade, ok, err)

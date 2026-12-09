@@ -27,6 +27,14 @@ func TestTheRequestIsTheOffers(t *testing.T) {
 	if !r.valid() {
 		t.Error("the request of a valid offer is not valid")
 	}
+	// A machine paused on a held drain carries its held pods across.
+	hold := linkclient.DrainHold{Namespace: "istio-system", Name: "istiod-1", UID: "0000aaaa-0000-4000-8000-000000000001", Budgets: []string{"istiod"},
+		CurrentHealthy: 1, DesiredHealthy: 1, Expected: 1, Always: true, ControllerKind: "Deployment", ControllerName: "istiod"}
+	o.Last[0].Holds = []linkclient.DrainHold{hold}
+	if h := RequestOf(o).Last[0].Holds; len(h) != 1 || h[0].UID != hold.UID || h[0].Budgets[0] != "istiod" || h[0].Expected != 1 || !h[0].Always || h[0].ControllerName != "istiod" {
+		t.Errorf("the last step's holds: %+v", h)
+	}
+	o.Last[0].Holds = nil
 	o.Schematic, o.SchematicOverride = other, true
 	if r := RequestOf(o); r.Schematic != other || !r.SchematicOverride || !r.valid() {
 		t.Errorf("the named schematic: %+v", r)
