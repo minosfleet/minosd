@@ -859,6 +859,8 @@ message UpgradeOffer {
   // begun and pauses before the next one.
   UpgradePauses pauses = 16;
 
+  reserved 17;
+  reserved "delete_pods";
 }
 
 // How an upgrade request pauses, as a caller last set it.

@@ -1117,8 +1117,9 @@ func (u *UpgradeLink) Progress(ctx context.Context, q store.Queries, clusterID s
 			// Paused: a resume taken before (a late copy of a report from
 			// before the pause cleared ResumeAsked), or one given for another
 			// pause, no longer counts, and a takeover's pause is the agent's
-			// own again.
-			r.State, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradePaused), false, false, false
+			// own again. A pause on a held drain is not the first worker's:
+			// a resume of that one still counts after it.
+			r.State, r.ResumeAsked, r.Resumed, r.PauseHeld = string(server.UpgradePaused), false, held && r.Resumed, false
 			r.NextMachine, r.NextPart, r.ResumePicks = nextMachine, nextPart, sql.NullString{}
 		}
 	default:

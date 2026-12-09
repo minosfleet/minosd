@@ -176,6 +176,11 @@ type upgradeRun struct {
 	resumePicks []linkclient.PodPick
 	resumeGot   bool
 	resumeCh    chan struct{}
+	// pauseSeq is the seq of the report that entered the run's current
+	// pause: a resume given before the hub took it is a copy of one given
+	// for an earlier pause (the hub gives a resume on each poll until it
+	// takes a report that shows the run went on), and is dropped.
+	pauseSeq uint64
 	// picks are the pods picked to delete: those of the resume that ended
 	// the last pause, by UID, until the next pause ends. An offer's are
 	// not taken: a session that takes a request over deletes nothing a
@@ -189,10 +194,23 @@ type upgradeRun struct {
 func (r *upgradeRun) progress(p linkclient.UpgradeProgress) {
 	r.mu.Lock()
 	p.Machines = slices.Clone(p.Machines)
+	entered := p.Phase == linkclient.UpgradePaused && (r.last.Phase != linkclient.UpgradePaused || !sameStep(r.last.Next, p.Next))
 	r.last, r.has, r.changed = p, true, true
 	r.seq++
+	if entered {
+		r.pauseSeq = r.seq
+		r.resume, r.resumePicks, r.resumeGot = nil, nil, false
+	}
 	r.mu.Unlock()
 	r.poke()
+}
+
+// sameStep says whether two steps a pause names are the same.
+func sameStep(a, b *linkclient.UpgradeStep) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // poke wakes the reporter, without waiting.
@@ -333,10 +351,16 @@ func (r *upgradeRun) mark() uint64 {
 
 // gotResume latches the hub's resume of the run's pause: a resume that
 // comes before the engine reaches its pause is kept for it, until the next
-// resume replaces it.
+// resume replaces it or the run enters a pause; one that comes while the
+// run is paused and before the hub took the report of that pause is
+// dropped.
 func (r *upgradeRun) gotResume(next *linkclient.UpgradeStep, picks []linkclient.PodPick) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.last.Phase == linkclient.UpgradePaused && r.took < r.pauseSeq {
+		// Given before the hub took this pause: of an earlier one.
+		return
+	}
 	r.resume, r.resumePicks, r.resumeGot = next, picks, true
 	close(r.resumeCh)
 	r.resumeCh = make(chan struct{})

@@ -162,6 +162,33 @@ func TestATakeoverOfAnInstalledHeldMachineWaitsForTheResume(t *testing.T) {
 	}
 }
 
+// A takeover by a run that does not pause on held drains (its session did
+// not say it, or its rights went) ends the held machine drainBlocked,
+// untouched: it is neither installed again nor drained.
+func TestATakeoverWithoutHoldsEndsAHeldMachineUntouched(t *testing.T) {
+	c := newCluster(1, 2)
+	c.m("10.0.0.10").version = target
+	r := req()
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Installed, Reason: ReasonDrainHeld, FromVersion: from, InstalledDigest: digest, Holds: []Hold{held}},
+		{Machine: "10.0.1.11", State: Pending},
+	}
+	rep := engine(t, c, "10.0.1.11").Run(context.Background(), r, Control{Resume: func(context.Context) error {
+		t.Error("paused")
+		return nil
+	}})
+	if s := stepOf(rep, "10.0.1.10"); s.State != InstalledNotRebooted || s.Reason != ReasonDrainBlocked {
+		t.Errorf("the held one: %+v (%q, %v)", s, rep.End, states(rep))
+	}
+	if w := c.kindsOf("10.0.1.10"); len(w) != 0 {
+		t.Errorf("writes on the held one: %v", w)
+	}
+	if w := c.kindsOf("10.0.1.11"); len(w) != 0 {
+		t.Errorf("writes on the next one: %v", w)
+	}
+}
+
 // A Kubernetes takeover of a worker held pauses before any pull.
 func TestAKubernetesTakeoverOfAHeldWorkerWaitsForTheResume(t *testing.T) {
 	c := newKubeCluster(1, 1, k8sFrom)
