@@ -248,7 +248,10 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 	r := &server.ApplyRequest{
 		Id: s.nextID("ar"), ClusterId: req.ClusterId, IntentVersion: in.Version, State: server.ApplyPending,
 		RequestedBy: server.Actor{Kind: server.ActorKindAnonymous}, CreatedAt: now, UpdatedAt: now,
-		Machines: []server.MachineApplyProgress{},
+		Machines: []server.MachineApplyProgress{}, AcknowledgedWarnings: []server.ApplyWarning{},
+	}
+	if a := req.Body.AcknowledgedWarnings; a != nil {
+		r.AcknowledgedWarnings = append(r.AcknowledgedWarnings, *a...)
 	}
 	if chosen != nil {
 		r.MachineIds = &chosen

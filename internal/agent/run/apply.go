@@ -258,7 +258,7 @@ func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
 		var machines []linkclient.MachineStep
 		var refused string
 		if b, ok := a.cfg.Apply.(BatchApplier); ok {
-			machines, refused = b.ApplyBatched(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, offer.Acknowledged, run.progress, a.proceed(run))
+			machines, refused = b.ApplyBatched(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, livelist.Known(offer.Acknowledged), run.progress, a.proceed(run))
 		} else {
 			machines, refused = a.cfg.Apply.Apply(runCtx, in, chosen, run.progress, a.proceed(run))
 		}

@@ -50,6 +50,10 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
       return "An update of the agent is not finished: apply after it ends.";
     case "upgradeOpen":
       return "An upgrade of this cluster is not finished: cancel it, then apply.";
+    case "warningsNotAcknowledged":
+      return "The version's warnings changed: read them below, then apply.";
+    case "intentNotApplied":
+      return "The version changes a path the manage mode never changes: take it out of the intent.";
     default:
       return conflict ? `The hub refused it (${conflict}).` : "The hub refused it.";
   }

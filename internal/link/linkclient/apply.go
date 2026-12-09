@@ -3,10 +3,10 @@ package linkclient
 import (
 	"context"
 	"errors"
-	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"math"
 	"net/netip"
 	"regexp"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -35,10 +35,10 @@ type ApplyOffer struct {
 	// once after the first worker: machines, or a percentage of the chosen
 	// workers; at most one of them, each from 1 to MaxBatch.
 	BatchCount, BatchPercent int
-	// Acknowledged are the warnings the request acknowledged
-	// (acknowledgedWords): the words of livelist's list the offer named,
-	// each once.
-	Acknowledged []livelist.Word
+	// Acknowledged are the warnings the request acknowledged, as the
+	// offer names them, at most maxAcknowledged: the agent reads them as
+	// words of its own list (livelist.Known).
+	Acknowledged []string
 	// Update, when not nil, is an agent update instead of an apply
 	// request: every other field is empty.
 	Update *UpdateOffer
@@ -54,22 +54,14 @@ type ApplyOffer struct {
 // for: the list has fewer.
 const maxAcknowledged = 32
 
-// acknowledgedWords are the words of livelist's list an offer
-// acknowledged, each once, in the list's order. A word the agent does not
-// know is passed over (no change of the agent's carries it), and so is the
-// rest of an acknowledgement longer than maxAcknowledged: an offer can
-// only acknowledge too little.
-func acknowledgedWords(o *linkv1alpha1.ApplyOffer) []livelist.Word {
-	var cs []livelist.Class
-	for i, w := range o.GetAcknowledgedWarnings() {
-		if i >= maxAcknowledged {
-			break
-		}
-		if livelist.IsWord(w) {
-			cs = append(cs, livelist.Class{Words: []livelist.Word{livelist.Word(w)}})
-		}
+// acknowledgedWords are the first maxAcknowledged words an offer's
+// acknowledgement names: an offer can only acknowledge too little.
+func acknowledgedWords(o *linkv1alpha1.ApplyOffer) []string {
+	ws := o.GetAcknowledgedWarnings()
+	if len(ws) > maxAcknowledged {
+		ws = ws[:maxAcknowledged]
 	}
-	return livelist.Union(cs...)
+	return slices.Clone(ws)
 }
 
 // MaxBatch is the largest batch count and percentage an offer may carry.

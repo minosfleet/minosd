@@ -32,6 +32,15 @@ function VStat({ v }: { v: Validation }) {
   const lines = v.state === "done" ? [...v.result.validated] : [];
   const talos = lines.length ? `Talos ${lines.join(", ")}` : "";
   const notDone = v.state === "done" && v.result.notValidated.length ? ` Not checked for Talos ${v.result.notValidated.join(", ")}.` : "";
+  // What an apply through minosd would carry (mock-up E): said before Save, acknowledged at Apply.
+  const apply =
+    v.state !== "done"
+      ? ""
+      : v.result.neverApplied
+        ? ` The manage mode never changes ${plural(v.result.neverApplied, "path")} of it.`
+        : v.result.applyWarnings.length
+          ? ` Applying it warns: ${v.result.applyWarnings.join(", ")}.`
+          : "";
   return (
       <p className="vstat" role="status">
         {v.state === "checking" ? (
@@ -41,11 +50,13 @@ function VStat({ v }: { v: Validation }) {
             <span>
               {[v.result.errors ? plural(v.result.errors, "error") : "", v.result.warnings ? plural(v.result.warnings, "warning") : ""].filter(Boolean).join(", ")}
               {talos && ` for ${talos}`}. The hub&apos;s advice: each machine&apos;s Talos has the last word.{notDone}
+              {apply}
             </span>
           ) : (
             <span>
               {talos ? `Valid for ${talos}.` : "Not checked: the hub knows none of the cluster's Talos lines."}
               {notDone}
+              {apply}
             </span>
           )
         ) : v.state === "refused" ? (

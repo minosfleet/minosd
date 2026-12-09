@@ -105,6 +105,10 @@ export interface Checked {
   warnings: number;
   validated: string[];
   notValidated: string[];
+  /** The warnings an apply of the text would carry, on every line the hub knows, each once. */
+  applyWarnings: string[];
+  /** The paths of the text the manage mode never changes, on some line. */
+  neverApplied: number;
 }
 
 /** The problems of every Talos line, by their place in the text (problems with no line last), each said once per line of Talos. */
@@ -117,6 +121,8 @@ export function checked(v: IntentValidation): Checked {
     warnings: problems.filter((p) => p.severity !== "error").length,
     validated: v.lines.filter((l) => l.validated).map((l) => l.line),
     notValidated: v.lines.filter((l) => !l.validated).map((l) => l.line),
+    applyWarnings: [...new Set(v.lines.flatMap((l) => l.apply?.warnings ?? []))],
+    neverApplied: new Set(v.lines.flatMap((l) => (l.apply?.paths ?? []).filter((x) => x.notApplied).map((x) => `${x.document} ${x.path ?? ""}`))).size,
   };
 }
 
