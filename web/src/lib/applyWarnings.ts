@@ -1,0 +1,83 @@
+// The warnings an apply of the intent carries: what each word means, and
+// which of them a request must acknowledge on the Talos lines of the
+// machines it reaches (the intent's applyWarnings, per line). The hub holds
+// a request to exactly that set (409 warningsNotAcknowledged otherwise).
+
+import type { ApplyWarning, ApplyWarningPath, ApplyWarningsLine } from "../api/gen/minosd.schemas";
+
+/** What each warning means, in one sentence. */
+export const WARNING_WORDS: Record<ApplyWarning, string> = {
+  mayCutNetwork: "The network or firewall changes; if the machine stops answering, Talos takes the try back.",
+  renamesNode: "The node's name changes; a Node of the old name may stay.",
+  restartsKubelet: "The kubelet restarts.",
+  restartsContainerd: "containerd restarts.",
+  restartsControlPlanePods: "The control plane's static pods restart.",
+  nextBoot: "Kept now, in effect only after the next reboot.",
+  nextUpgrade: "Kept now, in effect only at the next Talos upgrade.",
+  nextEtcdStart: "Kept now, in effect only when etcd starts again.",
+  notUndone: "A revert does not take it back: remove it with talosctl.",
+  mayBlockImages: "Registries change: image pulls may fail.",
+  createdOnlyIfMissing: "A manifest Talos creates once: an existing object is not changed.",
+  noEffect: "Talos ignores it after install.",
+  notTriedByMinosd: "Not classified by minosd: Talos accepts it, nothing more is known.",
+};
+
+/** The Talos line ("1.14") of a version tag, or "". */
+export function lineOf(tag: string | undefined): string {
+  const m = /^v(\d+)\.(\d+)\./.exec(tag ?? "");
+  return m ? `${m[1]}.${m[2]}` : "";
+}
+
+export interface Needed {
+  /** The warnings to acknowledge, each once, in the order the hub lists them. */
+  words: ApplyWarning[];
+  /** The documents and paths of each warning, as "Document/path". */
+  paths: Map<ApplyWarning, string[]>;
+  /** The paths the manage mode never changes on those lines. */
+  notApplied: ApplyWarningPath[];
+}
+
+const ORDER = Object.keys(WARNING_WORDS) as ApplyWarning[];
+
+function where(p: ApplyWarningPath): string {
+  return p.path ? `${p.document} · ${p.path}` : p.document;
+}
+
+/** What a request must acknowledge on lines (null: every line of the read). */
+export function needed(read: readonly ApplyWarningsLine[] | undefined, lines: readonly string[] | null): Needed {
+  const words = new Set<ApplyWarning>();
+  const paths = new Map<ApplyWarning, string[]>();
+  const notApplied: ApplyWarningPath[] = [];
+  const seen = new Set<string>();
+  for (const l of read ?? []) {
+    if (lines && !lines.includes(l.line)) {
+      continue;
+    }
+    l.warnings.forEach((w) => words.add(w));
+    for (const p of l.paths) {
+      const at = where(p);
+      if (p.notApplied) {
+        if (!seen.has(at)) {
+          seen.add(at);
+          notApplied.push(p);
+        }
+        continue;
+      }
+      for (const w of p.warnings) {
+        const list = paths.get(w) ?? [];
+        if (!list.includes(at)) {
+          list.push(at);
+        }
+        paths.set(w, list);
+      }
+    }
+  }
+  return { words: ORDER.filter((w) => words.has(w)), paths, notApplied };
+}
+
+/** The words a 409 named, in the hub's order, as what to acknowledge. */
+export function fromProblem(words: readonly ApplyWarning[] | undefined): Needed {
+  return { words: ORDER.filter((w) => words?.includes(w)), paths: new Map(), notApplied: [] };
+}
+
+export { where as warningPath };

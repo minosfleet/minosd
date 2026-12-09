@@ -206,6 +206,73 @@ describe("applying the intent", () => {
     expect(screen.getByText("Asked: waiting for the agent")).toBeTruthy();
   });
 
+  it("names the version's warnings and applies only once they are read; the request acknowledges them", async () => {
+    current = {
+      ...intent,
+      applyWarnings: [
+        {
+          line: "1.14",
+          managed: true,
+          warnings: ["mayCutNetwork", "notUndone"],
+          paths: [
+            { document: "LinkConfig/ens3", path: "mtu", warnings: ["mayCutNetwork"], notApplied: false },
+            { document: "KernelModuleConfig/nbd", warnings: ["notUndone"], notApplied: false },
+          ],
+        },
+      ],
+    } as typeof intent;
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByText("Version 4 carries 2 warnings on these machines");
+    expect(screen.getByText(/LinkConfig\/ens3 · mtu/)).toBeTruthy();
+    const go = screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    answer = (s) => {
+      requests = [req({ id: "ar-9", acknowledgedWarnings: (s.body as { acknowledgedWarnings?: string[] }).acknowledgedWarnings ?? [] })];
+      return json(201, requests[0]);
+    };
+    fireEvent.click(screen.getByRole("checkbox", { name: "I have read these 2 warnings" }));
+    expect(go.disabled).toBe(false);
+    fireEvent.click(go);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({ intentVersion: 4, acknowledgedWarnings: ["mayCutNetwork", "notUndone"] });
+  });
+
+  it("offers no Apply for a version that changes what the manage mode never changes, and names the path", async () => {
+    current = {
+      ...intent,
+      applyWarnings: [{ line: "1.14", managed: true, warnings: [], paths: [{ document: "v1alpha1", path: "cluster.clusterName", warnings: [], notApplied: true }] }],
+    } as typeof intent;
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByText("The manage mode never changes 1 path of version 4");
+    expect(screen.getByText("v1alpha1 · cluster.clusterName")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("reads the warnings from the hub's refusal when the read had none, then applies with them", async () => {
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByRole("heading", { name: "Apply version 4?" });
+    answer = (s) => {
+      const ack = (s.body as { acknowledgedWarnings?: string[] }).acknowledgedWarnings;
+      if (!ack) {
+        return json(409, { title: "Conflict", status: 409, conflict: "warningsNotAcknowledged", warnings: ["restartsKubelet"] });
+      }
+      requests = [req({ id: "ar-9", acknowledgedWarnings: ack })];
+      return json(201, requests[0]);
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Apply version 4 to 3 machines" }));
+    await screen.findByText("Version 4 carries 1 warning on these machines");
+    fireEvent.click(screen.getByRole("checkbox", { name: "I have read this warning" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply version 4 to 3 machines" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.body).toEqual({ intentVersion: 4, acknowledgedWarnings: ["restartsKubelet"] });
+  });
+
   it("warns when a changed base goes to chosen machines only, and offers all of them", async () => {
     previous = "machine:\n  sysctls: {}\n";
     hub();

@@ -252,3 +252,21 @@ func TestUnionKeepsTheOrderOfTheWords(t *testing.T) {
 		t.Error("IsWord")
 	}
 }
+
+// An acknowledgement is read as known words, each once, in the list's
+// order; an unknown word is passed over.
+func TestKnownWords(t *testing.T) {
+	for _, c := range []struct {
+		in   []string
+		want []Word
+	}{
+		{nil, nil},
+		{[]string{"notUndone", "mayCutNetwork"}, []Word{MayCutNetwork, NotUndone}},
+		{[]string{"noEffect", "noEffect"}, []Word{NoEffect}},
+		{[]string{"rebootsTheWorld", "nextBoot"}, []Word{NextBoot}},
+	} {
+		if got := Known(c.in); !slices.Equal(got, c.want) {
+			t.Errorf("Known(%v) = %v, want %v", c.in, got, c.want)
+		}
+	}
+}

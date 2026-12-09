@@ -281,6 +281,8 @@ export const ApplyConflict = {
   ApplyConflictAgentCannotBatch: 'agentCannotBatch',
   ApplyConflictAgentUpdateOpen: 'agentUpdateOpen',
   ApplyConflictUpgradeOpen: 'upgradeOpen',
+  ApplyConflictWarningsNotAcknowledged: 'warningsNotAcknowledged',
+  ApplyConflictIntentNotApplied: 'intentNotApplied',
 } as const;
 
 /**
@@ -336,7 +338,56 @@ export const ApplyGate = {
   ApplyGateStaticPodNotRestarted: 'staticPodNotRestarted',
   ApplyGateKubernetesApiRefused: 'kubernetesApiRefused',
   ApplyGateNodeNotShown: 'nodeNotShown',
+  ApplyGateNewConnectionRefused: 'newConnectionRefused',
 } as const;
+
+/**
+ * One risk of applying a change to a running machine, of a closed list the hub and the agent share.
+ * A change that carries one goes only in a request that acknowledged it.
+ */
+export type ApplyWarning = typeof ApplyWarning[keyof typeof ApplyWarning];
+
+
+export const ApplyWarning = {
+  ApplyWarningMayCutNetwork: 'mayCutNetwork',
+  ApplyWarningRenamesNode: 'renamesNode',
+  ApplyWarningRestartsKubelet: 'restartsKubelet',
+  ApplyWarningRestartsContainerd: 'restartsContainerd',
+  ApplyWarningRestartsControlPlanePods: 'restartsControlPlanePods',
+  ApplyWarningNextBoot: 'nextBoot',
+  ApplyWarningNextUpgrade: 'nextUpgrade',
+  ApplyWarningNextEtcdStart: 'nextEtcdStart',
+  ApplyWarningNotUndone: 'notUndone',
+  ApplyWarningMayBlockImages: 'mayBlockImages',
+  ApplyWarningCreatedOnlyIfMissing: 'createdOnlyIfMissing',
+  ApplyWarningNoEffect: 'noEffect',
+  ApplyWarningNotTriedByMinosd: 'notTriedByMinosd',
+} as const;
+
+/**
+ * A path of the intent and what applying it means on one Talos line.
+ */
+export interface ApplyWarningPath {
+  /**
+     * The document, as the intent's paths name it: its kind, "kind/name" for a named document,
+     * "v1alpha1" for the machine configuration.
+     * @maxLength 256
+     */
+  document: string;
+  /**
+     * The field path in the document, as the intent's paths are written; absent for the document itself.
+     * @maxLength 1024
+     */
+  path?: string;
+  /**
+     * The warnings applying the path carries, in the list's order; empty when it is not applied.
+     * @maxItems 32
+     */
+  warnings: ApplyWarning[];
+  /** True when the manage mode never changes the path on this line: a request of it is refused. */
+  notApplied: boolean;
+  [key: string]: unknown;
+}
 
 /**
  * Problem details of a refused apply request or cancel (409): conflict says which rule refused it.
@@ -355,6 +406,16 @@ export interface ApplyProblem {
   /** An explanation specific to this occurrence. */
   detail?: string;
   conflict: ApplyConflict;
+  /**
+     * On warningsNotAcknowledged: the warnings the request must acknowledge, in the list's order.
+     * @maxItems 32
+     */
+  warnings?: ApplyWarning[];
+  /**
+     * On intentNotApplied: the paths the manage mode never changes, at most the first 100.
+     * @maxItems 100
+     */
+  notApplied?: ApplyWarningPath[];
   [key: string]: unknown;
 }
 
@@ -458,6 +519,7 @@ export const MachineApplyReason = {
   MachineApplyReasonControlPlanesUnhealthy: 'controlPlanesUnhealthy',
   MachineApplyReasonPreviousUnhealthy: 'previousUnhealthy',
   MachineApplyReasonLabelsUnknown: 'labelsUnknown',
+  MachineApplyReasonWarningNotAcknowledged: 'warningNotAcknowledged',
 } as const;
 
 /**
@@ -614,6 +676,11 @@ export interface ApplyRequest {
      * @pattern ^([1-9]|[1-4][0-9]|50)%?$
      */
   workersAtOnce?: string;
+  /**
+     * The warnings the request acknowledged, in the list's order; empty for none.
+     * @maxItems 32
+     */
+  readonly acknowledgedWarnings: readonly ApplyWarning[];
   readonly state: ApplyRequestState;
   /** Present when state is failed or canceled. */
   readonly reason?: ApplyRequestReason;
@@ -674,6 +741,15 @@ export interface ApplyRequestCreate {
      * @pattern ^([1-9]|[1-4][0-9]|50)%?$
      */
   workersAtOnce?: string;
+  /**
+     * The warnings the caller acknowledges, each once, in any order: exactly the warnings the version
+     * carries for the Talos lines of the machines the request reaches (the intent's applyWarnings), or
+     * the hub refuses the request (409 warningsNotAcknowledged, naming them). Absent: none. The agent
+     * judges each machine's change again and refuses a machine whose change carries a warning not
+     * named here.
+     * @maxItems 32
+     */
+  acknowledgedWarnings?: ApplyWarning[];
   [key: string]: unknown;
 }
 
@@ -705,6 +781,33 @@ export const ApplySetting = {
   report: 'report',
   onRequest: 'onRequest',
 } as const;
+
+/**
+ * A Talos line: the major and minor version, such as "1.14".
+ * @pattern ^[0-9]{1,3}\.[0-9]{1,3}$
+ */
+export type TalosLine = string;
+
+/**
+ * What applying a text means on one Talos line.
+ */
+export interface ApplyWarningsLine {
+  line: TalosLine;
+  /** False when the manage mode does not manage this line: nothing of the text is applied there. */
+  managed: boolean;
+  /**
+     * The warnings a request of machines of this line acknowledges, in the list's order.
+     * @maxItems 32
+     */
+  warnings: ApplyWarning[];
+  /**
+     * The paths that carry a warning or are not applied, in the order of the text (the intent's text,
+     * then its layers), at most the first 100; the paths applied without a word are not listed.
+     * @maxItems 100
+     */
+  paths: ApplyWarningPath[];
+  [key: string]: unknown;
+}
 
 export type AttachLinkState = typeof AttachLinkState[keyof typeof AttachLinkState];
 
@@ -1685,6 +1788,14 @@ export interface ClusterIntent {
      * @maxItems 100
      */
   readonly refused?: readonly IntentRefusedPart[];
+  /**
+     * What applying the intent (its text and every layer) means through the manage mode, per Talos line
+     * of the cluster's machines, in ascending order: the warnings an apply request acknowledges and the
+     * paths never applied. Computed at each read, never stored; absent when the hub refuses the stored
+     * intent, and for a viewer.
+     * @maxItems 8
+     */
+  readonly applyWarnings?: readonly ApplyWarningsLine[];
   /**
      * The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
      * revert of an apply writes them (revertClusterIntent); no client sends one, and a text that holds
@@ -3027,12 +3138,6 @@ export interface IntentFormatRefusal {
 }
 
 /**
- * A Talos line: the major and minor version, such as "1.14".
- * @pattern ^[0-9]{1,3}\.[0-9]{1,3}$
- */
-export type TalosLine = string;
-
-/**
  * How much a problem of a validation weighs.
  */
 export type IntentValidationSeverity = typeof IntentValidationSeverity[keyof typeof IntentValidationSeverity];
@@ -3109,6 +3214,11 @@ export interface IntentValidationLine {
      * @maxItems 100
      */
   problems: IntentValidationProblem[];
+  /**
+     * What applying the text means on this line through the manage mode: its warnings and the paths
+     * never applied. Present when validated is true.
+     */
+  apply?: ApplyWarningsLine;
   [key: string]: unknown;
 }
 

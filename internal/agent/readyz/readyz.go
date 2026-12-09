@@ -230,3 +230,15 @@ func classOf(ctx context.Context, err error) string {
 	}
 	return ClassUnreachable
 }
+
+// Dial opens a TCP connection to a machine's port and closes it at once:
+// nothing is written to it. The apply engine's gates ask it after a try,
+// to tell that a firewall change still lets new connections in.
+func Dial(ctx context.Context, addr string, port int) error {
+	var d net.Dialer
+	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(addr, strconv.Itoa(port)))
+	if err != nil {
+		return err
+	}
+	return c.Close()
+}

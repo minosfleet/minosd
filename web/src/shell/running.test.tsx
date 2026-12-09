@@ -14,6 +14,7 @@ function request(id: string, clusterId: string, intentVersion: number, state: Ap
     intentVersion,
     state,
     cancelRequested: false,
+    acknowledgedWarnings: [],
     requestedBy: { kind: "user" },
     createdAt: "2026-12-02T12:00:00Z",
     updatedAt: "2026-12-02T12:00:00Z",

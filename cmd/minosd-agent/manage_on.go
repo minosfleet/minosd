@@ -5,9 +5,7 @@ package main
 import (
 	"context"
 	"log/slog"
-	"net"
 	"os"
-	"strconv"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -15,6 +13,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agent/readyz"
 	"github.com/minosfleet/minosd/internal/agent/run"
 )
 
@@ -100,21 +99,10 @@ func engineConfig(pod func() (enginePod, error), log *slog.Logger) (apply.Config
 		// (readyz, the gates), after its Node is read as a control plane's.
 		APIServer:   api,
 		Roles:       p.roles,
-		Dial:        dialAndClose,
+		Dial:        readyz.Dial,
 		Log:         log,
 		MaxMachines: run.MaxMachines,
 	}, nil
-}
-
-// dialAndClose opens a TCP connection to a machine's port and closes it at
-// once: nothing is written to it (the engine's gate of a new connection).
-func dialAndClose(ctx context.Context, addr string, port int) error {
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(addr, strconv.Itoa(port)))
-	if err != nil {
-		return err
-	}
-	return c.Close()
 }
 
 // requestsOf is the engine of cfg, or err.

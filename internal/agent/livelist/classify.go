@@ -338,3 +338,15 @@ func Union(classes ...Class) []Word {
 
 // IsWord says whether s is a word of the closed list.
 func IsWord(s string) bool { return slices.Contains(Words, Word(s)) }
+
+// Known are the words of ws this list holds, each once, in the list's
+// order; any other is passed over (no change of this agent carries it).
+func Known(ws []string) []Word {
+	var cs []Class
+	for _, w := range ws {
+		if IsWord(w) {
+			cs = append(cs, Class{Words: []Word{Word(w)}})
+		}
+	}
+	return Union(cs...)
+}

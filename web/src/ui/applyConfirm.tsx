@@ -11,8 +11,9 @@ import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVersionQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
-import type { ApplyConflict, ApplyCreateProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
+import type { ApplyConflict, ApplyCreateProblem, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
+import { fromProblem, lineOf, needed, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
 import { conflictOf, useApplyList, useRefresh } from "./applyList";
 import { plural, utc } from "../lib/format";
 import { Icon } from "../shell/icons";
@@ -110,13 +111,24 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const before = useQuery({ ...getGetClusterIntentVersionQueryOptions(c.id, version - 1), enabled: pick && version > 1 });
   const baseChanged = pick && before.isSuccess && (before.data.patches ?? "") !== (intent.patches ?? "");
   const others = total - picked.length;
+  // What the request must acknowledge on the lines of its machines (mock-up A of the warnings):
+  // from the intent's read, or from the hub's 409 for the same choice when the read had none.
+  const lines = pick ? picked.map((x) => lineOf(x.versions.talos)).filter(Boolean) : null;
+  const choiceOf = (ids?: string[]) => `${version}:${atOnce}:${ids?.join(",") ?? ""}`;
+  const current = choiceOf(pick ? picked.map((x) => x.id) : undefined);
+  const [fromHub, setFromHub] = useState<{ choice: string; need: Needed } | null>(null);
+  const need = fromHub?.choice === current ? fromHub.need : needed(intent.applyWarnings, lines);
+  const needKey = need.words.join(",");
+  const [ack, setAck] = useState("");
+  const acked = needKey === "" || ack === needKey;
+  const stop = need.notApplied.length > 0 || !acked;
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
   const start = async () => {
-    if (busy || (pick && picked.length === 0)) {
+    if (busy || (pick && picked.length === 0) || stop) {
       return;
     }
     const ids = pick ? picked.map((x) => x.id) : undefined;
-    const choice = `${version}:${atOnce}:${ids?.join(",") ?? ""}`;
+    const choice = `${choiceOf(ids)}:${needKey}`;
     let key = keys.current.get(choice);
     if (!key) {
       key = crypto.randomUUID();
@@ -127,7 +139,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     try {
       const r = await createApplyRequest(
         c.id,
-        { intentVersion: version, ...(ids ? { machineIds: ids } : {}), ...(atOnce === "1" ? {} : { workersAtOnce: atOnce }) },
+        { intentVersion: version, ...(ids ? { machineIds: ids } : {}), ...(atOnce === "1" ? {} : { workersAtOnce: atOnce }), ...(need.words.length ? { acknowledgedWarnings: need.words } : {}) },
         { headers: { "Idempotency-Key": key } },
       );
       client.setQueryData(getGetApplyRequestQueryKey(c.id, r.id), r);
@@ -140,6 +152,10 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
       const gone = e instanceof ApiError && e.status === 422 && Boolean((e.problem as ApplyCreateProblem | undefined)?.rule);
       if (gone) {
         void listed.refetch();
+      }
+      if (conflict === "warningsNotAcknowledged") {
+        setFromHub({ choice: choiceOf(ids), need: fromProblem((e as ApiError).problem && ((e as ApiError).problem as ApplyProblem).warnings) });
+        setAck("");
       }
       setRefused({ conflict: conflict ?? "", asked: version, text: gone ? CHOSEN_GONE : conflict === undefined ? failure(e) : "" });
       await refresh();
@@ -229,9 +245,46 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         </div>
         <ul className="plan">
           <li>Each machine gets the change in Talos&apos;s try mode. It keeps it only if it passes its checks within its window: {WINDOW}. Otherwise Talos takes it back.</li>
-          <li>Checks: the node answers, its kubelet Ready; on a control plane also etcd and the API server.</li>
+          <li>Checks: the node answers, its kubelet Ready, new connections reach Talos and the kubelet; on a control plane also etcd and the API server.</li>
           <li>A machine not kept stops every later batch; so do Cancel, a new intent version and 2 min without the hub.</li>
         </ul>
+        {need.notApplied.length > 0 ? (
+          <Alert tone="err" title={`The manage mode never changes ${plural(need.notApplied.length, "path")} of version ${version}`}>
+            <ul className="plan">
+              {need.notApplied.slice(0, 5).map((x) => (
+                <li key={warningPath(x)} className="mono">
+                  {warningPath(x)}
+                </li>
+              ))}
+            </ul>
+            <p>The cluster&apos;s authorities, keys and identity change only with talosctl. Take these out of the intent to apply the rest.</p>
+          </Alert>
+        ) : (
+          need.words.length > 0 && (
+            <Alert tone="warn" title={`Version ${version} carries ${plural(need.words.length, "warning")} on these machines`}>
+              <ul className="plan">
+                {need.words.map((w) => {
+                  const at = need.paths.get(w) ?? [];
+                  return (
+                    <li key={w}>
+                      <code>{w}</code> {WARNING_WORDS[w]}
+                      {at.length > 0 && (
+                        <span className="mono dim">
+                          {" "}
+                          {at.slice(0, 3).join(", ")}
+                          {at.length > 3 && ` and ${at.length - 3} more`}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <label className="ck">
+                <input type="checkbox" checked={ack === needKey} onChange={(e) => setAck(e.target.checked ? needKey : "")} />I have read {need.words.length === 1 ? "this warning" : `these ${need.words.length} warnings`}
+              </label>
+            </Alert>
+          )
+        )}
         {baseChanged && picked.length > 0 && others > 0 && (
           <Alert tone="warn">
             <p>
@@ -263,7 +316,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         <button type="button" className="btn" onClick={() => p.onClose(true)}>
           Back
         </button>
-        <button type="button" className="btn primary" disabled={busy || (pick && count === 0)} onClick={() => void start()}>
+        <button type="button" className="btn primary" disabled={busy || (pick && count === 0) || stop} onClick={() => void start()}>
           <Icon name="play" />
           Apply version {version} to {plural(count, "machine")}
         </button>
