@@ -426,7 +426,8 @@ function Checks({ t, all, c, h, names, again, back, next }: { t: UpgradeTarget; 
               </tr>
             );
           })}
-          {all.budgets && (
+          {/* Not reported: the agent's row below says the budgets. */}
+          {all.budgets && all.budgets.reason !== "budgetsUnread" && (
             <tr>
               <td className={`res ${checking ? "run" : resultMark(all.budgets.result)[1]}`}>{checking ? "CHECKING" : resultMark(all.budgets.result)[0]}</td>
               <th scope="row">Disruption budgets</th>
