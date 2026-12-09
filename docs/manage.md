@@ -145,29 +145,28 @@ setting `apply` at `onRequest`. The console shows both as the
 
 An apply never reboots. It may be limited to chosen machines.
 
-**What it may change.** Every patch Talos accepts, except secrets and
-the cluster's identity (CAs, tokens, `machine.type`, service-account and
-encryption keys, the agent's own access, SideroLink), arguments Talos sets
-itself and arguments that would cut you or the agent off. On Talos 1.13
-the fields Talos changes only at boot are refused. Each changed path
-carries warnings; the console shows them before Apply and the request
-must acknowledge them (`acknowledgedWarnings`), or the hub answers 409.
-It manages Talos 1.13 and 1.14.
+**What it may change.** Every patch Talos accepts, except secrets, the
+cluster's identity (CAs, tokens, `machine.type`, the agent's own access,
+SideroLink), arguments Talos sets itself and arguments that would cut you
+or the agent off; on Talos 1.13 also fields it changes only at boot. Each
+changed path carries warnings, which a request must acknowledge
+(`acknowledgedWarnings`) or the hub answers 409. It manages Talos 1.13
+and 1.14.
 
 | Warning | Meaning |
 |---|---|
-| `mayCutNetwork` | network or firewall: the machine may stop answering; the try rolls back |
-| `renamesNode` | the node's name changes; a Node of the old name may stay |
-| `restartsKubelet`, `restartsContainerd`, `restartsControlPlanePods` | that component restarts |
-| `nextBoot`, `nextUpgrade`, `nextEtcdStart` | kept now, in effect only then |
-| `notUndone` | a revert does not take it back; remove it with `talosctl` |
-| `mayBlockImages` | registries: pulls may fail |
-| `createdOnlyIfMissing` | a manifest Talos creates once; an existing object is not changed |
-| `noEffect` | Talos ignores it after install |
-| `notTriedByMinosd` | not classified; Talos accepts it, nothing more is known |
+| `mayCutNetwork` | the machine may stop answering; the try rolls back |
+| `renamesNode` | a Node of the old name may stay |
+| `restartsKubelet`, `restartsContainerd`, `restartsControlPlanePods` | that restarts |
+| `nextBoot`, `nextUpgrade`, `nextEtcdStart` | in effect only then |
+| `notUndone` | a revert does not take it back |
+| `mayBlockImages` | pulls may fail |
+| `createdOnlyIfMissing` | existing objects stay |
+| `noEffect` | ignored once installed |
+| `notTriedByMinosd` | unclassified |
 
-After each try the agent also opens new connections to the machine's
-Talos API and kubelet; a port that stops answering fails the gates.
+After each try the agent opens new connections to Talos and the
+kubelet; a port that stops answering fails.
 
 **Gates read Talos and Kubernetes, not workloads.** A label that moves a
 workload passes them. That is why workers go one at a time by default.

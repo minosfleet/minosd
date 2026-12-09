@@ -41,6 +41,7 @@ const machineReasons: Record<string, string> = {
   intentInvalid: "The intent is invalid on this machine.",
   noChange: "Already meets the intent: passed over.",
   fieldNotLive: "Changes a field the agent may not change on a running machine.",
+  warningNotAcknowledged: "Carries a warning the request did not acknowledge.",
   fieldDeniedByTalos: "Sets an argument Talos refuses.",
   fieldLocksOut: "Would cut you or the agent off, or change the cluster's identity.",
   secretField: "Changes a value Talos counts as a secret.",
@@ -217,6 +218,7 @@ const gateWords: Record<string, string> = {
   staticPodNotRestarted: "a restarted pod not Ready again",
   kubernetesApiRefused: "the Kubernetes API did not answer the agent",
   nodeNotShown: "its node did not show the change",
+  newConnectionRefused: "a new connection to Talos or the kubelet refused",
 };
 
 /** Each step's words when done, and otherwise. */

@@ -34,8 +34,7 @@ make every one of them with `talosctl` anyway.
 - After a try the agent dials the machine's Talos API and kubelet again
   on fresh connections; a port that answered before and not after fails
   the gate `newConnectionRefused`, and Talos rolls the try back.
-- An apply still never reboots; a change that waits for a boot or an
-  upgrade is applied and says so.
+- An apply never reboots; a change that waits for a boot says so.
 
 ## Consequences
 
