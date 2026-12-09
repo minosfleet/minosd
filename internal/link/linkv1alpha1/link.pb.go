@@ -4447,10 +4447,18 @@ type ApplyOffer struct {
 	// machines (batch_count) or a percentage of the chosen workers, rounded
 	// up (batch_percent), each from 1 to 50, at most one of them; both 0 is
 	// one at a time. Only to a session whose Hello said apply_batches.
-	BatchCount    uint32 `protobuf:"varint,5,opt,name=batch_count,json=batchCount,proto3" json:"batch_count,omitempty"`
-	BatchPercent  uint32 `protobuf:"varint,6,opt,name=batch_percent,json=batchPercent,proto3" json:"batch_percent,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BatchCount   uint32 `protobuf:"varint,5,opt,name=batch_count,json=batchCount,proto3" json:"batch_count,omitempty"`
+	BatchPercent uint32 `protobuf:"varint,6,opt,name=batch_percent,json=batchPercent,proto3" json:"batch_percent,omitempty"`
+	// The words of the agent's closed list of a change's risks that the
+	// owner acknowledged for this request, each once, at most 32: a machine
+	// whose change carries another word is refused before anything is sent
+	// to it (warningNotAcknowledged). A word the agent does not know is not
+	// one of its changes' and is passed over. An agent before this field
+	// ignores it and refuses, as it always did, every path it does not apply
+	// (fieldNotLive).
+	AcknowledgedWarnings []string `protobuf:"bytes,7,rep,name=acknowledged_warnings,json=acknowledgedWarnings,proto3" json:"acknowledged_warnings,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ApplyOffer) Reset() {
@@ -4523,6 +4531,13 @@ func (x *ApplyOffer) GetBatchPercent() uint32 {
 		return x.BatchPercent
 	}
 	return 0
+}
+
+func (x *ApplyOffer) GetAcknowledgedWarnings() []string {
+	if x != nil {
+		return x.AcknowledgedWarnings
+	}
+	return nil
 }
 
 // No request waits for the cluster.
@@ -6539,7 +6554,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x10AgentUpdateOffer\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x16\n" +
-	"\x06bundle\x18\x03 \x01(\fR\x06bundle\"\xd4\x01\n" +
+	"\x06bundle\x18\x03 \x01(\fR\x06bundle\"\x89\x02\n" +
 	"\n" +
 	"ApplyOffer\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x12%\n" +
@@ -6548,7 +6563,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\bmachines\x18\x04 \x03(\tR\bmachines\x12\x1f\n" +
 	"\vbatch_count\x18\x05 \x01(\rR\n" +
 	"batchCount\x12#\n" +
-	"\rbatch_percent\x18\x06 \x01(\rR\fbatchPercent\"\t\n" +
+	"\rbatch_percent\x18\x06 \x01(\rR\fbatchPercent\x123\n" +
+	"\x15acknowledged_warnings\x18\a \x03(\tR\x14acknowledgedWarnings\"\t\n" +
 	"\aNoApply\"\xa4\x02\n" +
 	"\vMachineStep\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12#\n" +

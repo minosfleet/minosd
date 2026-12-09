@@ -1,5 +1,7 @@
 package apply
 
+import "github.com/minosfleet/minosd/internal/agent/livelist"
+
 // Batch is how many workers a rollout takes at once after its first
 // worker: Count machines, or Percent of the rollout's chosen workers
 // (rounded up, never below one). The zero Batch, and one out of bounds, is
@@ -7,6 +9,12 @@ package apply
 type Batch struct {
 	Count   int
 	Percent int
+	// Acknowledged are the words (livelist.Words) the request acknowledged:
+	// a machine whose change carries another word is refused
+	// (ReasonNotAcknowledged) before anything is sent to it. They are the
+	// run's, carried with its batch; none for a request that acknowledged
+	// none.
+	Acknowledged []livelist.Word
 }
 
 // MaxBatch is the most machines of one batch, and the largest Count and

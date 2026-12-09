@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"log/slog"
 	"slices"
 	"sync"
@@ -32,7 +33,7 @@ type Applier interface {
 // both 0 is one at a time. The manage build's Applier is one; with another,
 // a request runs one machine at a time.
 type BatchApplier interface {
-	ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, progress func([]linkclient.MachineStep), proceed func(context.Context) error) (machines []linkclient.MachineStep, refused string)
+	ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, progress func([]linkclient.MachineStep), proceed func(context.Context) error) (machines []linkclient.MachineStep, refused string)
 }
 
 // How the loop follows apply requests.
@@ -249,7 +250,7 @@ func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
 	runCtx, cancel := context.WithCancel(ctx)
 	run.cancel = cancel
 	a.log.Info("agent: an apply request was taken; applying the intent to the machines", "request", offer.Request, "intentVersion", in.Version,
-		"chosenMachines", len(offer.Machines), "batchCount", offer.BatchCount, "batchPercent", offer.BatchPercent)
+		"chosenMachines", len(offer.Machines), "batchCount", offer.BatchCount, "batchPercent", offer.BatchPercent, "acknowledged", len(offer.Acknowledged))
 	chosen := slices.Clone(offer.Machines)
 	go func() {
 		defer close(run.done)
@@ -257,7 +258,7 @@ func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
 		var machines []linkclient.MachineStep
 		var refused string
 		if b, ok := a.cfg.Apply.(BatchApplier); ok {
-			machines, refused = b.ApplyBatched(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, run.progress, a.proceed(run))
+			machines, refused = b.ApplyBatched(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, offer.Acknowledged, run.progress, a.proceed(run))
 		} else {
 			machines, refused = a.cfg.Apply.Apply(runCtx, in, chosen, run.progress, a.proceed(run))
 		}

@@ -266,19 +266,21 @@ func (e AgentUpdateState) Valid() bool {
 
 // Defines values for ApplyConflict.
 const (
-	ApplyConflictAgentCannotBatch       ApplyConflict = "agentCannotBatch"
-	ApplyConflictAgentCannotChoose      ApplyConflict = "agentCannotChoose"
-	ApplyConflictAgentCannotLayer       ApplyConflict = "agentCannotLayer"
-	ApplyConflictAgentCannotRemove      ApplyConflict = "agentCannotRemove"
-	ApplyConflictAgentObserves          ApplyConflict = "agentObserves"
-	ApplyConflictAgentUpdateOpen        ApplyConflict = "agentUpdateOpen"
-	ApplyConflictApplyOff               ApplyConflict = "applyOff"
-	ApplyConflictEnded                  ApplyConflict = "ended"
-	ApplyConflictIntentNotCurrent       ApplyConflict = "intentNotCurrent"
-	ApplyConflictIntentRefused          ApplyConflict = "intentRefused"
-	ApplyConflictMachineLayerUnresolved ApplyConflict = "machineLayerUnresolved"
-	ApplyConflictRequestOpen            ApplyConflict = "requestOpen"
-	ApplyConflictUpgradeOpen            ApplyConflict = "upgradeOpen"
+	ApplyConflictAgentCannotBatch        ApplyConflict = "agentCannotBatch"
+	ApplyConflictAgentCannotChoose       ApplyConflict = "agentCannotChoose"
+	ApplyConflictAgentCannotLayer        ApplyConflict = "agentCannotLayer"
+	ApplyConflictAgentCannotRemove       ApplyConflict = "agentCannotRemove"
+	ApplyConflictAgentObserves           ApplyConflict = "agentObserves"
+	ApplyConflictAgentUpdateOpen         ApplyConflict = "agentUpdateOpen"
+	ApplyConflictApplyOff                ApplyConflict = "applyOff"
+	ApplyConflictEnded                   ApplyConflict = "ended"
+	ApplyConflictIntentNotApplied        ApplyConflict = "intentNotApplied"
+	ApplyConflictIntentNotCurrent        ApplyConflict = "intentNotCurrent"
+	ApplyConflictIntentRefused           ApplyConflict = "intentRefused"
+	ApplyConflictMachineLayerUnresolved  ApplyConflict = "machineLayerUnresolved"
+	ApplyConflictRequestOpen             ApplyConflict = "requestOpen"
+	ApplyConflictUpgradeOpen             ApplyConflict = "upgradeOpen"
+	ApplyConflictWarningsNotAcknowledged ApplyConflict = "warningsNotAcknowledged"
 )
 
 // Valid indicates whether the value is a known member of the ApplyConflict enum.
@@ -300,6 +302,8 @@ func (e ApplyConflict) Valid() bool {
 		return true
 	case ApplyConflictEnded:
 		return true
+	case ApplyConflictIntentNotApplied:
+		return true
 	case ApplyConflictIntentNotCurrent:
 		return true
 	case ApplyConflictIntentRefused:
@@ -309,6 +313,8 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictRequestOpen:
 		return true
 	case ApplyConflictUpgradeOpen:
+		return true
+	case ApplyConflictWarningsNotAcknowledged:
 		return true
 	default:
 		return false
@@ -327,6 +333,7 @@ const (
 	ApplyGateMachineNotReady       ApplyGate = "machineNotReady"
 	ApplyGateMachineNotRunning     ApplyGate = "machineNotRunning"
 	ApplyGateMachineUnreachable    ApplyGate = "machineUnreachable"
+	ApplyGateNewConnectionRefused  ApplyGate = "newConnectionRefused"
 	ApplyGateNodeNotShown          ApplyGate = "nodeNotShown"
 	ApplyGateStaticPodNotRestarted ApplyGate = "staticPodNotRestarted"
 )
@@ -353,6 +360,8 @@ func (e ApplyGate) Valid() bool {
 	case ApplyGateMachineNotRunning:
 		return true
 	case ApplyGateMachineUnreachable:
+		return true
+	case ApplyGateNewConnectionRefused:
 		return true
 	case ApplyGateNodeNotShown:
 		return true
@@ -579,6 +588,57 @@ func (e ApplyStepOutcome) Valid() bool {
 	case ApplyStepFailed:
 		return true
 	case ApplyStepSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApplyWarning.
+const (
+	ApplyWarningCreatedOnlyIfMissing     ApplyWarning = "createdOnlyIfMissing"
+	ApplyWarningMayBlockImages           ApplyWarning = "mayBlockImages"
+	ApplyWarningMayCutNetwork            ApplyWarning = "mayCutNetwork"
+	ApplyWarningNextBoot                 ApplyWarning = "nextBoot"
+	ApplyWarningNextEtcdStart            ApplyWarning = "nextEtcdStart"
+	ApplyWarningNextUpgrade              ApplyWarning = "nextUpgrade"
+	ApplyWarningNoEffect                 ApplyWarning = "noEffect"
+	ApplyWarningNotTriedByMinosd         ApplyWarning = "notTriedByMinosd"
+	ApplyWarningNotUndone                ApplyWarning = "notUndone"
+	ApplyWarningRenamesNode              ApplyWarning = "renamesNode"
+	ApplyWarningRestartsContainerd       ApplyWarning = "restartsContainerd"
+	ApplyWarningRestartsControlPlanePods ApplyWarning = "restartsControlPlanePods"
+	ApplyWarningRestartsKubelet          ApplyWarning = "restartsKubelet"
+)
+
+// Valid indicates whether the value is a known member of the ApplyWarning enum.
+func (e ApplyWarning) Valid() bool {
+	switch e {
+	case ApplyWarningCreatedOnlyIfMissing:
+		return true
+	case ApplyWarningMayBlockImages:
+		return true
+	case ApplyWarningMayCutNetwork:
+		return true
+	case ApplyWarningNextBoot:
+		return true
+	case ApplyWarningNextEtcdStart:
+		return true
+	case ApplyWarningNextUpgrade:
+		return true
+	case ApplyWarningNoEffect:
+		return true
+	case ApplyWarningNotTriedByMinosd:
+		return true
+	case ApplyWarningNotUndone:
+		return true
+	case ApplyWarningRenamesNode:
+		return true
+	case ApplyWarningRestartsContainerd:
+		return true
+	case ApplyWarningRestartsControlPlanePods:
+		return true
+	case ApplyWarningRestartsKubelet:
 		return true
 	default:
 		return false
@@ -1792,6 +1852,7 @@ const (
 	MachineApplyReasonTryPending             MachineApplyReason = "tryPending"
 	MachineApplyReasonUnexpected             MachineApplyReason = "unexpected"
 	MachineApplyReasonUnreachable            MachineApplyReason = "unreachable"
+	MachineApplyReasonWarningNotAcknowledged MachineApplyReason = "warningNotAcknowledged"
 	MachineApplyReasonWindowExpired          MachineApplyReason = "windowExpired"
 )
 
@@ -1861,6 +1922,8 @@ func (e MachineApplyReason) Valid() bool {
 	case MachineApplyReasonUnexpected:
 		return true
 	case MachineApplyReasonUnreachable:
+		return true
+	case MachineApplyReasonWarningNotAcknowledged:
 		return true
 	case MachineApplyReasonWindowExpired:
 		return true
@@ -3195,6 +3258,9 @@ type ApplyProblem struct {
 	// Detail An explanation specific to this occurrence.
 	Detail *string `json:"detail,omitempty"`
 
+	// NotApplied On intentNotApplied: the paths the manage mode never changes, at most the first 100.
+	NotApplied *[]ApplyWarningPath `json:"notApplied,omitempty"`
+
 	// Status The HTTP status code.
 	Status int32 `json:"status"`
 
@@ -3203,6 +3269,9 @@ type ApplyProblem struct {
 
 	// Type A URI reference that identifies the problem type.
 	Type *string `json:"type,omitempty"`
+
+	// Warnings On warningsNotAcknowledged: the warnings the request must acknowledge, in the list's order.
+	Warnings *[]ApplyWarning `json:"warnings,omitempty"`
 }
 
 // ApplyRequest The owner's request that the cluster's agent apply a version of the cluster's intent: control
@@ -3216,6 +3285,9 @@ type ApplyProblem struct {
 // intent version named is the cluster's current one and this hub serves it, and no other request
 // of the cluster is unfinished. One request of a cluster runs at a time.
 type ApplyRequest struct {
+	// AcknowledgedWarnings The warnings the request acknowledged, in the list's order; empty for none.
+	AcknowledgedWarnings []ApplyWarning `json:"acknowledgedWarnings"`
+
 	// CancelRequested A caller asked to cancel the request after it was given to the agent: the agent begins no
 	// further machine. A machine in its try when the agent hears it is not confirmed and returns to
 	// its configuration from before when its window ends.
@@ -3273,6 +3345,13 @@ type ApplyRequest struct {
 
 // ApplyRequestCreate The fields a client sends to create an apply request.
 type ApplyRequestCreate struct {
+	// AcknowledgedWarnings The warnings the caller acknowledges, each once, in any order: exactly the warnings the version
+	// carries for the Talos lines of the machines the request reaches (the intent's applyWarnings), or
+	// the hub refuses the request (409 warningsNotAcknowledged, naming them). Absent: none. The agent
+	// judges each machine's change again and refuses a machine whose change carries a warning not
+	// named here.
+	AcknowledgedWarnings *[]ApplyWarning `json:"acknowledgedWarnings,omitempty"`
+
 	// IntentVersion The version of the cluster's intent to apply: its current version.
 	IntentVersion int64 `json:"intentVersion"`
 
@@ -3321,6 +3400,42 @@ type ApplyStepOutcome string
 type ApplyStepPath struct {
 	Document string `json:"document"`
 	Path     string `json:"path"`
+}
+
+// ApplyWarning One risk of applying a change to a running machine, of a closed list the hub and the agent share.
+// A change that carries one goes only in a request that acknowledged it.
+type ApplyWarning string
+
+// ApplyWarningPath A path of the intent and what applying it means on one Talos line.
+type ApplyWarningPath struct {
+	// Document The document, as the intent's paths name it: its kind, "kind/name" for a named document,
+	// "v1alpha1" for the machine configuration.
+	Document string `json:"document"`
+
+	// NotApplied True when the manage mode never changes the path on this line: a request of it is refused.
+	NotApplied bool `json:"notApplied"`
+
+	// Path The field path in the document, as the intent's paths are written; absent for the document itself.
+	Path *string `json:"path,omitempty"`
+
+	// Warnings The warnings applying the path carries, in the list's order; empty when it is not applied.
+	Warnings []ApplyWarning `json:"warnings"`
+}
+
+// ApplyWarningsLine What applying a text means on one Talos line.
+type ApplyWarningsLine struct {
+	// Line A Talos line: the major and minor version, such as "1.14".
+	Line TalosLine `json:"line"`
+
+	// Managed False when the manage mode does not manage this line: nothing of the text is applied there.
+	Managed bool `json:"managed"`
+
+	// Paths The paths that carry a warning or are not applied, in the order of the text (the intent's text,
+	// then its layers), at most the first 100; the paths applied without a word are not listed.
+	Paths []ApplyWarningPath `json:"paths"`
+
+	// Warnings The warnings a request of machines of this line acknowledges, in the list's order.
+	Warnings []ApplyWarning `json:"warnings"`
 }
 
 // AttachLink A one-time link that serves the agent's manifest of a cluster to the first fetch: the objects
@@ -3748,6 +3863,12 @@ type ClusterHealth struct {
 // Only LF and CRLF line ends are accepted; a text with another line break, a byte-order mark, a
 // control character or bytes that are not UTF-8 is refused as not YAML.
 type ClusterIntent struct {
+	// ApplyWarnings What applying the intent (its text and every layer) means through the manage mode, per Talos line
+	// of the cluster's machines, in ascending order: the warnings an apply request acknowledges and the
+	// paths never applied. Computed at each read, never stored; absent when the hub refuses the stored
+	// intent, and for a viewer.
+	ApplyWarnings *[]ApplyWarningsLine `json:"applyWarnings,omitempty"`
+
 	// ClusterId The cluster the intent is for.
 	ClusterId string `json:"clusterId"`
 
@@ -4974,6 +5095,10 @@ type IntentValidationKind string
 
 // IntentValidationLine The problems of a text for one Talos line.
 type IntentValidationLine struct {
+	// Apply What applying the text means on this line through the manage mode: its warnings and the paths
+	// never applied. Present when validated is true.
+	Apply *ApplyWarningsLine `json:"apply,omitempty"`
+
 	// Line A Talos line: the major and minor version, such as "1.14".
 	Line TalosLine `json:"line"`
 

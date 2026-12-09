@@ -139,7 +139,7 @@ func cutByAddress(worker netip.Addr, mac string) string {
 func TestTheEndToEndBreakingIntentIsBuilt(t *testing.T) {
 	for _, line := range []string{"1.13", "1.14"} {
 		for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
-			if _, why := Build(node(t, line, mt, ""), tags[line], leaves(t, cutByAddress(netip.MustParseAddr("10.99.0.3"), "52:54:00:12:34:56"))); why != "" {
+			if _, why := Build(node(t, line, mt, ""), tags[line], leaves(t, cutByAddress(netip.MustParseAddr("10.99.0.3"), "52:54:00:12:34:56")), nil); why != "" {
 				t.Errorf("%s %s: refused: %s", line, mt, why)
 			}
 		}
@@ -150,7 +150,7 @@ func TestTheEndToEndBreakingIntentIsBuilt(t *testing.T) {
 // stops it on a stand is the gates alone.
 func TestTheStandsBreakingIntentIsBuilt(t *testing.T) {
 	for _, line := range []string{"1.13", "1.14"} {
-		if _, why := Build(node(t, line, machine.TypeWorker, ""), tags[line], leaves(t, cutFor(netip.MustParseAddr("10.99.0.3")))); why != "" {
+		if _, why := Build(node(t, line, machine.TypeWorker, ""), tags[line], leaves(t, cutFor(netip.MustParseAddr("10.99.0.3"))), nil); why != "" {
 			t.Errorf("%s: the cut is refused: %s", line, why)
 		}
 	}
@@ -161,7 +161,7 @@ func TestBuildAppliesTheIntentAndKeepsTheRest(t *testing.T) {
 		for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
 			raw := node(t, line, mt, "")
 			l := leaves(t, labels[line])
-			out, why := Build(raw, tags[line], l)
+			out, why := Build(raw, tags[line], l, nil)
 			if why != "" {
 				t.Fatalf("%s %s: refused: %s", line, mt, why)
 			}
@@ -174,7 +174,7 @@ func TestBuildAppliesTheIntentAndKeepsTheRest(t *testing.T) {
 				t.Errorf("%s %s: the result changes %q, want the one label", line, mt, ch)
 			}
 			// What is built is met: built again, nothing changes.
-			if _, why := Build(out, tags[line], l); why != ReasonNoChange {
+			if _, why := Build(out, tags[line], l, nil); why != ReasonNoChange {
 				t.Errorf("%s %s: the result built again gives %q, want %q", line, mt, why, ReasonNoChange)
 			}
 		}
@@ -260,7 +260,7 @@ func TestBuildRefuses(t *testing.T) {
 				widen(t, f(legacy, "machine", "registries"))
 				unrefuse(t, f(legacy, "machine", "registries", "config"))
 			}
-			out, why := Build(raw, tag, l)
+			out, why := Build(raw, tag, l, nil)
 			if why != c.want {
 				t.Errorf("Build gives %q, want %q", why, c.want)
 			}
@@ -288,12 +288,12 @@ func TestBuildRefusesWhatLocksOut(t *testing.T) {
 		// Made by hand: the hub's own checks refuse some of these names
 		// already, and the engine must refuse each on its own.
 		l := []intent.Leaf{*legacyLeaf(x.path, "x")}
-		if _, why := Build(raw, "v1.13.12", l); why != ReasonLocksOut {
+		if _, why := Build(raw, "v1.13.12", l, nil); why != ReasonLocksOut {
 			t.Errorf("%s %s: Build gives %q, want %q", comp, flag, why, ReasonLocksOut)
 		}
 		// Already set by the owner: changing it is refused too.
 		own := patched(t, raw, "cluster:\n  "+comp+":\n    extraArgs:\n      "+flag+": \"y\"\n")
-		if _, why := Build(own, "v1.13.12", l); why != ReasonLocksOut {
+		if _, why := Build(own, "v1.13.12", l, nil); why != ReasonLocksOut {
 			t.Errorf("%s %s over the owner's value: Build gives %q, want %q", comp, flag, why, ReasonLocksOut)
 		}
 	}
@@ -301,7 +301,7 @@ func TestBuildRefusesWhatLocksOut(t *testing.T) {
 		t.Errorf("%d arguments lock out; the list was read with twelve", len(lockOut))
 	}
 	// Another argument of the same component is the owner's to set.
-	if _, why := Build(raw, "v1.13.12", leaves(t, "cluster:\n  apiServer:\n    extraArgs:\n      v: \"2\"\n")); why != "" {
+	if _, why := Build(raw, "v1.13.12", leaves(t, "cluster:\n  apiServer:\n    extraArgs:\n      v: \"2\"\n"), nil); why != "" {
 		t.Errorf("an ordinary argument of the API server is refused: %s", why)
 	}
 }
@@ -323,7 +323,7 @@ func TestBuildRefusesAResultTheComparisonDoesNotMeet(t *testing.T) {
 		return out, err
 	}
 	defer func() { judge = saved }()
-	if _, why := Build(raw, "v1.13.12", leaves(t, labels["1.13"])); why != ReasonNotMatched {
+	if _, why := Build(raw, "v1.13.12", leaves(t, labels["1.13"]), nil); why != ReasonNotMatched {
 		t.Errorf("Build gives %q, want %q", why, ReasonNotMatched)
 	}
 }
@@ -422,7 +422,7 @@ func TestBuildRefusesWhatTalosDenies(t *testing.T) {
 		}
 		raw := node(t, "1.13", mt, "")
 		l := []intent.Leaf{*legacyLeaf(x.path, "x")}
-		if _, why := Build(raw, "v1.13.12", l); why != ReasonDeniedByTalos {
+		if _, why := Build(raw, "v1.13.12", l, nil); why != ReasonDeniedByTalos {
 			t.Errorf("%s: Build gives %q, want %q", strings.Join(x.path, "."), why, ReasonDeniedByTalos)
 		}
 	}
@@ -552,7 +552,7 @@ func TestBuildRefusesTheOwnersText(t *testing.T) {
 			if strings.HasPrefix(text, "cluster:") || strings.HasPrefix(text, "apiVersion:") {
 				mt = machine.TypeControlPlane
 			}
-			if _, why := Build(node(t, contract, mt, ""), tags[line], leaves(t, text)); why != want {
+			if _, why := Build(node(t, contract, mt, ""), tags[line], leaves(t, text), nil); why != want {
 				t.Errorf("Build gives %q, want %q", why, want)
 			}
 		})
@@ -605,7 +605,7 @@ func TestBuildAppliesOnlyAReviewedFragment(t *testing.T) {
 		"text that is no TOML": {"[plugins\n", ReasonNotLive},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, why := Build(node(t, "1.14", machine.TypeWorker, ""), tags["1.14"], leaves(t, doc(c.content))); why != c.want {
+			if _, why := Build(node(t, "1.14", machine.TypeWorker, ""), tags["1.14"], leaves(t, doc(c.content)), nil); why != c.want {
 				t.Errorf("Build gives %q, want %q", why, c.want)
 			}
 		})

@@ -1009,6 +1009,14 @@ message ApplyOffer {
   // one at a time. Only to a session whose Hello said apply_batches.
   uint32 batch_count = 5;
   uint32 batch_percent = 6;
+  // The words of the agent's closed list of a change's risks that the
+  // owner acknowledged for this request, each once, at most 32: a machine
+  // whose change carries another word is refused before anything is sent
+  // to it (warningNotAcknowledged). A word the agent does not know is not
+  // one of its changes' and is passed over. An agent before this field
+  // ignores it and refuses, as it always did, every path it does not apply
+  // (fieldNotLive).
+  repeated string acknowledged_warnings = 7;
 }
 
 // No request waits for the cluster.

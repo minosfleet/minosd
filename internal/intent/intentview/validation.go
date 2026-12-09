@@ -3,6 +3,7 @@ package intentview
 import (
 	"cmp"
 	"context"
+	core "github.com/minosfleet/minosd/internal/intent"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,6 +84,10 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 			entry.Validated = true
 			for _, p := range ps {
 				entry.Problems = append(entry.Problems, problemView(p))
+			}
+			if leaves, err := core.Leaves(req.Patches); err == nil {
+				w := ApplyWarnings(leaves, l)
+				entry.Apply = &w
 			}
 		}
 		out.Lines = append(out.Lines, entry)

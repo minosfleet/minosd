@@ -3,6 +3,7 @@ package linkclient
 import (
 	"context"
 	"errors"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"math"
 	"net/netip"
 	"regexp"
@@ -34,6 +35,10 @@ type ApplyOffer struct {
 	// once after the first worker: machines, or a percentage of the chosen
 	// workers; at most one of them, each from 1 to MaxBatch.
 	BatchCount, BatchPercent int
+	// Acknowledged are the warnings the request acknowledged
+	// (acknowledgedWords): the words of livelist's list the offer named,
+	// each once.
+	Acknowledged []livelist.Word
 	// Update, when not nil, is an agent update instead of an apply
 	// request: every other field is empty.
 	Update *UpdateOffer
@@ -43,6 +48,28 @@ type ApplyOffer struct {
 	// them.
 	Upgrade *UpgradeOffer
 	Resume  *UpgradeResume
+}
+
+// maxAcknowledged is the most words an offer's acknowledgement is read
+// for: the list has fewer.
+const maxAcknowledged = 32
+
+// acknowledgedWords are the words of livelist's list an offer
+// acknowledged, each once, in the list's order. A word the agent does not
+// know is passed over (no change of the agent's carries it), and so is the
+// rest of an acknowledgement longer than maxAcknowledged: an offer can
+// only acknowledge too little.
+func acknowledgedWords(o *linkv1alpha1.ApplyOffer) []livelist.Word {
+	var cs []livelist.Class
+	for i, w := range o.GetAcknowledgedWarnings() {
+		if i >= maxAcknowledged {
+			break
+		}
+		if livelist.IsWord(w) {
+			cs = append(cs, livelist.Class{Words: []livelist.Word{livelist.Word(w)}})
+		}
+	}
+	return livelist.Union(cs...)
 }
 
 // MaxBatch is the largest batch count and percentage an offer may carry.
@@ -179,14 +206,15 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
-			BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent())}, true, nil
+			BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()), Acknowledged: acknowledgedWords(o)}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Chosen:
 		o := r.Chosen
 		if !requestForm.MatchString(o.GetRequest()) || o.GetIntentVersion() == 0 || !digestForm.MatchString(o.GetIntentDigest()) || !chosenForm(o.GetMachines()) || !batchForm(o) {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
-			Machines: append([]string(nil), o.GetMachines()...), BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent())}, true, nil
+			Machines: append([]string(nil), o.GetMachines()...), BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()),
+			Acknowledged: acknowledgedWords(o)}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Update:
 		return updateOffer(r.Update)
 	case *linkv1alpha1.ApplyPollResponse_Upgrade:

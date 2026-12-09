@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -53,13 +54,13 @@ func NewRequests(cfg Config) (*Requests, error) {
 // the text or of a configuration is in what it returns: machines and words
 // of closed lists.
 func (r *Requests) Apply(ctx context.Context, in linkclient.Intent, chosen []string, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
-	return r.ApplyBatched(ctx, in, chosen, 0, 0, progress, proceed)
+	return r.ApplyBatched(ctx, in, chosen, 0, 0, nil, progress, proceed)
 }
 
 // ApplyBatched is Apply with the workers after the first in batches of
 // count machines or of percent of the chosen workers (Batch); both 0 is one
-// at a time.
-func (r *Requests) ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
+// at a time. ack are the warnings the request acknowledged.
+func (r *Requests) ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
 	if !r.one.TryLock() {
 		return nil, string(ReasonBusy)
 	}
@@ -70,7 +71,7 @@ func (r *Requests) ApplyBatched(ctx context.Context, in linkclient.Intent, chose
 	}
 	r.relay.begin(progress)
 	defer r.relay.finish()
-	rep := r.engine.RunBatched(ctx, parts, chosen, Batch{Count: count, Percent: percent}, proceed)
+	rep := r.engine.RunBatched(ctx, parts, chosen, Batch{Count: count, Percent: percent, Acknowledged: ack}, proceed)
 	if rep.Refused != "" {
 		return nil, string(rep.Refused)
 	}

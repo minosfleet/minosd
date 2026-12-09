@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
@@ -46,7 +48,7 @@ const marker = constants.Redacted
 //
 // Neither the configuration nor anything the machinery says about it leaves
 // this function: an error of the machinery may quote it.
-func Build(raw []byte, tag string, leaves []intent.Leaf) (out []byte, why Reason) {
+func Build(raw []byte, tag string, leaves []intent.Leaf, ack []livelist.Word) (out []byte, why Reason) {
 	defer func() {
 		if recover() != nil {
 			out, why = nil, ReasonUnexpected
@@ -56,6 +58,7 @@ func Build(raw []byte, tag string, leaves []intent.Leaf) (out []byte, why Reason
 	if !ok {
 		return nil, ReasonLine
 	}
+	classes, _ := livelist.For(tag)
 	if len(leaves) == 0 {
 		return nil, ReasonNoChange
 	}
@@ -88,13 +91,6 @@ func Build(raw []byte, tag string, leaves []intent.Leaf) (out []byte, why Reason
 	}
 	if len(todo) == 0 {
 		return nil, ReasonNoChange
-	}
-	for _, t := range todo {
-		// The hub keeps any CRI fragment as the owner's text; the engine
-		// applies only one whose every key is on the reviewed list.
-		if t.Kind == criFragmentKind && (len(t.Names) != 1 || t.Names[0] != "content" || !reviewedFragment(t.Value)) {
-			return nil, ReasonNotLive
-		}
 	}
 	patch, err := compare.Patch(todo)
 	if err != nil {
@@ -132,25 +128,33 @@ func Build(raw []byte, tag string, leaves []intent.Leaf) (out []byte, why Reason
 	if len(changed) == 0 {
 		return nil, ReasonNoChange
 	}
+	// Every changed leaf is judged by its class (livelist.Classify): the
+	// refused set refuses the machine, with the finer word where there is
+	// one; a word the request did not acknowledge refuses it too. The
+	// identity of a document the change adds is the class of its kind.
 	for _, k := range changed {
 		e := fb[k]
 		if _, ok := fa[k]; ok {
 			e = fa[k]
 		}
-		if _, was := fb[k]; !was && identityLeaf(e) && l.creatable != nil && l.creatable(e.kind) {
-			// The identity of a document of a kind the line may add: it
-			// changes only when the document comes, and its other leaves
-			// are judged. Any other kind refuses here, as before.
-			continue
+		path := classPath(e.path)
+		if identityLeaf(e) {
+			path = nil
 		}
-		if l.deniedBy(e.kind, e.path) {
-			return nil, ReasonDeniedByTalos
-		}
-		if locksOut(e.kind, e.path) {
-			return nil, ReasonLocksOut
-		}
-		if !l.allows(e.kind, e.path) {
+		c := classes.Classify(e.kind, path)
+		if c.Refused {
+			switch {
+			case l.deniedBy(e.kind, e.path) || deniedAsLegacy(l, e.kind, path):
+				return nil, ReasonDeniedByTalos
+			case locksOut(e.kind, e.path) || locksOutAsLegacy(e.kind, path):
+				return nil, ReasonLocksOut
+			}
 			return nil, ReasonNotLive
+		}
+		for _, w := range c.Words {
+			if !slices.Contains(ack, w) {
+				return nil, ReasonNotAcknowledged
+			}
 		}
 	}
 	if same, err := sameSecrets(before, after, fb, fa); err != nil || !same {
@@ -424,13 +428,40 @@ func identityLeaf(e entry) bool {
 	return e.kind != legacy && len(e.path) == 1 && (e.path[0] == "apiVersion" || e.path[0] == "kind" || e.path[0] == "name")
 }
 
-// criFragmentKind is the Talos 1.14 document whose content is a containerd
-// configuration fragment.
-const criFragmentKind = "CRICustomizationConfig"
+// classPath is a leaf's path as the classes name it: up to its first list
+// element, as no class goes into a list.
+func classPath(path []string) []string {
+	for i, x := range path {
+		if strings.HasPrefix(x, "[") {
+			return path[:i]
+		}
+	}
+	return path
+}
 
-// reviewedFragment says whether a fragment's value is a text of reviewed
-// keys only (intent.CRIFragmentReviewed).
-func reviewedFragment(v any) bool {
-	s, ok := v.(string)
-	return ok && intent.CRIFragmentReviewed(s)
+// argsOf114 are the 1.14 documents whose extraArgs are a v1alpha1
+// component's (livelist), for the finer refusal word.
+var argsOf114 = map[string][]string{
+	"KubeAPIServerConfig":         {"cluster", "apiServer"},
+	"KubeControllerManagerConfig": {"cluster", "controllerManager"},
+	"KubeSchedulerConfig":         {"cluster", "scheduler"},
+	"KubeletConfig":               {"machine", "kubelet"},
+}
+
+func asLegacy(kind string, path []string) []string {
+	base, ok := argsOf114[kind]
+	if !ok || len(path) < 1 || path[0] != "extraArgs" {
+		return nil
+	}
+	return append(slices.Clone(base), path...)
+}
+
+func deniedAsLegacy(l live, kind string, path []string) bool {
+	lp := asLegacy(kind, path)
+	return lp != nil && l.deniedBy(legacy, lp)
+}
+
+func locksOutAsLegacy(kind string, path []string) bool {
+	lp := asLegacy(kind, path)
+	return lp != nil && locksOut(legacy, lp)
 }

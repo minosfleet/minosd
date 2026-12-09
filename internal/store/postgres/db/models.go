@@ -33,29 +33,30 @@ type AgentUpdate struct {
 }
 
 type ApplyRequest struct {
-	ID              string
-	ClusterID       string
-	IntentVersion   int64
-	IntentDigest    string
-	State           string
-	Reason          sql.NullString
-	CancelRequested bool
-	RequestedByKind string
-	RequestedByID   sql.NullString
-	CanceledByKind  sql.NullString
-	CanceledByID    sql.NullString
-	CreatedAt       int64
-	UpdatedAt       int64
-	SentAt          sql.NullInt64
-	StartedAt       sql.NullInt64
-	EndedAt         sql.NullInt64
-	HeardAt         sql.NullInt64
-	SentEpoch       sql.NullInt64
-	AgentEnded      bool
-	Machines        string
-	ChosenMachines  sql.NullString
-	PathsBefore     sql.NullString
-	WorkersAtOnce   sql.NullString
+	ID                   string
+	ClusterID            string
+	IntentVersion        int64
+	IntentDigest         string
+	State                string
+	Reason               sql.NullString
+	CancelRequested      bool
+	RequestedByKind      string
+	RequestedByID        sql.NullString
+	CanceledByKind       sql.NullString
+	CanceledByID         sql.NullString
+	CreatedAt            int64
+	UpdatedAt            int64
+	SentAt               sql.NullInt64
+	StartedAt            sql.NullInt64
+	EndedAt              sql.NullInt64
+	HeardAt              sql.NullInt64
+	SentEpoch            sql.NullInt64
+	AgentEnded           bool
+	Machines             string
+	ChosenMachines       sql.NullString
+	PathsBefore          sql.NullString
+	WorkersAtOnce        sql.NullString
+	AcknowledgedWarnings sql.NullString
 }
 
 type AttachLink struct {

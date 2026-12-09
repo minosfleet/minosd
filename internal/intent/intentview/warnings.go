@@ -1,0 +1,55 @@
+package intentview
+
+import (
+	"github.com/minosfleet/minosd/internal/agent/livelist"
+	"github.com/minosfleet/minosd/internal/api/server"
+	core "github.com/minosfleet/minosd/internal/intent"
+)
+
+// MaxWarningPaths is the most paths a line of warnings lists.
+const MaxWarningPaths = 100
+
+// ApplyWarnings is what applying leaves means on one Talos line ("1.14").
+func ApplyWarnings(leaves []core.Leaf, line string) server.ApplyWarningsLine {
+	out := server.ApplyWarningsLine{Line: line, Warnings: []server.ApplyWarning{}, Paths: []server.ApplyWarningPath{}}
+	l, ok := livelist.Named(line)
+	if !ok {
+		return out
+	}
+	out.Managed = true
+	var classes []livelist.Class
+	seen := map[[2]string]bool{}
+	for _, leaf := range leaves {
+		kind := leaf.Kind
+		if kind == "" {
+			kind = "v1alpha1"
+		}
+		c := l.Classify(kind, leaf.Names)
+		classes = append(classes, c)
+		if !c.Refused && len(c.Words) == 0 {
+			continue
+		}
+		key := [2]string{leaf.Document, leaf.Path.Path}
+		if seen[key] || len(out.Paths) >= MaxWarningPaths {
+			continue
+		}
+		seen[key] = true
+		p := server.ApplyWarningPath{Document: leaf.Document, NotApplied: c.Refused, Warnings: Warnings(c.Words)}
+		if leaf.Path.Path != "" {
+			text := leaf.Path.Path
+			p.Path = &text
+		}
+		out.Paths = append(out.Paths, p)
+	}
+	out.Warnings = Warnings(livelist.Union(classes...))
+	return out
+}
+
+// Warnings are words as the API names them.
+func Warnings(ws []livelist.Word) []server.ApplyWarning {
+	out := make([]server.ApplyWarning, 0, len(ws))
+	for _, w := range ws {
+		out = append(out, server.ApplyWarning(w))
+	}
+	return out
+}

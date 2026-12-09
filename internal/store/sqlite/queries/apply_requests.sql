@@ -7,8 +7,8 @@ UPDATE clusters SET agent_mode = ?, agent_chooses = ?, agent_layers_epoch = ?, a
 -- name: InsertApplyRequest :exec
 INSERT INTO apply_requests (id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested,
     requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at,
-    sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    sent_at, started_at, ended_at, heard_at, sent_epoch, agent_ended, machines, chosen_machines, paths_before, workers_at_once, acknowledged_warnings)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetApplyRequest :one
 SELECT * FROM apply_requests WHERE id = ?;
