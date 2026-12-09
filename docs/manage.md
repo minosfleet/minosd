@@ -290,8 +290,9 @@ built-in root, an image set by `kubectl edit`, your own build).
 
 In the observe mode, nothing to the cluster. In the manage mode it can:
 
-- change the configuration within the fields above, registry mirrors and
-  the kubelet image included, and so steer what machines pull;
+- change the configuration within the fields above, registry mirrors
+  included, and so steer what machines pull; arguments of the API server
+  (an authorization mode, for one) can give it the cluster itself;
 - upgrade Talos and add official extensions; on a machine with no readable
   schematic, an acknowledged override drops what else its image carried;
 - upgrade Kubernetes by one minor, draining nodes;

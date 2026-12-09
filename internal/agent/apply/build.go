@@ -152,6 +152,14 @@ func Build(raw []byte, tag string, leaves []intent.Leaf, ack []livelist.Word) (o
 			}
 			return nil, ReasonNotLive
 		}
+		// A CRI fragment can name runtimes, binaries, the sandbox image
+		// and the registry configuration: applied only of reviewed keys
+		// (intent.CRIFragmentReviewed).
+		if e.kind == "CRICustomizationConfig" && len(e.path) == 1 && e.path[0] == "content" {
+			if _, kept := fa[k]; kept && !intent.CRIFragmentReviewed(e.text) {
+				return nil, ReasonNotLive
+			}
+		}
 		// A control plane renamed leaves a second Node at its address,
 		// which the gates read as no API server there: never tried on a
 		// stand, so refused until it is.
@@ -240,10 +248,12 @@ func leafHoldsMarker(cfg config.Provider) bool {
 func controlPlane(f map[string]entry) bool {
 	for _, e := range f {
 		if e.kind == legacy && slices.Equal(e.path, []string{"machine", "type"}) {
-			return e.text == "controlplane" || e.text == "init"
+			return e.text != "worker"
 		}
 	}
-	return false
+	// A configuration whose role cannot be read is taken for a control
+	// plane's: a rename is refused.
+	return true
 }
 
 // entry is one leaf of a flattened configuration.

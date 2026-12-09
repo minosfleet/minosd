@@ -600,26 +600,29 @@ func TestTheOwnersTextIsApplied(t *testing.T) {
 	}
 }
 
-// Any CRI fragment Talos accepts is applied on 1.14, whatever it sets: it
-// restarts containerd, and the request must say so.
-func TestBuildAppliesAnyFragment(t *testing.T) {
+// A CRI fragment is applied on 1.14 only of reviewed keys, and then
+// restarts containerd, which the request must say; any other key (a
+// sandbox image, a stream processor, a comment) is refused.
+func TestBuildAppliesOnlyAReviewedFragment(t *testing.T) {
 	doc := func(content string) string {
 		return "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n" + indented(content)
 	}
+	raw := node(t, "1.14", machine.TypeWorker, "")
+	reviewed := doc("[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false\n")
+	if _, why := Build(raw, tags["1.14"], leaves(t, reviewed), []livelist.Word{livelist.RestartsContainerd}); why != "" {
+		t.Errorf("reviewed keys, acknowledged: Build gives %q", why)
+	}
+	if _, why := Build(raw, tags["1.14"], leaves(t, reviewed), nil); why != ReasonNotAcknowledged {
+		t.Errorf("reviewed keys, not acknowledged: Build gives %q", why)
+	}
 	for name, content := range map[string]string{
-		"reviewed keys":      "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false\n",
+		"a sandbox image":    "[plugins.\"io.containerd.cri.v1.images\".pinned_images]\n  sandbox = \"hub.example/pause:1\"\n",
 		"a stream processor": "[stream_processors.\"io.example\"]\n  path = \"/usr/bin/x\"\n",
 		"a comment":          "# note\n",
 	} {
-		t.Run(name, func(t *testing.T) {
-			raw := node(t, "1.14", machine.TypeWorker, "")
-			if _, why := Build(raw, tags["1.14"], leaves(t, doc(content)), []livelist.Word{livelist.RestartsContainerd}); why != "" {
-				t.Errorf("acknowledged: Build gives %q", why)
-			}
-			if _, why := Build(raw, tags["1.14"], leaves(t, doc(content)), nil); why != ReasonNotAcknowledged {
-				t.Errorf("not acknowledged: Build gives %q, want %q", why, ReasonNotAcknowledged)
-			}
-		})
+		if _, why := Build(raw, tags["1.14"], leaves(t, doc(content)), livelist.Words); why != ReasonNotLive {
+			t.Errorf("%s: Build gives %q, want %q", name, why, ReasonNotLive)
+		}
 	}
 }
 

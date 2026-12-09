@@ -128,6 +128,21 @@ var refusedAlways = []rule{
 	refusedAt(legacy, "cluster", "etcd", "extraArgs", "peer-trusted-ca-file"),
 	refusedAt(legacy, "cluster", "etcd", "extraArgs", "client-cert-auth"),
 	refusedAt(legacy, "cluster", "etcd", "extraArgs", "peer-client-cert-auth"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "auto-tls"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "peer-auto-tls"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "listen-client-http-urls"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "feature-gates"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "watch-progress-notify-interval"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "tls-min-version"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "experimental-initial-corrupt-check"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "experimental-watch-progress-notify-interval"),
+	refusedAt(legacy, "cluster", "etcd", "extraArgs", "experimental-compact-hash-check-enabled"),
+	// The kubelet's own sources of static pods.
+	refusedAt(legacy, "machine", "kubelet", "extraArgs", "manifest-url"),
+	refusedAt(legacy, "machine", "kubelet", "extraArgs", "manifest-url-header"),
+	refusedAt(legacy, "machine", "kubelet", "extraArgs", "pod-manifest-path"),
+	// A container Talos runs on the host.
+	refusedAt("ContainerConfig"),
 }
 
 // neverApplied is neverChanged less what the manage mode applies with a
@@ -192,6 +207,7 @@ var table = []rule{
 	r(legacy, p("cluster", "allowSchedulingOnControlPlanes"), NotTried),
 	r(legacy, p("machine", "kubelet", "registerWithFQDN"), RestartsKubelet, RenamesNode),
 	r(legacy, p("machine", "kubelet", "extraArgs", "hostname-override"), RestartsKubelet, RenamesNode),
+	r("KubeletConfig", p("extraArgs", "hostname-override"), RestartsKubelet, RenamesNode),
 
 	// Network documents.
 	r("BGPInstanceConfig", nil, MayCutNetwork),
@@ -327,8 +343,15 @@ func (l Line) Classify(kind string, path []string) Class {
 				return true
 			}
 		}
-		if lp := asLegacy(kind, path); lp != nil && (l.l.deniedBy(legacy, lp) || locksOut(legacy, lp)) {
+		if lp := asLegacy(kind, path); lp != nil && (l.l.deniedBy(legacy, lp) || locksOut(legacy, lp) || under(fieldsOf(refusedAlways), legacy, lp)) {
 			return true
+		}
+		// An argument's name of other characters than Talos's own (one
+		// with "=" would pass every rule by name).
+		for i := 0; i+1 < len(path); i++ {
+			if path[i] == "extraArgs" && !argName(path[i+1]) {
+				return true
+			}
 		}
 		return false
 	}
@@ -404,4 +427,27 @@ func dashed(path []string) []string {
 		}
 	}
 	return path
+}
+
+// fieldsOf are the fields of rules.
+func fieldsOf(rs []rule) []Field {
+	out := make([]Field, 0, len(rs))
+	for _, x := range rs {
+		out = append(out, x.at)
+	}
+	return out
+}
+
+// argName says whether an extra argument's name is of lower-case letters,
+// digits and dashes (after dashed).
+func argName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+			return false
+		}
+	}
+	return true
 }

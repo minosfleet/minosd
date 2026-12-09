@@ -241,6 +241,13 @@ func TestClassify(t *testing.T) {
 		{l14, legacy, p("cluster", "etcd", "extraArgs", "listen-client-urls"), refused},
 		{l14, legacy, p("cluster", "apiServer", "extraArgs", "etcd_servers"), refused},
 		{l14, "KubeAPIServerConfig", p("extraArgs", "etcd_servers"), refused},
+		{l14, legacy, p("cluster", "externalCloudProvider", "manifests"), refused},
+		{l14, legacy, p("machine", "kubelet", "extraArgs", "manifest-url"), refused},
+		{l14, "KubeletConfig", p("extraArgs", "pod-manifest-path"), refused},
+		{l14, "ContainerConfig", p("args"), refused},
+		{l14, legacy, p("cluster", "etcd", "extraArgs", "auto-tls"), refused},
+		{l14, legacy, p("cluster", "apiServer", "extraArgs", "etcd-servers=https://x:2379/?a"), refused},
+		{l14, "KubeletConfig", p("extraArgs", "hostname-override"), w(RestartsKubelet, RenamesNode)},
 		// A rename, whatever field asks for it.
 		{l14, legacy, p("machine", "features", "stableHostname"), w(RenamesNode)},
 		{l14, legacy, p("machine", "kubelet", "registerWithFQDN"), w(RestartsKubelet, RenamesNode)},
