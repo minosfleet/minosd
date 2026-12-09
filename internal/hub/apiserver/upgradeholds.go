@@ -21,8 +21,9 @@ import (
 // budgets hold, with the pods named on that machine's step (the holds:
 // object names and counts, never a specification), and deletes the pods a
 // resume picks when it tries the machine again. Callers pick pods only of
-// those holds; each pick is kept with who and when, given again to a
-// session that takes the request over, and audited.
+// those holds; each pick is kept with who and when and audited, and is
+// given only with that resume: a session that takes the request over is
+// given none, and pauses again.
 
 // The bounds of what a report and a resume name.
 const (

@@ -835,3 +835,22 @@ func TestThePausesAreTheHubsLastWord(t *testing.T) {
 	}
 	f.end()
 }
+
+// A resume that comes while the run is paused and before the hub took the
+// report of that pause is dropped; one after is latched.
+func TestAResumeIsLatchedOnlyAfterThePauseWasTaken(t *testing.T) {
+	w1 := &linkclient.UpgradeStep{Machine: "10.5.0.4", Part: linkclient.StepMachine}
+	r := &upgradeRun{resumeCh: make(chan struct{}), wake: make(chan struct{}, 1)}
+	r.progress(linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradeRunning})
+	r.took = r.seq
+	r.progress(linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradePaused, Next: w1})
+	r.gotResume(w1, []linkclient.PodPick{{Namespace: "a", Name: "b", UID: "0000aaaa-0000-4000-8000-000000000001"}})
+	if r.resumeGot {
+		t.Fatal("a resume before the pause was taken was latched")
+	}
+	r.took = r.seq
+	r.gotResume(w1, nil)
+	if !r.resumeGot || len(r.resumePicks) != 0 {
+		t.Fatalf("the resume after the pause was taken: got %v picks %v", r.resumeGot, r.resumePicks)
+	}
+}

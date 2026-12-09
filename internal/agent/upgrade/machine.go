@@ -764,8 +764,6 @@ func (r *run) finishMachine(ctx context.Context, en *entry) bool {
 	return true
 }
 
-// install has Talos pull the verified installer by its digest and install
-// it without a reboot. reached is true when it was installed.
 // stillFrom reads the version of a machine this run installed and has not
 // rebooted: reached says that it still runs the version it ran before, so
 // that its drain and reboot go on. One at the target is passed; one at
@@ -793,6 +791,8 @@ func (r *run) stillFrom(ctx context.Context, en *entry) (reached, ok bool) {
 	return true, true
 }
 
+// install has Talos pull the verified installer by its digest and install
+// it without a reboot. reached is true when it was installed.
 func (r *run) install(ctx context.Context, en *entry) (reached, ok bool) {
 	e := r.e
 	if ctx.Err() != nil || !r.live() {
