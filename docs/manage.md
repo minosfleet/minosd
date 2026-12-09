@@ -288,8 +288,7 @@ built-in root, an image set by `kubectl edit`, your own build).
 ## What the manage mode grants
 
 In the observe mode the hub changes nothing in the cluster. In the manage
-mode the hub is the cluster's management point, as any management system
-is: it can
+mode it is the cluster's management point: it can
 
 - change any configuration Talos accepts within the rules above, the
   images, pods and files machines run included;

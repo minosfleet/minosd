@@ -36,11 +36,9 @@ refused only after Apply. Many refused changes are safe with a warning.
 
 ## Consequences
 
-- The code a machine runs (images, static pods, manifests, files,
-  extension services, the installer) is applied like any other path. The
-  manage mode makes the hub the cluster's management point, with the
-  reach of cluster-admin; access to the hub is given accordingly. Taking
-  the mode back, or losing the hub, leaves the cluster whole.
+- The code machines run is applied like any other path: the manage mode
+  gives the hub the reach of cluster-admin, and access to the hub is
+  given accordingly.
 
 - A firewall rule against other traffic passes the gates.
 - An agent older than this release refuses the new paths as before.
