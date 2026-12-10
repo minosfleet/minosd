@@ -460,7 +460,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			"If an agent of another record runs there, detach it first with minosctl detach where that record was attached. "+unfetched(byLink))
 	case other != p.ClusterID:
 		return fail(1, fmt.Errorf("the kube context %s names a cluster attached already as %s (its agent was started for that id), not %s: attaching it as %s would leave neither record working", c.kubeContext, other, p.ClusterID, p.ClusterID),
-			"Check --kube-context. If this is the cluster you meant, detach it first with \"minosctl detach --cluster-id "+other+"\" and the same cluster flags, on the machine where "+other+" was attached (elsewhere, with --record-file). "+unfetched(byLink))
+			"Check --kube-context. If this is the cluster you meant, detach it first: minosctl detach --cluster-id "+other+" with the same cluster flags, on the machine where "+other+" was attached (elsewhere, with --record-file). "+unfetched(byLink))
 	}
 
 	fetched := false
