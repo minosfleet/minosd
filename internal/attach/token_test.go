@@ -353,7 +353,8 @@ func (s stubRunner) Run(context.Context, string, []string, []byte) ([]byte, erro
 func (stubRunner) Pipe(context.Context, string, []string, []string) error { return nil }
 
 // TestAgentClusterID: only attach's Deployment with one container naming
-// one id of the hub's form gives an id.
+// one id of the hub's form gives an id; no Deployment of attach's is
+// ErrNoAgentClusterID, one of another shape ErrAgentClusterIDUnread.
 func TestAgentClusterID(t *testing.T) {
 	id := "cl-" + strings.Repeat("7f", 12)
 	dep := func(label string, containers string) string {
@@ -364,21 +365,33 @@ func TestAgentClusterID(t *testing.T) {
 		return string(b)
 	}
 	f := newFakeCluster(t, "v1.14.5")
+	unread := "(unread)"
 	for out, want := range map[string]string{
 		dep("minosctl", one("--hub-url=https://h", "--cluster-id="+id)): id,
 		"":                                      "",
 		dep("someone", one("--cluster-id="+id)): "",
-		dep("minosctl", one("--cluster-id="+id, "--cluster-id="+id)): "",
-		dep("minosctl", one("--cluster-id=../x")):                    "",
-		dep("minosctl", one("--hub-url=https://h")):                  "",
-		dep("minosctl", one("--cluster-id="+id)+","+one()):           "",
-		dep("minosctl", one("--cluster-id", id)):                     "",
+		dep("minosctl", one("--cluster-id="+id, "--cluster-id="+id)): unread,
+		dep("minosctl", one("--cluster-id=../x")):                    unread,
+		dep("minosctl", one("--hub-url=https://h")):                  unread,
+		dep("minosctl", one("--cluster-id="+id)+","+one()):           unread,
+		dep("minosctl", one("--cluster-id", id)):                     unread,
 	} {
 		a := f.access1()
 		a.Runner = stubRunner{out}
 		got, err := a.AgentClusterID(context.Background())
-		if got != want || (want == "" && !errors.Is(err, ErrNoAgentClusterID)) {
-			t.Errorf("%s: %q, %v; want %q", out, got, err, want)
+		switch want {
+		case "":
+			if got != "" || !errors.Is(err, ErrNoAgentClusterID) {
+				t.Errorf("%s: %q, %v; want none", out, got, err)
+			}
+		case unread:
+			if got != "" || !errors.Is(err, ErrAgentClusterIDUnread) {
+				t.Errorf("%s: %q, %v; want unread", out, got, err)
+			}
+		default:
+			if got != want || err != nil {
+				t.Errorf("%s: %q, %v; want %q", out, got, err, want)
+			}
 		}
 	}
 }
