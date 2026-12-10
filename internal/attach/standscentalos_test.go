@@ -149,10 +149,32 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	if err != nil {
 		t.Fatalf("reading the machines: %v", err)
 	}
+	// versions reads the Talos version of every machine from the machine.
+	versions := func() map[string]string {
+		t.Helper()
+		var all []string
+		for _, n := range plan.Facts.Nodes {
+			all = append(all, n.Address)
+		}
+		out, err := a.talosctl(ctx, all, "get", "version", "-o", "json")
+		if err != nil {
+			t.Fatalf("reading the Talos versions: %v", err)
+		}
+		rs, err := decodeResources(out)
+		if err != nil {
+			t.Fatalf("reading the Talos versions: %v", err)
+		}
+		m := map[string]string{}
+		for _, r := range rs {
+			m[r.Node] = r.Spec.Version
+		}
+		return m
+	}
+	was := versions()
 	var workers []string
 	for _, n := range plan.Facts.Nodes {
-		if !below(n.Talos, to) {
-			t.Fatalf("the step needs every machine below %s: %s runs %s", to, n.Name, n.Talos)
+		if !below(was[n.Address], to) {
+			t.Fatalf("the step needs every machine below %s: %s runs %q", to, n.Name, was[n.Address])
 		}
 		if !n.ControlPlane {
 			workers = append(workers, n.Name)
@@ -345,9 +367,10 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	if plan, err = a.BuildPlan(ctx); err != nil {
 		t.Fatalf("reading the machines: %v", err)
 	}
+	now := versions()
 	for _, n := range plan.Facts.Nodes {
-		if n.Talos != to {
-			t.Errorf("after the request %s runs %s, want %s", n.Name, n.Talos, to)
+		if now[n.Address] != to {
+			t.Errorf("after the request %s runs %q, want %s", n.Name, now[n.Address], to)
 		}
 	}
 	if err := health(a, plan.Facts, false); err != nil {
