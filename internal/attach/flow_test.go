@@ -1589,3 +1589,30 @@ func TestAttachAgainOverTheManageModeRefuses(t *testing.T) {
 		t.Fatalf("attach again in the observe mode: %v\n%s", err, out.String())
 	}
 }
+
+// TestAttachRefusesAKeptIdentityWithNoAgent: a cluster attached before
+// whose agent Deployment is gone while the agent's identity for a hub is
+// still kept (a detach cut after its first step) is refused before any
+// change: nothing says whose identity it is. With the agent there, the
+// same identity is kept, as an attach again repairs it.
+func TestAttachRefusesAKeptIdentityWithNoAgent(t *testing.T) {
+	f, a, m, _ := attached(t, "v1.14.5")
+	f.content["Secret/"+LinkSecret] = 2
+	f.remove("apps/v1", "Deployment", AgentName)
+	f.mutations = nil
+	out, err := applyAgain(t, f, a, m)
+	if err == nil || !strings.Contains(err.Error(), "Secret minosd-system/minosd-agent-link holds the agent's identity for a hub (it holds 2 keys) and no agent Deployment") ||
+		!strings.Contains(err.Error(), "Nothing was changed") {
+		t.Fatalf("attach: %v\n%s", err, out)
+	}
+	if len(f.mutations) != 0 {
+		t.Errorf("attach changed the cluster before it refused: %v", f.mutations)
+	}
+
+	f, a, m, _ = attached(t, "v1.14.5")
+	f.content["Secret/"+LinkSecret] = 2
+	out, err = applyAgain(t, f, a, m)
+	if err != nil || !strings.Contains(out, "kept Secret minosd-system/minosd-agent-link as it is") {
+		t.Fatalf("attach again with the agent there: %v\n%s", err, out)
+	}
+}
