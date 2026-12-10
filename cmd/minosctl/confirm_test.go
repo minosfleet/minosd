@@ -257,11 +257,20 @@ func TestAttachRefusesAClusterAttachedAsAnotherRecord(t *testing.T) {
 		}
 	}
 
-	// The same record: the plan is made, as for a cluster with no agent.
+	// Attach's Deployment whose id cannot be read: refused as well.
 	s, detachArgs := withScript(t, "v1.14.5", false)
-	s.agentID = id
+	s.agentID = "../x"
 	files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
 	code, stdout, stderr := minosctl(append(append([]string{"attach", "--cluster-id", id, "--link", link, "--pin", pin}, files...), "--dry-run")...)
+	if code != 1 || fetches.Load() != 0 || strings.Contains(stdout, "Plan of attach:") || !strings.Contains(stderr, "whose agent it is cannot be read") {
+		t.Errorf("an unread id: exit %d, %d fetches\n%s\n%s", code, fetches.Load(), stdout, stderr)
+	}
+
+	// The same record: the plan is made, as for a cluster with no agent.
+	s, detachArgs = withScript(t, "v1.14.5", false)
+	s.agentID = id
+	files = withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
+	code, stdout, stderr = minosctl(append(append([]string{"attach", "--cluster-id", id, "--link", link, "--pin", pin}, files...), "--dry-run")...)
 	if code != 0 || fetches.Load() != 0 || !strings.Contains(stdout, "Plan of attach:") {
 		t.Errorf("the same record: exit %d, %d fetches\n%s\n%s", code, fetches.Load(), stdout, stderr)
 	}
