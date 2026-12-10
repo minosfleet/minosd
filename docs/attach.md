@@ -123,9 +123,11 @@ minosctl attach --link 'https://HUB/attach/minosd_attach_...' --pin 'sha256//...
 It reads the cluster, prints its plan and asks; only then it fetches the
 link, shows what the hub chose (address, link CA fingerprint, image) and
 asks again. The image is taken only as minosd's release of minosctl's own
-version, its signature read from the image's registry (HTTPS to
-`ghcr.io`) and checked; for your own build or a mirror, compare its digest
-and pass `--trust-agent-image IMAGE@sha256:...`. `--link-file` (mode 0600) or `--link -` keep the link out of
+version (a development build of minosctl takes any release), its
+signature read anonymously from the image's registry over HTTPS and
+checked; for your own build, or a mirror without the signatures, compare
+its digest and pass `--trust-agent-image IMAGE@sha256:...`. The console
+never gives that flag: type it yourself. `--link-file` (mode 0600) or `--link -` keep the link out of
 shell history. A cluster whose agent runs for another record is refused
 first, and so is one whose agent is gone while its identity stays.
 

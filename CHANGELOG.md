@@ -19,8 +19,9 @@ Each release upgrades in place from the previous one. Every version has
 
 - `minosctl attach --link` no longer takes the hub's word for the agent's
   image: it reads the image's signature from its registry and applies it
-  only as minosd's release of minosctl's own version, or as the image the
-  owner names with the new `--trust-agent-image`. A hub that serves
+  only as minosd's release of minosctl's own version (any release for a
+  development build), or as the image the owner names with the new
+  `--trust-agent-image`. A hub that serves
   another image stops attach before anything in the cluster changes.
 - A Kubernetes upgrade on several control planes moves every control
   plane's API server before any controller manager or scheduler, as
@@ -42,8 +43,8 @@ planes: an older agent keeps the old order.
 An older agent refuses an intent that removes a label or taint, and
 changes nothing: update the agent before applying one.
 `minosctl attach --link` reads the agent image's signature from its
-registry: the owner's machine needs HTTPS to `ghcr.io`, or, for a mirror
-or an own build, `--trust-agent-image`.
+registry: the owner's machine needs HTTPS to that registry, or, for an
+own build or a mirror without the signatures, `--trust-agent-image`.
 
 ## 0.2.0-alpha.11
 

@@ -30,7 +30,9 @@ only images this project's release workflow signed (0096).
 
 ## Consequences
 
-- The owner's machine reaches the image's registry over HTTPS at attach.
+- The owner's machine reaches the image's registry over HTTPS at attach,
+  anonymously, before the second question; a registry it would read over
+  plain HTTP (a private or local address) is refused.
 - A hub that serves another image, or another release's, stops attach.
 - An air-gapped or mirrored install names its image with
   `--trust-agent-image`.

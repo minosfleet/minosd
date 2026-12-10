@@ -74,9 +74,9 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/siderolabs/go-kubernetes` | v0.2.41 | MPL-2.0 | M: the manifests sync of `talosctl upgrade-k8s` | **One vendor**: same exception |
 | `github.com/fluxcd/pkg/ssa`, `fluxcd/cli-utils` | v0.77.0, v1.2.2 | Apache-2.0 | M: server-side apply, under go-kubernetes | Flux, CNCF graduated |
 | `sigs.k8s.io/controller-runtime`; `k8s.io/klog/v2` | v0.24.1; v2.140.0 | Apache-2.0 | M: apply client; A: logging, silenced | Kubernetes project |
-| `github.com/sigstore/sigstore-go`; `protobuf-specs` | v1.4.0; v0.5.2 | Apache-2.0 | M, H: offline check of image signatures | Sigstore (OpenSSF), several companies |
-| Sigstore trusted root | of 2025-09-22 | Apache-2.0 | M, H: built in, never fetched | Sigstore root-signing |
-| `github.com/google/go-containerregistry`; `klauspost/compress` | v0.22.1; v1.20.2 | Apache-2.0; BSD-3-Clause | H: reads signatures, anonymous pulls | Widely used |
+| `github.com/sigstore/sigstore-go`; `protobuf-specs` | v1.4.0; v0.5.2 | Apache-2.0 | M, H, C: offline check of image signatures | Sigstore (OpenSSF), several companies |
+| Sigstore trusted root | of 2025-09-22 | Apache-2.0 | M, H, C: built in, never fetched | Sigstore root-signing |
+| `github.com/google/go-containerregistry`; `klauspost/compress` | v0.22.1; v1.20.2 | Apache-2.0; BSD-3-Clause | H, C: reads signatures, anonymous pulls | Widely used |
 | `golang.org/x/mod` | v0.42.0 | BSD-3-Clause | M: no-downgrade check | Go team |
 | `connectrpc.com/connect` | v1.21.1 | Apache-2.0 | H, A: the agent link | Six maintainers, mostly Buf |
 | `github.com/oapi-codegen/runtime`; `nethttp-middleware` | v1.9.0; v1.3.1 | Apache-2.0 | H: generated code, request validation | As oapi-codegen |
@@ -130,7 +130,7 @@ is given.
   MPL-2.0: the machinery, `cosi-project/runtime`, six `siderolabs` helper
   modules, `hashicorp/errwrap`, `hashicorp/go-multierror`.
   BSD-2-Clause: `pkg/browser`. ISC: `davecgh/go-spew`.
-- **Through sigstore-go** (M, H).
+- **Through sigstore-go** (M, H, C).
   Apache-2.0 (29): `sigstore/sigstore`, `protobuf-specs`, `rekor`,
   `rekor-tiles`, `timestamp-authority`; `theupdateframework/go-tuf`;
   `in-toto/attestation`, `in-toto-golang`;

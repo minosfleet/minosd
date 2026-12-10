@@ -16,6 +16,7 @@ const (
 	alpha4Observe       = "ghcr.io/minosfleet/minosd-agent:v0.2.0-alpha.4@sha256:ad56a971a241a0d472df164aa0acf408209eebe3de2338fc0917483cef4c14fa"
 	alpha4ObserveBundle = "../../internal/agent/signature/testdata/observe-v0.2.0-alpha.4.sigstore.json"
 	alpha4ManageBundle  = "../../internal/agent/signature/testdata/manage-v0.2.0-alpha.4.sigstore.json"
+	alpha4Manage        = "ghcr.io/minosfleet/minosd-agent-manage:v0.2.0-alpha.4@sha256:2118311df9c6d50a445eb8d939632b1aca6256670d415485c2d193341da32e0f"
 )
 
 // registryGives makes the registry answer with the bundle of file, or err.
@@ -53,9 +54,12 @@ func TestTheLinksImageIsTakenOnlyAsASignedReleaseOrTheOwnersOwn(t *testing.T) {
 		{name: "a development minosctl takes any release", image: alpha4Observe, own: "0.0.0-dev", bundle: alpha4ObserveBundle, fetches: 1},
 		{name: "another release's agent", image: alpha4Observe, own: "v0.2.0-alpha.11", bundle: alpha4ObserveBundle, says: "another release's agent", fetches: 1},
 		{name: "another digest under the signature", image: other, own: "v0.2.0-alpha.4", bundle: alpha4ObserveBundle, says: "otherDigest", fetches: 1},
-		{name: "the manage agent's signature", image: alpha4Observe, own: "v0.2.0-alpha.4", bundle: alpha4ManageBundle, says: "not one minosd's release workflow signed", fetches: 1},
+		{name: "the manage agent's signature on another digest", image: alpha4Observe, own: "v0.2.0-alpha.4", bundle: alpha4ManageBundle, says: "otherDigest", fetches: 1},
+		{name: "the manage agent served as the observe agent", image: alpha4Manage, own: "v0.2.0-alpha.4", bundle: alpha4ManageBundle, says: "otherAgentImage", fetches: 1},
 		{name: "no signature in the registry", image: alpha4Observe, own: "v0.2.0-alpha.4", fetchErr: agentsig.ErrNoSignature, says: "holds no signature", fetches: 1},
 		{name: "a registry that cannot be reached", image: alpha4Observe, own: "v0.2.0-alpha.4", fetchErr: errors.New("dial: refused"), says: "could not be reached", fetches: 1},
+		{name: "a registry on a private address", image: "10.0.0.5:5000/minosd-agent@sha256:" + strings.Repeat("ab", 32), own: "v0.2.0-alpha.4", bundle: alpha4ObserveBundle, says: "without HTTPS", fetches: 0},
+		{name: "a registry on localhost", image: "localhost:5000/minosd-agent@sha256:" + strings.Repeat("ab", 32), own: "v0.2.0-alpha.4", bundle: alpha4ObserveBundle, says: "without HTTPS", fetches: 0},
 		{name: "the owner's own image", image: other, trusted: other, own: "v0.2.0-alpha.4", fetchErr: errors.New("must not be read"), fetches: 0},
 		{name: "not the owner's image", image: alpha4Observe, trusted: other, own: "v0.2.0-alpha.4", says: "not the one --trust-agent-image names", fetches: 0},
 	} {
