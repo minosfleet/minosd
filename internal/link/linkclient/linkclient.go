@@ -481,16 +481,17 @@ func readToken(path string) (string, error) {
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, maxTokenBytes+1))
-	if err != nil || len(raw) > maxTokenBytes {
+	defer clear(raw)
+	if err != nil {
 		return "", errors.New("linkclient: the join token file cannot be read")
 	}
-	token := string(bytes.TrimSpace(raw))
-	clear(raw)
-	if token == "" {
-		return "", errors.New("linkclient: the join token file is empty")
-	}
 	// Only a value with the form of a join token goes to the hub: anything
-	// else put into the Secret by mistake stays in the cluster.
+	// else put into the Secret by mistake (too long, empty, another
+	// credential) stays in the cluster, and the agent stops on it.
+	if len(raw) > maxTokenBytes {
+		return "", ErrJoinTokenForm
+	}
+	token := string(bytes.TrimSpace(raw))
 	if !joinTokenForm(token) {
 		return "", ErrJoinTokenForm
 	}

@@ -15,13 +15,16 @@ by the check and later by the write, so it could change in between.
 
 ## Decision
 
-- An attach that changes the cluster opens the token file once, checks the
+- An attach that changes the cluster, or a dry run of one, first checks
+  the file and refuses a mistaken one before the cluster is read. The
+  value it applies is read in one open of its own, which checks the
   opened file (a regular file, the one the path named, mode 0600 or
   stricter, 1 to 1,024 bytes) and the form of a join token, before anything
   in the cluster changes. Only that checked value goes into the Secret, on
   the standard input of the apply, as a token given by value does.
 - The agent checks the form again before its enrolment call: a Secret that
-  does not hold a join token is never sent to the hub.
+  does not hold a join token is never sent to the hub, and the agent
+  stops as for a refused token until the Secret is made again.
 - Writing the material and its steps still reads nothing of the file.
 
 ## Consequences
