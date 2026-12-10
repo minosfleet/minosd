@@ -134,4 +134,5 @@ earlier one's final "Later" paragraph and in the status below.
 | [0126](0126-every-api-server-first.md) | A Kubernetes upgrade moves every API server before any other component | 2026-12-10 | accepted |
 | [0127](0127-attach-refuses-another-record.md) | `minosctl attach` refuses a cluster whose agent runs for another record | 2026-12-10 | accepted |
 | [0128](0128-remove-a-node-label-or-taint.md) | A text removes a node label or taint with `$patch: delete` | 2026-12-10 | accepted |
+| [0129](0129-the-join-token-is-checked-before-it-leaves.md) | The join token is checked before it leaves the owner's machine | 2026-12-10 | accepted |
 | [0130](0130-attach-checks-the-agent-image-a-link-serves.md) | Attach by link checks the agent image the hub serves | 2026-12-10 | accepted |

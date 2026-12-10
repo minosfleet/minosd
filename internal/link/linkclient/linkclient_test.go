@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/pem"
 	"errors"
+	"github.com/minosfleet/minosd/internal/auth"
 	"go/parser"
 	"go/token"
 	"net"
@@ -305,6 +306,7 @@ func TestTheJoinTokenIsInNoError(t *testing.T) {
 		"an empty file":                write("empty", " \n"),
 		"no file":                      filepath.Join(dir, "none"),
 		"a directory":                  dir,
+		"a file that is not a token":   write("other", "hunter2\n"),
 	} {
 		err := c.Enrol(context.Background(), file)
 		if err == nil {
@@ -716,4 +718,45 @@ func pemToDER(t *testing.T, raw []byte) []byte {
 		t.Fatal("no PEM block")
 	}
 	return block.Bytes
+}
+
+// A file that does not hold a join token is refused before any call: the
+// hub, here one that cannot be reached, is never asked, so what was put
+// into the Secret by mistake does not leave the cluster.
+func TestATokenFileOfAnotherFormIsNeverSent(t *testing.T) {
+	ca := newCA(t)
+	c, err := New(Config{HubURL: "https://127.0.0.1:1", HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: &MemoryStore{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"a password":          "hunter2\n",
+		"a key of a cluster":  "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n",
+		"another hub secret":  "minosd_link_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		"one character short": "minosd_join_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		"not base64url":       "minosd_join_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+",
+	} {
+		path := filepath.Join(dir, "token")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := c.Enrol(context.Background(), path)
+		if err == nil || !strings.Contains(err.Error(), "does not hold a join token") {
+			t.Errorf("%s: %v; want the form refusal before any call", name, err)
+		}
+	}
+}
+
+// The agent's copy of the form is the hub's rule.
+func TestTheAgentsTokenFormIsTheHubs(t *testing.T) {
+	good := auth.JoinTokenPrefix + strings.Repeat("A", 43)
+	for _, s := range []string{
+		good, good[:len(good)-1], good + "A", good[:len(good)-1] + "+", good[:len(good)-1] + "-", good[:len(good)-1] + "_",
+		"", auth.JoinTokenPrefix, "minosd_link_" + strings.Repeat("A", 43), " " + good,
+	} {
+		if joinTokenForm(s) != auth.WellFormed(s, auth.JoinTokenPrefix) {
+			t.Errorf("%q: the agent says %v, the hub %v", s, joinTokenForm(s), auth.WellFormed(s, auth.JoinTokenPrefix))
+		}
+	}
 }

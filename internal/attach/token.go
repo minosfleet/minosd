@@ -73,6 +73,41 @@ func ReadJoinToken(r io.Reader) (*JoinToken, error) {
 	return NewJoinToken(b)
 }
 
+// readTokenFile reads the join token file at path once, for an attach that
+// changes the cluster: the file is opened once, the opened file is checked
+// (a regular file, the one the path named, readable by its owner alone, 1
+// to maxTokenFileBytes bytes), and only a value with the form of a join
+// token is returned. Nothing else of the file leaves this process, and no
+// error quotes it: a file chosen by mistake stops here, before the cluster
+// or the hub sees a byte of it.
+func readTokenFile(path string) (*JoinToken, error) {
+	bad := func(why string) error { return fmt.Errorf("the join token file %s: %s", path, why) }
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, bad("it does not exist or cannot be examined")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, bad("it cannot be opened")
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !os.SameFile(before, fi) || !before.Mode().IsRegular() || !fi.Mode().IsRegular() {
+		return nil, bad("it must be a regular file, not a link or a directory, and must not change while it is read")
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return nil, bad(fmt.Sprintf("it has mode %04o: others than you may read or change it", fi.Mode().Perm()))
+	}
+	if fi.Size() == 0 || fi.Size() > maxTokenFileBytes {
+		return nil, bad(fmt.Sprintf("it must hold 1 to %d bytes", maxTokenFileBytes))
+	}
+	t, err := ReadJoinToken(f)
+	if err != nil {
+		return nil, bad(err.Error())
+	}
+	return t, nil
+}
+
 // LooksLikeJoinToken reports whether s carries the prefix of a join token,
 // so that a message about s can leave it out.
 func LooksLikeJoinToken(s string) bool { return strings.Contains(s, joinTokenPrefix) }
