@@ -346,6 +346,8 @@ describe("pauses and steps", () => {
   it("a step in words", () => {
     expect(stepWords({ part: "kubelet" }, "cp-1")).toBe("the kubelet of cp-1");
     expect(stepWords({ part: "controlPlaneImages" }, "cp-2")).toBe("the control-plane images of cp-2");
+    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", "pending")).toBe("the API server of cp-2");
+    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", "upgradingApiServer")).toBe("the controller manager, scheduler and kube-proxy field of cp-2");
     expect(stepWords({ part: "machine" }, "w-1")).toBe("w-1");
   });
   it("a paused request says the cluster is whole and what Continue runs", () => {
@@ -437,6 +439,33 @@ describe("the steps of a machine", () => {
     const paused = req("kubernetes", [cp1, cp2, cp3], { state: "paused" });
     expect(liveMachines(paused)).toEqual([]);
     expect(machineState(cp2, paused)).toEqual({ tone: "off", word: "waits for kubelet", live: false });
+  });
+
+  // Every API server moves before any other component: a control plane whose
+  // API server is moved waits for the others, then for its turn.
+  it("a control plane whose API server is moved waits for the other API servers and for its turn", () => {
+    const cp1 = m("10.0.0.7", true, "upgradingApiServer");
+    const cp2 = m("10.0.0.8", true, "upgradingApiServer");
+    const cp3 = m("10.0.0.9", true, "pullingImages");
+    const r = req("kubernetes", [cp1, cp2, cp3]);
+    expect(liveMachines(r)).toEqual([cp3]);
+    expect(machineState(cp1, r)).toEqual({ tone: "off", word: "waits for API servers", live: false });
+    expect(machineState(cp2, r).word).toBe("waits for API servers");
+    expect(line(machineChips(cp1, r))).toBe("pull:done apiserver:done controller-manager:todo scheduler:todo kube-proxy field:todo kubelet:todo");
+    // The last API server: the earlier ones wait, it is at work.
+    const cp3a = m("10.0.0.9", true, "upgradingApiServer");
+    const r2 = req("kubernetes", [cp1, cp2, cp3a]);
+    expect(liveMachines(r2)).toEqual([cp3a]);
+    expect(line(machineChips(cp3a, r2))).toBe("pull:done apiserver:now controller-manager:todo scheduler:todo kube-proxy field:todo kubelet:todo");
+    // The second pass: one control plane on its controller manager, the others wait.
+    const cp1c = m("10.0.0.7", true, "upgradingControllerManager");
+    const r3 = req("kubernetes", [cp1c, cp2, cp3a]);
+    expect(liveMachines(r3)).toEqual([cp1c]);
+    expect(machineState(cp3a, r3).word).toBe("waits for API servers");
+    // Paused between steps: nothing is at work.
+    const paused = req("kubernetes", [cp1, cp2, cp3a], { state: "paused" });
+    expect(liveMachines(paused)).toEqual([]);
+    expect(machineState(cp3a, paused).word).toBe("waits for API servers");
   });
 
   it("a control plane whose kube-proxy field is done while another is at work waits for its kubelet: not at work, its kubelet still to come, not named", () => {
