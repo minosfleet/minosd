@@ -190,9 +190,9 @@ func TestARemovalIsOnlyAField(t *testing.T) {
 	if _, err := PartLeaves(earlierText, []Removal{{Names: []string{"machine", "nodeLabels", "a"}}}); !errors.Is(err, ErrRemoval) {
 		t.Error("a removal of a path its text sets is taken")
 	}
-	_, refused := Check("machine:\n  nodeLabels:\n    a:\n      $patch: delete\n")
+	_, refused := Check("machine:\n  sysctls:\n    a:\n      $patch: delete\n")
 	if len(refused) == 0 || refused[0].Reason != ReasonPatchDirective {
-		t.Errorf("a hand-written delete: %v", refused)
+		t.Errorf("a hand-written delete of a sysctl: %v", refused)
 	}
 }
 
