@@ -1522,6 +1522,19 @@ func (r *run) kubeFirst(ctx context.Context) turn {
 	if !changes || (len(cps) < 2 && !own) {
 		return turnGo
 	}
+	// A control plane the session taken over left past its API server, in
+	// the second pass, ends that step first: a step in flight goes on to
+	// its end before any pause. Its API server, and every other one the
+	// first pass moves, was moved before it.
+	var past []*entry
+	for _, en := range cps {
+		if r.inFlight(en) && r.pastAPIServer(en) {
+			past = append(past, en)
+		}
+	}
+	if t := r.kubePass(ctx, past, false); t != turnGo {
+		return t
+	}
 	for _, apiServers := range []bool{true, false} {
 		if t := r.kubePass(ctx, slices.Clone(cps), apiServers); t != turnGo {
 			return t
