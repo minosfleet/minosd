@@ -305,6 +305,11 @@ ci-changes-test:
 # tools/go-shard-weights.txt. Every unit runs even when an earlier one
 # failed, so that one job reports every failure of its shard.
 GO_SHARD_TARGETS := test-tagged test-norace-named
+# go test's own bound per package is 10 minutes; internal/link under -race
+# takes 510-600 s on the runners, so a busy runner timed it out. The bound
+# stays a bound under the job's own 20 minutes: a package that hangs still
+# fails, and says where.
+GO_SHARD_TIMEOUT := 15m
 check-go-shard:
 	@[ -n "$(SHARD)" ] || { echo "check-go-shard: give SHARD=I/N"; exit 2; }
 	@units=$$(tools/go-shard.sh $(SHARD) $(GO_SHARD_TARGETS)) || exit 1; \
@@ -312,7 +317,7 @@ check-go-shard:
 	targets=$$(printf '%s\n' "$$units" | sed -n 's/^make://p'); \
 	echo "check-go-shard $(SHARD):" $$pkgs $$(printf 'make:%s ' $$targets); \
 	rc=0; \
-	if [ -n "$$pkgs" ]; then CGO_ENABLED=1 go test -count=1 -race $$pkgs || rc=1; fi; \
+	if [ -n "$$pkgs" ]; then CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) $$pkgs || rc=1; fi; \
 	echo "check-go-shard: the race run ended"; \
 	for t in $$targets; do \
 	  start=$$(date +%s); $(MAKE) --no-print-directory $$t || rc=1; \
