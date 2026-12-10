@@ -221,8 +221,9 @@ func TestARevertChoiceIsHeldToTheRules(t *testing.T) {
 	}
 }
 
-// A text written by hand never carries a removal: a strategic-merge
-// directive is refused on every save, also after a revert made one.
+// A text written by hand carries a removal only of a node label or taint:
+// any other strategic-merge directive is refused on every save, also after
+// a revert made one.
 func TestAHandWrittenDeleteIsStillRefused(t *testing.T) {
 	h, id := revertHub(t)
 	made, ok := h.revert(id, false, server.IntentRevertChoice{Document: "v1alpha1", Path: `machine.nodeLabels."example.com/had"`, Action: server.IntentRevertLeave}).(server.RevertClusterIntent200JSONResponse)
@@ -231,13 +232,24 @@ func TestAHandWrittenDeleteIsStillRefused(t *testing.T) {
 	}
 	resp, err := h.s.ReplaceClusterIntent(h.ctx, server.ReplaceClusterIntentRequestObject{ClusterId: "cl-1",
 		Params: server.ReplaceClusterIntentParams{IfMatch: h.etag()},
-		Body:   &server.ReplaceClusterIntentJSONRequestBody{Patches: ptr("machine:\n  nodeLabels:\n    example.com/added:\n      $patch: delete\n")}})
+		Body:   &server.ReplaceClusterIntentJSONRequestBody{Patches: ptr("machine:\n  sysctls:\n    vm.example:\n      $patch: delete\n")}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p, ok := resp.(server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse)
 	if !ok || p.Refused == nil || (*p.Refused)[0].Reason != server.PatchDirective {
-		t.Errorf("a hand-written $patch: delete: %#v", resp)
+		t.Errorf("a hand-written $patch: delete of a sysctl: %#v", resp)
+	}
+	// The one form taken: a node label's key removed, kept in the text.
+	text := "machine:\n  nodeLabels:\n    example.com/added:\n      $patch: delete\n"
+	resp, err = h.s.ReplaceClusterIntent(h.ctx, server.ReplaceClusterIntentRequestObject{ClusterId: "cl-1",
+		Params: server.ReplaceClusterIntentParams{IfMatch: h.etag()},
+		Body:   &server.ReplaceClusterIntentJSONRequestBody{Patches: ptr(text)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, isOK := resp.(server.ReplaceClusterIntent200JSONResponse); !isOK || ok.Body.Patches == nil || *ok.Body.Patches != text {
+		t.Errorf("a node label's removal: %#v", resp)
 	}
 }
 
