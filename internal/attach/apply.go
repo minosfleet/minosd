@@ -473,13 +473,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	// nothing says whose it is: the agent would take a key for the hub, a
 	// digest key or a holder of its Lease from an unknown hand, and a
 	// finalizer or an owner reference on it is not attach's either.
-	agentThere := false
-	for _, e := range ns.Entries {
-		if e.Kind == "Deployment" && e.Name == AgentName {
-			agentThere = true
-		}
-	}
-	kept, err := a.agentsObjects(ctx, ns.Entries, old != nil, agentThere)
+	kept, err := a.agentsObjects(ctx, ns.Entries, old != nil, agentIn(ns.Entries))
 	if err != nil {
 		return fmt.Errorf("%w. Nothing was changed", err)
 	}
@@ -724,8 +718,9 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 
 	// Until its Roles were forced, an agent of an earlier attach may have
 	// been able to create what it keeps. From here on it cannot: what is
-	// there now, without a record, is looked at once more.
-	if _, err := a.agentsObjects(ctx, back.Entries, old != nil, agentThere); err != nil {
+	// there now is looked at once more: without a record, and with no
+	// agent Deployment to say whose its identity is.
+	if _, err := a.agentsObjects(ctx, back.Entries, old != nil, agentIn(back.Entries)); err != nil {
 		return fmt.Errorf("%w. %s", err, noMachine)
 	}
 
@@ -832,6 +827,17 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	return nil
 }
 
+// agentIn reports whether the listed entries hold the agent's Deployment
+// of attach's.
+func agentIn(entries []Entry) bool {
+	for _, e := range entries {
+		if e.is(Objects[0]) {
+			return true
+		}
+	}
+	return false
+}
+
 // agentsObjects looks at the objects the agent writes into, as the
 // namespace was listed. With a record of an earlier attach, one that
 // carries something is kept, and a line says so. Without a record, one that
@@ -863,7 +869,7 @@ func (a *Access) agentsObjects(ctx context.Context, entries []Entry, recorded, a
 			if err != nil {
 				return nil, err
 			}
-			return nil, fmt.Errorf("%s holds the agent's identity for a hub (%s) and no agent Deployment is in the cluster to say whose it is: a detach that did not finish leaves it so, and an agent started over another record's identity enrols with neither. Finish the detach (\"minosctl detach\"), or, if it is this record's, delete it (%s); then attach again",
+			return nil, fmt.Errorf("%s is kept by an earlier attach (%s) and no agent Deployment is in the cluster to say whose identity for a hub it is: a detach that did not finish leaves it so, and an agent started over another record's identity enrols with neither. Finish the detach (\"minosctl detach\") and attach again; or, if it is this record's identity, put the agent back (kubectl apply agent.yaml of the earlier attach) and attach again. Deleting it (%s) works too, but then attach needs a join token or link that was not used",
 				o.ref(), what, a.command(append([]string{"delete"}, t...)...))
 		}
 		if !recorded {

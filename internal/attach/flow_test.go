@@ -1601,8 +1601,9 @@ func TestAttachRefusesAKeptIdentityWithNoAgent(t *testing.T) {
 	f.remove("apps/v1", "Deployment", AgentName)
 	f.mutations = nil
 	out, err := applyAgain(t, f, a, m)
-	if err == nil || !strings.Contains(err.Error(), "Secret minosd-system/minosd-agent-link holds the agent's identity for a hub (it holds 2 keys) and no agent Deployment") ||
-		!strings.Contains(err.Error(), "Nothing was changed") {
+	if err == nil || !strings.Contains(err.Error(), "Secret minosd-system/minosd-agent-link is kept by an earlier attach (it holds 2 keys) and no agent Deployment") ||
+		!strings.Contains(err.Error(), "put the agent back") || !strings.Contains(err.Error(), "delete secrets.v1. minosd-agent-link") ||
+		!strings.Contains(err.Error(), "a join token or link that was not used") || !strings.Contains(err.Error(), "Nothing was changed") {
 		t.Fatalf("attach: %v\n%s", err, out)
 	}
 	if len(f.mutations) != 0 {
