@@ -209,7 +209,9 @@ reboot; `talosctl rollback --nodes NODE` sets it back.
 
 **Kubernetes.** The agent moves only the image tags of the API server,
 controller manager, scheduler, kube-proxy and kubelet, as `talosctl
-upgrade-k8s` does, each in try mode behind the gates. Nothing reboots.
+upgrade-k8s` does, each in try mode behind the gates: every control
+plane's API server first, then the rest of each control plane's images,
+then the kubelets. Nothing reboots.
 The target is the same or the next minor, never lower; on a minor step it
 runs `upgrade-k8s`'s pre-checks.
 
