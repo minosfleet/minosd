@@ -425,12 +425,24 @@ export function pausesOf(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "pauseAf
   return r.pauseAfterFirstWorker && !r.runsWithoutPauses ? "first" : "none";
 }
 
-/** What a step changes, in a few words, with the machine's name: "the kubelet of cp-1". */
-export function stepWords(s: Pick<UpgradeStep, "part">, name: string): string {
+/**
+ * What a step changes, in a few words, with the machine's name: "the kubelet
+ * of cp-1". state is the named machine's: the agent moves every control
+ * plane's API server before the rest of their images, so a control plane's
+ * images are two steps, its API server (while it waits to begin) and then the
+ * rest (once its API server is moved).
+ */
+export function stepWords(s: Pick<UpgradeStep, "part">, name: string, state?: string): string {
   switch (s.part) {
     case "kubelet":
       return `the kubelet of ${name}`;
     case "controlPlaneImages":
+      if (state === "pending") {
+        return `the API server of ${name}`;
+      }
+      if (state === "upgradingApiServer") {
+        return `the controller manager, scheduler and kube-proxy field of ${name}`;
+      }
       return `the control-plane images of ${name}`;
     case "manifests":
       return "the bootstrap manifests";
@@ -649,9 +661,33 @@ export function waitsForKubelet(m: MachineUpgradeProgress, r: Pick<UpgradeReques
   return r.machines.some((o, j) => o !== m && (o.state === "settingKubeProxy" ? o.controlPlane && j > i : active(o.state)));
 }
 
+/**
+ * A control plane of a Kubernetes request whose API server is moved and that
+ * waits for the other control planes' API servers, or for its turn to move
+ * the rest of its images: the agent moves every API server before any other
+ * component. The machine stays upgradingApiServer until then. It waits when
+ * the request is paused, when a control plane later in the agent's order is
+ * in upgradingApiServer too (the agent reached that one since), or when
+ * another control plane is at work in another state than its kube-proxy
+ * field, or in its kubelet's turn.
+ */
+export function waitsForApiServers(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "kind" | "state" | "machines">): boolean {
+  if (r.kind !== "kubernetes" || !m.controlPlane || !upgradeOpen(r) || m.state !== "upgradingApiServer") {
+    return false;
+  }
+  if (r.state === "paused") {
+    return true;
+  }
+  const i = r.machines.indexOf(m);
+  // Another in its kube-proxy field tells nothing: an earlier agent took each
+  // control plane whole, so that one waits for its kubelet and this one is at
+  // work; this agent leaves that state only for a moment before it goes on.
+  return r.machines.some((o, j) => o !== m && o.controlPlane && (o.state === "upgradingApiServer" ? j > i : o.state !== "settingKubeProxy" && (active(o.state) || kubeletTurn.has(o.state))));
+}
+
 /** The machines the agent is at work on now, in its order: none while the request is final or paused between steps. */
 export function liveMachines(r: Pick<UpgradeRequest, "kind" | "state" | "machines">): MachineUpgradeProgress[] {
-  return upgradeOpen(r) ? r.machines.filter((m) => active(m.state) && !waitsForKubelet(m, r)) : [];
+  return upgradeOpen(r) ? r.machines.filter((m) => active(m.state) && !waitsForKubelet(m, r) && !waitsForApiServers(m, r)) : [];
 }
 
 /** A step of a machine as its chip shows it: done, being done now, where the machine failed, or still to come. */
@@ -778,6 +814,9 @@ export function machineChips(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, 
   if (waitsForKubelet(m, r)) {
     return chips(names.indexOf("kubelet"), "todo");
   }
+  if (waitsForApiServers(m, r)) {
+    return chips(names.indexOf("controller-manager"), "todo");
+  }
   const at = names.indexOf(stepOf(m.state, r.kind, m.controlPlane));
   return chips(at < 0 ? 0 : at, at < 0 ? "todo" : "now");
 }
@@ -792,6 +831,9 @@ export function machineChips(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, 
 export function machineState(m: MachineUpgradeProgress, r: Pick<UpgradeRequest, "kind" | "state" | "machines">): { tone: string; word: string; live: boolean } {
   if (waitsForKubelet(m, r)) {
     return { tone: "off", word: "waits for kubelet", live: false };
+  }
+  if (waitsForApiServers(m, r)) {
+    return { tone: "off", word: "waits for API servers", live: false };
   }
   if (m.state === "pending") {
     return { tone: "off", word: "waiting", live: false };

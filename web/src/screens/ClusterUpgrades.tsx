@@ -383,7 +383,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   const canPause = mayAct && (r.state === "sent" || r.state === "running") && !r.pauseAfterEachStep;
   const canResume = mayAct && paused;
   const canRest = mayAct && r.pauseAfterEachStep;
-  const next = paused && r.nextStep ? stepWords(r.nextStep, name(r.nextStep)) : undefined;
+  const next = paused && r.nextStep ? stepWords(r.nextStep, name(r.nextStep), r.machines.find((m) => m.machine === r.nextStep?.machine)?.state) : undefined;
   // A pause on a disruption budget: the pods are picked under the machine's row, and Continue tries the machine again.
   const held = paused && r.pausedFor === "drainHeld" && r.nextStep ? name(r.nextStep) : undefined;
   // Every machine the pause holds: the one it names and the others of its batch said drainHeld.
