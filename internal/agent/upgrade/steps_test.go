@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -809,6 +810,51 @@ func TestAKubernetesTakeoverRunsAStaticPodStepBeforeAControlPlaneNotBegun(t *tes
 	}
 	if len(w.held) > 0 {
 		t.Errorf("a pause held %v", w.held)
+	}
+}
+
+// A Kubernetes request in steps taken over between the two passes (the API
+// servers of two control planes moved, the third not begun): the moved
+// ones are only read again, nothing is tried and no machine moves before
+// the run pauses before the third one's API server, then every API server
+// is moved before any other component.
+func TestAKubernetesTakeoverBetweenThePassesMovesNothingBeforeItsPause(t *testing.T) {
+	c := newKubeCluster(3, 1, "v1.36.5")
+	for _, a := range []string{"10.0.0.10", "10.0.0.11"} {
+		m := c.m(a)
+		m.kc.active["apiServer"] = "registry.k8s.io/kube-apiserver:v1.37.3"
+		m.kc.stored["apiServer"] = "registry.k8s.io/kube-apiserver:v1.37.3"
+		m.kc.run(m, c.clock)
+	}
+	r := kreq("v1.37.3")
+	r.Pauses = PausesEachStep
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: UpgradingAPIServer, FromVersion: "v1.36.5", Started: c.now()},
+		{Machine: "10.0.0.11", ControlPlane: true, State: UpgradingAPIServer, FromVersion: "v1.36.5", Started: c.now()},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Pending},
+		{Machine: "10.0.1.10", State: Pending},
+	}
+	w := &pauseWatch{pauses: PausesEachStep, c: c}
+	var tries []int
+	w.onResume = func(int) { tries = append(tries, len(c.tries())) }
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, w.control())
+	if rep.End != "" {
+		t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
+	}
+	if len(w.at) == 0 || stepsOf(w.at)[0] != "controlPlaneImages 10.0.0.12" || len(tries) == 0 || tries[0] != 0 {
+		t.Fatalf("paused before %v with tries %v, want the API server of 10.0.0.12 first and nothing tried", stepsOf(w.at), tries)
+	}
+	if len(w.held) > 0 {
+		t.Errorf("a pause held %v", w.held)
+	}
+	got := c.tries()
+	if len(got) == 0 || got[0] != "10.0.0.12 apiServer" {
+		t.Fatalf("tries %v", got)
+	}
+	for _, s := range got[1:] {
+		if strings.HasSuffix(s, " apiServer") {
+			t.Fatalf("an API server moved after another component: %v", got)
+		}
 	}
 }
 
