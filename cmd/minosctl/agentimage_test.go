@@ -91,6 +91,7 @@ func TestTheModesImageIsTakenOnlyAsTheModesSignedReleaseOrTheOwnersOwn(t *testin
 		name           string
 		on             bool
 		image, trusted string
+		own            string // "" is v0.2.0-alpha.4
 		bundle         string
 		says           string // "" accepts
 		fetches        int
@@ -102,11 +103,17 @@ func TestTheModesImageIsTakenOnlyAsTheModesSignedReleaseOrTheOwnersOwn(t *testin
 		{name: "on: another digest under the signature", on: true, image: other, bundle: alpha4ManageBundle, says: "otherDigest", fetches: 1},
 		{name: "on: the owner's own image", on: true, image: other, trusted: other, fetches: 0},
 		{name: "on: not the owner's image", on: true, image: alpha4Manage, trusted: other, says: "--agent-manage-image names the agent image", fetches: 0},
+		{name: "on: another release's agent", on: true, image: alpha4Manage, own: "v0.2.0-alpha.11", bundle: alpha4ManageBundle, says: "minosctl applies only its own release's agent", fetches: 1},
+		{name: "on: a development minosctl takes any release", on: true, image: alpha4Manage, own: "0.0.0-dev", bundle: alpha4ManageBundle, fetches: 1},
 		{name: "off: a registry without HTTPS", image: "localhost:5000/minosd-agent@sha256:" + strings.Repeat("ab", 32), bundle: alpha4ObserveBundle, says: "without HTTPS", fetches: 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			calls := registryGives(t, c.bundle, nil)
-			said, err := checkModeImage(context.Background(), c.on, c.image, c.trusted, "v0.2.0-alpha.4")
+			own := c.own
+			if own == "" {
+				own = "v0.2.0-alpha.4"
+			}
+			said, err := checkModeImage(context.Background(), c.on, c.image, c.trusted, own)
 			switch {
 			case c.says == "" && err != nil:
 				t.Errorf("refused: %v", err)
@@ -131,6 +138,36 @@ func TestManageOnRefusesTheImageBeforeItReadsTheCluster(t *testing.T) {
 	code, _, stderr := minosctl("manage", "on", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--agent-manage-image", alpha4Manage, "--yes")
 	if code != 1 || !strings.Contains(stderr, "holds no signature") || !strings.Contains(stderr, "Nothing in the cluster was read or changed") || !strings.Contains(stderr, "--trust-agent-image") {
 		t.Errorf("exit %d: %s", code, stderr)
+	}
+	if r.calls != 0 {
+		t.Errorf("%d tools were run", r.calls)
+	}
+}
+
+// manage off checks its image as the observe agent's, with minosctl's own
+// version, and says that a refusal leaves the agent as it is.
+func TestManageOffChecksTheObserveImageOfItsOwnRelease(t *testing.T) {
+	r := withRunner(t)
+	kc := t.TempDir() + "/kubeconfig"
+	if err := os.WriteFile(kc, []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := version
+	t.Cleanup(func() { version = old })
+	for _, c := range []struct {
+		name, image, bundle, version, says string
+	}{
+		{"the manage agent as the observe image", alpha4Manage, alpha4ManageBundle, "v0.2.0-alpha.4", "signed as its observe agent (otherAgentImage)"},
+		{"the observe agent of another release", alpha4Observe, alpha4ObserveBundle, "v0.2.0-alpha.11", "minosctl applies only its own release's agent"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			registryGives(t, c.bundle, nil)
+			version = c.version
+			code, _, stderr := minosctl("manage", "off", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--agent-image", c.image, "--yes")
+			if code != 1 || !strings.Contains(stderr, c.says) || !strings.Contains(stderr, "in the manage mode if it is in it") {
+				t.Errorf("exit %d: %s", code, stderr)
+			}
+		})
 	}
 	if r.calls != 0 {
 		t.Errorf("%d tools were run", r.calls)

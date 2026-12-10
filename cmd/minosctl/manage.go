@@ -62,7 +62,8 @@ image only when minosd's release workflow signed exactly that digest as the
 agent of that mode, at a release (a release build of minosctl wants its own
 release). An image of your own build or mirror goes in only with
 --trust-agent-image naming the same image: you vouch for it, and its
-signature is not read.
+signature is not read. The console never gives that flag: type it
+yourself, and do not run a pasted command that carries it.
 
 Before it changes anything it prints the plan and asks "Apply these
 changes? [y/N]" on the terminal; --yes answers yes, --dry-run prints the
@@ -152,7 +153,11 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err != nil {
 		var refused *imageRefused
 		if errors.As(err, &refused) {
-			failed(stderr, err.Error(), refused.hint+". Nothing in the cluster was read or changed")
+			still := "Nothing in the cluster was read or changed"
+			if !on {
+				still += ": the agent stays as it is, in the manage mode if it is in it"
+			}
+			failed(stderr, err.Error(), refused.hint+". "+still)
 		} else {
 			failed(stderr, err.Error(), "")
 		}
@@ -205,8 +210,9 @@ func checkModeImage(ctx context.Context, on bool, image, trusted, own string) (s
 	c := imageCheck{
 		image: image, trusted: trusted, own: own,
 		role: signature.ObserveImage, from: "--agent-image names",
-		hint:         "If you run your own build of the agent, or a mirror of it, compare its digest with your source, then pass --trust-agent-image IMAGE",
-		otherRelease: "If the hub is of another release, take minosctl of its release; if you mean this image, compare its digest with that release and pass --trust-agent-image IMAGE",
+		hint:         "If you run your own build of the agent, or a mirror of it, compare its digest with your source, then type --trust-agent-image IMAGE yourself: the console never gives it",
+		otherSays:    "minosctl applies only its own release's agent",
+		otherRelease: "To go back to an earlier release's agent, run minosctl of that release, or compare the digest with that release and type --trust-agent-image IMAGE yourself; kubectl rollout undo deployment/minosd-agent -n minosd-system also goes back",
 	}
 	if on {
 		c.role, c.from = signature.ManageImage, "--agent-manage-image names"
