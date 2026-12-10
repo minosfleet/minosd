@@ -211,7 +211,8 @@ in its log and on the Agent card when an override is older than itself.
 `minosctl attach --link` takes an observe override only with
 `--trust-agent-image` naming it, unless it is a signed release of
 minosctl's own version (any signed release, for a development build of
-minosctl).
+minosctl). `minosctl manage on|off` checks the image it is given the same
+way, as the manage or the observe agent.
 A hub not built from a release needs both overrides.
 
 ## Attach links

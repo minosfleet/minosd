@@ -27,6 +27,9 @@ Each release upgrades in place from the previous one. Every version has
   development build), or as the image the owner names with the new
   `--trust-agent-image`. A hub that serves
   another image stops attach before anything in the cluster changes.
+- `minosctl manage on` and `off` check the image they apply the same way,
+  as the manage or the observe agent, before they read the cluster; an
+  own build or a mirror goes in with `--trust-agent-image`.
 - `minosctl attach --apply` and `--dry-run` refuse a join token file that
   does not hold a join token before the cluster is read; the value
   `--apply` puts in the Secret is read and checked in one open. The agent

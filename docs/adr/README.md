@@ -136,3 +136,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0128](0128-remove-a-node-label-or-taint.md) | A text removes a node label or taint with `$patch: delete` | 2026-12-10 | accepted |
 | [0129](0129-the-join-token-is-checked-before-it-leaves.md) | The join token is checked before it leaves the owner's machine | 2026-12-10 | accepted |
 | [0130](0130-attach-checks-the-agent-image-a-link-serves.md) | Attach by link checks the agent image the hub serves | 2026-12-10 | accepted |
+| [0131](0131-manage-checks-the-agent-image.md) | `minosctl manage on\|off` checks the agent image it applies | 2026-12-11 | accepted |

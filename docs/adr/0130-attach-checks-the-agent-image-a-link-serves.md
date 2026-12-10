@@ -37,3 +37,6 @@ only images this project's release workflow signed (0096).
 - An air-gapped or mirrored install names its image with
   `--trust-agent-image`.
 - Attach without a link is unchanged: the owner gives `--agent-image`.
+
+Later: 2026-12-11, `minosctl manage on|off` checks its image the same way
+(0131).
