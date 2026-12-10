@@ -44,10 +44,11 @@ import (
 // the target's minor, a cordon and a drain when the request asks for
 // them, and the kubelet, waited on until Talos's kubelet service runs the
 // target healthy and the Node says the target, Ready, with a heartbeat
-// newer than the one read before the change. A minor step on a cluster of
-// several control planes, or whose agent runs on a control plane, first
-// moves the components of every chosen control plane, so that no kubelet
-// is ever newer than an API server.
+// newer than the one read before the change. A cluster of several chosen
+// control planes, or whose agent runs on a control plane, first moves the
+// API server of every chosen control plane, then the rest of each one's
+// static pods and its kube-proxy field (kubeFirst), so that no component
+// and no kubelet is ever newer than an API server it talks to.
 //
 // Each change keeps the image's registry and repository and changes only
 // its tag (a kubelet's -fat or -slim kept), in the field the machine holds
@@ -1491,6 +1492,16 @@ func (r *run) kubeGateOnce(ctx context.Context, t Talos, en *entry, ch kubeChang
 // (ownTurn), so a kubelet moved before would be newer than an API server
 // not yet moved, a patch step included. turnGo when every static pods'
 // step ended done; turnHanded or turnStop as the run returns.
+//
+// It goes in two passes, as talosctl upgrade-k8s moves a component on
+// every control plane before the next component: first the API server of
+// every control plane, then each control plane's controller manager,
+// scheduler and kube-proxy field. A controller manager or a scheduler
+// reaches the API through KubePrism, which balances over every API
+// server: moved before every API server, it would be newer than one it
+// talks to, which the version skew policy does not allow (a new
+// scheduler lists kinds an older API server does not serve and never gets
+// Ready). Each pass on each control plane is a step of its own.
 func (r *run) kubeFirst(ctx context.Context) turn {
 	var cps []*entry
 	own := false
@@ -1511,13 +1522,26 @@ func (r *run) kubeFirst(ctx context.Context) turn {
 	if !changes || (len(cps) < 2 && !own) {
 		return turnGo
 	}
+	for _, apiServers := range []bool{true, false} {
+		if t := r.kubePass(ctx, slices.Clone(cps), apiServers); t != turnGo {
+			return t
+		}
+	}
+	return turnGo
+}
+
+// kubePass is one pass of kubeFirst over the control planes cps, in their
+// order: their API servers (apiServers), or the rest of their static pods
+// and their kube-proxy field. A control plane whose step of the pass ended
+// already (by this run or the session taken over) is passed over.
+func (r *run) kubePass(ctx context.Context, cps []*entry, apiServers bool) turn {
 	for i := 0; i < len(cps); i++ {
 		en := cps[i]
-		if en.imagesDone {
+		if en.imagesDone || apiServers && en.apiMoved || apiServers && r.pastAPIServer(en) {
 			continue
 		}
 		// The agent's own machine: handed over, or put off after the other
-		// control planes' static pods (once: taken again at the end).
+		// control planes of the pass (once: taken again at the end).
 		last := slices.Index(cps, en) < i
 		switch r.ownTurn(ctx, en, last) {
 		case turnHanded:
@@ -1531,14 +1555,33 @@ func (r *run) kubeFirst(ctx context.Context) turn {
 		if !r.holdPart(ctx, en, PartImages) || !r.begin(ctx, en) || !r.before(ctx, en) {
 			return turnStop
 		}
+		r.mu.Lock()
+		en.apiMoved = false
+		r.mu.Unlock()
 		r.set(en, func(s *MachineStep) {
 			en.begun = true
 			if s.Started.IsZero() {
 				s.Started = r.e.cfg.Now()
 			}
 		})
-		if !r.pull(ctx, en) || !r.kubeComponents(ctx, en) {
-			return turnStop
+		if apiServers {
+			if !r.pull(ctx, en) || !r.kubeOnly(ctx, en, compAPIServer) {
+				return turnStop
+			}
+			// It waits for the other control planes' API servers, in no
+			// step: the next pass takes it again.
+			r.mu.Lock()
+			en.apiMoved = true
+			r.mu.Unlock()
+			en.begun = false
+			continue
+		}
+		// Its API server was moved and kept in the first pass, by this
+		// run or the session taken over.
+		for _, c := range []component{compControllerManager, compScheduler, compProxy} {
+			if !r.kubeOnly(ctx, en, c) {
+				return turnStop
+			}
 		}
 		// The machine is taken again in its turn, its kubelet's step: its
 		// moved fields are read to run, its kubelet moved.
@@ -1546,6 +1589,35 @@ func (r *run) kubeFirst(ctx context.Context) turn {
 		en.imagesDone = true
 	}
 	return turnGo
+}
+
+// kubeOnly moves one field of a machine, c, when the machine's changes
+// name it.
+func (r *run) kubeOnly(ctx context.Context, en *entry, c component) bool {
+	for _, ch := range en.kube {
+		if ch.c != c {
+			continue
+		}
+		if ctx.Err() != nil || !r.live() {
+			return r.fail(en, Failed, ReasonCanceled)
+		}
+		if !r.change(ctx, en, ch) {
+			return false
+		}
+	}
+	return true
+}
+
+// pastAPIServer says that the session taken over left a control plane in
+// a step past its API server (its controller manager, scheduler or
+// kube-proxy field): its API server was moved and kept, and the first
+// pass does not take it again, which would report it going back.
+func (r *run) pastAPIServer(en *entry) bool {
+	switch r.state(en) {
+	case UpgradingControllerManager, UpgradingScheduler, SettingKubeProxy:
+		return true
+	}
+	return false
 }
 
 // kubeletStep says whether a control plane's state is one of its kubelet's

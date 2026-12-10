@@ -353,7 +353,7 @@ func (r *run) partOf(en *entry) Part {
 // the two steps is not in one; in its kubelet's step it is.
 func (r *run) inFlight(en *entry) bool {
 	s := r.state(en)
-	if en.imagesDone && between(s) {
+	if (en.imagesDone || r.waitsForAPIServers(en)) && between(s) {
 		return false
 	}
 	return s != Pending && !s.final()
@@ -481,11 +481,19 @@ func (r *run) holding() *entry {
 		case r.e.triedOn(en.addr) != nil,
 			en.uncordon && s != Done,
 			en.kept != "",
-			s != Pending && !s.final() && !(en.imagesDone && between(s)):
+			s != Pending && !s.final() && !((en.imagesDone || en.apiMoved) && between(s)):
 			return en
 		}
 	}
 	return nil
+}
+
+// waitsForAPIServers says that en's API server was moved in kubeFirst's
+// first pass and that it waits for its second.
+func (r *run) waitsForAPIServers(en *entry) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return en.apiMoved
 }
 
 // between are the states a control plane is left in once its static pods

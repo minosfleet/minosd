@@ -325,6 +325,48 @@ func TestKubernetesMinorStepMovesControlPlanesFirst(t *testing.T) {
 	}
 }
 
+// On several control planes every API server moves before any controller
+// manager or scheduler, as talosctl upgrade-k8s orders them: a component
+// reaches the API through KubePrism, which balances over every API
+// server, and must never be newer than one of them. The agent's own
+// control plane, with no standby, goes last in each pass.
+func TestKubernetesEveryAPIServerMovesFirst(t *testing.T) {
+	for _, own := range []string{"10.0.1.10", "10.0.0.10"} {
+		t.Run(own, func(t *testing.T) {
+			c := newKubeCluster(3, 1, "v1.36.5")
+			rep := kubeEngine(t, c, own).Run(context.Background(), kreq("v1.37.3"), Control{})
+			if rep.End != "" {
+				t.Fatalf("end %q (%q), %v", rep.End, rep.Refused, states(rep))
+			}
+			got := c.tries()
+			lastAPI, firstOther := -1, len(got)
+			for i, s := range got {
+				switch {
+				case strings.HasSuffix(s, " apiServer"):
+					lastAPI = i
+				case strings.HasSuffix(s, " controllerManager"), strings.HasSuffix(s, " scheduler"):
+					firstOther = min(firstOther, i)
+				}
+			}
+			if lastAPI < 0 || lastAPI > firstOther {
+				t.Fatalf("a controller manager or scheduler moved before every API server: %v", got)
+			}
+			apis := []string{"10.0.0.10 apiServer", "10.0.0.11 apiServer", "10.0.0.12 apiServer"}
+			if own == "10.0.0.10" {
+				apis = []string{"10.0.0.11 apiServer", "10.0.0.12 apiServer", "10.0.0.10 apiServer"}
+			}
+			eq(t, "API servers", got[:3], apis)
+			if own == "10.0.0.10" {
+				eq(t, "the rest of the own control plane last", got[9:12], []string{
+					"10.0.0.10 controllerManager", "10.0.0.10 scheduler", "10.0.0.10 kubeProxy"})
+			}
+			if len(got) != 3*5+1 {
+				t.Errorf("tries %v", got)
+			}
+		})
+	}
+}
+
 // Right before a kubelet change, a control plane whose API server runs an
 // older minor than the target stops the machine.
 func TestKubernetesKubeletNeverPassesAnAPIServer(t *testing.T) {
