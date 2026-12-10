@@ -271,7 +271,7 @@ func TestAJoinTokenThatDoesNotCountIsRefused(t *testing.T) {
 				t.Errorf("%s: %v, want ErrJoinRefused", name, err)
 			}
 		} else {
-			if err := c.Enrol(context.Background(), s.fileWith(tk.raw)); err == nil || errors.Is(err, linkclient.ErrJoinRefused) {
+			if err := c.Enrol(context.Background(), s.fileWith(tk.raw)); !errors.Is(err, linkclient.ErrJoinTokenForm) {
 				t.Errorf("%s: the agent's client gave %v, want its own refusal before anything is sent", name, err)
 			}
 			if got := s.count(RefusedJoin); got != n {

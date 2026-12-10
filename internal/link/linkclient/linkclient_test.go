@@ -736,13 +736,15 @@ func TestATokenFileOfAnotherFormIsNeverSent(t *testing.T) {
 		"another hub secret":  "minosd_link_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		"one character short": "minosd_join_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		"not base64url":       "minosd_join_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+",
+		"empty":               "\n",
+		"a kubeconfig":        "apiVersion: v1\nkind: Config\n" + strings.Repeat("# a long file\n", 150),
 	} {
 		path := filepath.Join(dir, "token")
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		err := c.Enrol(context.Background(), path)
-		if err == nil || !strings.Contains(err.Error(), "does not hold a join token") {
+		if !errors.Is(err, ErrJoinTokenForm) {
 			t.Errorf("%s: %v; want the form refusal before any call", name, err)
 		}
 	}
