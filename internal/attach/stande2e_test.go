@@ -180,7 +180,10 @@ func TestStandEndToEnd(t *testing.T) {
 	upgrade := os.Getenv("MINOSD_E2E_UPGRADE") == "1"
 	// MINOSD_E2E_KUBE=1 (make stand-e2e-kube) adds upgrade requests of
 	// Kubernetes through the API (standkube_test.go) after the first view.
-	kube := os.Getenv("MINOSD_E2E_KUBE") == "1"
+	// MINOSD_E2E_SCEN_KUBE=1 (make stand-scenario-kube) runs instead the
+	// scenario suite's Kubernetes step, on a cluster of any size
+	// (standscenkube_test.go).
+	kube := os.Getenv("MINOSD_E2E_KUBE") == "1" || os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1"
 	// MINOSD_E2E_DNS=1 (make stand-e2e-dns) takes the cluster's DNS down
 	// after the first view (standdns_test.go).
 	dns := os.Getenv("MINOSD_E2E_DNS") == "1"
@@ -1557,7 +1560,9 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 		}
 	}
 	// Upgrade requests of Kubernetes through the API (make stand-e2e-kube).
-	if kube {
+	if kube && os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" {
+		e2eScenKube(t, &e2eScenKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
+	} else if kube {
 		e2eKube(t, &e2eKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
 	}
 	// Upgrade requests through the API (make stand-e2e-upgrade).
