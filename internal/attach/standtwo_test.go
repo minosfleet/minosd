@@ -195,18 +195,16 @@ func twoPodsHandOvers(t *testing.T, r *twoPodsRun) {
 		if len(done) < handOvers {
 			return false
 		}
-		// On every machine the agent's pods ran on, and on two at least:
-		// the agent places its two pods apart, on control planes first, so
-		// on a larger cluster some machines never run one.
-		if len(per) < 2 {
-			return false
-		}
+		// On two machines at least: the agent places its two pods apart,
+		// on control planes first, so on a larger cluster some machines
+		// never run one, and a standby may take over once elsewhere.
+		machines := 0
 		for _, n := range per {
-			if n < handOversPerMachine {
-				return false
+			if n >= handOversPerMachine {
+				machines++
 			}
 		}
-		return true
+		return machines >= 2
 	}
 	for i := 0; i < handOversMax && !enough(); i++ {
 		pods := r.running(fmt.Sprintf("before hand-over %d", i+1))
@@ -294,7 +292,7 @@ func twoPodsHandOvers(t *testing.T, r *twoPodsRun) {
 	}
 	t.Logf("hand-overs: %d, by machine %v; the standby took over %d times, a new pod %d; the slowest report %s after its delete", len(done), per, standbys, len(done)-standbys, worst.Round(100*time.Millisecond))
 	if !enough() {
-		t.Errorf("%d hand-overs in %d tries, by machine %v: want %d, at least %d beginning on each of two machines or more the agent ran on", len(done), handOversMax, per, handOvers, handOversPerMachine)
+		t.Errorf("%d hand-overs in %d tries, by machine %v: want %d, at least %d beginning on each of two machines", len(done), handOversMax, per, handOvers, handOversPerMachine)
 	}
 	r.running("after the hand-overs")
 }
