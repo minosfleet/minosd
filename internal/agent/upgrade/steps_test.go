@@ -783,10 +783,10 @@ func TestAKubernetesTakeoverRunsAKubeletStepBeforeAWaitingControlPlane(t *testin
 
 // A Kubernetes request in steps taken over while a control plane is in the
 // second pass of its static pods (every API server moved, the new agent on
-// the third): the step in flight ends first, the two control planes left
-// between the passes are not moved before the pause, and the run pauses
-// before the second pass of the next one.
-func TestAKubernetesTakeoverRunsAStaticPodStepBeforeAControlPlaneNotBegun(t *testing.T) {
+// the third): the step in flight ends first and the run then pauses before
+// the second pass of the next one (that nothing of those left between the
+// passes moves before it is TestAKubernetesTakeoverBetweenThePasses...).
+func TestAKubernetesTakeoverEndsASecondPassStepBeforeItsFirstPause(t *testing.T) {
 	c := newKubeCluster(3, 1, k8sFrom)
 	for _, a := range []string{"10.0.0.10", "10.0.0.11", "10.0.0.12"} {
 		m := c.m(a)

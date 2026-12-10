@@ -78,10 +78,10 @@ type entry struct {
 	// or the step it is in.
 	imagesDone bool
 	// apiMoved says, for a control plane of a Kubernetes upgrade whose
-	// static pods move before the kubelets (kubeFirst), that this run moved
-	// and kept its API server and that it waits for the other control
-	// planes' API servers before the rest of its static pods: it is in no
-	// step. Written under the run's mutex while the run goes.
+	// static pods move before the kubelets (kubeFirst), that its API server
+	// is moved and kept (by this run, or found so at a takeover) and that it
+	// waits for the other control planes' API servers before the rest of
+	// its static pods: it is in no step. Written under the run's mutex while the run goes.
 	apiMoved bool
 	// clean says, for a Kubernetes upgrade, that the plan read the
 	// machine keeping what it runs: no try pending.

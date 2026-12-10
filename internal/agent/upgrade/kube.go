@@ -707,9 +707,10 @@ func (r *run) pull(ctx context.Context, en *entry) bool {
 	return true
 }
 
-// apiServersAt says, right before a kubelet change, whether every control
-// plane's API server runs at least the target: a kubelet is never moved
-// past an API server, by a patch either.
+// apiServersAt says, right before a kubelet change and before every step of
+// a control plane's second pass, whether every control plane's API server
+// runs at least the target: no kubelet or other component is moved past an
+// API server, by a patch either.
 func (r *run) apiServersAt(ctx context.Context) Reason {
 	e := r.e
 	t, err := e.cfg.Open(ctx)
