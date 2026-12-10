@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"github.com/minosfleet/minosd/internal/hub/agentsig"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -192,11 +193,11 @@ func TestAttachByLinkAsksAgainForTheHubsValues(t *testing.T) {
 	t.Setenv(attach.StateHomeEnv, t.TempDir())
 	asTerminal(t, "y\nn\n")
 	code, stdout, stderr := minosctl(append([]string{"attach", "--cluster-id", id, "--link", srv.URL + "/attach/minosd_attach_" + strings.Repeat("A", 43),
-		"--pin", "sha256//" + base64.StdEncoding.EncodeToString(sum[:])}, files...)...)
+		"--pin", "sha256//" + base64.StdEncoding.EncodeToString(sum[:]), "--trust-agent-image", image}, files...)...)
 	if code != 1 || fetches.Load() != 1 {
 		t.Fatalf("exit %d, %d fetches\n%s\n%s", code, fetches.Load(), stdout, stderr)
 	}
-	for _, want := range []string{"Apply these changes? [y/N]", "the address the agent dials: https://hub.example:8443", "the agent's image: " + image,
+	for _, want := range []string{"Apply these changes? [y/N]", "the address the agent dials: https://hub.example:8443", "the agent's image: " + image + " (yours (--trust-agent-image)",
 		"the hub's link CA, SHA-256 ", "Apply with these? [y/N]", "not confirmed: nothing in the cluster was changed", "is spent"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr does not say %q:\n%s", want, stderr)
@@ -208,6 +209,48 @@ func TestAttachByLinkAsksAgainForTheHubsValues(t *testing.T) {
 	for _, c := range s.cmds {
 		if strings.Contains(c, " apply ") || strings.Contains(c, " patch ") {
 			t.Errorf("a no changed something: %s", c)
+		}
+	}
+}
+
+// An agent image the link serves that is not a signed release, and that
+// the owner did not name, stops attach after the fetch and before the
+// second question: nothing in the cluster changes.
+func TestAttachByLinkRefusesAnImageItCannotCheck(t *testing.T) {
+	ca, err := os.ReadFile("../../internal/attach/testdata/hub-ca.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "cl-7f7f7f7f7f7f7f7f7f7f7f7f"
+	image := "registry.example/minosd-agent@sha256:" + strings.Repeat("cd", 32)
+	served, err := attach.RenderServed(attach.Served{ClusterID: id, HubURL: "https://hub.example:8443", HubCAPEM: ca, AgentImage: image, JoinToken: "minosd_join_" + strings.Repeat("T", 43)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(served) }))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
+	registryGives(t, "", agentsig.ErrNoSignature)
+	s, detachArgs := withScript(t, "v1.14.5", false)
+	files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
+	t.Setenv(attach.StateHomeEnv, t.TempDir())
+	asTerminal(t, "y\ny\n")
+	code, stdout, stderr := minosctl(append([]string{"attach", "--cluster-id", id, "--link", srv.URL + "/attach/minosd_attach_" + strings.Repeat("A", 43),
+		"--pin", "sha256//" + base64.StdEncoding.EncodeToString(sum[:])}, files...)...)
+	if code == 0 {
+		t.Fatalf("attached\n%s\n%s", stdout, stderr)
+	}
+	for _, want := range []string{"holds no signature", "Nothing in the cluster was changed", "--trust-agent-image", "is spent"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not say %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "Apply with these?") {
+		t.Error("the owner was asked to apply an image that was refused")
+	}
+	for _, c := range s.cmds {
+		if strings.Contains(c, " apply ") || strings.Contains(c, " patch ") || strings.Contains(c, " label ") {
+			t.Errorf("a refusal changed something: %s", c)
 		}
 	}
 }

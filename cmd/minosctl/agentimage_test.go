@@ -1,0 +1,79 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/minosfleet/minosd/internal/hub/agentsig"
+)
+
+// The observe agent of v0.2.0-alpha.4 as the release published it, with the
+// signature the release workflow made for it.
+const (
+	alpha4Observe       = "ghcr.io/minosfleet/minosd-agent:v0.2.0-alpha.4@sha256:ad56a971a241a0d472df164aa0acf408209eebe3de2338fc0917483cef4c14fa"
+	alpha4ObserveBundle = "../../internal/agent/signature/testdata/observe-v0.2.0-alpha.4.sigstore.json"
+	alpha4ManageBundle  = "../../internal/agent/signature/testdata/manage-v0.2.0-alpha.4.sigstore.json"
+)
+
+// registryGives makes the registry answer with the bundle of file, or err.
+func registryGives(t *testing.T, file string, err error) *int {
+	t.Helper()
+	calls := 0
+	old := fetchSignature
+	t.Cleanup(func() { fetchSignature = old })
+	fetchSignature = func(_ context.Context, image string) ([]byte, error) {
+		calls++
+		if err != nil {
+			return nil, err
+		}
+		b, rerr := os.ReadFile(file)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		return b, nil
+	}
+	return &calls
+}
+
+// The hub's link chooses the agent image; minosctl takes it only as the
+// observe agent minosd's release workflow signed, of minosctl's own
+// release, or as the image the owner names.
+func TestTheLinksImageIsTakenOnlyAsASignedReleaseOrTheOwnersOwn(t *testing.T) {
+	other := strings.Replace(alpha4Observe, "sha256:ad56", "sha256:bd56", 1)
+	for _, c := range []struct {
+		name, image, trusted, own, bundle string
+		fetchErr                          error
+		says                              string // "" accepts
+		fetches                           int
+	}{
+		{name: "the release's own observe agent", image: alpha4Observe, own: "v0.2.0-alpha.4", bundle: alpha4ObserveBundle, fetches: 1},
+		{name: "a development minosctl takes any release", image: alpha4Observe, own: "0.0.0-dev", bundle: alpha4ObserveBundle, fetches: 1},
+		{name: "another release's agent", image: alpha4Observe, own: "v0.2.0-alpha.11", bundle: alpha4ObserveBundle, says: "another release's agent", fetches: 1},
+		{name: "another digest under the signature", image: other, own: "v0.2.0-alpha.4", bundle: alpha4ObserveBundle, says: "otherDigest", fetches: 1},
+		{name: "the manage agent's signature", image: alpha4Observe, own: "v0.2.0-alpha.4", bundle: alpha4ManageBundle, says: "not one minosd's release workflow signed", fetches: 1},
+		{name: "no signature in the registry", image: alpha4Observe, own: "v0.2.0-alpha.4", fetchErr: agentsig.ErrNoSignature, says: "holds no signature", fetches: 1},
+		{name: "a registry that cannot be reached", image: alpha4Observe, own: "v0.2.0-alpha.4", fetchErr: errors.New("dial: refused"), says: "could not be reached", fetches: 1},
+		{name: "the owner's own image", image: other, trusted: other, own: "v0.2.0-alpha.4", fetchErr: errors.New("must not be read"), fetches: 0},
+		{name: "not the owner's image", image: alpha4Observe, trusted: other, own: "v0.2.0-alpha.4", says: "not the one --trust-agent-image names", fetches: 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			calls := registryGives(t, c.bundle, c.fetchErr)
+			said, err := checkServedImage(context.Background(), c.image, c.trusted, c.own)
+			switch {
+			case c.says == "" && err != nil:
+				t.Errorf("refused: %v", err)
+			case c.says != "" && (err == nil || !strings.Contains(err.Error(), c.says)):
+				t.Errorf("got %q, %v; want a refusal saying %q", said, err, c.says)
+			}
+			if *calls != c.fetches {
+				t.Errorf("the registry was read %d times, want %d", *calls, c.fetches)
+			}
+			if err != nil && strings.Contains(err.Error(), "dial: refused") {
+				t.Errorf("the refusal quotes the registry's answer: %v", err)
+			}
+		})
+	}
+}
