@@ -17,7 +17,8 @@ Each release upgrades in place from the previous one. Every version has
   (of this hub or another), before the link is fetched and before any
   change. It rolled that agent to the new record, which then enrolled with
   neither, and said "Attached". Attaching the same record again still
-  works.
+  works. It also refuses a cluster whose agent is gone while its kept
+  identity stays (a detach that did not finish), and says how to go on.
 
 ### Upgrade notes
 
