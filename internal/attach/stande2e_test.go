@@ -51,7 +51,8 @@ package attach
 //	                          with "PLANT ... NOT CAUGHT". "keys" puts 16 characters of the Kubernetes CA key's
 //	                          PEM body, over its private scalar, into what the test read of the agent's log,
 //	                          for the key scan; "wipe" (with MINOSD_E2E_WIPE) adds a Talos version no machine
-//	                          runs to the view before the first loss
+//	                          runs to the view before the first loss; "skew" (with MINOSD_E2E_SCEN_KUBE)
+//	                          makes the watcher's first reading show a kubelet newer than the API servers
 //	MINOSD_E2E_WIPE           "1": the hub loses its store twice before the detach (stande2e_wipe_test.go)
 //	MINOSD_E2E_DNS            "1": CoreDNS is scaled to no pod for four minutes after the first view, and the
 //	                          agent must keep reporting (standdns_test.go)
@@ -122,6 +123,7 @@ const (
 	e2ePlantLog    = "log"
 	e2ePlantKeys   = "keys"
 	e2ePlantWipe   = "wipe"
+	e2ePlantSkew   = "skew"
 	e2ePlanted     = "v0.0.0-planted"
 
 	// What one line may take: its body, and the room its cleanup is left
@@ -165,8 +167,8 @@ func TestStandEndToEnd(t *testing.T) {
 		lines = append(lines, line)
 	}
 	plant := os.Getenv("MINOSD_E2E_PLANT")
-	if plant != "" && plant != e2ePlantView && plant != e2ePlantMirror && plant != e2ePlantLog && plant != e2ePlantKeys && plant != e2ePlantWipe {
-		t.Fatalf("STAND_PLANT: %q is not %q, %q, %q, %q or %q", plant, e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe)
+	if plant != "" && plant != e2ePlantView && plant != e2ePlantMirror && plant != e2ePlantLog && plant != e2ePlantKeys && plant != e2ePlantWipe && plant != e2ePlantSkew {
+		t.Fatalf("STAND_PLANT: %q is not %q, %q, %q, %q, %q or %q", plant, e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew)
 	}
 	// MINOSD_E2E_FAULTS=1 (make stand-faults) adds the faults of
 	// stande2e_faults_test.go between the first view and the detach.
@@ -187,6 +189,9 @@ func TestStandEndToEnd(t *testing.T) {
 	// MINOSD_E2E_DNS=1 (make stand-e2e-dns) takes the cluster's DNS down
 	// after the first view (standdns_test.go).
 	dns := os.Getenv("MINOSD_E2E_DNS") == "1"
+	if plant == e2ePlantSkew && os.Getenv("MINOSD_E2E_SCEN_KUBE") != "1" {
+		t.Fatal("STAND_PLANT=skew is a plant of make stand-scenario-kube")
+	}
 	if plant == e2ePlantWipe && !wipe {
 		t.Fatal("STAND_PLANT=wipe is a plant of make stand-wipe")
 	}
@@ -1562,7 +1567,8 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	}
 	// Upgrade requests of Kubernetes through the API (make stand-e2e-kube).
 	if kube && os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" {
-		e2eScenKube(t, &e2eScenKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
+		e2eScenKube(t, &e2eScenKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog,
+			plantSkew: plant == e2ePlantSkew, caught: &caught})
 	} else if kube {
 		e2eKube(t, &e2eKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
 	}

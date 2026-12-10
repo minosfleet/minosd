@@ -41,6 +41,10 @@ type e2eScenKubeRun struct {
 	cleanup   *e2eCleanup
 	pods      func() string
 	agentLog  func() string
+	// plantSkew makes the watcher's first reading show a kubelet newer
+	// than every API server; the watcher must catch it (STAND_PLANT=skew).
+	plantSkew bool
+	caught    *string
 }
 
 func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
@@ -183,8 +187,16 @@ func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
 		defer close(stopped)
 		tick := time.NewTicker(scenKubeEvery)
 		defer tick.Stop()
+		planted := r.plantSkew
 		for {
 			rd := read()
+			if planted {
+				for n := range rd.kubelets {
+					rd.kubelets[n] = to
+					break
+				}
+				planted = false
+			}
 			b := skewBroken(rd)
 			mu.Lock()
 			readings++
@@ -261,6 +273,9 @@ func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
 	t.Logf("the watcher read the cluster %d times, every %s", readings, scenKubeEvery)
 	for _, b := range broken {
 		t.Errorf("the upgrade broke an order Kubernetes needs: %s", b)
+	}
+	if r.plantSkew && len(broken) > 0 && r.caught != nil && *r.caught == "" {
+		*r.caught = "the version skew watcher"
 	}
 	mu.Unlock()
 	if ur.State != client.UpgradeDone {
