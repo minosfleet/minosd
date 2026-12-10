@@ -1,0 +1,20 @@
+# One volume bound to each worker for the StatefulSet db; WORKER_n is the
+# Node's name. hostPath under /var is writable on Talos; the kubelet makes
+# the directory. Deleted with the workloads.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: minosd-scenario-WORKER
+spec:
+  capacity: {storage: 64Mi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: minosd-scenario-node
+  hostPath:
+    path: /var/minosd-scenario
+    type: DirectoryOrCreate
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [WORKER]}

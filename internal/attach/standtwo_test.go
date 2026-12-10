@@ -195,8 +195,14 @@ func twoPodsHandOvers(t *testing.T, r *twoPodsRun) {
 		if len(done) < handOvers {
 			return false
 		}
-		for _, n := range r.facts.Nodes {
-			if per[n.Name] < handOversPerMachine {
+		// On every machine the agent's pods ran on, and on two at least:
+		// the agent places its two pods apart, on control planes first, so
+		// on a larger cluster some machines never run one.
+		if len(per) < 2 {
+			return false
+		}
+		for _, n := range per {
+			if n < handOversPerMachine {
 				return false
 			}
 		}
@@ -288,7 +294,7 @@ func twoPodsHandOvers(t *testing.T, r *twoPodsRun) {
 	}
 	t.Logf("hand-overs: %d, by machine %v; the standby took over %d times, a new pod %d; the slowest report %s after its delete", len(done), per, standbys, len(done)-standbys, worst.Round(100*time.Millisecond))
 	if !enough() {
-		t.Errorf("%d hand-overs in %d tries, by machine %v: want %d, at least %d beginning on each machine", len(done), handOversMax, per, handOvers, handOversPerMachine)
+		t.Errorf("%d hand-overs in %d tries, by machine %v: want %d, at least %d beginning on each of two machines or more the agent ran on", len(done), handOversMax, per, handOvers, handOversPerMachine)
 	}
 	r.running("after the hand-overs")
 }
