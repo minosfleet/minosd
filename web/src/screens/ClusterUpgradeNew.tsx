@@ -597,7 +597,7 @@ function OptionsStep({ c, h, kind, t, machines, opts, set, back, next }: { c: Cl
           </div>
           {steps && (
             <p className="fhint">
-              {kube ? "A step is one control plane's API server, the rest of its images, or one machine's kubelet. " : ""}The next {kube ? "step" : "machine"} starts only when you press Continue. While it waits, no node is cordoned and nothing is
+              {kube ? "A step is one control plane's images (its API server, then the rest, once every API server is moved), or one machine's kubelet. " : ""}The next {kube ? "step" : "machine"} starts only when you press Continue. While it waits, no node is cordoned and nothing is
               in flight. Workers go one at a time.
             </p>
           )}

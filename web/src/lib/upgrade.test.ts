@@ -346,7 +346,7 @@ describe("pauses and steps", () => {
   it("a step in words", () => {
     expect(stepWords({ part: "kubelet" }, "cp-1")).toBe("the kubelet of cp-1");
     expect(stepWords({ part: "controlPlaneImages" }, "cp-2")).toBe("the control-plane images of cp-2");
-    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", "pending")).toBe("the API server of cp-2");
+    expect(stepWords({ part: "controlPlaneImages" }, "cp-2", "pending")).toBe("the control-plane images of cp-2");
     expect(stepWords({ part: "controlPlaneImages" }, "cp-2", "upgradingApiServer")).toBe("the controller manager, scheduler and kube-proxy field of cp-2");
     expect(stepWords({ part: "machine" }, "w-1")).toBe("w-1");
   });

@@ -1524,8 +1524,9 @@ func (r *run) kubeFirst(ctx context.Context) turn {
 	}
 	// A control plane the session taken over left past its API server, in
 	// the second pass, ends that step first: a step in flight goes on to
-	// its end before any pause. Its API server, and every other one the
-	// first pass moves, was moved before it.
+	// its end before any pause. Every API server runs the target before it
+	// goes on (read again in the second pass); one left behind by an
+	// earlier agent's order stops the run.
 	var past []*entry
 	for _, en := range cps {
 		if r.inFlight(en) && r.pastAPIServer(en) {
@@ -1577,6 +1578,16 @@ func (r *run) kubePass(ctx context.Context, cps []*entry, apiServers bool) turn 
 				s.Started = r.e.cfg.Now()
 			}
 		})
+		if !apiServers {
+			// Read from the cluster, not from the order: every control
+			// plane's API server runs the target before a controller
+			// manager, scheduler or kube-proxy field moves (an earlier
+			// agent's session taken over may have left them behind).
+			if why := r.apiServersAt(ctx); why != "" {
+				r.fail(en, Failed, r.calledOffOr(ctx, why))
+				return turnStop
+			}
+		}
 		if apiServers {
 			if !r.pull(ctx, en) || !r.kubeOnly(ctx, en, compAPIServer) {
 				return turnStop
@@ -1654,13 +1665,37 @@ func (r *run) kubeTaken() {
 		return
 	}
 	for _, en := range r.entries {
-		if !en.cp || en.resume == "" || !imagesAt(en) {
+		if !en.cp || en.resume == "" {
+			continue
+		}
+		if !imagesAt(en) {
+			// One left between kubeFirst's two passes, keeping what it runs
+			// with its API server at the target, ended its first step: it
+			// waits for its second, as in the session taken over. Taking it
+			// as a step in flight would report it moving before a pause the
+			// hub holds, which that pause refuses.
+			if en.clean && en.step.State == UpgradingAPIServer && apiServerAt(en) {
+				r.mu.Lock()
+				en.apiMoved = true
+				r.mu.Unlock()
+			}
 			continue
 		}
 		if s := en.step.State; en.clean && between(s) || kubeletStep(s) {
 			en.imagesDone = true
 		}
 	}
+}
+
+// apiServerAt says whether the machine's API server field names the
+// target already.
+func apiServerAt(en *entry) bool {
+	for _, ch := range en.kube {
+		if ch.c == compAPIServer {
+			return ch.from == ch.want
+		}
+	}
+	return false
 }
 
 func b2i(b bool) int {

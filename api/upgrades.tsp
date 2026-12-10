@@ -449,7 +449,9 @@ enum UpgradeStepPart {
   /**
    * Kind kubernetes: a control plane's API server, controller manager, scheduler and kube-proxy
    * field, without its kubelet. A request of several control planes, or whose agent runs on a
-   * control plane, moves these on every control plane before any kubelet.
+   * control plane, moves these on every control plane before any kubelet; an agent of
+   * 0.2.0-alpha.12 or later moves every control plane's API server first, so that a control plane
+   * has two such steps: its API server, then, once every API server is moved, the rest.
    */
   controlPlaneImages,
 
