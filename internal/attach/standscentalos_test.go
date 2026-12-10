@@ -301,6 +301,9 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 			if m.Reason != nil {
 				reason = " " + *m.Reason
 			}
+			if m.Holds != nil {
+				reason += fmt.Sprintf(" (%d held)", len(*m.Holds))
+			}
 			ms = append(ms, fmt.Sprintf("%s %s%s", m.Machine, m.State, reason))
 		}
 		if d := string(ur.State) + "; " + strings.Join(ms, "; "); d != last {
@@ -363,6 +366,15 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 		t.Errorf("the db pods hold the drain of each of %d workers; the request paused on %d of them (%v)", len(workers), len(heldOn), heldOn)
 	}
 	t.Logf("the request is done after %s, with %d pauses on held drains", time.Since(began).Round(time.Second), pauses)
+	// The contract: holds are absent when nothing holds the machine; in a
+	// request that is done nothing does.
+	for _, m := range ur.Machines {
+		if m.Holds != nil {
+			whole, _ := json.MarshalIndent(ur.Machines, "", "  ")
+			t.Errorf("the request is done and %s still lists %d holds; the contract says they are absent when nothing holds the machine. The machines:\n%s", m.Machine, len(*m.Holds), whole)
+			break
+		}
+	}
 
 	// Every machine on the new version; the cluster healthy; the
 	// workloads back.
