@@ -28,4 +28,7 @@ was attached: both records were lost until a repair by hand.
   more.
 - A cluster whose Deployment is gone while the other record's kept identity
   stays (a detach cut after its first step) is not yet caught.
+
+Later: 2026-12-10, attach also stops when the agent's kept identity for a
+hub holds keys and no agent Deployment is there to say whose it is.
 - To move a cluster to another record, detach it first.
