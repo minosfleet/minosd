@@ -35,6 +35,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -45,6 +46,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -479,10 +481,29 @@ func readToken(path string) (string, error) {
 		return "", errors.New("linkclient: the join token file cannot be read")
 	}
 	token := string(bytes.TrimSpace(raw))
+	clear(raw)
 	if token == "" {
 		return "", errors.New("linkclient: the join token file is empty")
 	}
+	// Only a value with the form of a join token goes to the hub: anything
+	// else put into the Secret by mistake stays in the cluster.
+	if !joinTokenForm(token) {
+		return "", errors.New("linkclient: the join token file does not hold a join token as the hub gives it; create the Secret again from that token")
+	}
 	return token, nil
+}
+
+// joinTokenForm reports whether s has the form of a join token: the hub's
+// rule (auth.WellFormed with auth.JoinTokenPrefix), written here so that
+// the agent does not link the hub's sign-in code. A test holds the two
+// equal.
+func joinTokenForm(s string) bool {
+	rest, ok := strings.CutPrefix(s, "minosd_join_")
+	if !ok || len(rest) != 43 {
+		return false
+	}
+	_, err := base64.RawURLEncoding.DecodeString(rest)
+	return err == nil
 }
 
 // Enrol makes a new key, sends its certificate request with the join token

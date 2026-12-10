@@ -155,7 +155,9 @@ and `--apply`, `minosctl` does the steps itself and writes
 
 - `--cluster-id`: `cl-` and 24 hex digits, as in the console's address.
 - The join token is single use, from a 0600 file, `--join-token -` or
-  `MINOSD_JOIN_TOKEN`, and never printed.
+  `MINOSD_JOIN_TOKEN`, and never printed. Its form is checked before
+  anything in the cluster changes, and again by the agent before it calls
+  the hub.
 - `minosctl link-ca --out ca.pem` saves the hub's CA; compare its
   fingerprint with the hub's log line "the link CA was loaded".
 - Images are pinned by digest: `ghcr.io/minosfleet/minosd-agent` and

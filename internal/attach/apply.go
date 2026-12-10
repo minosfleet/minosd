@@ -625,6 +625,19 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if err != nil {
 		return fmt.Errorf("%w. Nothing in the cluster was changed", err)
 	}
+	// A join token named by its file is read here, once, and its form
+	// checked before anything in the cluster changes; from here on only
+	// the checked value is used, given to kubectl on its standard input.
+	tokenFrom := "the join token given by value"
+	if m.token == nil && m.JoinTokenFile != "" {
+		tok, err := readTokenFile(m.JoinTokenFile)
+		if err != nil {
+			return fmt.Errorf("%w. Nothing in the cluster was changed", err)
+		}
+		c := *m
+		c.token, c.JoinTokenFile = tok, ""
+		m, tokenFrom = &c, "the join token file"
+	}
 	if m.Line != facts.Line {
 		return fmt.Errorf("the material is for Talos %s and the cluster's control plane is on Talos %s. Nothing in the cluster was changed", m.Line, facts.Line)
 	}
@@ -639,16 +652,12 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if len(bounds) == 0 || len(rest) == 0 || len(deployment) == 0 {
 		return fmt.Errorf("%s does not hold the agent's Roles, what the agent keeps, and the agent", FileAgent)
 	}
-	if (m.JoinTokenFile == "") == (m.token == nil) {
-		return errors.New("attach: the material names no join token, or two")
+	if m.token == nil {
+		return errors.New("attach: the material names no join token")
 	}
-	var feeder Feeder
-	if m.token != nil {
-		f, ok := a.Runner.(Feeder)
-		if !ok {
-			return errors.New("attach: this runner cannot give kubectl a join token on its standard input")
-		}
-		feeder = f
+	feeder, ok := a.Runner.(Feeder)
+	if !ok {
+		return errors.New("attach: this runner cannot give kubectl a join token on its standard input")
 	}
 
 	// The namespace is attach's alone, with its Pod Security level.
@@ -765,24 +774,13 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 		return fmt.Errorf("%w. %s", err, notStarted)
 	}
 
-	from := "the join token file"
-	if m.token == nil {
-		// The join token goes from its file into the cluster through
-		// kubectl alone: this process never opens the file and never sees
-		// the Secret.
-		err = a.Runner.Pipe(ctx, a.kubectlBin(),
-			a.kubectlArgs("create", "secret", "generic", JoinTokenSecret, "--namespace", Namespace,
-				"--from-file=token="+m.JoinTokenFile, "--dry-run=client", "-o", "yaml"),
-			a.kubectlArgs("apply", "--server-side", "--field-manager="+FieldManager, "-f", "-"))
-	} else {
-		// The token given by value: the same Secret, on kubectl's standard
-		// input, never on a command line and never in a file.
-		from = "the join token given by value"
-		secret := m.token.secretManifest()
-		err = feeder.Feed(ctx, a.kubectlBin(),
-			a.kubectlArgs("apply", "--server-side", "--field-manager="+FieldManager, "-f", "-"), secret)
-		clear(secret)
-	}
+	from := tokenFrom
+	// The Secret holds the checked value, on kubectl's standard input,
+	// never on a command line and never in a file.
+	secret := m.token.secretManifest()
+	err = feeder.Feed(ctx, a.kubectlBin(),
+		a.kubectlArgs("apply", "--server-side", "--field-manager="+FieldManager, "-f", "-"), secret)
+	clear(secret)
 	if err != nil {
 		return fmt.Errorf("creating the Secret %s from %s: %w. %s", JoinTokenSecret, from, err, notStarted)
 	}

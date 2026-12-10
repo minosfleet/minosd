@@ -25,22 +25,31 @@ var update = flag.Bool("update", false, "rewrite the golden files")
 // testdata/hub-ca.pem.
 var testNow = time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 
-// tokenMarker stands in for a join token. No output may ever carry it.
-const tokenMarker = "MARKER-join-token-must-never-appear"
+// tokenMarker stands in for a join token, in a join token's form. No output
+// may ever carry it.
+const tokenMarker = "minosd_join_MARKERjoinTOKENmustNEVERappear0123456789abc"
 
 const (
 	testImage  = "registry.example/minosd/minosd-agent:v0.1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	tokenAlias = "/path/to/join-token"
 )
 
-// writeToken makes a join token file that cannot be opened: whatever
-// passes with it has not read it.
+// writeToken makes the join token file of an attach: the owner's alone,
+// holding tokenMarker.
 func writeToken(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "join-token")
 	if err := os.WriteFile(path, []byte(tokenMarker+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return path
+}
+
+// writeUnreadableToken makes a join token file that cannot be opened:
+// whatever passes with it has not read it.
+func writeUnreadableToken(t *testing.T) string {
+	t.Helper()
+	path := writeToken(t)
 	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +59,27 @@ func writeToken(t *testing.T) string {
 		}
 	}
 	return path
+}
+
+// Rendering the material, written steps included, never reads the join
+// token file: only an attach that changes the cluster does. A file of
+// another form, or one that cannot be opened, renders.
+func TestRenderingNeverReadsTheTokenFile(t *testing.T) {
+	for _, line := range Lines {
+		p := testParams(t, line)
+		if err := os.WriteFile(p.JoinTokenFile, []byte("not a join token\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := render(p, testNow); err != nil {
+			t.Errorf("%s, a file of another form: %v", line, err)
+		}
+		if os.Geteuid() != 0 {
+			p.JoinTokenFile = writeUnreadableToken(t)
+			if _, err := render(p, testNow); err != nil {
+				t.Errorf("%s, a file that cannot be opened: %v", line, err)
+			}
+		}
+	}
 }
 
 func testParams(t *testing.T, line Line) Params {

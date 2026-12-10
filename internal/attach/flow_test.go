@@ -106,7 +106,7 @@ func sorted(s []string) []string {
 
 // TestApply: on a cluster that has nothing of attach, apply creates exactly
 // the objects of the inventory, and the join token goes from its file to
-// the cluster without passing through this process.
+// the cluster only as the value attach read and checked.
 func TestApply(t *testing.T) {
 	for _, version := range []string{"v1.13.12", "v1.14.5"} {
 		t.Run(version, func(t *testing.T) {
@@ -126,7 +126,7 @@ func TestApply(t *testing.T) {
 				"apply RoleBinding/minosd-agent-digest-key",
 				"apply NetworkPolicy/minosd-agent",
 				"talos " + map[Line]string{Line113: "field", Line114: "document"}[m.Line] + " 10.6.0.2",
-				"pipe secret minosd-agent-join-token",
+				"feed secret minosd-agent-join-token",
 				"label secret minosd-agent-join-token",
 				// Then the rest, the agent itself last.
 				"apply ServiceAccount/minosd-agent-talos-secrets",
@@ -155,15 +155,22 @@ func TestApply(t *testing.T) {
 					t.Errorf("the report does not say %q:\n%s", line, out)
 				}
 			}
-			if len(f.pipes) != 1 {
-				t.Fatalf("%d pipes", len(f.pipes))
+			// The token file was read once by attach, its form checked, and
+			// only that value reached the cluster, on kubectl's standard
+			// input: no command line names the file.
+			if len(f.pipes) != 0 || len(f.feeds) != 1 {
+				t.Fatalf("%d pipes, %d feeds; want the Secret fed once", len(f.pipes), len(f.feeds))
 			}
-			from, to := strings.Join(f.pipes[0][0], " "), strings.Join(f.pipes[0][1], " ")
-			if !strings.Contains(from, "create secret generic "+JoinTokenSecret+" --namespace "+Namespace+" --from-file=token="+m.JoinTokenFile+" --dry-run=client -o yaml") {
-				t.Errorf("the Secret is not made from the token file by kubectl: %s", from)
-			}
-			if !strings.HasSuffix(to, "apply --server-side --field-manager=minosctl -f -") {
+			if to := strings.Join(f.feeds[0].args, " "); !strings.HasSuffix(to, "apply --server-side --field-manager=minosctl -f -") {
 				t.Errorf("the Secret does not go straight to the cluster: %s", to)
+			}
+			if want := kubectlJoinTokenSecret([]byte(tokenMarker)); !bytes.Equal(f.feeds[0].stdin, want) {
+				t.Errorf("the Secret fed is not the checked token's:\n%s", f.feeds[0].stdin)
+			}
+			for _, cmd := range f.seen {
+				if bytes.Contains(cmd, []byte(m.JoinTokenFile)) {
+					t.Errorf("a command names the token file: %s", cmd)
+				}
 			}
 			f.neverSaw(tokenMarker)
 			if strings.Contains(out, tokenMarker) {
@@ -278,6 +285,73 @@ func TestApplyRefusesBeforeItChangesAnything(t *testing.T) {
 			if strings.Contains(err.Error()+out.String(), configMarker) {
 				t.Errorf("the refusal carries something of the machine configuration: %v", err)
 			}
+		})
+	}
+}
+
+// A join token file that changed after the material was written into
+// something that is not a join token, or that others may read, or that is
+// no longer a regular file, is refused before anything in the cluster
+// changes, and nothing of it is shown or sent.
+func TestATokenFileOfAnotherFormChangesNothing(t *testing.T) {
+	const secret = "hunter2-not-a-join-token"
+	for name, spoil := range map[string]func(t *testing.T, path string){
+		"a password": func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte(secret+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"another hub secret": func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte("minosd_link_"+strings.Repeat("A", 43)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"readable by others": func(t *testing.T, path string) {
+			if err := os.Chmod(path, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a link": func(t *testing.T, path string) {
+			other := path + ".real"
+			if err := os.WriteFile(other, []byte(tokenMarker), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(other, path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"emptied": func(t *testing.T, path string) {
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeCluster(t, "v1.14.5")
+			m, err := render(testParams(t, Line114), testNow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(t.TempDir(), "out")
+			if err := m.Write(dir); err != nil {
+				t.Fatal(err)
+			}
+			spoil(t, m.JoinTokenFile)
+			var out bytes.Buffer
+			err = f.access1().Apply(context.Background(), m, dir, &out)
+			if err == nil || !strings.Contains(err.Error(), "Nothing in the cluster was changed") {
+				t.Fatalf("applied, or refused without saying nothing changed: %v", err)
+			}
+			if len(f.mutations) != 0 || len(f.feeds) != 0 || len(f.pipes) != 0 {
+				t.Errorf("changed the cluster: %v", f.mutations)
+			}
+			if strings.Contains(err.Error()+out.String(), secret) || strings.Contains(err.Error()+out.String(), "minosd_link_") {
+				t.Errorf("the refusal quotes the file: %v", err)
+			}
+			f.neverSaw(secret)
 		})
 	}
 }
