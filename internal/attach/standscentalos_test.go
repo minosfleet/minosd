@@ -319,7 +319,9 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 			// moment; the resume picks every one named.
 			var picks []client.PodPick
 			for _, m := range ur.Machines {
-				if m.Holds == nil {
+				// Only the machine the request paused on: one that is done
+				// may still list what held it then (pods since replaced).
+				if m.Holds == nil || m.State == client.MachineUpgradeDone {
 					continue
 				}
 				for _, h := range *m.Holds {
