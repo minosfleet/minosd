@@ -23,16 +23,12 @@ Each release upgrades in place from the previous one. Every version has
   development build), or as the image the owner names with the new
   `--trust-agent-image`. A hub that serves
   another image stops attach before anything in the cluster changes.
-- `minosctl attach --apply` reads a join token file once and refuses one
-  that does not hold a join token before anything in the cluster changes;
-  the agent refuses such a Secret before it calls the hub. A file chosen by
-  mistake no longer reaches the cluster or the hub.
 - `minosctl attach --apply` and `--dry-run` refuse a join token file that
   does not hold a join token before the cluster is read; the value
   `--apply` puts in the Secret is read and checked in one open. The agent
   refuses such a Secret (empty, too long, another credential) before it
-  calls the hub and stops, as for a refused token. A file chosen by mistake no longer
-  reaches the cluster or the hub.
+  calls the hub and stops, as for a refused token. A file chosen by
+  mistake no longer reaches the cluster or the hub.
 - A Kubernetes upgrade on several control planes moves every control
   plane's API server before any controller manager or scheduler, as
   `talosctl upgrade-k8s` does. It took each control plane whole, so on a

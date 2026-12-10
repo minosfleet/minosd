@@ -40,5 +40,6 @@ Later: the feature's prior form recorded
 ([0062](0062-attach-token-by-value-and-a-directory-per-run.md)); the
 components Role ([0063](0063-system-components.md)); minosctl calls the
 APIs itself ([0072](0072-minosctl-talks-to-the-apis-itself.md)); an attach
-that changes the cluster reads the token file once and checks its form
+that changes the cluster checks the token file's form before it reads the
+cluster, and reads and checks the value it applies in one open
 ([0129](0129-the-join-token-is-checked-before-it-leaves.md)).

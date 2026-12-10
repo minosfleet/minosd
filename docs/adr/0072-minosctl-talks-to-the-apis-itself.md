@@ -41,6 +41,6 @@ applied.
 Later (2026-11-27): the console's wizards give these commands with every
 context named.
 
-Later (2026-12-10): the join token file is read once and its form checked
-before anything changes
+Later (2026-12-10): the join token file's form is checked before the cluster
+is read, and the value applied is read and checked in one open
 ([0129](0129-the-join-token-is-checked-before-it-leaves.md)).
