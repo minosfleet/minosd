@@ -243,14 +243,9 @@ func (c *checker) document(root *yaml.Node) {
 	c.docs[doc] = true
 
 	// Talos's loader refuses the directive outside a patch: what it is
-	// given is the document without the removals (delete.go). A document
-	// of removals alone holds nothing to redact.
+	// given is the document without the removals (delete.go).
 	loadRoot, _ := withoutDeletes(root, kind)
-	var redacted [][]seg
-	outcome := probeOK
-	if loadRoot.Kind != yaml.MappingNode || len(loadRoot.Content) > 0 {
-		redacted, outcome = redactedPaths(loadRoot, c.redact, &c.probes)
-	}
+	redacted, outcome := redactedPaths(loadRoot, c.redact, &c.probes)
 	switch outcome {
 	case probeRefused:
 		c.refuse(root.Line, "", ReasonNotConfigDocument)

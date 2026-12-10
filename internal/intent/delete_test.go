@@ -97,8 +97,8 @@ func TestEveryOtherDirectiveIsRefused(t *testing.T) {
 	}
 }
 
-// What the loader gets is the document without its removals, and a map
-// they empty goes with them.
+// What the loader gets is the document without its removals: one of
+// removals alone, and one with a value beside them.
 func TestWithoutDeletes(t *testing.T) {
 	ls, err := Leaves("machine:\n  nodeTaints:\n    a: {$patch: delete}\n")
 	if err != nil || len(ls) != 1 {
