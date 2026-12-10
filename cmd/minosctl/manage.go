@@ -212,10 +212,11 @@ func checkModeImage(ctx context.Context, on bool, image, trusted, own string) (s
 		role: signature.ObserveImage, from: "--agent-image names",
 		hint:         "If you run your own build of the agent, or a mirror of it, compare its digest with your source, then type --trust-agent-image IMAGE yourself: the console never gives it",
 		otherSays:    "minosctl applies only its own release's agent",
-		otherRelease: "To go back to an earlier release's agent, run minosctl of that release, or compare the digest with that release and type --trust-agent-image IMAGE yourself; kubectl rollout undo deployment/minosd-agent -n minosd-system also goes back",
+		otherRelease: "Run minosctl of the image's release (the hub's, or the earlier one you go back to), or compare the digest with that release and type --trust-agent-image IMAGE yourself; without minosctl, docs/manage.md gives the kubectl commands that take the manage mode back",
 	}
 	if on {
 		c.role, c.from = signature.ManageImage, "--agent-manage-image names"
+		c.otherRelease = "Run minosctl of the image's release (the hub's, or the earlier one you go back to), or compare the digest with that release and type --trust-agent-image IMAGE yourself; after a failed update, kubectl rollout undo deployment/minosd-agent -n minosd-system also goes back"
 	}
 	return checkAgentImage(ctx, c)
 }

@@ -119,6 +119,8 @@ func TestTheModesImageIsTakenOnlyAsTheModesSignedReleaseOrTheOwnersOwn(t *testin
 				t.Errorf("refused: %v", err)
 			case c.says != "" && (err == nil || !strings.Contains(err.Error(), c.says)):
 				t.Errorf("got %q, %v; want a refusal saying %q", said, err, c.says)
+			case c.trusted != "" && err == nil && !strings.HasPrefix(said, "NOT CHECKED"):
+				t.Errorf("the owner's image is said %q", said)
 			}
 			if *calls != c.fetches {
 				t.Errorf("the registry was read %d times, want %d", *calls, c.fetches)
@@ -158,7 +160,7 @@ func TestManageOffChecksTheObserveImageOfItsOwnRelease(t *testing.T) {
 		name, image, bundle, version, says string
 	}{
 		{"the manage agent as the observe image", alpha4Manage, alpha4ManageBundle, "v0.2.0-alpha.4", "signed as its observe agent (otherAgentImage)"},
-		{"the observe agent of another release", alpha4Observe, alpha4ObserveBundle, "v0.2.0-alpha.11", "minosctl applies only its own release's agent"},
+		{"the observe agent of another release", alpha4Observe, alpha4ObserveBundle, "v0.2.0-alpha.11", "the kubectl commands that take the manage mode back"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			registryGives(t, c.bundle, nil)
