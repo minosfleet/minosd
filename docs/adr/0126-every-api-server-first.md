@@ -27,7 +27,13 @@ the next component.
 - Each pass on each control plane is one step (part
   `controlPlaneImages`): in step mode a control plane's images are two
   steps. A control plane between its two steps is in none: a pause may
-  hold it and the agent may hand the request over.
+  hold it and the agent may hand the request over. A session that takes
+  the request over reads such a control plane from its report and its
+  configuration (`upgradingApiServer`, nothing pending, its API server at
+  the version) and moves nothing of it before the pause.
+- Before each step of the second pass the agent reads every control
+  plane's API server from the cluster; one behind the version stops the
+  request (`apiServerBehind`) before anything changes.
 - The agent's own control plane goes last in each pass when no standby is
   ready.
 - A control plane between the passes stays `upgradingApiServer`; the
@@ -38,4 +44,6 @@ the next component.
 - A step of a minor upgrade never leaves a component newer than an API
   server it reaches.
 - An agent older than this release still takes each control plane whole;
-  update the agent before a minor step on several control planes.
+  update the agent before a minor step on several control planes. A
+  request of such an agent taken over by this one stops at
+  `apiServerBehind` rather than move a component past an API server.
