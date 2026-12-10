@@ -71,7 +71,7 @@ func checkServedImage(ctx context.Context, image, trusted, own string) (string, 
 	if signature.IsRelease(own) && version != own {
 		return "", &imageRefused{
 			msg:  fmt.Sprintf("the agent image %s is minosd's release %s, and this minosctl is %s: the hub serves another release's agent", image, version, own),
-			hint: "Take minosctl of the hub's release, then run attach again with a new link",
+			hint: "If the hub is of another release, take minosctl of its release; if the hub was told to serve this image (--agent-image), compare its digest with that release and pass --trust-agent-image IMAGE. Then run attach again with a new link",
 		}
 	}
 	return "minosd's release " + version + ", its signature checked", nil
