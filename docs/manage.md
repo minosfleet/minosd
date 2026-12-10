@@ -16,15 +16,14 @@ There are two images:
   configuration, refuses `--mode=manage`, and its Kubernetes account may
   create nothing. Nothing the hub says can make it change a machine.
 - `minosd-agent-manage` adds the apply and upgrade engines. It acts only
-  on requests made through the hub's API and checks each before it acts.
+  on requests through the hub's API, each checked first.
 
 **Two pods on one Lease.** The Deployment `minosd-agent` runs two pods.
 The one that holds the Lease `minosd-agent` reports; the other stands by
-and takes over when the first stops. An orderly stop hands the session
-over at once; when a pod's machine dies, the other takes
-over within 30 to 90 seconds.
-The pods prefer control planes and different machines, but after a reboot
-or a drain both may land on one machine; `kubectl rollout restart
+and takes over when the first stops. An orderly stop hands over at once; a
+dead machine's pod is replaced within 30 to 90 seconds.
+The pods prefer control planes and different machines; after a reboot
+or a drain both may share one; `kubectl rollout restart
 deployment/minosd-agent -n minosd-system` spreads them again. No
 PodDisruptionBudget holds them. Both pods hold the agent's credentials in
 memory.
@@ -62,7 +61,9 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
 ```
 
 Both print a plan and ask first (`--yes` skips the question, `--dry-run`
-only prints). The console shows both images the hub hands out. Both wait
+only prints). The console shows both images.
+Each takes only minosd's signed release image of its mode and
+minosctl's version, or yours, named with `--trust-agent-image`. Both wait
 up to five minutes for the agent's rollout.
 
 `on` creates six objects named `minosd-agent-manage`, then runs the

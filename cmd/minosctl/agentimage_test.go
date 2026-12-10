@@ -81,3 +81,58 @@ func TestTheLinksImageIsTakenOnlyAsASignedReleaseOrTheOwnersOwn(t *testing.T) {
 		})
 	}
 }
+
+// The command manage on|off runs is pasted from the hub's console, so the
+// image it names is the hub's choice: it is taken only as the release's
+// agent of that mode, signed, or as the owner's own.
+func TestTheModesImageIsTakenOnlyAsTheModesSignedReleaseOrTheOwnersOwn(t *testing.T) {
+	other := strings.Replace(alpha4Manage, "sha256:2118", "sha256:3118", 1)
+	for _, c := range []struct {
+		name           string
+		on             bool
+		image, trusted string
+		bundle         string
+		says           string // "" accepts
+		fetches        int
+	}{
+		{name: "on: the release's manage agent", on: true, image: alpha4Manage, bundle: alpha4ManageBundle, fetches: 1},
+		{name: "off: the release's observe agent", image: alpha4Observe, bundle: alpha4ObserveBundle, fetches: 1},
+		{name: "on: the observe agent as the manage image", on: true, image: alpha4Observe, bundle: alpha4ObserveBundle, says: "signed as its manage agent (otherAgentImage)", fetches: 1},
+		{name: "off: the manage agent as the observe image", image: alpha4Manage, bundle: alpha4ManageBundle, says: "signed as its observe agent (otherAgentImage)", fetches: 1},
+		{name: "on: another digest under the signature", on: true, image: other, bundle: alpha4ManageBundle, says: "otherDigest", fetches: 1},
+		{name: "on: the owner's own image", on: true, image: other, trusted: other, fetches: 0},
+		{name: "on: not the owner's image", on: true, image: alpha4Manage, trusted: other, says: "--agent-manage-image names the agent image", fetches: 0},
+		{name: "off: a registry without HTTPS", image: "localhost:5000/minosd-agent@sha256:" + strings.Repeat("ab", 32), bundle: alpha4ObserveBundle, says: "without HTTPS", fetches: 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			calls := registryGives(t, c.bundle, nil)
+			said, err := checkModeImage(context.Background(), c.on, c.image, c.trusted, "v0.2.0-alpha.4")
+			switch {
+			case c.says == "" && err != nil:
+				t.Errorf("refused: %v", err)
+			case c.says != "" && (err == nil || !strings.Contains(err.Error(), c.says)):
+				t.Errorf("got %q, %v; want a refusal saying %q", said, err, c.says)
+			}
+			if *calls != c.fetches {
+				t.Errorf("the registry was read %d times, want %d", *calls, c.fetches)
+			}
+		})
+	}
+}
+
+// A refused image stops manage on before anything of the cluster is read.
+func TestManageOnRefusesTheImageBeforeItReadsTheCluster(t *testing.T) {
+	r := withRunner(t)
+	registryGives(t, "", agentsig.ErrNoSignature)
+	kc := t.TempDir() + "/kubeconfig"
+	if err := os.WriteFile(kc, []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := minosctl("manage", "on", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--agent-manage-image", alpha4Manage, "--yes")
+	if code != 1 || !strings.Contains(stderr, "holds no signature") || !strings.Contains(stderr, "Nothing in the cluster was read or changed") || !strings.Contains(stderr, "--trust-agent-image") {
+		t.Errorf("exit %d: %s", code, stderr)
+	}
+	if r.calls != 0 {
+		t.Errorf("%d tools were run", r.calls)
+	}
+}

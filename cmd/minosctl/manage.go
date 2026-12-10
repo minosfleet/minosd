@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/minosfleet/minosd/internal/agent/signature"
 	"github.com/minosfleet/minosd/internal/api/ids"
 	"github.com/minosfleet/minosd/internal/attach"
 )
@@ -54,15 +55,26 @@ give: an image is pinned by digest, and one mode's digest cannot be told
 from the other's, so the image is never guessed. The console shows both
 images of the hub's release.
 
+The command you paste from the console names an image the hub chose, so
+minosctl does not take it on the hub's word: before anything is read from
+the cluster it reads the image's signature from its registry, and takes the
+image only when minosd's release workflow signed exactly that digest as the
+agent of that mode, at a release (a release build of minosctl wants its own
+release). An image of your own build or mirror goes in only with
+--trust-agent-image naming the same image: you vouch for it, and its
+signature is not read.
+
 Before it changes anything it prints the plan and asks "Apply these
 changes? [y/N]" on the terminal; --yes answers yes, --dry-run prints the
 plan and stops. Without a terminal and without --yes it refuses.
 
 Usage:
   minosctl manage on  --cluster-id ID --kubeconfig FILE --kube-context NAME \
-      --agent-manage-image IMAGE@sha256:DIGEST [--yes | --dry-run] [--verbose]
+      --agent-manage-image IMAGE@sha256:DIGEST [--trust-agent-image IMAGE]
+      [--yes | --dry-run] [--verbose]
   minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
-      --agent-image IMAGE@sha256:DIGEST [--yes | --dry-run] [--verbose]`
+      --agent-image IMAGE@sha256:DIGEST [--trust-agent-image IMAGE]
+      [--yes | --dry-run] [--verbose]`
 
 func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || (args[0] != "on" && args[0] != "off") {
@@ -80,6 +92,7 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		ask                askFlags
 		clusterID          string
 		image, manageImage string
+		trustImage         string
 		verbose            bool
 	)
 	c.registerKube(fs)
@@ -90,6 +103,7 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	} else {
 		fs.StringVar(&image, "agent-image", "", "the agent's `image` of the observe mode, pinned by digest: registry/name[:tag]@sha256:...")
 	}
+	fs.StringVar(&trustImage, "trust-agent-image", "", "the agent `image` you vouch for, pinned by digest: the image given must be exactly it, and its signature is not read. Without it minosctl checks that minosd's release workflow signed that image")
 	fs.BoolVar(&verbose, "verbose", false, "print every step on standard error")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -116,6 +130,12 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		failed(stderr, flagName+": "+err.Error(), "The console shows the images of the hub's release")
 		return 2
 	}
+	if trustImage != "" {
+		if err := attach.ValidAgentImage(trustImage); err != nil {
+			failed(stderr, "--trust-agent-image: "+err.Error(), "")
+			return 2
+		}
+	}
 	for _, err := range []error{c.check(false), ask.check()} {
 		if err != nil {
 			failed(stderr, err.Error(), "")
@@ -126,6 +146,19 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		failed(stderr, errNoTerminal.Error(), "")
 		return 2
 	}
+	// The image is checked before the cluster is read: the command was
+	// pasted from the hub's console, and the hub chose the image.
+	imageSays, err := checkModeImage(ctx, on, image, trustImage, version)
+	if err != nil {
+		var refused *imageRefused
+		if errors.As(err, &refused) {
+			failed(stderr, err.Error(), refused.hint+". Nothing in the cluster was read or changed")
+		} else {
+			failed(stderr, err.Error(), "")
+		}
+		return 1
+	}
+	fmt.Fprintf(stderr, "The agent's image: %s (%s)\n", image, imageSays)
 	access, cleanup, err := c.access()
 	if err != nil {
 		failed(stderr, err.Error(), "")
@@ -163,4 +196,20 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	done(stdout, fmt.Sprintf("The agent of %s is in the observe mode: minosd cannot change the cluster", clusterID))
 	return 0
+}
+
+// checkModeImage checks the image manage on (on) or off puts into the
+// agent's Deployment, as attach checks the image its link serves: the
+// release's agent of that mode, signed, or the owner's own.
+func checkModeImage(ctx context.Context, on bool, image, trusted, own string) (string, error) {
+	c := imageCheck{
+		image: image, trusted: trusted, own: own,
+		role: signature.ObserveImage, from: "--agent-image names",
+		hint:         "If you run your own build of the agent, or a mirror of it, compare its digest with your source, then pass --trust-agent-image IMAGE",
+		otherRelease: "If the hub is of another release, take minosctl of its release; if you mean this image, compare its digest with that release and pass --trust-agent-image IMAGE",
+	}
+	if on {
+		c.role, c.from = signature.ManageImage, "--agent-manage-image names"
+	}
+	return checkAgentImage(ctx, c)
 }
