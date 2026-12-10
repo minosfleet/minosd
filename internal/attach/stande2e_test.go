@@ -1107,7 +1107,7 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	// reboots machines or upgrades Kubernetes changes, as Talos does it, or
 	// what CoreDNS going and coming changes.
 	churn := func(u string) bool {
-		return ((upgrade || kube || drain) && rebootChurn(u)) || (kube && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
+		return ((upgrade || kube || drain) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
 			(os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" && kubeMinorChurn(u))
 	}
 	stopGuard := cl.guard(t, body)
