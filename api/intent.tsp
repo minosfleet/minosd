@@ -680,7 +680,8 @@ interface ClusterIntentVersions {
 @extension("x-enum-varnames", #["IntentMatches", "IntentDiffers", "IntentAbsent", "IntentInvalid"])
 enum IntentPathState {
   /**
-   * The machine's configuration has what the intent sets. A value that Talos's merge takes whole (a
+   * The machine's configuration has what the intent sets; for a field the intent removes, the
+   * machine's configuration does not have it. A value that Talos's merge takes whole (a
    * list it replaces, such as the pod and service subnets, or the value of an extraArgs key) is
    * equal, a list in the same order; a path under a field the merge replaces whole is judged at that
    * field, against all the intent sets under it; any other list holds every element the intent names.

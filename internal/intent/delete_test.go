@@ -76,17 +76,22 @@ func TestRemovalsBesideValuesKeepTheirOrder(t *testing.T) {
 // Every other directive, and this one anywhere else, is refused as before.
 func TestEveryOtherDirectiveIsRefused(t *testing.T) {
 	for name, text := range map[string]string{
-		"annotations":     "apiVersion: v1alpha1\nkind: KubeNodeConfig\nannotations:\n  a: {$patch: delete}\n",
-		"the whole map":   "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  $patch: delete\n",
-		"the map's field": "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints: {$patch: delete}\n",
-		"deeper":          "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a:\n    b: {$patch: delete}\n",
-		"replace":         "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: {$patch: replace}\n",
-		"more beside":     "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: {$patch: delete, b: c}\n",
-		"other place":     "machine:\n  sysctls:\n    a: {$patch: delete}\n",
-		"nodeLabels":      "machine:\n  nodeLabels:\n    $patch: delete\n",
-		"in a list":       "machine:\n  certSANs:\n    - $patch: delete\n",
-		"other document":  "apiVersion: v1alpha1\nkind: KubeletConfig\nlabels:\n  a: {$patch: delete}\n",
-		"no apiVersion":   "kind: KubeNodeConfig\nlabels:\n  a: {$patch: delete}\n",
+		"annotations":        "apiVersion: v1alpha1\nkind: KubeNodeConfig\nannotations:\n  a: {$patch: delete}\n",
+		"the whole map":      "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  $patch: delete\n",
+		"the map's field":    "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints: {$patch: delete}\n",
+		"deeper":             "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a:\n    b: {$patch: delete}\n",
+		"replace":            "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: {$patch: replace}\n",
+		"more beside":        "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: {$patch: delete, b: c}\n",
+		"other place":        "machine:\n  sysctls:\n    a: {$patch: delete}\n",
+		"nodeLabels":         "machine:\n  nodeLabels:\n    $patch: delete\n",
+		"in a list":          "machine:\n  certSANs:\n    - $patch: delete\n",
+		"other document":     "apiVersion: v1alpha1\nkind: KubeletConfig\nlabels:\n  a: {$patch: delete}\n",
+		"no apiVersion":      "kind: KubeNodeConfig\nlabels:\n  a: {$patch: delete}\n",
+		"a tag of its own":   "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: !foo {$patch: delete}\n",
+		"a set":              "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: !!set {$patch: delete}\n",
+		"an anchor":          "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: &x {$patch: delete}\n",
+		"the role label":     "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  node-role.kubernetes.io/control-plane: {$patch: delete}\n",
+		"the old role label": "machine:\n  nodeLabels:\n    node-role.kubernetes.io/control-plane: {$patch: delete}\n",
 	} {
 		if _, refused := Check(text); refused == nil {
 			t.Errorf("%s: taken", name)
