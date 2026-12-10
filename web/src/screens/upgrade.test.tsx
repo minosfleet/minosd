@@ -493,7 +493,7 @@ describe("the wizard", () => {
     expect((screen.getByRole("button", { name: "Next: review" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(screen.getByRole("group", { name: "Chosen machines" })).getByRole("checkbox", { name: /alpha-cp-1/ }));
     fireEvent.click(screen.getByRole("radio", { name: "After every step" }));
-    expect(screen.getByText(/A step is one control plane's API server, the rest of its images, or one machine's kubelet\./)).toBeTruthy();
+    expect(screen.getByText(/A step is one control plane's images \(its API server, then the rest, once every API server is moved\), or one machine's kubelet\./)).toBeTruthy();
     next("Next: review");
     const plan = await screen.findByRole("table", { name: /The plan/ });
     expect([...plan.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[3]?.textContent)).toEqual(["v1.36.3", "v1.36.3"]);

@@ -427,19 +427,17 @@ export function pausesOf(r: Pick<UpgradeRequest, "pauseAfterEachStep" | "pauseAf
 
 /**
  * What a step changes, in a few words, with the machine's name: "the kubelet
- * of cp-1". state is the named machine's: the agent moves every control
- * plane's API server before the rest of their images, so a control plane's
- * images are two steps, its API server (while it waits to begin) and then the
- * rest (once its API server is moved).
+ * of cp-1". state is the named machine's: an agent of this release moves
+ * every control plane's API server before the rest of their images, so a
+ * control plane whose API server is moved waits for the rest of them. One not
+ * begun is said as its images: an earlier agent moves them all in that step,
+ * this one its API server.
  */
 export function stepWords(s: Pick<UpgradeStep, "part">, name: string, state?: string): string {
   switch (s.part) {
     case "kubelet":
       return `the kubelet of ${name}`;
     case "controlPlaneImages":
-      if (state === "pending") {
-        return `the API server of ${name}`;
-      }
       if (state === "upgradingApiServer") {
         return `the controller manager, scheduler and kube-proxy field of ${name}`;
       }

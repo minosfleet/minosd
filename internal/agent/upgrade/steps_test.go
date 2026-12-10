@@ -781,24 +781,27 @@ func TestAKubernetesTakeoverRunsAKubeletStepBeforeAWaitingControlPlane(t *testin
 	}
 }
 
-// A Kubernetes request in steps taken over while a control plane is in its
-// static pods' step, behind one not begun (static pods first on three
-// control planes, the new agent on the third): the step in flight ends
-// first, and the run pauses before the static pods of the one not begun.
+// A Kubernetes request in steps taken over while a control plane is in the
+// second pass of its static pods (every API server moved, the new agent on
+// the third): the step in flight ends first, the two control planes left
+// between the passes are not moved before the pause, and the run pauses
+// before the second pass of the next one.
 func TestAKubernetesTakeoverRunsAStaticPodStepBeforeAControlPlaneNotBegun(t *testing.T) {
 	c := newKubeCluster(3, 1, k8sFrom)
-	m := c.m("10.0.0.11")
-	m.kc.active["apiServer"] = "registry.k8s.io/kube-apiserver:" + k8sTo
-	m.kc.stored["apiServer"] = "registry.k8s.io/kube-apiserver:" + k8sTo
-	m.kc.run(m, c.clock)
+	for _, a := range []string{"10.0.0.10", "10.0.0.11", "10.0.0.12"} {
+		m := c.m(a)
+		m.kc.active["apiServer"] = "registry.k8s.io/kube-apiserver:" + k8sTo
+		m.kc.stored["apiServer"] = "registry.k8s.io/kube-apiserver:" + k8sTo
+		m.kc.run(m, c.clock)
+	}
 	r := kreq(k8sTo)
 	r.Drain, r.DrainTimeout = true, 10*time.Minute
 	r.Pauses = PausesEachStep
 	r.Last = []MachineStep{
-		{Machine: "10.0.0.10", ControlPlane: true, State: Pending},
+		{Machine: "10.0.0.10", ControlPlane: true, State: UpgradingAPIServer, FromVersion: k8sFrom, Started: c.now()},
 		{Machine: "10.0.0.11", ControlPlane: true, State: UpgradingControllerManager, FromVersion: k8sFrom, Started: c.now()},
 		{Machine: "10.0.1.10", State: Pending},
-		{Machine: "10.0.0.12", ControlPlane: true, State: Pending},
+		{Machine: "10.0.0.12", ControlPlane: true, State: UpgradingAPIServer, FromVersion: k8sFrom, Started: c.now()},
 	}
 	w := &pauseWatch{pauses: PausesEachStep, c: c}
 	rep := kubeEngine(t, c, "10.0.0.12").Run(context.Background(), r, w.control())
@@ -806,10 +809,45 @@ func TestAKubernetesTakeoverRunsAStaticPodStepBeforeAControlPlaneNotBegun(t *tes
 		t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
 	}
 	if len(w.at) == 0 || stepsOf(w.at)[0] != "controlPlaneImages 10.0.0.10" {
-		t.Errorf("paused before %v, want the static pods of 10.0.0.10 first", stepsOf(w.at))
+		t.Errorf("paused before %v, want the second pass of 10.0.0.10 first", stepsOf(w.at))
 	}
 	if len(w.held) > 0 {
 		t.Errorf("a pause held %v", w.held)
+	}
+	if got := c.tries(); len(got) < 3 || !slices.Equal(got[:3], []string{"10.0.0.11 controllerManager", "10.0.0.11 scheduler", "10.0.0.11 kubeProxy"}) {
+		t.Errorf("tries %v, want the step in flight first", got)
+	}
+}
+
+// A takeover of an earlier agent's order (one control plane whole at a
+// time) left a control plane in its controller manager while the others'
+// API servers run the version before: the second pass reads the API
+// servers from the cluster and stops before any change.
+func TestAKubernetesTakeoverOfTheEarlierOrderStopsBeforeAComponentPassesAnAPIServer(t *testing.T) {
+	c := newKubeCluster(3, 1, "v1.36.5")
+	setK8s(c, "10.0.0.11", "v1.37.3")
+	m := c.m("10.0.0.11")
+	for _, f := range []string{"controllerManager", "scheduler", "kubeProxy", "kubelet"} {
+		m.kc.active[f] = strings.Replace(m.kc.active[f], "v1.37.3", "v1.36.5", 1)
+		m.kc.stored[f] = m.kc.active[f]
+	}
+	m.kc.run(m, c.clock)
+	r := kreq("v1.37.3")
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Pending},
+		{Machine: "10.0.0.11", ControlPlane: true, State: UpgradingControllerManager, FromVersion: "v1.36.5", Started: c.now()},
+		{Machine: "10.0.0.12", ControlPlane: true, State: Pending},
+		{Machine: "10.0.1.10", State: Pending},
+	}
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, Control{})
+	if rep.End == "" {
+		t.Fatalf("the run ended done: %v", states(rep))
+	}
+	if got := states(rep)["10.0.0.11"]; got != "failed/"+string(ReasonAPIServerBehind) {
+		t.Errorf("10.0.0.11 ended %q, want failed/apiServerBehind", got)
+	}
+	if got := c.tries(); len(got) != 0 {
+		t.Errorf("tries %v, want none", got)
 	}
 }
 
@@ -837,7 +875,24 @@ func TestAKubernetesTakeoverBetweenThePassesMovesNothingBeforeItsPause(t *testin
 	w := &pauseWatch{pauses: PausesEachStep, c: c}
 	var tries []int
 	w.onResume = func(int) { tries = append(tries, len(c.tries())) }
-	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, w.control())
+	// Every report before the first pause keeps the two control planes
+	// where the hub's held pause has them.
+	var moved []string
+	ctl := w.control()
+	ctl.Report = func(rep Report) {
+		if len(w.at) == 0 && rep.Phase != PhasePaused {
+			for _, m := range rep.Machines {
+				if (m.Machine == "10.0.0.10" || m.Machine == "10.0.0.11") && m.State != UpgradingAPIServer {
+					moved = append(moved, m.Machine+" "+string(m.State))
+				}
+			}
+		}
+		w.reps.add(rep)
+	}
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), r, ctl)
+	if len(moved) > 0 {
+		t.Errorf("reported moving before the pause: %v", moved)
+	}
 	if rep.End != "" {
 		t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
 	}
