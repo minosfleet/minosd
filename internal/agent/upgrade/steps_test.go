@@ -115,9 +115,10 @@ func TestTheStepModeOfATalosRun(t *testing.T) {
 }
 
 // In the step mode a Kubernetes run that moves the control planes' static
-// pods first pauses after each control plane's images, then after each
-// kubelet; a pause holds no try pending, no cordon, and no machine in a
-// step other than a control plane between its images and its kubelet.
+// pods first pauses after each control plane's API server, then after the
+// rest of each control plane's images, then after each kubelet; a pause
+// holds no try pending, no cordon, and no machine in a step other than a
+// control plane between two of its steps.
 func TestTheStepModeOfAKubernetesRun(t *testing.T) {
 	c := newKubeCluster(2, 2, k8sFrom)
 	r := kreq(k8sTo)
@@ -132,14 +133,16 @@ func TestTheStepModeOfAKubernetesRun(t *testing.T) {
 		t.Fatalf("ended %q (%q), %v", rep.End, rep.Refused, states(rep))
 	}
 	eq(t, "paused before", stepsOf(w.at), []string{
-		"controlPlaneImages 10.0.0.11", "kubelet 10.0.0.10", "kubelet 10.0.0.11", "kubelet 10.0.1.10", "kubelet 10.0.1.11",
+		"controlPlaneImages 10.0.0.11", "controlPlaneImages 10.0.0.10", "controlPlaneImages 10.0.0.11",
+		"kubelet 10.0.0.10", "kubelet 10.0.0.11", "kubelet 10.0.1.10", "kubelet 10.0.1.11",
 		"manifests 10.0.0.10",
 	})
 	if len(w.held) > 0 {
 		t.Errorf("a pause held: %v", w.held)
 	}
-	// Four fields of each control plane, then one kubelet per step.
-	want := []int{4, 8, 9, 10, 11}
+	// Each API server, then three more fields of each control plane, then
+	// one kubelet per step.
+	want := []int{1, 2, 5, 8, 9, 10, 11}
 	for i := range want {
 		if i >= len(tries) || tries[i] != want[i] {
 			t.Fatalf("tries at each pause %v, want %v", tries, want)
