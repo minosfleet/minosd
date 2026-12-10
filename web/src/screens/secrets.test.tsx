@@ -289,19 +289,16 @@ describe("a cluster's attachment tab", () => {
     expect(screen.getByRole("alertdialog", { name: "Join token for alpha" }).textContent).toContain(`${JOIN}-OF-cl-a`);
   });
 
-  it("lists what attach creates from the inventory, and its Detach dialog gives the careful path, not detach by hand", async () => {
+  it("lists what attach creates from the inventory, and its Detach opens the one detach wizard, as the frame's Remove… does", async () => {
     twoClusters();
     show("/clusters/cl-a/attachment");
     await shows("alpha");
     // What attach creates: the generated inventory, as the reference of the attachment page draws it.
     expect(await screen.findByRole("table", { name: "What attach created" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Detach alpha…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Detach alpha" });
-    const text = dialog.textContent ?? "";
-    // The careful path; detach by hand is the remove wizard's, one way only.
-    expect(text).toContain("minosctl detach --dry-run");
+    // One way to detach: the page's Detach and the frame's Remove… open the same wizard.
+    expect(screen.getByRole("link", { name: "Detach alpha…" }).getAttribute("href")).toBe("/clusters?wizard=remove&cluster=cl-a");
+    expect(screen.queryByRole("button", { name: "Detach alpha…" })).toBeNull();
     expect(document.body.textContent).not.toContain("delete namespace");
-    // The frame's Remove… opens the wizard.
     const links = screen.getAllByRole("link", { name: "Remove…" }).map((a) => a.getAttribute("href"));
     expect(links).toEqual(["/clusters?wizard=remove&cluster=cl-a"]);
   });

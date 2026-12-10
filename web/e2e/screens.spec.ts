@@ -395,15 +395,10 @@ test("a cluster's pages switch with the digits, and the attachment page gives th
   // stg-us-data observes: no apply requests in its tree, so Attachment is the eighth.
   await page.keyboard.press("8");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/attachment`);
-  // No dry run in the page: Detach opens a dialog with the commands that detach, with the owner's own credentials.
+  // No dry run in the page: Detach opens the one detach wizard, whose commands take the owner's own credentials.
   await expect(page.getByRole("table", { name: "What attach created" })).toContainText("minosd-system/minosd-agent");
   await expect(page.getByRole("table", { name: "Join tokens" })).toContainText("used");
-  await page.getByRole("button", { name: "Detach stg-us-data…" }).click();
-  const commands = page.getByRole("dialog", { name: "Detach stg-us-data" }).getByLabel("Detach commands");
-  await expect(commands).toContainText("minosctl detach --dry-run");
-  await expect(commands).toContainText("--record-file attach-record.yaml");
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Detach stg-us-data" })).toBeHidden();
+  await expect(page.getByRole("link", { name: "Detach stg-us-data…" })).toHaveAttribute("href", `/clusters?wizard=remove&cluster=${cl}`);
   await page.keyboard.press("5");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/changes`);
   // The page's own keys are set when its frame is drawn.
