@@ -313,6 +313,11 @@ func TestTheJoinTokenIsInNoError(t *testing.T) {
 			t.Errorf("%s: the enrolment succeeded", name)
 			continue
 		}
+		// A file that cannot be read is not a mistaken Secret: the agent
+		// tries again, and does not stop as for one.
+		if (name == "no file" || name == "a directory") && errors.Is(err, ErrJoinTokenForm) {
+			t.Errorf("%s: %v is taken for a file that holds no token", name, err)
+		}
 		if strings.Contains(err.Error(), "AAAA") || strings.Contains(err.Error(), "minosd_join_") {
 			t.Errorf("%s: the error quotes the token: %v", name, err)
 		}

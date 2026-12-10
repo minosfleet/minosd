@@ -100,7 +100,7 @@ func readTokenFile(path string) (*JoinToken, error) {
 		return nil, bad("it must be a regular file, not a link or a directory, and must not change while it is read")
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
-		return nil, bad(fmt.Sprintf("it has mode %04o: others than you may read or change it. Run: chmod 600 %s", fi.Mode().Perm(), path))
+		return nil, bad(fmt.Sprintf("it has mode %04o: others than you may read or change it. Run: chmod 600 %s", fi.Mode().Perm(), shellQuote(path)))
 	}
 	if fi.Size() == 0 || fi.Size() > maxTokenFileBytes {
 		return nil, bad(fmt.Sprintf("it must hold 1 to %d bytes", maxTokenFileBytes))
