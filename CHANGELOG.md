@@ -13,6 +13,11 @@ Each release upgrades in place from the previous one. Every version has
   minor step a new scheduler could talk to an older API server, never get
   Ready, and the request failed with the cluster mixed. In step mode a
   control plane's images are now two steps.
+- `minosctl attach` refuses a cluster whose agent runs for another record
+  (of this hub or another), before the link is fetched and before any
+  change. It rolled that agent to the new record, which then enrolled with
+  neither, and said "Attached". Attaching the same record again still
+  works.
 
 ### Upgrade notes
 
