@@ -251,9 +251,8 @@ func TestARemovedNodeLabelOrTaintIsNoError(t *testing.T) {
 		"1.14": {
 			"apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  node-role.kubernetes.io/control-plane:\n    $patch: delete\n",
 			"apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: {$patch: delete}\n  tier: web\n",
-			// A cluster from 1.13 keeps the old field: the map the removal
-			// empties goes with it, or Talos would see it set beside the
-			// KubeNodeConfig.
+			// A cluster from 1.13 keeps the old field; the map the removal
+			// empties stays, empty, which Talos takes beside a KubeNodeConfig.
 			"machine:\n  nodeTaints:\n    dedicated: {$patch: delete}\n",
 		},
 		"1.13": {
