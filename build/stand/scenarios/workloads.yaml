@@ -1,0 +1,115 @@
+# The scenario suite's workloads (make stand-scenarios), applied by the
+# owner's kubectl before attach and deleted before the stand is compared
+# with its start. They give a drain what the night test met:
+#   - web: a Deployment of 3 whose budget lets one go at a time;
+#   - db: a StatefulSet of 2 on volumes bound to one node each, whose
+#     budget lets none go: the shape of a database on local disks, which
+#     cannot move and holds every drain of its node;
+#   - node: a DaemonSet, which a drain passes.
+# Every pod runs the pause image and does nothing.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minosd-scenario
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: minosd-scenario
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      terminationGracePeriodSeconds: 5
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause@sha256:278fb9dbcca9518083ad1e11276933a2e96f23de604a3a08cc3c80002767d24c
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 65535, capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  namespace: minosd-scenario
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: {app: web}
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: minosd-scenario-node
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  namespace: minosd-scenario
+spec:
+  serviceName: db
+  replicas: 2
+  selector:
+    matchLabels: {app: db}
+  template:
+    metadata:
+      labels: {app: db}
+    spec:
+      terminationGracePeriodSeconds: 5
+      # One pod on each worker, as a database spreads its replicas.
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: db}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause@sha256:278fb9dbcca9518083ad1e11276933a2e96f23de604a3a08cc3c80002767d24c
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 65535, capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: minosd-scenario-node
+        resources:
+          requests: {storage: 64Mi}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: db
+  namespace: minosd-scenario
+spec:
+  maxUnavailable: 0
+  selector:
+    matchLabels: {app: db}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node
+  namespace: minosd-scenario
+spec:
+  selector:
+    matchLabels: {app: node}
+  template:
+    metadata:
+      labels: {app: node}
+    spec:
+      terminationGracePeriodSeconds: 5
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause@sha256:278fb9dbcca9518083ad1e11276933a2e96f23de604a3a08cc3c80002767d24c
+          securityContext: {allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 65535, capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}}
