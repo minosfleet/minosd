@@ -179,7 +179,9 @@ func TestStandEndToEnd(t *testing.T) {
 	apply := os.Getenv("MINOSD_E2E_APPLY") == "1"
 	// MINOSD_E2E_UPGRADE=1 (make stand-e2e-upgrade) adds upgrade requests
 	// through the API (standupgrade_test.go) after the first view.
-	upgrade := os.Getenv("MINOSD_E2E_UPGRADE") == "1"
+	// MINOSD_E2E_SCEN_TALOS=1 (make stand-scenario-talos) runs instead the
+	// scenario suite's Talos step (standscentalos_test.go).
+	upgrade := os.Getenv("MINOSD_E2E_UPGRADE") == "1" || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1"
 	// MINOSD_E2E_KUBE=1 (make stand-e2e-kube) adds upgrade requests of
 	// Kubernetes through the API (standkube_test.go) after the first view.
 	// MINOSD_E2E_SCEN_KUBE=1 (make stand-scenario-kube) runs instead the
@@ -1573,7 +1575,9 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 		e2eKube(t, &e2eKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
 	}
 	// Upgrade requests through the API (make stand-e2e-upgrade).
-	if upgrade {
+	if upgrade && os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1" {
+		e2eScenTalos(t, &e2eScenTalosRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
+	} else if upgrade {
 		e2eUpgrade(t, &e2eUpgradeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {
