@@ -117,8 +117,9 @@ func (r *NativeRunner) Run(ctx context.Context, bin string, args []string, stdin
 	return nil, nativeError(bin, args, errUnknownCommand, "")
 }
 
-// Pipe implements Runner for the one pipe this package runs: a join token
-// Secret made from the token's file, applied server-side. The file is read
+// Pipe implements Runner: a join token Secret made from the token's file,
+// applied server-side. Attach itself no longer pipes (it feeds the checked
+// value, Feed); Pipe stays for the Runner interface and its tests. The file is read
 // here; its content goes into the request and nowhere else, and no error
 // carries anything the API answered.
 func (r *NativeRunner) Pipe(ctx context.Context, bin string, from, to []string) error {

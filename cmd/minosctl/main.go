@@ -287,6 +287,13 @@ func joinToken(p *attach.Params, set map[string]bool, value string, apply bool, 
 	case len(given) > 1:
 		return 2, fmt.Errorf("the join token is given more than one way (%s): give it one way only", strings.Join(given, " and "))
 	case set["join-token-file"]:
+		// With --apply or --dry-run the file is checked here, before the
+		// cluster is read, so that a dry run says what the real run would.
+		if apply {
+			if err := attach.CheckTokenFile(p.JoinTokenFile); err != nil {
+				return 1, fmt.Errorf("%w. Nothing in the cluster was read or changed", err)
+			}
+		}
 		return 0, nil
 	case !apply:
 		return 2, fmt.Errorf("a join token given by value (%s) is taken only with --apply: without it, the steps you run by hand read the token from a file, so give --join-token-file", given[0])

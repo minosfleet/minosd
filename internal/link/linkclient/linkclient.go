@@ -70,6 +70,10 @@ var (
 	// ErrJoinRefused: the join token does not count: it is unknown, used,
 	// expired or revoked. The owner issues another.
 	ErrJoinRefused = errors.New("linkclient: the hub refused the join token")
+	// ErrJoinTokenForm: the join token file holds no value of the form a
+	// hub gives, so nothing was sent. The owner creates the Secret again
+	// from the token.
+	ErrJoinTokenForm = errors.New("linkclient: the join token file does not hold a join token as the hub gives it; create the Secret again from that token")
 	// ErrRevoked: the binding of the certificate was replaced by a new
 	// enrolment of the cluster. Final.
 	ErrRevoked = errors.New("linkclient: the hub has revoked this agent's binding")
@@ -488,7 +492,7 @@ func readToken(path string) (string, error) {
 	// Only a value with the form of a join token goes to the hub: anything
 	// else put into the Secret by mistake stays in the cluster.
 	if !joinTokenForm(token) {
-		return "", errors.New("linkclient: the join token file does not hold a join token as the hub gives it; create the Secret again from that token")
+		return "", ErrJoinTokenForm
 	}
 	return token, nil
 }

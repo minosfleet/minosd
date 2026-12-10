@@ -65,6 +65,29 @@ func attachArgs(t *testing.T) (args []string, out string) {
 		"--talos-line", "1.14", "--out", out}, out
 }
 
+// applyArgs is attachArgs for a run that changes the cluster or plans to
+// (--apply, --dry-run): those read the token file once and check its form,
+// so it is readable and holds a value of a join token's form.
+func applyArgs(t *testing.T) (args []string, out string) {
+	t.Helper()
+	args, out = attachArgs(t)
+	for i, a := range args {
+		if a == "--join-token-file" {
+			if err := os.Chmod(args[i+1], 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(args[i+1], []byte(applyTokenMarker+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return args, out
+}
+
+// applyTokenMarker has the form of a join token, so that a run with
+// --apply takes it; no hub issued it.
+const applyTokenMarker = "minosd_join_MARKERjoinTOKENmustNEVERappear0123456789abc"
+
 // TestAttachWritesAndAppliesNothing: without --apply no tool is run, five
 // files are written, and the token is in none of them nor in what is
 // printed. The command ends with one line; --verbose names the files on

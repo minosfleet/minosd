@@ -711,10 +711,13 @@ func (a *Agent) enrol(ctx context.Context) time.Duration {
 		a.backoff = 0
 		a.log.Info("agent: enrolled with the join token; the new identity is kept in the agent's Secret")
 		return 0
-	case errors.Is(err, linkclient.ErrJoinRefused):
+	case errors.Is(err, linkclient.ErrJoinRefused), errors.Is(err, linkclient.ErrJoinTokenForm):
 		a.tried = stamp
 		// Why the agent stopped before stays in what it says.
 		refused := "the hub refused the join token in the agent's file: it is unknown, used, expired or revoked"
+		if errors.Is(err, linkclient.ErrJoinTokenForm) {
+			refused = "the agent's join token file does not hold a join token as the hub gives it, so it was not sent"
+		}
 		if a.stopped != "" {
 			refused = a.stopped + "; and " + refused
 		} else {

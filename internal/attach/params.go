@@ -29,8 +29,9 @@ type Params struct {
 	// HubCAPEM is the same certificate given as its content, instead of a
 	// file: what a hub's one-time link serves. One of the two is given.
 	HubCAPEM []byte
-	// JoinTokenFile holds the join token. Only its path is used: the file
-	// is never opened here. kubectl reads it when the Secret is created.
+	// JoinTokenFile holds the join token. Rendering only names it; an
+	// attach that changes the cluster reads it once and checks its form
+	// (readTokenFile) before anything changes.
 	JoinTokenFile string
 	// JoinToken is the join token given by value, instead of a file: only
 	// "attach --apply" can take it, and only through kubectl's standard

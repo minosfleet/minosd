@@ -82,6 +82,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -112,6 +113,15 @@ type recorder struct {
 func (r *recorder) Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error) {
 	r.cmds = append(r.cmds, filepath.Base(bin)+" "+strings.Join(args, " "))
 	return r.next.Run(ctx, bin, args, stdin)
+}
+
+func (r *recorder) Feed(ctx context.Context, bin string, args []string, secret []byte) error {
+	r.cmds = append(r.cmds, filepath.Base(bin)+" "+strings.Join(args, " "))
+	f, ok := r.next.(Feeder)
+	if !ok {
+		return errors.New("the runner under the recorder cannot feed")
+	}
+	return f.Feed(ctx, bin, args, secret)
 }
 
 func (r *recorder) Pipe(ctx context.Context, bin string, from, to []string) error {
@@ -819,12 +829,12 @@ func standAttachDetach(t *testing.T, a *Access, rec *recorder, line Line, priorN
 		}
 	})
 
-	// A join token that no hub issued.
-	tokenBytes := make([]byte, 24)
+	// A join token that no hub issued, of the form a hub gives.
+	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		t.Fatal(err)
 	}
-	token := hex.EncodeToString(tokenBytes)
+	token := joinTokenPrefix + base64.RawURLEncoding.EncodeToString(tokenBytes)
 	tokenFile := filepath.Join(t.TempDir(), "join-token")
 	if err := os.WriteFile(tokenFile, []byte(token+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1041,7 +1051,7 @@ func standAttachDetach(t *testing.T, a *Access, rec *recorder, line Line, priorN
 	}
 	// The token of this test is no hub's; the test itself may compare it.
 	stored := mustKubectl(t, a, nil, "get", "secret", JoinTokenSecret, "--namespace", Namespace, "-o", `go-template={{.data.token | base64decode}}`)
-	if string(stored) != token+"\n" {
+	if string(stored) != token {
 		t.Error("the Secret does not hold the token of the file")
 	}
 
