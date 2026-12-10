@@ -28,6 +28,42 @@ func dnsChurn(u string) bool {
 	return ok && !strings.ContainsAny(name, " /") && at == ".metadata.generation"
 }
 
+// taintChurn says whether a difference is one the apply phase's removal
+// and return of the control plane's taint leaves: kube-dns's Endpoints and
+// EndpointSlice stamped again (their annotations, the slice's generation),
+// and nothing of their addresses. Seen on q14 on 2026-12-10 with the phase
+// and not without it; why the stamps move (a kubelet restart on the
+// control plane, believed) is not shown.
+func taintChurn(u string) bool {
+	if u == "changed: endpoints kube-system/kube-dns at .metadata.annotations" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(u, "changed: endpointslices.discovery.k8s.io kube-system/kube-dns-")
+	if !ok {
+		return false
+	}
+	name, at, ok := strings.Cut(rest, " at ")
+	return ok && !strings.ContainsAny(name, " /") &&
+		(at == ".metadata.annotations" || at == ".metadata.generation" || at == ".metadata.annotations, .metadata.generation")
+}
+
+func TestTaintChurn(t *testing.T) {
+	for u, want := range map[string]bool{
+		"changed: endpoints kube-system/kube-dns at .metadata.annotations":                                                   true,
+		"changed: endpointslices.discovery.k8s.io kube-system/kube-dns-66ktw at .metadata.annotations, .metadata.generation": true,
+		"changed: endpointslices.discovery.k8s.io kube-system/kube-dns-66ktw at .metadata.generation":                        true,
+		"changed: endpoints kube-system/kube-dns at .subsets":                                                                false,
+		"changed: endpointslices.discovery.k8s.io kube-system/kube-dns-66ktw at .endpoints[0].addresses[0]":                  false,
+		"removed: endpointslices.discovery.k8s.io kube-system/kube-dns-66ktw":                                                false,
+		"changed: endpointslices.discovery.k8s.io kube-system/other at .metadata.annotations":                                false,
+		"changed: endpoints kube-system/other at .metadata.annotations":                                                      false,
+	} {
+		if taintChurn(u) != want {
+			t.Errorf("taintChurn(%q) = %v, want %v", u, !want, want)
+		}
+	}
+}
+
 func TestDNSChurn(t *testing.T) {
 	cases := map[string]bool{
 		"added: pods kube-system/coredns-f98564579-nhr6c":                                                        true,
