@@ -64,7 +64,7 @@ SHELL := /bin/bash
 
 # The exact Go toolchain; go.mod names the same one. The go command fetches it
 # from the module proxy and verifies its checksum.
-export GOTOOLCHAIN := go1.27.4
+export GOTOOLCHAIN := go1.27.5
 
 # Checks send nothing to third parties. Redocly CLI reports usage to its
 # vendor and looks for a newer version unless told not to; api/redocly.yaml

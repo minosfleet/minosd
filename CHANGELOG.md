@@ -17,6 +17,10 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- Built with Go 1.27.5 and golang.org/x/net v0.64.0 (x/crypto v0.60.0 with
+  it), which fix vulnerabilities in net/http, its HTTP/2 server and client,
+  encoding/json and mime/multipart that the hub and the agent reach
+  (GO-2026-7037, GO-2026-7038, GO-2026-7039 and the toolchain's own).
 - `minosctl attach --link` no longer takes the hub's word for the agent's
   image: it reads the image's signature from its registry and applies it
   only as minosd's release of minosctl's own version (any release for a

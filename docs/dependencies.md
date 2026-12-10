@@ -14,7 +14,7 @@ Not shipped. Downloaded archives are checked against a pinned sha256.
 
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
-| Go toolchain | go1.27.4 | BSD-3-Clause | Builds everything | Go team |
+| Go toolchain | go1.27.5 | BSD-3-Clause | Builds everything | Go team |
 | `@typespec/compiler`, `http`, `openapi`, `openapi3`, `json-schema` | 1.18.0 | MIT | The API in TypeSpec, emitted as OpenAPI 3.1 | Monthly releases; many maintainers, one company (Microsoft) |
 | `@typespec/rest`, `versioning`, `streams`, `events`, `sse` | 0.88.0 | MIT | Peer libraries | As above |
 | `vscode-languageserver`; `@scalar/json-magic`, `@scalar/openapi-parser` with `undici` | 11.0.0; as the lock file, `undici` 8.12.3 and 8.13.1 | MIT | Brought by TypeSpec; `tsp compile` does not load `undici` | Microsoft; Node.js project |
@@ -228,7 +228,7 @@ Not shipped.
 | `talos/pkg/machinery` | v1.13.12 | MPL-2.0 | Allow-list of the 1.13 line | As the machinery |
 | `talosctl`; Talos image | v1.13.12, v1.14.5; v1.14.5 | MPL-2.0 | Stand tests; checksums checked | As the machinery |
 | `kubectl` | v1.37.2 | Apache-2.0 | Stand tests | Kubernetes project |
-| `golang.org/x/tools`; `x/crypto/bcrypt` | v0.52.0; v0.59.0 | BSD-3-Clause | Code checks; Dex passwords | Go team |
+| `golang.org/x/tools`; `x/crypto/bcrypt` | v0.52.0; v0.60.0 | BSD-3-Clause | Code checks; Dex passwords | Go team |
 | `postgres:18.6-trixie` | by digest | PostgreSQL License | PostgreSQL store suite | PostgreSQL project |
 | `registry` (distribution); `registry.k8s.io/pause` | 3.1.2; 3.10.1 | Apache-2.0 | Stand registry; stand-in container | CNCF; Kubernetes |
 | `busybox` (Docker official image) | 1.37.0 | GPL-2.0 | DNS-down stand test | Docker official image |
