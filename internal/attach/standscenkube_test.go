@@ -328,3 +328,47 @@ func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
 	}
 	done = true
 }
+
+// kubeMinorChurn says whether a difference from the start is what the API
+// server of a new Kubernetes minor creates for itself on its first start:
+// API kinds it serves, its own system: roles and bindings, the service
+// accounts of its new controllers, a version's APIService, and its serving
+// trust bundle. Only the scenario's step, which moves a minor, takes these;
+// the stand runs no workload of its own in kube-system.
+func kubeMinorChurn(u string) bool {
+	if strings.HasPrefix(u, "a new kind of object: ") {
+		return true
+	}
+	for _, p := range []string{
+		"clusterroles.rbac.authorization.k8s.io /system:",
+		"clusterrolebindings.rbac.authorization.k8s.io /system:",
+		"apiservices.apiregistration.k8s.io /v1",
+		"clustertrustbundles.certificates.k8s.io /kubernetes.io:",
+		"serviceaccounts kube-system/",
+	} {
+		for _, verb := range []string{"changed: ", "added: "} {
+			if strings.HasPrefix(u, verb+p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestKubeMinorChurn(t *testing.T) {
+	for u, want := range map[string]bool{
+		"a new kind of object: clustertrustbundles.certificates.k8s.io":                                        true,
+		"added: clusterrolebindings.rbac.authorization.k8s.io /system:controller:podcertificaterequestcleaner": true,
+		"changed: clusterroles.rbac.authorization.k8s.io /system:node at .rules":                               true,
+		"added: serviceaccounts kube-system/storage-version-migrator-controller":                               true,
+		"added: apiservices.apiregistration.k8s.io /v1.storagemigration.k8s.io":                                true,
+		"removed: clusterroles.rbac.authorization.k8s.io /system:node":                                         false,
+		"added: clusterroles.rbac.authorization.k8s.io /owners-role":                                           false,
+		"added: serviceaccounts default/someone":                                                               false,
+		"changed: deployments.apps default/web at .spec":                                                       false,
+	} {
+		if got := kubeMinorChurn(u); got != want {
+			t.Errorf("%q: %v, want %v", u, got, want)
+		}
+	}
+}
