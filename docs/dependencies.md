@@ -77,7 +77,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/sigstore/sigstore-go`; `protobuf-specs` | v1.4.0; v0.5.2 | Apache-2.0 | M, H, C: offline check of image signatures | Sigstore (OpenSSF), several companies |
 | Sigstore trusted root | of 2025-09-22 | Apache-2.0 | M, H, C: built in, never fetched | Sigstore root-signing |
 | `github.com/google/go-containerregistry`; `klauspost/compress` | v0.22.1; v1.20.2 | Apache-2.0; BSD-3-Clause | H, C: reads signatures, anonymous pulls | Widely used |
-| `golang.org/x/mod` | v0.42.0 | BSD-3-Clause | M: no-downgrade check | Go team |
+| `golang.org/x/mod` | v0.42.0 | BSD-3-Clause | M, C: no-downgrade check, release versions | Go team |
 | `connectrpc.com/connect` | v1.21.1 | Apache-2.0 | H, A: the agent link | Six maintainers, mostly Buf |
 | `github.com/oapi-codegen/runtime`; `nethttp-middleware` | v1.9.0; v1.3.1 | Apache-2.0 | H: generated code, request validation | As oapi-codegen |
 | `github.com/getkin/kin-openapi` | v0.153.0 | MIT | H: request validation | **Effectively one maintainer** |

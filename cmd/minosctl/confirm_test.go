@@ -234,7 +234,7 @@ func TestAttachByLinkRefusesAnImageItCannotCheck(t *testing.T) {
 		{name: "no signature, --yes", image: unsigned, own: "0.0.0-dev", fetchErr: agentsig.ErrNoSignature, yes: true,
 			says: []string{"holds no signature", "--trust-agent-image"}},
 		{name: "another release's agent", image: alpha4Observe, own: "v0.2.0-alpha.11", bundle: alpha4ObserveBundle,
-			says: []string{"another release's agent", "Take minosctl of the hub's release"}},
+			says: []string{"another release's agent", "take minosctl of its release", "--trust-agent-image"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			old := version
