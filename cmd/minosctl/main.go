@@ -186,7 +186,8 @@ Three forms:
                refuses it unless it is byte for byte what this minosctl
                writes for them, and applies its own material. The
                agent's image the hub chose is taken only as minosd's
-               release of this minosctl's version, its signature read from
+               release of this minosctl's version (any release for a
+               development build), its signature read from
                the image's registry and checked, or as the image you name
                with --trust-agent-image (your own build, or a mirror).
   --apply      the same with values you give: --hub-url, --hub-ca-file,
@@ -495,7 +496,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			// as a release this project signed, or as the owner's own.
 			imageSays, err := checkServedImage(ctx, s.AgentImage, trustImage, version)
 			if err != nil {
-				return nil, "", fmt.Errorf("%w. %s. %s", err, imageHint, attach.LinkSpent)
+				return nil, "", err
 			}
 			// The values the hub chose, before the first change, and a
 			// second yes for them.
@@ -562,6 +563,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		fmt.Fprintf(stderr, "Attaching %s through the kube context %s; this takes a minute or two...\n", p.ClusterID, c.kubeContext)
 	}, more)
 	err = access.ApplyWhenConfirmed(ctx, p.Line, material, w)
+	var refusedImage *imageRefused
 	switch {
 	case errors.Is(err, errDryRun):
 		note := "Dry run: nothing was changed, and no directory was written."
@@ -572,6 +574,8 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 0
 	case errors.Is(err, errSecondNo):
 		return fail(1, err, "Create a new link to attach")
+	case errors.As(err, &refusedImage):
+		return fail(1, err, refusedImage.hint+". "+attach.LinkSpent)
 	case errors.Is(err, attach.ErrDeclined):
 		todo := ""
 		if byLink {

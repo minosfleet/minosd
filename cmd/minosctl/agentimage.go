@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/minosfleet/minosd/internal/agent/signature"
 	"github.com/minosfleet/minosd/internal/hub/agentsig"
 )
@@ -32,31 +33,46 @@ var fetchSignature = func(ctx context.Context, image string) ([]byte, error) {
 //
 // It returns what to tell the owner about the image.
 func checkServedImage(ctx context.Context, image, trusted, own string) (string, error) {
+	refuse := func(format string, a ...any) error {
+		return &imageRefused{msg: fmt.Sprintf(format, a...), hint: imageHint}
+	}
 	if trusted != "" {
 		if image != trusted {
-			return "", fmt.Errorf("the hub's link gives the agent image %s, not the one --trust-agent-image names", image)
+			return "", refuse("the hub's link gives the agent image %s, not the one --trust-agent-image names", image)
 		}
 		return "yours (--trust-agent-image), its signature not read", nil
 	}
+	ref, err := name.ParseReference(image)
+	if err != nil {
+		return "", refuse("the hub's link gives an agent image of no form a registry takes")
+	}
+	// go-containerregistry speaks plain HTTP to a private or local address;
+	// the hub chose the address, so only HTTPS is read.
+	if ref.Context().Registry.Scheme() != "https" {
+		return "", refuse("the agent image %s is in a registry minosctl would read without HTTPS", image)
+	}
 	_, digest, ok := strings.Cut(image, "@")
 	if !ok {
-		return "", errors.New("the hub's link gives an agent image that is not pinned by digest")
+		return "", refuse("the hub's link gives an agent image that is not pinned by digest")
 	}
 	bundle, err := fetchSignature(ctx, image)
 	if err != nil {
-		return "", fmt.Errorf("the signature of the agent image %s could not be read from its registry (%s)", image, signatureReadWhy(err))
+		return "", refuse("the signature of the agent image %s could not be read from its registry (%s)", image, signatureReadWhy(err))
 	}
 	checker, err := signature.New()
 	if err != nil {
-		return "", errors.New("the signature check cannot start: this minosctl's built-in trust root is not usable")
+		return "", refuse("the signature check cannot start: this minosctl's built-in trust root is not usable")
 	}
 	version, refused := checker.Release(bundle, digest, signature.ObserveImage)
 	clear(bundle)
 	if refused != "" {
-		return "", fmt.Errorf("the agent image %s is not one minosd's release workflow signed as its observe agent (%s)", image, refused)
+		return "", refuse("the agent image %s is not one minosd's release workflow signed as its observe agent (%s)", image, refused)
 	}
 	if signature.IsRelease(own) && version != own {
-		return "", fmt.Errorf("the agent image %s is minosd's release %s, and this minosctl is %s: the hub serves another release's agent", image, version, own)
+		return "", &imageRefused{
+			msg:  fmt.Sprintf("the agent image %s is minosd's release %s, and this minosctl is %s: the hub serves another release's agent", image, version, own),
+			hint: "Take minosctl of the hub's release, then run attach again with a new link",
+		}
 	}
 	return "minosd's release " + version + ", its signature checked", nil
 }
@@ -77,4 +93,11 @@ func signatureReadWhy(err error) string {
 }
 
 // imageHint is what the owner may do when the served image is refused.
-const imageHint = "Nothing in the cluster was changed. If you run your own build of the agent, or a mirror of it, compare its digest with your source, then run attach again with a new link and --trust-agent-image IMAGE"
+const imageHint = "If you run your own build of the agent, or a mirror of it, compare its digest with your source, then run attach again with a new link and --trust-agent-image IMAGE"
+
+// imageRefused is a refusal of the image a link serves, with what the
+// owner may do about it. Attach says itself that nothing in the cluster
+// was changed.
+type imageRefused struct{ msg, hint string }
+
+func (e *imageRefused) Error() string { return e.msg }

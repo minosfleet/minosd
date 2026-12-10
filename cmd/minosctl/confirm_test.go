@@ -222,36 +222,65 @@ func TestAttachByLinkRefusesAnImageItCannotCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := "cl-7f7f7f7f7f7f7f7f7f7f7f7f"
-	image := "registry.example/minosd-agent@sha256:" + strings.Repeat("cd", 32)
-	served, err := attach.RenderServed(attach.Served{ClusterID: id, HubURL: "https://hub.example:8443", HubCAPEM: ca, AgentImage: image, JoinToken: "minosd_join_" + strings.Repeat("T", 43)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(served) }))
-	defer srv.Close()
-	sum := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
-	registryGives(t, "", agentsig.ErrNoSignature)
-	s, detachArgs := withScript(t, "v1.14.5", false)
-	files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
-	t.Setenv(attach.StateHomeEnv, t.TempDir())
-	asTerminal(t, "y\ny\n")
-	code, stdout, stderr := minosctl(append([]string{"attach", "--cluster-id", id, "--link", srv.URL + "/attach/minosd_attach_" + strings.Repeat("A", 43),
-		"--pin", "sha256//" + base64.StdEncoding.EncodeToString(sum[:])}, files...)...)
-	if code == 0 {
-		t.Fatalf("attached\n%s\n%s", stdout, stderr)
-	}
-	for _, want := range []string{"holds no signature", "Nothing in the cluster was changed", "--trust-agent-image", "is spent"} {
-		if !strings.Contains(stderr, want) {
-			t.Errorf("stderr does not say %q:\n%s", want, stderr)
-		}
-	}
-	if strings.Contains(stderr, "Apply with these?") {
-		t.Error("the owner was asked to apply an image that was refused")
-	}
-	for _, c := range s.cmds {
-		if strings.Contains(c, " apply ") || strings.Contains(c, " patch ") || strings.Contains(c, " label ") {
-			t.Errorf("a refusal changed something: %s", c)
-		}
+	unsigned := "registry.example/minosd-agent@sha256:" + strings.Repeat("cd", 32)
+	for _, c := range []struct {
+		name, image, own, bundle string
+		fetchErr                 error
+		yes                      bool
+		says                     []string
+	}{
+		{name: "no signature", image: unsigned, own: "0.0.0-dev", fetchErr: agentsig.ErrNoSignature,
+			says: []string{"holds no signature", "--trust-agent-image"}},
+		{name: "no signature, --yes", image: unsigned, own: "0.0.0-dev", fetchErr: agentsig.ErrNoSignature, yes: true,
+			says: []string{"holds no signature", "--trust-agent-image"}},
+		{name: "another release's agent", image: alpha4Observe, own: "v0.2.0-alpha.11", bundle: alpha4ObserveBundle,
+			says: []string{"another release's agent", "Take minosctl of the hub's release"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			old := version
+			version = c.own
+			t.Cleanup(func() { version = old })
+			served, err := attach.RenderServed(attach.Served{ClusterID: id, HubURL: "https://hub.example:8443", HubCAPEM: ca, AgentImage: c.image, JoinToken: "minosd_join_" + strings.Repeat("T", 43)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(served) }))
+			defer srv.Close()
+			sum := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
+			registryGives(t, c.bundle, c.fetchErr)
+			_, detachArgs := withScript(t, "v1.14.5", false)
+			files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
+			if c.yes {
+				files = append(files, "--yes")
+			}
+			t.Setenv(attach.StateHomeEnv, t.TempDir())
+			asTerminal(t, "y\ny\n")
+			code, stdout, stderr := minosctl(append([]string{"attach", "--cluster-id", id, "--link", srv.URL + "/attach/minosd_attach_" + strings.Repeat("A", 43),
+				"--pin", "sha256//" + base64.StdEncoding.EncodeToString(sum[:])}, files...)...)
+			if code == 0 {
+				t.Fatalf("attached\n%s\n%s", stdout, stderr)
+			}
+			for _, want := range c.says {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr does not say %q:\n%s", want, stderr)
+				}
+			}
+			// Said once each, and no way out through detach: nothing was done.
+			for _, once := range []string{"Nothing in the cluster was changed", "is spent"} {
+				if n := strings.Count(stderr, once); n != 1 {
+					t.Errorf("stderr says %q %d times:\n%s", once, n, stderr)
+				}
+			}
+			if strings.Contains(stderr, "minosctl detach") {
+				t.Errorf("a refusal before any change points to detach:\n%s", stderr)
+			}
+			// The refusal comes before the second question, so before the
+			// first change: the scripted runner cannot show an apply here,
+			// it is no Feeder.
+			if strings.Contains(stderr, "Apply with these?") {
+				t.Error("the owner was asked to apply an image that was refused")
+			}
+		})
 	}
 }
 

@@ -15,7 +15,9 @@
 // (cmd/minosd-agent, TestTheObserveBinaryLinksNoWriteCall). The hub links
 // it too (internal/hub/agentimages): before it hands out an agent image of
 // its own release it checks the image's signature with Release, the same
-// checks against the same built-in root.
+// checks against the same built-in root. minosctl links it for attach by
+// link (cmd/minosctl/agentimage.go): the image a hub's link serves is
+// taken only as a release this checks.
 //
 // Each refusal is one word of a closed list (Refusals), which the hub
 // shows. Nothing of the bundle is ever put in a word.

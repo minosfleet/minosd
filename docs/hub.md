@@ -208,6 +208,9 @@ passes, there are no attach links or updates.
 
 `--agent-image` and `--agent-manage-image` override them. The hub warns
 in its log and on the Agent card when an override is older than itself.
+`minosctl attach --link` takes an observe override only with
+`--trust-agent-image` naming it, unless it is a signed release of
+minosctl's own version.
 A hub not built from a release needs both overrides.
 
 ## Attach links
