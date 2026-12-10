@@ -21,7 +21,8 @@ by digest. Attach by link already checks the image the hub serves (0130).
   release.
 - `--trust-agent-image IMAGE@sha256:...` is the owner's word for an own
   build or a mirror: the image given must be exactly it, and its signature
-  is not read. The console never gives it; the plan says "NOT CHECKED".
+  is not read. The console never gives it; minosctl prints the image as
+"NOT CHECKED" before it reads the cluster.
 - The plan names the image and what vouches for it.
 
 ## Consequences
@@ -30,7 +31,9 @@ by digest. Attach by link already checks the image the hub serves (0130).
   nothing read or changed, unless the pasted command also carries
   `--trust-agent-image`: the owner types that flag, never pastes it.
 - Going back to an earlier release's agent after a failed update takes
-  minosctl of that release, the flag, or `kubectl rollout undo`.
+  minosctl of that release, the flag, or `kubectl rollout undo`; after
+  the last, the next update from the console is refused until `minosctl
+  manage on` runs, since kubectl then owns the image field.
 - `manage off` needs the image's registry, or the flag.
 - `manage on` and `off` reach the image's registry over HTTPS, anonymously;
   an air-gapped or mirrored install passes `--trust-agent-image`.

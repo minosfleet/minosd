@@ -197,7 +197,7 @@ func TestAttachByLinkAsksAgainForTheHubsValues(t *testing.T) {
 	if code != 1 || fetches.Load() != 1 {
 		t.Fatalf("exit %d, %d fetches\n%s\n%s", code, fetches.Load(), stdout, stderr)
 	}
-	for _, want := range []string{"Apply these changes? [y/N]", "the address the agent dials: https://hub.example:8443", "the agent's image: " + image + " (yours (--trust-agent-image)",
+	for _, want := range []string{"Apply these changes? [y/N]", "the address the agent dials: https://hub.example:8443", "the agent's image: " + image + " (NOT CHECKED: taken on --trust-agent-image",
 		"the hub's link CA, SHA-256 ", "Apply with these? [y/N]", "not confirmed: nothing in the cluster was changed", "is spent"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr does not say %q:\n%s", want, stderr)
