@@ -515,12 +515,15 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	if code := hub.call(http.MethodGet, "/api/v1alpha1/machines?clusterId="+r.clusterID, nil, nil, &listed); code != http.StatusOK {
 		t.Fatalf("listing the machines: %d", code)
 	}
-	workerID := ""
+	workerID, cpID := "", ""
 	for _, m := range listed.Items {
 		// Found by its address, which stands first; its name is its host
 		// name.
 		if len(m.Addresses) > 0 && m.Addresses[0] == worker.Address {
 			workerID = m.Id
+		}
+		if len(m.Addresses) > 0 && m.Addresses[0] == cp.Address {
+			cpID = m.Id
 		}
 	}
 	if workerID == "" {
@@ -661,6 +664,55 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		if bytes.Contains(raw, []byte(e2eRevertLabel)) {
 			t.Errorf("%s still holds the reverted label in its configuration", addr)
 		}
+	}
+
+	// 1c. On Talos 1.14, the text's own removal of the control plane's
+	// taint, as for a single control plane that takes workloads: the
+	// request ends done, Talos takes the taint off the Node and the key is
+	// gone from the configuration. Then the taint is set again, on the
+	// control plane alone, so that detach finds the configuration attach
+	// found.
+	if strings.HasPrefix(cp.Talos, "v1.14.") {
+		if cpID == "" {
+			t.Fatalf("the control plane %s is not among the cluster's machines", cp.Address)
+		}
+		tainted := func() int {
+			out := mustKubectl(t, a, nil, "get", "nodes", "-l", "node-role.kubernetes.io/control-plane", "-o", `jsonpath={range .items[*]}{range .spec.taints[*]}{.key}{"="}{.effect}{" "}{end}{end}`)
+			return strings.Count(string(out), "node-role.kubernetes.io/control-plane=NoSchedule")
+		}
+		waitTainted := func(what string, want func(int) bool) {
+			t.Helper()
+			for end := time.Now().Add(2 * time.Minute); ; time.Sleep(3 * time.Second) {
+				if want(tainted()) {
+					return
+				}
+				if time.Now().After(end) {
+					t.Errorf("%s: the control planes' taint is on %d nodes after two minutes", what, tainted())
+					return
+				}
+			}
+		}
+		if tainted() == 0 {
+			t.Fatal("the control plane holds no taint before its removal")
+		}
+		const taintKey = "\n  node-role.kubernetes.io/control-plane:"
+		ar = request("the control plane's taint removed", setIntent(e2eLabelIntent(t, cp.Talos, "1")+"taints:"+taintKey+"\n    $patch: delete\n"))
+		if ar.State != client.ApplyDone {
+			t.Errorf("the control plane's taint removed: %s", ar.State)
+		}
+		waitTainted("the control plane's taint removed", func(n int) bool { return n == 0 })
+		cfgs, err := machineConfigs(ctx, a, r.facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(cfgs[cp.Address], []byte("control-plane: NoSchedule")) {
+			t.Error("the control plane's configuration still holds the taint")
+		}
+		ar = request("the control plane's taint set again", setIntent(e2eLabelIntent(t, cp.Talos, "1")+"taints:"+taintKey+" NoSchedule\n"), cpID)
+		if ar.State != client.ApplyDone {
+			t.Errorf("the control plane's taint set again: %s", ar.State)
+		}
+		waitTainted("the control plane's taint set again", func(n int) bool { return n > 0 })
 	}
 
 	// 2. The worker cut off. The agent's pod that holds the Lease runs on
