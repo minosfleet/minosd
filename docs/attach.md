@@ -123,7 +123,8 @@ minosctl attach --link 'https://HUB/attach/minosd_attach_...' --pin 'sha256//...
 It reads the cluster, prints its plan and asks; only then it fetches the
 link, shows what the hub chose (address, link CA fingerprint, image) and
 asks again. `--link-file` (mode 0600) or `--link -` keep the link out of
-shell history.
+shell history. A cluster whose agent runs for another record is refused
+first: detach it, or attach that record again.
 
 Without a link:
 
