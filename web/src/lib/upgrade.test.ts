@@ -419,6 +419,10 @@ describe("the steps of a machine", () => {
     expect(line(machineChips(w, req("kubernetes", [w], { state: "failed" })))).toBe("pull:done drain:done kubelet:fail uncordon:todo");
     const cp = m("10.0.0.7", true, "failed", "tryRolledBack");
     expect(machineChips(cp, req("kubernetes", [cp], { state: "failed" })).every((c) => c.state === "todo")).toBe(true);
+    const behind = m("10.0.0.7", true, "failed", "apiServerBehind");
+    expect(machineChips(behind, req("kubernetes", [behind], { state: "failed" })).every((c) => c.state === "todo")).toBe(true);
+    const wb = m("10.0.0.8", false, "failed", "apiServerBehind");
+    expect(line(machineChips(wb, req("kubernetes", [wb], { state: "failed" })))).toBe("pull:done drain:done kubelet:fail uncordon:todo");
     const n = m("10.0.0.8", false, "installedNotRebooted", "canceled");
     expect(line(machineChips(n, req("talos", [n], { state: "canceled" })))).toBe("install:done cordon:todo drain:todo reboot:todo check:todo uncordon:todo");
   });

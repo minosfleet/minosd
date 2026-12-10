@@ -765,7 +765,9 @@ function failedStep(reason: string | undefined, kind: string, controlPlane: bool
     case "uncordonFailed":
       return kube && controlPlane ? "kubelet" : "uncordon";
     case "apiServerBehind":
-      return "kubelet";
+      // A control plane stops so before its controller manager or before
+      // its kubelet: the reason names no one step of it.
+      return kube && controlPlane ? "" : "kubelet";
     case "tryRolledBack":
     case "rollbackNotSeen":
     case "rolledBackEarly":

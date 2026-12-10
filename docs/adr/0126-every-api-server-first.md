@@ -45,5 +45,7 @@ the next component.
   server it reaches.
 - An agent older than this release still takes each control plane whole;
   update the agent before a minor step on several control planes. A
-  request of such an agent taken over by this one stops at
-  `apiServerBehind` rather than move a component past an API server.
+  request of such an agent taken over by this one goes on in the new
+  order, and stops at `apiServerBehind` where the older agent left a
+  control plane past its API server, rather than move a component past
+  an API server.
