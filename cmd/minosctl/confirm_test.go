@@ -211,3 +211,58 @@ func TestAttachByLinkAsksAgainForTheHubsValues(t *testing.T) {
 		}
 	}
 }
+
+// TestAttachRefusesAClusterAttachedAsAnotherRecord: a cluster whose agent
+// was started for another record is refused before the link is fetched or
+// anything changes, by link and by --apply, dry run or not; the same
+// record goes on, as attaching it again repairs it.
+func TestAttachRefusesAClusterAttachedAsAnotherRecord(t *testing.T) {
+	var fetches atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
+	pin := "sha256//" + base64.StdEncoding.EncodeToString(sum[:])
+	link := srv.URL + "/attach/minosd_attach_" + strings.Repeat("A", 43)
+	id, other := "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "cl-"+strings.Repeat("0b", 12)
+	for _, byLink := range []bool{true, false} {
+		for _, dry := range []bool{true, false} {
+			s, detachArgs := withScript(t, "v1.14.5", false)
+			s.agentID = other
+			files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
+			args := append([]string{"attach", "--cluster-id", id, "--link", link, "--pin", pin}, files...)
+			if !byLink {
+				full, _ := attachArgs(t)
+				args = append(append(withoutFlag(full, "--talos-line"), files...), "--apply")
+			}
+			if dry {
+				args = append(args, "--dry-run")
+			} else {
+				asTerminal(t, "y\n")
+			}
+			code, stdout, stderr := minosctl(args...)
+			if code != 1 || fetches.Load() != 0 || len(s.changes()) != 0 || strings.Contains(stdout, "Plan of attach:") {
+				t.Errorf("link %v, dry run %v: exit %d, %d fetches, changes %v\n%s\n%s", byLink, dry, code, fetches.Load(), s.changes(), stdout, stderr)
+			}
+			for _, want := range []string{"names a cluster attached already as " + other, "minosctl detach --cluster-id " + other} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("link %v, dry run %v: stderr does not say %q:\n%s", byLink, dry, want, stderr)
+				}
+			}
+			if says := strings.Contains(stderr, "The link was not fetched"); says != byLink {
+				t.Errorf("link %v: says the link was not fetched: %v", byLink, says)
+			}
+		}
+	}
+
+	// The same record: the plan is made, as for a cluster with no agent.
+	s, detachArgs := withScript(t, "v1.14.5", false)
+	s.agentID = id
+	files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
+	code, stdout, stderr := minosctl(append(append([]string{"attach", "--cluster-id", id, "--link", link, "--pin", pin}, files...), "--dry-run")...)
+	if code != 0 || fetches.Load() != 0 || !strings.Contains(stdout, "Plan of attach:") {
+		t.Errorf("the same record: exit %d, %d fetches\n%s\n%s", code, fetches.Load(), stdout, stderr)
+	}
+}

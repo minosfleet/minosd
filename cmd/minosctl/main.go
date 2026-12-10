@@ -447,6 +447,20 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if !apply && !ask.dryRun {
 		return writeMaterial(p, out, verbose, stdout, stderr)
 	}
+	// A cluster whose agent was started for another record, of this hub or
+	// another, is refused before anything is fetched or changed: rolling
+	// its agent to this record leaves neither working, as the agent keeps
+	// the other record's identity. The same record goes on: attaching it
+	// again is how an owner repairs it. What the cluster says is believed
+	// only to tell clusters apart, as for detach --cluster-id.
+	switch other, err := access.AgentClusterID(ctx); {
+	case errors.Is(err, attach.ErrNoAgentClusterID):
+	case err != nil:
+		return fail(1, fmt.Errorf("whether the cluster is attached already cannot be read: %w", err), unfetched(byLink))
+	case other != p.ClusterID:
+		return fail(1, fmt.Errorf("the kube context %s names a cluster attached already as %s (its agent was started for that id), not %s: attaching it as %s would leave neither record working", c.kubeContext, other, p.ClusterID, p.ClusterID),
+			"Check --kube-context. If this is the cluster you meant, detach it first with \"minosctl detach --cluster-id "+other+"\" and the same cluster flags, or attach the record "+other+" again. "+unfetched(byLink))
+	}
 
 	fetched := false
 	material := func() (*attach.Material, string, error) {
@@ -557,6 +571,14 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fmt.Fprintln(stderr, keepRecordFiles(out, p.ClusterID))
 	done(stdout, attachedLine(p.ClusterID))
 	return 0
+}
+
+// unfetched is what a refusal before the fetch says of the link.
+func unfetched(byLink bool) string {
+	if !byLink {
+		return ""
+	}
+	return "The link was not fetched: it is still good until it expires"
 }
 
 // maxLink is the most an attach link given in a file or on standard input
