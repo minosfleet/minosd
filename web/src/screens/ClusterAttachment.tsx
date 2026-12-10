@@ -1,8 +1,9 @@
 // How a cluster is attached (ADR 0088, reference 09): its mode with the
 // applying switch of a cluster that manages, its agent, what attach created
 // in the cluster (the generated inventory: what the command makes, not what
-// was read from the cluster), the join tokens, and Detach, whose dialog gives
-// the minosctl commands the owner runs with their own credentials. Nothing on
+// was read from the cluster), the join tokens, and Detach, which opens the
+// one detach wizard (the frame's Remove…) with the minosctl commands the
+// owner runs with their own credentials. Nothing on
 // this page runs in the cluster: `minosctl detach --dry-run` reads the
 // cluster and is the one place that says what is there. A cluster whose
 // agent manages has a line that pauses applying (the hub's setting `apply`
@@ -15,14 +16,13 @@ import { Link } from "react-router";
 import { deleteJoinToken, getListJoinTokensQueryOptions } from "../api/gen/minosd";
 import type { Cluster, JoinToken } from "../api/gen/minosd.schemas";
 import { agentTone } from "../lib/tone";
-import { ago, minorLine, plural, utc } from "../lib/format";
+import { ago, minorLine, utc } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
 import { meQuery } from "../shell/session";
 import { operates } from "../lib/manage";
 import { useApplyWrite } from "../ui/applyWrite";
 import { Status } from "../ui/bits";
-import { Cmds } from "../ui/cluster";
 import { Card, Details } from "../ui/parts";
 import { AgentUpdateLine } from "../ui/AgentUpdate";
 import { switchable } from "../ui/ManageSwitch";
@@ -32,14 +32,13 @@ import { Ticks } from "../wizards/parts";
 import "../styles/cluster.css";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead, reported } from "../ui/head";
-import { Confirm, Dialog } from "../ui/Dialog";
+import { Confirm } from "../ui/Dialog";
 import { IssueJoinToken } from "../ui/JoinToken";
 import { ColGroup, Th, useColumnWidths } from "../table/columns";
 import { UTC_WIDTH } from "../table/widths";
 
 const TOKEN_COLUMNS = [{ id: "token" }, { id: "state", width: "100px" }, { id: "issued", width: "110px" }, { id: "expires", width: UTC_WIDTH }, { id: "used", width: UTC_WIDTH }, { id: "actions", width: "96px" }];
 
-const flags = "--kubeconfig FILE --kube-context NAME --talosconfig FILE --record-file attach-record.yaml";
 
 /** Applying of a manage cluster: on request, or paused with the agent still in the manage mode. */
 function Applying({ c }: { c: Cluster }) {
@@ -63,40 +62,6 @@ function Applying({ c }: { c: Cluster }) {
   );
 }
 
-/** The detach dialog: the dry run, then detach, with what goes and what stays. Nothing runs from the page. */
-function DetachDialog({ c, onClose }: { c: Cluster; onClose(): void }) {
-  const cps = c.observed?.machines.controlPlane;
-  return (
-    <Dialog title={`Detach ${c.name}`} onClose={onClose} wide>
-      <p>minosd does not detach a cluster itself. Run these from your machine; the cluster keeps working throughout.</p>
-      <ol className="dsteps" aria-label="Detach commands">
-        <li>
-          <b>See what it would do</b>
-          <Cmds commands={[`minosctl detach --dry-run --cluster-id ${c.id} ${flags}`]} label="The dry run" />
-        </li>
-        <li>
-          <b>Detach</b>
-          <Cmds commands={[`minosctl detach --cluster-id ${c.id} ${flags}`]} label="Detach" />
-        </li>
-      </ol>
-      <Details
-        items={[
-          ["Removes", `what attach created; the Talos access setting${cps ? ` on ${plural(cps, "control plane")}` : ""} is put back as it was, without a reboot`],
-          ["Stays", "the objects Talos created for its feature"],
-          ["Not touched", "your workloads, the cluster's keys, your talosconfig and kubeconfig"],
-          ["Here afterwards", `${c.name} shows the agent gone until you remove it`],
-        ]}
-      />
-      <div className="acts">
-        <span className="dim">Nothing runs from this page.</span>
-        <span className="sp" />
-        <button type="button" className="btn" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    </Dialog>
-  );
-}
 
 /** What attach creates in a cluster, from the generated inventory, and what Talos creates and keeps. */
 function Created({ c }: { c: Cluster }) {
@@ -193,7 +158,6 @@ function Attachment({ c }: { c: Cluster }) {
   const tokenCols = useColumnWidths(TOKEN_COLUMNS, "attachment.tokens");
   const state = c.attachment.state;
   const inv = useInventory();
-  const [detaching, setDetaching] = useState(false);
   const manage = c.attachment.mode === "manage";
   // Drawn once the inventory (a file of the console's own build) answered, so that nothing moves when its rows arrive.
   if (inv.isPending) {
@@ -311,13 +275,12 @@ function Attachment({ c }: { c: Cluster }) {
         </div>
         <div className="cl-b dz-b">
           <p>Removes what attach created. It runs from your machine with your own kubeconfig and talosconfig, and does not need the hub.</p>
-          <button type="button" className="btn danger" onClick={() => setDetaching(true)}>
+          <Link className="btn danger" to={`/clusters?wizard=remove&cluster=${encodeURIComponent(c.id)}`}>
             <Icon name="log-out" />
             Detach {c.name}…
-          </button>
+          </Link>
         </div>
       </section>
-      {detaching && <DetachDialog c={c} onClose={() => setDetaching(false)} />}
       {revoking && revoking.clusterId === c.id && (
         <Confirm
           title={`Revoke join token ${revoking.token.id} of ${c.name}?`}
