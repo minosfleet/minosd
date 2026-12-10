@@ -10,9 +10,10 @@ Each release upgrades in place from the previous one. Every version has
 - An intent may remove a node label or taint with Talos's own
   `$patch: delete` as the value of its key, in KubeNodeConfig `labels` and
   `taints` or in `machine.nodeLabels` and `machine.nodeTaints`. On Talos
-  1.14 this is how a single control plane takes workloads: remove the
-  `node-role.kubernetes.io/control-plane` taint. Every other directive is
-  still refused.
+  1.14 a single control plane whose KubeNodeConfig holds the
+  `node-role.kubernetes.io/control-plane` taint takes workloads once it is
+  removed this way. The control plane's role label is never removed. Every
+  other directive is still refused.
 
 ### Fixes
 

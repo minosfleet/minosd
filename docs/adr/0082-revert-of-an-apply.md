@@ -38,3 +38,5 @@ on the machines, not on the two texts.
   not brought back.
 
 Later (2026-11-30): a report's age is that of its last receipt.
+Later (2026-12-10): a client text may remove a node label or taint with
+`$patch: delete` itself ([0128](0128-remove-a-node-label-or-taint.md)).

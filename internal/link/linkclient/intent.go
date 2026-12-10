@@ -36,7 +36,7 @@ type Intent struct {
 	// there is no layer.
 	Digest string
 	Layers []Layer
-	// Removals are the fields the text removes (the revert of an apply);
+	// Removals are the fields a revert removes beside the text;
 	// given only to an agent that said in its Hello that it takes them.
 	Removals []Removal
 }

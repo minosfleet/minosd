@@ -20,10 +20,12 @@ and a null value is an invalid taint. The owner had to use `talosctl`.
   other directive, is refused as before.
 - It stays in the text as written. The key becomes a removal, as a revert
   writes one (0082): the agent deletes it with Talos's patcher, the
-  comparison judges it met when the machine does not have it, and Talos
-  takes it off the Node.
+  comparison judges it met when the machine's configuration does not have
+  it. The Node follows as Talos and Kubernetes allow (a worker may not
+  change its own taints under NodeRestriction).
 - Validation checks each document without its removals.
-- Annotations are not taken.
+- Annotations are not taken, nor the control plane's role label, which
+  the agent's gates read.
 
 ## Consequences
 

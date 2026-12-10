@@ -16,9 +16,11 @@ import (
 // Nothing else: every other directive, and this one anywhere else, is
 // refused (patchDirective). Such a key becomes a removal's leaf (removal.go):
 // the agent deletes it with Talos's patcher, and the comparison judges it
-// met when the machine's configuration does not have it. Talos takes the
-// label or the taint off the Node then; the machine's configuration is all
-// that minosd changes.
+// met when the machine's configuration does not have it. The machine's
+// configuration is all that minosd changes: whether the Node loses the
+// label or the taint is Talos's and Kubernetes's (a worker may not change
+// its own taints under NodeRestriction; a key the machine holds in the
+// other form, machine.nodeTaints beside a KubeNodeConfig, stays).
 
 // deletePlaces are the maps whose keys a text may remove: the node's labels
 // and taints, in the KubeNodeConfig document (Talos 1.14 on) and in the
@@ -49,16 +51,22 @@ func deletable(kind string, segs []seg) bool {
 	}
 	for _, p := range deletePlaces {
 		if p.kind == kind && len(names) == len(p.names)+1 && slices.Equal(names[:len(p.names)], p.names) {
-			return true
+			last := p.names[len(p.names)-1]
+			return !((last == "labels" || last == "nodeLabels") && keptLabels[names[len(names)-1]])
 		}
 	}
 	return false
 }
 
+// keptLabels are the labels a text never removes: the control plane's role
+// label, which the agent's gates read to find the control planes (a
+// removal would take it off the Node and then fail every gate).
+var keptLabels = map[string]bool{"node-role.kubernetes.io/control-plane": true}
+
 // deleteMarker says whether a value is the directive and nothing else: a
 // mapping of the one plain key "$patch" with the text "delete".
 func deleteMarker(v *yaml.Node) bool {
-	if v.Kind != yaml.MappingNode || len(v.Content) != 2 || v.Anchor != "" {
+	if v.Kind != yaml.MappingNode || v.ShortTag() != "!!map" || len(v.Content) != 2 || v.Anchor != "" {
 		return false
 	}
 	k, d := v.Content[0], v.Content[1]

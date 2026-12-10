@@ -176,11 +176,11 @@ agent's pods: ask again.
 
 **Revert** makes a new intent version that takes the latest apply back.
 Earlier values come back. A field only the reverted version set is
-removed only when it is a scalar no machine held before; otherwise the
-revert says it stays.
+removed only when it is a scalar no machine held before; otherwise it
+stays.
 Deleting a line removes nothing; give a node label's or taint's key the
-value `$patch: delete` to take it off (on Talos 1.14, the
-`node-role.kubernetes.io/control-plane` taint for a single control plane).
+value `$patch: delete` to remove it from the configuration (on Talos 1.14, a
+KubeNodeConfig's control-plane taint for a single control plane).
 
 **Your own `talosctl` wins or loses.** Talos has no locking: a
 `talosctl apply-config` during the agent's window can overwrite its
