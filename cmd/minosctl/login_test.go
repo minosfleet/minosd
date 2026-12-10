@@ -40,6 +40,10 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Chmod(dir, 0o700)
 	os.Setenv(configDirEnv, filepath.Join(dir, "none"))
+	// No test reads a registry: one that wants a signature gives it.
+	fetchSignature = func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("tests read no registry")
+	}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

@@ -184,7 +184,11 @@ Three forms:
                not applied as it came: minosctl takes its values (the hub's
                address and link CA, the agent's image, the join token),
                refuses it unless it is byte for byte what this minosctl
-               writes for them, and applies its own material.
+               writes for them, and applies its own material. The
+               agent's image the hub chose is taken only as minosd's
+               release of this minosctl's version, its signature read from
+               the image's registry and checked, or as the image you name
+               with --trust-agent-image (your own build, or a mirror).
   --apply      the same with values you give: --hub-url, --hub-ca-file,
                the join token, --agent-image. "minosctl link-ca" saves the
                file for --hub-ca-file from the hub's API.
@@ -236,7 +240,7 @@ It prints a few lines and, last, one line that says whether it attached.
 steps are printed anyway.
 
 Usage:
-  minosctl attach ( --link URL | --link - | --link-file FILE ) [--pin sha256//... | --link-ca-file FILE] --cluster-id ID \
+  minosctl attach ( --link URL | --link - | --link-file FILE ) [--pin sha256//... | --link-ca-file FILE] [--trust-agent-image IMAGE@sha256:DIGEST] --cluster-id ID \
       --kubeconfig FILE --kube-context NAME --talosconfig FILE --talos-context NAME \
       [--agent-manage-image IMAGE@sha256:DIGEST] [--out DIR] [--yes | --dry-run] [--verbose]
   minosctl attach --cluster-id ID --hub-url https://HOST --hub-ca-file FILE \
@@ -311,22 +315,24 @@ func joinToken(p *attach.Params, set map[string]bool, value string, apply bool, 
 func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("attach", attachAbout, stderr)
 	var (
-		p        attach.Params
-		token    string
-		line     string
-		out      string
-		apply    bool
-		verbose  bool
-		c        clusterFlags
-		link     string
-		linkFile string
-		trust    attach.LinkTrust
-		ask      askFlags
+		p          attach.Params
+		token      string
+		line       string
+		out        string
+		apply      bool
+		verbose    bool
+		c          clusterFlags
+		link       string
+		linkFile   string
+		trust      attach.LinkTrust
+		trustImage string
+		ask        askFlags
 	)
 	fs.StringVar(&p.ClusterID, "cluster-id", "", "the hub's `id` of the cluster")
 	fs.StringVar(&link, "link", "", "the console's one-time attach `link`, https://HOST/attach/...: fetched once, only after your yes, and checked against what this minosctl writes. - reads it from standard input. A link typed here is kept in your shell's history and shown in the list of processes; - and --link-file avoid that")
 	fs.StringVar(&linkFile, "link-file", "", "instead of --link: `file` with the one-time attach link, mode 0600 or stricter")
 	fs.StringVar(&trust.Pin, "pin", "", "with --link: the `pin` of the hub's certificate the console shows, sha256//BASE64")
+	fs.StringVar(&trustImage, "trust-agent-image", "", "with --link: the agent `image` you vouch for, pinned by digest; the link's image must be exactly it, and its signature is not read. Without it minosctl checks that minosd's release workflow signed the link's image")
 	fs.StringVar(&trust.CAFile, "link-ca-file", "", "with --link, instead of --pin: `file` with the authority of the hub's public address (PEM). With neither, the authorities this machine trusts")
 	fs.StringVar(&p.HubURL, "hub-url", "", "the `address` the agent dials: https://host[:port]")
 	fs.StringVar(&p.HubCAFile, "hub-ca-file", "", "`file` with the hub's CA certificate (PEM); the agent trusts nothing else for the hub")
@@ -395,13 +401,18 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		if err := attach.CheckLinkTrust(trust); err != nil {
 			return fail(2, err, "")
 		}
+		if trustImage != "" {
+			if err := attach.ValidAgentImage(trustImage); err != nil {
+				return fail(2, fmt.Errorf("--trust-agent-image: %w", err), "")
+			}
+		}
 		if err := c.check(true); err != nil {
 			return fail(2, err, "")
 		}
 		apply = true
 	} else {
-		if set["pin"] || set["link-ca-file"] {
-			return fail(2, errors.New("--pin and --link-ca-file go with --link or --link-file"), "")
+		if set["pin"] || set["link-ca-file"] || set["trust-agent-image"] {
+			return fail(2, errors.New("--pin, --link-ca-file and --trust-agent-image go with --link or --link-file"), "")
 		}
 		if (apply || ask.dryRun) && !c.given() {
 			return fail(2, errors.New("--apply and --dry-run need --kubeconfig, --kube-context, --talosconfig and --talos-context"), "")
@@ -480,13 +491,19 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			if s.ClusterID != p.ClusterID {
 				return nil, "", fmt.Errorf("the link is for the cluster %s, not %s. %s", s.ClusterID, p.ClusterID, attach.LinkSpent)
 			}
+			// The hub chose the agent's image: it goes into the cluster only
+			// as a release this project signed, or as the owner's own.
+			imageSays, err := checkServedImage(ctx, s.AgentImage, trustImage, version)
+			if err != nil {
+				return nil, "", fmt.Errorf("%w. %s. %s", err, imageHint, attach.LinkSpent)
+			}
 			// The values the hub chose, before the first change, and a
 			// second yes for them.
 			fmt.Fprintf(stderr, "\nThe hub's link gives:\n  the address the agent dials: %s\n", s.HubURL)
 			for _, fp := range caFingerprints(s.HubCAPEM) {
 				fmt.Fprintf(stderr, "  the hub's link CA, SHA-256 %s\n", fp)
 			}
-			fmt.Fprintf(stderr, "  the agent's image: %s\n", s.AgentImage)
+			fmt.Fprintf(stderr, "  the agent's image: %s (%s)\n", s.AgentImage, imageSays)
 			if p.AgentManageImage != "" {
 				fmt.Fprintf(stderr, "  the manage mode's image (yours, for manage.yaml): %s\n", p.AgentManageImage)
 			}
