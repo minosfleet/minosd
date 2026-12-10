@@ -20,8 +20,8 @@ There are two images:
 
 **Two pods on one Lease.** The Deployment `minosd-agent` runs two pods.
 The one that holds the Lease `minosd-agent` reports; the other stands by
-and takes over when the first stops. An orderly stop hands over at once; a
-dead machine's pod is replaced within 30 to 90 seconds.
+and takes over when the first stops. An orderly stop hands over at once;
+when a pod's machine dies, the other takes over within 30 to 90 seconds.
 The pods prefer control planes and different machines; after a reboot
 or a drain both may share one; `kubectl rollout restart
 deployment/minosd-agent -n minosd-system` spreads them again. No
@@ -60,10 +60,10 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
   --agent-image REGISTRY/minosd-agent@sha256:DIGEST
 ```
 
-Both print a plan and ask first (`--yes` skips the question, `--dry-run`
-only prints). The console shows both images.
+Both print a plan and ask first (`--yes` skips it, `--dry-run` stops). The console shows both images.
 Each takes only minosd's signed release image of its mode and
-minosctl's version, or yours, named with `--trust-agent-image`. Both wait
+minosctl's version, or yours, named with `--trust-agent-image`, which the
+console never gives. Both wait
 up to five minutes for the agent's rollout.
 
 `on` creates six objects named `minosd-agent-manage`, then runs the
@@ -81,7 +81,8 @@ the agent uses them only as this page says is held by its code, not by
 the cluster.
 
 **Taking it back.** `minosctl manage off` deletes the six objects, runs
-the observe image and checks that the rights are gone. It needs no hub.
+the observe image and checks that the rights are gone. It needs no hub,
+only the image's registry or `--trust-agent-image`.
 By hand it takes four commands today:
 
 ```sh
@@ -278,15 +279,10 @@ the image of its own Deployment.
 its first 30 seconds; one that crashes later counts as started and the
 rollout goes on), an old pod keeps
 reporting and the update fails after ten minutes. minosd does not roll
-back. Run the command the console shows:
-
-```sh
-minosctl manage on --cluster-id ID --kubeconfig FILE --kube-context NAME \
-  --agent-manage-image <the image the update came from>
-```
-
-The same command updates an agent that refuses the hub's offer (an older
-built-in root, an image set by `kubectl edit`, your own build).
+back: `kubectl rollout undo deployment/minosd-agent -n minosd-system`
+does, or `minosctl manage on` of the earlier release (minosctl applies
+only its own release's agent, or yours by `--trust-agent-image`).
+`manage on` also updates an agent that refuses the hub's offer.
 
 ## What the manage mode grants
 

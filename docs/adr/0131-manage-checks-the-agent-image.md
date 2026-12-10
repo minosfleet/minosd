@@ -21,13 +21,17 @@ by digest. Attach by link already checks the image the hub serves (0130).
   release.
 - `--trust-agent-image IMAGE@sha256:...` is the owner's word for an own
   build or a mirror: the image given must be exactly it, and its signature
-  is not read.
+  is not read. The console never gives it; the plan says "NOT CHECKED".
 - The plan names the image and what vouches for it.
 
 ## Consequences
 
 - A hub that names another image in its command stops the switch with
-  nothing read or changed.
+  nothing read or changed, unless the pasted command also carries
+  `--trust-agent-image`: the owner types that flag, never pastes it.
+- Going back to an earlier release's agent after a failed update takes
+  minosctl of that release, the flag, or `kubectl rollout undo`.
+- `manage off` needs the image's registry, or the flag.
 - `manage on` and `off` reach the image's registry over HTTPS, anonymously;
   an air-gapped or mirrored install passes `--trust-agent-image`.
 - A hub not built from a release, whose console names development images,

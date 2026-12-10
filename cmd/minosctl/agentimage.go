@@ -37,6 +37,7 @@ func checkServedImage(ctx context.Context, image, trusted, own string) (string, 
 		image: image, trusted: trusted, own: own,
 		role: signature.ObserveImage, from: "the hub's link gives",
 		hint:         imageHint,
+		otherSays:    "the hub serves another release's agent",
 		otherRelease: "If the hub is of another release, take minosctl of its release; if the hub was told to serve this image (--agent-image), compare its digest with that release and pass --trust-agent-image IMAGE. Then run attach again with a new link",
 	})
 }
@@ -51,8 +52,8 @@ type imageCheck struct {
 	// hub's link gives".
 	from string
 	// hint is what the owner may do about a refusal; otherRelease about
-	// an image of another release.
-	hint, otherRelease string
+	// an image of another release, which otherSays ends the refusal with.
+	hint, otherRelease, otherSays string
 }
 
 // checkAgentImage takes c.image only as the owner's own (c.trusted, which
@@ -68,7 +69,7 @@ func checkAgentImage(ctx context.Context, c imageCheck) (string, error) {
 		if image != c.trusted {
 			return "", refuse("%s the agent image %s, not the one --trust-agent-image names", c.from, image)
 		}
-		return "yours (--trust-agent-image), its signature not read", nil
+		return "NOT CHECKED: taken on --trust-agent-image, its signature not read", nil
 	}
 	ref, err := name.ParseReference(image)
 	if err != nil {
@@ -98,7 +99,7 @@ func checkAgentImage(ctx context.Context, c imageCheck) (string, error) {
 	}
 	if signature.IsRelease(c.own) && version != c.own {
 		return "", &imageRefused{
-			msg:  fmt.Sprintf("the agent image %s is minosd's release %s, and this minosctl is %s: the hub serves another release's agent", image, version, c.own),
+			msg:  fmt.Sprintf("the agent image %s is minosd's release %s, and this minosctl is %s: %s", image, version, c.own, c.otherSays),
 			hint: c.otherRelease,
 		}
 	}
