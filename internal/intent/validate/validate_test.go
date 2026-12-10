@@ -243,3 +243,33 @@ func TestABareControlPlaneLosesItsRoleLabelToAKubeNodeConfig(t *testing.T) {
 		t.Errorf("the old field, which Talos amends: %q", got)
 	}
 }
+
+// A node label or taint the text removes is no error on either line: the
+// documents are checked without it, and one of removals alone is not.
+func TestARemovedNodeLabelOrTaintIsNoError(t *testing.T) {
+	for line, texts := range map[string][]string{
+		"1.14": {
+			"apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  node-role.kubernetes.io/control-plane:\n    $patch: delete\n",
+			"apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: {$patch: delete}\n  tier: web\n",
+			// A cluster from 1.13 keeps the old field: the map the removal
+			// empties goes with it, or Talos would see it set beside the
+			// KubeNodeConfig.
+			"machine:\n  nodeTaints:\n    dedicated: {$patch: delete}\n",
+		},
+		"1.13": {
+			"machine:\n  nodeTaints:\n    dedicated: {$patch: delete}\n",
+			"machine:\n  nodeLabels:\n    a: {$patch: delete}\n    tier: web\n",
+		},
+	} {
+		for _, text := range texts {
+			if es := errorsOf(problems(t, text, line, machine.TypeControlPlane, machine.TypeWorker)); len(es) > 0 {
+				t.Errorf("%s %q: %s", line, text, show(es))
+			}
+		}
+	}
+	// The value beside a removal is still checked.
+	bad := "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: {$patch: delete}\n  \"-bad-\": x\n"
+	if es := errorsOf(problems(t, bad, "1.14")); len(es) == 0 {
+		t.Error("an invalid label beside a removal is no error")
+	}
+}

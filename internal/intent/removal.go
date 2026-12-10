@@ -8,11 +8,10 @@ import (
 )
 
 // A removal is a field path that an intent says a machine's configuration
-// does not have. Only the hub writes one, when it makes the version that
-// reverts an apply (Revert): a client never sends one, and a text that holds
-// a strategic-merge directive is refused as it always was (patchDirective).
-// A removal is kept beside the text, not inside it, so that nothing a
-// client writes can stand for one.
+// does not have. The hub writes one beside the text when it makes the
+// version that reverts an apply (Revert): a client never sends one. A text
+// says one itself only for a node label or taint (delete.go); any other
+// strategic-merge directive is refused (patchDirective).
 //
 // The narrow form, and nothing else: a field of a document, never the main
 // v1alpha1 document nor any other document whole, never inside a list

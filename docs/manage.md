@@ -99,9 +99,8 @@ everything back is planned. Detach removes the six objects too.
 
 ## The intent
 
-The intent is the configuration you want on the machines, written as
-Talos configuration patches. It is kept in the hub; what is applied lives
-in the machines.
+The intent is the configuration you want on the machines, as Talos
+configuration patches, kept in the hub.
 
 - **Base and layers.** The base reaches every machine. Layers target a
   role, node labels or one machine. Each machine gets base, role layers,
@@ -177,9 +176,11 @@ agent's pods: ask again.
 
 **Revert** makes a new intent version that takes the latest apply back.
 Earlier values come back. A field only the reverted version set is
-removed only when it is a scalar no machine held before; otherwise it
-stays and the revert says so. Apply the new version like any other.
-Deleting a line from the text removes nothing from the machines.
+removed only when it is a scalar no machine held before; otherwise the
+revert says it stays.
+Deleting a line removes nothing; give a node label's or taint's key the
+value `$patch: delete` to take it off (on Talos 1.14, the
+`node-role.kubernetes.io/control-plane` taint for a single control plane).
 
 **Your own `talosctl` wins or loses.** Talos has no locking: a
 `talosctl apply-config` during the agent's window can overwrite its

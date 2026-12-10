@@ -38,7 +38,7 @@ namespace Minosd;
  * recognised by its PEM header or one level of base64 of it only: a key in another encoding, or a
  * value of a field Talos redacts written into a free-form field, is kept as the owner's text. The
  * manage mode does not apply the free-form fields: they are stored and compared. A save is also refused when the text is a JSON 6902 patch, is not
- * YAML, holds a strategic-merge directive, or holds a document that is not a Talos configuration
+ * YAML, holds a strategic-merge directive other than the removal of a node label or taint, or holds a document that is not a Talos configuration
  * document.
  * Only LF and CRLF line ends are accepted; a text with another line break, a byte-order mark, a
  * control character or bytes that are not UTF-8 is refused as not YAML.
@@ -89,8 +89,9 @@ model ClusterIntent {
 
   /**
    * The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
-   * revert of an apply writes them (revertClusterIntent); no client sends one, and a text that holds
-   * a strategic-merge directive is refused (patchDirective). A write of this part's text drops them.
+   * revert of an apply writes them (revertClusterIntent); no client sends one. A text removes a node
+   * label or taint itself with the same directive, kept in the text; any other strategic-merge
+   * directive is refused (patchDirective). A write of this part's text drops them.
    * Absent for none.
    */
   @visibility(Lifecycle.Read)
@@ -206,7 +207,10 @@ enum IntentRefusalReason {
 
   /**
    * A strategic-merge directive: a key that starts with "$", such as "$patch: delete". An intent
-   * says what a machine's configuration has; a directive says what to remove or how to merge.
+   * says what a machine's configuration has; a directive says what to remove or how to merge. The
+   * one taken: "$patch: delete" alone as the value of one key of a node's labels or taints (the
+   * KubeNodeConfig document's labels and taints, the machine configuration's machine.nodeLabels and
+   * machine.nodeTaints), which removes that key.
    */
   patchDirective,
 
@@ -403,8 +407,9 @@ model IntentLayer {
 
   /**
    * The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
-   * revert of an apply writes them (revertClusterIntent); no client sends one, and a text that holds
-   * a strategic-merge directive is refused (patchDirective). A write of this part's text drops them.
+   * revert of an apply writes them (revertClusterIntent); no client sends one. A text removes a node
+   * label or taint itself with the same directive, kept in the text; any other strategic-merge
+   * directive is refused (patchDirective). A write of this part's text drops them.
    * Absent for none.
    */
   @visibility(Lifecycle.Read)

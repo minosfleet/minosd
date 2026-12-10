@@ -221,7 +221,7 @@ func (c *checker) document(root *yaml.Node) {
 		c.refuse(root.Line, "", ReasonSecretField)
 		return
 	}
-	w := walker{c: c}
+	w := walker{c: c, kind: kind}
 	w.walk(root, nil)
 	if w.stop || len(c.refused) > before {
 		// A directive or an alias: Talos would read the text otherwise
@@ -242,7 +242,15 @@ func (c *checker) document(root *yaml.Node) {
 	}
 	c.docs[doc] = true
 
-	redacted, outcome := redactedPaths(root, c.redact, &c.probes)
+	// Talos's loader refuses the directive outside a patch: what it is
+	// given is the document without the removals (delete.go). A document
+	// of removals alone holds nothing to redact.
+	loadRoot, _ := withoutDeletes(root, kind)
+	var redacted [][]seg
+	outcome := probeOK
+	if loadRoot.Kind != yaml.MappingNode || len(loadRoot.Content) > 0 {
+		redacted, outcome = redactedPaths(loadRoot, c.redact, &c.probes)
+	}
 	switch outcome {
 	case probeRefused:
 		c.refuse(root.Line, "", ReasonNotConfigDocument)
@@ -259,6 +267,10 @@ func (c *checker) document(root *yaml.Node) {
 		return
 	}
 	for _, leaf := range w.leaves {
+		if leaf.remove {
+			c.removal(root, kind, name, leaf)
+			continue
+		}
 		if len(leaf.segs) == 1 && identity[leaf.segs[0].name] {
 			continue
 		}
@@ -275,6 +287,28 @@ func (c *checker) document(root *yaml.Node) {
 	}
 }
 
+// removal adds the leaf of a key the text removes, as RemovalLeaf makes
+// it; a key RemovalLeaf does not take is refused as a directive.
+func (c *checker) removal(root *yaml.Node, kind, name string, l leaf) {
+	r := Removal{Kind: kind, Name: name}
+	if kind != "" {
+		r.APIVersion = scalarAt(root, "apiVersion")
+	}
+	for _, s := range l.segs {
+		r.Names = append(r.Names, s.name)
+	}
+	out, err := RemovalLeaf(r)
+	if err != nil {
+		c.refuse(l.line, render(l.segs), ReasonPatchDirective)
+		return
+	}
+	if !c.seen[out.Path] {
+		c.seen[out.Path] = true
+		c.paths = append(c.paths, out.Path)
+		c.leaves = append(c.leaves, out)
+	}
+}
+
 // seg is one step of a path: a field name, or the index of a list element.
 type seg struct {
 	name  string
@@ -286,13 +320,17 @@ type leaf struct {
 	segs []seg
 	line int
 	node *yaml.Node
+	// remove: the text removes the key here (delete.go).
+	remove bool
 }
 
 // walker goes through a document once: it refuses private keys and
 // directives, and collects the leaves the intent names. A list is one leaf:
 // it is judged by whether its elements are present, not element by element.
 type walker struct {
-	c      *checker
+	c *checker
+	// kind is the document's kind, "" for the machine configuration.
+	kind   string
 	leaves []leaf
 	stop   bool
 }
@@ -365,6 +403,12 @@ func (w *walker) walk(n *yaml.Node, segs []seg) {
 			}
 			keys[k.Value] = true
 			child := append(slices.Clone(segs), seg{name: k.Value})
+			if deletable(w.kind, child) && deleteMarker(v) {
+				// The one directive a text may hold: a node label or
+				// taint removed (delete.go).
+				w.leaves = append(w.leaves, leaf{segs: child, line: k.Line, remove: true})
+				continue
+			}
 			w.walk(v, child)
 		}
 	}
