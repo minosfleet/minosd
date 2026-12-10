@@ -473,7 +473,13 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	// nothing says whose it is: the agent would take a key for the hub, a
 	// digest key or a holder of its Lease from an unknown hand, and a
 	// finalizer or an owner reference on it is not attach's either.
-	kept, err := a.agentsObjects(ctx, ns.Entries, old != nil)
+	agentThere := false
+	for _, e := range ns.Entries {
+		if e.Kind == "Deployment" && e.Name == AgentName {
+			agentThere = true
+		}
+	}
+	kept, err := a.agentsObjects(ctx, ns.Entries, old != nil, agentThere)
 	if err != nil {
 		return fmt.Errorf("%w. Nothing was changed", err)
 	}
@@ -719,7 +725,7 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	// Until its Roles were forced, an agent of an earlier attach may have
 	// been able to create what it keeps. From here on it cannot: what is
 	// there now, without a record, is looked at once more.
-	if _, err := a.agentsObjects(ctx, back.Entries, old != nil); err != nil {
+	if _, err := a.agentsObjects(ctx, back.Entries, old != nil, agentThere); err != nil {
 		return fmt.Errorf("%w. %s", err, noMachine)
 	}
 
@@ -830,8 +836,11 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 // namespace was listed. With a record of an earlier attach, one that
 // carries something is kept, and a line says so. Without a record, one that
 // carries anything at all is refused: content, a finalizer, an owner
-// reference, an annotation.
-func (a *Access) agentsObjects(ctx context.Context, entries []Entry, recorded bool) (kept []string, err error) {
+// reference, an annotation. The agent's identity for a hub that carries
+// something is refused as well when no agent Deployment is there to say
+// whose it is (agentThere): a detach cut after its first step leaves it
+// so, and an agent of another record started over it enrols with neither.
+func (a *Access) agentsObjects(ctx context.Context, entries []Entry, recorded, agentThere bool) (kept []string, err error) {
 	for _, o := range agentKeeps() {
 		var found *Entry
 		for i := range entries {
@@ -848,6 +857,14 @@ func (a *Access) agentsObjects(ctx context.Context, entries []Entry, recorded bo
 		}
 		if what == "" {
 			continue
+		}
+		if recorded && !agentThere && o.Kind == "Secret" && o.Name == LinkSecret {
+			t, err := target(*found)
+			if err != nil {
+				return nil, err
+			}
+			return nil, fmt.Errorf("%s holds the agent's identity for a hub (%s) and no agent Deployment is in the cluster to say whose it is: a detach that did not finish leaves it so, and an agent started over another record's identity enrols with neither. Finish the detach (\"minosctl detach\"), or, if it is this record's, delete it (%s); then attach again",
+				o.ref(), what, a.command(append([]string{"delete"}, t...)...))
 		}
 		if !recorded {
 			t, err := target(*found)
