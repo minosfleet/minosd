@@ -31,7 +31,9 @@ type Leaf struct {
 	Identity map[string]string
 	// Remove says that the leaf is a removal's (removal.go): the intent
 	// says the machine does not have the field, and Value is the delete
-	// marker. Only RemovalLeaf makes one; a text never gives one.
+	// marker. Only RemovalLeaf makes one: for a removal the hub keeps
+	// beside the text, or for a node label or taint the text removes
+	// (delete.go).
 	Remove bool
 }
 

@@ -5,6 +5,15 @@ Each release upgrades in place from the previous one. Every version has
 
 ## Unreleased
 
+### Changes
+
+- An intent may remove a node label or taint with Talos's own
+  `$patch: delete` as the value of its key, in KubeNodeConfig `labels` and
+  `taints` or in `machine.nodeLabels` and `machine.nodeTaints`. On Talos
+  1.14 this is how a single control plane takes workloads: remove the
+  `node-role.kubernetes.io/control-plane` taint. Every other directive is
+  still refused.
+
 ### Fixes
 
 - A Kubernetes upgrade on several control planes moves every control
@@ -24,6 +33,8 @@ Each release upgrades in place from the previous one. Every version has
 
 Update the agent before a Kubernetes minor upgrade on several control
 planes: an older agent keeps the old order.
+An older agent refuses an intent that removes a label or taint, and
+changes nothing: update the agent before applying one.
 
 ## 0.2.0-alpha.11
 

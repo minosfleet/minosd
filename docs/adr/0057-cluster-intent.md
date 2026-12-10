@@ -42,4 +42,5 @@ refusals narrowed the name rule (2026-11-26); versions
 ([0076](0076-targeted-intent-layers.md)); CRI fragment keys
 ([0099](0099-cri-fragment-keys.md)); refusals narrowed to the cluster's own
 secrets, the text read only by those who may change the cluster
-([0101](0101-owner-text.md)).
+([0101](0101-owner-text.md)); `$patch: delete` taken for one key of a
+node's labels or taints ([0128](0128-remove-a-node-label-or-taint.md)).

@@ -133,3 +133,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0125](0125-apply-every-patch-with-warnings.md) | The manage mode applies every patch Talos accepts; what is not proven live goes with named warnings the request acknowledges | 2026-12-09 | accepted |
 | [0126](0126-every-api-server-first.md) | A Kubernetes upgrade moves every API server before any other component | 2026-12-10 | accepted |
 | [0127](0127-attach-refuses-another-record.md) | `minosctl attach` refuses a cluster whose agent runs for another record | 2026-12-10 | accepted |
+| [0128](0128-remove-a-node-label-or-taint.md) | A text removes a node label or taint with `$patch: delete` | 2026-12-10 | accepted |

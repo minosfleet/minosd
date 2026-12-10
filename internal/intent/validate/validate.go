@@ -220,6 +220,20 @@ func split(text string) []doc {
 		}
 		root := n.Content[0]
 		d := doc{chunk: chunk, root: root, line: root.Line, kind: scalar(root, "kind"), api: scalar(root, "apiVersion"), name: scalar(root, "name")}
+		// A node label or taint the text removes is no value Talos
+		// checks, and its loader refuses the directive outside a patch:
+		// the document is checked without it, and one of removals alone
+		// is not checked.
+		if r, ok := intent.WithoutDeletes(root, d.kind); ok {
+			if len(r.Content) == 0 {
+				return
+			}
+			b, err := yaml.Marshal(r)
+			if err != nil {
+				return
+			}
+			d.root, d.chunk = r, strings.Repeat("\n", max(r.Line-1, 0))+string(b)
+		}
 		d.id = d.kind
 		if d.kind == "" {
 			d.kind, d.id = "v1alpha1", "v1alpha1"

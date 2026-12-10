@@ -49,7 +49,7 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
     case "empty":
       return "No document, only comments or blank lines.";
     case "patchDirective":
-      return "A merge directive. Say what the node has instead.";
+      return "A merge directive. Only a node label or taint key may hold one: $patch: delete removes it.";
     case "limit":
       return "Over a limit: at most 1,000 paths, of bounded length.";
     default:

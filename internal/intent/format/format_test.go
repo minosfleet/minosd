@@ -250,3 +250,18 @@ func TestCommentsAreReadFromTheText(t *testing.T) {
 		t.Errorf("comments %q, want %q", got, want)
 	}
 }
+
+// A node label or taint the text removes is laid out, ordered and moved by
+// Rewrite like any other key: the directive stays its value.
+func TestARemovalIsFormattedAndMoved(t *testing.T) {
+	untaint := "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n    node-role.kubernetes.io/control-plane:\n        $patch: delete\n"
+	for _, a := range []Action{Layout, SchemaOrder} {
+		if r := Do(untaint, a); len(r.Refusals) > 0 || r.Text == "" {
+			t.Errorf("%v: %+v", a, r)
+		}
+	}
+	r := Do("machine:\n  nodeTaints:\n    dedicated:\n      $patch: delete\n", Rewrite)
+	if len(r.Refusals) > 0 || !strings.Contains(r.Text, "kind: KubeNodeConfig") || !strings.Contains(r.Text, "$patch: delete") || strings.Contains(r.Text, "nodeTaints") {
+		t.Errorf("rewrite: %q %+v", r.Text, r.Refusals)
+	}
+}

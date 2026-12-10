@@ -192,3 +192,36 @@ func TestARemovalOfAFieldAtItsDefaultIsMet(t *testing.T) {
 		}
 	}
 }
+
+// The text's own removal of the control plane's taint on Talos 1.14 (a
+// single control plane that takes workloads): it differs on a control
+// plane, is met on a worker, and is built as the delete of that taint
+// alone.
+func TestATextRemovesTheControlPlaneTaint(t *testing.T) {
+	l, err := intent.Leaves("apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  node-role.kubernetes.io/control-plane:\n    $patch: delete\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := node(t, "1.14", machine.TypeWorker, "")
+	if got, err := compare.Machine(worker, tags["1.14"], l); err != nil || got[0].State != linkclient.Matches {
+		t.Errorf("a worker: %v %v", got, err)
+	}
+	raw := node(t, "1.14", machine.TypeControlPlane, "")
+	if got, err := compare.Machine(raw, tags["1.14"], l); err != nil || got[0].State != linkclient.Differs {
+		t.Fatalf("a control plane: %v %v", got, err)
+	}
+	out, why := Build(raw, tags["1.14"], l, nil)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	before, _ := loadQuiet(raw)
+	after, _ := loadQuiet(out)
+	fb, _ := flatten(before)
+	fa, _ := flatten(after)
+	if ch := changes(fb, fa); len(ch) != 1 || !strings.HasSuffix(ch[0], "node-role.kubernetes.io/control-plane") || !strings.Contains(ch[0], "taints") {
+		t.Errorf("the result changes %q, want the one taint", ch)
+	}
+	if got, err := compare.Machine(out, tags["1.14"], l); err != nil || got[0].State != linkclient.Matches {
+		t.Errorf("not met after it was built: %v %v", got, err)
+	}
+}
