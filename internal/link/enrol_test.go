@@ -247,25 +247,39 @@ func TestAJoinTokenThatDoesNotCountIsRefused(t *testing.T) {
 	})
 	s.advance(2 * time.Minute)
 	n := 0
-	for name, file := range map[string]string{
-		"a token that ended":                    expired.file,
-		"a token the owner revoked":             deleted.file,
-		"a token of a cluster that is gone":     orphan.file,
-		"a token that was used":                 used.file,
-		"a token the hub never issued":          s.fileWith(unknown),
-		"something that is not a token":         s.fileWith("minosd_join_short"),
-		"a hub token in a join token's place":   s.fileWith(strings.Replace(unknown, auth.JoinTokenPrefix, auth.TokenPrefix, 1)),
-		"a token with something after it":       s.fileWith(used.value + "x"),
-		"a token of 1000 characters of nothing": s.fileWith(strings.Repeat("A", 1000)),
+	// A token of the hub's form goes through the agent's client; one of
+	// another form the agent refuses itself and never sends, so the hub's
+	// own refusal of it is shown with a raw enrolment.
+	for name, tk := range map[string]struct{ file, raw string }{
+		"a token that ended":                    {file: expired.file},
+		"a token the owner revoked":             {file: deleted.file},
+		"a token of a cluster that is gone":     {file: orphan.file},
+		"a token that was used":                 {file: used.file},
+		"a token the hub never issued":          {file: s.fileWith(unknown)},
+		"something that is not a token":         {raw: "minosd_join_short"},
+		"a hub token in a join token's place":   {raw: strings.Replace(unknown, auth.JoinTokenPrefix, auth.TokenPrefix, 1)},
+		"a token with something after it":       {raw: used.value + "x"},
+		"a token of 1000 characters of nothing": {raw: strings.Repeat("A", 1000)},
 	} {
 		clusterID := "cl-1"
-		if file == orphan.file {
+		if tk.file == orphan.file {
 			clusterID = "cl-gone"
 		}
 		c, mem := s.agentClient(clusterID)
-		err := c.Enrol(context.Background(), file)
-		if !errors.Is(err, linkclient.ErrJoinRefused) {
-			t.Errorf("%s: %v, want ErrJoinRefused", name, err)
+		if tk.raw == "" {
+			if err := c.Enrol(context.Background(), tk.file); !errors.Is(err, linkclient.ErrJoinRefused) {
+				t.Errorf("%s: %v, want ErrJoinRefused", name, err)
+			}
+		} else {
+			if err := c.Enrol(context.Background(), s.fileWith(tk.raw)); err == nil || errors.Is(err, linkclient.ErrJoinRefused) {
+				t.Errorf("%s: the agent's client gave %v, want its own refusal before anything is sent", name, err)
+			}
+			if got := s.count(RefusedJoin); got != n {
+				t.Errorf("%s: the agent's client sent it: %d refusals counted, want %d", name, got, n)
+			}
+			if _, err := s.rawEnrol(tk.raw, csrFor(t, clusterID)); connect.CodeOf(err) != connect.CodePermissionDenied {
+				t.Errorf("%s sent as it is: %v, want permission denied", name, err)
+			}
 		}
 		if saved, _ := mem.Load(context.Background()); saved != nil {
 			t.Errorf("%s: the agent kept an identity", name)

@@ -13,7 +13,9 @@
 //
 // The package reaches a cluster only through the owner's own kubectl and
 // talosctl, with files the owner names. It holds no credential of a
-// cluster: it passes paths, and it never opens the join token file. To
+// cluster: it passes paths. The join token file is opened only by an
+// attach that changes the cluster or plans to (a dry run): once, to check
+// its form and to hand its value to kubectl on standard input. To
 // learn the form of the feature it asks talosctl for the machine
 // configuration, takes the feature out of it and keeps nothing else.
 package attach

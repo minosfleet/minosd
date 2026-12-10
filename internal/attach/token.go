@@ -42,7 +42,7 @@ type JoinToken struct{ v []byte }
 
 // ErrJoinTokenForm is returned for a value that is not a join token. It
 // says nothing of the value.
-var ErrJoinTokenForm = errors.New("it does not have the form of a join token (minosd_join_ followed by 43 letters, digits, - or _); copy it whole from the hub, or give a file with --join-token-file")
+var ErrJoinTokenForm = errors.New("it does not have the form of a join token (minosd_join_ followed by 43 letters, digits, - or _); copy it whole from the hub")
 
 // NewJoinToken takes a join token from what the owner gave: white space
 // around it is dropped, as the agent drops it from the file. A value that
@@ -86,13 +86,17 @@ func readTokenFile(path string) (*JoinToken, error) {
 	if err != nil {
 		return nil, bad("it does not exist or cannot be examined")
 	}
+	// Checked before it is opened: opening a FIFO would wait for a writer.
+	if !before.Mode().IsRegular() {
+		return nil, bad("it must be a regular file, not a link, a pipe or a directory")
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, bad("it cannot be opened")
 	}
 	defer f.Close()
 	fi, err := f.Stat()
-	if err != nil || !os.SameFile(before, fi) || !before.Mode().IsRegular() || !fi.Mode().IsRegular() {
+	if err != nil || !os.SameFile(before, fi) || !fi.Mode().IsRegular() {
 		return nil, bad("it must be a regular file, not a link or a directory, and must not change while it is read")
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
@@ -106,6 +110,17 @@ func readTokenFile(path string) (*JoinToken, error) {
 		return nil, bad(err.Error())
 	}
 	return t, nil
+}
+
+// CheckTokenFile reads the join token file at path as an attach that
+// changes the cluster would, and keeps nothing of it: a mistaken file is
+// refused before the cluster is read.
+func CheckTokenFile(path string) error {
+	t, err := readTokenFile(path)
+	if t != nil {
+		clear(t.v)
+	}
+	return err
 }
 
 // LooksLikeJoinToken reports whether s carries the prefix of a join token,

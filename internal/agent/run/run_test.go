@@ -1001,19 +1001,21 @@ func TestEnrolment(t *testing.T) {
 			t.Error("the join token was spent for an identity that cannot be kept")
 		}
 	})
-	t.Run("a refused token", func(t *testing.T) {
-		link := &scripted{enrolErrs: []error{linkclient.ErrJoinRefused}}
-		f := newFixture(t, link)
-		f.start()
-		f.eventually("the agent stops", func() bool { return f.agent.Status().State == StateStopped })
-		time.Sleep(50 * time.Millisecond)
-		if link.count("enrol") != 1 {
-			t.Errorf("a refused token was sent %d times", link.count("enrol"))
-		}
-		f.newToken()
-		f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
-		f.end()
-	})
+	for name, refusal := range map[string]error{"a refused token": linkclient.ErrJoinRefused, "a file that holds no token": linkclient.ErrJoinTokenForm} {
+		t.Run(name, func(t *testing.T) {
+			link := &scripted{enrolErrs: []error{refusal}}
+			f := newFixture(t, link)
+			f.start()
+			f.eventually("the agent stops", func() bool { return f.agent.Status().State == StateStopped })
+			time.Sleep(50 * time.Millisecond)
+			if link.count("enrol") != 1 {
+				t.Errorf("%s was tried %d times", name, link.count("enrol"))
+			}
+			f.newToken()
+			f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
+			f.end()
+		})
+	}
 	t.Run("an identity that cannot be used", func(t *testing.T) {
 		link := &scripted{loadErr: errors.New("linkclient: the stored identity is not this cluster's certificate of the pinned CA")}
 		f := newFixture(t, link)

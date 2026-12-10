@@ -22,7 +22,8 @@ type Runner interface {
 }
 
 // Feeder is a Runner that can also give one command a secret on its
-// standard input. Attach needs it only for a join token given by value.
+// standard input. Attach gives every join token this way, from a file or
+// by value, after its form was checked.
 type Feeder interface {
 	// Feed runs one command with secret on its standard input. Nothing the
 	// command prints is read or kept: it might repeat the secret.

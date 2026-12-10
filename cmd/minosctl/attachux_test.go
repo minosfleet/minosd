@@ -508,3 +508,41 @@ func TestDetachByClusterIDRemovesTheRoleInKubeSystem(t *testing.T) {
 		t.Errorf("exit %d with the Role left", code)
 	}
 }
+
+// TestAttachChecksTheTokenFileBeforeItReadsTheCluster: with --apply or
+// --dry-run a token file that holds no join token stops minosctl before
+// any tool runs, so a dry run says what the real run would; a good file
+// goes on.
+func TestAttachChecksTheTokenFileBeforeItReadsTheCluster(t *testing.T) {
+	for _, mode := range []string{"--apply", "--dry-run"} {
+		for _, good := range []bool{true, false} {
+			name := mode
+			if !good {
+				name += " not a token"
+			}
+			t.Run(name, func(t *testing.T) {
+				r := withRunner(t)
+				content, _ := newToken(t)
+				if !good {
+					content = "hunter2secretpassword"
+				}
+				file := filepath.Join(t.TempDir(), "token")
+				if err := os.WriteFile(file, []byte(content+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				args := byValue(t)
+				args = append(args[:len(args)-1], mode, "--join-token-file", file)
+				code, stdout, stderr := minosctl(args...)
+				if strings.Contains(stdout+stderr, "hunter2") {
+					t.Errorf("the file's content was printed:\n%s\n%s", stdout, stderr)
+				}
+				if good && r.calls == 0 {
+					t.Errorf("a good file was not taken: exit %d\n%s", code, stderr)
+				}
+				if !good && (code != 1 || r.calls != 0 || !strings.Contains(stderr, "Nothing in the cluster was read or changed")) {
+					t.Errorf("a file that holds no token: exit %d, %d tools were run:\n%s", code, r.calls, stderr)
+				}
+			})
+		}
+	}
+}

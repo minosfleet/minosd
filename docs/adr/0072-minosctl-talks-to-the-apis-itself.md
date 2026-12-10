@@ -40,3 +40,7 @@ applied.
 
 Later (2026-11-27): the console's wizards give these commands with every
 context named.
+
+Later (2026-12-10): the join token file is read once and its form checked
+before anything changes
+([0129](0129-the-join-token-is-checked-before-it-leaves.md)).

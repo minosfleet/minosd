@@ -70,7 +70,7 @@ func TestAttachWithoutATerminalOrYesChangesNothing(t *testing.T) {
 	r := withRunner(t)
 	withStdin(t, "")
 	files := withoutFlag(clusterFiles(t), "--yes")
-	full, _ := attachArgs(t)
+	full, _ := applyArgs(t)
 	link := []string{"attach", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--link", "https://hub.example/attach/minosd_attach_" + strings.Repeat("A", 43)}
 	for name, args := range map[string][]string{
 		"attach --apply": append(append(withoutFlag(full, "--talos-line"), files...), "--apply"),
@@ -142,7 +142,7 @@ func TestADryRunShowsWhatWouldBeApplied(t *testing.T) {
 	s, detachArgs := withScript(t, "v1.14.5", true)
 	s.disabled = true // the feature is off: attach would switch it on
 	files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
-	full, out := attachArgs(t)
+	full, out := applyArgs(t)
 	code, stdout, stderr := minosctl(append(append(withoutFlag(full, "--talos-line"), files...), "--dry-run")...)
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
@@ -153,7 +153,7 @@ func TestADryRunShowsWhatWouldBeApplied(t *testing.T) {
 			t.Errorf("the dry run does not say %q", want)
 		}
 	}
-	if strings.Contains(stdout+stderr, tokenMarker) || strings.Contains(stdout+stderr, configMarker) {
+	if strings.Contains(stdout+stderr, applyTokenMarker[len("minosd_join_"):]) || strings.Contains(stdout+stderr, configMarker) {
 		t.Error("the dry run shows a secret")
 	}
 	for _, c := range s.cmds {
@@ -306,7 +306,7 @@ func TestAttachRefusesAClusterAttachedAsAnotherRecord(t *testing.T) {
 			files := withoutFlag(withoutFlag(detachArgs[1:], "--record-file"), "--yes")
 			args := append([]string{"attach", "--cluster-id", id, "--link", link, "--pin", pin}, files...)
 			if !byLink {
-				full, _ := attachArgs(t)
+				full, _ := applyArgs(t)
 				args = append(append(withoutFlag(full, "--talos-line"), files...), "--apply")
 			}
 			if dry {
