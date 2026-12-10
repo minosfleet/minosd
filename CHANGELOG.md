@@ -3,6 +3,22 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+### Fixes
+
+- A Kubernetes upgrade on several control planes moves every control
+  plane's API server before any controller manager or scheduler, as
+  `talosctl upgrade-k8s` does. It took each control plane whole, so on a
+  minor step a new scheduler could talk to an older API server, never get
+  Ready, and the request failed with the cluster mixed. In step mode a
+  control plane's images are now two steps.
+
+### Upgrade notes
+
+Update the agent before a Kubernetes minor upgrade on several control
+planes: an older agent keeps the old order.
+
 ## 0.2.0-alpha.11
 
 A pre-release in which the manage mode applies every patch Talos accepts,

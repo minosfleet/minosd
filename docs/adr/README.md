@@ -130,4 +130,5 @@ earlier one's final "Later" paragraph and in the status below.
 | [0122](0122-upgrades-in-the-history.md) | An upgrade request is an entry of the history, and the image changes it made are its own | 2026-12-08 | accepted |
 | [0123](0123-held-drain-pause-and-picked-pods.md) | A drain a disruption budget holds pauses the request on that machine; a person may pick pods to delete | 2026-12-09 | accepted, amended by 0124 |
 | [0124](0124-holds-before-a-request.md) | Disruption budgets are reported before a request; one resume picks for every held machine; a held pause says since when | 2026-12-09 | accepted |
+| [0126](0126-every-api-server-first.md) | A Kubernetes upgrade moves every API server before any other component | 2026-12-10 | accepted |
 | [0125](0125-apply-every-patch-with-warnings.md) | The manage mode applies every patch Talos accepts; what is not proven live goes with named warnings the request acknowledges | 2026-12-09 | accepted |

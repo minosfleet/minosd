@@ -38,3 +38,5 @@ with the manifests sync and runs upgrade-k8s's pre-checks;
 first; [0117](0117-kubernetes-early-rollback.md): a terminal signal takes a
 try back at once; [0118](0118-apiserver-gate-readyz.md): the gates ask each
 API server's `/readyz`.
+2026-12-10, [0126](0126-every-api-server-first.md): every API server moves
+before any other component.
