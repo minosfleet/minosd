@@ -91,7 +91,7 @@ type e2eApplyRun struct {
 	// request that ends done and changes nothing, which the revert's
 	// checks must refuse; caught is then said to be caught.
 	plantNoop bool
-	caught    *string
+	caught    map[string]string
 }
 
 // e2eLabelIntent is the label intent of a Talos line, as the engine's
@@ -679,8 +679,8 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		unchanged++
 		t.Errorf("the reverted label is still on %d nodes: %v", len(got), got)
 	}
-	if r.plantNoop && unchanged > 0 && r.caught != nil && *r.caught == "" {
-		*r.caught = "the revert's change checks"
+	if r.plantNoop && unchanged > 0 && r.caught != nil && r.caught[e2ePlantNoop] == "" {
+		r.caught[e2ePlantNoop] = "the revert's change checks"
 	}
 	if got := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`))); len(got) != len(r.facts.Nodes) {
 		t.Errorf("after the revert the first label is on %d of %d nodes", len(got), len(r.facts.Nodes))
