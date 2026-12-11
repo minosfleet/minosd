@@ -4,9 +4,9 @@ import (
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/api/server"
-	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
