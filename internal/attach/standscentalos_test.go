@@ -371,7 +371,7 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	for _, m := range ur.Machines {
 		if m.Holds != nil {
 			whole, _ := json.MarshalIndent(ur.Machines, "", "  ")
-			t.Errorf("the request is done and %s still lists %d holds; the contract says they are absent when nothing holds the machine. The machines:\n%s", m.Machine, len(*m.Holds), whole)
+			t.Errorf("the request is done and %s still lists %d holds; the contract says they are absent when nothing holds the machine. The machines:\n%s\nThe agent's log:\n%s", m.Machine, len(*m.Holds), whole, r.agentLog())
 			break
 		}
 	}
