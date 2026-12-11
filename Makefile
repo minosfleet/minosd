@@ -1419,7 +1419,9 @@ stand-upgrade-after-detach:
 #     STAND_PLANT=log puts the join token into what the test read of the
 #     agent's log; STAND_PLANT=keys puts 16 characters of the Kubernetes
 #     CA key's PEM body, over its private scalar, there. The run must then fail, and its log says "PLANT ...
-#     CAUGHT by". Every run reads the cluster's keys from the owner's side
+#     CAUGHT by". The scenario suite's plants (skew, budget, stale, noop)
+#     may be given together, as STAND_PLANT=skew,budget,stale,noop; each
+#     is said caught on its own. Every run reads the cluster's keys from the owner's side
 #     at its start (in memory only) and scans the hub's store and log, the
 #     agent's log, what minosctl printed and what the API answered for
 #     them, in several encodings; a hit names the kind, never the value. The test gets an hour for each line; a run that is

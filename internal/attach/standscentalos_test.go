@@ -54,7 +54,7 @@ type e2eScenTalosRun struct {
 	// plantStale makes the view watcher's first reading show the hub's
 	// view of the cluster four minutes old.
 	plantStale bool
-	caught     *string
+	caught     map[string]string
 }
 
 // scenWorkloads is the YAML of the workloads, with one volume bound to each
@@ -476,16 +476,16 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	for _, low := range budgetLow {
 		t.Errorf("the web Deployment went below its budget (minAvailable 2): %s", low)
 	}
-	if r.plantBudget && len(budgetLow) > 0 && r.caught != nil && *r.caught == "" {
-		*r.caught = "the budget watcher"
+	if r.plantBudget && len(budgetLow) > 0 && r.caught != nil && r.caught[e2ePlantBudget] == "" {
+		r.caught[e2ePlantBudget] = "the budget watcher"
 	}
 	budgetMu.Unlock()
 	t.Logf("the view watcher read the cluster %d times while connected (the oldest real view %s) and %d times not connected", viewReads, viewOldest.Round(time.Second), notConnected)
 	for _, old := range viewOld {
 		t.Errorf("the hub shows the agent connected and its view of the cluster older than 3 minutes: %s", old)
 	}
-	if r.plantStale && len(viewOld) > 0 && r.caught != nil && *r.caught == "" {
-		*r.caught = "the view watcher"
+	if r.plantStale && len(viewOld) > 0 && r.caught != nil && r.caught[e2ePlantStale] == "" {
+		r.caught[e2ePlantStale] = "the view watcher"
 	}
 	if ur.State != client.UpgradeDone {
 		t.Fatalf("the request ended %s: %s", ur.State, last)
