@@ -78,7 +78,9 @@ var reaches = []struct {
 	{"github.com/siderolabs/go-kubernetes", "the manifests sync's library", []string{"internal/agent/msync"}, false},
 	{"github.com/fluxcd", "server-side apply", []string{"internal/agent/msync"}, false},
 	{"sigs.k8s.io/controller-runtime", "controller-runtime", []string{"internal/agent/msync"}, false},
-	{"k8s.io/klog", "klog", []string{"internal/agent/msync"}, false},
+	// nodes passes a logger to Kubernetes's own toleration check (the
+	// pods a drain cannot move); it logs nothing of its own through it.
+	{"k8s.io/klog", "klog", []string{"internal/agent/msync", "internal/agent/nodes"}, false},
 	// The network: the link's client, and the generated client it uses;
 	// the upgrade engine's read of the image factory's registry; the read
 	// of a control plane's API server.
