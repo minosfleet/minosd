@@ -341,6 +341,9 @@ type upgradeMachine struct {
 	// Holds are the pods of the machine's node disruption budgets hold,
 	// as the agent said them with the word drainHeld: names and counts.
 	Holds []upgradeHold `json:"holds,omitempty"`
+	// Waiting are, with the word drainHeld, the pods the drain evicted
+	// whose volume only the machine's node can mount: names only.
+	Waiting []upgradeWaiting `json:"waiting,omitempty"`
 }
 
 // upgradeManifests is the sync of the bootstrap manifests of a request of
@@ -524,6 +527,7 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 			v.InstalledDigest = ptr(m.InstalledDigest)
 		}
 		v.Holds = upgradeHoldsView(m.Holds)
+		v.Waiting = upgradeWaitingView(m.Waiting)
 		out.Machines = append(out.Machines, v)
 	}
 	if r.Manifests.Valid {

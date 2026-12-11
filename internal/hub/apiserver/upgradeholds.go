@@ -59,6 +59,18 @@ type upgradeHold struct {
 	ControllerName string   `json:"controllerName,omitempty"`
 }
 
+// upgradeWaiting is a pod a drain of the machine evicted whose volume
+// only the machine's node can mount, as the store keeps it (in the
+// machine's step): names only.
+type upgradeWaiting struct {
+	Namespace      string `json:"namespace"`
+	Pod            string `json:"pod"`
+	PodUID         string `json:"podUid"`
+	Claim          string `json:"claim"`
+	ControllerKind string `json:"controllerKind,omitempty"`
+	ControllerName string `json:"controllerName,omitempty"`
+}
+
 // upgradePick is a pod a resume picks, as the store keeps it.
 type upgradePick struct {
 	Namespace string `json:"namespace"`
@@ -116,6 +128,64 @@ func upgradeHoldsOf(in []*linkv1alpha1.DrainHold) ([]upgradeHold, error) {
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// upgradeWaitingOf reads a machine's waiting pods of a report: each in
+// its forms, once by UID, at most maxHolds, and only with the reason
+// drainHeld.
+func upgradeWaitingOf(in []*linkv1alpha1.WaitingPod, reason string) ([]upgradeWaiting, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	if reason != "drainHeld" {
+		return nil, upgradeRefusedReport("pods waiting for a node of a machine whose drain was not held")
+	}
+	if len(in) > maxHolds {
+		return nil, upgradeRefusedReport("more waiting pods than a machine names")
+	}
+	seen := map[string]bool{}
+	var out []upgradeWaiting
+	for _, w := range in {
+		if !kubeNamespace.MatchString(w.GetNamespace()) || !kubeName.MatchString(w.GetName()) || !nodeUID.MatchString(w.GetUid()) || seen[w.GetUid()] ||
+			!kubeName.MatchString(w.GetClaim()) {
+			return nil, upgradeRefusedReport("a waiting pod that is not named by a namespace, a name, a UID and a claim, once")
+		}
+		seen[w.GetUid()] = true
+		if (w.GetControllerKind() == "") != (w.GetControllerName() == "") ||
+			(w.GetControllerKind() != "" && (!kubeKind.MatchString(w.GetControllerKind()) || !kubeName.MatchString(w.GetControllerName()))) {
+			return nil, upgradeRefusedReport("a waiting pod's controller that is not named")
+		}
+		out = append(out, upgradeWaiting{Namespace: w.GetNamespace(), Pod: w.GetName(), PodUID: w.GetUid(), Claim: w.GetClaim(),
+			ControllerKind: w.GetControllerKind(), ControllerName: w.GetControllerName()})
+	}
+	return out, nil
+}
+
+// upgradeWaitingProto is a machine's waiting pods as the link carries
+// them, for the steps of a takeover's offer.
+func upgradeWaitingProto(in []upgradeWaiting) []*linkv1alpha1.WaitingPod {
+	var out []*linkv1alpha1.WaitingPod
+	for _, w := range in {
+		out = append(out, &linkv1alpha1.WaitingPod{Namespace: w.Namespace, Name: w.Pod, Uid: w.PodUID, Claim: w.Claim,
+			ControllerKind: w.ControllerKind, ControllerName: w.ControllerName})
+	}
+	return out
+}
+
+// upgradeWaitingView is a machine's waiting pods as the API shows them.
+func upgradeWaitingView(in []upgradeWaiting) *[]server.PinnedPod {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]server.PinnedPod, 0, len(in))
+	for _, w := range in {
+		v := server.PinnedPod{Namespace: w.Namespace, Pod: w.Pod, PodUid: w.PodUID, Claim: w.Claim}
+		if w.ControllerKind != "" {
+			v.ControllerKind, v.ControllerName = ptr(w.ControllerKind), ptr(w.ControllerName)
+		}
+		out = append(out, v)
+	}
+	return &out
 }
 
 // upgradePausedForOf is why a paused report paused, as the store keeps it:

@@ -443,7 +443,7 @@ func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Durat
 	if !node.Spec.Unschedulable {
 		return ErrNotCordoned
 	}
-	d := &drain{n: n, node: node.Name, asked: map[types.UID]answer{}, picks: map[types.UID]upgrade.PodPick{}}
+	d := &drain{n: n, node: node.Name, asked: map[types.UID]answer{}, picks: map[types.UID]upgrade.PodPick{}, evicted: map[types.UID]*corev1.Pod{}}
 	for _, p := range picks {
 		d.picks[types.UID(p.UID)] = p
 	}
@@ -492,11 +492,16 @@ type drain struct {
 	// picks are the pods a caller picked to delete past their budgets, by
 	// UID; deleted are those this drain asked to delete.
 	picks map[types.UID]upgrade.PodPick
+	// evicted are the pods whose eviction (or picked deletion) the API
+	// accepted, as the drain last listed them, also once they are gone.
+	evicted map[types.UID]*corev1.Pod
 }
 
 // held names the pods budgets still refused at the drain's bound: read
 // again from the budgets, in a short read of its own (the drain's time is
-// over). A reading that fails names none.
+// over); and the pods the drain evicted whose volume only this node can
+// mount, in another (waiting for the node, they may be what the budgets
+// count). A reading that fails names none.
 func (d *drain) held(ctx context.Context) error {
 	var refused []*corev1.Pod
 	for uid, p := range d.want {
@@ -510,12 +515,29 @@ func (d *drain) held(ctx context.Context) error {
 	}
 	rctx, cancel := context.WithTimeout(ctx, holdsReadTimeout)
 	defer cancel()
-	holds, err := d.n.holdsOf(rctx, refused, true)
-	if err != nil {
+	if holds, err := d.n.holdsOf(rctx, refused, true); err != nil {
 		d.n.cfg.Log.Warn("nodes: the budgets that held the drain could not be read", "error", err.Error())
+	} else {
+		h.Holds = holds
+	}
+	if len(d.evicted) == 0 || ctx.Err() != nil {
 		return h
 	}
-	h.Holds = holds
+	evicted := make([]*corev1.Pod, 0, len(d.evicted))
+	for _, p := range d.evicted {
+		evicted = append(evicted, p)
+	}
+	pctx, pcancel := context.WithTimeout(ctx, holdsReadTimeout)
+	defer pcancel()
+	pins, err := d.n.pinsOf(pctx, evicted)
+	if err != nil {
+		d.n.cfg.Log.Warn("nodes: the volumes of the pods the drain evicted could not be read", "error", err.Error())
+		return h
+	}
+	if len(pins) > upgrade.MaxHolds {
+		pins = pins[:upgrade.MaxHolds]
+	}
+	h.Waiting = pins
 	return h
 }
 
@@ -592,6 +614,9 @@ func (d *drain) round(ctx context.Context) (done bool, err error) {
 			if a != cutOff {
 				d.asked[uid] = a
 			}
+			if a == accepted {
+				d.evicted[uid] = p
+			}
 			continue
 		}
 		a, err := n.evict(ctx, p)
@@ -604,6 +629,9 @@ func (d *drain) round(ctx context.Context) (done bool, err error) {
 			continue
 		}
 		d.asked[uid] = a
+		if a == accepted {
+			d.evicted[uid] = p
+		}
 	}
 	return len(d.want) == 0, nil
 }

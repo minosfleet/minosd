@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 
-import type { DrainHold, MachinePinnedPods, PodPick } from "../api/gen/minosd.schemas";
+import type { DrainHold, MachinePinnedPods, PinnedPod, PodPick } from "../api/gen/minosd.schemas";
 import { plural } from "../lib/format";
 import { Dialog } from "../ui/Dialog";
 
@@ -96,6 +96,42 @@ export function PinnedPods(p: { machines: MachinePinnedPods[]; names: ReadonlyMa
         )}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * The pods the held drain of a machine evicted whose volume only its node can mount: made again, they
+ * wait for the node, and the budget may count them. Continue cordons the node again and repeats it.
+ */
+export function WaitingPods(p: { pods: PinnedPod[] }) {
+  const names = p.pods.map((x) => x.pod);
+  return (
+    <>
+      <table className="t" aria-label="Evicted by this drain, waiting for this node">
+        <thead>
+          <tr>
+            <th>Evicted by this drain, waiting for this node</th>
+            <th>Claim</th>
+            <th>Made by</th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.pods.map((x) => (
+            <tr key={x.podUid}>
+              <td className="mono">
+                {x.namespace}/{x.pod}
+              </td>
+              <td className="mono">{x.claim}</td>
+              <td>{x.controllerKind && x.controllerName ? `${x.controllerKind} ${x.controllerName}` : "–"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="fhint">
+        <b>Continue repeats this:</b> the node is cordoned again and {names.length === 1 ? names[0] : plural(names.length, "pod")} evicted again, and
+        its volume is only on this node. Stop, then upgrade this machine without a drain.
+      </p>
+    </>
   );
 }
 

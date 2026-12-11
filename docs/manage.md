@@ -243,20 +243,20 @@ the node untouched, then pauses the request on that machine with the pods
 and budgets named (`pausedFor: drainHeld`). A drain still held at its
 bound gives the node back and pauses the same way. On Continue you may
 pick pods of that machine to delete: the agent deletes exactly those, by
-UID, with their own grace period, and evicts the rest. A pick counts for
-that retry only. In a batch of workers the pause comes once every machine
+UID, with their own grace period, and evicts the rest, for that retry
+only. In a batch of workers the pause comes once every machine
 of the batch has ended or is held; one Continue may pick pods on each. Such a pause says since when, rings
 the bell once and has no time bound. The wizard's Checks step shows the
 pods budgets hold now and the pods whose
-volume only their node can mount: drained, they wait Pending until it is
-back. Without a drain they stay in place. An agent installed by an earlier `minosctl
+volume only their node can mount: drained, they wait Pending until it
+returns; a held pause names those its drain evicted, which Continue evicts again. Without a drain they stay in place. An agent installed by an earlier `minosctl
 manage on` lacks the rights for this (run it again) and ends such a
 machine `drainBlocked`. The only schedulable node
-is never drained. A node cordoned before stays cordoned. When the agent
-cannot prove a cordon is its own, the machine says `cordonKept` or
-`nodeReplaced`: check the node and run `kubectl uncordon NODE`. A hub
-running in the cluster with one replica may stay Pending behind the
-cordon; upgrade its machine without a drain.
+is not drained. A node cordoned before stays so. A cordon the agent
+cannot prove its own says `cordonKept` or `nodeReplaced`: check the node,
+then `kubectl uncordon NODE`. A one-replica hub
+in the cluster may stay Pending behind the cordon: upgrade its machine
+without a drain.
 
 **Step mode and pause.** In step mode a request pauses after every step
 (a machine, or a kubelet) and each resume runs one step. A pause on a

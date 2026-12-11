@@ -5449,6 +5449,12 @@ type MachineUpgradeProgress struct {
 
 	// State Where a machine is in an upgrade, as the agent says.
 	State MachineUpgradeState `json:"state"`
+
+	// Waiting With the reason drainHeld: the pods the drain of this machine evicted whose volume only its
+	// node can mount, as the agent read them when the drain was held. Made again, they wait for the
+	// node, and a budget that counts them may be what holds the drain; a resume cordons the node and
+	// evicts them again. At most 32. Absent when none, and from an agent of an earlier release.
+	Waiting *[]PinnedPod `json:"waiting,omitempty"`
 }
 
 // MachineUpgradeState Where a machine is in an upgrade, as the agent says.

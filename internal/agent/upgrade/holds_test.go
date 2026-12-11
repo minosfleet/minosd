@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
 // held is a pod a one-replica budget holds.
@@ -88,6 +90,8 @@ func TestAHoldThatGoesIsNoPause(t *testing.T) {
 func TestAHeldDrainGivesTheNodeBackAndPauses(t *testing.T) {
 	c := newCluster(1, 1)
 	c.m("10.0.1.10").holds, c.m("10.0.1.10").holdsHidden = []Hold{held}, true
+	kv := Pin{Namespace: "kv", Name: "kv-0", UID: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b03", Claim: "data-kv-0", ControllerKind: "StatefulSet", ControllerName: "kv"}
+	c.m("10.0.1.10").waiting = []Pin{kv}
 	reps, p := &reports{}, &pick{}
 	var atPause Report
 	cordoned := true
@@ -104,6 +108,15 @@ func TestAHeldDrainGivesTheNodeBackAndPauses(t *testing.T) {
 	w := stepOf(atPause, "10.0.1.10")
 	if atPause.PausedFor != PausedForDrainHeld || w.State != Installed || w.Reason != ReasonDrainHeld || w.NodeUID != "" || cordoned {
 		t.Errorf("at the pause: %v, worker %+v, cordoned %v", atPause.PausedFor, w, cordoned)
+	}
+	if len(w.Waiting) != 1 || w.Waiting[0] != kv {
+		t.Errorf("the pods waiting for the node at the pause: %+v", w.Waiting)
+	}
+	if lw := ProgressOf("ur-1", atPause); len(lw.Machines) == 0 || len(stepOfLink(lw, "10.0.1.10").Waiting) != 1 || stepOfLink(lw, "10.0.1.10").Waiting[0].Claim != "data-kv-0" {
+		t.Errorf("the link's report of the pause: %+v", lw.Machines)
+	}
+	if w := stepOf(rep, "10.0.1.10"); len(w.Waiting) != 0 {
+		t.Errorf("the pods waiting are still said at the end: %+v", w.Waiting)
 	}
 	if n := len(slices.DeleteFunc(c.written("install"), func(a string) bool { return a != "10.0.1.10" })); n != 1 {
 		t.Errorf("the worker installed %d times", n)
@@ -272,4 +285,14 @@ func TestAHeldMachineThatRebootedDuringThePauseIsPassed(t *testing.T) {
 		t.Fatalf("ended %q, %v", rep.End, states(rep))
 	}
 	eq(t, "the worker's writes", c.kindsOf("10.0.1.10"), []string{"pull", "install", "cordon", "drain", "uncordon"})
+}
+
+// stepOfLink is the machine's step of a report in the link's form.
+func stepOfLink(p linkclient.UpgradeProgress, addr string) linkclient.UpgradeMachineStep {
+	for _, m := range p.Machines {
+		if m.Machine == addr {
+			return m
+		}
+	}
+	return linkclient.UpgradeMachineStep{}
 }

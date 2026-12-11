@@ -451,6 +451,11 @@ type MachineStep struct {
 	// Holds are the pods of the machine's node disruption budgets hold,
 	// with the word drainHeld; nil for none.
 	Holds []Hold
+	// Waiting are, with the word drainHeld after a drain, the pods that
+	// drain evicted whose volume only the machine's node can mount: made
+	// again, they wait for the node, and a budget that counts them may be
+	// what holds; at most MaxHolds. nil for none.
+	Waiting []Pin
 }
 
 // ManifestsStep is the last step of a Kubernetes upgrade: the bootstrap
@@ -739,6 +744,10 @@ type Pin struct {
 // the bound failed: a budget held the drain, unnamed.
 type DrainHeld struct {
 	Holds []Hold
+	// Waiting are the pods the drain evicted whose volume only the node
+	// can mount (a Pin each), at most MaxHolds, sorted by namespace and
+	// name; nil when none or when they could not be read.
+	Waiting []Pin
 }
 
 func (h *DrainHeld) Error() string { return ErrDrainTimeout.Error() }

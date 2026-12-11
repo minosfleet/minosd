@@ -20,6 +20,10 @@ Each release upgrades in place from the previous one. Every version has
   is back and a disruption budget may then hold the drain; a request
   without a drain leaves them in place. The upgrade targets gain the
   `volumes` check and `pinnedPods`.
+- A pause on a held drain also names the pods that drain evicted whose
+  volume only the node can mount (a machine step's `waiting`), and says
+  that Continue cordons the node and evicts them again: stop, then
+  upgrade the machine without a drain.
 
 ### Fixes
 

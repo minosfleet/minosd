@@ -2680,6 +2680,49 @@ export const MachineUpgradeState = {
 } as const;
 
 /**
+ * A pod a drain cannot move, as the cluster's agent read it: a claim of the pod (not a generic
+ * ephemeral volume's) is bound to a volume whose required node affinity, matched on node labels,
+ * fits its node and no other node without a NoSchedule or NoExecute taint the pod does not
+ * tolerate. Drained, the
+ * pod made again waits Pending until that node takes pods again; when a disruption budget counts
+ * it, the budget then holds the drain of its other pods there. Names only.
+ */
+export interface PinnedPod {
+  /**
+     * @maxLength 63
+     * @pattern ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+     */
+  namespace: string;
+  /**
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  pod: string;
+  /**
+     * The pod's UID: a pod made again under the same name is another pod.
+     * @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+     */
+  podUid: string;
+  /**
+     * The claim, in the pod's namespace, whose volume only this node can mount (the first, when several are).
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  claim: string;
+  /**
+     * The pod's controller, as its owner reference names it (Deployment for a ReplicaSet's pod).
+     * @pattern ^[A-Za-z][A-Za-z0-9]{0,62}$
+     */
+  controllerKind?: string;
+  /**
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  controllerName?: string;
+  [key: string]: unknown;
+}
+
+/**
  * One machine of an upgrade, as the agent last reported it.
  */
 export interface MachineUpgradeProgress {
@@ -2723,6 +2766,14 @@ export interface MachineUpgradeProgress {
      * @maxItems 32
      */
   holds?: DrainHold[];
+  /**
+     * With the reason drainHeld: the pods the drain of this machine evicted whose volume only its
+     * node can mount, as the agent read them when the drain was held. Made again, they wait for the
+     * node, and a budget that counts them may be what holds the drain; a resume cordons the node and
+     * evicts them again. At most 32. Absent when none, and from an agent of an earlier release.
+     * @maxItems 32
+     */
+  waiting?: PinnedPod[];
   [key: string]: unknown;
 }
 
@@ -4200,49 +4251,6 @@ export interface MachinePage {
   items: Machine[];
   /** Opaque cursor for the next page; absent on the last page. */
   nextCursor?: string;
-  [key: string]: unknown;
-}
-
-/**
- * A pod a drain cannot move, as the cluster's agent read it: a claim of the pod (not a generic
- * ephemeral volume's) is bound to a volume whose required node affinity, matched on node labels,
- * fits its node and no other node without a NoSchedule or NoExecute taint the pod does not
- * tolerate. Drained, the
- * pod made again waits Pending until that node takes pods again; when a disruption budget counts
- * it, the budget then holds the drain of its other pods there. Names only.
- */
-export interface PinnedPod {
-  /**
-     * @maxLength 63
-     * @pattern ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-     */
-  namespace: string;
-  /**
-     * @maxLength 253
-     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
-     */
-  pod: string;
-  /**
-     * The pod's UID: a pod made again under the same name is another pod.
-     * @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
-     */
-  podUid: string;
-  /**
-     * The claim, in the pod's namespace, whose volume only this node can mount (the first, when several are).
-     * @maxLength 253
-     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
-     */
-  claim: string;
-  /**
-     * The pod's controller, as its owner reference names it (Deployment for a ReplicaSet's pod).
-     * @pattern ^[A-Za-z][A-Za-z0-9]{0,62}$
-     */
-  controllerKind?: string;
-  /**
-     * @maxLength 253
-     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
-     */
-  controllerName?: string;
   [key: string]: unknown;
 }
 

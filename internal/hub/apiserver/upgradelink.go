@@ -417,7 +417,7 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 	for _, m := range last {
 		offer.Last = append(offer.Last, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane, State: m.State,
 			Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: m.StartedAt, EndedMicros: m.EndedAt, InstalledDigest: m.InstalledDigest,
-			NodeUid: m.NodeUID, Holds: upgradeHoldsProto(m.Holds)})
+			NodeUid: m.NodeUID, Holds: upgradeHoldsProto(m.Holds), Waiting: upgradeWaitingProto(m.Waiting)})
 	}
 	// A resume of a pause on a held drain is not the resume of the pause
 	// after the first worker. No pick goes with a takeover: the session
@@ -592,9 +592,13 @@ func upgradeSteps(r *linkv1alpha1.UpgradeProgressRequest, now time.Time) ([]upgr
 		if err != nil {
 			return nil, err
 		}
+		waiting, err := upgradeWaitingOf(m.GetWaiting(), m.GetReason())
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, upgradeMachine{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
 			FromVersion: m.GetFromVersion(), StartedAt: keep(m.GetStartedMicros()), EndedAt: keep(m.GetEndedMicros()), InstalledDigest: m.GetInstalledDigest(),
-			NodeUID: m.GetNodeUid(), Holds: holds})
+			NodeUID: m.GetNodeUid(), Holds: holds, Waiting: waiting})
 	}
 	if !agentUpgradeEnds[r.GetReason()] {
 		return nil, upgradeRefusedReport("an end of the run that is not one of the list")

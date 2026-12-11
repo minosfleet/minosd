@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -13,6 +14,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/minosfleet/minosd/internal/agent/upgrade"
 )
 
 // labelled is a node with labels: kubernetes.io/hostname is its name, as
@@ -197,5 +200,81 @@ func TestPinnedPodsWithoutTheRightAreSaidSo(t *testing.T) {
 				t.Fatalf("err = %v", err)
 			}
 		})
+	}
+}
+
+// A drain a budget holds names, besides the held pods, the pods it
+// evicted whose volume only its node can mount: made again, they wait for
+// the node. Not a pod it evicted whose volume another node could mount,
+// nor the held pod itself, nor a pinned pod of another node.
+func TestAHeldDrainNamesTheEvictedPodsWaitingForItsNode(t *testing.T) {
+	const on = "w1"
+	sts := ctrl("StatefulSet", "apps/v1", "kv")
+	w1 := labelled(on, "10.0.1.11", map[string]string{"zone": "a"})
+	w1.Spec.Unschedulable = true
+	held := withClaim(pod("kv", "kv-1", on, sts), "data-kv-1")
+	held.Labels = map[string]string{"app": "kv"}
+	ready(held)
+	c := newCluster(t, w1,
+		pdb("kv", "kv", map[string]string{"app": "kv"}, 0, 2, 2, 3),
+		labelled("w2", "10.0.1.12", map[string]string{"zone": "a"}),
+		volume("pv-kv-0", "kv", "data-kv-0", "kubernetes.io/hostname", on),
+		claim("kv", "data-kv-0", "pv-kv-0"),
+		withClaim(pod("kv", "kv-0", on, sts), "data-kv-0"),
+		volume("pv-kv-1", "kv", "data-kv-1", "kubernetes.io/hostname", on),
+		claim("kv", "data-kv-1", "pv-kv-1"),
+		held,
+		// zone a: w1 and w2 could both mount it.
+		volume("pv-zonal", "kv", "data-zonal", "zone", "a"),
+		claim("kv", "data-zonal", "pv-zonal"),
+		withClaim(pod("kv", "kv-zonal", on, sts), "data-zonal"),
+		pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7")),
+		volume("pv-kv-9", "kv", "data-kv-9", "kubernetes.io/hostname", "w2"),
+		claim("kv", "data-kv-9", "pv-kv-9"),
+		withClaim(pod("kv", "kv-9", "w2", sts), "data-kv-9"),
+	)
+	c.budget["kv/kv-1"] = true
+	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, nil)
+	var h *upgrade.DrainHeld
+	if !errors.As(err, &h) {
+		t.Fatalf("a drain a budget holds: %v", err)
+	}
+	if len(h.Holds) != 1 || h.Holds[0].Name != "kv-1" {
+		t.Errorf("holds %+v, want kv/kv-1", h.Holds)
+	}
+	var got []string
+	for _, p := range h.Waiting {
+		got = append(got, fmt.Sprintf("%s/%s(%s,%s %s)", p.Namespace, p.Name, p.Claim, p.ControllerKind, p.ControllerName))
+	}
+	if s := strings.Join(got, " "); s != "kv/kv-0(data-kv-0,StatefulSet kv)" {
+		t.Errorf("waiting %q, want only kv/kv-0", s)
+	}
+}
+
+// Without the right to read volumes a held drain still names its held
+// pods, and none waiting.
+func TestAHeldDrainWithoutTheVolumesRightStillNamesItsHolds(t *testing.T) {
+	const on = "w1"
+	w1 := labelled(on, "10.0.1.11", nil)
+	w1.Spec.Unschedulable = true
+	sts := ctrl("StatefulSet", "apps/v1", "kv")
+	kv1 := ready(pod("kv", "kv-1", on, sts))
+	kv1.Labels = map[string]string{"app": "kv"}
+	c := newCluster(t, w1,
+		pdb("kv", "kv", map[string]string{"app": "kv"}, 0, 2, 2, 3),
+		withClaim(pod("kv", "kv-0", on, sts), "data-kv-0"),
+		kv1,
+	)
+	c.budget["kv/kv-1"] = true
+	c.PrependReactor("list", "persistentvolumes", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "persistentvolumes"}, "", errors.New("no"))
+	})
+	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, nil)
+	var h *upgrade.DrainHeld
+	if !errors.As(err, &h) {
+		t.Fatalf("a drain a budget holds: %v", err)
+	}
+	if len(h.Holds) != 1 || len(h.Waiting) != 0 {
+		t.Errorf("holds %+v waiting %+v", h.Holds, h.Waiting)
 	}
 }

@@ -360,6 +360,7 @@ func (r *run) takeover() (*entry, Reason) {
 		en.takenCordoning = s.Reason == ReasonCordoning
 		en.takenHeld = s.Reason == ReasonDrainHeld
 		en.step.Holds = slices.Clone(s.Holds)
+		en.step.Waiting = slices.Clone(s.Waiting)
 		en.rebootAsked = s.State == Rebooting || s.State == Checking
 		if r.req.Kind == KindKubernetes {
 			// A kubelet change may have been sent: its node's cordon is

@@ -59,6 +59,103 @@ type PinnedNode struct {
 // pod, not finished, not being deleted), sorted by node name and, within a
 // node, by namespace and name; every pod of a node, uncut.
 func (n *Nodes) ClusterPinned(ctx context.Context) ([]PinnedNode, error) {
+	rd, err := n.readPins(ctx, nil)
+	if err != nil || rd == nil {
+		return nil, err
+	}
+	byNode := map[string][]upgrade.Pin{}
+	pods := 0
+	for _, ns := range rd.namespaces() {
+		next := ""
+		for {
+			list, err := n.cfg.Client.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{Limit: holdPage, Continue: next})
+			if err != nil {
+				return nil, volumesError(ctx, err)
+			}
+			if pods += len(list.Items); pods > maxVolumes {
+				return nil, ErrTooManyVolumes
+			}
+			for i := range list.Items {
+				p := &list.Items[i]
+				if p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+					continue
+				}
+				if pin, ok := n.pinOf(p, rd.bound[ns], rd.byName); ok {
+					byNode[p.Spec.NodeName] = append(byNode[p.Spec.NodeName], pin)
+				}
+			}
+			if next = list.Continue; next == "" {
+				break
+			}
+		}
+	}
+	if len(byNode) == 0 {
+		return nil, nil
+	}
+	names := make([]string, 0, len(byNode))
+	for name := range byNode {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	addrs := internalIPs(rd.nodes)
+	out := make([]PinnedNode, 0, len(names))
+	for _, name := range names {
+		pins := byNode[name]
+		sortPins(pins)
+		out = append(out, PinnedNode{Addresses: addrs[name], Pins: pins})
+	}
+	return out, nil
+}
+
+// pinsOf are the pins of pods the caller holds (a drain's pods, which may
+// be gone from the API since): each pod whose claim is bound to a volume
+// its node alone could mount, read now, sorted by namespace and name.
+func (n *Nodes) pinsOf(ctx context.Context, pods []*corev1.Pod) ([]upgrade.Pin, error) {
+	if len(pods) == 0 {
+		return nil, nil
+	}
+	only := map[string]bool{}
+	for _, p := range pods {
+		only[p.Namespace] = true
+	}
+	rd, err := n.readPins(ctx, only)
+	if err != nil || rd == nil {
+		return nil, err
+	}
+	var out []upgrade.Pin
+	for _, p := range pods {
+		if pin, ok := n.pinOf(p, rd.bound[p.Namespace], rd.byName); ok {
+			out = append(out, pin)
+		}
+	}
+	sortPins(out)
+	return out, nil
+}
+
+// pinReading is what decides whether a pod is pinned: the claims bound to
+// a volume that fits at most one Node without a taint that keeps pods off,
+// by namespace and claim name, each with the Nodes its volume fits; and the
+// Nodes.
+type pinReading struct {
+	bound  map[string]map[string][]string
+	byName map[string]*corev1.Node
+	nodes  []corev1.Node
+}
+
+// namespaces are the namespaces with a bound claim, sorted.
+func (rd *pinReading) namespaces() []string {
+	out := make([]string, 0, len(rd.bound))
+	for ns := range rd.bound {
+		out = append(out, ns)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// readPins reads the volumes, the Nodes and the claims of the namespaces
+// of such volumes (of only, when it is not nil): nil when no volume could
+// pin a pod there.
+func (n *Nodes) readPins(ctx context.Context, only map[string]bool) (*pinReading, error) {
 	// Volumes first: a cluster with no bound volume that has a required
 	// node affinity is read with one listing.
 	var vols []*corev1.PersistentVolume
@@ -77,6 +174,9 @@ func (n *Nodes) ClusterPinned(ctx context.Context) ([]PinnedNode, error) {
 			if pv.Status.Phase != corev1.VolumeBound || ref == nil || ref.Namespace == "" || ref.Name == "" || pv.Spec.NodeAffinity == nil || pv.Spec.NodeAffinity.Required == nil {
 				continue
 			}
+			if only != nil && !only[ref.Namespace] {
+				continue
+			}
 			vols = append(vols, slimVolume(pv))
 		}
 		if next = list.Continue; next == "" {
@@ -90,9 +190,9 @@ func (n *Nodes) ClusterPinned(ctx context.Context) ([]PinnedNode, error) {
 	if err != nil {
 		return nil, volumesError(ctx, err)
 	}
-	byName := map[string]*corev1.Node{}
+	rd := &pinReading{bound: map[string]map[string][]string{}, byName: map[string]*corev1.Node{}, nodes: nodes.Items}
 	for i := range nodes.Items {
-		byName[nodes.Items[i].Name] = &nodes.Items[i]
+		rd.byName[nodes.Items[i].Name] = &nodes.Items[i]
 	}
 	// volume name -> the Nodes its affinity fits, of the volumes that fit
 	// at most one Node without a taint that keeps pods off: on any other
@@ -126,8 +226,7 @@ func (n *Nodes) ClusterPinned(ctx context.Context) ([]PinnedNode, error) {
 		nss = append(nss, ns)
 	}
 	sort.Strings(nss)
-	byNode := map[string][]upgrade.Pin{}
-	claims, pods := 0, 0
+	claims := 0
 	for _, ns := range nss {
 		// A claim counts by the volume it is bound to, and only when that
 		// volume names it back: a volume's claimRef can outlive its claim.
@@ -155,50 +254,24 @@ func (n *Nodes) ClusterPinned(ctx context.Context) ([]PinnedNode, error) {
 				break
 			}
 		}
-		if len(bound) == 0 {
-			continue
-		}
-		next = ""
-		for {
-			list, err := n.cfg.Client.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{Limit: holdPage, Continue: next})
-			if err != nil {
-				return nil, volumesError(ctx, err)
-			}
-			if pods += len(list.Items); pods > maxVolumes {
-				return nil, ErrTooManyVolumes
-			}
-			for i := range list.Items {
-				p := &list.Items[i]
-				if pin, ok := n.pinOf(p, bound, byName); ok {
-					byNode[p.Spec.NodeName] = append(byNode[p.Spec.NodeName], pin)
-				}
-			}
-			if next = list.Continue; next == "" {
-				break
-			}
+		if len(bound) > 0 {
+			rd.bound[ns] = bound
 		}
 	}
-	if len(byNode) == 0 {
+	if len(rd.bound) == 0 {
 		return nil, nil
 	}
-	names := make([]string, 0, len(byNode))
-	for name := range byNode {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	addrs := internalIPs(nodes.Items)
-	out := make([]PinnedNode, 0, len(names))
-	for _, name := range names {
-		pins := byNode[name]
-		sort.Slice(pins, func(i, j int) bool {
-			if pins[i].Namespace != pins[j].Namespace {
-				return pins[i].Namespace < pins[j].Namespace
-			}
-			return pins[i].Name < pins[j].Name
-		})
-		out = append(out, PinnedNode{Addresses: addrs[name], Pins: pins})
-	}
-	return out, nil
+	return rd, nil
+}
+
+// sortPins sorts pins by namespace and name.
+func sortPins(pins []upgrade.Pin) {
+	sort.Slice(pins, func(i, j int) bool {
+		if pins[i].Namespace != pins[j].Namespace {
+			return pins[i].Namespace < pins[j].Namespace
+		}
+		return pins[i].Name < pins[j].Name
+	})
 }
 
 // slimVolume keeps of a volume what the reading needs: its name, its claim
@@ -221,15 +294,13 @@ func keepsPodsOff(nd *corev1.Node) bool {
 	return false
 }
 
-// pinOf is the pod's pin when it is on a node, one a drain would evict and
-// still running or waiting, and one of its claims is bound to a volume that
-// fits its node and no other Node whose taints the pod tolerates. Only
-// claims the pod names: a generic ephemeral volume's claim goes with it.
+// pinOf is the pod's pin when it is on a node, one a drain would evict,
+// and one of its claims is bound to a volume that fits its node and no
+// other Node whose taints the pod tolerates. Only claims the pod names: a
+// generic ephemeral volume's claim goes with it. Whether the pod still
+// runs is the caller's: a drain asks it of pods it evicted.
 func (n *Nodes) pinOf(p *corev1.Pod, bound map[string][]string, byName map[string]*corev1.Node) (upgrade.Pin, bool) {
-	if p.Spec.NodeName == "" || p.DeletionTimestamp != nil || n.kind(p) != evictable {
-		return upgrade.Pin{}, false
-	}
-	if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+	if p.Spec.NodeName == "" || n.kind(p) != evictable {
 		return upgrade.Pin{}, false
 	}
 	for _, v := range p.Spec.Volumes {

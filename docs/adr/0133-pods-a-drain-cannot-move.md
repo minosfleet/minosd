@@ -36,3 +36,8 @@ read never look at a volume's affinity.
   check says it was not read.
 - A pod whose volume fits a few nodes, all cordoned in turn, is not named.
 - What the pause says when it happens follows in a later change.
+
+Later: 2026-12-11, a pause on a held drain names the pods that drain
+evicted whose volume only the node can mount, in a machine step's
+`waiting`, read by the agent when the drain is held; the console shows
+them under the held pods and says that Continue repeats the drain.
