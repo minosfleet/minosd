@@ -1009,7 +1009,8 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
   await page.getByRole("button", { name: "Next: checks" }).click();
   await expect(page.getByRole("heading", { name: /^Checks for Talos v1\.14\.7/ })).toBeFocused();
   const checks = page.getByRole("table", { name: "Checks" });
-  await expect(checks.locator("tr")).toHaveCount(7);
+  await expect(checks.locator("tr")).toHaveCount(8);
+  await expect(checks).toContainText("Volumes on one node");
   await expect(checks).toContainText("Checked by the agent before any machine changes.");
   // The step passes axe in this state.
   const axe = await new AxeBuilder({ page }).include("main").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
