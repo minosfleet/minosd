@@ -68,6 +68,34 @@ func (a *Agent) retire(why string) {
 	a.say(slog.LevelWarn, StateWaiting, "this pod serves no more and gives the agent's Lease up for good, so that a pod of the Deployment's current template takes it; it waits to be replaced", "why", why)
 }
 
+// Rejoin is asked while this process is retired (kube.Holder's Rejoin):
+// a process that retired because its Deployment no longer ran the manage
+// mode serves again once the Deployment runs it again. The owner may
+// switch the mode off and back on before the rollout replaced this pod;
+// its template is then the Deployment's own again and nothing would
+// replace it. A process that took an agent update never serves again: its
+// pod is being replaced. A Deployment that cannot be read decides
+// nothing.
+func (a *Agent) Rejoin(ctx context.Context) bool {
+	a.mu.Lock()
+	why := a.retired
+	a.mu.Unlock()
+	if why != retiredMode || !a.manage() || a.cfg.Template == nil {
+		return false
+	}
+	rctx, cancel := context.WithTimeout(ctx, templateRead)
+	defer cancel()
+	if manage, err := a.cfg.Template(rctx); err != nil || !manage {
+		return false
+	}
+	a.mu.Lock()
+	a.retired = ""
+	a.mu.Unlock()
+	a.nextTemplate = time.Time{}
+	a.log.Info("agent: this pod's Deployment runs the manage mode again; the pod serves again and tries for the agent's Lease")
+	return true
+}
+
 // retireDue retires the process when its Deployment no longer runs the
 // manage mode (read every TemplateEvery) or it took an agent update whose
 // report was taken or dropped, and reports whether it is retired.

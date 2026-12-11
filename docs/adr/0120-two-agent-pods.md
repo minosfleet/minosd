@@ -40,3 +40,10 @@ owner's `talosctl reboot --drain` fail.
 - Existing clusters get two pods at the next `attach` or `manage on`.
 - An update is `done` only when a pod of the new image reports; a failed
   start ends `notBack` with the old pods running.
+
+Later: 2026-12-11. A pod that gave the Lease up because its Deployment no
+longer ran the manage mode reads the Deployment every 30 s and serves again
+once it runs the manage mode again. Switching the mode off and back on
+before the rollout ended left the same template on both pods, which had
+both given up, and nothing replaced them: the agent stopped reporting. A
+pod that made an agent update still gives up for good.

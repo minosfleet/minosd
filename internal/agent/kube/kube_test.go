@@ -908,6 +908,51 @@ func TestWorkThatEndsByItselfGivesTheLeaseUp(t *testing.T) {
 	}
 }
 
+// A retired holder asks Rejoin while it is out: until Rejoin says yes it
+// takes the Lease no more, and then it tries for it again and works.
+func TestARetiredHolderTakesTheLeaseAgainWhenRejoinSaysSo(t *testing.T) {
+	f := &fakeLeases{lease: emptyLease()}
+	var starts, asked atomic.Int32
+	var back, retired atomic.Bool
+	retired.Store(true)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	ended := make(chan error, 1)
+	h := quick(&Holder{Client: f, Name: Lease, Identity: "pod-a",
+		Retired: retired.Load,
+		Rejoin: func(context.Context) bool {
+			asked.Add(1)
+			if back.Load() {
+				retired.Store(false)
+				return true
+			}
+			return false
+		}})
+	h.RejoinEvery = 50 * time.Millisecond
+	go func() {
+		ended <- h.Run(ctx, func(ctx context.Context) {
+			if starts.Add(1) > 1 {
+				<-ctx.Done()
+			}
+		})
+	}()
+	eventually(t, "the Lease is given up and Rejoin asked", func() bool { return starts.Load() == 1 && f.holder() == "" && asked.Load() >= 3 })
+	if starts.Load() != 1 || f.holder() != "" {
+		t.Fatalf("a retired holder took the Lease again before Rejoin said so: %d starts, held by %q", starts.Load(), f.holder())
+	}
+	back.Store(true)
+	eventually(t, "the holder takes the Lease again", func() bool { return starts.Load() == 2 && f.holder() == "pod-a" })
+	stop()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return after its context ended")
+	}
+}
+
 // A holder whose work handed itself over gives the Lease up and leaves it
 // for a Lease's duration: another pod that tries meanwhile takes it, and
 // with none the holder takes it again only after that time.
