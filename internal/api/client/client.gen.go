@@ -5576,8 +5576,8 @@ type OperationState string
 // PinnedPod A pod a drain cannot move, as the cluster's agent read it: a claim of the pod (not a generic
 // ephemeral volume's) is bound to a volume whose required node affinity, matched on node labels,
 // fits its node and no other node without a NoSchedule or NoExecute taint the pod does not
-// tolerate. Drained, the
-// pod made again waits Pending until that node takes pods again; when a disruption budget counts
+// tolerate (a cordon's own taint, node.kubernetes.io/unschedulable, does not count: a cordon
+// ends). Drained, the pod made again waits Pending until that node takes pods again; when a disruption budget counts
 // it, the budget then holds the drain of its other pods there. Names only.
 type PinnedPod struct {
 	// Claim The claim, in the pod's namespace, whose volume only this node can mount (the first, when several are).
