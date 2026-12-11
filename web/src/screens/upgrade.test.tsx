@@ -773,6 +773,30 @@ describe("an upgrade's page", () => {
     expect(sent[0]?.body).toEqual({ deletePods: [{ namespace: "istio-system", pod: "istiod-79d674fb96-b6jkk", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01" }] });
   });
 
+  it("paused on a disruption budget after the drain evicted a pod whose volume is on that node: names it and says Continue repeats it", async () => {
+    const hold = { namespace: "kv", pod: "kv-1", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01", budgets: ["kv"], disruptionsAllowed: 0, currentHealthy: 1, desiredHealthy: 2, expectedPods: 3, always: false, controllerKind: "StatefulSet", controllerName: "kv" };
+    const waiting = { namespace: "kv", pod: "kv-0", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b03", claim: "data-kv-0", controllerKind: "StatefulSet", controllerName: "kv" };
+    const paused = up({
+      state: "paused",
+      startedAt: now,
+      pausedFor: "drainHeld",
+      nextStep: { machine: "10.0.0.8", machineId: "mc-2", part: "machine" },
+      machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "pending", { reason: "drainHeld", holds: [hold], waiting: [waiting] })],
+    });
+    requests = [paused];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    await screen.findByText("Paused at alpha-w-1: a disruption budget held its drain; its node is uncordoned.");
+    expect(screen.getByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" }).textContent).toContain("kv/kv-1");
+    const w = screen.getByRole("table", { name: "Evicted by this drain, waiting for this node" });
+    expect(w.textContent).toContain("kv/kv-0");
+    expect(w.textContent).toContain("data-kv-0");
+    expect(w.textContent).toContain("StatefulSet kv");
+    expect(w.parentElement?.textContent).toContain("Continue repeats this: the node is cordoned again and kv-0 evicted again");
+    expect(w.parentElement?.textContent).toContain("Stop, then upgrade this machine without a drain.");
+    expect(screen.queryByRole("checkbox", { name: "Delete kv/kv-0" })).toBeNull();
+  });
+
   it("two machines of a batch held: one pause names both and since when, and one resume deletes the picks of both", async () => {
     const hold = (ns: string, pod: string, uid: string) => ({ namespace: ns, pod, podUid: uid, budgets: [pod], disruptionsAllowed: 0, currentHealthy: 1, desiredHealthy: 1, expectedPods: 1, always: false });
     const a = hold("web", "front-0", "11111111-1111-4111-8111-111111111111");

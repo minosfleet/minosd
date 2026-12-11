@@ -1266,6 +1266,26 @@ message UpgradeMachineStep {
   // paused before it for them (reason drainHeld), or foresaw them before
   // it was reached; at most 32.
   repeated DrainHold holds = 10;
+  // Only with the reason drainHeld after a drain: the pods that drain
+  // evicted whose volume only the machine's node can mount (a claim bound
+  // to a PersistentVolume whose required node affinity fits that node and
+  // no other the pod could go to), so that, made again, they wait for the
+  // node; at most 32, sorted by namespace and name. A hub that does not
+  // know the field ignores it.
+  repeated WaitingPod waiting = 11;
+}
+
+// A pod a drain evicted whose volume only its node can mount: names only.
+message WaitingPod {
+  string namespace = 1;
+  string name = 2;
+  string uid = 3;
+  // The pod's claim bound to that volume.
+  string claim = 4;
+  // The pod's controller by its owner reference, as DrainHold names it;
+  // both empty or both set.
+  string controller_kind = 5;
+  string controller_name = 6;
 }
 
 message UpgradeProgressRequest {

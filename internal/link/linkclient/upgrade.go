@@ -94,6 +94,59 @@ type DrainHold struct {
 	ControllerName       string
 }
 
+// WaitingPod is a pod a drain evicted whose volume only its node can
+// mount: names only.
+type WaitingPod struct {
+	Namespace, Name, UID string
+	Claim                string
+	ControllerKind       string
+	ControllerName       string
+}
+
+// waitingForm says that a waiting pod has the form this client sends.
+func waitingForm(w WaitingPod) bool {
+	return namespaceForm.MatchString(w.Namespace) && objectNameForm.MatchString(w.Name) && nodeUIDForm.MatchString(w.UID) &&
+		objectNameForm.MatchString(w.Claim) &&
+		(w.ControllerKind == "" || kindForm.MatchString(w.ControllerKind)) &&
+		(w.ControllerName == "" || objectNameForm.MatchString(w.ControllerName)) &&
+		(w.ControllerKind == "") == (w.ControllerName == "")
+}
+
+// waitingOf is a machine's waiting pods on the link; ok is false for one
+// this client does not send.
+func waitingOf(in []WaitingPod) ([]*linkv1alpha1.WaitingPod, bool) {
+	if len(in) > MaxHolds {
+		return nil, false
+	}
+	var out []*linkv1alpha1.WaitingPod
+	for _, w := range in {
+		if !waitingForm(w) {
+			return nil, false
+		}
+		out = append(out, &linkv1alpha1.WaitingPod{Namespace: w.Namespace, Name: w.Name, Uid: w.UID, Claim: w.Claim,
+			ControllerKind: w.ControllerKind, ControllerName: w.ControllerName})
+	}
+	return out, true
+}
+
+// waitingFrom are a takeover's last waiting pods of a machine; ok is false
+// for any not in the form this client sends.
+func waitingFrom(in []*linkv1alpha1.WaitingPod) ([]WaitingPod, bool) {
+	if len(in) > MaxHolds {
+		return nil, false
+	}
+	var out []WaitingPod
+	for _, p := range in {
+		w := WaitingPod{Namespace: p.GetNamespace(), Name: p.GetName(), UID: p.GetUid(), Claim: p.GetClaim(),
+			ControllerKind: p.GetControllerKind(), ControllerName: p.GetControllerName()}
+		if !waitingForm(w) {
+			return nil, false
+		}
+		out = append(out, w)
+	}
+	return out, true
+}
+
 // UpgradePausedFor is why a paused run paused.
 type UpgradePausedFor int
 
@@ -332,9 +385,13 @@ func lastSteps(in []*linkv1alpha1.UpgradeMachineStep) ([]UpgradeMachineStep, boo
 		if !ok {
 			return nil, false
 		}
+		waiting, ok := waitingFrom(m.GetWaiting())
+		if !ok {
+			return nil, false
+		}
 		seen[m.GetMachine()] = true
 		st := UpgradeMachineStep{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
-			FromVersion: m.GetFromVersion(), InstalledDigest: m.GetInstalledDigest(), NodeUID: m.GetNodeUid(), Holds: holds}
+			FromVersion: m.GetFromVersion(), InstalledDigest: m.GetInstalledDigest(), NodeUID: m.GetNodeUid(), Holds: holds, Waiting: waiting}
 		if us := m.GetStartedMicros(); us > 0 {
 			st.Started = time.UnixMicro(us).UTC()
 		}
@@ -425,6 +482,9 @@ type UpgradeMachineStep struct {
 	// Holds are the pods of the machine's node disruption budgets hold,
 	// when the run paused before it for them or foresaw them.
 	Holds []DrainHold
+	// Waiting are, with the reason drainHeld after a drain, the pods it
+	// evicted whose volume only the node can mount.
+	Waiting []WaitingPod
 }
 
 // UpgradeManifestsStep is a Kubernetes request's bootstrap manifests
@@ -513,12 +573,13 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 	}
 	for _, m := range p.Machines {
 		holds, ok := holdsOf(m.Holds)
-		if (m.NodeUID != "" && !nodeUIDForm.MatchString(m.NodeUID)) || !ok {
+		waiting, wok := waitingOf(m.Waiting)
+		if (m.NodeUID != "" && !nodeUIDForm.MatchString(m.NodeUID)) || !ok || !wok {
 			return false, PausesUnsaid, ErrBadAnswer
 		}
 		req.Machines = append(req.Machines, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
-			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds})
+			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds, Waiting: waiting})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.UpgradeProgress(ctx, connect.NewRequest(req))

@@ -32,7 +32,7 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 	r.Resumed = o.Resumed
 	for _, s := range o.Last {
 		r.Last = append(r.Last, MachineStep{Machine: s.Machine, ControlPlane: s.ControlPlane, State: State(s.State), Reason: Reason(s.Reason),
-			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest, NodeUID: s.NodeUID, Holds: holdsFrom(s.Holds)})
+			FromVersion: s.FromVersion, Started: s.Started, Ended: s.Ended, InstalledDigest: s.InstalledDigest, NodeUID: s.NodeUID, Holds: holdsFrom(s.Holds), Waiting: waitingFrom(s.Waiting)})
 	}
 	return r
 }
@@ -71,7 +71,7 @@ func ProgressOf(request string, rep Report) linkclient.UpgradeProgress {
 	for _, m := range rep.Machines {
 		p.Machines = append(p.Machines, linkclient.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: string(m.State), Reason: string(m.Reason), FromVersion: m.FromVersion, Started: m.Started, Ended: m.Ended,
-			InstalledDigest: m.InstalledDigest, NodeUID: m.NodeUID, Holds: holdsOf(m.Holds)})
+			InstalledDigest: m.InstalledDigest, NodeUID: m.NodeUID, Holds: holdsOf(m.Holds), Waiting: waitingOf(m.Waiting)})
 	}
 	return p
 }
@@ -101,6 +101,26 @@ func holdsFrom(in []linkclient.DrainHold) []Hold {
 		out = append(out, Hold{Namespace: h.Namespace, Name: h.Name, UID: h.UID, Budgets: slices.Clone(h.Budgets),
 			Allowed: h.Allowed, CurrentHealthy: h.CurrentHealthy, DesiredHealthy: h.DesiredHealthy, Expected: h.Expected,
 			Always: h.Always, ControllerKind: h.ControllerKind, ControllerName: h.ControllerName})
+	}
+	return out
+}
+
+// waitingOf are a machine's waiting pods in the link's form.
+func waitingOf(in []Pin) []linkclient.WaitingPod {
+	var out []linkclient.WaitingPod
+	for _, p := range in {
+		out = append(out, linkclient.WaitingPod{Namespace: p.Namespace, Name: p.Name, UID: p.UID, Claim: p.Claim,
+			ControllerKind: p.ControllerKind, ControllerName: p.ControllerName})
+	}
+	return out
+}
+
+// waitingFrom are a takeover's last waiting pods in the engine's form.
+func waitingFrom(in []linkclient.WaitingPod) []Pin {
+	var out []Pin
+	for _, w := range in {
+		out = append(out, Pin{Namespace: w.Namespace, Name: w.Name, UID: w.UID, Claim: w.Claim,
+			ControllerKind: w.ControllerKind, ControllerName: w.ControllerName})
 	}
 	return out
 }

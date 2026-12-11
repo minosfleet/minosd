@@ -10949,6 +10949,16 @@ components:
             them when the request paused before this machine for them (pausedFor drainHeld), or foresaw
             before the machine was reached (state pending). At most 32: the first the agent read. Absent
             when nothing holds the machine, and from an agent of an earlier release.
+        waiting:
+          type: array
+          items:
+            $ref: '#/components/schemas/PinnedPod'
+          maxItems: 32
+          description: |-
+            With the reason drainHeld: the pods the drain of this machine evicted whose volume only its
+            node can mount, as the agent read them when the drain was held. Made again, they wait for the
+            node, and a budget that counts them may be what holds the drain; a resume cordons the node and
+            evicts them again. At most 32. Absent when none, and from an agent of an earlier release.
       unevaluatedProperties:
         not: {}
       description: One machine of an upgrade, as the agent last reported it.

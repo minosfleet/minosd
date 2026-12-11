@@ -67,7 +67,7 @@ import { PageHead } from "../ui/head";
 import { StateBadge } from "../ui/page";
 import { Card, Details } from "../ui/parts";
 import { Who } from "../ui/who";
-import { HeldDelete, HeldPods, type HeldPick } from "./HeldPods";
+import { HeldDelete, HeldPods, WaitingPods, type HeldPick } from "./HeldPods";
 
 export default function ClusterUpgrades() {
   return <ClusterFrame>{(c) => <Page c={c} />}</ClusterFrame>;
@@ -387,7 +387,9 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
   // A pause on a disruption budget: the pods are picked under the machine's row, and Continue tries the machine again.
   const held = paused && r.pausedFor === "drainHeld" && r.nextStep ? name(r.nextStep) : undefined;
   // Every machine the pause holds: the one it names and the others of its batch said drainHeld.
-  const heldOn = held ? r.machines.filter((m) => (m.machine === r.nextStep?.machine || m.reason === "drainHeld") && (m.holds?.length ?? 0) > 0) : [];
+  const heldOn = held
+    ? r.machines.filter((m) => (m.machine === r.nextStep?.machine || m.reason === "drainHeld") && ((m.holds?.length ?? 0) > 0 || (m.waiting?.length ?? 0) > 0))
+    : [];
   // Picks are of one pause: the next one (a new pausedAt) starts with none.
   const [pick, setPick] = useState<{ at?: string; uids: ReadonlySet<string> }>({ uids: new Set() });
   const picked: ReadonlySet<string> = pick.at === r.pausedAt ? pick.uids : new Set();
@@ -519,7 +521,8 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                         const isNext = paused && r.nextStep?.machine === m.machine;
                         // The step is in the chips and the line above; the reason is said once the agent is not at work on it.
                         const holds = heldOn.includes(m) ? (m.holds ?? []) : [];
-                        const why = holds.length > 0 ? machineReasonWords("drainHeld") : isNext && next ? `next: ${next}` : st.live ? "" : machineReasonWords(m.reason);
+                        const waiting = heldOn.includes(m) ? (m.waiting ?? []) : [];
+                        const why = holds.length > 0 || waiting.length > 0 ? machineReasonWords("drainHeld") : isNext && next ? `next: ${next}` : st.live ? "" : machineReasonWords(m.reason);
                         const shown = name(m);
                         return (
                           <Fragment key={m.machine}>
@@ -552,10 +555,11 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                               <span data-row>{m.endedAt ? took(m.startedAt, m.endedAt) || "–" : st.live && m.startedAt ? took(m.startedAt, new Date(now).toISOString()) : "–"}</span>
                             </td>
                           </tr>
-                          {holds.length > 0 && (
+                          {(holds.length > 0 || waiting.length > 0) && (
                             <tr className="heldrow">
                               <td colSpan={COLS}>
-                                <HeldPods machine={shown} holds={holds} picked={picked} onFlip={flip} mayAct={canResume} busy={busy} />
+                                {holds.length > 0 && <HeldPods machine={shown} holds={holds} picked={picked} onFlip={flip} mayAct={canResume} busy={busy} />}
+                                {waiting.length > 0 && <WaitingPods pods={waiting} />}
                               </td>
                             </tr>
                           )}

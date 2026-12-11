@@ -107,7 +107,7 @@ func (r *run) clearHolds(ctx context.Context, en *entry) bool {
 		// Every pod held is said, the picked ones too: a pick lasts until
 		// the next pause, which shows what may be picked again.
 		state := r.heldState(en)
-		r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Holds = state, ReasonDrainHeld, holds })
+		r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Holds, s.Waiting = state, ReasonDrainHeld, holds, nil })
 		if e.cfg.Now().Sub(waitedSince) >= r.req.DrainTimeout {
 			r.setHeld(en, true)
 			return false
@@ -140,14 +140,14 @@ func (r *run) isHeld(en *entry) bool {
 // clearSaid takes the word drainHeld and the holds off the machine's step,
 // once nothing holds it.
 func (r *run) clearSaid(en *entry) {
-	if en.step.Reason != ReasonDrainHeld && len(en.step.Holds) == 0 {
+	if en.step.Reason != ReasonDrainHeld && len(en.step.Holds) == 0 && len(en.step.Waiting) == 0 {
 		return
 	}
 	r.set(en, func(s *MachineStep) {
 		if s.Reason == ReasonDrainHeld {
 			s.Reason = ""
 		}
-		s.Holds = nil
+		s.Holds, s.Waiting = nil, nil
 	})
 }
 
@@ -171,7 +171,9 @@ func (r *run) heldAfterCordon(ctx context.Context, en *entry, held *DrainHeld) b
 	e.cfg.Log.Warn("agent: upgrade: disruption budgets held the drain to its bound; the node was given back", "machine", en.addr,
 		"pods", holdNames(held.Holds))
 	state := r.heldState(en)
-	r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Holds, s.NodeUID = state, ReasonDrainHeld, held.Holds, "" })
+	r.set(en, func(s *MachineStep) {
+		s.State, s.Reason, s.Holds, s.Waiting, s.NodeUID = state, ReasonDrainHeld, held.Holds, held.Waiting, ""
+	})
 	r.setHeld(en, true)
 	return false
 }

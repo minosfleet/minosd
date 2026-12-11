@@ -54,7 +54,9 @@ type fm struct {
 	drainFails   bool
 	// holds are what Holds reads and what holds the drain to its bound
 	// (a *DrainHeld) while any is not picked; holdsFail fails the read.
-	holds     []Hold
+	holds []Hold
+	// waiting are the pins a held drain of it names.
+	waiting   []Pin
 	holdsFail bool
 	// holdsHidden: Holds reads none, the drain still holds (budgets that
 	// change once the node is cordoned); clearAfter > 0: the holds go at
@@ -608,7 +610,7 @@ func (n fn) Drain(_ context.Context, m Machine, _ time.Duration, picks []PodPick
 	fm.holds = left
 	switch {
 	case len(left) > 0:
-		return &DrainHeld{Holds: slices.Clone(left)}
+		return &DrainHeld{Holds: slices.Clone(left), Waiting: slices.Clone(fm.waiting)}
 	case fm.drainTimeout:
 		return ErrDrainTimeout
 	case fm.drainFails:
