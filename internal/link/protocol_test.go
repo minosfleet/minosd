@@ -53,8 +53,9 @@ func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 		// That it takes apply requests is likewise what a manage agent may
 		// ask, never a command, and so is that it takes waits for their
 		// words, and that it takes the report of an agent update, and the
-		// reports of upgrade requests.
-		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_wait session.components session.drain_holds session.epoch session.etcd_member_status session.host_names session.kernel_and_boot session.numbered_snapshots session.position session.resume session.settings session.upgrade_requests",
+		// reports of upgrade requests, and that it takes the pods a drain
+		// cannot move.
+		"AgentLink.Hello": "busy session.agent_updates session.apply_requests session.apply_wait session.components session.drain_holds session.epoch session.etcd_member_status session.host_names session.kernel_and_boot session.numbered_snapshots session.pinned_pods session.position session.resume session.settings session.upgrade_requests",
 		// "Send a snapshot" is the one thing an answer asks for, and it is
 		// what the protocol has the agent do by itself after any break.
 		"AgentLink.SnapshotChunk": "chunk_ack.index fenced need_snapshot.position need_snapshot.why",
