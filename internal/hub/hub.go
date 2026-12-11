@@ -739,6 +739,9 @@ func ViewPublisher(log *slog.Logger, to func() events.Publisher) func(ctx contex
 		if o.Holds != nil {
 			o.Holds.Epoch = p.Epoch
 		}
+		if o.Pinned != nil {
+			o.Pinned.Epoch = p.Epoch
+		}
 		if err == nil {
 			err = apiserver.CheckObservation(o)
 		}

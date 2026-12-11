@@ -2629,10 +2629,13 @@ const (
 	UpgradeCheckReasonMembersNotControlPlanes      UpgradeCheckReason = "membersNotControlPlanes"
 	UpgradeCheckReasonNoBudgetHolds                UpgradeCheckReason = "noBudgetHolds"
 	UpgradeCheckReasonNoMachines                   UpgradeCheckReason = "noMachines"
+	UpgradeCheckReasonNoPinnedPods                 UpgradeCheckReason = "noPinnedPods"
 	UpgradeCheckReasonNotReported                  UpgradeCheckReason = "notReported"
 	UpgradeCheckReasonNotSupported                 UpgradeCheckReason = "notSupported"
 	UpgradeCheckReasonNothingOpen                  UpgradeCheckReason = "nothingOpen"
 	UpgradeCheckReasonOneControlPlane              UpgradeCheckReason = "oneControlPlane"
+	UpgradeCheckReasonPinnedUnread                 UpgradeCheckReason = "pinnedUnread"
+	UpgradeCheckReasonPodsPinned                   UpgradeCheckReason = "podsPinned"
 	UpgradeCheckReasonRunsUpgrades                 UpgradeCheckReason = "runsUpgrades"
 	UpgradeCheckReasonSkipsMinor                   UpgradeCheckReason = "skipsMinor"
 	UpgradeCheckReasonSupported                    UpgradeCheckReason = "supported"
@@ -2680,6 +2683,8 @@ func (e UpgradeCheckReason) Valid() bool {
 		return true
 	case UpgradeCheckReasonNoMachines:
 		return true
+	case UpgradeCheckReasonNoPinnedPods:
+		return true
 	case UpgradeCheckReasonNotReported:
 		return true
 	case UpgradeCheckReasonNotSupported:
@@ -2687,6 +2692,10 @@ func (e UpgradeCheckReason) Valid() bool {
 	case UpgradeCheckReasonNothingOpen:
 		return true
 	case UpgradeCheckReasonOneControlPlane:
+		return true
+	case UpgradeCheckReasonPinnedUnread:
+		return true
+	case UpgradeCheckReasonPodsPinned:
 		return true
 	case UpgradeCheckReasonRunsUpgrades:
 		return true
@@ -5379,6 +5388,16 @@ type MachinePage struct {
 	NextCursor *string `json:"nextCursor,omitempty"`
 }
 
+// MachinePinnedPods The pods of one machine that a drain cannot move.
+type MachinePinnedPods struct {
+	// Machine The machine's address, as the agent names it.
+	Machine string `json:"machine"`
+
+	// MachineId The hub's id of the machine, when the cluster's view has a machine at that address.
+	MachineId *string     `json:"machineId,omitempty"`
+	Pods      []PinnedPod `json:"pods"`
+}
+
 // MachineRole defines model for MachineRole.
 type MachineRole string
 
@@ -5541,6 +5560,24 @@ type OperationSort string
 
 // OperationState defines model for OperationState.
 type OperationState string
+
+// PinnedPod A pod a drain cannot move, as the cluster's agent read it: a claim of the pod is bound to a
+// volume whose required node affinity fits its node and no other node of the cluster. Drained, the
+// pod made again waits Pending until that node takes pods again; when a disruption budget counts
+// it, the budget then holds the drain of its other pods there. Names only.
+type PinnedPod struct {
+	// Claim The claim, in the pod's namespace, whose volume only this node can mount (the first, when several are).
+	Claim string `json:"claim"`
+
+	// ControllerKind The pod's controller, as its owner reference names it (Deployment for a ReplicaSet's pod).
+	ControllerKind *string `json:"controllerKind,omitempty"`
+	ControllerName *string `json:"controllerName,omitempty"`
+	Namespace      string  `json:"namespace"`
+	Pod            string  `json:"pod"`
+
+	// PodUid The pod's UID: a pod made again under the same name is another pod.
+	PodUid string `json:"podUid"`
+}
 
 // PodPick A pod of a held machine that a caller picks to delete past its budgets.
 type PodPick struct {
@@ -6319,6 +6356,9 @@ type UpgradeTargets struct {
 	// ObservedAt When the cluster's view the checks read was reported by its agent; absent when it never reported.
 	ObservedAt *time.Time `json:"observedAt,omitempty"`
 
+	// PinnedPods With podsPinned: per machine, the pods (at most 32 each), in the order of the cluster's machines.
+	PinnedPods *[]MachinePinnedPods `json:"pinnedPods,omitempty"`
+
 	// Source Where the hub read the list of versions (the name is older than kind kubernetes; it serves both kinds).
 	Source TalosVersionSource `json:"source"`
 
@@ -6337,6 +6377,10 @@ type UpgradeTargets struct {
 	// that fails: path (wouldDowngrade, skipsMinor, notSupported) with via where there is a step on
 	// the way, or kubernetes. Empty when every machine runs the newest. Pre-releases are left out: a request names one with allowPreRelease.
 	Versions []UpgradeTarget `json:"versions"`
+
+	// Volumes The pods a drain cannot move, as the agent's last report read them; the same for every version.
+	// warn with podsPinned names them in pinnedPods; unknown with pinnedUnread when they are not known.
+	Volumes UpgradeCheck `json:"volumes"`
 }
 
 // UpgradeTargetsProblem Problem details of a read of upgrade targets the hub cannot answer because it has no list of

@@ -1332,7 +1332,14 @@ type Session struct {
 	// agent whose account may list the budgets reads. A hub that does not
 	// say so refuses a chunk that holds one, and an agent sends them only
 	// when told this in its session.
-	DrainHolds    bool `protobuf:"varint,14,opt,name=drain_holds,json=drainHolds,proto3" json:"drain_holds,omitempty"`
+	DrainHolds bool `protobuf:"varint,14,opt,name=drain_holds,json=drainHolds,proto3" json:"drain_holds,omitempty"`
+	// The hub takes the pods a drain could not move, in a snapshot: objects
+	// and problems of the kind "kube/pinned-pod", a pod whose claim is bound
+	// to a volume whose required node affinity fits only its node, which
+	// only a manage agent whose account may list volumes and claims reads. A
+	// hub that does not say so refuses a chunk that holds one, and an agent
+	// sends them only when told this in its session.
+	PinnedPods    bool `protobuf:"varint,15,opt,name=pinned_pods,json=pinnedPods,proto3" json:"pinned_pods,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1461,6 +1468,13 @@ func (x *Session) GetUpgradeRequests() bool {
 func (x *Session) GetDrainHolds() bool {
 	if x != nil {
 		return x.DrainHolds
+	}
+	return false
+}
+
+func (x *Session) GetPinnedPods() bool {
+	if x != nil {
+		return x.PinnedPods
 	}
 	return false
 }
@@ -6345,7 +6359,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\rHelloResponse\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1d.minosd.link.v1alpha1.SessionH\x00R\asession\x120\n" +
 	"\x04busy\x18\x02 \x01(\v2\x1a.minosd.link.v1alpha1.BusyH\x00R\x04busyB\a\n" +
-	"\x05reply\"\x9a\x04\n" +
+	"\x05reply\"\xbb\x04\n" +
 	"\aSession\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x124\n" +
 	"\x06resume\x18\x02 \x01(\x0e2\x1c.minosd.link.v1alpha1.ResumeR\x06resume\x12\x1f\n" +
@@ -6366,7 +6380,9 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x0fkernel_and_boot\x18\f \x01(\bR\rkernelAndBoot\x12)\n" +
 	"\x10upgrade_requests\x18\r \x01(\bR\x0fupgradeRequests\x12\x1f\n" +
 	"\vdrain_holds\x18\x0e \x01(\bR\n" +
-	"drainHoldsB\v\n" +
+	"drainHolds\x12\x1f\n" +
+	"\vpinned_pods\x18\x0f \x01(\bR\n" +
+	"pinnedPodsB\v\n" +
 	"\t_position\"\x06\n" +
 	"\x04Busy\"\x81\x03\n" +
 	"\x14SnapshotChunkRequest\x12\x14\n" +

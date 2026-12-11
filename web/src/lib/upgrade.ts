@@ -252,6 +252,12 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
       return `A disruption budget holds a pod on ${plural(n, "machine")}: the upgrade pauses there.`;
     case "budgetsUnread":
       return "Not known before the run: an agent of this release checks them before each machine and pauses on a hold.";
+    case "noPinnedPods":
+      return "No pod uses a volume only its node can mount.";
+    case "podsPinned":
+      return `Pods on ${plural(n, "machine")} use a volume only their node can mount. A drain evicts them and they wait, Pending, until that node is back; a budget that counts them then holds the drain. Without a drain (Options) they stay in place and restart with the machine.`;
+    case "pinnedUnread":
+      return "Not known: the agent did not read volumes. minosctl manage on with this release gives it the right.";
     default:
       return `The hub says ${String(c.reason)}.`;
   }

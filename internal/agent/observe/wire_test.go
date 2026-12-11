@@ -139,6 +139,14 @@ func TestTheHubTakesWhatTheAgentSends(t *testing.T) {
 			}
 			return out, nil
 		}
+		// The pods a drain cannot move, in and out of form.
+		c.Pinned = func(context.Context) ([]PinnedNode, error) {
+			return []PinnedNode{{Addresses: []string{w}, Pods: []PinnedPod{
+				{Namespace: "nats", Pod: "nats-0", UID: holdUID, Claim: "js-nats-0", ControllerKind: "StatefulSet", ControllerName: "nats"},
+				{Namespace: "db", Pod: "pg-1", UID: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b04", Claim: "pg-1"},
+				{Namespace: "db", Pod: "pg-2", UID: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b05", Claim: "Not A Claim"},
+			}}}, nil
+		}
 		snap, err := c.Collect(context.Background())
 		if err != nil {
 			t.Fatal(err)
@@ -160,7 +168,7 @@ func TestTheHubTakesWhatTheAgentSends(t *testing.T) {
 		if !said {
 			t.Errorf("holds left out with no problem: %+v", snap.Problems)
 		}
-		for _, k := range []string{KindStaticPod, KindKubeletStatus, KindEtcdStatus, KindDeployment, KindDaemonSet, KindDrainHold, KindDrainHoldsRead} {
+		for _, k := range []string{KindStaticPod, KindKubeletStatus, KindEtcdStatus, KindDeployment, KindDaemonSet, KindDrainHold, KindDrainHoldsRead, KindPinnedPod, KindPinnedPodsRead} {
 			if !kinds[k] {
 				t.Errorf("the snapshot has no object of the kind %s to hold against the hub", k)
 			}
@@ -183,6 +191,7 @@ func TestTheKindsAreTheHubsKinds(t *testing.T) {
 		WhatConfig: content.WhatConfig, KindStaticPod: content.KindStaticPod, KindKubeletStatus: content.KindKubeletStatus,
 		KindEtcdStatus: content.KindEtcdStatus, KindDeployment: content.KindDeployment, KindDaemonSet: content.KindDaemonSet,
 		KindDrainHold: content.KindDrainHold, KindDrainHoldsRead: content.KindDrainHoldsRead,
+		KindPinnedPod: content.KindPinnedPod, KindPinnedPodsRead: content.KindPinnedPodsRead,
 	} {
 		if mine != hubs {
 			t.Errorf("the agent says %q where the hub says %q", mine, hubs)

@@ -68,6 +68,9 @@ type Collector struct {
 	// Holds reads the pods disruption budgets hold now, once a pass: set
 	// only in the manage build. Nil reads none.
 	Holds DrainHolds
+	// Pinned reads the pods a drain cannot move, once a pass: set only in
+	// the manage build. Nil reads none.
+	Pinned PinnedPods
 
 	// nodeIPs is the last node IP read of each member, by member id, kept
 	// for the passes that cannot read it: a machine is not renamed by a
@@ -224,6 +227,15 @@ func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
 			}
 		}
 		b.drainHolds(ctx, c.Holds, timeout, named)
+	}
+	if c.Pinned != nil && !PinnedPodsSkipped(ctx) {
+		named := map[string]bool{}
+		for _, o := range b.snap.Objects {
+			if o.Machine != "" {
+				named[o.Machine] = true
+			}
+		}
+		b.pinnedPods(ctx, c.Pinned, timeout, named)
 	}
 	// A pass that was called off is not a view of the cluster: its problems
 	// would say that every machine failed.

@@ -275,6 +275,9 @@ type Agent struct {
 	// holdsTaken says that it takes the pods disruption budgets hold in a
 	// snapshot.
 	holdsTaken bool
+	// pinnedTaken says that it takes the pods a drain cannot move in a
+	// snapshot.
+	pinnedTaken bool
 	// noIntent says that the hub of the session has no intent calls: the
 	// agent asks no more until its next session. intent is the last intent
 	// read, in memory only; nil for none.
@@ -444,7 +447,7 @@ func name() string {
 func (a *Agent) newStream() {
 	a.stream, a.highestSent = name(), 0
 	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.applyRequests, a.applyWaits, a.agentUpdates, a.upgradeRequests = false, 0, false, false, false, false, false, false, false, false, false, false
-	a.drainHolds, a.holdsTaken = false, false
+	a.drainHolds, a.holdsTaken, a.pinnedTaken = false, false, false
 	a.pending, a.owed = nil, true
 }
 
@@ -905,6 +908,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// snapshot is what follows either way.
 	a.session, a.epoch, a.owed, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot = true, sess.Epoch, true, sess.Numbered, sess.Components, sess.Settings, sess.HostNames, sess.EtcdMemberStatus, sess.KernelAndBoot
 	a.holdsTaken = sess.DrainHolds
+	a.pinnedTaken = sess.PinnedPods
 	// A hub of the new session may have the intent calls that the last
 	// one had not, and may take apply requests.
 	a.noIntent = false
@@ -953,6 +957,11 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 			// Holds that would not be sent are not read.
 			cctx = observe.SkipDrainHolds(ctx)
 		}
+		if !a.pinnedTaken || !a.upgradeRequests {
+			// Nor pinned pods: only a session that runs upgrades sends
+			// them, and only to a hub that takes them.
+			cctx = observe.SkipPinnedPods(cctx)
+		}
 		observed, err := a.cfg.Collect(cctx)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -985,6 +994,9 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 			// (its account may list the budgets) sends them: the hub reads
 			// them only of such a session.
 			observed = observe.WithoutDrainHolds(observed)
+		}
+		if !a.pinnedTaken || !a.upgradeRequests {
+			observed = observe.WithoutPinnedPods(observed)
 		}
 		chunks, err := report.Chunks(observed)
 		if err != nil {

@@ -317,6 +317,28 @@ describe("the wizard", () => {
     expect(table.textContent).not.toContain("A disruption budget stops the drain");
   });
 
+  it("Checks: pods whose volume only their node can mount are named under their own row, which points to the drain option", async () => {
+    const pin = { namespace: "nats", pod: "nats-0", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01", claim: "js-nats-0", controllerKind: "StatefulSet", controllerName: "nats" };
+    targets = () =>
+      json(200, {
+        ...baseTargets,
+        volumes: { result: "warn", reason: "podsPinned", machines: 1 },
+        pinnedPods: [{ machine: "10.0.0.8", machineId: "mc-2", pods: [pin, { ...pin, pod: "nats-1", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b02", claim: "js-nats-1" }] }],
+        versions: [baseTargets.versions[1]],
+      });
+    hub();
+    show("/clusters/cl-a/upgrades/new?step=checks&to=v1.14.7");
+    const table = await screen.findByRole("table", { name: "Checks" });
+    await waitFor(() => expect([...table.querySelectorAll("tr")].map((r) => r.textContent).some((t) => t?.startsWith("WARNVolumes on one nodePods on 1 machine use a volume only their node can mount.") && t.includes("Without a drain (Options)"))).toBe(true));
+    const pinned = await screen.findByRole("table", { name: "Pods whose volume only their node can mount" });
+    expect([...pinned.querySelectorAll(":scope > tbody > tr")].map((r) => [...r.querySelectorAll("td")].map((d) => d.textContent))).toEqual([
+      ["alpha-w-1", "nats/nats-0", "js-nats-0", "StatefulSet nats"],
+      ["", "nats/nats-1", "js-nats-1", "StatefulSet nats"],
+    ]);
+    // No second way to switch the drain off: the Options step has it.
+    expect(within(table).queryByRole("button", { name: /drain/i })).toBeNull();
+  });
+
   it("Options and Review: chosen machines, no drain, batches, a pause; the plan in order; Start sends that body with a key and opens the request", async () => {
     hub();
     await toOptions();

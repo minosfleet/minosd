@@ -90,11 +90,21 @@ const (
 	// no hold in a snapshot says that nothing holds. It belongs to the
 	// cluster, and has no name and no field.
 	KindDrainHoldsRead = "kube/drain-holds-read"
+
+	// KindPinnedPod is a pod a drain could not move, of the machine its
+	// node is, named by the pod's UID: its claim is bound to a volume whose
+	// required node affinity fits only that node (sent only by a manage
+	// agent to a hub whose session says it takes them): names only.
+	KindPinnedPod = "kube/pinned-pod"
+	// KindPinnedPodsRead says that the pass read the volumes: without it,
+	// no pinned pod in a snapshot says that none is. It belongs to the
+	// cluster, and has no name and no field.
+	KindPinnedPodsRead = "kube/pinned-pods-read"
 )
 
 // ofTheCluster are the kinds whose objects and problems belong to the
 // cluster as a whole: their machine is empty, never an address.
-var ofTheCluster = map[string]bool{KindDeployment: true, KindDaemonSet: true, KindDrainHoldsRead: true}
+var ofTheCluster = map[string]bool{KindDeployment: true, KindDaemonSet: true, KindDrainHoldsRead: true, KindPinnedPodsRead: true}
 
 // controlPlanePods are the names a static pod object may have.
 var controlPlanePods = map[string]bool{"kube-apiserver": true, "kube-controller-manager": true, "kube-scheduler": true}
@@ -215,6 +225,12 @@ var reported = map[string][]struct {
 		{regexp.MustCompile(`^budgets\[[0-7]\]$`), dnsSubdomain},
 		{regexp.MustCompile(`^(disruptionsAllowed|currentHealthy|desiredHealthy|expectedPods)$`), count},
 		{regexp.MustCompile(`^always$`), flag},
+		{regexp.MustCompile(`^controllerKind$`), kubeKind},
+	},
+	KindPinnedPodsRead: {},
+	KindPinnedPod: {
+		{regexp.MustCompile(`^namespace$`), dnsLabel},
+		{regexp.MustCompile(`^(pod|claim|controllerName)$`), dnsSubdomain},
 		{regexp.MustCompile(`^controllerKind$`), kubeKind},
 	},
 }
@@ -514,6 +530,9 @@ func Check(objects []*linkv1alpha1.ObservedObject, problems []*linkv1alpha1.Prob
 		if kind == KindDrainHold && o.GetName() == nil {
 			return refused("%s: a held pod without its UID", where)
 		}
+		if kind == KindPinnedPod && o.GetName() == nil {
+			return refused("%s: a pinned pod without its UID", where)
+		}
 		if o.GetName() != nil {
 			var allowed func(string) bool
 			switch {
@@ -525,9 +544,9 @@ func Check(objects []*linkv1alpha1.ObservedObject, problems []*linkv1alpha1.Prob
 				allowed = reEtcdID.MatchString
 			case kind == KindStaticPod:
 				allowed = func(s string) bool { return controlPlanePods[s] }
-			case kind == KindDrainHold:
+			case kind == KindDrainHold, kind == KindPinnedPod:
 				allowed = reUID.MatchString
-			case ofTheCluster[kind] && kind != KindDrainHoldsRead:
+			case ofTheCluster[kind] && kind != KindDrainHoldsRead && kind != KindPinnedPodsRead:
 				allowed = func(s string) bool { return allowlist.HasForm(allowlist.FormatName, s) }
 			}
 			if allowed == nil {

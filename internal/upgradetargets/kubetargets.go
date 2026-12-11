@@ -96,6 +96,7 @@ func KubernetesAnswer(clusterID string, l List, c Cluster) server.UpgradeTargets
 	}
 	var read bool
 	a.Budgets, a.BudgetHolds, read = BudgetsCheck(c)
+	a.Volumes, a.PinnedPods = VolumesCheck(c)
 	a.NotChecked = notCheckedWith(KubeNotChecked, read)
 	a.Versions, a.Truncated = kubernetesTargets(l.Versions, c)
 	if !c.ObservedAt.IsZero() {

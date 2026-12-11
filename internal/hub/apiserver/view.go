@@ -293,8 +293,8 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		if obj.GetMachine() == "" {
 			continue // of the cluster as a whole: a workload of kube-system
 		}
-		if obj.GetKind() == content.KindDrainHold {
-			continue // a pod held on a machine: read by HoldsOf, never a machine of its own
+		if obj.GetKind() == content.KindDrainHold || obj.GetKind() == content.KindPinnedPod {
+			continue // a pod held or pinned on a machine: read by HoldsOf or PinnedOf, never a machine of its own
 		}
 		m := byAddr[obj.GetMachine()]
 		if m == nil {
@@ -430,7 +430,8 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		// them, not as the cluster's health.
 		// Nor what could not be read of the budgets: the upgrade targets
 		// say it as their budgets check.
-		if componentKinds[pr.GetWhat()] || pr.GetWhat() == content.WhatSettings || pr.GetWhat() == content.KindDrainHold {
+		// Nor what could not be read of the volumes: the volumes check.
+		if componentKinds[pr.GetWhat()] || pr.GetWhat() == content.WhatSettings || pr.GetWhat() == content.KindDrainHold || pr.GetWhat() == content.KindPinnedPod {
 			continue
 		}
 		problems++
@@ -512,6 +513,8 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 	}
 	holds := HoldsOf(clusterID, v, addrs)
 	o.Holds = &holds
+	pinned := PinnedOf(clusterID, v, addrs)
+	o.Pinned = &pinned
 	set := SettingsOf(clusterID, v)
 	o.Settings = &set
 	facts := RewriteFactsOf(clusterID, v)

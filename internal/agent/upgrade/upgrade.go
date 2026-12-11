@@ -719,6 +719,19 @@ type Hold struct {
 	ControllerKind, ControllerName string
 }
 
+// Pin is a pod a drain cannot move: a claim of it is bound to a volume
+// whose required node affinity fits its node and no other Node of the
+// cluster, so that the pod made again after an eviction waits Pending until
+// that node takes pods again. Names only.
+type Pin struct {
+	Namespace, Name, UID string
+	// Claim is the pod's claim whose volume only its node can mount, the
+	// first in the pod's order when several are.
+	Claim string
+	// The pod's controller, as Hold names it.
+	ControllerKind, ControllerName string
+}
+
 // DrainHeld is Nodes.Drain's answer when disruption budgets still refused
 // evictions at the drain's bound, and Nodes.Holds's reading of a node: the
 // pods held, at most MaxHolds, sorted by namespace and name. It is
