@@ -214,6 +214,12 @@ func TestAHeldDrainNamesTheEvictedPodsWaitingForItsNode(t *testing.T) {
 	w1.Spec.Unschedulable = true
 	held := withClaim(pod("kv", "kv-1", on, sts), "data-kv-1")
 	held.Labels = map[string]string{"app": "kv"}
+	doneJob := withClaim(pod("kv", "backup-1", on, ctrl("Job", "batch/v1", "backup")), "data-job")
+	doneJob.Status.Phase = corev1.PodSucceeded
+	cordonedW4 := labelled("w4", "10.0.1.14", map[string]string{"rack": "r1"})
+	cordonedW4.Spec.Unschedulable = true
+	cordonedW4.Spec.Taints = []corev1.Taint{{Key: corev1.TaintNodeUnschedulable, Effect: corev1.TaintEffectNoSchedule}}
+	w1.Labels["rack"] = "r1"
 	ready(held)
 	c := newCluster(t, w1,
 		pdb("kv", "kv", map[string]string{"app": "kv"}, 0, 2, 2, 3),
@@ -229,6 +235,15 @@ func TestAHeldDrainNamesTheEvictedPodsWaitingForItsNode(t *testing.T) {
 		claim("kv", "data-zonal", "pv-zonal"),
 		withClaim(pod("kv", "kv-zonal", on, sts), "data-zonal"),
 		pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7")),
+		// A finished Job pod on a w1-only volume: nothing makes it again.
+		volume("pv-job", "kv", "data-job", "kubernetes.io/hostname", on),
+		claim("kv", "data-job", "pv-job"),
+		doneJob,
+		// rack r1: w1 and w4, which a cordon of the same run keeps off for now.
+		cordonedW4,
+		volume("pv-rack", "kv", "data-rack", "rack", "r1"),
+		claim("kv", "data-rack", "pv-rack"),
+		withClaim(pod("kv", "kv-rack", on, sts), "data-rack"),
 		volume("pv-kv-9", "kv", "data-kv-9", "kubernetes.io/hostname", "w2"),
 		claim("kv", "data-kv-9", "pv-kv-9"),
 		withClaim(pod("kv", "kv-9", "w2", sts), "data-kv-9"),

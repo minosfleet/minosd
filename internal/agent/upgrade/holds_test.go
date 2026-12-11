@@ -296,3 +296,57 @@ func stepOfLink(p linkclient.UpgradeProgress, addr string) linkclient.UpgradeMac
 	}
 	return linkclient.UpgradeMachineStep{}
 }
+
+// waitingOnlyHeld fails for a report whose machine names waiting pods
+// without the word drainHeld: the hub refuses such a report.
+func waitingOnlyHeld(t *testing.T, all []Report) {
+	t.Helper()
+	for i, rep := range all {
+		for _, m := range rep.Machines {
+			if len(m.Waiting) != 0 && m.Reason != ReasonDrainHeld {
+				t.Errorf("report %d: %s is %s/%s with %d pods waiting", i, m.Machine, m.State, m.Reason, len(m.Waiting))
+			}
+		}
+	}
+}
+
+// After a held drain that named waiting pods, every report the run gives,
+// on Continue, on Stop and in a takeover, names them only with drainHeld.
+func TestWaitingPodsGoWithTheWordDrainHeld(t *testing.T) {
+	kv := Pin{Namespace: "kv", Name: "kv-0", UID: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b03", Claim: "data-kv-0", ControllerKind: "StatefulSet", ControllerName: "kv"}
+	for _, tc := range []struct {
+		name   string
+		resume func(c *cluster) error
+	}{
+		{"continue", func(c *cluster) error { c.m("10.0.1.10").holds = nil; return nil }},
+		{"stop", func(*cluster) error { return errors.New("canceled") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCluster(1, 1)
+			c.m("10.0.1.10").holds, c.m("10.0.1.10").holdsHidden = []Hold{held}, true
+			c.m("10.0.1.10").waiting = []Pin{kv}
+			reps := &reports{}
+			saw := false
+			engine(t, c, "10.0.0.10").Run(context.Background(), heldReq(), Control{Report: reps.add, Resume: func(context.Context) error {
+				saw = len(stepOf(reps.last(), "10.0.1.10").Waiting) == 1
+				return tc.resume(c)
+			}})
+			if !saw {
+				t.Error("the pause named no waiting pod")
+			}
+			waitingOnlyHeld(t, reps.all)
+		})
+	}
+	t.Run("takeover", func(t *testing.T) {
+		c := newCluster(1, 1)
+		c.m("10.0.0.10").version = target
+		r := heldReq()
+		r.Last = []MachineStep{
+			{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+			{Machine: "10.0.1.10", State: Pending, Reason: ReasonDrainHeld, Holds: []Hold{held}, Waiting: []Pin{kv}},
+		}
+		reps := &reports{}
+		engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{Report: reps.add, Resume: func(context.Context) error { return nil }})
+		waitingOnlyHeld(t, reps.all)
+	})
+}

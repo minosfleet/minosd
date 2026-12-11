@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -99,6 +100,8 @@ func TestWaitingPodsAreTakenOnlyInTheirForm(t *testing.T) {
 	many := make([]*linkv1alpha1.WaitingPod, maxHolds+1)
 	for i := range many {
 		many[i] = waitingPod()
+		many[i].Name = fmt.Sprintf("kv-%d", i)
+		many[i].Uid = fmt.Sprintf("0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a%04x", i)
 	}
 	if err := f.reportWaiting(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, "drainHeld", many...); err == nil {
 		t.Error("more waiting pods than a machine names were taken")

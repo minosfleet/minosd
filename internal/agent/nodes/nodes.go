@@ -541,6 +541,12 @@ func (d *drain) held(ctx context.Context) error {
 	return h
 }
 
+// finished says that a pod ended (Succeeded or Failed): nothing makes it
+// again after its eviction, so it waits for no node.
+func finished(p *corev1.Pod) bool {
+	return p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed
+}
+
 var errListFailed = errors.New("nodes: a listing of the node's pods failed")
 
 func (d *drain) blocked() int {
@@ -614,7 +620,7 @@ func (d *drain) round(ctx context.Context) (done bool, err error) {
 			if a != cutOff {
 				d.asked[uid] = a
 			}
-			if a == accepted {
+			if a == accepted && !finished(p) {
 				d.evicted[uid] = p
 			}
 			continue
@@ -629,7 +635,7 @@ func (d *drain) round(ctx context.Context) (done bool, err error) {
 			continue
 		}
 		d.asked[uid] = a
-		if a == accepted {
+		if a == accepted && !finished(p) {
 			d.evicted[uid] = p
 		}
 	}

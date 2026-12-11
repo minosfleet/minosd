@@ -128,8 +128,8 @@ export function WaitingPods(p: { pods: PinnedPod[] }) {
         </tbody>
       </table>
       <p className="fhint">
-        <b>Continue repeats this:</b> the node is cordoned again and {names.length === 1 ? names[0] : plural(names.length, "pod")} evicted again, and
-        its volume is only on this node. Stop, then upgrade this machine without a drain.
+        <b>Continue repeats this:</b> the node is cordoned again and {names.length === 1 ? `${names[0]} is` : `${plural(names.length, "pod")} are`} evicted
+        again, with a volume only this node mounts. Pick the held pods to delete, or stop, then upgrade this machine without a drain.
       </p>
     </>
   );
