@@ -3,7 +3,9 @@ package conformance_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	_ "github.com/jackc/pgx/v5/stdlib" // the "pgx" driver of database/sql
 
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/api/memory"
@@ -39,13 +44,15 @@ func rawValue(t *testing.T, doc string) *server.ObservedValue {
 	return &v
 }
 
-// storeHolds reports whether the files of the store hold a text.
+// storeHolds reports whether the store holds a text: on SQLite in its files,
+// on PostgreSQL in any row of any table of its database.
 func storeHolds(t *testing.T, h *harness, text string) bool {
 	t.Helper()
 	if h.hub.path == "" {
-		// A scan of the files is a scan of SQLite's; on PostgreSQL a test
-		// that relies on it would pass without looking.
-		t.Skip("the store's files are scanned on SQLite only")
+		if h.hub.dsn == "" {
+			t.Fatal("the hub of the test has neither a store file nor a database")
+		}
+		return databaseHolds(t, h.hub.dsn, text)
 	}
 	for _, suffix := range []string{"", "-wal"} {
 		b, err := os.ReadFile(h.hub.path + suffix)
@@ -55,6 +62,66 @@ func storeHolds(t *testing.T, h *harness, text string) bool {
 		if bytes.Contains(b, []byte(text)) {
 			return true
 		}
+	}
+	return false
+}
+
+// databaseHolds reports whether a row of any table of the PostgreSQL
+// database holds a text, read as the row's text: a byte column shows as
+// hexadecimal there, so the text is also looked for in that form. It reads
+// what the database returns, not its files: a row deleted and not yet
+// vacuumed is not seen, where the scan of SQLite's files would see it.
+func databaseHolds(t *testing.T, dsn, text string) bool {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, `SELECT schemaname, tablename FROM pg_tables
+		WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []pgx.Identifier
+	for rows.Next() {
+		var schema, name string
+		if err := rows.Scan(&schema, &name); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, pgx.Identifier{schema, name})
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+	if len(tables) == 0 {
+		t.Fatal("the database of the store has no table: a scan of it would find nothing")
+	}
+	forms := []string{text, hex.EncodeToString([]byte(text))}
+	for _, table := range tables {
+		rows, err := db.QueryContext(ctx, "SELECT t::text FROM "+table.Sanitize()+" t")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var row string
+			if err := rows.Scan(&row); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			for _, form := range forms {
+				if strings.Contains(row, form) {
+					rows.Close()
+					return true
+				}
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		rows.Close()
 	}
 	return false
 }
