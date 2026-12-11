@@ -291,6 +291,12 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	t.Logf("request %s to %s made", ur.Id, to)
 	began, last, pauses := time.Now(), "", 0
 	heldOn := map[string]bool{}
+	// The hub is restarted once in the middle of the request (step 8 of
+	// the walk): a machine done and another in a step. A machine once
+	// done stays done, with the same end, and the request never shows a
+	// state the hub did not show before it.
+	restarted := false
+	doneAt := map[string]string{}
 	for deadline := began.Add(110 * time.Minute); ; time.Sleep(5 * time.Second) {
 		// A fresh value each read: json leaves a pointer the answer does
 		// not name as it was, so a reused one keeps a reason or holds the
@@ -300,6 +306,35 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 			t.Fatalf("reading the request: %d", code)
 		}
 		ur = now
+		inStep := false
+		for _, m := range ur.Machines {
+			ended := ""
+			if m.EndedAt != nil {
+				ended = m.EndedAt.UTC().Format(time.RFC3339Nano)
+			}
+			if was, ok := doneAt[m.Machine]; ok && (m.State != client.MachineUpgradeDone || ended != was) {
+				t.Errorf("%s was done (ended %s) and now reads %s (ended %s): a machine went back, or was done twice", m.Machine, was, m.State, ended)
+			}
+			if m.State == client.MachineUpgradeDone {
+				doneAt[m.Machine] = ended
+			}
+			switch m.State {
+			case client.MachineUpgradeInstalling, client.MachineUpgradeDraining, client.MachineUpgradeRebooting, client.MachineUpgradeChecking:
+				inStep = true
+			}
+		}
+		if !restarted && len(doneAt) > 0 && inStep && ur.State == client.UpgradeRunning {
+			restarted = true
+			t.Logf("+%s: the hub is stopped with a machine in a step, and started again on the same store 45 s later", time.Since(began).Round(time.Second))
+			hub.stop()
+			time.Sleep(45 * time.Second)
+			if err := hub.launch(); err != nil {
+				t.Fatalf("starting the hub again: %v", err)
+			}
+			hub.waitReady()
+			t.Logf("+%s: the hub is ready again", time.Since(began).Round(time.Second))
+			continue
+		}
 		var ms []string
 		for _, m := range ur.Machines {
 			reason := ""
@@ -363,6 +398,9 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	}
 	if ur.State != client.UpgradeDone {
 		t.Fatalf("the request ended %s: %s", ur.State, last)
+	}
+	if !restarted {
+		t.Errorf("the hub was never restarted in the middle of the request: no reading had a machine done and another in a step")
 	}
 	// Each worker with a db pod held its drain, and the pause said so.
 	if len(heldOn) < len(workers) {
