@@ -125,7 +125,7 @@ earlier one's final "Later" paragraph and in the status below.
 | [0117](0117-kubernetes-early-rollback.md) | A Kubernetes upgrade's try that clearly cannot run is taken back early where the agent can act, on a closed list of signals read from Talos | 2026-12-07 | accepted |
 | [0118](0118-apiserver-gate-readyz.md) | The upgrade gates ask a control plane's API server for /readyz where it runs, sending the token only to an API server; Talos's static pod status can only refuse | 2026-12-07 | accepted |
 | [0119](0119-talos-without-cluster-dns.md) | The agent reaches Talos through the API servers' addresses it learned, beside the name the credential gives | 2026-12-07 | accepted |
-| [0120](0120-two-agent-pods.md) | The agent runs as two pods on one Lease, placed apart and on control planes first, with a rolling update and no disruption budget | 2026-12-07 | accepted, amended by 0121 |
+| [0120](0120-two-agent-pods.md) | The agent runs as two pods on one Lease, placed apart and on control planes first, with a rolling update and no disruption budget | 2026-12-07 | accepted, amended by 0121 and 0132 |
 | [0121](0121-own-machine-handed-to-the-standby.md) | Before a step on its own machine the agent hands the upgrade request to its standby pod | 2026-12-07 | accepted |
 | [0122](0122-upgrades-in-the-history.md) | An upgrade request is an entry of the history, and the image changes it made are its own | 2026-12-08 | accepted |
 | [0123](0123-held-drain-pause-and-picked-pods.md) | A drain a disruption budget holds pauses the request on that machine; a person may pick pods to delete | 2026-12-09 | accepted, amended by 0124 |
@@ -137,3 +137,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0129](0129-the-join-token-is-checked-before-it-leaves.md) | The join token is checked before it leaves the owner's machine | 2026-12-10 | accepted |
 | [0130](0130-attach-checks-the-agent-image-a-link-serves.md) | Attach by link checks the agent image the hub serves | 2026-12-10 | accepted |
 | [0131](0131-manage-checks-the-agent-image.md) | `minosctl manage on\|off` checks the agent image it applies | 2026-12-11 | accepted |
+| [0132](0132-a-retired-pod-serves-again.md) | A pod that gave the Lease up for the mode serves again when its Deployment manages again | 2026-12-11 | accepted |
