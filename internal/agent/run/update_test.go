@@ -297,6 +297,9 @@ func TestARetiredAgentRejoinsWhenItsDeploymentManagesAgain(t *testing.T) {
 		if !strings.Contains(f.logs.String(), "runs the manage mode again") {
 			t.Errorf("the log does not say it serves again: %s", f.logs)
 		}
+		if strings.Contains(f.logs.String(), "for good") || !strings.Contains(f.logs.String(), "serves again if its Deployment") {
+			t.Errorf("a retirement for the mode is said to be for good: %s", f.logs)
+		}
 	})
 	t.Run("an agent update, then the mode", func(t *testing.T) {
 		// The update's report is still owed when the mode switch retires
