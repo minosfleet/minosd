@@ -1589,7 +1589,8 @@ stand-scenario-talos:
 # workers, Talos 1.13 with Kubernetes one minor below E2E_KUBE_TO: attach,
 # the manage mode's apply and revert (stand-e2e-apply), the Talos step to
 # E2E_TALOS_TO, then the Kubernetes step on the new Talos, each with its
-# watchers; detach compares the stand with its start. About 3 hours on three control planes and two workers.
+# watchers; detach compares the stand with its start. TALOSCTL_114 names
+# the talosctl the steps after the Talos one run. About 3 hours on three control planes and two workers.
 stand-scenarios:
 	$(MAKE) stand-e2e E2E_APPLY=1 E2E_SCEN_TALOS=1 E2E_SCEN_KUBE=1 E2E_MINUTES=420
 
