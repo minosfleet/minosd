@@ -1578,14 +1578,9 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 			}
 		}
 	}
-	// Upgrade requests of Kubernetes through the API (make stand-e2e-kube).
-	if kube && os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" {
-		e2eScenKube(t, &e2eScenKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog,
-			plantSkew: plant == e2ePlantSkew, caught: &caught})
-	} else if kube {
-		e2eKube(t, &e2eKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
-	}
-	// Upgrade requests through the API (make stand-e2e-upgrade).
+	// Upgrade requests through the API (make stand-e2e-upgrade). Before
+	// Kubernetes, as the scenario walk orders them (make stand-scenarios):
+	// Talos first, then Kubernetes one minor up on the new Talos.
 	if upgrade && os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1" {
 		e2eScenTalos(t, &e2eScenTalosRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog,
 			plantBudget: plant == e2ePlantBudget, plantStale: plant == e2ePlantStale, caught: &caught})
@@ -1597,6 +1592,13 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 				agentNodes = append(agentNodes, n)
 			}
 		}
+	}
+	// Upgrade requests of Kubernetes through the API (make stand-e2e-kube).
+	if kube && os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" {
+		e2eScenKube(t, &e2eScenKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog,
+			plantSkew: plant == e2ePlantSkew, caught: &caught})
+	} else if kube {
+		e2eKube(t, &e2eKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
 	}
 	// The agent's log is read and held against the tokens on every run; it
 	// is printed when the run failed.
