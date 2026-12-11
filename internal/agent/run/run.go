@@ -182,8 +182,9 @@ type Config struct {
 	// says whether it still runs the manage mode (its container is told
 	// --mode=manage). Once it says no, this process acts as the manage
 	// mode no more: it takes no offer, its term ends as at a lost Lease,
-	// and it gives the Lease up for good (Retired), so that a pod of the
-	// Deployment's current template serves. An error decides nothing: no
+	// and it gives the Lease up (Retired), so that a pod of the
+	// Deployment's current template serves, until Template says manage
+	// again (Rejoin). An error decides nothing: no
 	// offer is taken until it is read. Only the manage build sets it.
 	Template func(ctx context.Context) (manage bool, err error)
 	// TemplateEvery overrides how often Template is read while nothing
@@ -294,8 +295,8 @@ type Agent struct {
 	// for the rest of its life it says no image and asks for no apply
 	// request or update. Not reset by a new session.
 	updated bool
-	// retired is why this process gave up acting as the manage mode for
-	// good, "" while it acts; nextTemplate is when Template is read next.
+	// retired is why this process gave up acting as the manage mode, ""
+	// while it acts (Rejoin clears a retirement for the mode); nextTemplate is when Template is read next.
 	// retired is read by the Lease's holder (Retired) after Run returned.
 	retired string
 	// yielding is the upgrade request this process handed over at a
