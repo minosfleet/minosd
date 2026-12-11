@@ -78,7 +78,13 @@
 #   kubectl delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
 #   kubectl apply --server-side --field-manager=minosctl -f agent.yaml
 #
-# "minosctl manage off" does all four. Detach removes both Roles, both
+# "minosctl manage off" does all four. In one command, manage-off.yaml,
+# written beside this file, empties the six objects and applies agent.yaml's
+# Deployment:
+#
+#   kubectl apply --server-side --field-manager=minosctl --force-conflicts -f manage-off.yaml
+#
+# Detach removes both Roles, both
 # RoleBindings, the ClusterRole and the ClusterRoleBinding as well, by
 # their names.
 apiVersion: rbac.authorization.k8s.io/v1

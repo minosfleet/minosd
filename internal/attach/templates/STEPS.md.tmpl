@@ -119,17 +119,14 @@ kubectl --kubeconfig <kubeconfig> --context <context> \
   apply --server-side --field-manager=minosctl -f manage.yaml
 ```
 
-Back to the observe mode:
+Back to the observe mode, in one command: `manage-off.yaml` empties the
+six objects of the manage mode (no rule, no subject: they grant nothing)
+and applies the Deployment of `agent.yaml`. They stay, empty, until
+`minosctl manage off`, `minosctl manage on` or detach takes them.
 
 ```sh
 kubectl --kubeconfig <kubeconfig> --context <context> \
-  -n minosd-system delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
-kubectl --kubeconfig <kubeconfig> --context <context> \
-  delete clusterrolebinding,clusterrole -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
-kubectl --kubeconfig <kubeconfig> --context <context> \
-  -n kube-system delete rolebinding,role -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
-kubectl --kubeconfig <kubeconfig> --context <context> \
-  apply --server-side --field-manager=minosctl -f agent.yaml
+  apply --server-side --field-manager=minosctl --force-conflicts -f manage-off.yaml
 ```
 
 Detach removes both Roles, both RoleBindings, the ClusterRole and the

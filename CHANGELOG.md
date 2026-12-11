@@ -7,6 +7,12 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- `minosctl attach --agent-manage-image` also writes `manage-off.yaml`:
+  one `kubectl apply --server-side --field-manager=minosctl
+  --force-conflicts -f manage-off.yaml` takes the manage mode back without
+  minosctl. It empties the mode's six RBAC objects, so they grant
+  nothing, and runs the observe image. Attach again goes on over the
+  emptied objects.
 - An intent may remove a node label or taint with Talos's own
   `$patch: delete` as the value of its key, in KubeNodeConfig `labels` and
   `taints` or in `machine.nodeLabels` and `machine.nodeTaints`. On Talos

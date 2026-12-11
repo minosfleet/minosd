@@ -25,6 +25,10 @@ const (
 	// FileManage is the switch to the manage mode, written when a manage
 	// image is given; attach never applies it.
 	FileManage = "manage.yaml"
+	// FileManageOff is the way back from the manage mode in one kubectl
+	// apply: the manage mode's six objects emptied, then the observe
+	// Deployment. Written with manage.yaml; attach never applies it.
+	FileManageOff = "manage-off.yaml"
 )
 
 // File is one file of the attach material.
@@ -79,7 +83,8 @@ func render(p Params, now time.Time) (*Material, error) {
 		{FileAgent, "agent.yaml.tmpl"},
 	}
 	if m.AgentManageImage != "" {
-		files = append(files, struct{ name, source string }{FileManage, "manage.yaml.tmpl"})
+		files = append(files, struct{ name, source string }{FileManage, "manage.yaml.tmpl"},
+			struct{ name, source string }{FileManageOff, "manage-off.yaml.tmpl"})
 	}
 	for _, f := range files {
 		src, err := templates.ReadFile("templates/" + f.source)

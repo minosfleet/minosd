@@ -1658,8 +1658,13 @@ func (f *fakeCluster) review(stdin []byte) ([]byte, error) {
 	// The manage mode's ClusterRole counts while its binding is there, and
 	// its Role in kube-system (which lets the agent create Secrets there,
 	// for the sync of the bootstrap manifests) while that binding is.
+	// A role with no rule, or a binding with no subject (as manage-off.yaml
+	// leaves them), grants nothing.
 	cr, crb, role, rb := false, false, false, false
 	for _, e := range f.clusterObjs {
+		if fakeGrantsNothing(e) {
+			continue
+		}
 		cr = cr || e.Kind == "ClusterRole"
 		crb = crb || e.Kind == "ClusterRoleBinding"
 		role = role || e.Kind == "Role" && e.InNamespace == OutsideNamespace
@@ -1691,6 +1696,17 @@ func (f *fakeCluster) review(stdin []byte) ([]byte, error) {
 		out["status"] = status
 	}
 	return json.MarshalIndent(out, "", "    ")
+}
+
+// fakeGrantsNothing: a role whose rules, or a binding whose subjects, are
+// missing or an empty list, as RBAC reads them.
+func fakeGrantsNothing(e obj) bool {
+	field := "rules"
+	if strings.HasSuffix(e.Kind, "Binding") {
+		field = "subjects"
+	}
+	list, _ := e.Body[field].([]any)
+	return len(list) == 0
 }
 
 // target finds the object a delete or a patch names. The model lets only a

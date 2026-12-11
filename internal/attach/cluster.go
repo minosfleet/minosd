@@ -546,6 +546,41 @@ func (e Entry) named() bool {
 // it creates.
 func (e Entry) marked() bool { return e.Labels[LabelManagedBy] == ManagedBy }
 
+// grantsNothing says whether e is a role with no rule and no aggregation, or
+// a binding with no subject, as manage-off.yaml leaves the manage mode's
+// objects: such an object gives no right to anyone. Any other kind, and a
+// body that cannot be read, grants.
+func (e Entry) grantsNothing() bool {
+	empty := func(field string) bool {
+		raw, ok := e.Body[field]
+		if !ok {
+			return true
+		}
+		var list []json.RawMessage
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return false
+		}
+		return len(list) == 0
+	}
+	switch e.Kind {
+	case "Role":
+		return empty("rules")
+	case "ClusterRole":
+		if raw, ok := e.Body["aggregationRule"]; ok && string(raw) != "null" {
+			return false
+		}
+		return empty("rules")
+	case "RoleBinding", "ClusterRoleBinding":
+		return empty("subjects")
+	}
+	return false
+}
+
+// takenBack says whether e is one of attach's objects of the manage mode
+// that manage-off.yaml emptied: it carries attach's mark and grants
+// nothing.
+func (e Entry) takenBack() bool { return e.marked() && e.grantsNothing() }
+
 // LabelPodTemplateHash is the label Kubernetes's Deployment controller puts
 // on every ReplicaSet it makes for a Deployment and on that ReplicaSet's
 // pods. Its value is the hash at the end of the ReplicaSet's name.

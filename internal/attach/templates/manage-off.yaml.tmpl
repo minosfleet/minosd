@@ -1,0 +1,95 @@
+# Written by minosctl attach for the cluster {{.ClusterID}}: the way back
+# from the manage mode to the observe mode in one command, in this cluster,
+# without minosctl and without the hub:
+#
+#   kubectl apply --server-side --field-manager=minosctl --force-conflicts -f manage-off.yaml
+#
+# It holds the manage mode's six objects of manage.yaml under their names
+# and attach's mark, with no rule and no subject: rules and subjects are
+# lists Kubernetes replaces whole, so this apply empties them, and a role
+# with no rule bound to nobody grants nothing. They come first, so that the
+# rights are gone before the agent restarts. Then the agent's Deployment
+# exactly as agent.yaml writes it, with the observe image, which holds no
+# code that changes a machine.
+#
+# kubectl apply cannot delete, so the six objects stay, empty, until
+# "minosctl manage off", "minosctl manage on" or detach, which take them by
+# their names and attach's mark. "minosctl manage off" deletes them instead
+# of emptying them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: minosd-agent-manage
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: minosd-agent-manage
+  namespace: minosd-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: minosd-agent-manage
+subjects: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: minosd-agent-manage
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: minosd-agent-manage
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: minosd-agent-manage
+subjects: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: minosd-agent-manage
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: minosd-agent-manage
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: minosd-agent
+    app.kubernetes.io/part-of: minosd
+    app.kubernetes.io/managed-by: minosctl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: minosd-agent-manage
+subjects: []
+---
+{{template "deployment" .}}
