@@ -408,6 +408,36 @@ func kubeMinorChurn(u string) bool {
 	return false
 }
 
+// talosMinorSyncChurn says whether a difference is what the Kubernetes
+// step's manifests sync changes after the Talos step moved the cluster to
+// a new Talos minor: the sync applies that minor's bootstrap manifests, so
+// Flannel's DaemonSet, its revision and its configuration follow them.
+func talosMinorSyncChurn(u string) bool {
+	for _, p := range []string{"daemonsets.apps kube-system/kube-flannel", "controllerrevisions.apps kube-system/kube-flannel-", "configmaps kube-system/kube-flannel-cfg "} {
+		for _, verb := range []string{"changed: ", "added: ", "removed: "} {
+			if strings.HasPrefix(u, verb+p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestTalosMinorSyncChurn(t *testing.T) {
+	for u, want := range map[string]bool{
+		"added: controllerrevisions.apps kube-system/kube-flannel-69f94946b6":                          true,
+		"changed: configmaps kube-system/kube-flannel-cfg at .data.net-conf.json":                      true,
+		"changed: daemonsets.apps kube-system/kube-flannel at .spec.template.spec.containers[0].image": true,
+		"changed: configmaps kube-system/kube-flannel-cfg-other at .data":                              false,
+		"changed: daemonsets.apps kube-system/node at .spec":                                           false,
+		"removed: configmaps kube-system/coredns":                                                      false,
+	} {
+		if got := talosMinorSyncChurn(u); got != want {
+			t.Errorf("talosMinorSyncChurn(%q) = %v, want %v", u, got, want)
+		}
+	}
+}
+
 func TestKubeMinorChurn(t *testing.T) {
 	for u, want := range map[string]bool{
 		"a new kind of object: clustertrustbundles.certificates.k8s.io":                                        true,

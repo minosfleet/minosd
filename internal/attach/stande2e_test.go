@@ -1119,7 +1119,8 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	// what CoreDNS going and coming changes.
 	churn := func(u string) bool {
 		return ((upgrade || kube || drain) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
-			(os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" && kubeMinorChurn(u))
+			(os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" && kubeMinorChurn(u)) ||
+			(os.Getenv("MINOSD_E2E_SCEN_KUBE") == "1" && os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1" && talosMinorSyncChurn(u))
 	}
 	stopGuard := cl.guard(t, body)
 	t.Cleanup(func() {
@@ -1584,6 +1585,17 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	if upgrade && os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1" {
 		e2eScenTalos(t, &e2eScenTalosRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog,
 			plantBudget: plant == e2ePlantBudget, plantStale: plant == e2ePlantStale, caught: &caught})
+		// The cluster now runs the new Talos line: from here on the test
+		// uses that line's talosctl, as its owner would (an older one
+		// does not know the Kubernetes versions of the new line).
+		if parts := strings.Split(strings.TrimPrefix(os.Getenv("MINOSD_E2E_TALOS_TO"), "v"), "."); kube && len(parts) >= 2 {
+			next := os.Getenv("MINOSD_TALOSCTL_" + parts[0] + parts[1])
+			if next == "" {
+				t.Fatalf("the Kubernetes step after the Talos step needs TALOSCTL_%s%s, the talosctl of the line the cluster now runs", parts[0], parts[1])
+			}
+			t.Logf("the Kubernetes step runs talosctl %s, of the Talos line the cluster now runs", next)
+			a.Talosctl = next
+		}
 	} else if upgrade {
 		e2eUpgrade(t, &e2eUpgradeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
