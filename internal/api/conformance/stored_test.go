@@ -60,7 +60,10 @@ const streamInterval = 50 * time.Millisecond
 // handler exactly as hub.NewAPI assembles it for the binary, and the jobs.
 type storedHub struct {
 	// path is the file of the store; empty when it is PostgreSQL.
-	path    string
+	path string
+	// dsn is the connection string of the store's database on PostgreSQL;
+	// empty on SQLite.
+	dsn     string
 	store   store.Store
 	api     *hub.API
 	metrics *obs.Metrics
@@ -209,21 +212,23 @@ func (agentAnswers) Refresh(context.Context, string) error { return nil }
 const envStore = "MINOSD_TEST_STORE"
 
 // openTestStore opens the store of a hub of the tests. path is the SQLite
-// file, empty on PostgreSQL.
-func openTestStore(ctx context.Context, t *testing.T) (store.Store, string, error) {
+// file, empty on PostgreSQL; dsn is the connection string of the database on
+// PostgreSQL, empty on SQLite.
+func openTestStore(ctx context.Context, t *testing.T) (st store.Store, path, dsn string, err error) {
 	if os.Getenv(envStore) == "postgres" {
-		st, err := postgres.Open(ctx, pgtest.Get(t).Database(t))
-		return st, "", err
+		dsn = pgtest.Get(t).Database(t)
+		st, err = postgres.Open(ctx, dsn)
+		return st, "", dsn, err
 	}
-	path := filepath.Join(t.TempDir(), "minosd.db")
-	st, err := sqlite.Open(ctx, path)
-	return st, path, err
+	path = filepath.Join(t.TempDir(), "minosd.db")
+	st, err = sqlite.Open(ctx, path)
+	return st, path, "", err
 }
 
 func newStoredHub(t *testing.T, change func(*hub.APIOptions)) *storedHub {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	st, path, err := openTestStore(ctx, t)
+	st, path, dsn, err := openTestStore(ctx, t)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -240,7 +245,7 @@ func newStoredHub(t *testing.T, change func(*hub.APIOptions)) *storedHub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &storedHub{path: path, store: st, metrics: metrics, logs: logs, linkCA: linkCA}
+	s := &storedHub{path: path, dsn: dsn, store: st, metrics: metrics, logs: logs, linkCA: linkCA}
 	opts := hub.APIOptions{
 		Store: holdingStore{Store: st, hub: s}, Log: log, Metrics: metrics, Tracing: tracing,
 		Auth: auth.Config{Issuer: testIssuer, BootstrapAdminSubject: bootstrapSubject, SessionLifetime: time.Hour, SessionIdle: time.Hour, GroupsMaxAge: groupsMaxAge},

@@ -154,7 +154,7 @@ func TestNobodyShutsOutThemselvesOrTheWayBack(t *testing.T) {
 // It runs on the store of the tests, SQLite or PostgreSQL.
 func TestTheBootstrapAdminIsEnabledAtStart(t *testing.T) {
 	ctx := context.Background()
-	st, _, err := openTestStore(ctx, t)
+	st, _, _, err := openTestStore(ctx, t)
 	if err != nil {
 		t.Fatal(err)
 	}
