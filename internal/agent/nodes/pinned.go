@@ -284,14 +284,23 @@ func slimVolume(pv *corev1.PersistentVolume) *corev1.PersistentVolume {
 }
 
 // keepsPodsOff says that a Node has a taint that keeps pods off unless they
-// tolerate it: NoSchedule or NoExecute.
+// tolerate it: NoSchedule or NoExecute. The taint a cordon brings
+// (node.kubernetes.io/unschedulable) does not count: a cordon ends, an
+// upgrade's own the soonest, and a pod whose volume fits nodes cordoned in
+// turn can go back to any of them.
 func keepsPodsOff(nd *corev1.Node) bool {
-	for _, t := range nd.Spec.Taints {
-		if t.Effect == corev1.TaintEffectNoSchedule || t.Effect == corev1.TaintEffectNoExecute {
+	for i := range nd.Spec.Taints {
+		if keepsOff(&nd.Spec.Taints[i]) {
 			return true
 		}
 	}
 	return false
+}
+
+// keepsOff is a taint that keeps a pod off unless it tolerates it, a
+// cordon's aside.
+func keepsOff(t *corev1.Taint) bool {
+	return (t.Effect == corev1.TaintEffectNoSchedule || t.Effect == corev1.TaintEffectNoExecute) && t.Key != corev1.TaintNodeUnschedulable
 }
 
 // pinOf is the pod's pin when it is on a node, one a drain would evict,
@@ -322,9 +331,6 @@ func (n *Nodes) pinOf(p *corev1.Pod, bound map[string][]string, byName map[strin
 // onlyThere says that every Node of fits but the pod's own keeps the pod
 // off with a NoSchedule or NoExecute taint it does not tolerate.
 func onlyThere(p *corev1.Pod, fits []string, byName map[string]*corev1.Node) bool {
-	keepsOff := func(t *corev1.Taint) bool {
-		return t.Effect == corev1.TaintEffectNoSchedule || t.Effect == corev1.TaintEffectNoExecute
-	}
 	for _, name := range fits {
 		if name == p.Spec.NodeName {
 			continue

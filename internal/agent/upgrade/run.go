@@ -502,11 +502,17 @@ func (r *run) snapshot() Report {
 	// The machines in the order they run: a machine put off goes last.
 	var later []MachineStep
 	for _, en := range r.entries {
+		s := en.step
+		if s.Reason != ReasonDrainHeld {
+			// Whatever changed the step, the waiting pods go with drainHeld:
+			// the hub takes them with that word only.
+			s.Waiting = nil
+		}
 		if en.putOff {
-			later = append(later, en.step)
+			later = append(later, s)
 			continue
 		}
-		rep.Machines = append(rep.Machines, en.step)
+		rep.Machines = append(rep.Machines, s)
 	}
 	rep.Machines = append(rep.Machines, later...)
 	if r.req.Kind == KindKubernetes {
@@ -527,6 +533,10 @@ func (r *run) set(en *entry, change func(s *MachineStep)) {
 	defer r.out.Unlock()
 	r.mu.Lock()
 	change(&en.step)
+	if en.step.Reason != ReasonDrainHeld {
+		// The pods a held drain left waiting are said only with its word.
+		en.step.Waiting = nil
+	}
 	rep := r.snapshot()
 	r.mu.Unlock()
 	if r.ctl.Report != nil {

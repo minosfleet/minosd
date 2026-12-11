@@ -792,8 +792,8 @@ describe("an upgrade's page", () => {
     expect(w.textContent).toContain("kv/kv-0");
     expect(w.textContent).toContain("data-kv-0");
     expect(w.textContent).toContain("StatefulSet kv");
-    expect(w.parentElement?.textContent).toContain("Continue repeats this: the node is cordoned again and kv-0 evicted again");
-    expect(w.parentElement?.textContent).toContain("Stop, then upgrade this machine without a drain.");
+    expect(w.parentElement?.textContent).toContain("Continue repeats this: the node is cordoned again and kv-0 is evicted again, with a volume only this node mounts.");
+    expect(w.parentElement?.textContent).toContain("Pick the held pods to delete, or stop, then upgrade this machine without a drain.");
     expect(screen.queryByRole("checkbox", { name: "Delete kv/kv-0" })).toBeNull();
   });
 
