@@ -239,6 +239,17 @@ func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
 	}
 	t.Logf("request %s to %s made", ur.Id, to)
 	began, last := time.Now(), ""
+	// The pod that holds the agent's Lease is deleted once in the middle
+	// of the request (step 10 of the walk): the standby takes the run over.
+	killed := ""
+	holder := func() string {
+		out, err := a.kubectl(ctx, nil, "--namespace", Namespace, "get", "lease", AgentName, "-o", "jsonpath={.spec.holderIdentity}")
+		if err != nil {
+			return ""
+		}
+		pod, _, _ := strings.Cut(strings.TrimSpace(string(out)), "_")
+		return pod
+	}
 	for deadline := began.Add(75 * time.Minute); ; time.Sleep(5 * time.Second) {
 		if code := hub.call(http.MethodGet, base+"/upgrade-requests/"+ur.Id, nil, nil, &ur); code != http.StatusOK {
 			t.Fatalf("reading the request: %d", code)
@@ -264,6 +275,25 @@ func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
 		if ur.State == client.UpgradePaused {
 			t.Fatalf("the request paused (a held drain?): %s\nThe pods:\n%s", last, r.pods())
 		}
+		if killed == "" && ur.State == client.UpgradeRunning {
+			done, inStep := 0, false
+			for _, m := range ur.Machines {
+				switch m.State {
+				case client.MachineUpgradeDone:
+					done++
+				case client.MachineUpgradePending, client.MachineUpgradeNotChosen, client.MachineUpgradeAlreadyAt:
+				default:
+					inStep = true
+				}
+			}
+			if pod := holder(); done > 0 && inStep && pod != "" {
+				if _, err := a.kubectl(ctx, nil, "--namespace", Namespace, "delete", "pod", pod, "--wait=false"); err != nil {
+					t.Fatalf("deleting the pod that holds the Lease, %s: %v", pod, err)
+				}
+				killed = pod
+				t.Logf("+%s: the pod that holds the agent's Lease, %s, is deleted with a machine in a step", time.Since(began).Round(time.Second), pod)
+			}
+		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the request is not done after 75 minutes: %s\nThe agent's log:\n%s", last, r.agentLog())
 		}
@@ -280,6 +310,14 @@ func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
 	mu.Unlock()
 	if ur.State != client.UpgradeDone {
 		t.Fatalf("the request ended %s: %s", ur.State, last)
+	}
+	switch now := holder(); {
+	case killed == "":
+		t.Errorf("the pod that holds the Lease was never deleted in the middle of the request")
+	case now == killed || now == "":
+		t.Errorf("after the request the Lease is held by %q; the pod deleted was %s", now, killed)
+	default:
+		t.Logf("the standby %s took the run over from %s", now, killed)
 	}
 
 	// Every kubelet and control-plane pod on the new version.
