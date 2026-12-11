@@ -46,6 +46,9 @@ on   applies what manage.yaml holds: the Role and RoleBinding
 off  deletes those RoleBindings, Roles, ClusterRoleBinding and ClusterRole
      by name (only with attach's mark), then applies the agent's
      Deployment as agent.yaml writes it, with the observe image.
+     Without minosctl, the manage-off.yaml that attach writes beside
+     manage.yaml does the same in one kubectl apply, emptying the six
+     objects instead of deleting them.
 
 The Deployment is written by this minosctl, server-side under the field
 manager minosctl and taking its fields from whoever wrote them before

@@ -1,0 +1,186 @@
+package attach
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// TestTheWayBackIsOneManifest: with a manage image, attach also writes
+// manage-off.yaml: the six objects of manage.yaml under the same kinds,
+// names, namespaces, labels and role references, with no rule and no
+// subject, rights first; then the Deployment exactly as agent.yaml writes
+// it. Nothing else. Without a manage image there is no such file.
+func TestTheWayBackIsOneManifest(t *testing.T) {
+	const manageImage = "registry.example/minosd/minosd-agent-manage:v1@sha256:" +
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	for _, line := range Lines {
+		plain, err := render(testParams(t, line), testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plain.file(FileManageOff) != nil {
+			t.Errorf("%s: manage-off.yaml is written without a manage image", line)
+		}
+		p := testParams(t, line)
+		p.AgentManageImage = manageImage
+		m, err := render(p, testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var agentDeployment map[string]any
+		for _, d := range documents(t, m.file(FileAgent)) {
+			if d["kind"] == "Deployment" {
+				agentDeployment = d
+			}
+		}
+		var manageRBAC []map[string]any
+		for _, d := range documents(t, m.file(FileManage)) {
+			if d["kind"] != "Deployment" {
+				manageRBAC = append(manageRBAC, d)
+			}
+		}
+		off := documents(t, m.file(FileManageOff))
+		if len(manageRBAC) != 6 || len(off) != len(manageRBAC)+1 {
+			t.Fatalf("%s: manage-off.yaml holds %d documents, manage.yaml %d rights: want those rights and one Deployment", line, len(off), len(manageRBAC))
+		}
+		for i, want := range manageRBAC {
+			got := off[i]
+			if got["apiVersion"] != want["apiVersion"] || got["kind"] != want["kind"] ||
+				!reflect.DeepEqual(got["metadata"], want["metadata"]) || !reflect.DeepEqual(got["roleRef"], want["roleRef"]) {
+				t.Errorf("%s: document %d of manage-off.yaml is %v %v %v, manage.yaml's is %v %v %v", line, i,
+					got["kind"], got["metadata"], got["roleRef"], want["kind"], want["metadata"], want["roleRef"])
+			}
+			kind := got["kind"].(string)
+			field := "rules"
+			if strings.HasSuffix(kind, "Binding") {
+				field = "subjects"
+			}
+			if list, ok := got[field].([]any); !ok || len(list) != 0 {
+				t.Errorf("%s: the %s of manage-off.yaml has %s %v: want an empty list, which an apply writes over the whole list", line, kind, field, got[field])
+			}
+			for k := range got {
+				switch k {
+				case "apiVersion", "kind", "metadata", "roleRef", field:
+				default:
+					t.Errorf("%s: the %s of manage-off.yaml also sets %s", line, kind, k)
+				}
+			}
+			e := Entry{Kind: kind, Labels: map[string]string{}, Body: map[string]json.RawMessage{}}
+			for k, v := range got["metadata"].(map[string]any)["labels"].(map[string]any) {
+				e.Labels[k] = v.(string)
+			}
+			for k, v := range got {
+				b, _ := json.Marshal(v)
+				e.Body[k] = b
+			}
+			if !e.takenBack() {
+				t.Errorf("%s: the %s of manage-off.yaml does not read as taken back", line, kind)
+			}
+		}
+		if !reflect.DeepEqual(off[len(off)-1], agentDeployment) {
+			t.Errorf("%s: the Deployment of manage-off.yaml is not agent.yaml's", line)
+		}
+	}
+}
+
+func TestWhatGrantsNothing(t *testing.T) {
+	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
+	for _, c := range []struct {
+		name string
+		kind string
+		body map[string]json.RawMessage
+		want bool
+	}{
+		{"a role with rules null", "Role", map[string]json.RawMessage{"rules": raw("null")}, true},
+		{"a role with no rules field", "ClusterRole", map[string]json.RawMessage{}, true},
+		{"a role with an empty list", "ClusterRole", map[string]json.RawMessage{"rules": raw("[]")}, true},
+		{"a role with a rule", "Role", map[string]json.RawMessage{"rules": raw(`[{"verbs":["get"]}]`)}, false},
+		{"a cluster role that aggregates", "ClusterRole", map[string]json.RawMessage{"rules": raw("[]"), "aggregationRule": raw(`{"clusterRoleSelectors":[]}`)}, false},
+		{"a cluster role with aggregationRule null", "ClusterRole", map[string]json.RawMessage{"rules": raw("[]"), "aggregationRule": raw("null")}, true},
+		{"rules that cannot be read", "Role", map[string]json.RawMessage{"rules": raw(`{"x":1}`)}, false},
+		{"a binding with no subject", "RoleBinding", map[string]json.RawMessage{"roleRef": raw(`{}`)}, true},
+		{"a binding with an empty list", "ClusterRoleBinding", map[string]json.RawMessage{"subjects": raw("[]")}, true},
+		{"a binding with a subject", "ClusterRoleBinding", map[string]json.RawMessage{"subjects": raw(`[{"kind":"Group","name":"x"}]`)}, false},
+		{"another kind", "ConfigMap", map[string]json.RawMessage{}, false},
+	} {
+		if got := (Entry{Kind: c.kind, Body: c.body}).grantsNothing(); got != c.want {
+			t.Errorf("%s: grantsNothing %v, want %v", c.name, got, c.want)
+		}
+	}
+	empty := Entry{Kind: "Role", Body: map[string]json.RawMessage{}}
+	if empty.takenBack() {
+		t.Error("an empty role without attach's mark reads as attach's, taken back")
+	}
+}
+
+// ownerAppliesManageOff empties the manage mode's six objects as the
+// owner's apply of manage-off.yaml does: no rule, no subject.
+func ownerAppliesManageOff(f *fakeCluster) {
+	empty := func(objs []obj) {
+		for i := range objs {
+			o := &objs[i]
+			if o.Name != ManageRBAC {
+				continue
+			}
+			body := map[string]any{}
+			for k, v := range o.Body {
+				body[k] = v
+			}
+			if strings.HasSuffix(o.Kind, "Binding") {
+				body["subjects"] = []any{}
+			} else {
+				body["rules"] = nil
+			}
+			o.Body = body
+		}
+	}
+	empty(f.entries)
+	empty(f.clusterObjs)
+}
+
+// After the owner applied manage-off.yaml, attach again goes ahead over
+// the emptied objects; one of them that still grants refuses it.
+func TestAttachAgainAfterManageOffGoesAhead(t *testing.T) {
+	f, a, m, _ := attached(t, "v1.14.5")
+	ownerSwitchesToManage(f)
+	ownerAppliesManageOff(f)
+	if out, err := applyAgain(t, f, a, m); err != nil {
+		t.Fatalf("attach again after manage-off.yaml: %v\n%s", err, out)
+	}
+
+	// The ClusterRoleBinding names the agent again: the mode is not taken
+	// back, and attach refuses.
+	for i := range f.clusterObjs {
+		if f.clusterObjs[i].Kind == "ClusterRoleBinding" {
+			f.clusterObjs[i].Body["subjects"] = []any{map[string]any{"kind": "ServiceAccount", "name": AgentName, "namespace": Namespace}}
+		}
+	}
+	f.mutations = nil
+	out, err := applyAgain(t, f, a, m)
+	if err == nil || !strings.Contains(err.Error(), "ClusterRoleBinding.rbac.authorization.k8s.io "+ManageRBAC+" is in the cluster") {
+		t.Fatalf("attach again over a ClusterRoleBinding that still grants: %v\n%s", err, out)
+	}
+	for _, mu := range f.mutations {
+		if !strings.HasPrefix(mu, "get ") {
+			t.Errorf("attach changed the cluster before it refused: %s", mu)
+		}
+	}
+
+	// The Role in the namespace has a rule again: refused as the manage
+	// mode.
+	for i := range f.clusterObjs {
+		if f.clusterObjs[i].Kind == "ClusterRoleBinding" {
+			f.clusterObjs[i].Body["subjects"] = []any{}
+		}
+	}
+	for i := range f.entries {
+		if f.entries[i].Kind == "Role" && f.entries[i].Name == ManageRBAC {
+			f.entries[i].Body["rules"] = []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"events"}, "verbs": []any{"create"}}}
+		}
+	}
+	if out, err := applyAgain(t, f, a, m); err == nil || !strings.Contains(err.Error(), "the agent is in the manage mode") {
+		t.Fatalf("attach again over a Role that still grants: %v\n%s", err, out)
+	}
+}

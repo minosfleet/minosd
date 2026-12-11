@@ -780,8 +780,38 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		t.Error("the control plane does not hold the confirmed change")
 	}
 
-	// Back to the observe mode, and every machine's configuration back.
+	// Back to the observe mode in one command, as the owner without
+	// minosctl: manage-off.yaml empties the six objects and applies the
+	// observe Deployment. Then every machine's configuration back.
 	backAt := time.Now()
+	if _, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "--force-conflicts", "-f", filepath.Join(r.out, FileManageOff)); err != nil {
+		t.Fatalf("applying %s: %v", FileManageOff, err)
+	}
+	// The cluster itself answers: the agent's account holds no right of
+	// the manage mode, of no namespace, in kube-system or in its own.
+	if err := a.refuseDrainRights(ctx, "after "+FileManageOff); err != nil {
+		t.Errorf("after %s: %v", FileManageOff, err)
+	}
+	for _, q := range []struct{ ns, verb, group, resource string }{
+		{Namespace, "create", "", "events"},
+		{OutsideNamespace, "get", "", "secrets"},
+		{"", "list", "", "persistentvolumes"},
+	} {
+		if may, err := a.agentMayIn(ctx, q.ns, q.verb, q.group, q.resource, ""); err != nil || may {
+			t.Errorf("after %s the agent's account may %s %s in %q: %v %v", FileManageOff, q.verb, q.resource, q.ns, may, err)
+		}
+	}
+	if cw, err := a.readClusterWide(ctx); err != nil || len(cw) != len(ClusterWide) {
+		t.Errorf("after %s, of no namespace and in %s: %d objects, %v; want the %d, emptied", FileManageOff, OutsideNamespace, len(cw), err, len(ClusterWide))
+	} else {
+		for _, e := range cw {
+			if !e.takenBack() {
+				t.Errorf("after %s, %s still grants: %s", FileManageOff, e.ref(), e.Body)
+			}
+		}
+	}
+	t.Logf("%s took the manage mode's rights back in one apply", FileManageOff)
+	// The emptied objects go as manage off deletes them.
 	if err := observeAgain(); err != nil {
 		t.Fatalf("back to the observe mode: %v", err)
 	}

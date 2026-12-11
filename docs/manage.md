@@ -83,21 +83,19 @@ the cluster.
 **Taking it back.** `minosctl manage off` deletes the six objects, runs
 the observe image and checks that the rights are gone. It needs no hub,
 only the image's registry or `--trust-agent-image`.
-By hand it takes four commands today:
+By hand it is one command, with the `manage-off.yaml` that `minosctl
+attach --agent-manage-image` writes (an attach by the console's link
+does not write it yet):
 
 ```sh
-kubectl --kubeconfig FILE --context NAME -n minosd-system delete rolebinding,role \
-  -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
-kubectl --kubeconfig FILE --context NAME -n kube-system delete rolebinding,role \
-  -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
-kubectl --kubeconfig FILE --context NAME delete clusterrolebinding,clusterrole \
-  -l app.kubernetes.io/managed-by=minosctl --field-selector metadata.name=minosd-agent-manage
-kubectl --kubeconfig FILE --context NAME apply --server-side --field-manager=minosctl -f agent.yaml
+kubectl --kubeconfig FILE --context NAME apply --server-side \
+  --field-manager=minosctl --force-conflicts -f manage-off.yaml
 ```
 
-Applying `agent.yaml` alone removes the write code but leaves the
-cluster-wide rights bound to the agent's account. One manifest that takes
-everything back is planned. Detach removes the six objects too.
+It empties the six objects (no rule, no subject: they grant nothing),
+then runs the observe image. They stay, empty, until `manage off`,
+`manage on` or detach takes them. Applying `agent.yaml` alone removes the
+write code but leaves the rights bound. Detach removes the six objects too.
 
 ## The intent
 

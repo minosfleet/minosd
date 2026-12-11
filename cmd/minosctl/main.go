@@ -347,7 +347,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs.StringVar(&p.JoinTokenFile, "join-token-file", "", "`file` with the join token, mode 0600 or stricter")
 	fs.StringVar(&token, "join-token", "", "the join `token` itself, with --apply only: - reads it from standard input. A value typed here is kept in your shell's history and shown in the list of processes; - and "+attach.JoinTokenEnv+" avoid that")
 	fs.StringVar(&p.AgentImage, "agent-image", "", "the agent's `image`, pinned by digest: registry/name[:tag]@sha256:...")
-	fs.StringVar(&p.AgentManageImage, "agent-manage-image", "", "optional: the `image` of the agent's manage mode, pinned by digest; given, attach also writes manage.yaml, the switch to the manage mode, which it never applies (minosctl manage on does)")
+	fs.StringVar(&p.AgentManageImage, "agent-manage-image", "", "optional: the `image` of the agent's manage mode, pinned by digest; given, attach also writes manage.yaml, the switch to the manage mode, which it never applies (minosctl manage on does), and manage-off.yaml, the way back in one kubectl apply")
 	fs.StringVar(&line, "talos-line", "", "the Talos `line` of the control plane, 1.13 or 1.14; read from the nodes when your cluster files are given")
 	fs.StringVar(&out, "out", "", "`directory` to write into; it must be empty or not exist (default: a new one under ~/.local/state/minosd/attach/CLUSTER-ID/)")
 	fs.BoolVar(&apply, "apply", false, "apply what was written, with your cluster files")

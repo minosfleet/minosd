@@ -462,7 +462,9 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	// right to create Events, behind it. Attach does neither silently: the
 	// owner chooses first.
 	for _, e := range ns.Entries {
-		if (e.Kind == "Role" || e.Kind == "RoleBinding") && e.Name == ManageRBAC {
+		// One that manage-off.yaml emptied grants nothing: the mode was
+		// taken back, and attach goes on over it.
+		if (e.Kind == "Role" || e.Kind == "RoleBinding") && e.Name == ManageRBAC && !e.takenBack() {
 			return fmt.Errorf("the agent is in the manage mode: %s is in the cluster. Attaching again applies agent.yaml, which would switch the agent back to the observe mode and leave the manage mode's Role behind. To attach again, run \"minosctl manage off\" first, or delete them yourself (%s: only what carries attach's mark) and attach again: that leaves the agent in the observe mode. To stay in the manage mode, apply manage.yaml again after it (\"kubectl apply --server-side --field-manager=%s -f manage.yaml\"). Nothing was changed", e.ref(), a.deleteManageRights(), FieldManager)
 		}
 	}
@@ -572,6 +574,14 @@ func (a *Access) ApplyWhenConfirmed(ctx context.Context, line Line, material fun
 	if err != nil {
 		return fmt.Errorf("reading the manage mode's ClusterRole and ClusterRoleBinding %s: %w. %s", ManageRBAC, err, noMachine)
 	}
+	// Those manage-off.yaml emptied grant nothing: attach goes on over them.
+	var granting []Entry
+	for _, e := range clusterWide {
+		if !e.takenBack() {
+			granting = append(granting, e)
+		}
+	}
+	clusterWide = granting
 	if len(clusterWide) > 0 {
 		way := "Run \"minosctl manage off\" first"
 		if !ns.Exists {
