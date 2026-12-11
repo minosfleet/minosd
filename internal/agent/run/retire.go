@@ -53,8 +53,8 @@ func (a *Agent) yield(request string) {
 	}
 }
 
-// retire ends this process's service for good: Run returns after the
-// step, and the term ends as at a lost Lease (a run is called off, an
+// retire ends this process's service, for good unless it retired for the
+// mode and took no agent update (Rejoin): Run returns after the step, and the term ends as at a lost Lease (a run is called off, an
 // upgrade request's run is fenced, the session is handed over).
 func (a *Agent) retire(why string) {
 	a.mu.Lock()
@@ -66,7 +66,7 @@ func (a *Agent) retire(why string) {
 	if !first {
 		return
 	}
-	if why == retiredMode {
+	if why == retiredMode && !a.updated {
 		a.say(slog.LevelWarn, StateWaiting, "this pod serves no more and gives the agent's Lease up, so that a pod of the Deployment's current template takes it; it waits to be replaced, and serves again if its Deployment runs the manage mode again first", "why", why)
 		return
 	}
@@ -80,7 +80,7 @@ func (a *Agent) retire(why string) {
 // off and back on before the rollout replaced this pod; the template may
 // then be this pod's own again, and nothing would replace it. A process
 // that took an agent update (or may have) never serves again, whatever
-// reason it retired for: its pod is being replaced. A Deployment that
+// reason it retired for. A Deployment that
 // cannot be read decides nothing.
 func (a *Agent) Rejoin(ctx context.Context) bool {
 	a.mu.Lock()
