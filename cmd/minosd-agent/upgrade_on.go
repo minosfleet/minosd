@@ -118,6 +118,32 @@ func (u *upgrader) ClusterHolds(ctx context.Context) ([]observe.HeldNode, error)
 	return out, nil
 }
 
+// ClusterPinned reads the pods a drain cannot move on every machine, for
+// the snapshot (observe.Collector.Pinned); the observe build has no such
+// reader.
+func (u *upgrader) ClusterPinned(ctx context.Context) ([]observe.PinnedNode, error) {
+	if u.holds == nil {
+		return nil, u.ownErr
+	}
+	by, err := u.holds.ClusterPinned(ctx)
+	if errors.Is(err, nodes.ErrVolumesForbidden) {
+		return nil, observe.ErrPinnedDenied
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]observe.PinnedNode, 0, len(by))
+	for _, n := range by {
+		o := observe.PinnedNode{Addresses: n.Addresses}
+		for _, p := range n.Pins {
+			o.Pods = append(o.Pods, observe.PinnedPod{Namespace: p.Namespace, Pod: p.Name, UID: p.UID, Claim: p.Claim,
+				ControllerKind: p.ControllerKind, ControllerName: p.ControllerName})
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
+
 // apiServerOf is the read of a control plane's API server the command
 // gives the engine: the pod's token and the cluster's CA
 // (TestTheUpgraderAsksTheAPIServersThroughReadyz).

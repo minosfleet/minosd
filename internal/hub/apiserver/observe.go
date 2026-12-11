@@ -82,6 +82,8 @@ type Observation struct {
 	// Holds are the pods disruption budgets hold, drawn from the same
 	// report; kept with the components, and only with them.
 	Holds *budgetHolds
+	// Pinned are the pods a drain could not move, kept the same way.
+	Pinned *pinnedPods
 	// Settings are the cluster's settings; nil keeps what was known.
 	Settings *server.ClusterSettings
 	// Rewrite are the facts a rewrite of the intent's text decides on,
@@ -209,7 +211,7 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 		comps := *o.Components
 		comps.ClusterId, comps.ObservedAt = clusterID, &now
 		comps.Components, comps.TalosNotRead = nonNil(comps.Components), nonNil(comps.TalosNotRead)
-		if err := q.UpsertClusterComponents(ctx, store.ClusterDoc{ClusterID: clusterID, Doc: mustJSON(storedComponents{ClusterComponents: comps, Holds: o.Holds})}); err != nil {
+		if err := q.UpsertClusterComponents(ctx, store.ClusterDoc{ClusterID: clusterID, Doc: mustJSON(storedComponents{ClusterComponents: comps, Holds: o.Holds, Pinned: o.Pinned})}); err != nil {
 			return err
 		}
 	}

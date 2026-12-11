@@ -176,6 +176,11 @@ func (s *Server) targetsCluster(ctx context.Context, q store.Queries, clusterID 
 		if cc.Holds != nil && (cc.Holds.Read || cc.Holds.Unread) && cc.Holds.Epoch != 0 && c.RunsUpgrades && row.AgentUpgradeDrainHoldsEpoch == row.AgentUpgradesEpoch && cc.Holds.Epoch == row.AgentUpgradeDrainHoldsEpoch {
 			c.HoldsReported, c.HoldsUnread, c.Holds = true, cc.Holds.Unread, cc.Holds.Machines
 		}
+		// Pinned pods count only of the session that runs the upgrades: a
+		// manage agent's, which reads them when its hub takes them.
+		if cc.Pinned != nil && (cc.Pinned.Read || cc.Pinned.Unread) && cc.Pinned.Epoch != 0 && c.RunsUpgrades && cc.Pinned.Epoch == row.AgentUpgradesEpoch {
+			c.PinnedReported, c.PinnedUnread, c.Pinned = true, cc.Pinned.Unread, cc.Pinned.Machines
+		}
 	}
 	return c, true, nil
 }

@@ -384,6 +384,54 @@ model MachineDrainHolds {
   holds: DrainHold[];
 }
 
+/**
+ * A pod a drain cannot move, as the cluster's agent read it: a claim of the pod is bound to a
+ * volume whose required node affinity fits its node and no other node of the cluster. Drained, the
+ * pod made again waits Pending until that node takes pods again; when a disruption budget counts
+ * it, the budget then holds the drain of its other pods there. Names only.
+ */
+model PinnedPod {
+  @pattern("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+  @maxLength(63)
+  `namespace`: string;
+
+  @pattern("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
+  @maxLength(253)
+  pod: string;
+
+  /** The pod's UID: a pod made again under the same name is another pod. */
+  @pattern("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+  podUid: string;
+
+  /** The claim, in the pod's namespace, whose volume only this node can mount (the first, when several are). */
+  @pattern("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
+  @maxLength(253)
+  claim: string;
+
+  /** The pod's controller, as its owner reference names it (Deployment for a ReplicaSet's pod). */
+  @pattern("^[A-Za-z][A-Za-z0-9]{0,62}$")
+  controllerKind?: string;
+
+  @pattern("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
+  @maxLength(253)
+  controllerName?: string;
+}
+
+/** The pods of one machine that a drain cannot move. */
+model MachinePinnedPods {
+  /** The machine's address, as the agent names it. */
+  @minLength(1)
+  @maxLength(64)
+  machine: string;
+
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+
+  @minItems(1)
+  @maxItems(32)
+  pods: PinnedPod[];
+}
+
 /** A pod of a held machine that a caller picks to delete past its budgets. */
 model PodPick {
   @pattern("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
@@ -1271,7 +1319,10 @@ enum UpgradeCheckResult {
     "UpgradeCheckReasonAgentCannotUpgradeKubernetes",
     "UpgradeCheckReasonNoBudgetHolds",
     "UpgradeCheckReasonBudgetsHold",
-    "UpgradeCheckReasonBudgetsUnread"
+    "UpgradeCheckReasonBudgetsUnread",
+    "UpgradeCheckReasonNoPinnedPods",
+    "UpgradeCheckReasonPodsPinned",
+    "UpgradeCheckReasonPinnedUnread"
   ]
 )
 enum UpgradeCheckReason {
@@ -1393,6 +1444,24 @@ enum UpgradeCheckReason {
    * earlier release), its last reading failed, or the view is of an earlier session of the agent.
    */
   budgetsUnread,
+
+  /** volumes: the agent's last report names no pod whose volume only its node can mount. */
+  noPinnedPods,
+
+  /**
+   * volumes: pods use volumes only their node can mount (pinnedPods names them). A drain of such a
+   * machine evicts them, and they wait Pending until the node is back; a budget that counts them
+   * may then hold the drain. A request without a drain leaves them in place: they restart with the
+   * machine. machines says how many machines.
+   */
+  podsPinned,
+
+  /**
+   * volumes: not known: the cluster's agent does not report them (an observe agent, or one of an
+   * earlier release), its account may not list volumes and claims (`minosctl manage on` again
+   * gives the right), its last reading failed, or the view is of an earlier session of the agent.
+   */
+  pinnedUnread,
 }
 
 /** One check of an upgrade target. */
@@ -1547,6 +1616,16 @@ model UpgradeTargets {
   /** With budgetsHold: per machine, the pods held (at most 32 each), in the order of the cluster's machines. */
   @maxItems(256)
   budgetHolds?: MachineDrainHolds[];
+
+  /**
+   * The pods a drain cannot move, as the agent's last report read them; the same for every version.
+   * warn with podsPinned names them in pinnedPods; unknown with pinnedUnread when they are not known.
+   */
+  volumes: UpgradeCheck;
+
+  /** With podsPinned: per machine, the pods (at most 32 each), in the order of the cluster's machines. */
+  @maxItems(256)
+  pinnedPods?: MachinePinnedPods[];
 
   /** More versions qualified than the 100 listed: the oldest were left out. */
   truncated: boolean;

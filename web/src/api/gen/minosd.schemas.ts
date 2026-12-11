@@ -4203,6 +4203,67 @@ export interface MachinePage {
   [key: string]: unknown;
 }
 
+/**
+ * A pod a drain cannot move, as the cluster's agent read it: a claim of the pod is bound to a
+ * volume whose required node affinity fits its node and no other node of the cluster. Drained, the
+ * pod made again waits Pending until that node takes pods again; when a disruption budget counts
+ * it, the budget then holds the drain of its other pods there. Names only.
+ */
+export interface PinnedPod {
+  /**
+     * @maxLength 63
+     * @pattern ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+     */
+  namespace: string;
+  /**
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  pod: string;
+  /**
+     * The pod's UID: a pod made again under the same name is another pod.
+     * @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+     */
+  podUid: string;
+  /**
+     * The claim, in the pod's namespace, whose volume only this node can mount (the first, when several are).
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  claim: string;
+  /**
+     * The pod's controller, as its owner reference names it (Deployment for a ReplicaSet's pod).
+     * @pattern ^[A-Za-z][A-Za-z0-9]{0,62}$
+     */
+  controllerKind?: string;
+  /**
+     * @maxLength 253
+     * @pattern ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+     */
+  controllerName?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The pods of one machine that a drain cannot move.
+ */
+export interface MachinePinnedPods {
+  /**
+     * The machine's address, as the agent names it.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine: string;
+  /** The hub's id of the machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+  /**
+     * @minItems 1
+     * @maxItems 32
+     */
+  pods: PinnedPod[];
+  [key: string]: unknown;
+}
+
 export type MachineSort = typeof MachineSort[keyof typeof MachineSort];
 
 
@@ -4791,6 +4852,9 @@ export const UpgradeCheckReason = {
   UpgradeCheckReasonNoBudgetHolds: 'noBudgetHolds',
   UpgradeCheckReasonBudgetsHold: 'budgetsHold',
   UpgradeCheckReasonBudgetsUnread: 'budgetsUnread',
+  UpgradeCheckReasonNoPinnedPods: 'noPinnedPods',
+  UpgradeCheckReasonPodsPinned: 'podsPinned',
+  UpgradeCheckReasonPinnedUnread: 'pinnedUnread',
 } as const;
 
 /**
@@ -5120,6 +5184,16 @@ export interface UpgradeTargets {
      * @maxItems 256
      */
   budgetHolds?: MachineDrainHolds[];
+  /**
+     * The pods a drain cannot move, as the agent's last report read them; the same for every version.
+     * warn with podsPinned names them in pinnedPods; unknown with pinnedUnread when they are not known.
+     */
+  volumes: UpgradeCheck;
+  /**
+     * With podsPinned: per machine, the pods (at most 32 each), in the order of the cluster's machines.
+     * @maxItems 256
+     */
+  pinnedPods?: MachinePinnedPods[];
   /** More versions qualified than the 100 listed: the oldest were left out. */
   truncated: boolean;
   /**

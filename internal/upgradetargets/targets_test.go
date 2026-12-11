@@ -243,6 +243,36 @@ func TestAnswerSaysWhatIsNotChecked(t *testing.T) {
 // reading failed), unknown on a view that is not current, pass with none,
 // warn naming the machines with some; the hub then no longer lists the
 // budgets as not checked.
+func TestVolumesCheck(t *testing.T) {
+	pinned := []server.MachinePinnedPods{{Machine: "10.5.0.3", Pods: []server.PinnedPod{{Namespace: "a", Pod: "b", PodUid: "u", Claim: "c"}}}}
+	for _, tc := range []struct {
+		name   string
+		c      Cluster
+		result server.UpgradeCheckResult
+		reason server.UpgradeCheckReason
+	}{
+		{"not reported", Cluster{ViewCurrent: true, Pinned: pinned}, server.UpgradeCheckUnknown, server.UpgradeCheckReasonPinnedUnread},
+		{"unread", Cluster{ViewCurrent: true, PinnedReported: true, PinnedUnread: true}, server.UpgradeCheckUnknown, server.UpgradeCheckReasonPinnedUnread},
+		{"old view", Cluster{PinnedReported: true, Pinned: pinned}, server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent},
+		{"none", Cluster{ViewCurrent: true, PinnedReported: true}, server.UpgradeCheckPass, server.UpgradeCheckReasonNoPinnedPods},
+		{"pinned", Cluster{ViewCurrent: true, PinnedReported: true, Pinned: pinned}, server.UpgradeCheckWarn, server.UpgradeCheckReasonPodsPinned},
+		{"partly read", Cluster{ViewCurrent: true, PinnedReported: true, PinnedUnread: true, Pinned: pinned}, server.UpgradeCheckWarn, server.UpgradeCheckReasonPodsPinned},
+	} {
+		for kind, a := range map[string]server.UpgradeTargets{"talos": Answer("cl-1", List{}, tc.c), "kubernetes": KubernetesAnswer("cl-1", List{}, tc.c)} {
+			if a.Volumes.Result != tc.result || a.Volumes.Reason != tc.reason {
+				t.Errorf("%s, %s: %+v", tc.name, kind, a.Volumes)
+			}
+			if tc.reason == server.UpgradeCheckReasonPodsPinned {
+				if a.PinnedPods == nil || len(*a.PinnedPods) != 1 || a.Volumes.Machines == nil || *a.Volumes.Machines != 1 {
+					t.Errorf("%s, %s: %+v %+v", tc.name, kind, a.PinnedPods, a.Volumes)
+				}
+			} else if a.PinnedPods != nil {
+				t.Errorf("%s, %s: pods named: %+v", tc.name, kind, a.PinnedPods)
+			}
+		}
+	}
+}
+
 func TestBudgetsCheck(t *testing.T) {
 	held := []server.MachineDrainHolds{{Machine: "10.5.0.3", Holds: []server.DrainHold{{Namespace: "a", Pod: "b", PodUid: "u", Budgets: []string{"c"}}}}}
 	for _, tc := range []struct {

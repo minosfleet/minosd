@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 
-import type { DrainHold, PodPick } from "../api/gen/minosd.schemas";
+import type { DrainHold, MachinePinnedPods, PodPick } from "../api/gen/minosd.schemas";
 import { plural } from "../lib/format";
 import { Dialog } from "../ui/Dialog";
 
@@ -64,6 +64,36 @@ export function HeldPods(p: { machine: string; holds: DrainHold[]; picked?: Read
             </tr>
           );
         })}
+      </tbody>
+    </table>
+  );
+}
+
+/** The pods a drain cannot move, per machine: their volume only their node can mount. */
+export function PinnedPods(p: { machines: MachinePinnedPods[]; names: ReadonlyMap<string, string> }) {
+  return (
+    <table className="t" aria-label="Pods whose volume only their node can mount">
+      <thead>
+        <tr>
+          <th>Machine</th>
+          <th>Pod</th>
+          <th>Claim</th>
+          <th>Made by</th>
+        </tr>
+      </thead>
+      <tbody>
+        {p.machines.flatMap((m) =>
+          m.pods.map((x, i) => (
+            <tr key={x.podUid}>
+              <td>{i === 0 ? <b>{(m.machineId && p.names.get(m.machineId)) || m.machine}</b> : ""}</td>
+              <td className="mono">
+                {x.namespace}/{x.pod}
+              </td>
+              <td className="mono">{x.claim}</td>
+              <td>{x.controllerKind && x.controllerName ? `${x.controllerKind} ${x.controllerName}` : "–"}</td>
+            </tr>
+          )),
+        )}
       </tbody>
     </table>
   );

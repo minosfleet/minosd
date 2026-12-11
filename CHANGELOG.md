@@ -14,6 +14,12 @@ Each release upgrades in place from the previous one. Every version has
   `node-role.kubernetes.io/control-plane` taint takes workloads once it is
   removed this way. The control plane's role label is never removed. Every
   other directive is still refused.
+- The upgrade wizard's Checks step names the pods a drain cannot move:
+  pods whose volume only their node can mount (local-path, `local`
+  volumes, CSI local drivers). Drained, they wait Pending until the node
+  is back and a disruption budget may then hold the drain; a request
+  without a drain leaves them in place. The upgrade targets gain the
+  `volumes` check and `pinnedPods`.
 
 ### Fixes
 
@@ -63,6 +69,9 @@ Each release upgrades in place from the previous one. Every version has
 
 Update the agent before a Kubernetes minor upgrade on several control
 planes: an older agent keeps the old order.
+Run `minosctl manage on` again with this release so that the agent may
+list volumes and claims; until then the Checks step says the volumes
+were not read. A hub before this one is sent no pinned pods.
 An older agent refuses an intent that removes a label or taint, and
 changes nothing: update the agent before applying one.
 `minosctl attach --link` reads the agent image's signature from its

@@ -373,6 +373,14 @@ message Session {
   // say so refuses a chunk that holds one, and an agent sends them only
   // when told this in its session.
   bool drain_holds = 14;
+
+  // The hub takes the pods a drain could not move, in a snapshot: objects
+  // and problems of the kind "kube/pinned-pod", a pod whose claim is bound
+  // to a volume whose required node affinity fits only its node, which
+  // only a manage agent whose account may list volumes and claims reads. A
+  // hub that does not say so refuses a chunk that holds one, and an agent
+  // sends them only when told this in its session.
+  bool pinned_pods = 15;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent

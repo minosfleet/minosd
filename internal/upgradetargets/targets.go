@@ -63,6 +63,33 @@ type Cluster struct {
 	// the order of the cluster's machines.
 	HoldsReported, HoldsUnread bool
 	Holds                      []server.MachineDrainHolds
+
+	// PinnedReported says that the cluster's agent, in its current
+	// session, reports the pods a drain cannot move and the view holds such
+	// a report; PinnedUnread that its last reading failed or was not whole.
+	// Pinned are the machines with such a pod, in the order of the
+	// cluster's machines.
+	PinnedReported, PinnedUnread bool
+	Pinned                       []server.MachinePinnedPods
+}
+
+// VolumesCheck is the volumes check of an answer: the pods a drain cannot
+// move, because a volume of theirs only their node can mount.
+func VolumesCheck(c Cluster) (server.UpgradeCheck, *[]server.MachinePinnedPods) {
+	switch {
+	case !c.PinnedReported || (c.PinnedUnread && len(c.Pinned) == 0):
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonPinnedUnread), nil
+	case !c.ViewCurrent:
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent), nil
+	case len(c.Pinned) == 0:
+		return check(server.UpgradeCheckPass, server.UpgradeCheckReasonNoPinnedPods), nil
+	}
+	pinned := c.Pinned
+	if len(pinned) > MaxHeldMachines {
+		pinned = pinned[:MaxHeldMachines]
+	}
+	pinned = slices.Clone(pinned)
+	return counted(server.UpgradeCheckWarn, server.UpgradeCheckReasonPodsPinned, len(c.Pinned)), &pinned
 }
 
 // BudgetsCheck is the budgets check of an answer, and whether the hub read
@@ -115,6 +142,7 @@ func Answer(clusterID string, l List, c Cluster) server.UpgradeTargets {
 	}
 	var read bool
 	a.Budgets, a.BudgetHolds, read = BudgetsCheck(c)
+	a.Volumes, a.PinnedPods = VolumesCheck(c)
 	a.NotChecked = notCheckedWith(NotChecked, read)
 	if !c.ObservedAt.IsZero() {
 		at := c.ObservedAt.UTC()

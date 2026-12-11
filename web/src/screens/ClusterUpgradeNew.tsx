@@ -60,7 +60,7 @@ import { ClusterFrame } from "../ui/ClusterFrame";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { PageHead } from "../ui/head";
 import { Alert } from "../ui/parts";
-import { HeldPods } from "./HeldPods";
+import { HeldPods, PinnedPods } from "./HeldPods";
 
 export default function ClusterUpgradeNew() {
   return <ClusterFrame>{(c) => <Wizard c={c} />}</ClusterFrame>;
@@ -438,6 +438,21 @@ function Checks({ t, all, c, h, names, again, back, next }: { t: UpgradeTarget; 
             <tr>
               <td colSpan={3} className="held">
                 {all.budgetHolds?.map((m) => <HeldPods key={m.machine} machine={(m.machineId && names.get(m.machineId)) || m.machine} holds={m.holds} showMachine />)}
+              </td>
+            </tr>
+          )}
+          {/* An older hub sends no volumes check. */}
+          {all.volumes && (
+            <tr>
+              <td className={`res ${checking ? "run" : resultMark(all.volumes.result)[1]}`}>{checking ? "CHECKING" : resultMark(all.volumes.result)[0]}</td>
+              <th scope="row">Volumes on one node</th>
+              <td className="wrap">{checkWords(all.volumes, t.version)}</td>
+            </tr>
+          )}
+          {!checking && (all.pinnedPods?.length ?? 0) > 0 && (
+            <tr>
+              <td colSpan={3} className="held">
+                <PinnedPods machines={all.pinnedPods ?? []} names={names} />
               </td>
             </tr>
           )}

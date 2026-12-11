@@ -10847,6 +10847,29 @@ components:
       unevaluatedProperties:
         not: {}
       description: One page of a list.
+    MachinePinnedPods:
+      type: object
+      required:
+        - machine
+        - pods
+      properties:
+        machine:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The machine's address, as the agent names it.
+        machineId:
+          type: string
+          description: The hub's id of the machine, when the cluster's view has a machine at that address.
+        pods:
+          type: array
+          items:
+            $ref: '#/components/schemas/PinnedPod'
+          minItems: 1
+          maxItems: 32
+      unevaluatedProperties:
+        not: {}
+      description: The pods of one machine that a drain cannot move.
     MachineRole:
       type: string
       enum:
@@ -11225,6 +11248,46 @@ components:
         - running
         - succeeded
         - failed
+    PinnedPod:
+      type: object
+      required:
+        - namespace
+        - pod
+        - podUid
+        - claim
+      properties:
+        namespace:
+          type: string
+          maxLength: 63
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+        pod:
+          type: string
+          maxLength: 253
+          pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+        podUid:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          description: "The pod's UID: a pod made again under the same name is another pod."
+        claim:
+          type: string
+          maxLength: 253
+          pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+          description: The claim, in the pod's namespace, whose volume only this node can mount (the first, when several are).
+        controllerKind:
+          type: string
+          pattern: ^[A-Za-z][A-Za-z0-9]{0,62}$
+          description: The pod's controller, as its owner reference names it (Deployment for a ReplicaSet's pod).
+        controllerName:
+          type: string
+          maxLength: 253
+          pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A pod a drain cannot move, as the cluster's agent read it: a claim of the pod is bound to a
+        volume whose required node affinity fits its node and no other node of the cluster. Drained, the
+        pod made again waits Pending until that node takes pods again; when a disruption budget counts
+        it, the budget then holds the drain of its other pods there. Names only.
     PodPick:
       type: object
       required:
@@ -11901,6 +11964,9 @@ components:
         - noBudgetHolds
         - budgetsHold
         - budgetsUnread
+        - noPinnedPods
+        - podsPinned
+        - pinnedUnread
       description: 'Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.'
       x-enum-varnames:
         - UpgradeCheckReasonSupported
@@ -11932,6 +11998,9 @@ components:
         - UpgradeCheckReasonNoBudgetHolds
         - UpgradeCheckReasonBudgetsHold
         - UpgradeCheckReasonBudgetsUnread
+        - UpgradeCheckReasonNoPinnedPods
+        - UpgradeCheckReasonPodsPinned
+        - UpgradeCheckReasonPinnedUnread
     UpgradeCheckResult:
       type: string
       enum:
@@ -12705,6 +12774,7 @@ components:
         - listedAt
         - stale
         - budgets
+        - volumes
         - truncated
         - versions
         - notChecked
@@ -12739,6 +12809,17 @@ components:
             $ref: '#/components/schemas/MachineDrainHolds'
           maxItems: 256
           description: "With budgetsHold: per machine, the pods held (at most 32 each), in the order of the cluster's machines."
+        volumes:
+          $ref: '#/components/schemas/UpgradeCheck'
+          description: |-
+            The pods a drain cannot move, as the agent's last report read them; the same for every version.
+            warn with podsPinned names them in pinnedPods; unknown with pinnedUnread when they are not known.
+        pinnedPods:
+          type: array
+          items:
+            $ref: '#/components/schemas/MachinePinnedPods'
+          maxItems: 256
+          description: "With podsPinned: per machine, the pods (at most 32 each), in the order of the cluster's machines."
         truncated:
           type: boolean
           description: 'More versions qualified than the 100 listed: the oldest were left out.'

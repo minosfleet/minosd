@@ -202,6 +202,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	// The manage build's upgrader also reads, once a pass, the pods
 	// disruption budgets hold now; the observe build reads none.
 	collector.Holds = holdsOf(upgrader)
+	collector.Pinned = pinnedOf(upgrader)
 	// The comparison with the owner's intent reads as the collector does,
 	// with the same credential, and writes nothing.
 	comparison := &compare.Pass{Open: collector.Open, Log: log}
@@ -355,6 +356,17 @@ func holdsOf(u run.Upgrader) observe.DrainHolds {
 		ClusterHolds(context.Context) ([]observe.HeldNode, error)
 	}); ok {
 		return h.ClusterHolds
+	}
+	return nil
+}
+
+// pinnedOf is the reader of the pinned pods of the manage build's
+// upgrader; nil in the observe mode.
+func pinnedOf(u run.Upgrader) observe.PinnedPods {
+	if h, ok := u.(interface {
+		ClusterPinned(context.Context) ([]observe.PinnedNode, error)
+	}); ok {
+		return h.ClusterPinned
 	}
 	return nil
 }

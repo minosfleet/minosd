@@ -41,6 +41,8 @@ type budgetHolds struct {
 type storedComponents struct {
 	server.ClusterComponents
 	Holds *budgetHolds `json:"budgetHolds,omitempty"`
+	// Pinned are the pods a drain could not move (pinnedpods.go).
+	Pinned *pinnedPods `json:"pinnedPods,omitempty"`
 }
 
 // HoldsOf reads the holds of a view, of the machines it names (ids: by
