@@ -56,7 +56,9 @@ package attach
 //	                          (the skew watcher); "budget" (with MINOSD_E2E_SCEN_TALOS) makes the budget
 //	                          watcher's first reading show the web Deployment below its budget;
 //	                          "stale" (with MINOSD_E2E_SCEN_TALOS) makes the view watcher's first
-//	                          reading show the hub's view of the cluster four minutes old
+//	                          reading show the hub's view of the cluster four minutes old; "noop"
+//	                          (with MINOSD_E2E_APPLY) asks the added label's version again in
+//	                          place of its revert, a request done with no change
 //	MINOSD_E2E_WIPE           "1": the hub loses its store twice before the detach (stande2e_wipe_test.go)
 //	MINOSD_E2E_DNS            "1": CoreDNS is scaled to no pod for four minutes after the first view, and the
 //	                          agent must keep reporting (standdns_test.go)
@@ -131,6 +133,7 @@ const (
 	e2ePlantSkew   = "skew"
 	e2ePlantBudget = "budget"
 	e2ePlantStale  = "stale"
+	e2ePlantNoop   = "noop"
 	e2ePlanted     = "v0.0.0-planted"
 
 	// What one line may take: its body, and the room its cleanup is left
@@ -174,8 +177,8 @@ func TestStandEndToEnd(t *testing.T) {
 		lines = append(lines, line)
 	}
 	plant := os.Getenv("MINOSD_E2E_PLANT")
-	if plant != "" && plant != e2ePlantView && plant != e2ePlantMirror && plant != e2ePlantLog && plant != e2ePlantKeys && plant != e2ePlantWipe && plant != e2ePlantSkew && plant != e2ePlantBudget && plant != e2ePlantStale {
-		t.Fatalf("STAND_PLANT: %q is not %q, %q, %q, %q, %q, %q, %q or %q", plant, e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew, e2ePlantBudget, e2ePlantStale)
+	if plant != "" && plant != e2ePlantView && plant != e2ePlantMirror && plant != e2ePlantLog && plant != e2ePlantKeys && plant != e2ePlantWipe && plant != e2ePlantSkew && plant != e2ePlantBudget && plant != e2ePlantStale && plant != e2ePlantNoop {
+		t.Fatalf("STAND_PLANT: %q is not %q, %q, %q, %q, %q, %q, %q, %q or %q", plant, e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop)
 	}
 	// MINOSD_E2E_FAULTS=1 (make stand-faults) adds the faults of
 	// stande2e_faults_test.go between the first view and the detach.
@@ -203,6 +206,9 @@ func TestStandEndToEnd(t *testing.T) {
 	}
 	if (plant == e2ePlantBudget || plant == e2ePlantStale) && os.Getenv("MINOSD_E2E_SCEN_TALOS") != "1" {
 		t.Fatalf("STAND_PLANT=%s is a plant of make stand-scenario-talos", plant)
+	}
+	if plant == e2ePlantNoop && !apply {
+		t.Fatal("STAND_PLANT=noop is a plant of make stand-e2e-apply or stand-scenarios")
 	}
 	if plant == e2ePlantWipe && !wipe {
 		t.Fatal("STAND_PLANT=wipe is a plant of make stand-wipe")
@@ -1571,7 +1577,7 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	// The manage mode through the API (make stand-e2e-apply).
 	if apply {
 		e2eApply(t, &e2eApplyRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl,
-			show: show, pods: pods, agentLog: agentLog, manageImage: manageImage})
+			show: show, pods: pods, agentLog: agentLog, manageImage: manageImage, plantNoop: plant == e2ePlantNoop, caught: &caught})
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {
 			if !contains(agentNodes, n) {
