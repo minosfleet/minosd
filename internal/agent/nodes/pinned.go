@@ -29,7 +29,7 @@ import (
 // with the matcher the scheduler and the kubelet use for volumes
 // (CheckNodeAffinity), and a Node with a NoSchedule or NoExecute taint the
 // pod does not tolerate (a control plane in the volume's zone) is no place
-// the pod could go. A generic ephemeral volume never pins: its claim goes
+// the pod could go; a cordon's own taint does not count (keepsOff). A generic ephemeral volume never pins: its claim goes
 // with the pod, and the pod made again gets a new one. Read on the manage
 // ClusterRole's list of PersistentVolumes, PersistentVolumeClaims, Nodes
 // and Pods, whole objects into memory for the pass; only names leave.
@@ -329,7 +329,8 @@ func (n *Nodes) pinOf(p *corev1.Pod, bound map[string][]string, byName map[strin
 }
 
 // onlyThere says that every Node of fits but the pod's own keeps the pod
-// off with a NoSchedule or NoExecute taint it does not tolerate.
+// off with a NoSchedule or NoExecute taint it does not tolerate, a cordon's
+// aside (keepsOff).
 func onlyThere(p *corev1.Pod, fits []string, byName map[string]*corev1.Node) bool {
 	for _, name := range fits {
 		if name == p.Spec.NodeName {
