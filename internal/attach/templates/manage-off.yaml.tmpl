@@ -7,10 +7,25 @@
 # It holds the manage mode's six objects of manage.yaml under their names
 # and attach's mark, with no rule and no subject: rules and subjects are
 # lists Kubernetes replaces whole, so this apply empties them, and a role
-# with no rule bound to nobody grants nothing. They come first, so that the
-# rights are gone before the agent restarts. Then the agent's Deployment
-# exactly as agent.yaml writes it, with the observe image, which holds no
-# code that changes a machine.
+# with no rule bound to nobody grants nothing. They come first. Then the
+# agent's Deployment exactly as agent.yaml writes it, with the observe
+# image, which holds no code that changes a machine. kubectl goes on past a
+# document it could not apply and then exits with an error: read what it
+# prints, and the rollout (kubectl -n minosd-system rollout status
+# deployment/minosd-agent); the manage pods go only when it ends.
+#
+# --force-conflicts lets this apply win over other writers of the same
+# fields (the agent's own update writes its image). It also takes over an
+# object of these names that is not attach's (without the label
+# app.kubernetes.io/managed-by=minosctl): it is marked and emptied, and
+# manage off and detach then delete it. Look first:
+#
+#   kubectl get clusterrole,clusterrolebinding minosd-agent-manage --show-labels
+#   kubectl -n kube-system get role,rolebinding minosd-agent-manage --show-labels
+#
+# This file belongs to the minosctl that wrote it: after an upgrade of
+# minosd, write it again with that release's minosctl attach, so that it
+# names every object the manage mode of that release creates.
 #
 # kubectl apply cannot delete, so the six objects stay, empty, until
 # "minosctl manage off", "minosctl manage on" or detach, which take them by

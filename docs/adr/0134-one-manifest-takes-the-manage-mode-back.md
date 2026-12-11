@@ -36,7 +36,12 @@ without the mark is still someone else's.
   or detach takes them. The inventory says so. `manage off` still
   deletes them.
 - `--force-conflicts` makes the apply win over another field manager on
-  the same fields: a way back must not fail on who wrote last.
-- An attach by the console's link does not write the file yet.
+  the same fields (the agent's own update writes its image): a way back
+  must not fail on who wrote last. It also takes over an object of these
+  names that is not attach's; the file says to look first.
+- The file is a snapshot of its release: a later release's manage mode
+  may hold more. It is written again after an upgrade.
+- An attach by the console's link, one without a manage image, and one of
+  an earlier release have no file; the four commands stay documented.
 - A Job, or the agent itself, deleting the objects was not taken: the
   observe mode holds no write right.

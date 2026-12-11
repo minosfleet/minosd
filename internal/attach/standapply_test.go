@@ -810,7 +810,40 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			}
 		}
 	}
-	t.Logf("%s took the manage mode's rights back in one apply", FileManageOff)
+	// And the agent runs the observe Deployment again: its image, no
+	// --mode=manage, no toleration of a cordon.
+	out, err := a.kubectl(ctx, nil, "--namespace", Namespace, "get", "deployment", AgentName, "-o", "json")
+	if err != nil {
+		t.Fatalf("reading the agent's Deployment after %s: %v", FileManageOff, err)
+	}
+	var dep struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Image string   `json:"image"`
+						Args  []string `json:"args"`
+					} `json:"containers"`
+					Tolerations []struct {
+						Key string `json:"key"`
+					} `json:"tolerations"`
+				} `json:"spec"`
+			} `json:"template"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(out, &dep); err != nil || len(dep.Spec.Template.Spec.Containers) != 1 {
+		t.Fatalf("the agent's Deployment after %s: %v", FileManageOff, err)
+	}
+	ctr := dep.Spec.Template.Spec.Containers[0]
+	if ctr.Image == r.manageImage || slices.Contains(ctr.Args, "--mode=manage") {
+		t.Errorf("after %s the agent's Deployment runs %s %v: want the observe image and mode", FileManageOff, ctr.Image, ctr.Args)
+	}
+	for _, tol := range dep.Spec.Template.Spec.Tolerations {
+		if tol.Key == "node.kubernetes.io/unschedulable" {
+			t.Errorf("after %s the agent's Deployment still tolerates a cordon", FileManageOff)
+		}
+	}
+	t.Logf("%s took the manage mode's rights back in one apply and runs %s", FileManageOff, ctr.Image)
 	// The emptied objects go as manage off deletes them.
 	if err := observeAgain(); err != nil {
 		t.Fatalf("back to the observe mode: %v", err)

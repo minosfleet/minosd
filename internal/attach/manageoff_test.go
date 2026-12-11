@@ -97,6 +97,8 @@ func TestWhatGrantsNothing(t *testing.T) {
 		{"a role with no rules field", "ClusterRole", map[string]json.RawMessage{}, true},
 		{"a role with an empty list", "ClusterRole", map[string]json.RawMessage{"rules": raw("[]")}, true},
 		{"a role with a rule", "Role", map[string]json.RawMessage{"rules": raw(`[{"verbs":["get"]}]`)}, false},
+		{"a cluster role with a rule", "ClusterRole", map[string]json.RawMessage{"rules": raw(`[{"verbs":["get"]}]`)}, false},
+		{"a body that was not read", "ClusterRole", nil, false},
 		{"a cluster role that aggregates", "ClusterRole", map[string]json.RawMessage{"rules": raw("[]"), "aggregationRule": raw(`{"clusterRoleSelectors":[]}`)}, false},
 		{"a cluster role with aggregationRule null", "ClusterRole", map[string]json.RawMessage{"rules": raw("[]"), "aggregationRule": raw("null")}, true},
 		{"rules that cannot be read", "Role", map[string]json.RawMessage{"rules": raw(`{"x":1}`)}, false},
@@ -168,13 +170,39 @@ func TestAttachAgainAfterManageOffGoesAhead(t *testing.T) {
 		}
 	}
 
-	// The Role in the namespace has a rule again: refused as the manage
-	// mode.
+	// Each of the other objects outside the namespace that grants again
+	// refuses it the same way: the ClusterRole with a rule, the Role in
+	// kube-system with a rule, the RoleBinding there with a subject.
 	for i := range f.clusterObjs {
 		if f.clusterObjs[i].Kind == "ClusterRoleBinding" {
 			f.clusterObjs[i].Body["subjects"] = []any{}
 		}
 	}
+	for _, c := range []struct{ kind, ns, field string }{
+		{"ClusterRole", "", "rules"},
+		{"Role", OutsideNamespace, "rules"},
+		{"RoleBinding", OutsideNamespace, "subjects"},
+	} {
+		var o *obj
+		for i := range f.clusterObjs {
+			if f.clusterObjs[i].Kind == c.kind && f.clusterObjs[i].InNamespace == c.ns {
+				o = &f.clusterObjs[i]
+			}
+		}
+		if o == nil {
+			t.Fatalf("no %s %q in the fake", c.kind, c.ns)
+		}
+		was := o.Body[c.field]
+		o.Body[c.field] = []any{map[string]any{"kind": "ServiceAccount", "name": AgentName, "namespace": Namespace, "verbs": []any{"get"}}}
+		out, err := applyAgain(t, f, a, m)
+		if err == nil || !strings.Contains(err.Error(), c.kind+".rbac.authorization.k8s.io ") || !strings.Contains(err.Error(), "is in the cluster") {
+			t.Errorf("attach again over a %s %q that grants: %v\n%s", c.kind, c.ns, err, out)
+		}
+		o.Body[c.field] = was
+	}
+
+	// The Role in the namespace has a rule again: refused as the manage
+	// mode.
 	for i := range f.entries {
 		if f.entries[i].Kind == "Role" && f.entries[i].Name == ManageRBAC {
 			f.entries[i].Body["rules"] = []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"events"}, "verbs": []any{"create"}}}
