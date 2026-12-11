@@ -87,6 +87,11 @@ type e2eApplyRun struct {
 	pods        func() string
 	agentLog    func() string
 	manageImage string
+	// plantNoop asks the added version again in place of its revert: a
+	// request that ends done and changes nothing, which the revert's
+	// checks must refuse; caught is then said to be caught.
+	plantNoop bool
+	caught    *string
 }
 
 // e2eLabelIntent is the label intent of a Talos line, as the engine's
@@ -643,16 +648,39 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	if len(removes) != 1 || !strings.Contains(removes[0], e2eRevertLabel) {
 		t.Errorf("the revert removes %v, want the added label", removes)
 	}
-	made := revert(false)
-	if made.Intent == nil || made.Intent.Removals == nil || len(*made.Intent.Removals) != 1 {
-		t.Fatalf("the revert's version: %+v", made.Intent)
+	if r.plantNoop {
+		ar = request("the revert of the second label (planted: the added version again)", addedVersion)
+	} else {
+		made := revert(false)
+		if made.Intent == nil || made.Intent.Removals == nil || len(*made.Intent.Removals) != 1 {
+			t.Fatalf("the revert's version: %+v", made.Intent)
+		}
+		ar = request("the revert of the second label", made.Intent.Version)
 	}
-	ar = request("the revert of the second label", made.Intent.Version)
 	if ar.State != client.ApplyDone {
 		t.Errorf("the revert of the second label: %s", ar.State)
 	}
+	// Never "done" with no change: every machine built the removal (one
+	// path at least) and confirmed it.
+	unchanged := 0
+	for _, m := range ar.Machines {
+		built := 0
+		for _, st := range e2eStepsOf(m) {
+			if st.Step == client.ApplyStepBuilt && st.Paths != nil {
+				built += len(*st.Paths)
+			}
+		}
+		if built == 0 || m.State != client.MachineApplyConfirmed {
+			unchanged++
+			t.Errorf("the revert of the second label ended %s on %s with %d paths built: a revert that changed nothing", m.State, m.Machine, built)
+		}
+	}
 	if got := revertLabels(); len(got) != 0 {
+		unchanged++
 		t.Errorf("the reverted label is still on %d nodes: %v", len(got), got)
+	}
+	if r.plantNoop && unchanged > 0 && r.caught != nil && *r.caught == "" {
+		*r.caught = "the revert's change checks"
 	}
 	if got := strings.Fields(string(mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/apply-e2e}{" "}{end}`))); len(got) != len(r.facts.Nodes) {
 		t.Errorf("after the revert the first label is on %d of %d nodes", len(got), len(r.facts.Nodes))
