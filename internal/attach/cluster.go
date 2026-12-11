@@ -551,6 +551,9 @@ func (e Entry) marked() bool { return e.Labels[LabelManagedBy] == ManagedBy }
 // objects: such an object gives no right to anyone. Any other kind, and a
 // body that cannot be read, grants.
 func (e Entry) grantsNothing() bool {
+	if e.Body == nil {
+		return false
+	}
 	empty := func(field string) bool {
 		raw, ok := e.Body[field]
 		if !ok {
