@@ -17,6 +17,11 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- After an agent update failed because no agent of the new image came
+  back, the console gives `kubectl rollout undo` of the agent's
+  Deployment as the way back, and says that updates from the hub are then
+  refused until `minosctl manage on`. It gave `minosctl manage on` of the
+  previous image, which minosctl of the hub's release refuses.
 - A manage agent whose mode was switched off and back on before its
   rollout ended no longer stops reporting: its pods, which had given the
   agent's Lease up, serve again once their Deployment runs the manage mode

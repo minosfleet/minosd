@@ -53,7 +53,7 @@ export interface Where {
 }
 
 const PLAIN = /^[A-Za-z0-9@._:/+=-]+$/;
-const CONTEXT = /^[A-Za-z0-9@._:/-]{1,253}$/;
+export const CONTEXT = /^[A-Za-z0-9@._:/-]{1,253}$/;
 /** An image the hub names goes into the command only in the shape of a pinned one: nothing a shell would read. */
 const IMAGE = /^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/;
 

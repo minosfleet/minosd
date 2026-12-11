@@ -5,7 +5,7 @@
 // updated by running attach again, and the console says so.
 
 import type { AgentUpdate, AgentUpdateReason } from "../api/gen/minosd.schemas";
-import { manageCommand, type Where } from "./manage";
+import { CONTEXT, pathArg, type Where } from "./manage";
 
 /** The repository of a pinned image (registry and name, without tag and digest); "" for another form. */
 export function repository(image: string): string {
@@ -115,8 +115,10 @@ export function reasonWords(r: AgentUpdateReason | undefined): string {
 
 /**
  * The owner's command that puts the previous image back after a failed
- * update: minosctl writes the agent's Deployment again for the manage mode
- * with that image, on the context named. For an update that failed because
+ * update: kubectl rolls the agent's Deployment back to its previous
+ * revision, on the context named. minosctl manage on of the previous image
+ * is refused by a minosctl of the hub's release, which takes only that
+ * release's image. For an update that failed because
  * no agent of the new image came back, whatever the attachment's state: a
  * new image that never starts leaves the old pods running and reporting, so
  * a connected cluster may still need the way back. The image the hub shows
@@ -124,7 +126,7 @@ export function reasonWords(r: AgentUpdateReason | undefined): string {
  * agent that says none. patchedAt is not required: the report of the change
  * can be lost with the old pod.
  */
-export function rollbackCommand(u: AgentUpdate, clusterId: string, w: Where, agentImage?: string): string | undefined {
+export function rollbackCommand(u: AgentUpdate, w: Where, agentImage?: string): string | undefined {
   if (u.state !== "failed" || u.reason !== "notBack") {
     return undefined;
   }
@@ -133,5 +135,12 @@ export function rollbackCommand(u: AgentUpdate, clusterId: string, w: Where, age
   if (agentImage && digest(agentImage) !== digest(u.fromImage)) {
     return undefined;
   }
-  return manageCommand(true, clusterId, w, u.fromImage);
+  const ctx = w.context.trim();
+  return `kubectl --kubeconfig ${pathArg(w.kubeconfig)} --context ${CONTEXT.test(ctx) ? ctx : "KUBE_CONTEXT"} -n minosd-system rollout undo deployment/minosd-agent`;
 }
+
+/**
+ * What the way back leaves: kubectl then owns the agent's image, so the
+ * agent refuses the next update from the hub until minosctl manage on.
+ */
+export const rollbackAfter = "Updates from here are then refused until minosctl manage on, which applies the hub's image itself.";
