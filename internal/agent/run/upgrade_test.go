@@ -442,10 +442,17 @@ func TestTheFenceEndsWithinItsTime(t *testing.T) {
 		u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
 			ctl.Report(step("installing"))
 			<-ctl.Fence.Done()
-			fenced <- time.Now()
-			if ctx.Err() == nil {
+			at := time.Now()
+			// The run's context is a child of the fence: Go closes the
+			// fence's Done before it cancels its children, so the run's
+			// context ends just after, not at the same instant. It is
+			// waited for before the test goes on and ends the agent.
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
 				t.Error("the run's context outlived the fence")
 			}
+			fenced <- at
 			return step("failed")
 		}}
 		upgrading(f, u)
