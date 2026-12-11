@@ -1518,7 +1518,7 @@ stand-ci-driver: $(TALOSCTL_114) $(KUBECTL_PINNED)
 stand-ci-sweep-driver:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci-driver.sh stop
 
-.PHONY: stand-e2e stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos
+.PHONY: stand-e2e stand-faults stand-wipe stand-e2e-apply stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
 # The manage mode through the API (internal/attach/standapply_test.go): the
 # owner's manage.yaml, the setting apply, a request of a node label that
 # must end done, and one that cuts the worker off, which must end failed
@@ -1584,6 +1584,14 @@ stand-scenario-kube:
 # control planes and two workers.
 stand-scenario-talos:
 	$(MAKE) stand-e2e E2E_SCEN_TALOS=1 E2E_MINUTES=200
+
+# The scenario suite whole, on one fresh stand of 3 control planes and 2
+# workers, Talos 1.13 with Kubernetes one minor below E2E_KUBE_TO: attach,
+# the manage mode's apply and revert (stand-e2e-apply), the Talos step to
+# E2E_TALOS_TO, then the Kubernetes step on the new Talos, each with its
+# watchers; detach compares the stand with its start. About 3 hours on three control planes and two workers.
+stand-scenarios:
+	$(MAKE) stand-e2e E2E_APPLY=1 E2E_SCEN_TALOS=1 E2E_SCEN_KUBE=1 E2E_MINUTES=420
 
 # The owner's reboot of a worker with talosctl's drain, after the agent's
 # hand-overs (internal/attach/standtwo_test.go), on a stand of virtual
