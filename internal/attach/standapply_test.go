@@ -862,6 +862,7 @@ func (h *e2eHub) callWith(method, path string, body, out any, header ...string) 
 	if err != nil {
 		h.t.Fatalf("%s %s: the answer cannot be read", method, path)
 	}
+	freshTarget(out)
 	if out != nil && json.Unmarshal(raw, out) != nil {
 		h.t.Fatalf("%s %s: the answer (%d) is not JSON", method, path, resp.StatusCode)
 	}
