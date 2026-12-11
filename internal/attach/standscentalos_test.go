@@ -292,9 +292,14 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	began, last, pauses := time.Now(), "", 0
 	heldOn := map[string]bool{}
 	for deadline := began.Add(110 * time.Minute); ; time.Sleep(5 * time.Second) {
-		if code := hub.call(http.MethodGet, base+"/upgrade-requests/"+ur.Id, nil, nil, &ur); code != http.StatusOK {
+		// A fresh value each read: json leaves a pointer the answer does
+		// not name as it was, so a reused one keeps a reason or holds the
+		// hub no longer says.
+		var now client.UpgradeRequest
+		if code := hub.call(http.MethodGet, base+"/upgrade-requests/"+ur.Id, nil, nil, &now); code != http.StatusOK {
 			t.Fatalf("reading the request: %d", code)
 		}
+		ur = now
 		var ms []string
 		for _, m := range ur.Machines {
 			reason := ""
@@ -322,9 +327,7 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 			// moment; the resume picks every one named.
 			var picks []client.PodPick
 			for _, m := range ur.Machines {
-				// Only the machine the request paused on: one that is done
-				// may still list what held it then (pods since replaced).
-				if m.Holds == nil || m.State == client.MachineUpgradeDone {
+				if m.Holds == nil {
 					continue
 				}
 				for _, h := range *m.Holds {
