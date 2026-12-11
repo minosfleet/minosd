@@ -371,7 +371,7 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	for _, m := range ur.Machines {
 		if m.Holds != nil {
 			whole, _ := json.MarshalIndent(ur.Machines, "", "  ")
-			t.Errorf("the request is done and %s still lists %d holds; the contract says they are absent when nothing holds the machine. The machines:\n%s\nThe agent's log:\n%s", m.Machine, len(*m.Holds), whole, r.agentLog())
+			t.Errorf("the request is done and %s still lists %d holds; the contract says they are absent when nothing holds the machine. The machines:\n%s\nThe agents' upgrade lines:\n%s", m.Machine, len(*m.Holds), whole, scenUpgradeLines(ctx, r.a))
 			break
 		}
 	}
@@ -409,4 +409,19 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 		}
 	}
 	done = true
+}
+
+// scenUpgradeLines are the upgrade lines of every agent pod's log.
+func scenUpgradeLines(ctx context.Context, a *Access) string {
+	out, err := a.kubectl(ctx, nil, "logs", "--namespace", Namespace, "--selector", "app.kubernetes.io/name="+AgentName, "--prefix", "--tail=-1", "--max-log-requests=4")
+	if err != nil {
+		return fmt.Sprintf("(the agents' logs cannot be read: %v)", err)
+	}
+	var keep []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.Contains(l, "upgrade") || strings.Contains(l, "session") || strings.Contains(l, "Lease") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.Join(keep, "\n")
 }
