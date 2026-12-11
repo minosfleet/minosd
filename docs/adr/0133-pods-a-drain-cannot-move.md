@@ -15,9 +15,11 @@ read never look at a volume's affinity.
 ## Decision
 
 - A pod is pinned when a claim of it is bound to a PersistentVolume whose
-  required node affinity fits its node and no other Node, matched with
-  the scheduler's own matcher (`k8s.io/component-helpers`). No source
-  type, provisioner or label key is assumed.
+  required node affinity, matched on node labels with the scheduler's own
+  matcher (`k8s.io/component-helpers`), fits its node and no other Node
+  without a NoSchedule or NoExecute taint the pod does not tolerate. A
+  generic ephemeral volume never pins. No source type, provisioner or
+  label key is assumed.
 - The manage agent reads pinned pods once a pass, as it reads the pods
   budgets hold, and sends only names: pod, UID, claim, controller.
 - The upgrade targets gain a `volumes` check and `pinnedPods`; the
