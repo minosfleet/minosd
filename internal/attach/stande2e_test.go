@@ -53,6 +53,8 @@ package attach
 //	                          for the key scan; "wipe" (with MINOSD_E2E_WIPE) adds a Talos version no machine
 //	                          runs to the view before the first loss; "skew" (with MINOSD_E2E_SCEN_KUBE)
 //	                          makes the watcher's first reading show a kubelet newer than the API servers
+//	                          (the skew watcher); "budget" (with MINOSD_E2E_SCEN_TALOS) makes the budget
+//	                          watcher's first reading show the web Deployment below its budget
 //	MINOSD_E2E_WIPE           "1": the hub loses its store twice before the detach (stande2e_wipe_test.go)
 //	MINOSD_E2E_DNS            "1": CoreDNS is scaled to no pod for four minutes after the first view, and the
 //	                          agent must keep reporting (standdns_test.go)
@@ -125,6 +127,7 @@ const (
 	e2ePlantKeys   = "keys"
 	e2ePlantWipe   = "wipe"
 	e2ePlantSkew   = "skew"
+	e2ePlantBudget = "budget"
 	e2ePlanted     = "v0.0.0-planted"
 
 	// What one line may take: its body, and the room its cleanup is left
@@ -168,8 +171,8 @@ func TestStandEndToEnd(t *testing.T) {
 		lines = append(lines, line)
 	}
 	plant := os.Getenv("MINOSD_E2E_PLANT")
-	if plant != "" && plant != e2ePlantView && plant != e2ePlantMirror && plant != e2ePlantLog && plant != e2ePlantKeys && plant != e2ePlantWipe && plant != e2ePlantSkew {
-		t.Fatalf("STAND_PLANT: %q is not %q, %q, %q, %q, %q or %q", plant, e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew)
+	if plant != "" && plant != e2ePlantView && plant != e2ePlantMirror && plant != e2ePlantLog && plant != e2ePlantKeys && plant != e2ePlantWipe && plant != e2ePlantSkew && plant != e2ePlantBudget {
+		t.Fatalf("STAND_PLANT: %q is not %q, %q, %q, %q, %q, %q or %q", plant, e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew, e2ePlantBudget)
 	}
 	// MINOSD_E2E_FAULTS=1 (make stand-faults) adds the faults of
 	// stande2e_faults_test.go between the first view and the detach.
@@ -194,6 +197,9 @@ func TestStandEndToEnd(t *testing.T) {
 	dns := os.Getenv("MINOSD_E2E_DNS") == "1"
 	if plant == e2ePlantSkew && os.Getenv("MINOSD_E2E_SCEN_KUBE") != "1" {
 		t.Fatal("STAND_PLANT=skew is a plant of make stand-scenario-kube")
+	}
+	if plant == e2ePlantBudget && os.Getenv("MINOSD_E2E_SCEN_TALOS") != "1" {
+		t.Fatal("STAND_PLANT=budget is a plant of make stand-scenario-talos")
 	}
 	if plant == e2ePlantWipe && !wipe {
 		t.Fatal("STAND_PLANT=wipe is a plant of make stand-wipe")
@@ -1578,7 +1584,8 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	}
 	// Upgrade requests through the API (make stand-e2e-upgrade).
 	if upgrade && os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1" {
-		e2eScenTalos(t, &e2eScenTalosRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
+		e2eScenTalos(t, &e2eScenTalosRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog,
+			plantBudget: plant == e2ePlantBudget, caught: &caught})
 	} else if upgrade {
 		e2eUpgrade(t, &e2eUpgradeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,

@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -46,6 +48,10 @@ type e2eScenTalosRun struct {
 	cleanup   *e2eCleanup
 	pods      func() string
 	agentLog  func() string
+	// plantBudget makes the budget watcher's first reading show the web
+	// Deployment below its budget; caught is then said to be caught.
+	plantBudget bool
+	caught      *string
 }
 
 // scenWorkloads is the YAML of the workloads, with one volume bound to each
@@ -297,6 +303,37 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 	// state the hub did not show before it.
 	restarted := false
 	doneAt := map[string]string{}
+	// The budget watcher: the web Deployment's available pods, read every
+	// 5 s while the request runs, never below its budget's minAvailable 2.
+	var (
+		budgetMu    sync.Mutex
+		budgetLow   []string
+		budgetReads int
+	)
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		for first := true; watchCtx.Err() == nil; first = false {
+			out, err := a.kubectl(watchCtx, nil, "--namespace", scenNS, "get", "deployment", "web", "-o", "jsonpath={.status.availableReplicas}")
+			if err == nil {
+				n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+				if first && r.plantBudget {
+					n = 1
+				}
+				budgetMu.Lock()
+				budgetReads++
+				if n < 2 {
+					budgetLow = append(budgetLow, fmt.Sprintf("+%s: %d available", time.Since(began).Round(time.Second), n))
+				}
+				budgetMu.Unlock()
+			}
+			select {
+			case <-watchCtx.Done():
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}()
 	for deadline := began.Add(110 * time.Minute); ; time.Sleep(5 * time.Second) {
 		// A fresh value each read: json leaves a pointer the answer does
 		// not name as it was, so a reused one keeps a reason or holds the
@@ -396,6 +433,17 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 			t.Fatalf("the request is not done after 110 minutes: %s\nThe agent's log:\n%s", last, r.agentLog())
 		}
 	}
+	stopWatch()
+	<-watched
+	budgetMu.Lock()
+	t.Logf("the budget watcher read the web Deployment %d times", budgetReads)
+	for _, low := range budgetLow {
+		t.Errorf("the web Deployment went below its budget (minAvailable 2): %s", low)
+	}
+	if r.plantBudget && len(budgetLow) > 0 && r.caught != nil && *r.caught == "" {
+		*r.caught = "the budget watcher"
+	}
+	budgetMu.Unlock()
 	if ur.State != client.UpgradeDone {
 		t.Fatalf("the request ended %s: %s", ur.State, last)
 	}
