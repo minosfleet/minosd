@@ -16,7 +16,7 @@ import { useState } from "react";
 import { ApiError } from "../api/fetcher";
 import { createAgentUpdate, getGetAgentImagesQueryOptions, getListAgentUpdatesQueryOptions } from "../api/gen/minosd";
 import type { Cluster } from "../api/gen/minosd.schemas";
-import { digest, open, rollbackCommand, shortImage, updatable, updateLine } from "../lib/agentupdate";
+import { digest, open, rollbackAfter, rollbackCommand, shortImage, updatable, updateLine } from "../lib/agentupdate";
 import { loadWhere, operates } from "../lib/manage";
 import { meQuery } from "../shell/session";
 import { Cmds } from "./cluster";
@@ -60,7 +60,7 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
       setBusy(false);
     }
   };
-  const rollback = last ? rollbackCommand(last, c.id, loadWhere(c.id, c.name), c.attachment.agentImage) : undefined;
+  const rollback = last ? rollbackCommand(last, loadWhere(c.id, c.name), c.attachment.agentImage) : undefined;
   const can = updatable(c.attachment.agentImage, target);
   const offer = !open(last) && can && operates(me, c.id);
   return (
@@ -73,6 +73,7 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
         </button>
       )}
       {rollback && <Cmds commands={[rollback]} label="Put the previous image back" />}
+      {rollback && <span>{rollbackAfter}</span>}
       {warn}
       {error && (
         <span className="fwarn" role="alert">

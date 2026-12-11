@@ -113,21 +113,24 @@ describe("the forms of an image", () => {
     const failed = update({ state: "failed", reason: "notBack", patchedAt: at });
     // The old pods run on and report the old image: the cluster is
     // connected, and the way back is shown.
-    expect(rollbackCommand(failed, "cl-a", where, OLD)).toBe(
-      `minosctl manage on --cluster-id cl-a --kubeconfig ~/.kube/config --kube-context admin@alpha --agent-manage-image ${OLD}`,
-    );
+    // kubectl's own way back: minosctl of the hub's release takes only
+    // that release's image.
+    const undo = "kubectl --kubeconfig ~/.kube/config --context admin@alpha -n minosd-system rollout undo deployment/minosd-agent";
+    expect(rollbackCommand(failed, where, OLD)).toBe(undo);
     // The report of the change can be lost with the old pod: no patchedAt is needed.
-    expect(rollbackCommand(update({ state: "failed", reason: "notBack" }), "cl-a", where, OLD)).toContain(OLD);
+    expect(rollbackCommand(update({ state: "failed", reason: "notBack" }), where, OLD)).toBe(undo);
     // No image said (no agent reports, or one that says none).
-    expect(rollbackCommand(failed, "cl-a", where)).toContain(OLD);
+    expect(rollbackCommand(failed, where)).toBe(undo);
+    // A context that is not a plain name is not put in the command.
+    expect(rollbackCommand(failed, { ...where, context: "a b" }, OLD)).toContain("--context KUBE_CONTEXT ");
     // The new pod came back after all.
-    expect(rollbackCommand(failed, "cl-a", where, NEW)).toBeUndefined();
+    expect(rollbackCommand(failed, where, NEW)).toBeUndefined();
     // A third image the owner put on another way: the way back is obsolete.
-    expect(rollbackCommand(failed, "cl-a", where, OTHER)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "failed", reason: "notTaken" }), "cl-a", where, OLD)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "failed", reason: "noSignature" }), "cl-a", where, OLD)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), "cl-a", where, OLD)).toBeUndefined();
-    expect(rollbackCommand(update({ state: "done" }), "cl-a", where, OLD)).toBeUndefined();
+    expect(rollbackCommand(failed, where, OTHER)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "failed", reason: "notTaken" }), where, OLD)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "failed", reason: "noSignature" }), where, OLD)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "refused", reason: "noRight" }), where, OLD)).toBeUndefined();
+    expect(rollbackCommand(update({ state: "done" }), where, OLD)).toBeUndefined();
   });
 });
 
@@ -175,7 +178,8 @@ describe("the Attachment tab", () => {
     show();
     expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: the agent did not come back/)).toBeTruthy();
     const cmds = screen.getByRole("list", { name: "Put the previous image back" });
-    expect(cmds.textContent).toContain(`--kube-context admin@alpha --agent-manage-image ${OLD}`);
+    expect(cmds.textContent).toContain("--context admin@alpha -n minosd-system rollout undo deployment/minosd-agent");
+    expect(screen.getByText(/refused until minosctl manage on/)).toBeTruthy();
   });
 
   it("shows the way back also when the old pods run on and report", async () => {
@@ -187,7 +191,7 @@ describe("the Attachment tab", () => {
     show();
     expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: the agent did not come back/)).toBeTruthy();
     const cmds = screen.getByRole("list", { name: "Put the previous image back" });
-    expect(cmds.textContent).toContain(`--agent-manage-image ${OLD}`);
+    expect(cmds.textContent).toContain("rollout undo deployment/minosd-agent");
   });
 
   it("says that the right is missing when the agent refused for it", async () => {
