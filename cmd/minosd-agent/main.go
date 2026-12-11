@@ -246,6 +246,9 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		// A pod that no longer runs what its Deployment says (the mode was
 		// switched, or it took an agent update) gives the Lease up for good.
 		Retired: agent.Retired,
+		// It serves again when its Deployment runs the manage mode again
+		// (the mode switched off and on before the pod was replaced).
+		Rejoin: agent.Rejoin,
 		// A pod that handed an upgrade request over before a step on its
 		// own machine leaves the Lease to the standby for a while.
 		Yielded: agent.Yielded,

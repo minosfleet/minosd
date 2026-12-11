@@ -17,6 +17,11 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- A manage agent whose mode was switched off and back on before its
+  rollout ended no longer stops reporting: its pods, which had given the
+  agent's Lease up, serve again once their Deployment runs the manage mode
+  again. Before, `kubectl -n minosd-system rollout restart deployment
+  minosd-agent` was needed.
 - Built with Go 1.27.5 and golang.org/x/net v0.64.0 (x/crypto v0.60.0 with
   it), which fix vulnerabilities in net/http, its HTTP/2 server and client,
   encoding/json and mime/multipart that the hub and the agent reach

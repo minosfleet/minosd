@@ -20,6 +20,9 @@ const (
 	LeaseDuration = 30 * time.Second
 	RenewDeadline = 20 * time.Second
 	RetryPeriod   = 4 * time.Second
+	// RejoinEvery is how often a retired process asks whether it may
+	// serve again.
+	RejoinEvery = 30 * time.Second
 	// MaxForeignDuration is the longest this process waits for a Lease
 	// that another holder wrote and does not renew, whatever duration that
 	// holder named: a Lease that names a year would otherwise keep the
@@ -66,14 +69,20 @@ type Holder struct {
 	// and why, before the work is told to end.
 	OnLost func(Waiting)
 	// Retired, when set and true after work has returned on its own (its
-	// context not ended), says that this process gives the Lease up for
-	// good: it is released, and Run takes it no more and waits for ctx to
-	// end. The pod no longer runs what its Deployment says (its mode was
+	// context not ended), says that this process gives the Lease up: it
+	// is released, and Run takes it no more until Rejoin says otherwise.
+	// The pod no longer runs what its Deployment says (its mode was
 	// switched, or it took an agent update), so a pod of the current
 	// template serves. Work that returns on its own while Retired is false
 	// or unset ends its term as a lost Lease does, and the Lease is taken
 	// again.
 	Retired func() bool
+	// Rejoin, when set, is asked every RejoinEvery while this process is
+	// retired; true makes Run try for the Lease again. The owner may switch
+	// the mode off and back on before the rollout replaced this pod: its
+	// template is then the Deployment's own again, and nothing would
+	// replace it. Unset, a retired process waits for ctx to end.
+	Rejoin func(ctx context.Context) bool
 	// Yielded, when set and true after work has returned on its own, says
 	// that this process handed its work over to another pod: the Lease is
 	// released, and Run waits a LeaseDuration before it tries to take it
@@ -83,6 +92,9 @@ type Holder struct {
 	// The times of the Lease; zero for the constants of this package.
 	// Tests shorten them.
 	LeaseDuration, RenewDeadline, RetryPeriod time.Duration
+	// RejoinEvery is how often a retired process asks Rejoin; zero for
+	// the constant of this package. Tests shorten it.
+	RejoinEvery time.Duration
 
 	// What was last seen of the Lease, and when it was first seen so, by
 	// this process's clock.
@@ -207,6 +219,22 @@ func (h *Holder) tell(lost Waiting) {
 	}
 }
 
+// rejoin waits while this process is retired: it asks Rejoin every
+// RejoinEvery and reports true when it may try for the Lease again, false
+// when ctx ended.
+func (h *Holder) rejoin(ctx context.Context) bool {
+	every := h.RejoinEvery
+	if every <= 0 {
+		every = RejoinEvery
+	}
+	for pause(ctx, every) {
+		if h.Rejoin != nil && h.Rejoin(ctx) {
+			return true
+		}
+	}
+	return false
+}
+
 // pause waits for d or until ctx ends, and reports whether ctx still runs.
 func pause(ctx context.Context, d time.Duration) bool {
 	t := time.NewTimer(d)
@@ -221,8 +249,8 @@ func pause(ctx context.Context, d time.Duration) bool {
 
 // Run takes the Lease, calls work, and when the Lease is lost, or work
 // returns on its own, ends work's context, waits for work to return, gives
-// the Lease up and starts again; a retired process (Retired) does not
-// start again. It returns when ctx ends, after work has returned and the
+// the Lease up and starts again; a retired process (Retired) starts again
+// only when Rejoin says it may. It returns when ctx ends, after work has returned and the
 // Lease was given up. An error means that the holder cannot be started at
 // all.
 func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error {
@@ -323,8 +351,10 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 		h.release(releaseCtx)
 		cancel()
 		if ownEnd && ctx.Err() == nil && h.Retired != nil && h.Retired() {
-			<-ctx.Done()
-			return nil
+			if !h.rejoin(ctx) {
+				return nil
+			}
+			continue
 		}
 		if ownEnd && ctx.Err() == nil && h.Yielded != nil && h.Yielded() && !pause(ctx, duration) {
 			return nil

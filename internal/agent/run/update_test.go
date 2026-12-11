@@ -249,6 +249,67 @@ func TestAProcessThatTookAnUpdateGivesTheLeaseUp(t *testing.T) {
 	}
 }
 
+// A process retired because its Deployment observed serves again once the
+// Deployment runs the manage mode again (the owner switched it off and on
+// before the rollout replaced the pod): Rejoin says so and the process is
+// no longer retired. While the Deployment observes, or cannot be read, it
+// stays retired; one retired by an agent update never serves again.
+func TestARetiredAgentRejoinsWhenItsDeploymentManagesAgain(t *testing.T) {
+	retire := func(t *testing.T) (*fixture, *atomic.Int32) {
+		link := &scripted{has: true, applyRequests: true, agentUpdates: true}
+		f := newFixture(t, link)
+		managing(f, newEngine())
+		var mode atomic.Int32 // 0 observe, 1 manage, 2 unreadable
+		f.agent.cfg.Template = func(context.Context) (bool, error) {
+			switch mode.Load() {
+			case 1:
+				return true, nil
+			case 2:
+				return false, errors.New("forbidden")
+			}
+			return false, nil
+		}
+		f.start()
+		select {
+		case <-f.ended:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the term did not end")
+		}
+		if !f.agent.Retired() {
+			t.Fatal("the process did not retire")
+		}
+		return f, &mode
+	}
+	t.Run("the manage mode again", func(t *testing.T) {
+		f, mode := retire(t)
+		ctx := context.Background()
+		if f.agent.Rejoin(ctx) || !f.agent.Retired() {
+			t.Fatal("rejoined while the Deployment observes")
+		}
+		mode.Store(2)
+		if f.agent.Rejoin(ctx) || !f.agent.Retired() {
+			t.Fatal("rejoined while the Deployment cannot be read")
+		}
+		mode.Store(1)
+		if !f.agent.Rejoin(ctx) || f.agent.Retired() {
+			t.Fatal("did not rejoin when the Deployment manages again")
+		}
+		if !strings.Contains(f.logs.String(), "runs the manage mode again") {
+			t.Errorf("the log does not say it serves again: %s", f.logs)
+		}
+	})
+	t.Run("an agent update", func(t *testing.T) {
+		f, mode := retire(t)
+		f.agent.mu.Lock()
+		f.agent.retired = retiredUpdated
+		f.agent.mu.Unlock()
+		mode.Store(1)
+		if f.agent.Rejoin(context.Background()) || !f.agent.Retired() {
+			t.Fatal("a process retired by an agent update rejoined")
+		}
+	})
+}
+
 // A managing agent whose Deployment no longer runs the manage mode (the
 // owner applied the observe manifest, by minosctl or by hand) takes no
 // offer, ends its term and says Retired; one whose Deployment cannot be
