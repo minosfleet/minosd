@@ -13,7 +13,7 @@ import (
 
 // The manage mode's ClusterRole and its Role in kube-system, as the
 // template minosctl applies holds them, grant exactly the rights of the
-// drain and the cordon (nodes.Rights and nodes.HoldRights, cluster-wide) and of the manifests
+// drain and the cordon (nodes.Rights, nodes.HoldRights and nodes.PinnedRights, cluster-wide) and of the manifests
 // sync and its checks (Rights: a right with a namespace in the Role of
 // that namespace, one without in the ClusterRole; one that names an object
 // by a rule that names that object alone): one more is a right nothing
@@ -24,7 +24,7 @@ func TestTheRolesAreTheRightsOfTheSyncAndTheDrain(t *testing.T) {
 		return ns + " " + group + " " + res + " " + verb + " " + name
 	}
 	want := map[string]bool{}
-	for _, r := range append(append(append(Rights[:0:0], Rights...), nodes.Rights...), nodes.HoldRights...) {
+	for _, r := range append(append(append(append(Rights[:0:0], Rights...), nodes.Rights...), nodes.HoldRights...), nodes.PinnedRights...) {
 		res := r.Resource
 		if r.Subresource != "" {
 			res += "/" + r.Subresource

@@ -21,18 +21,22 @@ const module = "github.com/minosfleet/minosd"
 // of this list: nodes list and patch, pods list and delete, pods/eviction
 // create, poddisruptionbudgets list.
 var kubeCalls = map[string]string{
-	"(k8s.io/client-go/kubernetes.Interface).CoreV1":                                                "selects the core group; no request",
-	"(k8s.io/client-go/kubernetes.Interface).PolicyV1":                                              "selects the policy group; no request",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.NodesGetter).Nodes":                                 "selects Nodes; no request",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.PodsGetter).Pods":                                   "selects the Pods of a namespace (all); no request",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).List":                                "nodes list: finds the machine's node by its address",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).Patch":                               "WRITE nodes patch: spec.unschedulable only",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).List":                                 "pods list: the pods of the node",
-	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionsGetter).Evictions":                       "selects the evictions of a namespace; no request",
-	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict":                         "WRITE pods/eviction create: one pod, by its UID",
-	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).Delete":                               "WRITE pods delete: one pod a person picked past its budgets, by its UID",
-	"(k8s.io/client-go/kubernetes/typed/policy/v1.PodDisruptionBudgetsGetter).PodDisruptionBudgets": "selects the budgets of a namespace (all); no request",
-	"(k8s.io/client-go/kubernetes/typed/policy/v1.PodDisruptionBudgetInterface).List":               "poddisruptionbudgets list: the budgets that hold a drain",
+	"(k8s.io/client-go/kubernetes.Interface).CoreV1":                                                  "selects the core group; no request",
+	"(k8s.io/client-go/kubernetes.Interface).PolicyV1":                                                "selects the policy group; no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodesGetter).Nodes":                                   "selects Nodes; no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodsGetter).Pods":                                     "selects the Pods of a namespace (all); no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).List":                                  "nodes list: finds the machine's node by its address",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.NodeInterface).Patch":                                 "WRITE nodes patch: spec.unschedulable only",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).List":                                   "pods list: the pods of the node",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionsGetter).Evictions":                         "selects the evictions of a namespace; no request",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict":                           "WRITE pods/eviction create: one pod, by its UID",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).Delete":                                 "WRITE pods delete: one pod a person picked past its budgets, by its UID",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.PodDisruptionBudgetsGetter).PodDisruptionBudgets":   "selects the budgets of a namespace (all); no request",
+	"(k8s.io/client-go/kubernetes/typed/policy/v1.PodDisruptionBudgetInterface).List":                 "poddisruptionbudgets list: the budgets that hold a drain",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PersistentVolumesGetter).PersistentVolumes":           "selects PersistentVolumes; no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PersistentVolumeInterface).List":                      "persistentvolumes list: the volumes a node alone can mount",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PersistentVolumeClaimsGetter).PersistentVolumeClaims": "selects the claims of a namespace; no request",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PersistentVolumeClaimInterface).List":                 "persistentvolumeclaims list: the claims bound to such volumes",
 	// What runs upgrade requests asks before the agent says it does
 	// (ready.go): the client of the pod's account, the rights it has, the
 	// node its pod runs on.
@@ -172,11 +176,13 @@ var rightOf = map[string]string{
 	"(k8s.io/client-go/kubernetes/typed/policy/v1.EvictionExpansion).Evict":           "pods/eviction create",
 	"(k8s.io/client-go/kubernetes/typed/core/v1.PodInterface).Delete":                 "pods delete",
 	"(k8s.io/client-go/kubernetes/typed/policy/v1.PodDisruptionBudgetInterface).List": "poddisruptionbudgets list",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PersistentVolumeInterface).List":      "persistentvolumes list",
+	"(k8s.io/client-go/kubernetes/typed/core/v1.PersistentVolumeClaimInterface).List": "persistentvolumeclaims list",
 }
 
 // The manage mode's ClusterRole, as the template minosctl applies holds
-// it, grants every right of this package's requests, and on Nodes, Pods
-// and their eviction nothing more: one verb more is a right nothing uses,
+// it, grants every right of this package's requests, and on Nodes, Pods,
+// their eviction, budgets, volumes and claims nothing more: one verb more is a right nothing uses,
 // one fewer a request the cluster refuses. Its other rules are the
 // manifests sync's (internal/agent/msync), whose test holds the whole
 // ClusterRole to the two packages' rights.
@@ -228,7 +234,7 @@ func TestTheClusterRoleIsTheRightsOfTheCalls(t *testing.T) {
 				continue
 			}
 			for _, res := range r.Resources {
-				if res != "nodes" && res != "pods" && res != "pods/eviction" && res != "poddisruptionbudgets" {
+				if res != "nodes" && res != "pods" && res != "pods/eviction" && res != "poddisruptionbudgets" && res != "persistentvolumes" && res != "persistentvolumeclaims" {
 					continue
 				}
 				if len(r.ResourceNames) != 0 {

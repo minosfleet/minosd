@@ -64,6 +64,15 @@ var HoldRights = []authorizationv1.ResourceAttributes{
 	{Verb: "delete", Resource: "pods"},
 }
 
+// PinnedRights are the rights the reading of pinned pods uses, cluster-wide,
+// beside Rights: listing PersistentVolumes and PersistentVolumeClaims. An
+// agent whose account lacks one says the reading was refused
+// (ErrVolumesForbidden) and drains as before.
+var PinnedRights = []authorizationv1.ResourceAttributes{
+	{Verb: "list", Resource: "persistentvolumes"},
+	{Verb: "list", Resource: "persistentvolumeclaims"},
+}
+
 // Allowed asks the API server, by a SelfSubjectAccessReview of each of
 // Rights, whether the agent's account has them now: nil when it has every
 // one; ErrNoRight when one is denied or the API server refuses the
