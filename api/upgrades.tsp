@@ -385,8 +385,10 @@ model MachineDrainHolds {
 }
 
 /**
- * A pod a drain cannot move, as the cluster's agent read it: a claim of the pod is bound to a
- * volume whose required node affinity fits its node and no other node of the cluster. Drained, the
+ * A pod a drain cannot move, as the cluster's agent read it: a claim of the pod (not a generic
+ * ephemeral volume's) is bound to a volume whose required node affinity, matched on node labels,
+ * fits its node and no other node without a NoSchedule or NoExecute taint the pod does not
+ * tolerate. Drained, the
  * pod made again waits Pending until that node takes pods again; when a disruption budget counts
  * it, the budget then holds the drain of its other pods there. Names only.
  */
@@ -1629,11 +1631,13 @@ model UpgradeTargets {
 
   /**
    * The pods a drain cannot move, as the agent's last report read them; the same for every version.
-   * warn with podsPinned names them in pinnedPods; unknown with pinnedUnread when they are not known.
+   * warn with podsPinned names them in pinnedPods; warn with podsPinnedNotAll names those read when
+   * the reading was not whole; unknown with pinnedUnread when they are not known, and with
+   * pinnedDenied when the agent's account may not list volumes or claims.
    */
   volumes: UpgradeCheck;
 
-  /** With podsPinned: per machine, the pods (at most 32 each), in the order of the cluster's machines. */
+  /** With podsPinned or podsPinnedNotAll: per machine, the pods (at most 32 each), in the order of the cluster's machines. */
   @maxItems(256)
   pinnedPods?: MachinePinnedPods[];
 

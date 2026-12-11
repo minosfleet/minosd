@@ -77,6 +77,22 @@ func TestTheSnapshotsPinnedPodsReachTheVolumesCheck(t *testing.T) {
 	if m.Machine != stepMachine || len(m.Pods) != 1 || m.Pods[0].PodUid != heldUID || m.Pods[0].Claim != "js-nats-0" || m.Pods[0].ControllerName == nil || *m.Pods[0].ControllerName != "nats" {
 		t.Errorf("the pods: %+v", m)
 	}
+	// What the store keeps of a partial or refused reading reaches the
+	// check through the API read: some named and not all read, none named
+	// and not read, refused.
+	o.Pinned.Unread = true
+	if got := get(); got.Volumes.Reason != server.UpgradeCheckReasonPodsPinnedNotAll || got.PinnedPods == nil {
+		t.Errorf("a partial reading with pods: %+v", got.Volumes)
+	}
+	keep := o.Pinned.Machines
+	o.Pinned.Machines = nil
+	if got := get(); got.Volumes.Reason != server.UpgradeCheckReasonPinnedUnread {
+		t.Errorf("a partial reading with none: %+v", got.Volumes)
+	}
+	o.Pinned.Machines, o.Pinned.Unread, o.Pinned.Denied = keep, false, true
+	if got := get(); got.Volumes.Reason != server.UpgradeCheckReasonPinnedDenied {
+		t.Errorf("a refused reading: %+v", got.Volumes)
+	}
 }
 
 // A pinned pod the hub cannot read, or a problem of the whole reading,

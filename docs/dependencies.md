@@ -70,7 +70,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/ghodss/yaml`; `gopkg.in/yaml.v2` | v1.0.0; v2.4.0 | MIT; Apache-2.0, MIT | A: the machinery's patcher | **Unmaintained**: taken under the Talos exception |
 | `go.yaml.in/yaml/v4`; `v3` | v4.0.0; v3.0.6 | Apache-2.0, MIT | H, A; C | YAML organisation |
 | `k8s.io/client-go`, `api`, `apimachinery` | v0.37.2 | Apache-2.0 | A: its own Secrets and Lease | Kubernetes project |
-| `k8s.io/component-helpers` | v0.37.2 | Apache-2.0 | M: the scheduler's node-affinity match, to find volumes only one node can mount | Kubernetes project |
+| `k8s.io/component-helpers` | v0.37.2 | Apache-2.0 | M: the scheduler's volume node-affinity match and taint toleration check, to find pods only their node can run | Kubernetes project |
 | `github.com/pelletier/go-toml/v2` | v2.4.3 | MIT | M: one reviewed key of a CRI fragment | Used by containerd; **mostly one maintainer** |
 | `github.com/siderolabs/go-kubernetes` | v0.2.41 | MPL-2.0 | M: the manifests sync of `talosctl upgrade-k8s` | **One vendor**: same exception |
 | `github.com/fluxcd/pkg/ssa`, `fluxcd/cli-utils` | v0.77.0, v1.2.2 | Apache-2.0 | M: server-side apply, under go-kubernetes | Flux, CNCF graduated |
