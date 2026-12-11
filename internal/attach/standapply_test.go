@@ -250,17 +250,18 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	}
 
 	// holderOn waits for the rollout of the agent's Deployment to end and
-	// for the pod that holds the agent's Lease to run on the node of the
-	// address (any node for ""), then for a report after that. A holder on
-	// another node is deleted, so the pod that stands by takes over; the
-	// manage mode tolerates a cordon, so deleting is the only steer.
-	holderOn := func(what, addr string) {
+	// for the pod that holds the agent's Lease to run on any node but the
+	// one of the address avoid (any node for ""), then for a report after
+	// that. A holder on that node is deleted, so the pod that stands by
+	// takes over; the manage mode tolerates a cordon, so deleting is the
+	// only steer.
+	holderOn := func(what, avoid string) {
 		t.Helper()
 		deleted := 0
 		for deadline := time.Now().Add(10 * time.Minute); ; time.Sleep(3 * time.Second) {
 			if time.Now().After(deadline) {
-				t.Fatalf("%s: the agent's pod that holds the Lease does not run on %q within 10 minutes.\nThe pods and events:\n%s\nThe agent's log:\n%s",
-					what, addr, r.pods(), r.agentLog())
+				t.Fatalf("%s: the agent's pod that holds the Lease does not run off %q within 10 minutes.\nThe pods and events:\n%s\nThe agent's log:\n%s",
+					what, avoid, r.pods(), r.agentLog())
 			}
 			mustKubectl(t, a, nil, "--namespace", Namespace, "rollout", "status", "deployment/"+AgentName, "--timeout=300s")
 			holder := strings.TrimSpace(string(mustKubectl(t, a, nil, "get", "leases.coordination.k8s.io", AgentName, "--namespace", Namespace,
@@ -281,9 +282,9 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			if name == "" || running != 2 {
 				continue
 			}
-			if addr != "" && node != addr {
+			if avoid != "" && node == avoid {
 				if deleted++; deleted > 4 {
-					t.Fatalf("%s: the Lease stays off %s after %d deletes.\nThe pods and events:\n%s", what, addr, deleted-1, r.pods())
+					t.Fatalf("%s: the Lease stays on %s after %d deletes.\nThe pods and events:\n%s", what, avoid, deleted-1, r.pods())
 				}
 				t.Logf("%s: the agent's pod %s holds the Lease on %s; deleting it so the pod that stands by takes over", what, name, node)
 				mustKubectl(t, a, nil, "--namespace", Namespace, "delete", "pod", name, "--wait=true", "--timeout=120s")
@@ -715,10 +716,10 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		waitTainted("the control plane's taint set again", func(n int) bool { return n > 0 })
 	}
 
-	// 2. The worker cut off. The agent's pod that holds the Lease runs on
-	// the control plane: on the worker, the cut would take its link and its
-	// Lease, and the request would fail across a hand-over instead.
-	holderOn("the worker cut off", cp.Address)
+	// 2. The worker cut off. The agent's pod that holds the Lease runs off
+	// that worker: on it, the cut would take its link and its Lease, and
+	// the request would fail across a hand-over instead.
+	holderOn("the worker cut off", worker.Address)
 	mac, err := physicalAddress(ctx, a, worker.Address)
 	if err != nil {
 		t.Fatal(err)
