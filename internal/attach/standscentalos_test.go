@@ -51,7 +51,10 @@ type e2eScenTalosRun struct {
 	// plantBudget makes the budget watcher's first reading show the web
 	// Deployment below its budget; caught is then said to be caught.
 	plantBudget bool
-	caught      *string
+	// plantStale makes the view watcher's first reading show the hub's
+	// view of the cluster four minutes old.
+	plantStale bool
+	caught     *string
 }
 
 // scenWorkloads is the YAML of the workloads, with one volume bound to each
@@ -310,6 +313,38 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 		budgetLow   []string
 		budgetReads int
 	)
+	// The view watcher: while the hub says the agent is connected, its
+	// view of the cluster is never older than 3 minutes (the agent sends
+	// one every minute). Read at every reading of the request, beside the
+	// hub's restart.
+	var (
+		viewOld      []string
+		viewReads    int
+		viewOldest   time.Duration
+		notConnected int
+	)
+	readView := func() {
+		c := readCluster()
+		if c.Attachment.State != client.AttachmentStateConnected {
+			notConnected++
+			return
+		}
+		if c.Observed == nil {
+			viewOld = append(viewOld, fmt.Sprintf("+%s: connected with no view", time.Since(began).Round(time.Second)))
+			return
+		}
+		age := time.Since(c.Observed.ObservedAt)
+		if viewReads == 0 && r.plantStale {
+			age = 4 * time.Minute
+		}
+		viewReads++
+		if age > viewOldest {
+			viewOldest = age
+		}
+		if age > 3*time.Minute {
+			viewOld = append(viewOld, fmt.Sprintf("+%s: observed %s ago", time.Since(began).Round(time.Second), age.Round(time.Second)))
+		}
+	}
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watched := make(chan struct{})
 	go func() {
@@ -343,6 +378,7 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 			t.Fatalf("reading the request: %d", code)
 		}
 		ur = now
+		readView()
 		inStep := false
 		for _, m := range ur.Machines {
 			ended := ""
@@ -444,6 +480,13 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 		*r.caught = "the budget watcher"
 	}
 	budgetMu.Unlock()
+	t.Logf("the view watcher read the cluster %d times while connected (oldest view %s) and %d times not connected", viewReads, viewOldest.Round(time.Second), notConnected)
+	for _, old := range viewOld {
+		t.Errorf("the hub shows the agent connected and its view of the cluster older than 3 minutes: %s", old)
+	}
+	if r.plantStale && len(viewOld) > 0 && r.caught != nil && *r.caught == "" {
+		*r.caught = "the view watcher"
+	}
 	if ur.State != client.UpgradeDone {
 		t.Fatalf("the request ended %s: %s", ur.State, last)
 	}
