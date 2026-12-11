@@ -334,13 +334,13 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 			return
 		}
 		age := time.Since(c.Observed.ObservedAt)
+		if age > viewOldest {
+			viewOldest = age
+		}
 		if viewReads == 0 && r.plantStale {
 			age = 4 * time.Minute
 		}
 		viewReads++
-		if age > viewOldest {
-			viewOldest = age
-		}
 		if age > 3*time.Minute {
 			viewOld = append(viewOld, fmt.Sprintf("+%s: observed %s ago", time.Since(began).Round(time.Second), age.Round(time.Second)))
 		}
@@ -480,7 +480,7 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 		*r.caught = "the budget watcher"
 	}
 	budgetMu.Unlock()
-	t.Logf("the view watcher read the cluster %d times while connected (oldest view %s) and %d times not connected", viewReads, viewOldest.Round(time.Second), notConnected)
+	t.Logf("the view watcher read the cluster %d times while connected (the oldest real view %s) and %d times not connected", viewReads, viewOldest.Round(time.Second), notConnected)
 	for _, old := range viewOld {
 		t.Errorf("the hub shows the agent connected and its view of the cluster older than 3 minutes: %s", old)
 	}
