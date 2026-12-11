@@ -1607,7 +1607,7 @@ stand-e2e-drain:
 stand-wipe:
 	$(MAKE) stand-e2e E2E_WIPE=1 E2E_MINUTES=80
 
-stand-e2e: build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE)$(E2E_KUBE)$(E2E_SCEN_KUBE)$(E2E_SCEN_TALOS),agent-manage-image-build)
+stand-e2e: $(TALOSCTL_113) $(TALOSCTL_114) build agent-image-build $(if $(E2E_APPLY)$(E2E_UPGRADE)$(E2E_KUBE)$(E2E_SCEN_KUBE)$(E2E_SCEN_TALOS),agent-manage-image-build)
 	mkdir -p $(E2E_WORK)
 	CGO_ENABLED=0 go build -o $(E2E_WORK)/minosctl ./cmd/minosctl
 	go test -c -tags stand -o $(E2E_WORK)/attach.test ./internal/attach/
