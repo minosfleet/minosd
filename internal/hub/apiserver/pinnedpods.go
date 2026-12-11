@@ -27,6 +27,9 @@ type pinnedPods struct {
 	// Unread says that the agent could not read the volumes in that pass,
 	// or not all of them.
 	Unread bool `json:"unread,omitempty"`
+	// Denied says that the agent's account may not list what they are read
+	// from: minosctl manage on of this release gives the right.
+	Denied bool `json:"denied,omitempty"`
 	// Read says that the snapshot carried the mark that its pass read the
 	// volumes: an agent that sends none and no mark (an earlier build) has
 	// not said that no pod is pinned.
@@ -43,6 +46,9 @@ func PinnedOf(clusterID string, v View, order []string) pinnedPods {
 	for _, p := range v.Problems {
 		if p.GetWhat() == content.KindPinnedPod && (p.GetCode() != "too-many" || p.GetMachine() == "") {
 			out.Unread = true
+			if p.GetCode() == "permission-denied" && p.GetMachine() == "" {
+				out.Denied = true
+			}
 		}
 	}
 	by := map[string][]server.PinnedPod{}

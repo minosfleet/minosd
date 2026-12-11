@@ -86,10 +86,44 @@ func TestPinnedPodsTheHubCannotReadAreNotNonePinned(t *testing.T) {
 	for name, v := range map[string]View{
 		"no names": {Objects: []*linkv1alpha1.ObservedObject{ver, {Machine: stepMachine, Kind: content.KindPinnedPod}}},
 		"the cluster's reading": {Objects: []*linkv1alpha1.ObservedObject{ver},
-			Problems: []*linkv1alpha1.Problem{{What: content.KindPinnedPod, Code: "denied"}}},
+			Problems: []*linkv1alpha1.Problem{{What: content.KindPinnedPod, Code: "read-failed"}}},
 	} {
-		if p := PinnedOf("cl-1", v, []string{stepMachine}); !p.Unread || len(p.Machines) != 0 {
+		if p := PinnedOf("cl-1", v, []string{stepMachine}); !p.Unread || p.Denied || len(p.Machines) != 0 {
 			t.Errorf("%s: %+v", name, p)
 		}
+	}
+	// The account may not list volumes: said as such, so that the answer
+	// can name the way to the right.
+	denied := View{Objects: []*linkv1alpha1.ObservedObject{ver}, Problems: []*linkv1alpha1.Problem{{What: content.KindPinnedPod, Code: "permission-denied"}}}
+	if p := PinnedOf("cl-1", denied, []string{stepMachine}); !p.Unread || !p.Denied {
+		t.Errorf("denied: %+v", p)
+	}
+}
+
+// A snapshot of the current session with no mark that its pass read the
+// volumes (a manage agent of an earlier build) leaves the check unknown,
+// never "no pod pinned".
+func TestPinnedPodsWithoutTheReadMarkSayNothing(t *testing.T) {
+	f := newHeldFixture(t, true)
+	clear := func(s string) *linkv1alpha1.ObservedValue {
+		return &linkv1alpha1.ObservedValue{Form: &linkv1alpha1.ObservedValue_Clear{Clear: s}}
+	}
+	v := View{Objects: []*linkv1alpha1.ObservedObject{{Machine: stepMachine, Kind: content.KindVersion, Fields: []*linkv1alpha1.ObservedField{{Path: "tag", Value: clear("v1.14.5")}}}}}
+	o, _, err := ObservationOf(f.ctx, "cl-1", v, f.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Pinned.Epoch = f.epoch
+	f.write(func(q store.Queries) error {
+		_, err := WriteObservation(f.ctx, q, "cl-1", o, f.clock)
+		return err
+	})
+	f.s.versions = upgradetargets.Fixed{List: upgradetargets.List{Versions: []string{"v1.14.7"}, Source: server.TalosVersionSourceFile, ListedAt: f.clock}}
+	resp, err := f.s.GetUpgradeTargets(f.ctx, server.GetUpgradeTargetsRequestObject{ClusterId: "cl-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.(server.GetUpgradeTargets200JSONResponse); got.Volumes.Reason != server.UpgradeCheckReasonPinnedUnread {
+		t.Fatalf("no mark: %+v", got.Volumes)
 	}
 }

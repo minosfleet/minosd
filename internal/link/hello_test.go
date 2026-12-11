@@ -339,6 +339,20 @@ func TestHelloTellsNoPosition(t *testing.T) {
 	}
 }
 
+// The session says what this hub takes in a snapshot, so that an agent
+// sends nothing a hub of its own version would refuse and leaves nothing
+// out that it takes.
+func TestHelloSaysWhatTheHubTakes(t *testing.T) {
+	s := newStand(t)
+	a := s.attach("cl-1")
+	s.join(a)
+	resp, reason := s.hello(a.id, "s1")
+	sess := resp.GetSession()
+	if reason != "" || sess == nil || !sess.GetDrainHolds() || !sess.GetPinnedPods() || !sess.GetKernelAndBoot() || !sess.GetComponents() {
+		t.Fatalf("Hello: %v, refused %q", resp, reason)
+	}
+}
+
 // A request that is not in the form of a Hello is refused and changes
 // nothing.
 func TestAHelloThatIsNotOneChangesNothing(t *testing.T) {

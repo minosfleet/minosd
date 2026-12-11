@@ -34,7 +34,7 @@ at once with Talos's own redaction. From Kubernetes: its own Secrets,
 Lease and Deployment, and the Deployments and DaemonSets of `kube-system`
 as tables only. In the manage mode also: every Node, every Pod in every
 namespace as whole objects (environment values included, kept in memory
-only), and the objects and Secrets of `kube-system` that Talos's
+only), PersistentVolumes and PersistentVolumeClaims (likewise), and the objects and Secrets of `kube-system` that Talos's
 bootstrap manifests name.
 
 **What leaves the cluster**, only to the pinned hub: the snapshot
@@ -42,7 +42,7 @@ bootstrap manifests name.
 your intent as path states, never values, the machines' host names, the
 reports of apply and upgrade requests (steps and paths per machine), in
 the manage mode the names of pods disruption budgets hold with their
-budgets and counts, the
+budgets and counts, and of pods a drain cannot move with their claim, the
 agent's version, its certificate request and the join token. The Talos certificate, the machine
 configurations and the agent's keys never leave the pod. The agent
 listens on nothing and writes no file. What attach creates is listed in
@@ -243,14 +243,13 @@ the node untouched, then pauses the request on that machine with the pods
 and budgets named (`pausedFor: drainHeld`). A drain still held at its
 bound gives the node back and pauses the same way. On Continue you may
 pick pods of that machine to delete: the agent deletes exactly those, by
-UID, with their own grace period, and evicts the rest. Nothing is deleted
-unless someone picks it, and a pick counts for that retry only: if the
-drain is held again, or another agent pod takes the request over, it
-pauses again and asks anew. In a batch of workers the pause comes once
-every machine of the batch has ended or is held, and you may pick pods on
-each held machine in one Continue. Such a pause says since when and rings
-the bell once; it has no time bound. The wizard's Checks step shows the
-pods budgets hold now, from the agent's last report. An agent installed by an earlier `minosctl
+UID, with their own grace period, and evicts the rest. A pick counts for
+that retry only. In a batch of workers the pause comes once every machine
+of the batch has ended or is held; one Continue may pick pods on each. Such a pause says since when, rings
+the bell once and has no time bound. The wizard's Checks step shows the
+pods budgets hold now and the pods whose
+volume only their node can mount: drained, they wait Pending until it is
+back. Without a drain they stay in place. An agent installed by an earlier `minosctl
 manage on` lacks the rights for this (run it again) and ends such a
 machine `drainBlocked`. The only schedulable node
 is never drained. A node cordoned before stays cordoned. When the agent

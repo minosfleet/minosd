@@ -4855,6 +4855,8 @@ export const UpgradeCheckReason = {
   UpgradeCheckReasonNoPinnedPods: 'noPinnedPods',
   UpgradeCheckReasonPodsPinned: 'podsPinned',
   UpgradeCheckReasonPinnedUnread: 'pinnedUnread',
+  UpgradeCheckReasonPinnedDenied: 'pinnedDenied',
+  UpgradeCheckReasonPodsPinnedNotAll: 'podsPinnedNotAll',
 } as const;
 
 /**

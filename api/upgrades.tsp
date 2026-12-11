@@ -1322,7 +1322,9 @@ enum UpgradeCheckResult {
     "UpgradeCheckReasonBudgetsUnread",
     "UpgradeCheckReasonNoPinnedPods",
     "UpgradeCheckReasonPodsPinned",
-    "UpgradeCheckReasonPinnedUnread"
+    "UpgradeCheckReasonPinnedUnread",
+    "UpgradeCheckReasonPinnedDenied",
+    "UpgradeCheckReasonPodsPinnedNotAll"
   ]
 )
 enum UpgradeCheckReason {
@@ -1451,17 +1453,25 @@ enum UpgradeCheckReason {
   /**
    * volumes: pods use volumes only their node can mount (pinnedPods names them). A drain of such a
    * machine evicts them, and they wait Pending until the node is back; a budget that counts them
-   * may then hold the drain. A request without a drain leaves them in place: they restart with the
-   * machine. machines says how many machines.
+   * may then hold the drain. A request without a drain leaves them in place. machines says how many
+   * machines.
    */
   podsPinned,
 
   /**
    * volumes: not known: the cluster's agent does not report them (an observe agent, or one of an
-   * earlier release), its account may not list volumes and claims (`minosctl manage on` again
-   * gives the right), its last reading failed, or the view is of an earlier session of the agent.
+   * earlier release), its last reading failed, or the view is of an earlier session of the agent.
    */
   pinnedUnread,
+
+  /** volumes: not known: the agent's account may not list volumes and claims; `minosctl manage on` of this release gives the right. */
+  pinnedDenied,
+
+  /**
+   * volumes: as podsPinned for the machines pinnedPods names, from a reading that was not whole:
+   * other machines may have such pods too.
+   */
+  podsPinnedNotAll,
 }
 
 /** One check of an upgrade target. */

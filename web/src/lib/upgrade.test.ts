@@ -14,6 +14,7 @@ import {
   checkSays,
   checksLine,
   checkWords,
+  volumesWords,
   byMinor,
   clusterBlock,
   controlPlanesLeftOut,
@@ -53,6 +54,21 @@ const target = (over: Partial<UpgradeTarget["checks"]> = {}, rest: Partial<Upgra
 
 const machine = (id: string, host: string, role: "controlplane" | "worker", talos = "v1.14.5", kubelet = "v1.36.3"): Machine => ({
   id, clusterId: "cl-a", hostname: host, role, stage: "running", ready: true, addresses: [`10.0.0.${id.slice(3)}`], lastSeenAt: "2026-12-04T00:00:00Z", versions: { talos, kubelet, extensions: [] },
+});
+
+describe("the volumes check", () => {
+  it("says what a drain does to pinned pods, by kind, may-hold not holds, and whether the list is whole", () => {
+    const talos = volumesWords({ result: "warn", reason: "podsPinned", machines: 1 }, false);
+    expect(talos).toContain("may then hold the drain");
+    expect(talos).toContain("restart with the machine");
+    const kube = volumesWords({ result: "warn", reason: "podsPinned", machines: 2 }, true);
+    expect(kube).toContain("Pods on 2 machines");
+    expect(kube).toContain("while the kubelet restarts");
+    expect(kube).not.toContain("restart with the machine");
+    expect(volumesWords({ result: "warn", reason: "podsPinnedNotAll", machines: 1 }, false)).toContain("others may have such pods too");
+    expect(volumesWords({ result: "unknown", reason: "pinnedDenied" }, false)).toContain("minosctl manage on");
+    expect(volumesWords({ result: "unknown", reason: "pinnedUnread" }, false)).not.toContain("minosctl manage on");
+  });
 });
 
 describe("the words of each closed list", () => {

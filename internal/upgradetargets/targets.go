@@ -69,14 +69,18 @@ type Cluster struct {
 	// a report; PinnedUnread that its last reading failed or was not whole.
 	// Pinned are the machines with such a pod, in the order of the
 	// cluster's machines.
-	PinnedReported, PinnedUnread bool
-	Pinned                       []server.MachinePinnedPods
+	// PinnedDenied says that the reading failed because the agent's
+	// account may not list volumes and claims.
+	PinnedReported, PinnedUnread, PinnedDenied bool
+	Pinned                                     []server.MachinePinnedPods
 }
 
 // VolumesCheck is the volumes check of an answer: the pods a drain cannot
 // move, because a volume of theirs only their node can mount.
 func VolumesCheck(c Cluster) (server.UpgradeCheck, *[]server.MachinePinnedPods) {
 	switch {
+	case c.PinnedReported && c.PinnedDenied:
+		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonPinnedDenied), nil
 	case !c.PinnedReported || (c.PinnedUnread && len(c.Pinned) == 0):
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonPinnedUnread), nil
 	case !c.ViewCurrent:
@@ -89,6 +93,11 @@ func VolumesCheck(c Cluster) (server.UpgradeCheck, *[]server.MachinePinnedPods) 
 		pinned = pinned[:MaxHeldMachines]
 	}
 	pinned = slices.Clone(pinned)
+	if c.PinnedUnread {
+		// What a reading that was not whole found: other machines may
+		// have such pods too, and the answer says so.
+		return counted(server.UpgradeCheckWarn, server.UpgradeCheckReasonPodsPinnedNotAll, len(c.Pinned)), &pinned
+	}
 	return counted(server.UpgradeCheckWarn, server.UpgradeCheckReasonPodsPinned, len(c.Pinned)), &pinned
 }
 

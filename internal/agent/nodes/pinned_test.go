@@ -82,10 +82,18 @@ func TestAPodIsPinnedOnlyWhenItsVolumeFitsItsNodeAlone(t *testing.T) {
 	going.DeletionTimestamp = &now
 	eph := pod("db", "cache-0", "w2", sts)
 	eph.Spec.Volumes = []corev1.Volume{{Name: "scratch", VolumeSource: corev1.VolumeSource{Ephemeral: &corev1.EphemeralVolumeSource{}}}}
+	cp := labelled("cp1", "10.0.1.21", map[string]string{"zone": "c"})
+	cp.Spec.Taints = []corev1.Taint{{Key: "node-role.kubernetes.io/control-plane", Effect: corev1.TaintEffectNoSchedule}}
+	tolerant := withClaim(pod("kv", "kv-1", "w3", ctrl("StatefulSet", "apps/v1", "kv")), "data-kv-1")
+	tolerant.Spec.Tolerations = []corev1.Toleration{{Key: "node-role.kubernetes.io/control-plane", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule}}
+	byField := volume("pv-field", "kv", "data-kv-2", "")
+	byField.Spec.NodeAffinity = &corev1.VolumeNodeAffinity{Required: &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{{
+		MatchFields: []corev1.NodeSelectorRequirement{{Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{"w1"}}},
+	}}}}
 	c := newCluster(t,
 		labelled("w1", "10.0.1.11", map[string]string{"zone": "a", "local.io/node": "disk-1"}),
 		labelled("w2", "10.0.1.12", map[string]string{"zone": "a", "local.io/node": "disk-2"}),
-		labelled("w3", "10.0.1.13", map[string]string{"zone": "b"}),
+		labelled("w3", "10.0.1.13", map[string]string{"zone": "c"}),
 		// local-path's default key: pinned to w1.
 		volume("pv-nats-0", "nats", "js-nats-0", "kubernetes.io/hostname", "w1"),
 		claim("nats", "js-nats-0", "pv-nats-0"),
@@ -126,15 +134,35 @@ func TestAPodIsPinnedOnlyWhenItsVolumeFitsItsNodeAlone(t *testing.T) {
 		volume("pv-going", "db", "pg-going", "kubernetes.io/hostname", "w1"),
 		claim("db", "pg-going", "pv-going"),
 		going,
-		// A generic ephemeral volume: its claim is the pod's name and the
-		// volume's.
+		// A generic ephemeral volume: its claim goes with the pod, and the
+		// pod made again gets a new one, which may bind anywhere.
 		volume("pv-eph", "db", "cache-0-scratch", "kubernetes.io/hostname", "w2"),
 		claim("db", "cache-0-scratch", "pv-eph"),
 		eph,
+		// A zone whose other node is a control plane that keeps pods off:
+		// the pod can go nowhere else. One that tolerates the taint can.
+		cp,
+		volume("pv-zone-c", "kv", "data-kv-0", "zone", "c"),
+		claim("kv", "data-kv-0", "pv-zone-c"),
+		withClaim(pod("kv", "kv-0", "w3", ctrl("StatefulSet", "apps/v1", "kv")), "data-kv-0"),
+		volume("pv-zone-c-2", "kv", "data-kv-1", "zone", "c"),
+		claim("kv", "data-kv-1", "pv-zone-c-2"),
+		tolerant,
+		// matchFields is no part of a volume's match (the scheduler and
+		// the kubelet match labels only): it fits every node.
+		byField,
+		claim("kv", "data-kv-2", "pv-field"),
+		withClaim(pod("kv", "kv-2", "w1", ctrl("StatefulSet", "apps/v1", "kv")), "data-kv-2"),
+		// Two volumes name one claim: the claim's own volume decides.
+		volume("pv-a", "kv", "data-kv-3", "kubernetes.io/hostname", "w2"),
+		volume("pv-b", "kv", "data-kv-3", "kubernetes.io/hostname", "w1"),
+		claim("kv", "data-kv-3", "pv-a"),
+		withClaim(pod("kv", "kv-3", "w2", ctrl("StatefulSet", "apps/v1", "kv")), "data-kv-3"),
 	)
 	got := pinsText(t, newNodes(t, c))
 	want := "[10.0.1.11]: nats/nats-0(js-nats-0,StatefulSet nats) nats/nats-1(js-nats-1,StatefulSet nats)\n" +
-		"[10.0.1.12]: db/cache-0(cache-0-scratch,StatefulSet nats)\n"
+		"[10.0.1.12]: kv/kv-3(data-kv-3,StatefulSet kv)\n" +
+		"[10.0.1.13]: kv/kv-0(data-kv-0,StatefulSet kv)\n"
 	if got != want {
 		t.Fatalf("pinned pods:\n%s\nwant:\n%s", got, want)
 	}

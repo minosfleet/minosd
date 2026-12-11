@@ -11967,6 +11967,8 @@ components:
         - noPinnedPods
         - podsPinned
         - pinnedUnread
+        - pinnedDenied
+        - podsPinnedNotAll
       description: 'Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.'
       x-enum-varnames:
         - UpgradeCheckReasonSupported
@@ -12001,6 +12003,8 @@ components:
         - UpgradeCheckReasonNoPinnedPods
         - UpgradeCheckReasonPodsPinned
         - UpgradeCheckReasonPinnedUnread
+        - UpgradeCheckReasonPinnedDenied
+        - UpgradeCheckReasonPodsPinnedNotAll
     UpgradeCheckResult:
       type: string
       enum:
