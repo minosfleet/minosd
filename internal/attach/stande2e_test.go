@@ -98,6 +98,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -778,6 +779,7 @@ func (h *e2eHub) call(method, path string, session *http.Cookie, body, out any) 
 		h.t.Fatalf("%s %s: the answer cannot be read", method, path)
 	}
 	if out != nil && resp.StatusCode < 300 {
+		freshTarget(out)
 		if err := json.Unmarshal(raw, out); err != nil {
 			h.t.Fatalf("%s %s: the answer (%d) is not the JSON of the contract", method, path, resp.StatusCode)
 		}
@@ -1728,5 +1730,14 @@ func standEndToEnd(t *testing.T, a *Access, plant string, faults, wipe, apply, u
 	}
 	if code := hub.call(http.MethodGet, "/api/v1alpha1/clusters/"+cluster.Id, nil, nil, nil); code != http.StatusNotFound {
 		t.Errorf("reading the deleted cluster: %d, want 404", code)
+	}
+}
+
+// freshTarget zeroes what out points to: json.Unmarshal leaves every field
+// the answer does not name as it was, so a value read again in a loop
+// would keep an earlier answer's reason or holds.
+func freshTarget(out any) {
+	if v := reflect.ValueOf(out); v.Kind() == reflect.Pointer && !v.IsNil() {
+		v.Elem().SetZero()
 	}
 }
