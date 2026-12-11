@@ -36,6 +36,7 @@ import {
   checkSays,
   checksLine,
   checkWords,
+  volumesWords,
   clusterBlock,
   DRAIN_MINUTES,
   failing,
@@ -446,7 +447,7 @@ function Checks({ t, all, c, h, names, again, back, next }: { t: UpgradeTarget; 
             <tr>
               <td className={`res ${checking ? "run" : resultMark(all.volumes.result)[1]}`}>{checking ? "CHECKING" : resultMark(all.volumes.result)[0]}</td>
               <th scope="row">Volumes on one node</th>
-              <td className="wrap">{checkWords(all.volumes, t.version)}</td>
+              <td className="wrap">{volumesWords(all.volumes, kind === "kubernetes")}</td>
             </tr>
           )}
           {!checking && (all.pinnedPods?.length ?? 0) > 0 && (

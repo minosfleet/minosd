@@ -103,7 +103,9 @@ newer than its own. It also holds the ClusterRole and ClusterRoleBinding
 by eviction and uncordon the nodes of an upgrade (list and patch of
 Nodes, list of Pods, create of `pods/eviction`), read the disruption
 budgets that hold a drain and delete the pods a person picks past them
-(list of PodDisruptionBudgets, delete of Pods), and write ClusterRoles
+(list of PodDisruptionBudgets, delete of Pods), find the pods a drain
+could not move because their volume only their node can mount (list of
+PersistentVolumes and PersistentVolumeClaims), and write ClusterRoles
 and ClusterRoleBindings (with escalate and bind) and CRDs; and the Role
 and RoleBinding `minosd-agent-manage` in `kube-system`, which let it write
 ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets

@@ -91,6 +91,8 @@ type scripted struct {
 	kernelAndBoot bool
 	// drainHolds is what the session says of the holds in a snapshot.
 	drainHolds bool
+	// pinnedPods is what the session says of the pinned pods.
+	pinnedPods bool
 	sentPaths  map[string]int
 	// etcdFields counts the fields of etcd statuses sent, by path.
 	etcdFields map[string]int
@@ -287,7 +289,7 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 		}
 	}
 	s.epoch++
-	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, DrainHolds: s.drainHolds, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
+	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, DrainHolds: s.drainHolds, PinnedPods: s.pinnedPods, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
 		UpgradeRequests: s.upgradeRequests && h.Upgrades}, nil
 }
 

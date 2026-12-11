@@ -37,7 +37,13 @@
 # a drain the request pauses on that machine with the held pods named, and
 # the agent deletes a pod only when a person picked
 # it at that pause, only on that machine's node, by its UID, with its own
-# grace period. Without a pick it deletes no pod.
+# grace period. Without a pick it deletes no pod. It also lets the agent
+# list PersistentVolumes and PersistentVolumeClaims (whole objects are read
+# into the agent's memory for a pass): with each report the agent sends
+# the names of the pods whose claim is bound to a volume only their node
+# can mount, with the pod's UID, the claim's name and the pods'
+# controllers (nothing else of a volume, a claim or a pod leaves), so that
+# the hub can say before an upgrade which pods a drain could not move.
 #
 # The agent ends a Kubernetes upgrade request as talosctl upgrade-k8s
 # ends: it applies the bootstrap manifests Talos renders (kube-proxy,

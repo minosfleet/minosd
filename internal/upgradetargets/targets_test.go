@@ -256,13 +256,14 @@ func TestVolumesCheck(t *testing.T) {
 		{"old view", Cluster{PinnedReported: true, Pinned: pinned}, server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent},
 		{"none", Cluster{ViewCurrent: true, PinnedReported: true}, server.UpgradeCheckPass, server.UpgradeCheckReasonNoPinnedPods},
 		{"pinned", Cluster{ViewCurrent: true, PinnedReported: true, Pinned: pinned}, server.UpgradeCheckWarn, server.UpgradeCheckReasonPodsPinned},
-		{"partly read", Cluster{ViewCurrent: true, PinnedReported: true, PinnedUnread: true, Pinned: pinned}, server.UpgradeCheckWarn, server.UpgradeCheckReasonPodsPinned},
+		{"partly read", Cluster{ViewCurrent: true, PinnedReported: true, PinnedUnread: true, Pinned: pinned}, server.UpgradeCheckWarn, server.UpgradeCheckReasonPodsPinnedNotAll},
+		{"denied", Cluster{ViewCurrent: true, PinnedReported: true, PinnedUnread: true, PinnedDenied: true}, server.UpgradeCheckUnknown, server.UpgradeCheckReasonPinnedDenied},
 	} {
 		for kind, a := range map[string]server.UpgradeTargets{"talos": Answer("cl-1", List{}, tc.c), "kubernetes": KubernetesAnswer("cl-1", List{}, tc.c)} {
 			if a.Volumes.Result != tc.result || a.Volumes.Reason != tc.reason {
 				t.Errorf("%s, %s: %+v", tc.name, kind, a.Volumes)
 			}
-			if tc.reason == server.UpgradeCheckReasonPodsPinned {
+			if tc.reason == server.UpgradeCheckReasonPodsPinned || tc.reason == server.UpgradeCheckReasonPodsPinnedNotAll {
 				if a.PinnedPods == nil || len(*a.PinnedPods) != 1 || a.Volumes.Machines == nil || *a.Volumes.Machines != 1 {
 					t.Errorf("%s, %s: %+v %+v", tc.name, kind, a.PinnedPods, a.Volumes)
 				}

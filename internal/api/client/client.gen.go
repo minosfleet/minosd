@@ -2634,8 +2634,10 @@ const (
 	UpgradeCheckReasonNotSupported                 UpgradeCheckReason = "notSupported"
 	UpgradeCheckReasonNothingOpen                  UpgradeCheckReason = "nothingOpen"
 	UpgradeCheckReasonOneControlPlane              UpgradeCheckReason = "oneControlPlane"
+	UpgradeCheckReasonPinnedDenied                 UpgradeCheckReason = "pinnedDenied"
 	UpgradeCheckReasonPinnedUnread                 UpgradeCheckReason = "pinnedUnread"
 	UpgradeCheckReasonPodsPinned                   UpgradeCheckReason = "podsPinned"
+	UpgradeCheckReasonPodsPinnedNotAll             UpgradeCheckReason = "podsPinnedNotAll"
 	UpgradeCheckReasonRunsUpgrades                 UpgradeCheckReason = "runsUpgrades"
 	UpgradeCheckReasonSkipsMinor                   UpgradeCheckReason = "skipsMinor"
 	UpgradeCheckReasonSupported                    UpgradeCheckReason = "supported"
@@ -2693,9 +2695,13 @@ func (e UpgradeCheckReason) Valid() bool {
 		return true
 	case UpgradeCheckReasonOneControlPlane:
 		return true
+	case UpgradeCheckReasonPinnedDenied:
+		return true
 	case UpgradeCheckReasonPinnedUnread:
 		return true
 	case UpgradeCheckReasonPodsPinned:
+		return true
+	case UpgradeCheckReasonPodsPinnedNotAll:
 		return true
 	case UpgradeCheckReasonRunsUpgrades:
 		return true

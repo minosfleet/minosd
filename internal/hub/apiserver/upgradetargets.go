@@ -179,7 +179,7 @@ func (s *Server) targetsCluster(ctx context.Context, q store.Queries, clusterID 
 		// Pinned pods count only of the session that runs the upgrades: a
 		// manage agent's, which reads them when its hub takes them.
 		if cc.Pinned != nil && (cc.Pinned.Read || cc.Pinned.Unread) && cc.Pinned.Epoch != 0 && c.RunsUpgrades && cc.Pinned.Epoch == row.AgentUpgradesEpoch {
-			c.PinnedReported, c.PinnedUnread, c.Pinned = true, cc.Pinned.Unread, cc.Pinned.Machines
+			c.PinnedReported, c.PinnedUnread, c.PinnedDenied, c.Pinned = true, cc.Pinned.Unread, cc.Pinned.Denied, cc.Pinned.Machines
 		}
 	}
 	return c, true, nil

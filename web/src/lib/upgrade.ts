@@ -253,11 +253,34 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
     case "budgetsUnread":
       return "Not known before the run: an agent of this release checks them before each machine and pauses on a hold.";
     case "noPinnedPods":
+    case "podsPinned":
+    case "podsPinnedNotAll":
+    case "pinnedDenied":
+    case "pinnedUnread":
+      return volumesWords(c, false);
+    default:
+      return `The hub says ${String(c.reason)}.`;
+  }
+}
+
+/** The volumes check in words; kubernetes: an upgrade of kind kubernetes, where no machine reboots. */
+export function volumesWords(c: UpgradeCheck, kubernetes: boolean): string {
+  const n = c.machines ?? 0;
+  const stay = kubernetes ? "they stay in place while the kubelet restarts." : "they stay in place and restart with the machine.";
+  const pinned = `use a volume only their node can mount. A drain evicts them and they wait, Pending, until that node is back; a budget that counts them may then hold the drain. Without a drain (Options) ${stay}`;
+  switch (c.reason) {
+    case "noPinnedPods":
       return "No pod uses a volume only its node can mount.";
     case "podsPinned":
-      return `Pods on ${plural(n, "machine")} use a volume only their node can mount. A drain evicts them and they wait, Pending, until that node is back; a budget that counts them then holds the drain. Without a drain (Options) they stay in place and restart with the machine.`;
+      return `Pods on ${plural(n, "machine")} ${pinned}`;
+    case "podsPinnedNotAll":
+      return `Pods on ${plural(n, "machine")} ${pinned} The agent could not read every machine: others may have such pods too.`;
+    case "pinnedDenied":
+      return "Not known: the agent may not list volumes. minosctl manage on with this release gives it the right.";
     case "pinnedUnread":
-      return "Not known: the agent did not read volumes. minosctl manage on with this release gives it the right.";
+      return "Not known: the agent did not report volumes.";
+    case "viewNotCurrent":
+      return checkWords(c, "");
     default:
       return `The hub says ${String(c.reason)}.`;
   }

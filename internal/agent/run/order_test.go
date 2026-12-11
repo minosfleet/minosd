@@ -496,3 +496,49 @@ func TestTheAgentSendsHoldsOnlyWhenTheSessionTakesThemAndTheHelloSaidIt(t *testi
 		mu.Unlock()
 	}
 }
+
+// Pinned pods go only to a hub whose session takes them, and only from a
+// session that runs upgrades; a pass that would not send them does not
+// read them.
+func TestTheAgentSendsPinnedPodsOnlyWhenTheSessionTakesThem(t *testing.T) {
+	clear := func(s string) observe.Value { return observe.Value{Kind: observe.KindClear, Clear: s} }
+	read := observe.Snapshot{KeyGen: "k1",
+		Objects: []observe.Object{
+			{Machine: "10.0.0.1", Kind: observe.KindVersion, Fields: []observe.Field{{Path: "tag", Value: clear("v1.14.5")}}},
+			{Machine: "10.0.0.1", Kind: observe.KindPinnedPod, Name: clear("0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01")},
+			{Kind: observe.KindPinnedPodsRead},
+		},
+	}
+	for _, tc := range []struct{ takes, upgrades bool }{{false, true}, {true, false}, {true, true}} {
+		link := &scripted{has: true, applyRequests: true, upgradeRequests: tc.upgrades, pinnedPods: tc.takes}
+		f := newFixture(t, link)
+		managing(f, newEngine())
+		f.agent.cfg.Upgrade = &upgrader{}
+		var mu sync.Mutex
+		skipped := map[bool]int{}
+		f.agent.cfg.Collect = func(ctx context.Context) (observe.Snapshot, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			skipped[observe.PinnedPodsSkipped(ctx)]++
+			return read, nil
+		}
+		f.start()
+		f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
+		f.end()
+		link.mu.Lock()
+		kinds := link.sentKinds
+		link.mu.Unlock()
+		if kinds[observe.KindVersion] == 0 {
+			t.Fatalf("%+v: nothing was sent: %v", tc, kinds)
+		}
+		want := tc.takes && tc.upgrades
+		if sent := kinds[observe.KindPinnedPod] > 0 || kinds[observe.KindPinnedPodsRead] > 0; sent != want {
+			t.Errorf("%+v: pinned pods sent %v, want %v", tc, sent, want)
+		}
+		mu.Lock()
+		if skipped[want] != 0 || skipped[!want] == 0 {
+			t.Errorf("%+v: passes that read the pinned pods or skipped them: %v", tc, skipped)
+		}
+		mu.Unlock()
+	}
+}
