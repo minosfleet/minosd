@@ -84,22 +84,19 @@ the cluster.
 the observe image and checks that the rights are gone. It needs no hub,
 only the image's registry or `--trust-agent-image`.
 By hand it is one command, with the `manage-off.yaml` that `minosctl
-attach --agent-manage-image` writes. An attach by the console's link,
-one without that flag, and one of an earlier release have no such file:
-take the four commands of [attach](attach.md#the-manage-modes-rights) instead.
+attach --agent-manage-image` writes (the console's command lacks the
+flag; else see [the four commands](attach.md#the-manage-modes-rights)):
 
 ```sh
 kubectl --kubeconfig FILE --context NAME apply --server-side \
   --field-manager=minosctl --force-conflicts -f manage-off.yaml
 ```
 
-It empties the six objects (no rule, no subject: they grant nothing),
-then rolls the agent to the observe image; watch `kubectl rollout status`.
-The objects stay, empty, until `manage off`, `manage on` or detach takes
-them. Forced, it also takes over one of those names that is not attach's:
-look at the file's first lines. The file belongs to its release: write it
-again after an upgrade. Applying `agent.yaml` alone leaves the rights
-bound. Detach removes the six objects too.
+It empties the six objects and rolls the agent to the observe image.
+They stay, empty, until `manage off`, `manage on` or detach. Read the
+file's first lines: forced, it takes over a same-named object that is
+not attach's, and it belongs to its release.
+Detach removes the six objects too.
 
 ## The intent
 

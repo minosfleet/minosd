@@ -15,16 +15,18 @@
 # deployment/minosd-agent); the manage pods go only when it ends.
 #
 # --force-conflicts lets this apply win over other writers of the same
-# fields (the agent's own update writes its image). It also takes over an
+# fields (kubectl set image, kubectl rollout undo, an edit). It also takes over an
 # object of these names that is not attach's (without the label
 # app.kubernetes.io/managed-by=minosctl): it is marked and emptied, and
 # manage off and detach then delete it. Look first:
 #
 #   kubectl get clusterrole,clusterrolebinding minosd-agent-manage --show-labels
 #   kubectl -n kube-system get role,rolebinding minosd-agent-manage --show-labels
+#   kubectl -n minosd-system get role,rolebinding minosd-agent-manage --show-labels
 #
 # This file belongs to the minosctl that wrote it: after an upgrade of
-# minosd, write it again with that release's minosctl attach, so that it
+# minosd, write it again with that release's minosctl attach, without
+# --apply (attach --apply refuses a cluster in the manage mode), so that it
 # names every object the manage mode of that release creates.
 #
 # kubectl apply cannot delete, so the six objects stay, empty, until

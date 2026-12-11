@@ -195,7 +195,11 @@ func TestAttachAgainAfterManageOffGoesAhead(t *testing.T) {
 		was := o.Body[c.field]
 		o.Body[c.field] = []any{map[string]any{"kind": "ServiceAccount", "name": AgentName, "namespace": Namespace, "verbs": []any{"get"}}}
 		out, err := applyAgain(t, f, a, m)
-		if err == nil || !strings.Contains(err.Error(), c.kind+".rbac.authorization.k8s.io ") || !strings.Contains(err.Error(), "is in the cluster") {
+		ref := c.kind + ".rbac.authorization.k8s.io " + ManageRBAC
+		if c.ns != "" {
+			ref = c.kind + ".rbac.authorization.k8s.io " + c.ns + "/" + ManageRBAC
+		}
+		if err == nil || !strings.Contains(err.Error(), ref+" is in the cluster") {
 			t.Errorf("attach again over a %s %q that grants: %v\n%s", c.kind, c.ns, err, out)
 		}
 		o.Body[c.field] = was
