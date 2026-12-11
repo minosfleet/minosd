@@ -43,7 +43,8 @@ owner's `talosctl reboot --drain` fail.
 
 Later: 2026-12-11. A pod that gave the Lease up because its Deployment no
 longer ran the manage mode reads the Deployment every 30 s and serves again
-once it runs the manage mode again. Switching the mode off and back on
+once it runs the manage mode again (the mode alone, as at a pod's start).
+Switching the mode off and back on
 before the rollout ended left the same template on both pods, which had
 both given up, and nothing replaced them: the agent stopped reporting. A
-pod that made an agent update still gives up for good.
+pod that made an agent update, or may have, still gives up for good.

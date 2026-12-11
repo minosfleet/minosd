@@ -13,15 +13,16 @@ const templateEvery = 30 * time.Second
 // templateRead bounds one read of the agent's own Deployment.
 const templateRead = 10 * time.Second
 
-// The reasons a process gives the Lease up for good.
+// The reasons a process gives the Lease up: for good after an agent update;
+// for the mode, until its Deployment runs the manage mode again (Rejoin).
 const (
 	retiredMode    = "its Deployment no longer runs the manage mode"
 	retiredUpdated = "it took an agent update and its pod is being replaced"
 )
 
-// Retired reports whether this process has given up acting for good: the
-// Lease's holder then gives the Lease up and takes it no more, so that a
-// pod of the Deployment's current template serves. It is read after Run
+// Retired reports whether this process has given up acting: the Lease's
+// holder then gives the Lease up and takes it no more while Rejoin says
+// no, so that a pod of the Deployment's current template serves. It is read after Run
 // has returned.
 func (a *Agent) Retired() bool {
 	a.mu.Lock()
@@ -65,22 +66,27 @@ func (a *Agent) retire(why string) {
 	if !first {
 		return
 	}
+	if why == retiredMode {
+		a.say(slog.LevelWarn, StateWaiting, "this pod serves no more and gives the agent's Lease up, so that a pod of the Deployment's current template takes it; it waits to be replaced, and serves again if its Deployment runs the manage mode again first", "why", why)
+		return
+	}
 	a.say(slog.LevelWarn, StateWaiting, "this pod serves no more and gives the agent's Lease up for good, so that a pod of the Deployment's current template takes it; it waits to be replaced", "why", why)
 }
 
 // Rejoin is asked while this process is retired (kube.Holder's Rejoin):
 // a process that retired because its Deployment no longer ran the manage
-// mode serves again once the Deployment runs it again. The owner may
-// switch the mode off and back on before the rollout replaced this pod;
-// its template is then the Deployment's own again and nothing would
-// replace it. A process that took an agent update never serves again: its
-// pod is being replaced. A Deployment that cannot be read decides
-// nothing.
+// mode serves again once the Deployment runs it again: the same check a
+// pod makes at its start, the mode alone. The owner may switch the mode
+// off and back on before the rollout replaced this pod; the template may
+// then be this pod's own again, and nothing would replace it. A process
+// that took an agent update (or may have) never serves again, whatever
+// reason it retired for: its pod is being replaced. A Deployment that
+// cannot be read decides nothing.
 func (a *Agent) Rejoin(ctx context.Context) bool {
 	a.mu.Lock()
 	why := a.retired
 	a.mu.Unlock()
-	if why != retiredMode || !a.manage() || a.cfg.Template == nil {
+	if why != retiredMode || a.updated || !a.manage() || a.cfg.Template == nil {
 		return false
 	}
 	rctx, cancel := context.WithTimeout(ctx, templateRead)

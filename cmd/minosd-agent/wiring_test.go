@@ -207,3 +207,35 @@ func TestTheLearnerFollowsTheAgent(t *testing.T) {
 		t.Fatal("the learner reads on while the agent has stopped")
 	}
 }
+
+// The Lease's holder is told what the agent says of itself: whether it
+// retired, whether it may serve again, whether it yielded. Without Rejoin a
+// pod retired by a mode switched off and back on would never serve again.
+func TestTheLeaseHolderAsksTheAgent(t *testing.T) {
+	want := map[string]string{"Retired": "agent.Retired", "Rejoin": "agent.Rejoin", "Yielded": "agent.Yielded"}
+	found := 0
+	for _, w := range wiredFiles(t, ".") {
+		ast.Inspect(w.f, func(n ast.Node) bool {
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok || text(lit.Type) != "kube.Holder" {
+				return true
+			}
+			found++
+			got := map[string]string{}
+			for _, e := range lit.Elts {
+				if kv, ok := e.(*ast.KeyValueExpr); ok {
+					got[text(kv.Key)] = text(kv.Value)
+				}
+			}
+			for k, v := range want {
+				if got[k] != v {
+					t.Errorf("%s: the Lease's holder has %s %q, want %s", w.name, k, got[k], v)
+				}
+			}
+			return true
+		})
+	}
+	if found != 1 {
+		t.Fatalf("%d Lease holders built in the agent, want 1", found)
+	}
+}

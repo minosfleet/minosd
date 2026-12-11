@@ -298,6 +298,16 @@ func TestARetiredAgentRejoinsWhenItsDeploymentManagesAgain(t *testing.T) {
 			t.Errorf("the log does not say it serves again: %s", f.logs)
 		}
 	})
+	t.Run("an agent update, then the mode", func(t *testing.T) {
+		// The update's report is still owed when the mode switch retires
+		// the process: it retired for the mode, and took an update.
+		f, mode := retire(t)
+		f.agent.updated = true
+		mode.Store(1)
+		if f.agent.Rejoin(context.Background()) || !f.agent.Retired() {
+			t.Fatal("a process that took an agent update rejoined")
+		}
+	})
 	t.Run("an agent update", func(t *testing.T) {
 		f, mode := retire(t)
 		f.agent.mu.Lock()

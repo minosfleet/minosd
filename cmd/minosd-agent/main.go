@@ -244,7 +244,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		OnWaiting: waitingLog(log),
 		OnLost:    lostLog(log),
 		// A pod that no longer runs what its Deployment says (the mode was
-		// switched, or it took an agent update) gives the Lease up for good.
+		// switched, or it took an agent update) gives the Lease up.
 		Retired: agent.Retired,
 		// It serves again when its Deployment runs the manage mode again
 		// (the mode switched off and on before the pod was replaced).
