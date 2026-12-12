@@ -43,14 +43,22 @@ func (a *Agent) Yielded() bool {
 }
 
 // giveWay ends a term that has gone for long without an identity for the
-// hub, while the agent is not stopped: its identity cannot be read, or
-// enrolment fails, so it reports nothing. This pod may run what its
+// hub (unserved): its identity cannot be read, or enrolment fails, so it
+// reports nothing. This pod may run what its
 // Deployment no longer says (a rollout of new values is under way), and
 // a standby pod of the current template may do better: it gives the
 // Lease up, as at a hand-over, and takes it again only after the
 // standby had its turn. A term that had an identity never ends here, so
 // no session, apply run or upgrade run of this term is cut. When every
 // pod fails alike, they take turns, and none reports either way.
+// unserved says whether the time without an identity counts towards the
+// give-way: always, but while the agent is stopped and waits for a join
+// token other than the one it spent, which every pod reads alike. A
+// stopped pod that fails to enrol with a new token counts.
+func (a *Agent) unserved() bool {
+	return a.stopped == "" || a.stamp() != a.tried
+}
+
 func (a *Agent) giveWay(after time.Duration) {
 	a.mu.Lock()
 	first := a.unidentified == ""
