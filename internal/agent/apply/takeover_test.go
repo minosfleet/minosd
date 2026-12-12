@@ -269,3 +269,27 @@ func TestATakeoverTakesNoTryTimeOutOfBounds(t *testing.T) {
 		})
 	}
 }
+
+// The settling time of an adopted try follows the controller manager's
+// grace period, as the run's own does: a Ready condition read sooner could
+// predate the try.
+func TestATakeoverSettlesAsLongAsTheGracePeriod(t *testing.T) {
+	const grace = "cluster:\n  controllerManager:\n    extraArgs:\n      node-monitor-grace-period: 2m\n"
+	c := newCluster(t, "1.13", "cp", "worker")
+	cp := c.byHost("cp-a")
+	cp.active = patched(t, cp.active, grace)
+	cp.stored = cp.active
+	r, last := abandonedAt(t, c, 3)
+	_ = r
+	r = takenOver(t, c, last)
+	wantOutcome(t, c, r, "cp-a confirmed", "worker-b confirmed")
+	var settled int
+	for _, s := range r.Machines[1].Steps {
+		if s.Kind == StepSettled && s.Outcome == OutcomeDone {
+			settled = s.Seconds
+		}
+	}
+	if want := int((2*time.Minute + GraceMargin).Seconds()); settled != want {
+		t.Errorf("the adopted worker settled %d s, want %d", settled, want)
+	}
+}

@@ -217,6 +217,16 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, leaves []in
 			}
 		}
 	}
+	if nw == nil {
+		// The settling time follows the controller manager's node monitor
+		// as the run's own does; one that cannot be read keeps nothing.
+		settle, why := e.settle(ctx, t, tg, cps, sent)
+		if why != "" {
+			e.note(tg.addr, LogStep{Kind: StepReadAgain, Outcome: OutcomeFailed, Reason: why})
+			return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, why)
+		}
+		tw.settle = max(tw.settle, settle)
+	}
 	e.cfg.Log.Info("agent: apply: at a takeover a try of the request is pending; it is judged", "machine", tg.addr, "tried", tried.UTC().Format(time.RFC3339))
 	// The settling time counts from the takeover: what happened before it
 	// was not watched.
