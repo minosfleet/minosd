@@ -112,11 +112,17 @@ func e2eLabelIntent(t *testing.T, talos, value string) string {
 // Talos line of a cluster first configured on that line.
 func e2eAPIServerIntent(t *testing.T, talos string) string {
 	t.Helper()
+	return e2eAPIServerIntentOf(t, talos, "7")
+}
+
+// e2eAPIServerIntentOf is the API server's audit-log-maxage of the value.
+func e2eAPIServerIntentOf(t *testing.T, talos, value string) string {
+	t.Helper()
 	switch {
 	case strings.HasPrefix(talos, "v1.13."):
-		return "cluster:\n  apiServer:\n    extraArgs:\n      audit-log-maxage: \"7\"\n"
+		return "cluster:\n  apiServer:\n    extraArgs:\n      audit-log-maxage: \"" + value + "\"\n"
 	case strings.HasPrefix(talos, "v1.14."):
-		return "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\nextraArgs:\n  audit-log-maxage: \"7\"\n"
+		return "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\nextraArgs:\n  audit-log-maxage: \"" + value + "\"\n"
 	}
 	t.Fatalf("no API server intent of the apply phase is written for Talos %q", talos)
 	return ""
@@ -781,6 +787,51 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		}
 		if !bytes.Contains(now[cp.Address], []byte("audit-log-maxage")) {
 			t.Error("an API server flag on the only control plane: the control plane does not keep the flag")
+		}
+	}
+
+	// 1d. A flag the API server cannot start with, on the only control
+	// plane: the API server stays down under the try, so no term can hold
+	// the Lease until Talos takes the try back. The request ends failed with
+	// the control plane rolled back (a takeover runs a machine whose try
+	// went back once more, so the bad flag is tried twice), and what Talos
+	// renders for the API server goes back with the configuration: no
+	// static pod keeps the flag (the hand test saw one keep it for minutes).
+	if cps := slices.DeleteFunc(slices.Clone(r.facts.Nodes), func(n Node) bool { return !n.ControlPlane }); len(cps) == 1 {
+		const what = "a flag the API server refuses on the only control plane"
+		ar = request(what, setIntent(e2eAPIServerIntentOf(t, cp.Talos, "notanumber")))
+		if ar.State != client.ApplyFailed {
+			t.Errorf("%s: the request ended %s; want failed.\nThe agent's log:\n%s", what, ar.State, r.agentLog())
+		}
+		if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyRolledBack {
+			t.Errorf("%s: the control plane did not end rolledBack: %+v", what, m)
+		}
+		var pods []byte
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(10 * time.Second) {
+			out, err := a.talosctl(ctx, []string{cp.Address}, "get", "staticpods", "-o", "json")
+			if err == nil && !bytes.Contains(out, []byte("audit-log-maxage=notanumber")) && bytes.Contains(out, []byte("audit-log-maxage=7")) {
+				t.Logf("%s: the static pod of the API server is back to what the machine holds", what)
+				break
+			}
+			pods = out
+			if time.Now().After(deadline) {
+				t.Errorf("%s: 3 minutes after the request ended the static pods are not what the machine holds (%v):\n%s", what, err, pods)
+				break
+			}
+		}
+		now, err := machineConfigs(ctx, a, r.facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(now[cp.Address], []byte("notanumber")) {
+			t.Errorf("%s: the control plane keeps the flag", what)
+		}
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(10 * time.Second) {
+			if _, err := a.kubectl(ctx, nil, "get", "--raw", "/readyz"); err == nil {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("%s: the API server is not ready 3 minutes after the request ended: %v", what, err)
+			}
 		}
 	}
 
