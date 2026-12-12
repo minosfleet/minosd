@@ -344,6 +344,9 @@ type upgradeMachine struct {
 	// Waiting are, with the word drainHeld, the pods the drain evicted
 	// whose volume only the machine's node can mount: names only.
 	Waiting []upgradeWaiting `json:"waiting,omitempty"`
+	// HeldUntil is, while the run waits for the holds it names, when it
+	// stops waiting, by the agent's clock (microseconds).
+	HeldUntil int64 `json:"heldUntil,omitempty"`
 }
 
 // upgradeManifests is the sync of the bootstrap manifests of a request of
@@ -528,6 +531,9 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 		}
 		v.Holds = upgradeHoldsView(m.Holds)
 		v.Waiting = upgradeWaitingView(m.Waiting)
+		if m.HeldUntil > 0 {
+			v.HeldUntil = ptr(store.Time(m.HeldUntil))
+		}
 		out.Machines = append(out.Machines, v)
 	}
 	if r.Manifests.Valid {

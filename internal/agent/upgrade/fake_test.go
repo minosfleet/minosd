@@ -594,7 +594,17 @@ func (n fn) Cordon(_ context.Context, m Machine) (bool, string, error) {
 	return already, n.c.m(m.Address).uid(), nil
 }
 
-func (n fn) Drain(_ context.Context, m Machine, _ time.Duration, picks []PodPick) error {
+func (n fn) Drain(_ context.Context, m Machine, _ time.Duration, picks []PodPick, held func([]Hold)) error {
+	err, said := n.drain(m, picks)
+	if len(said) > 0 && held != nil {
+		// Said while the drain waits, outside the cluster's lock, as the
+		// real drain calls it from its own goroutine between rounds.
+		held(said)
+	}
+	return err
+}
+
+func (n fn) drain(m Machine, picks []PodPick) (error, []Hold) {
 	n.c.mu.Lock()
 	defer n.c.mu.Unlock()
 	n.c.write("drain %s", m.Address)
@@ -610,13 +620,13 @@ func (n fn) Drain(_ context.Context, m Machine, _ time.Duration, picks []PodPick
 	fm.holds = left
 	switch {
 	case len(left) > 0:
-		return &DrainHeld{Holds: slices.Clone(left), Waiting: slices.Clone(fm.waiting)}
+		return &DrainHeld{Holds: slices.Clone(left), Waiting: slices.Clone(fm.waiting)}, slices.Clone(left)
 	case fm.drainTimeout:
-		return ErrDrainTimeout
+		return ErrDrainTimeout, nil
 	case fm.drainFails:
-		return errFake
+		return errFake, nil
 	}
-	return nil
+	return nil, nil
 }
 
 func (n fn) Holds(_ context.Context, m Machine) ([]Hold, error) {

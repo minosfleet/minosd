@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // execute takes the machines in the run's order, after those another
@@ -995,8 +996,27 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 		return r.giveUp(ctx, en, ReasonCanceled)
 	}
 	// The drain has its own bound; a call-off ends it. The pods picked to
-	// delete are deleted instead of evicted.
-	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout, r.picked())
+	// delete are deleted instead of evicted. While budgets refuse
+	// evictions, the pods are said on the step with the drain's bound, so
+	// that the wait shows what it waits for and until when.
+	bound := e.cfg.Now().Add(r.req.DrainTimeout)
+	said := false
+	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout, r.picked(), func(holds []Hold) {
+		if !r.req.DrainHolds || len(holds) == 0 && !said {
+			// A run that does not pause on held drains says nothing new.
+			return
+		}
+		said = len(holds) > 0
+		r.set(en, func(s *MachineStep) {
+			s.Holds, s.HeldUntil = holds, bound
+			if len(holds) == 0 {
+				s.HeldUntil = time.Time{}
+			}
+		})
+	})
+	if said {
+		r.set(en, func(s *MachineStep) { s.Holds, s.HeldUntil = nil, time.Time{} })
+	}
 	var held *DrainHeld
 	switch {
 	case errors.As(err, &held) && ctx.Err() == nil:

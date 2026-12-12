@@ -5763,7 +5763,8 @@ type UpgradeMachineStep struct {
 	NodeUid string `protobuf:"bytes,9,opt,name=node_uid,json=nodeUid,proto3" json:"node_uid,omitempty"`
 	// The pods of the machine's node disruption budgets hold, when the run
 	// paused before it for them (reason drainHeld), or foresaw them before
-	// it was reached; at most 32.
+	// it was reached, or while its drain waits for them (state draining);
+	// at most 32.
 	Holds []*DrainHold `protobuf:"bytes,10,rep,name=holds,proto3" json:"holds,omitempty"`
 	// Only with the reason drainHeld after a drain: the pods that drain
 	// evicted whose volume only the machine's node can mount (a claim bound
@@ -5771,9 +5772,15 @@ type UpgradeMachineStep struct {
 	// no other the pod could go to), so that, made again, they wait for the
 	// node; at most 32, sorted by namespace and name. A hub that does not
 	// know the field ignores it.
-	Waiting       []*WaitingPod `protobuf:"bytes,11,rep,name=waiting,proto3" json:"waiting,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Waiting []*WaitingPod `protobuf:"bytes,11,rep,name=waiting,proto3" json:"waiting,omitempty"`
+	// While the run waits for the holds it names (before the machine's
+	// cordon with the reason drainHeld, or in its drain, state draining):
+	// when it stops waiting and pauses on them if they still hold, in
+	// microseconds since the Unix epoch by the agent's clock; 0 otherwise.
+	// A hub that does not know the field ignores it.
+	HeldUntilMicros int64 `protobuf:"varint,12,opt,name=held_until_micros,json=heldUntilMicros,proto3" json:"held_until_micros,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *UpgradeMachineStep) Reset() {
@@ -5881,6 +5888,13 @@ func (x *UpgradeMachineStep) GetWaiting() []*WaitingPod {
 		return x.Waiting
 	}
 	return nil
+}
+
+func (x *UpgradeMachineStep) GetHeldUntilMicros() int64 {
+	if x != nil {
+		return x.HeldUntilMicros
+	}
+	return 0
 }
 
 // A pod a drain evicted whose volume only its node can mount: names only.
@@ -6749,7 +6763,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12AgentUpdateUnknown\"\x8a\x01\n" +
 	"\rStoredObjects\x12>\n" +
 	"\aobjects\x18\x01 \x03(\v2$.minosd.link.v1alpha1.ObservedObjectR\aobjects\x129\n" +
-	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\xa7\x03\n" +
+	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\xd3\x03\n" +
 	"\x12UpgradeMachineStep\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12#\n" +
 	"\rcontrol_plane\x18\x02 \x01(\bR\fcontrolPlane\x12\x14\n" +
@@ -6762,7 +6776,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\bnode_uid\x18\t \x01(\tR\anodeUid\x125\n" +
 	"\x05holds\x18\n" +
 	" \x03(\v2\x1f.minosd.link.v1alpha1.DrainHoldR\x05holds\x12:\n" +
-	"\awaiting\x18\v \x03(\v2 .minosd.link.v1alpha1.WaitingPodR\awaiting\"\xb8\x01\n" +
+	"\awaiting\x18\v \x03(\v2 .minosd.link.v1alpha1.WaitingPodR\awaiting\x12*\n" +
+	"\x11held_until_micros\x18\f \x01(\x03R\x0fheldUntilMicros\"\xb8\x01\n" +
 	"\n" +
 	"WaitingPod\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
