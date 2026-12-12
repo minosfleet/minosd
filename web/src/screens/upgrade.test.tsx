@@ -793,8 +793,8 @@ describe("an upgrade's page", () => {
     expect(within(held).queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: /Delete picked pods/ })).toBeNull();
     const row = held.parentElement?.textContent ?? "";
-    expect(row).toMatch(/it pauses in 7 min 1[0-2] s \(at \d\d:\d\d UTC\) if a budget still holds, and gives the node back\./);
-    expect(row).toContain("pg-primary allows no disruption while its one pod runs (1 kept healthy of 1): no replica count changes that. Before the pause, delete pg-1 yourself or change the budget; at the pause you may pick it.");
+    expect(row).toMatch(/The agent asks again until \d\d:\d\d UTC by its clock \(in 7 min 1[0-2] s\)\. If a budget still holds then, it gives the node back, stops this machine and the upgrade pauses on it\./);
+    expect(row).toContain("pg-primary allows no disruption while its one pod runs (1 kept healthy of 1): no replica count changes that. Change the budget, or pick pg-1 at the pause.");
     expect(row).not.toContain("second replica");
     expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("a disruption budget holds the drain");
   });
@@ -812,7 +812,7 @@ describe("an upgrade's page", () => {
     show("/clusters/cl-a/upgrades/ur-1");
     const held = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
     const row = held.parentElement?.textContent ?? "";
-    expect(row).toContain("It pauses now if a budget still holds.");
+    expect(row).toContain("The agent's wait is over. If a budget still holds then, it stops this machine and the upgrade pauses on it.");
     expect(row).not.toContain("gives the node back");
     expect(row).toContain("front keeps 2 healthy and has 2: it lets a pod go once 3 are healthy. If pods of it wait elsewhere, the drain goes on by itself.");
   });

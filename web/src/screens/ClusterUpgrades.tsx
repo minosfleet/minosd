@@ -579,7 +579,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                             <tr className="heldrow">
                               <td colSpan={COLS}>
                                 <HeldPods machine={shown} holds={waitsFor} />
-                                <HeldWait until={m.heldUntil} now={now} draining={m.state === "draining"} />
+                                <HeldWait until={m.heldUntil} now={now} givesBack={m.state === "draining" && m.reason === "cordonedByRun"} />
                                 <HoldHints holds={waitsFor} paused={false} />
                               </td>
                             </tr>

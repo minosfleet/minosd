@@ -14,11 +14,12 @@ import (
 // bound (a new session waits anew).
 func TestADrainsWaitShowsItsHoldsAndItsBound(t *testing.T) {
 	f := newHeldFixture(t, true)
+	state := "draining"
 	send := func(until int64) error {
 		f.rev++
 		req := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING,
 			Revision: f.rev, Machines: []*linkv1alpha1.UpgradeMachineStep{
-				{Machine: stepMachine, ControlPlane: true, State: "draining", Reason: "cordonedByRun", Holds: []*linkv1alpha1.DrainHold{heldPod()}, HeldUntilMicros: until}}}
+				{Machine: stepMachine, ControlPlane: true, State: state, Reason: "cordonedByRun", Holds: []*linkv1alpha1.DrainHold{heldPod()}, HeldUntilMicros: until}}}
 		return f.db.Write(f.ctx, func(q store.Queries) error {
 			_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", req, f.clock)
 			return err
@@ -41,6 +42,15 @@ func TestADrainsWaitShowsItsHoldsAndItsBound(t *testing.T) {
 	if got := f.view().Machines[0].HeldUntil; got != nil {
 		t.Errorf("a bound two days ahead was kept: %v", got)
 	}
+	// A bound on a machine that does not wait is not shown.
+	state = "rebooting"
+	if err := send(until.UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.view().Machines[0].HeldUntil; got != nil {
+		t.Errorf("a bound of a rebooting machine was shown: %v", got)
+	}
+	state = "draining"
 	if err := send(until.UnixMicro()); err != nil {
 		t.Fatal(err)
 	}

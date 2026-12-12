@@ -97,10 +97,7 @@ export function holdHints(holds: DrainHold[], paused: boolean): string[] {
     const counts = h.currentHealthy !== undefined && h.desiredHealthy !== undefined && h.expectedPods !== undefined;
     if (h.always) {
       const why = counts ? ` while its ${pods(h.expectedPods ?? 0)} ${h.expectedPods === 1 ? "runs" : "run"} (${h.desiredHealthy} kept healthy of ${h.expectedPods})` : "";
-      out.push(
-        `${b} allows no disruption${why}: no replica count changes that. ` +
-          (paused ? `Change the budget and Continue, or ${pick}.` : `Before the pause, delete ${h.pod} yourself or change the budget; at the pause you may pick it.`),
-      );
+      out.push(`${b} allows no disruption${why}: no replica count changes that. ${paused ? `Change the budget and Continue, or ${pick}.` : `Change the budget, or ${pick}.`}`);
       continue;
     }
     if (counts && (h.currentHealthy ?? 0) <= (h.desiredHealthy ?? 0)) {
@@ -143,22 +140,22 @@ export function timeLeft(ms: number): string {
 }
 
 /**
- * The wait for a machine's holds, while the request runs: when it pauses. draining: the node is
- * cordoned and its other pods are gone, and the pause gives the node back; else the node is
- * untouched.
+ * The wait for a machine's holds, while the request runs: when the agent stops waiting, by its
+ * clock. givesBack: the run cordoned the node (cordonedByRun) and uncordons it then; else the node
+ * is untouched or its cordon is not the run's. A bound a minute past says nothing: the agent's next
+ * report is late.
  */
-export function HeldWait(p: { until: string; now: number; draining: boolean }) {
+export function HeldWait(p: { until: string; now: number; givesBack: boolean }) {
   const t = Date.parse(p.until);
-  const back = p.draining ? ", and gives the node back" : "";
-  if (Number.isNaN(t)) {
+  if (Number.isNaN(t) || t < p.now - 60_000) {
     return null;
   }
+  const back = p.givesBack ? " gives the node back," : "";
   const at = new Date(t).toISOString().slice(11, 16);
   return (
     <p className="fhint">
-      {t > p.now
-        ? `The agent asks again until then: it pauses in ${timeLeft(t - p.now)} (at ${at} UTC) if a budget still holds${back}.`
-        : `It pauses now if a budget still holds${back}.`}
+      {t > p.now ? `The agent asks again until ${at} UTC by its clock (in ${timeLeft(t - p.now)}).` : "The agent's wait is over."} If a budget still holds then, it
+      {back} stops this machine and the upgrade pauses on it.
     </p>
   );
 }
@@ -239,7 +236,7 @@ export function HeldDelete(p: { picks: HeldPick[]; mayAct: boolean; busy: boolea
   const on = [...new Set(p.picks.map((x) => x.machine))];
   return (
     <div className="heldbar">
-      <p className="fhint">Do what the budgets above ask and Continue, or delete picked pods past their budgets: what they serve may be down until made again.</p>
+      <p className="fhint">Or delete picked pods past their budgets: what they serve may be down until made again.</p>
       {p.mayAct && (
         <div className="acts">
           {p.picks.length > 0 && (

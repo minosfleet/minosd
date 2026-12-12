@@ -54,8 +54,8 @@ func TestAHeldDrainSaysItsPodsAndItsBoundWhileItWaits(t *testing.T) {
 		t.Errorf("the step while the drain waits: %+v", w)
 	}
 	// The bound is the drain's: its start by the engine's clock and the
-	// request's drain timeout.
-	if d := w.HeldUntil.Sub(c.now()); d > heldReq().DrainTimeout || w.HeldUntil.Before(w.Started) {
+	// request's drain timeout (the fake drain takes no time).
+	if d := w.HeldUntil.Sub(c.now()); d > heldReq().DrainTimeout || w.HeldUntil.Before(w.Started.Add(heldReq().DrainTimeout)) {
 		t.Errorf("the bound %v, started %v, now %v", w.HeldUntil, w.Started, c.now())
 	}
 	if len(stray) != 0 {
@@ -108,6 +108,19 @@ func TestAHoldBeforeTheCordonSaysItsBound(t *testing.T) {
 	if s := stepOf(atPause, "10.0.1.10"); !s.HeldUntil.IsZero() {
 		t.Errorf("at the pause: %+v", s)
 	}
+	// After the resume no report says the old bound again.
+	reps.mu.Lock()
+	defer reps.mu.Unlock()
+	after := false
+	for _, rep := range reps.all {
+		if rep.Phase == PhasePaused {
+			after = true
+			continue
+		}
+		if s := stepOf(rep, "10.0.1.10"); after && s.HeldUntil.Equal(first) {
+			t.Fatalf("a report after the resume says the old bound: %+v", s)
+		}
+	}
 }
 
 // A run that does not pause on held drains says no pods in the drain.
@@ -120,6 +133,82 @@ func TestWithoutDrainHoldsTheDrainSaysNoPods(t *testing.T) {
 	defer reps.mu.Unlock()
 	for _, rep := range reps.all {
 		if s := stepOf(rep, "10.0.1.10"); len(s.Holds) != 0 || !s.HeldUntil.IsZero() {
+			t.Fatalf("a step said %+v", s)
+		}
+	}
+}
+
+// A drain that waited for holds and then failed leaves neither holds nor
+// a bound on the machine's step.
+func TestADrainThatWaitedAndFailedSaysNoHolds(t *testing.T) {
+	c := newCluster(1, 1)
+	c.m("10.0.1.10").heldMidDrain, c.m("10.0.1.10").drainFails = []Hold{held}, true
+	reps := &reports{}
+	rep := engine(t, c, "10.0.0.10").Run(context.Background(), heldReq(), Control{Report: reps.add})
+	if rep.End == "" {
+		t.Fatalf("a failed drain ended the run %q", rep.End)
+	}
+	if waits, _ := heldDuring(reps, "10.0.1.10"); len(waits) == 0 {
+		t.Fatal("the drain's wait was not said")
+	}
+	if s := stepOf(rep, "10.0.1.10"); len(s.Holds) != 0 || !s.HeldUntil.IsZero() {
+		t.Errorf("the failed machine says %+v", s)
+	}
+}
+
+// A drain whose holds the budget lets go says nil: the holds and the
+// bound go before the drain ends.
+func TestADrainWhoseBudgetLetGoTakesItsHoldsOff(t *testing.T) {
+	c := newCluster(1, 1)
+	c.m("10.0.1.10").heldMidDrain = []Hold{held}
+	reps := &reports{}
+	rep := engine(t, c, "10.0.0.10").Run(context.Background(), heldReq(), Control{Report: reps.add})
+	if rep.End != "" {
+		t.Fatalf("ended %q, %v", rep.End, states(rep))
+	}
+	if waits, stray := heldDuring(reps, "10.0.1.10"); len(waits) == 0 || len(stray) != 0 {
+		t.Fatalf("waits %d, stray %+v", len(waits), stray)
+	}
+}
+
+// A drain of a cordon the run keeps (not its own) ends the machine
+// drainBlocked at its bound, with no pause: it says no bound.
+func TestAKeptCordonsDrainSaysNoBound(t *testing.T) {
+	c := newCluster(1, 1)
+	c.cordoned["10.0.1.10"] = true
+	c.m("10.0.1.10").heldMidDrain = []Hold{held}
+	r := heldReq()
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Cordoned, Reason: ReasonCordoning, FromVersion: from},
+	}
+	reps := &reports{}
+	engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{Report: reps.add})
+	reps.mu.Lock()
+	defer reps.mu.Unlock()
+	drained := false
+	for _, rep := range reps.all {
+		s := stepOf(rep, "10.0.1.10")
+		drained = drained || s.State == Draining
+		if !s.HeldUntil.IsZero() {
+			t.Fatalf("a kept cordon's drain said a bound: %+v", s)
+		}
+	}
+	if !drained {
+		t.Fatal("the machine was not drained: the test proves nothing")
+	}
+}
+
+// A run that does not pause on held drains reads no budget in the drain.
+func TestWithoutDrainHoldsTheDrainIsGivenNoCallback(t *testing.T) {
+	c := newCluster(1, 1)
+	c.m("10.0.1.10").heldMidDrain = []Hold{held}
+	reps := &reports{}
+	engine(t, c, "10.0.0.10").Run(context.Background(), req(), Control{Report: reps.add})
+	reps.mu.Lock()
+	defer reps.mu.Unlock()
+	for _, rep := range reps.all {
+		if s := stepOf(rep, "10.0.1.10"); len(s.Holds) != 0 {
 			t.Fatalf("a step said %+v", s)
 		}
 	}

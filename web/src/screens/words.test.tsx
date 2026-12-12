@@ -1028,8 +1028,10 @@ describe("the word budget of upgrading", () => {
     // left to finish; one the agent synced, nothing.
     // The machines' table names its columns and each machine's role, as
     // the chosen mock-up of the running page does. A failed machine whose
-    // node may stay cordoned says so, with its kubectl uncordon.
-    list: 37, pending: 51, running: 69, paused: 70, done: 57, failed: 122, stopped: 120, "step-paused": 86, "held-paused": 126, "k-step-paused": 97, "k-done": 85, "k-done-synced": 77,
+    // node may stay cordoned says so, with its kubectl uncordon. A held
+    // pause says what each budget asks (its counts), in place of the
+    // one hint every pause gave before.
+    list: 37, pending: 51, running: 69, paused: 70, done: 57, failed: 122, stopped: 120, "step-paused": 86, "held-paused": 133, "k-step-paused": 97, "k-done": 85, "k-done-synced": 77,
   };
   const manage = { ...alpha, apply: "onRequest", attachment: { ...alpha.attachment, mode: "manage" } };
   const mu = (addr: string, id: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: addr, machineId: id, controlPlane: true, state, fromVersion: "v1.14.5", startedAt: now, ...extra });

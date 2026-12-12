@@ -2776,10 +2776,11 @@ export interface MachineUpgradeProgress {
      */
   waiting?: PinnedPod[];
   /**
-     * While the request waits for the holds of this machine (before its cordon, with the reason
-     * drainHeld; or in its drain, state draining): when the agent stops waiting and, if they still
-     * hold, gives the node back and pauses the request on them, by the agent's clock. Absent when
-     * the request does not wait for this machine, and from an agent of an earlier release.
+     * While the request runs and waits for the holds of this machine, by the agent's clock: when the
+     * agent stops waiting. Before the machine's cordon (reason drainHeld) the node is untouched; in its
+     * drain (state draining) the agent then gives back the cordon it made. Either way the machine
+     * stops, held, and the request pauses on it once the other machines of its batch end their step.
+     * Absent otherwise, and from an agent of an earlier release.
      */
   heldUntil?: string;
   [key: string]: unknown;
