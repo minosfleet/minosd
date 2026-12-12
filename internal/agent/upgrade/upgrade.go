@@ -449,13 +449,20 @@ type MachineStep struct {
 	// UID. "" when the run cordoned no node.
 	NodeUID string
 	// Holds are the pods of the machine's node disruption budgets hold,
-	// with the word drainHeld; nil for none.
+	// with the word drainHeld, or while its drain waits for them (state
+	// Draining); nil for none.
 	Holds []Hold
 	// Waiting are, with the word drainHeld after a drain, the pods that
 	// drain evicted whose volume only the machine's node can mount: made
 	// again, they wait for the node, and a budget that counts them may be
 	// what holds; at most MaxHolds. nil for none.
 	Waiting []Pin
+	// HeldUntil is, while the run waits for the holds it names (before
+	// the cordon, with the word drainHeld; or in the drain, state
+	// Draining), when it stops waiting: the machine then stops, held, and
+	// the run pauses on it. Zero otherwise; never given back by a
+	// takeover (a new session waits anew).
+	HeldUntil time.Time
 }
 
 // ManifestsStep is the last step of a Kubernetes upgrade: the bootstrap
@@ -782,7 +789,12 @@ type Nodes interface {
 	// A pod of picks (by namespace, name and UID) on the node is deleted
 	// instead, past its budgets, with its own grace period; a pick that
 	// is not on the node is not deleted.
-	Drain(ctx context.Context, m Machine, timeout time.Duration, picks []PodPick) error
+	//
+	// While a budget refuses an eviction, held is called, in the caller's
+	// goroutine, with the pods budgets refuse as the bound would name
+	// them, each time that set of pods changes (nil once none is
+	// refused); a reading that fails says nothing. held may be nil.
+	Drain(ctx context.Context, m Machine, timeout time.Duration, picks []PodPick, held func([]Hold)) error
 	// Holds reads the pods of the machine's node, those a drain would
 	// evict, that disruption budgets would refuse now, as the Eviction API
 	// decides: none, or a *DrainHeld's list. It changes nothing.

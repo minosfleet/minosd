@@ -424,7 +424,7 @@ func (n *Nodes) Alone(ctx context.Context, m upgrade.Machine) (bool, error) {
 // holds, for at most timeout, and waits until a listing no longer holds
 // them. The node must be cordoned already, and the agent's own pod must be
 // found under its name and UID.
-func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Duration, picks []upgrade.PodPick) error {
+func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Duration, picks []upgrade.PodPick, held func([]upgrade.Hold)) error {
 	if timeout <= 0 {
 		return ErrNoTimeout
 	}
@@ -458,6 +458,7 @@ func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Durat
 		}
 		if err == nil {
 			n.cfg.Log.Info("nodes: pods still on the node", "left", len(d.want), "refusedByABudget", d.blocked(), "round", round)
+			d.say(dctx, held)
 		}
 		if serr := n.cfg.Sleep(dctx, n.cfg.Retry); serr != nil || dctx.Err() != nil {
 			switch {
@@ -469,6 +470,49 @@ func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Durat
 			return ErrDrainStalled
 		}
 	}
+}
+
+// say gives held the pods budgets refuse now, read from the budgets as
+// the bound reads them, when that set of pods changed since it last said
+// one (nil once none is refused). A reading that fails says nothing, and the
+// next reading waits sayBackoff rounds.
+func (d *drain) say(ctx context.Context, held func([]upgrade.Hold)) {
+	if held == nil {
+		return
+	}
+	var refused []*corev1.Pod
+	var uids []string
+	for uid, p := range d.want {
+		if d.asked[uid] == budget {
+			refused = append(refused, p)
+			uids = append(uids, string(uid))
+		}
+	}
+	sort.Strings(uids)
+	key := strings.Join(uids, ",")
+	if key == d.said {
+		return
+	}
+	if d.skip > 0 {
+		// A reading failed lately: the next ones wait a few rounds.
+		d.skip--
+		return
+	}
+	if len(refused) == 0 {
+		d.said = ""
+		held(nil)
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, holdsReadTimeout)
+	defer cancel()
+	holds, err := d.n.holdsOf(rctx, refused, true)
+	if err != nil {
+		d.n.cfg.Log.Warn("nodes: the budgets that hold the drain could not be read", "error", err.Error())
+		d.skip = sayBackoff
+		return
+	}
+	d.said = key
+	held(holds)
 }
 
 // answer is what the last eviction of a pod was answered.
@@ -495,7 +539,16 @@ type drain struct {
 	// evicted are the pods whose eviction (or picked deletion) the API
 	// accepted, as the drain last listed them, also once they are gone.
 	evicted map[types.UID]*corev1.Pod
+	// said is the pods last given to the drain's held, by sorted UID;
+	// skip the rounds left before a reading is tried again after one
+	// failed.
+	said string
+	skip int
 }
+
+// sayBackoff is how many rounds a drain waits to read the budgets again
+// after a reading failed.
+const sayBackoff = 6
 
 // held names the pods budgets still refused at the drain's bound: read
 // again from the budgets, in a short read of its own (the drain's time is

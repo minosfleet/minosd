@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"time"
 )
 
 // entry is one member of the cluster in a run.
@@ -359,7 +360,11 @@ func (r *run) takeover() (*entry, Reason) {
 		en.takenCordonedByRun = s.Reason == ReasonCordonedByRun
 		en.takenCordoning = s.Reason == ReasonCordoning
 		en.takenHeld = s.Reason == ReasonDrainHeld
-		en.step.Holds = slices.Clone(s.Holds)
+		if s.Reason == ReasonDrainHeld || s.State == Pending {
+			// Holds said at a pause, or foreseen; those of a drain that
+			// waited are the session's that waited, and go with it.
+			en.step.Holds = slices.Clone(s.Holds)
+		}
 		en.step.Waiting = slices.Clone(s.Waiting)
 		en.rebootAsked = s.State == Rebooting || s.State == Checking
 		if r.req.Kind == KindKubernetes {
@@ -507,6 +512,12 @@ func (r *run) snapshot() Report {
 			// Whatever changed the step, the waiting pods go with drainHeld:
 			// the hub takes them with that word only.
 			s.Waiting = nil
+		}
+		if r.phase != PhaseRunning || en.heldOut || (s.Reason != ReasonDrainHeld && s.State != Draining) {
+			// The end of a wait is said only while the run waits. Both
+			// ends of a wait zero it at the source too; this is the
+			// second line.
+			s.HeldUntil = time.Time{}
 		}
 		if en.putOff {
 			later = append(later, s)

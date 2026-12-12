@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // execute takes the machines in the run's order, after those another
@@ -488,6 +489,30 @@ func (r *run) holding() *entry {
 	return nil
 }
 
+// keepsACordon says that a machine of the run keeps a cordon that is not
+// the run's to give back (cordonKept, nodeReplaced): the run cannot pause
+// then (holding), so a wait for holds ends drainBlocked and no bound of
+// it is said.
+func (r *run) keepsACordon() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, en := range r.entries {
+		if en.kept != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// keep sets the cordon word a machine keeps, under the run's lock: other
+// machines' goroutines read it (keepsACordon). Its own goroutine, the only
+// writer, reads it without the lock.
+func (r *run) keep(en *entry, why Reason) {
+	r.mu.Lock()
+	en.kept = why
+	r.mu.Unlock()
+}
+
 // waitsForAPIServers says that en's API server was moved in kubeFirst's
 // first pass and that it waits for its second.
 func (r *run) waitsForAPIServers(en *entry) bool {
@@ -905,7 +930,8 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 				// did not hear, may be on the node: it is not read, and the
 				// step says it is kept, so that no pause holds it, also
 				// after another takeover.
-				en.kept, en.unknownCordon = ReasonCordonKept, true
+				r.keep(en, ReasonCordonKept)
+				en.unknownCordon = true
 			}
 			if en.kept != "" {
 				why = en.kept
@@ -965,11 +991,14 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 	en.cordonDecided = true
 	switch {
 	case !already || (en.takenCordonedByRun && en.nodeUID != "" && uid == en.nodeUID):
-		en.uncordon, en.nodeUID, en.kept, who = true, uid, "", ReasonCordonedByRun
+		en.uncordon, en.nodeUID, who = true, uid, ReasonCordonedByRun
+		r.keep(en, "")
 	case en.takenCordonedByRun && en.nodeUID == "":
-		en.uncordon, en.kept, who = false, ReasonCordonKept, ReasonCordonKept
+		en.uncordon, who = false, ReasonCordonKept
+		r.keep(en, ReasonCordonKept)
 	case en.takenCordonedByRun:
-		en.uncordon, en.kept, who = false, ReasonNodeReplaced, ReasonNodeReplaced
+		en.uncordon, who = false, ReasonNodeReplaced
+		r.keep(en, ReasonNodeReplaced)
 	default:
 		en.uncordon = false
 		if en.takenCordoning {
@@ -977,7 +1006,8 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 			// answer was not heard, maybe by someone before it: left
 			// cordoned and said kept (cordonKept), so that no pause holds
 			// it, also after another takeover, which reads the word.
-			en.kept, en.unknownCordon = ReasonCordonKept, true
+			r.keep(en, ReasonCordonKept)
+			en.unknownCordon = true
 		}
 		if en.kept != "" {
 			// A cordon a session before this one could not give back keeps
@@ -995,8 +1025,34 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 		return r.giveUp(ctx, en, ReasonCanceled)
 	}
 	// The drain has its own bound; a call-off ends it. The pods picked to
-	// delete are deleted instead of evicted.
-	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout, r.picked())
+	// delete are deleted instead of evicted. While budgets refuse
+	// evictions, the pods are said on the step with the drain's bound, so
+	// that the wait shows what it waits for and until when.
+	said := false
+	var sayHeld func([]Hold)
+	if r.req.DrainHolds && !r.keepsACordon() {
+		// Only a drain whose bound pauses the run on its holds says them
+		// (heldAfterCordon): a kept cordon ends the machine drainBlocked,
+		// and a run that does not pause on held drains reads no budget.
+		bound := e.cfg.Now().Add(r.req.DrainTimeout)
+		sayHeld = func(holds []Hold) {
+			if len(holds) == 0 && !said {
+				return
+			}
+			said = len(holds) > 0
+			until := bound
+			if len(holds) == 0 || r.keepsACordon() {
+				// A cordon kept since the drain began: no pause can
+				// come of it any more.
+				until = time.Time{}
+			}
+			r.set(en, func(s *MachineStep) { s.Holds, s.HeldUntil = holds, until })
+		}
+	}
+	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout, r.picked(), sayHeld)
+	if said {
+		r.set(en, func(s *MachineStep) { s.Holds, s.HeldUntil = nil, time.Time{} })
+	}
 	var held *DrainHeld
 	switch {
 	case errors.As(err, &held) && ctx.Err() == nil:
@@ -1417,7 +1473,7 @@ func (r *run) uncordonTries(ctx context.Context, en *entry) bool {
 	if en.nodeUID == "" {
 		// Nothing says which Node the run cordoned: nothing is uncordoned.
 		if en.kept == "" {
-			en.kept = ReasonCordonKept
+			r.keep(en, ReasonCordonKept)
 		}
 		return false
 	}
@@ -1432,7 +1488,7 @@ func (r *run) uncordonTries(ctx context.Context, en *entry) bool {
 			return true
 		}
 		if errors.Is(err, ErrNodeReplaced) {
-			en.kept = ReasonNodeReplaced
+			r.keep(en, ReasonNodeReplaced)
 			return false
 		}
 		if i+1 >= e.cfg.UncordonTries {

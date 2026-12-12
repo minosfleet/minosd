@@ -751,6 +751,8 @@ describe("an upgrade's page", () => {
     expect(held.textContent).toContain("istio-system/istiod-79d674fb96-b6jkk");
     expect(held.textContent).toContain("Deployment istiod");
     expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("a disruption budget held the drain");
+    expect(held.parentElement?.textContent).toContain("istiod keeps 1 healthy and has 1: it lets a pod go once 2 are healthy. Once they are, Continue.");
+    expect(document.body.textContent).not.toContain("second replica");
     const del = screen.getByRole("button", { name: "Delete picked pods and continue" }) as HTMLButtonElement;
     expect(del.disabled).toBe(true);
     // Continue alone tries the machine again and deletes nothing.
@@ -771,6 +773,48 @@ describe("an upgrade's page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete 1 pod and continue" }));
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`));
     expect(sent[0]?.body).toEqual({ deletePods: [{ namespace: "istio-system", pod: "istiod-79d674fb96-b6jkk", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01" }] });
+  });
+
+  it("waiting for a disruption budget in the drain: the held pods under the machine without boxes, when it pauses, and what the budget asks", async () => {
+    const hold = { namespace: "db", pod: "pg-1", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01", budgets: ["pg-primary"], disruptionsAllowed: 0, currentHealthy: 1, desiredHealthy: 1, expectedPods: 1, always: true, controllerKind: "Cluster", controllerName: "pg" };
+    const until = new Date(Date.now() + 432_500).toISOString();
+    requests = [
+      up({
+        state: "running",
+        startedAt: now,
+        machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "draining", { reason: "cordonedByRun", startedAt: now, holds: [hold], heldUntil: until })],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const held = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
+    expect(held.textContent).toContain("db/pg-1");
+    expect(held.textContent).toContain("Cluster pg");
+    expect(within(held).queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete picked pods/ })).toBeNull();
+    const row = held.parentElement?.textContent ?? "";
+    expect(row).toMatch(/The agent asks again until \d\d:\d\d UTC by its clock \(in 7 min 1[0-2] s\)\. If a budget still holds then, it gives the node back, stops this machine and the upgrade pauses on it, unless another machine of its batch failed\./);
+    expect(row).toContain("pg-primary allows no disruption while its one pod runs (1 kept healthy of 1): no replica count changes that. Change the budget, or pick pg-1 at the pause.");
+    expect(row).not.toContain("second replica");
+    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("a disruption budget holds the drain");
+  });
+
+  it("waiting for a disruption budget before the cordon: the node untouched, a budget short of healthy lets go by itself", async () => {
+    const hold = { namespace: "web", pod: "front-0", podUid: "11111111-1111-4111-8111-111111111111", budgets: ["front"], disruptionsAllowed: 0, currentHealthy: 2, desiredHealthy: 2, expectedPods: 3, always: false };
+    requests = [
+      up({
+        state: "running",
+        startedAt: now,
+        machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "pending", { reason: "drainHeld", holds: [hold], heldUntil: new Date(Date.now() - 1000).toISOString() })],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const held = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
+    const row = held.parentElement?.textContent ?? "";
+    expect(row).toContain("The agent's wait is over. If a budget still holds then, it stops this machine and the upgrade pauses on it, unless another machine of its batch failed.");
+    expect(row).not.toContain("gives the node back");
+    expect(row).toContain("front keeps 2 healthy and has 2: it lets a pod go once 3 are healthy. If pods of it wait elsewhere, the drain goes on by itself.");
   });
 
   it("paused on a disruption budget after the drain evicted a pod whose volume is on that node: names it and says Continue repeats it", async () => {

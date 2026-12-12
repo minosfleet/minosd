@@ -51,7 +51,7 @@ func TestANewcomerIsNotEvicted(t *testing.T) {
 	n := newNodes(t, c)
 	rounds := 0
 	n.cfg.Sleep = func(ctx context.Context, d time.Duration) error { rounds++; return ctx.Err() }
-	if err := n.Drain(context.Background(), machine, time.Minute, nil); err != nil {
+	if err := n.Drain(context.Background(), machine, time.Minute, nil, nil); err != nil {
 		t.Fatalf("drain: %v after %d rounds", err, rounds)
 	}
 	mu.Lock()
@@ -77,7 +77,7 @@ func TestAnEvictionsAnswerNeverSaysGone(t *testing.T) {
 			web := pod("default", "web-6f7-12345", on, ctrl("ReplicaSet", "apps/v1", "web-6f7"))
 			c := newCluster(t, node(on, "10.0.1.11", true), web)
 			c.evictErr = tc.err
-			err := newNodes(t, c).Drain(context.Background(), machine, 100*time.Millisecond, nil)
+			err := newNodes(t, c).Drain(context.Background(), machine, 100*time.Millisecond, nil, nil)
 			if err == nil || errors.Is(err, upgrade.ErrDrainTimeout) || !errors.Is(err, ErrDrainStalled) {
 				t.Errorf("a pod still there after a %s: %v", tc.name, err)
 			}
@@ -104,7 +104,7 @@ func TestTheOwnPodIsConfirmedFirst(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := n.Drain(context.Background(), machine, time.Minute, nil); !errors.Is(err, ErrOwnPodNotFound) {
+		if err := n.Drain(context.Background(), machine, time.Minute, nil, nil); !errors.Is(err, ErrOwnPodNotFound) {
 			t.Errorf("own %+v: %v", own, err)
 		}
 		if e := c.evictions(); len(e) != 0 {
@@ -122,7 +122,7 @@ func TestAHungAPIIsNotABudget(t *testing.T) {
 	c.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewServerTimeout(podsGVR.GroupResource(), "list", 1)
 	})
-	err := n.Drain(context.Background(), machine, 100*time.Millisecond, nil)
+	err := n.Drain(context.Background(), machine, 100*time.Millisecond, nil, nil)
 	if !errors.Is(err, ErrDrainStalled) || errors.Is(err, upgrade.ErrDrainTimeout) {
 		t.Errorf("a drain the API does not answer: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestAHungAPIIsNotABudget(t *testing.T) {
 		}
 		return false, nil, nil
 	})
-	if err := n.Drain(context.Background(), machine, time.Minute, nil); err != nil {
+	if err := n.Drain(context.Background(), machine, time.Minute, nil, nil); err != nil {
 		t.Errorf("a drain whose first listing failed once: %v", err)
 	}
 }
@@ -147,7 +147,7 @@ func TestAHungAPIIsNotABudget(t *testing.T) {
 func TestTheListingAsksForTheNodesPods(t *testing.T) {
 	const on = "worker-1"
 	c := newCluster(t, node(on, "10.0.1.11", true))
-	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, nil); err != nil {
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	var selectors []string
@@ -190,7 +190,7 @@ func TestATerminatingNamespace(t *testing.T) {
 		}
 		return false, nil, nil
 	})
-	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, nil); err != nil {
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, nil, nil); err != nil {
 		t.Fatalf("drain: %v", err)
 	}
 	if e := c.evictions(); len(e) != 1 {
@@ -198,7 +198,7 @@ func TestATerminatingNamespace(t *testing.T) {
 	}
 	c2 := newCluster(t, node(on, "10.0.1.11", true), pod("default", "w", on, ctrl("ReplicaSet", "apps/v1", "w")))
 	c2.evictErr = apierrors.NewForbidden(podsGVR.GroupResource(), "w", errors.New(marker))
-	if err := newNodes(t, c2).Drain(context.Background(), machine, time.Minute, nil); !errors.Is(err, ErrEvict) {
+	if err := newNodes(t, c2).Drain(context.Background(), machine, time.Minute, nil, nil); !errors.Is(err, ErrEvict) {
 		t.Errorf("a Forbidden without the cause: %v", err)
 	}
 }
@@ -208,7 +208,7 @@ func TestATerminatingNamespace(t *testing.T) {
 func TestADaemonSetOfAnotherGroupIsEvicted(t *testing.T) {
 	const on = "worker-1"
 	c := newCluster(t, node(on, "10.0.1.11", true), pod("default", "agent-x", on, ctrl("DaemonSet", "example.com/v1", "agent")))
-	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, nil); err != nil {
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if e := c.evictions(); len(e) != 1 || e[0] != "default/agent-x" {
@@ -234,7 +234,7 @@ func TestACutOffEvictionKeepsTheBudgetsRefusal(t *testing.T) {
 		time.Sleep(150 * time.Millisecond) // past the drain's time
 		return true, nil, errors.New("the request was cut off")
 	})
-	if err := n.Drain(context.Background(), machine, 100*time.Millisecond, nil); !errors.Is(err, upgrade.ErrDrainTimeout) {
+	if err := n.Drain(context.Background(), machine, 100*time.Millisecond, nil, nil); !errors.Is(err, upgrade.ErrDrainTimeout) {
 		t.Errorf("a drain whose last eviction was cut off after a budget's refusal: %v", err)
 	}
 }
@@ -249,7 +249,7 @@ func TestAForbiddenListingEndsTheDrain(t *testing.T) {
 		return true, nil, apierrors.NewForbidden(podsGVR.GroupResource(), "", errors.New(marker))
 	})
 	start := time.Now()
-	err := n.Drain(context.Background(), machine, time.Hour, nil)
+	err := n.Drain(context.Background(), machine, time.Hour, nil, nil)
 	if !errors.Is(err, ErrForbidden) || strings.Contains(err.Error(), marker) {
 		t.Errorf("a drain whose listing is forbidden: %v", err)
 	}

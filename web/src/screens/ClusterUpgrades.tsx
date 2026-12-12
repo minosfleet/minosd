@@ -67,7 +67,7 @@ import { PageHead } from "../ui/head";
 import { StateBadge } from "../ui/page";
 import { Card, Details } from "../ui/parts";
 import { Who } from "../ui/who";
-import { HeldDelete, HeldPods, WaitingPods, type HeldPick } from "./HeldPods";
+import { HeldDelete, HeldPods, HeldWait, HoldHints, WaitingPods, type HeldPick } from "./HeldPods";
 
 export default function ClusterUpgrades() {
   return <ClusterFrame>{(c) => <Page c={c} />}</ClusterFrame>;
@@ -522,7 +522,18 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                         // The step is in the chips and the line above; the reason is said once the agent is not at work on it.
                         const holds = heldOn.includes(m) ? (m.holds ?? []) : [];
                         const waiting = heldOn.includes(m) ? (m.waiting ?? []) : [];
-                        const why = holds.length > 0 || waiting.length > 0 ? machineReasonWords("drainHeld") : isNext && next ? `next: ${next}` : st.live ? "" : machineReasonWords(m.reason);
+                        // The request waits for this machine's holds (before its cordon, or in its drain): shown as at the pause, without boxes.
+                        const waitsFor = !paused && open && m.heldUntil && heldOn.length === 0 ? (m.holds ?? []) : [];
+                        const why =
+                          holds.length > 0 || waiting.length > 0
+                            ? machineReasonWords("drainHeld")
+                            : waitsFor.length > 0
+                              ? "a disruption budget holds the drain"
+                              : isNext && next
+                                ? `next: ${next}`
+                                : st.live
+                                  ? ""
+                                  : machineReasonWords(m.reason);
                         const shown = name(m);
                         return (
                           <Fragment key={m.machine}>
@@ -559,7 +570,17 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
                             <tr className="heldrow">
                               <td colSpan={COLS}>
                                 {holds.length > 0 && <HeldPods machine={shown} holds={holds} picked={picked} onFlip={flip} mayAct={canResume} busy={busy} />}
+                                {holds.length > 0 && <HoldHints holds={holds} paused />}
                                 {waiting.length > 0 && <WaitingPods pods={waiting} />}
+                              </td>
+                            </tr>
+                          )}
+                          {waitsFor.length > 0 && m.heldUntil && (
+                            <tr className="heldrow">
+                              <td colSpan={COLS}>
+                                <HeldPods machine={shown} holds={waitsFor} />
+                                <HeldWait until={m.heldUntil} now={now} givesBack={m.state === "draining" && m.reason === "cordonedByRun"} />
+                                <HoldHints holds={waitsFor} paused={false} />
                               </td>
                             </tr>
                           )}

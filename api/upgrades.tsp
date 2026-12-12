@@ -305,8 +305,9 @@ model MachineUpgradeProgress {
   /**
    * The pods of the machine's node whose eviction a disruption budget refuses, as the agent read
    * them when the request paused before this machine for them (pausedFor drainHeld), or foresaw
-   * before the machine was reached (state pending). At most 32: the first the agent read. Absent
-   * when nothing holds the machine, and from an agent of an earlier release.
+   * before the machine was reached (state pending), or while the request waits for them (heldUntil).
+   * At most 32: the first the agent read. Absent when nothing holds the machine, and from an agent
+   * of an earlier release.
    */
   @maxItems(32)
   holds?: DrainHold[];
@@ -319,6 +320,17 @@ model MachineUpgradeProgress {
    */
   @maxItems(32)
   waiting?: PinnedPod[];
+
+  /**
+   * While the request runs and waits for the holds of this machine, by the agent's clock: when the
+   * agent stops waiting. Before the machine's cordon (reason drainHeld) the node is untouched; in its
+   * drain (state draining) the agent then gives back the cordon it made. Either way the machine
+   * stops, held, and the request pauses on it once the other machines of its batch end their step,
+   * unless one of them failed. Absent otherwise (also where the request cannot pause, a machine
+   * keeping a cordon not the request's: withdrawn during the wait when that becomes so), and from
+   * an agent of an earlier release.
+   */
+  heldUntil?: utcDateTime;
 }
 
 /**
