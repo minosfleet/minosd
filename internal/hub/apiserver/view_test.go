@@ -489,3 +489,35 @@ func TestTheKernelAndTheBootTimeAreShown(t *testing.T) {
 		}
 	}
 }
+
+// A cluster stopped half way through a Kubernetes upgrade runs more than
+// one version: the observation lists every API server's and kubelet's
+// version, once each, in version order (v1.36.10 after v1.36.9), and its
+// one version stays the first control plane's API server.
+func TestEveryKubernetesVersionIsListed(t *testing.T) {
+	legacy := content.ConfigKindPrefix + "v1alpha1"
+	object := func(machine string, fields ...string) *linkv1alpha1.ObservedObject {
+		o := &linkv1alpha1.ObservedObject{Machine: machine, Kind: legacy}
+		for i := 0; i < len(fields); i += 2 {
+			o.Fields = append(o.Fields, &linkv1alpha1.ObservedField{Path: fields[i], Value: wireClear(fields[i+1])})
+		}
+		return o
+	}
+	v := View{Objects: []*linkv1alpha1.ObservedObject{
+		object("10.0.0.2", "machine.type", "controlplane",
+			"machine.kubelet.image", "ghcr.io/siderolabs/kubelet:v1.36.9", "cluster.apiServer.image", "registry.k8s.io/kube-apiserver:v1.36.10"),
+		object("10.0.0.3", "machine.type", "controlplane",
+			"machine.kubelet.image", "ghcr.io/siderolabs/kubelet:v1.36.9", "cluster.apiServer.image", "registry.k8s.io/kube-apiserver:v1.36.9"),
+		object("10.0.0.4", "machine.type", "worker", "machine.kubelet.image", "ghcr.io/siderolabs/kubelet:v1.36.9"),
+	}}
+	o, _, err := ObservationOf(context.Background(), "cl-1", v, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(o.KubernetesVersions, []string{"v1.36.9", "v1.36.10"}) {
+		t.Errorf("the cluster's Kubernetes versions are %v, want [v1.36.9 v1.36.10]", o.KubernetesVersions)
+	}
+	if o.KubernetesVersion == "" {
+		t.Error("the cluster's one Kubernetes version is gone")
+	}
+}

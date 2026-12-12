@@ -52,6 +52,8 @@ export function StateCell({ c, now }: { c: Cluster; now: number }) {
     note = <>{count(o.machines.total - o.machines.ready)} not ready</>;
   } else if (o && o.talosVersions.length > 1) {
     note = <>mixed Talos versions</>;
+  } else if (o && kubernetesVersions(o).length > 1) {
+    note = <>mixed Kubernetes versions</>;
   }
   return (
     <span className="c2">
@@ -90,6 +92,28 @@ export function ReadyCell({ c, now }: { c: Cluster; now: number }) {
 
 export function TalosCell({ c, now }: { c: Cluster; now: number }) {
   const v = c.observed?.talosVersions ?? [];
+  if (!v.length) {
+    return <span className="dim">—</span>;
+  }
+  const k = knownOf(c, now);
+  return (
+    <span className={k ? "mono dim" : "mono"} title={k ? `${v.join(", ")}, ${k}` : v.join(", ")} data-last-known={k ? "" : undefined}>
+      {v.join(", ")}
+    </span>
+  );
+}
+
+// kubernetesVersions are every API server's and kubelet's version, or the
+// one version a hub that does not list them reports.
+export function kubernetesVersions(o: NonNullable<Cluster["observed"]>): string[] {
+  if (o.kubernetesVersions?.length) {
+    return o.kubernetesVersions;
+  }
+  return o.kubernetesVersion ? [o.kubernetesVersion] : [];
+}
+
+export function KubernetesCell({ c, now }: { c: Cluster; now: number }) {
+  const v = c.observed ? kubernetesVersions(c.observed) : [];
   if (!v.length) {
     return <span className="dim">—</span>;
   }

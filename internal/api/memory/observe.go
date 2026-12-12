@@ -75,9 +75,11 @@ type ObservedMachine struct {
 type Observation struct {
 	AgentVersion      string
 	KubernetesVersion string
-	Machines          []ObservedMachine
-	Health            server.ClusterHealth
-	Changes           []server.Change
+	// KubernetesVersions are every API server\'s and kubelet\'s version.
+	KubernetesVersions []string
+	Machines           []ObservedMachine
+	Health             server.ClusterHealth
+	Changes            []server.Change
 	// Components are the system components; nil keeps what was known.
 	Components *server.ClusterComponents
 	// Settings are the cluster's settings; nil keeps what was known.
@@ -206,6 +208,9 @@ func (s *Server) Observe(clusterID string, o Observation) error {
 	}
 	if o.KubernetesVersion != "" {
 		observed.KubernetesVersion = ptr(o.KubernetesVersion)
+	}
+	if len(o.KubernetesVersions) > 0 {
+		observed.KubernetesVersions = &o.KubernetesVersions
 	}
 	c.Observed = observed
 	c.Attachment.State = server.AttachmentStateConnected

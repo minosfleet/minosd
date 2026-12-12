@@ -8234,6 +8234,16 @@ components:
           description: The distinct Talos versions of the machines, sorted. More than one means the cluster is mid-upgrade or skewed.
         kubernetesVersion:
           type: string
+          description: The version of the first control plane's API server.
+        kubernetesVersions:
+          type: array
+          items:
+            type: string
+          maxItems: 64
+          description: |-
+            The distinct versions of every control plane's API server and every kubelet, in version order.
+            More than one means a Kubernetes upgrade is under way or stopped half way. Absent before the
+            agent reported them.
         health:
           $ref: '#/components/schemas/HealthStatus'
         machines:

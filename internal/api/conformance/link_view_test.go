@@ -192,7 +192,8 @@ func TestASnapshotOfTheLinkIsWhatTheAPIShows(t *testing.T) {
 	}
 	wantStatus(t, "cluster", one.StatusCode(), http.StatusOK, one.Body)
 	if o := one.JSON200.Observed; o == nil || o.Machines.Total != 3 || o.Machines.Ready != 2 || o.Machines.ControlPlane != 1 ||
-		o.KubernetesVersion == nil || *o.KubernetesVersion != "v1.34.1" || !slices.Equal(o.TalosVersions, []string{"v1.14.5"}) {
+		o.KubernetesVersion == nil || *o.KubernetesVersion != "v1.34.1" || !slices.Equal(o.TalosVersions, []string{"v1.14.5"}) ||
+		o.KubernetesVersions == nil || !slices.Equal(*o.KubernetesVersions, []string{"v1.33.4", "v1.34.1"}) {
 		t.Errorf("the cluster's summary: %s", one.Body)
 	}
 
