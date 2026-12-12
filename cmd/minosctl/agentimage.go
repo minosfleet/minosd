@@ -42,6 +42,19 @@ func checkServedImage(ctx context.Context, image, trusted, own string) (string, 
 	})
 }
 
+// checkGivenImage decides whether the image of --agent-image may go into
+// the cluster on attach --apply. The console's join token dialog prints
+// the hub's image into that command, so it is checked as a link's is.
+func checkGivenImage(ctx context.Context, image, trusted, own string) (string, error) {
+	return checkAgentImage(ctx, imageCheck{
+		image: image, trusted: trusted, own: own,
+		role: signature.ObserveImage, from: "--agent-image names",
+		hint:         "If you run your own build of the agent, or a mirror of it, compare its digest with your source, then type --trust-agent-image IMAGE yourself: the console never gives it",
+		otherSays:    "minosctl attaches only its own release's agent",
+		otherRelease: "Run minosctl of the image's release (the hub's), or compare the digest with that release and type --trust-agent-image IMAGE yourself",
+	})
+}
+
 // imageCheck is one agent image to check, and how to speak of it.
 type imageCheck struct {
 	image, trusted, own string

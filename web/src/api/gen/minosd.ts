@@ -6960,9 +6960,9 @@ export const getGetLinkCAUrl = () => {
 }
 
 /**
- * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
- * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
- * read its link CA certificate.
+ * Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+ * attaching a cluster without an attach link. It holds no secret and is the same for every
+ * cluster. 404 when this hub cannot read its link CA certificate.
  */
 export const getLinkCA = async ( options?: Parameters<typeof apiFetch>[1]): Promise<LinkCA> => {
 
@@ -7009,9 +7009,9 @@ export type GetLinkCAQueryError = Problem
 
 
 /**
- * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
- * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
- * read its link CA certificate.
+ * Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+ * attaching a cluster without an attach link. It holds no secret and is the same for every
+ * cluster. 404 when this hub cannot read its link CA certificate.
  */
 export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TError = Problem>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData>> & Pick<
@@ -7024,9 +7024,9 @@ export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TErr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
- * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
- * read its link CA certificate.
+ * Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+ * attaching a cluster without an attach link. It holds no secret and is the same for every
+ * cluster. 404 when this hub cannot read its link CA certificate.
  */
 export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TError = Problem>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData>> & Pick<
@@ -7039,18 +7039,18 @@ export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
- * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
- * read its link CA certificate.
+ * Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+ * attaching a cluster without an attach link. It holds no secret and is the same for every
+ * cluster. 404 when this hub cannot read its link CA certificate.
  */
 export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TError = Problem>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
- * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
- * read its link CA certificate.
+ * Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+ * attaching a cluster without an attach link. It holds no secret and is the same for every
+ * cluster. 404 when this hub cannot read its link CA certificate.
  */
 export function useGetLinkCA<TData = Awaited<ReturnType<typeof getLinkCA>>, TError = Problem>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinkCA>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}

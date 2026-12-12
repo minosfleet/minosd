@@ -40,3 +40,7 @@ only images this project's release workflow signed (0096).
 
 Later: 2026-12-11, `minosctl manage on|off` checks its image the same way
 (0131).
+
+Later: 2026-12-12, `attach --apply` without a link checks `--agent-image`
+the same way, as the console's join token dialog now prints the hub's
+image into that command (0137).
