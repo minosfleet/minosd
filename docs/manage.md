@@ -84,7 +84,7 @@ the cluster.
 the observe image and checks that the rights are gone. It needs no hub,
 only the image's registry or `--trust-agent-image`.
 By hand it is one command, with the `manage-off.yaml` that `minosctl
-manage on --agent-image` (the console's command) or `attach
+manage on --agent-image` (the console's) or `attach
 --agent-manage-image` writes; else see [the four
 commands](attach.md#the-manage-modes-rights):
 
