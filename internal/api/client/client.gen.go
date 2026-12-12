@@ -8433,9 +8433,9 @@ type ClientInterface interface {
 
 	// GetLinkCA performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
 	//
-	// Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
-	// an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
-	// read its link CA certificate.
+	// Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+	// attaching a cluster without an attach link. It holds no secret and is the same for every
+	// cluster. 404 when this hub cannot read its link CA certificate.
 	GetLinkCA(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ExchangeLoginCodeWithBody performs a POST /api/v1alpha1/login-tokens (the `ExchangeLoginCode` operationId) request,
@@ -10113,9 +10113,9 @@ func (c *Client) ListGroups(ctx context.Context, params *ListGroupsParams, reqEd
 
 // GetLinkCA performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
 //
-// Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
-// an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
-// read its link CA certificate.
+// Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+// attaching a cluster without an attach link. It holds no secret and is the same for every
+// cluster. 404 when this hub cannot read its link CA certificate.
 func (c *Client) GetLinkCA(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetLinkCARequest(c.Server)
 	if err != nil {
@@ -17078,9 +17078,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetLinkCAWithResponse performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
 	//
-	// Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
-	// an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
-	// read its link CA certificate.
+	// Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+	// attaching a cluster without an attach link. It holds no secret and is the same for every
+	// cluster. 404 when this hub cannot read its link CA certificate.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetLinkCAWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLinkCAResponse, error)
@@ -26284,9 +26284,9 @@ func (c *ClientWithResponses) ListGroupsWithResponse(ctx context.Context, params
 
 // GetLinkCAWithResponse performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
 //
-// Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
-// an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
-// read its link CA certificate.
+// Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+// attaching a cluster without an attach link. It holds no secret and is the same for every
+// cluster. 404 when this hub cannot read its link CA certificate.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetLinkCAWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLinkCAResponse, error) {

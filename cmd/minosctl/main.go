@@ -192,7 +192,10 @@ Three forms:
                with --trust-agent-image (your own build, or a mirror).
   --apply      the same with values you give: --hub-url, --hub-ca-file,
                the join token, --agent-image. "minosctl link-ca" saves the
-               file for --hub-ca-file from the hub's API.
+               file for --hub-ca-file from the hub's API. The console may
+               have chosen --agent-image, so it is checked as a link's
+               image is, before the cluster is read, unless you name it
+               with --trust-agent-image.
   neither      writes the material into a directory and applies nothing.
 
 Before it changes anything it prints the plan: per control plane machine the
@@ -245,7 +248,7 @@ Usage:
       --kubeconfig FILE --kube-context NAME --talosconfig FILE --talos-context NAME \
       [--agent-manage-image IMAGE@sha256:DIGEST] [--out DIR] [--yes | --dry-run] [--verbose]
   minosctl attach --cluster-id ID --hub-url https://HOST --hub-ca-file FILE \
-      ( --join-token-file FILE | --join-token - ) --agent-image IMAGE@sha256:DIGEST \
+      ( --join-token-file FILE | --join-token - ) --agent-image IMAGE@sha256:DIGEST [--trust-agent-image IMAGE@sha256:DIGEST] \
       ( --talos-line 1.13|1.14 | --kubeconfig FILE --kube-context NAME --talosconfig FILE --talos-context NAME ) \
       [--out DIR] [--apply] [--yes | --dry-run] [--verbose]`
 
@@ -340,7 +343,7 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs.StringVar(&link, "link", "", "the console's one-time attach `link`, https://HOST/attach/...: fetched once, only after your yes, and checked against what this minosctl writes. - reads it from standard input. A link typed here is kept in your shell's history and shown in the list of processes; - and --link-file avoid that")
 	fs.StringVar(&linkFile, "link-file", "", "instead of --link: `file` with the one-time attach link, mode 0600 or stricter")
 	fs.StringVar(&trust.Pin, "pin", "", "with --link: the `pin` of the hub's certificate the console shows, sha256//BASE64")
-	fs.StringVar(&trustImage, "trust-agent-image", "", "with --link: the agent `image` you vouch for, pinned by digest; the link's image must be exactly it, and its signature is not read. Without it minosctl checks that minosd's release workflow signed the link's image")
+	fs.StringVar(&trustImage, "trust-agent-image", "", "the agent `image` you vouch for, pinned by digest: the link's image, or --agent-image with --apply, must be exactly it, and its signature is not read. Without it minosctl checks that minosd's release workflow signed that image")
 	fs.StringVar(&trust.CAFile, "link-ca-file", "", "with --link, instead of --pin: `file` with the authority of the hub's public address (PEM). With neither, the authorities this machine trusts")
 	fs.StringVar(&p.HubURL, "hub-url", "", "the `address` the agent dials: https://host[:port]")
 	fs.StringVar(&p.HubCAFile, "hub-ca-file", "", "`file` with the hub's CA certificate (PEM); the agent trusts nothing else for the hub")
@@ -382,6 +385,11 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err := ask.check(); err != nil {
 		return fail(2, err, "")
 	}
+	if trustImage != "" {
+		if err := attach.ValidAgentImage(trustImage); err != nil {
+			return fail(2, fmt.Errorf("--trust-agent-image: %w", err), "")
+		}
+	}
 	byLink := set["link"] || set["link-file"]
 	if byLink {
 		if set["link"] && set["link-file"] {
@@ -409,18 +417,13 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		if err := attach.CheckLinkTrust(trust); err != nil {
 			return fail(2, err, "")
 		}
-		if trustImage != "" {
-			if err := attach.ValidAgentImage(trustImage); err != nil {
-				return fail(2, fmt.Errorf("--trust-agent-image: %w", err), "")
-			}
-		}
 		if err := c.check(true); err != nil {
 			return fail(2, err, "")
 		}
 		apply = true
 	} else {
-		if set["pin"] || set["link-ca-file"] || set["trust-agent-image"] {
-			return fail(2, errors.New("--pin, --link-ca-file and --trust-agent-image go with --link or --link-file"), "")
+		if set["pin"] || set["link-ca-file"] {
+			return fail(2, errors.New("--pin and --link-ca-file go with --link or --link-file"), "")
 		}
 		if (apply || ask.dryRun) && !c.given() {
 			return fail(2, errors.New("--apply and --dry-run need --kubeconfig, --kube-context, --talosconfig and --talos-context"), "")
@@ -436,6 +439,22 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	if (apply || ask.dryRun) && !ask.canAsk() {
 		return fail(2, errNoTerminal, "")
+	}
+	// Without a link the agent's image is given here, and it may be the
+	// hub's choice too: the console's join token dialog prints it. It goes
+	// into the cluster only as the release's observe agent, signed, or as
+	// the owner's own, as with a link; checked before the cluster is read.
+	if !byLink && apply && !ask.dryRun {
+		imageSays, err := checkGivenImage(ctx, p.AgentImage, trustImage, version)
+		if err != nil {
+			hint := ""
+			var refused *imageRefused
+			if errors.As(err, &refused) {
+				hint = refused.hint + ". "
+			}
+			return fail(1, err, hint+"Nothing in the cluster was read or changed")
+		}
+		fmt.Fprintf(stderr, "The agent's image: %s (%s)\n", p.AgentImage, imageSays)
 	}
 
 	if !c.given() {

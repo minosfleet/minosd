@@ -46,6 +46,10 @@ func minosctl(args ...string) (code int, stdout, stderr string) {
 	return code, out.String(), errOut.String()
 }
 
+// testAgentImage is the agent image of attachArgs, named also as the
+// owner's own, so that --apply does not read a registry for it.
+var testAgentImage = "registry.example/minosd-agent@sha256:" + strings.Repeat("ab", 32)
+
 // attachArgs returns a complete command line; the join token file cannot
 // be opened.
 func attachArgs(t *testing.T) (args []string, out string) {
@@ -61,7 +65,7 @@ func attachArgs(t *testing.T) (args []string, out string) {
 	out = filepath.Join(dir, "out")
 	return []string{"attach", "--cluster-id", "cl-" + strings.Repeat("7f", 12), "--hub-url", "https://hub.example",
 		"--hub-ca-file", "../../internal/attach/testdata/hub-ca.pem", "--join-token-file", token,
-		"--agent-image", "registry.example/minosd-agent@sha256:" + strings.Repeat("ab", 32),
+		"--agent-image", testAgentImage, "--trust-agent-image", testAgentImage,
 		"--talos-line", "1.14", "--out", out}, out
 }
 

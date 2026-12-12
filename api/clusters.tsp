@@ -637,9 +637,9 @@ model LinkCA {
 @tag("Attach links")
 interface LinkCARead {
   /**
-   * Read the certificate of the hub's link CA and its fingerprint, for attaching a cluster without
-   * an attach link. It holds no secret and is the same for every cluster. 404 when this hub cannot
-   * read its link CA certificate.
+   * Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
+   * attaching a cluster without an attach link. It holds no secret and is the same for every
+   * cluster. 404 when this hub cannot read its link CA certificate.
    */
   @operationId("getLinkCA")
   @get

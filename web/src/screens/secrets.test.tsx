@@ -253,15 +253,20 @@ describe("a cluster's attachment tab", () => {
     show("/clusters/cl-a/attachment");
     fireEvent.click(await screen.findByRole("button", { name: "Create a join token" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Join token for alpha" });
-    const cmd = await within(dialog).findByRole("group", { name: "The commands that attach with this token" });
+    // Each command is copied alone: pasted with the next, read would take it as the token.
+    const read = await within(dialog).findByRole("group", { name: "Read the token" });
+    expect(read.textContent).toContain("read -rs MINOSD_JOIN_TOKEN && export MINOSD_JOIN_TOKEN");
+    expect(read.textContent).not.toContain("minosctl");
+    const cmd = within(dialog).getByRole("group", { name: "Attach with this token" });
     await waitFor(() => expect(cmd.textContent).toContain("--hub-url 'https://hub.example.test:8443' --hub-ca-file hub-ca.pem"));
-    expect(cmd.textContent).toContain("read -rs MINOSD_JOIN_TOKEN && export MINOSD_JOIN_TOKEN");
+    expect(cmd.textContent).not.toContain("read ");
     expect(cmd.textContent).toContain("minosctl attach --apply --cluster-id cl-a");
+    expect(within(dialog).getByRole("group", { name: "Forget the token" }).textContent).toContain("unset MINOSD_JOIN_TOKEN");
     expect(cmd.textContent).toContain(`--agent-image ${image}`);
     expect(cmd.textContent).toContain("--kubeconfig KUBECONFIG_FILE --kube-context admin@alpha");
     expect(cmd.textContent).not.toContain(JOIN);
     expect(within(dialog).getByRole("button", { name: "Save hub-ca.pem" })).toBeTruthy();
-    expect(within(dialog).getByText(/fingerprint 3a9c…e1/)).toBeTruthy();
+    expect(within(dialog).getByText(ca.fingerprint)).toBeTruthy();
   });
 
   it("does not carry an issued token to another cluster with the address", async () => {

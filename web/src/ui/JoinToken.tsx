@@ -103,34 +103,39 @@ export function IssueJoinToken({ clusterId, clusterName }: { clusterId: string; 
   );
 }
 
-/** The commands that attach with a token, and the hub's link CA certificate to save beside them. */
+/** The commands that attach with a token, one block each, and the hub's link CA certificate to save beside them. */
 function JoinCommand({ issued }: { issued: Issued }) {
   const ca = useQuery(getGetLinkCAQueryOptions());
   const images = useQuery(getGetAgentImagesQueryOptions());
-  const lines = joinCommand({ clusterId: issued.clusterId, hubUrl: ca.data?.address, agentImage: images.data?.agentImage, files: loadFiles(issued.clusterId, issued.clusterName) });
+  const cmd = joinCommand({ clusterId: issued.clusterId, hubUrl: ca.data?.address, agentImage: images.data?.agentImage, files: loadFiles(issued.clusterId, issued.clusterName) });
   const save = (pem: string) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([pem], { type: "application/x-pem-file" }));
     a.download = HUB_CA_FILE;
+    document.body.append(a);
     a.click();
-    URL.revokeObjectURL(a.href);
+    a.remove();
+    // Revoked later: a browser may still be reading it after the click.
+    const href = a.href;
+    setTimeout(() => URL.revokeObjectURL(href), 60_000);
   };
   return (
     <>
-      <p className="fhint">
-        Run where the kubeconfig and talosconfig of {issued.clusterName} are. The first line waits for the token: paste it and press Enter (it is not shown, and stays out of the shell&apos;s history).
-      </p>
-      <Command label="The commands that attach with this token" lines={lines} />
+      <p className="fhint">In bash or zsh, where the kubeconfig and talosconfig of {issued.clusterName} are. This one waits for the token: copy the token above, paste it, press Enter. It is not shown and stays out of the shell&apos;s history.</p>
+      <Command label="Read the token" lines={[cmd.read]} />
       {ca.data?.authority && ca.data.fingerprint ? (
         <p className="fhint">
           <button type="button" className="btn sm" onClick={() => save(ca.data.authority)}>
             Save {HUB_CA_FILE}
           </button>{" "}
-          fingerprint {ca.data.fingerprint.slice(0, 4)}…{ca.data.fingerprint.slice(-2)}, as the hub logs it at start
+          into the same directory. SHA-256 <code className="fp">{ca.data.fingerprint}</code>, as the hub logs it at start.
         </p>
       ) : (
-        ca.isError && <p className="fwarn">The hub did not give its link CA certificate: take {HUB_CA_FILE} from whoever runs the hub.</p>
+        ca.isError && <p className="fwarn">The hub did not give its link CA certificate: put {HUB_CA_FILE} from whoever runs the hub into the same directory.</p>
       )}
+      <Command label="Attach with this token" lines={cmd.attach} />
+      <p className="fhint">minosctl checks the agent&apos;s image is minosd&apos;s signed release before it reads the cluster. Then take the token out of the shell:</p>
+      <Command label="Forget the token" lines={[cmd.unset]} />
     </>
   );
 }

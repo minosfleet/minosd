@@ -175,3 +175,57 @@ func TestManageOffChecksTheObserveImageOfItsOwnRelease(t *testing.T) {
 		t.Errorf("%d tools were run", r.calls)
 	}
 }
+
+// TestAttachApplyChecksTheGivenImage: without a link, attach --apply takes
+// --agent-image only as the release's observe agent, signed, or as the
+// image the owner names with --trust-agent-image: the console's join token
+// dialog prints the hub's image into that command. A refusal comes before
+// the cluster is read; a dry run reads no registry.
+func TestAttachApplyChecksTheGivenImage(t *testing.T) {
+	for _, c := range []struct {
+		name, image, trusted, bundle string
+		dryRun                       bool
+		says                         string // "" goes on to the cluster
+		fetches                      int
+	}{
+		{name: "no signature in the registry", image: testAgentImage, says: "holds no signature", fetches: 1},
+		{name: "the release's observe agent", image: alpha4Observe, bundle: alpha4ObserveBundle, fetches: 1},
+		{name: "the manage agent as the observe agent", image: alpha4Manage, bundle: alpha4ManageBundle, says: "otherAgentImage", fetches: 1},
+		{name: "the owner's own", image: testAgentImage, trusted: testAgentImage, fetches: 0},
+		{name: "not the owner's own", image: alpha4Observe, trusted: testAgentImage, says: "not the one --trust-agent-image names", fetches: 0},
+		{name: "a dry run", image: testAgentImage, dryRun: true, fetches: 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := withRunner(t)
+			var fetchErr error
+			if c.bundle == "" {
+				fetchErr = agentsig.ErrNoSignature
+			}
+			calls := registryGives(t, c.bundle, fetchErr)
+			args, _ := applyArgs(t)
+			args = withoutFlag(withoutFlag(withoutFlag(args, "--talos-line"), "--agent-image"), "--trust-agent-image")
+			args = append(args, "--agent-image", c.image)
+			if c.trusted != "" {
+				args = append(args, "--trust-agent-image", c.trusted)
+			}
+			files := clusterFiles(t)
+			if c.dryRun {
+				files = append(withoutFlag(files, "--yes"), "--dry-run")
+			}
+			args = append(append(args, files...), "--apply")
+			code, _, stderr := minosctl(args...)
+			if *calls != c.fetches {
+				t.Errorf("the registry was read %d times, want %d", *calls, c.fetches)
+			}
+			if c.says != "" {
+				if code != 1 || !strings.Contains(stderr, c.says) || !strings.Contains(stderr, "Nothing in the cluster was read or changed") || r.calls != 0 {
+					t.Errorf("exit %d, %d tools run: %s", code, r.calls, stderr)
+				}
+				return
+			}
+			if r.calls == 0 {
+				t.Errorf("the cluster was not read (exit %d): %s", code, stderr)
+			}
+		})
+	}
+}

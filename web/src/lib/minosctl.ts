@@ -89,18 +89,22 @@ export const HUB_CA_FILE = "hub-ca.pem";
 const IMAGE = /^[a-z0-9][a-z0-9.:/_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$/;
 
 /**
- * The join token dialog's commands: the first reads the token into
- * MINOSD_JOIN_TOKEN without showing it or keeping it in the shell's
- * history (minosctl refuses --join-token - from a terminal); the second
- * attaches with it, the hub's address and CA file, and the agent's image.
+ * The join token dialog's commands, each copied on its own: pasted with
+ * the next one, `read` would take that line as the token. The first reads
+ * the token into MINOSD_JOIN_TOKEN without showing it or keeping it in
+ * the shell's history (minosctl refuses --join-token - from a terminal);
+ * the second attaches with it, the hub's address and CA file, and the
+ * agent's image, which minosctl checks; the third takes the token out of
+ * the shell's environment.
  */
-export function joinCommand(p: { clusterId: string; hubUrl?: string; agentImage?: string; files: Files }): string[] {
+export function joinCommand(p: { clusterId: string; hubUrl?: string; agentImage?: string; files: Files }): { read: string; attach: string[]; unset: string } {
   const url = p.hubUrl && safeUrl(p.hubUrl) ? shellQuote(p.hubUrl) : HUB_URL_PLACEHOLDER;
   const image = p.agentImage && IMAGE.test(p.agentImage) ? p.agentImage : AGENT_IMAGE_PLACEHOLDER;
-  return [
-    "read -rs MINOSD_JOIN_TOKEN && export MINOSD_JOIN_TOKEN",
-    ...continued([`minosctl attach --apply --cluster-id ${word(p.clusterId, "CLUSTER_ID")}`, `--hub-url ${url} --hub-ca-file ${HUB_CA_FILE}`, `--agent-image ${image}`, ...fileFlags(p.files)]),
-  ];
+  return {
+    read: "read -rs MINOSD_JOIN_TOKEN && export MINOSD_JOIN_TOKEN",
+    attach: continued([`minosctl attach --apply --cluster-id ${word(p.clusterId, "CLUSTER_ID")}`, `--hub-url ${url} --hub-ca-file ${HUB_CA_FILE}`, `--agent-image ${image}`, ...fileFlags(p.files)]),
+    unset: "unset MINOSD_JOIN_TOKEN",
+  };
 }
 
 /** The remove wizard's command. */
