@@ -80,6 +80,29 @@ export function attachCommand(p: { url: string; trust: FetchTrust; clusterId: st
   return continued([`minosctl attach --link ${shellQuote(p.url)}`, `${trustFlag(p.trust)} --cluster-id ${word(p.clusterId, "CLUSTER_ID")}`.trim(), ...fileFlags(p.files)]);
 }
 
+/** What stands for the address agents dial and the agent's image when the hub did not give them. */
+export const HUB_URL_PLACEHOLDER = "HUB_URL";
+export const AGENT_IMAGE_PLACEHOLDER = "AGENT_IMAGE";
+/** The file the join token dialog saves the hub's link CA certificate as. */
+export const HUB_CA_FILE = "hub-ca.pem";
+
+const IMAGE = /^[a-z0-9][a-z0-9.:/_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$/;
+
+/**
+ * The join token dialog's commands: the first reads the token into
+ * MINOSD_JOIN_TOKEN without showing it or keeping it in the shell's
+ * history (minosctl refuses --join-token - from a terminal); the second
+ * attaches with it, the hub's address and CA file, and the agent's image.
+ */
+export function joinCommand(p: { clusterId: string; hubUrl?: string; agentImage?: string; files: Files }): string[] {
+  const url = p.hubUrl && safeUrl(p.hubUrl) ? shellQuote(p.hubUrl) : HUB_URL_PLACEHOLDER;
+  const image = p.agentImage && IMAGE.test(p.agentImage) ? p.agentImage : AGENT_IMAGE_PLACEHOLDER;
+  return [
+    "read -rs MINOSD_JOIN_TOKEN && export MINOSD_JOIN_TOKEN",
+    ...continued([`minosctl attach --apply --cluster-id ${word(p.clusterId, "CLUSTER_ID")}`, `--hub-url ${url} --hub-ca-file ${HUB_CA_FILE}`, `--agent-image ${image}`, ...fileFlags(p.files)]),
+  ];
+}
+
 /** The remove wizard's command. */
 export function detachCommand(p: { clusterId: string; files: Files }): string[] {
   return continued([`minosctl detach --cluster-id ${word(p.clusterId, "CLUSTER_ID")}`, ...fileFlags(p.files)]);

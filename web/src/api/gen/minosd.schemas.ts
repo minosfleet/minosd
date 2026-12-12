@@ -4146,6 +4146,13 @@ export interface LinkCA {
      * @pattern ^[0-9a-f]{64}$
      */
   fingerprint: string;
+  /**
+     * The address agents dial to reach the hub's link, https://host:port: the hub's
+     * `link-public-address`, the value `minosctl attach --hub-url` takes. Absent when the hub was not
+     * given it.
+     * @maxLength 2048
+     */
+  address?: string;
   [key: string]: unknown;
 }
 

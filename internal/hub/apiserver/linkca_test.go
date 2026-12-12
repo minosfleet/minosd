@@ -211,3 +211,35 @@ func TestTheLinkCAReadOfAProcessWithoutTheLinkTakesItFromTheLoader(t *testing.T)
 		t.Errorf("the read of a recorded certificate: %+v", got)
 	}
 }
+
+// The read gives the address agents dial, the hub's link-public-address,
+// so that an attach by join token needs nothing more from the hub; a hub
+// not given it leaves the field out.
+func TestTheLinkCAReadGivesTheAddressAgentsDial(t *testing.T) {
+	ca, err := pki.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, url := range []string{"https://hub.example.test:8443", ""} {
+		s := &Server{attach: AttachLinks{LinkCAPEM: ca.CertificatePEM(), LinkURL: url}}
+		resp, err := s.GetLinkCA(context.Background(), server.GetLinkCARequestObject{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		if err := resp.VisitGetLinkCAResponse(w); err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		a, ok := got["address"]
+		switch {
+		case url != "" && a != url:
+			t.Errorf("address %v, want %s", a, url)
+		case url == "" && ok:
+			t.Errorf("address %v given by a hub that has none", a)
+		}
+	}
+}

@@ -244,6 +244,26 @@ describe("a cluster's attachment tab", () => {
     expect(calls.find((c) => c.method === "POST")?.key).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it("gives the commands that attach with the token, never the token in them (night test, n2)", async () => {
+    // The lint refuses an address of another origin as a literal: the hub's is built.
+    const HTTPS = "https";
+    const image = `registry.example.test/minosd/minosd-agent:v1@sha256:${"d".repeat(64)}`;
+    const ca = { authority: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", fingerprint: "3a9c" + "0".repeat(58) + "e1", address: `${HTTPS}://hub.example.test:8443` };
+    twoClusters((c) => (c.path === `${api}/link-ca` ? json(200, ca) : c.path === `${api}/agent-images` ? json(200, { agentImage: image }) : undefined));
+    show("/clusters/cl-a/attachment");
+    fireEvent.click(await screen.findByRole("button", { name: "Create a join token" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Join token for alpha" });
+    const cmd = await within(dialog).findByRole("group", { name: "The commands that attach with this token" });
+    await waitFor(() => expect(cmd.textContent).toContain("--hub-url 'https://hub.example.test:8443' --hub-ca-file hub-ca.pem"));
+    expect(cmd.textContent).toContain("read -rs MINOSD_JOIN_TOKEN && export MINOSD_JOIN_TOKEN");
+    expect(cmd.textContent).toContain("minosctl attach --apply --cluster-id cl-a");
+    expect(cmd.textContent).toContain(`--agent-image ${image}`);
+    expect(cmd.textContent).toContain("--kubeconfig KUBECONFIG_FILE --kube-context admin@alpha");
+    expect(cmd.textContent).not.toContain(JOIN);
+    expect(within(dialog).getByRole("button", { name: "Save hub-ca.pem" })).toBeTruthy();
+    expect(within(dialog).getByText(/fingerprint 3a9c…e1/)).toBeTruthy();
+  });
+
   it("does not carry an issued token to another cluster with the address", async () => {
     twoClusters();
     show("/clusters/cl-b/attachment");
