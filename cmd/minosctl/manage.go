@@ -54,8 +54,8 @@ off  deletes those RoleBindings, Roles, ClusterRoleBinding and ClusterRole
      and, forced, also marks and empties one of those names that is not
      attach's. attach writes it beside manage.yaml; manage on writes it
      when --agent-image names the observe image too, into a new directory
-     beside attach's, once the rights are granted (also when the switch
-     fails after that), and prints the kubectl command that applies it.
+     beside attach's, after your yes and before the first right is
+     applied, and prints at once the kubectl command that applies it.
 
 The Deployment is written by this minosctl, server-side under the field
 manager minosctl and taking its fields from whoever wrote them before
@@ -190,15 +190,17 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if offImage != "" {
 		// The observe image goes into manage-off.yaml, which the owner
 		// may apply with kubectl alone: checked as manage off checks it.
-		trusted := ""
-		if trustImage == offImage {
-			trusted = trustImage
-		}
-		says, err := checkModeImage(ctx, false, offImage, trusted, version)
+		// --trust-agent-image named the manage image (it passed above,
+		// and the two differ): it vouches for no other.
+		says, err := checkModeImage(ctx, false, offImage, "", version)
 		if err != nil {
 			var refused *imageRefused
 			if errors.As(err, &refused) {
-				failed(stderr, err.Error(), refused.hint+". Nothing in the cluster was read or changed")
+				hint := refused.hint
+				if trustImage != "" {
+					hint = "--trust-agent-image vouches for one image, the manage image here. With your own builds leave out --agent-image: no manage-off.yaml is written then, and minosctl manage off takes the mode back"
+				}
+				failed(stderr, err.Error(), hint+". Nothing in the cluster was read or changed")
 			} else {
 				failed(stderr, err.Error(), "")
 			}
@@ -225,16 +227,17 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		fmt.Fprintf(stderr, "Switching the agent of %s to the %s mode...\n", clusterID, mode)
 	}, nil)
 	access.OffImage = offImage
-	err = access.SwitchMode(ctx, on, clusterID, image, w)
-	// Once the rights are granted, the way back is written, also when the
-	// switch fails after that.
-	var offPath string
-	if access.OffFile != nil {
-		var werr error
-		if offPath, werr = writeManageOff(clusterID, access.OffFile); werr != nil {
-			failed(stderr, "manage-off.yaml was not written: "+werr.Error(), "minosctl manage off takes the manage mode back")
+	// The way back is written after the owner's yes and before the first
+	// right is applied, and said at once, whatever happens next.
+	access.OffReady = func(off []byte) {
+		path, err := writeManageOff(clusterID, off)
+		if err != nil {
+			failed(stderr, "manage-off.yaml was not written: "+err.Error(), "minosctl manage off takes the manage mode back")
+			return
 		}
+		fmt.Fprintf(stdout, "The way back without minosctl, written before the switch: %s\n", access.Command("apply", "--server-side", "--field-manager="+attach.FieldManager, "--force-conflicts", "-f", path))
 	}
+	err = access.SwitchMode(ctx, on, clusterID, image, w)
 	switch {
 	case errors.Is(err, errDryRun):
 		fmt.Fprintln(stdout, "\nDry run: nothing was changed.")
@@ -249,9 +252,6 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	if on {
 		done(stdout, fmt.Sprintf("The agent of %s is in the manage mode. The way back, also without the hub: minosctl manage off --cluster-id %s --kubeconfig ... --kube-context ... --agent-image ...", clusterID, clusterID))
-		if offPath != "" {
-			fmt.Fprintf(stdout, "Without minosctl: %s\n", access.Command("apply", "--server-side", "--field-manager="+attach.FieldManager, "--force-conflicts", "-f", offPath))
-		}
 		return 0
 	}
 	done(stdout, fmt.Sprintf("The agent of %s is in the observe mode: minosd cannot change the cluster", clusterID))
@@ -263,7 +263,9 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 func writeManageOff(clusterID string, content []byte) (string, error) {
 	dir, err := attach.NewOutDir(clusterID, time.Now())
 	if err != nil {
-		return "", err
+		// NewOutDir's advice names attach's --out, which manage on has not.
+		root, _ := attach.OutRoot()
+		return "", fmt.Errorf("no new directory could be made under %s", filepath.Join(root, clusterID))
 	}
 	path := filepath.Join(dir, attach.FileManageOff)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

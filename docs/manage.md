@@ -84,8 +84,9 @@ the cluster.
 the observe image and checks that the rights are gone. It needs no hub,
 only the image's registry or `--trust-agent-image`.
 By hand it is one command, with the `manage-off.yaml` that `minosctl
-attach --agent-manage-image` writes (the console's command lacks the
-flag; else see [the four commands](attach.md#the-manage-modes-rights)):
+manage on --agent-image` (the console's command) or `attach
+--agent-manage-image` writes; else see [the four
+commands](attach.md#the-manage-modes-rights):
 
 ```sh
 kubectl --kubeconfig FILE --context NAME apply --server-side \

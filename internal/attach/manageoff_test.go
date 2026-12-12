@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestTheWayBackIsOneManifest: with a manage image, attach also writes
@@ -221,43 +222,59 @@ func TestAttachAgainAfterManageOffGoesAhead(t *testing.T) {
 
 // TestManageOnWritesTheWayBack: a switch to the manage mode given the
 // observe image renders manage-off.yaml, byte for byte as attach writes it
-// for the same cluster, hub and images, and hands it over once the rights
-// are granted; not when the owner declines, and never on the way back.
+// for the same cluster, hub and images, and hands it over after the
+// owner's yes and before the first right is applied, also when the switch
+// then fails; not when the owner declines, and never on the way back.
 func TestManageOnWritesTheWayBack(t *testing.T) {
 	fastRollout(t)
 	const manageImage = "registry.example/minosd/minosd-agent-manage:v1@sha256:" +
 		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	f, a, _, _ := attached(t, "v1.14.5")
 	p := testParams(t, Line114)
 	p.AgentManageImage = manageImage
 	want, err := render(p, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, fails := range []bool{false, true} {
+		f, a, _, _ := attached(t, "v1.14.5")
+		var got [][]byte
+		var rightsThen int
+		a.OffImage = testImage
+		a.OffReady = func(off []byte) { got, rightsThen = append(got, off), len(f.clusterObjs) }
 
-	a.OffImage = testImage
-	a.Confirm = func(*ChangePlan) error { return ErrDeclined }
-	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err == nil {
-		t.Fatal("a declined switch went on")
-	}
-	if a.OffFile != nil {
-		t.Error("a declined switch gave manage-off.yaml: nothing was granted")
-	}
+		a.Confirm = func(*ChangePlan) error { return ErrDeclined }
+		if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err == nil {
+			t.Fatal("a declined switch went on")
+		}
+		if len(got) != 0 {
+			t.Error("a declined switch gave manage-off.yaml: nothing was granted")
+		}
 
-	a.Confirm = func(*ChangePlan) error { return nil }
-	f.oldPods, f.rolloutReads = 0, 0
-	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(a.OffFile, want.file(FileManageOff)) {
-		t.Errorf("manage on's manage-off.yaml differs from attach's:\n%s\nwant\n%s", a.OffFile, want.file(FileManageOff))
-	}
-
-	a.OffFile = nil
-	if err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
-	if a.OffFile != nil {
-		t.Error("manage off gave manage-off.yaml")
+		a.Confirm = func(*ChangePlan) error { return nil }
+		f.oldPods, f.rolloutReads = 0, 0
+		if fails {
+			// The rollout never ends: the switch fails with the rights granted.
+			f.oldPods, a.RolloutWait = -1, 30*time.Millisecond
+		}
+		err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
+		if (err != nil) != fails {
+			t.Fatalf("fails %v: %v", fails, err)
+		}
+		if len(got) != 1 || !bytes.Equal(got[0], want.file(FileManageOff)) {
+			t.Errorf("fails %v: manage on gave %d files of the way back, want one as attach writes it:\n%s\nwant\n%s", fails, len(got), bytes.Join(got, nil), want.file(FileManageOff))
+		}
+		if rightsThen != 0 || len(f.clusterObjs) == 0 {
+			t.Errorf("fails %v: the way back came with %d of the manage mode's objects outside its namespace in the cluster, %d after: want it before the first", fails, rightsThen, len(f.clusterObjs))
+		}
+		if fails {
+			continue
+		}
+		got = nil
+		if err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 0 {
+			t.Error("manage off gave manage-off.yaml")
+		}
 	}
 }

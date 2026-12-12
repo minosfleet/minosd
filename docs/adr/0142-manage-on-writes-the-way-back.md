@@ -13,12 +13,13 @@ wrote it. Owners who attached from the console never had it.
 - `minosctl manage on` takes an optional `--agent-image`, the observe
   image. With it, it renders manage-off.yaml from the running agent's
   hub address before it changes anything. It writes the file into a new
-  directory beside attach's as soon as the rights are granted, also
-  when the switch fails after that, and prints the kubectl command that
-  applies it.
+  directory beside attach's after the owner's yes and before the first
+  right is applied, and prints at once the kubectl command that applies
+  it, so the file is there whatever happens next.
 - The observe image is checked as `manage off` checks it, before the
   cluster is read. A `--trust-agent-image` vouches only for the image it
-  names, and the same image for both modes is refused.
+  names, so the owner's own builds switch without the file; the same
+  image for both modes is refused.
 - The console's command for turning management on names both images of
   the hub's release.
 

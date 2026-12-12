@@ -1,4 +1,4 @@
-# Written by minosctl attach for the cluster {{.ClusterID}}: the way back
+# Written by minosctl (attach, or manage on) for the cluster {{.ClusterID}}: the way back
 # from the manage mode to the observe mode in one command, in this cluster,
 # without minosctl and without the hub:
 #
@@ -25,9 +25,10 @@
 #   kubectl -n minosd-system get role,rolebinding minosd-agent-manage --show-labels
 #
 # This file belongs to the minosctl that wrote it: after an upgrade of
-# minosd, write it again with that release's minosctl attach, without
-# --apply (attach --apply refuses a cluster in the manage mode), so that it
-# names every object the manage mode of that release creates.
+# minosd, write it again with that release's minosctl manage on
+# --agent-image, or its attach without --apply (attach --apply refuses a
+# cluster in the manage mode), so that it names every object the manage
+# mode of that release creates.
 #
 # kubectl apply cannot delete, so the six objects stay, empty, until
 # "minosctl manage off", "minosctl manage on" or detach, which take them by

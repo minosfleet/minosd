@@ -331,13 +331,14 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		if agent.manage {
 			agentMode = "manage"
 		}
+		// The way back first: from the first right applied on, something
+		// may be left to take back, also when the switch fails.
+		if off != nil && a.OffReady != nil {
+			a.OffReady(off)
+		}
 		if undoRights, err = a.manageOn(ctx, rbac, agentMode, w); err != nil {
 			return err
 		}
-		// The rights are granted: the way back is said from here on, also
-		// when the switch fails after this and takes them back (it may
-		// not take back all of them).
-		a.OffFile = off
 	} else {
 		for _, o := range manageObjs {
 			e, there := found[rbacKey(o.Namespace, o.Kind)]
