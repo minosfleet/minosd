@@ -61,6 +61,15 @@ func (r *Requests) Apply(ctx context.Context, in linkclient.Intent, chosen []str
 // count machines or of percent of the chosen workers (Batch); both 0 is one
 // at a time. ack are the warnings the request acknowledged.
 func (r *Requests) ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
+	return r.ApplyTakeover(ctx, in, chosen, count, percent, ack, nil, progress, proceed)
+}
+
+// ApplyTakeover is ApplyBatched for a request taken over from an earlier
+// session, which is gone: last is the last report of its machines the hub
+// took. What it says ended is kept with its log, a machine it shows
+// applying is judged from what it holds now (Engine.adopt), the rest runs.
+// With last empty it is ApplyBatched.
+func (r *Requests) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
 	if !r.one.TryLock() {
 		return nil, string(ReasonBusy)
 	}
@@ -71,7 +80,8 @@ func (r *Requests) ApplyBatched(ctx context.Context, in linkclient.Intent, chose
 	}
 	r.relay.begin(progress)
 	defer r.relay.finish()
-	rep := r.engine.RunBatched(ctx, parts, chosen, Batch{Count: count, Percent: percent, Acknowledged: ack}, proceed)
+	r.relay.seed(last)
+	rep := r.engine.RunBatched(ctx, parts, chosen, Batch{Count: count, Percent: percent, Acknowledged: ack, Last: fromLink(last)}, proceed)
 	if rep.Refused != "" {
 		return nil, string(rep.Refused)
 	}
@@ -126,6 +136,48 @@ func (r *relay) note(machine string, steps []LogStep, leftOut int) {
 			return
 		}
 	}
+}
+
+// seed starts the run's machines with a takeover's last report, so that
+// every report of the run carries what the earlier session did.
+func (r *relay) seed(last []linkclient.MachineStep) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, m := range last {
+		m.Steps = slices.Clone(m.Steps)
+		r.machines = append(r.machines, m)
+		r.logs[m.Machine] = machineLog{steps: fromLinkSteps(m.Steps), leftOut: m.StepsLeftOut}
+	}
+}
+
+// fromLink is a takeover's last report in the engine's terms.
+func fromLink(last []linkclient.MachineStep) []MachineResult {
+	if len(last) == 0 {
+		return nil
+	}
+	out := make([]MachineResult, 0, len(last))
+	for _, m := range last {
+		out = append(out, MachineResult{Machine: m.Machine, ControlPlane: m.ControlPlane, State: State(m.State), Reason: Reason(m.Reason),
+			Started: m.Started, Ended: m.Ended, Steps: fromLinkSteps(m.Steps), StepsLeftOut: m.StepsLeftOut})
+	}
+	return out
+}
+
+// fromLinkSteps is a machine's log in the engine's terms.
+func fromLinkSteps(in []linkclient.ApplyLogStep) []LogStep {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]LogStep, 0, len(in))
+	for _, s := range in {
+		ls := LogStep{Kind: StepKind(s.Step), Outcome: Outcome(s.Outcome), At: s.At, Reason: Reason(s.Reason), Gate: Gate(s.Gate),
+			GateMachine: s.GateMachine, Seconds: s.Seconds, PathsLeftOut: s.PathsLeftOut}
+		for _, p := range s.Paths {
+			ls.Paths = append(ls.Paths, PathName{Document: p.Document, Path: p.Path})
+		}
+		out = append(out, ls)
+	}
+	return out
 }
 
 // send gives the run a copy of the machines. r.mu is held.

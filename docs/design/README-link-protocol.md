@@ -594,6 +594,29 @@ These are the only replies that ask the agent to do something.
    - The agent waits again at most once a second, whatever the hub answers,
      and backs off up to its poll on a failure; a hub that answers
      "unimplemented" is not asked again in that session.
+8. **A takeover.** A `Session` says `apply_takeover` when the hub gives a
+   running request to the next session; an agent asks for one in its poll
+   (`takes_takeover`) only then, and only when its engine can take one.
+   The poll of a session the request was not given to is answered
+   `Offer` with `takeover` and `last` (the hub's last taken step of each
+   machine). A request canceled meanwhile ends `canceled`, one that can no
+   longer be given fails, and nothing is given. Each poll of that session
+   is given the takeover again until the session reports the request; a
+   re-give moves nothing. The bound of a quiet agent counts again from the
+   move only when the session the request was with had reported it since it
+   was given. An agent takes `takeover` or `last` only when it asked for a
+   takeover, with `last` held to addresses as Go writes them, each once,
+   at most 1,024, each with a state; otherwise the answer is none of the
+   protocol. When the session promised a takeover, a run that outlives its
+   term by `ApplyLastWord` is left: it sends nothing more, reports nothing
+   and writes no Event of its end, and the next term asks for nothing until
+   it has stopped: the abandon is the first cancel of the run's context,
+   which the term's end reaches only through it. The engine keeps what
+   `last` says ended and judges each machine it shows applying from what
+   the machine holds, running a machine whose try went back at most once
+   more (ADR 0143). A
+   session without `apply_takeover` keeps the run to the next term, which
+   reports its end, as before.
 
 The model is frozen and needs none of them: a taken call is a request of
 the session and a refused one a refusal. What they read and write are rows of

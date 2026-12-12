@@ -520,6 +520,9 @@ type target struct {
 	// the text and the layers that reach it (compare.Effective); none when
 	// no part reaches it.
 	leaves []intent.Leaf
+	// last, at a takeover, is what the last report says of a machine it
+	// shows applying: the machine is judged (adopt), not planned.
+	last *MachineResult
 }
 
 // Run applies the intent's leaves to every machine of the cluster and
@@ -627,6 +630,9 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 			rep.Machines[i].State = NotChosen
 		}
 	}
+	// A takeover keeps what its last report says ended, and judges what it
+	// shows applying.
+	halted := e.takeOver(targets, rep.Machines, batch.Last, log)
 
 	// What reaches each machine, before anything is judged.
 	if !e.reach(ctx, targets, parts, rep.Machines) {
@@ -640,6 +646,17 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 		return rep
 	}
 	e.announce(targets, rep.Machines)
+	if halted {
+		// The run taken over had stopped at a machine: only the machines it
+		// left under a try are judged, and nothing else begins.
+		for i, t := range targets {
+			if t.last != nil && rep.Machines[i].State == Pending {
+				rep.Machines[i] = e.adopt(ctx, t, cps, t.leaves, nil, *t.last, false)
+			}
+		}
+		e.stop(ctx, rep.Machines, 0, ReasonHalted)
+		return rep
+	}
 	// Control planes, one at a time.
 	for i, t := range targets {
 		if !t.controlPlane || rep.Machines[i].State != Pending {
@@ -648,7 +665,11 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 		if !e.begin(ctx, rep.Machines, proceed) {
 			return rep
 		}
-		rep.Machines[i] = e.machine(ctx, t, cps, t.leaves, nil)
+		if t.last != nil {
+			rep.Machines[i] = e.adopt(ctx, t, cps, t.leaves, nil, *t.last, true)
+		} else {
+			rep.Machines[i] = e.machine(ctx, t, cps, t.leaves, nil)
+		}
 		if halts(rep.Machines[i]) {
 			e.stop(ctx, rep.Machines, 0, ReasonHalted)
 			return rep
@@ -695,7 +716,11 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 						ended[k] = MachineResult{Machine: targets[i].addr, State: Failed, Reason: ReasonUnexpected, Started: e.cfg.Now(), Ended: e.cfg.Now()}
 					}
 				}()
-				ended[k] = e.machine(ctx, targets[i], cps, targets[i].leaves, prev)
+				if targets[i].last != nil {
+					ended[k] = e.adopt(ctx, targets[i], cps, targets[i].leaves, prev, *targets[i].last, true)
+				} else {
+					ended[k] = e.machine(ctx, targets[i], cps, targets[i].leaves, prev)
+				}
 			}()
 		}
 		wg.Wait()
@@ -906,7 +931,7 @@ func (e *Engine) plan(ctx context.Context, targets []target, ms []MachineResult)
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 	for i, tg := range targets {
-		if !tg.chosen || ms[i].State != Pending {
+		if !tg.chosen || ms[i].State != Pending || tg.last != nil {
 			continue
 		}
 		why := e.judge(ctx, t, tg.addr, tg.leaves)
@@ -989,7 +1014,7 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 		case err != nil:
 			ms[i] = e.planRefused(ctx, ms[i], ReasonNotJudged)
 			return false
-		case len(leaves) == 0:
+		case len(leaves) == 0 && ms[i].State == Pending:
 			ms[i] = e.planRefused(ctx, ms[i], ReasonNoChange)
 		}
 		targets[i].leaves = leaves
@@ -1270,7 +1295,14 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, leaves []
 		}
 	}
 	e.note(tg.addr, LogStep{Kind: StepChecksAfter, Outcome: OutcomeDone})
-	wait = e.cfg.LockBackoff
+	return e.keep(ctx, t, r, tg, before, sent, tried, tw)
+}
+
+// keep confirms a try that passed its gates: the machine is read right
+// before, the configuration is applied again to be kept, and both what runs
+// and what is kept are read back.
+func (e *Engine) keep(ctx context.Context, t Talos, r MachineResult, tg target, before, sent []byte, tried time.Time, tw timing) MachineResult {
+	wait := e.cfg.LockBackoff
 	for try := 0; ; try++ {
 		// Before every confirmation: the machine still runs exactly what
 		// was tried, and the window has its margin left.
@@ -1362,6 +1394,9 @@ func (e *Engine) refusedOrLost(ctx context.Context, t Talos, r MachineResult, tg
 // the whole of an apply's time, it is rolled back (the try did not take, or
 // was taken back); seen otherwise, its window decides.
 func (e *Engine) calledOffUnknown(ctx context.Context, t Talos, r MachineResult, tg target, before, sent []byte, tried time.Time, tw timing) MachineResult {
+	if abandoned(ctx) {
+		return e.left(r)
+	}
 	ctx = context.WithoutCancel(ctx)
 	until := e.cfg.Now().Add(e.cfg.ApplyTimeout)
 	for {
@@ -1394,11 +1429,22 @@ func (e *Engine) afterWindow(ctx context.Context, t Talos, r MachineResult, tg t
 	until := tried.Add(tw.window + e.cfg.RollbackWait)
 	seen := ReasonRollbackNotSeen
 	for {
+		if abandoned(ctx) {
+			// Left to the session that takes the request over: it judges
+			// the machine; this run says nothing more of it, not even in
+			// an Event.
+			return e.left(r)
+		}
 		if ctx.Err() != nil {
 			ctx, why = context.WithoutCancel(ctx), ReasonCanceled
 		}
 		if now, rwhy := e.read(ctx, t, tg.addr); rwhy == "" {
 			switch {
+			case before == nil && !sameConfig(now, sent) && e.pending(ctx, t, tg.addr, now) == "":
+				// A takeover that could not read what the try would go
+				// back to: the machine runs and keeps something else.
+				e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: why})
+				return e.end(ctx, r, RolledBack, why)
 			case sameConfig(now, before):
 				e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: why})
 				return e.end(ctx, r, RolledBack, why)
@@ -1824,6 +1870,13 @@ func (e *Engine) saidAPIServer(addr, class string) {
 }
 
 // end gives a machine its last state, records it and logs it.
+// left ends a machine of a run left to a takeover: nothing is recorded or
+// told, since the run is reported no more.
+func (e *Engine) left(r MachineResult) MachineResult {
+	r.State, r.Reason, r.Ended = Failed, ReasonCanceled, e.cfg.Now()
+	return r
+}
+
 func (e *Engine) end(ctx context.Context, r MachineResult, s State, why Reason) MachineResult {
 	r.State, r.Reason, r.Ended = s, why, e.cfg.Now()
 	if r.Started.IsZero() {
@@ -1839,6 +1892,10 @@ func (e *Engine) step(ctx context.Context, machine string, controlPlane bool, s 
 		level = slog.LevelWarn
 	}
 	e.cfg.Log.Log(context.Background(), level, "agent: apply: a machine's step ended", "machine", machine, "state", string(s), "reason", string(why))
+	if abandoned(ctx) {
+		// The session that takes the request over writes what ends.
+		return
+	}
 	if err := e.record(ctx, machine, controlPlane, s, why); err != nil {
 		e.cfg.Log.Warn("agent: apply: the Event of a step was not written", "machine", machine, "state", string(s))
 	}

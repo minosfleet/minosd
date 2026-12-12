@@ -57,7 +57,7 @@ type Link interface {
 	// or resume of one in the session; ok is false when none waits.
 	// upgrades says whether the agent said in the session that it runs
 	// upgrade requests: without it an upgrade request is not an answer.
-	Poll(ctx context.Context, epoch uint64, stream string, upgrades bool) (offer linkclient.ApplyOffer, ok bool, err error)
+	Poll(ctx context.Context, epoch uint64, stream string, upgrades, takeover bool) (offer linkclient.ApplyOffer, ok bool, err error)
 	// ReportUpgrade reports the upgrade request the agent runs; stop says
 	// that the run stops.
 	ReportUpgrade(ctx context.Context, epoch uint64, stream string, p linkclient.UpgradeProgress) (stop bool, pauses linkclient.UpgradePauses, err error)
@@ -297,7 +297,14 @@ type Agent struct {
 	// nextPoll is when the next request is asked for; run is the request
 	// being run, until the hub took the report of its end.
 	applyRequests bool
-	noApply       bool
+	// applyTakeover says that the session's hub takes a running apply
+	// request over in the next session: a run its term leaves is
+	// abandoned, never reported (endRun).
+	applyTakeover bool
+	// abandoned is a run left to a takeover whose goroutine has not ended
+	// yet: no request is asked for until it has, so that the engine is free.
+	abandoned *applyRun
+	noApply   bool
 	// agentUpdates says that the hub of the session takes agent update
 	// reports; updateReport is a report not yet taken.
 	agentUpdates bool
@@ -459,7 +466,7 @@ func name() string {
 // sent, a snapshot owed (A1, A7).
 func (a *Agent) newStream() {
 	a.stream, a.highestSent = name(), 0
-	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.applyRequests, a.applyWaits, a.agentUpdates, a.upgradeRequests = false, 0, false, false, false, false, false, false, false, false, false, false
+	a.session, a.epoch, a.numbered, a.components, a.settings, a.hostNames, a.etcdMembers, a.kernelAndBoot, a.applyRequests, a.applyWaits, a.agentUpdates, a.upgradeRequests, a.applyTakeover = false, 0, false, false, false, false, false, false, false, false, false, false, false
 	a.drainHolds, a.holdsTaken, a.pinnedTaken = false, false, false
 	a.pending, a.owed = nil, true
 }
@@ -938,6 +945,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 	// one had not, and may take apply requests.
 	a.noIntent = false
 	a.applyRequests, a.noApply = sess.ApplyRequests, false
+	a.applyTakeover = sess.ApplyTakeover
 	// A report of an update is sent in the session it was offered in only.
 	a.agentUpdates, a.updateReport = sess.AgentUpdates, nil
 	a.applyWaits, a.woken = sess.ApplyWait, false

@@ -11,12 +11,15 @@ import (
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
-func (s *scripted) Poll(_ context.Context, epoch uint64, stream string, upgrades bool) (linkclient.ApplyOffer, bool, error) {
+func (s *scripted) Poll(_ context.Context, epoch uint64, stream string, upgrades, takeover bool) (linkclient.ApplyOffer, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.note("poll epoch=%d stream=%s", epoch, stream)
 	if upgrades {
 		s.upgradePolls++
+	}
+	if takeover {
+		s.takeoverPolls++
 	}
 	if s.pollErr != nil {
 		return linkclient.ApplyOffer{}, false, s.pollErr
@@ -26,6 +29,10 @@ func (s *scripted) Poll(_ context.Context, epoch uint64, stream string, upgrades
 	}
 	o := s.offers[0]
 	s.offers = s.offers[1:]
+	if !takeover && o.Takeover {
+		// As the link's client reads it for an agent that did not ask.
+		return linkclient.ApplyOffer{}, false, linkclient.ErrBadAnswer
+	}
 	if !upgrades && (o.Upgrade != nil || o.Resume != nil) {
 		// As the link's client reads it for an agent that runs none.
 		return linkclient.ApplyOffer{}, false, linkclient.ErrBadAnswer
@@ -124,7 +131,8 @@ func (e *engine) Apply(ctx context.Context, in linkclient.Intent, chosen []strin
 	case <-ctx.Done():
 		time.Sleep(e.watch)
 		w.State, w.Reason = "rolledBack", "canceled"
-		e.ended <- ctx.Err()
+		// The cause, as the engine reads it (a run left to a takeover).
+		e.ended <- context.Cause(ctx)
 	}
 	return []linkclient.MachineStep{cp, w}, ""
 }

@@ -210,6 +210,27 @@ func (l *stepLog) add(machine string, s LogStep) {
 	}
 }
 
+// seed starts a machine's log with steps of an earlier run (a takeover's
+// last report), within the bounds.
+func (l *stepLog) seed(machine string, steps []LogStep, leftOut int) {
+	if l == nil || len(steps) == 0 {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	kept := cloneSteps(steps)
+	if len(kept) > MaxSteps {
+		leftOut += len(kept) - MaxSteps
+		kept = append(kept[:MaxSteps-1], kept[len(kept)-1])
+	}
+	for _, s := range kept {
+		for _, p := range s.Paths {
+			l.pathBytes += len(p.Document) + len(p.Path)
+		}
+	}
+	l.machines[machine] = &machineLog{steps: kept, leftOut: leftOut}
+}
+
 // of is a machine's log.
 func (l *stepLog) of(machine string) ([]LogStep, int) {
 	if l == nil {

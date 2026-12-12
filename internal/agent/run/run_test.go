@@ -134,8 +134,13 @@ type scripted struct {
 	// upgradeAnswer, when set, answers each of them.
 	upgradeRequests bool
 	upgradePolls    int
-	upgraded        []linkclient.UpgradeProgress
-	upgradeAnswer   func(p linkclient.UpgradeProgress) (stop bool, err error)
+	// applyTakeover makes the session say that the hub takes a running
+	// apply request over in the next session; takeoverPolls counts the
+	// polls that asked for one.
+	applyTakeover bool
+	takeoverPolls int
+	upgraded      []linkclient.UpgradeProgress
+	upgradeAnswer func(p linkclient.UpgradeProgress) (stop bool, err error)
 	// upgradePauses is the pauses each taken upgrade report is answered
 	// with.
 	upgradePauses linkclient.UpgradePauses
@@ -295,7 +300,7 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 		}
 	}
 	s.epoch++
-	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, DrainHolds: s.drainHolds, PinnedPods: s.pinnedPods, ApplyRequests: s.applyRequests, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
+	return linkclient.Session{Epoch: s.epoch, Snapshot: true, Numbered: s.numbered, Components: s.components, HostNames: s.hostNames, EtcdMemberStatus: s.etcdStatus, KernelAndBoot: s.kernelAndBoot, DrainHolds: s.drainHolds, PinnedPods: s.pinnedPods, ApplyRequests: s.applyRequests, ApplyTakeover: s.applyTakeover, ApplyWait: s.applyWaits, AgentUpdates: s.agentUpdates,
 		UpgradeRequests: s.upgradeRequests && h.Upgrades}, nil
 }
 

@@ -38,3 +38,6 @@ it; no new machine begins without a taken report; nothing final changes. Chosen 
 ([0074](0074-apply-to-chosen-machines.md)); step logs
 ([0080](0080-apply-log-per-machine.md)); faster rollouts
 ([0085](0085-rollout-speed.md)).
+
+Later (2026-12-12): a running request is taken over by the next session
+([0143](0143-apply-requests-are-taken-over.md)).

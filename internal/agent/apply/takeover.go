@@ -1,0 +1,302 @@
+package apply
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/agent/handover"
+	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/intent"
+)
+
+// ErrAbandoned is the cause a run's context is canceled with when it was
+// left to a takeover (handover.ErrAbandoned).
+var ErrAbandoned = handover.ErrAbandoned
+
+// abandoned says that the run was left to a takeover.
+func abandoned(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), ErrAbandoned)
+}
+
+// lastOf is what a takeover's last report says of the machine at addr.
+func lastOf(last []MachineResult, addr string) (MachineResult, bool) {
+	for _, m := range last {
+		if m.Machine == addr {
+			return m, true
+		}
+	}
+	return MachineResult{}, false
+}
+
+// clockSkew is how far the clocks of two pods of the agent may differ: the
+// try's time in the last report is another pod's.
+const clockSkew = 5 * time.Second
+
+// tryTimes is how many tries the last report says were sent to the
+// machine; a log with steps left out counts as many.
+func tryTimes(m MachineResult) int {
+	if m.StepsLeftOut > 0 {
+		return 2
+	}
+	n := 0
+	for _, s := range m.Steps {
+		if s.Kind == StepSentTry && s.Outcome == OutcomeDone {
+			n++
+		}
+	}
+	return n
+}
+
+// lastTry is when the last report says the machine's try was sent, and its
+// window; zero when the report has no such step.
+func lastTry(steps []LogStep) (time.Time, time.Duration) {
+	for i := len(steps) - 1; i >= 0; i-- {
+		s := steps[i]
+		if s.Kind == StepSentTry && s.Outcome == OutcomeDone && !s.At.IsZero() && s.Seconds > 0 {
+			return s.At, time.Duration(s.Seconds) * time.Second
+		}
+	}
+	return time.Time{}, 0
+}
+
+// adopt judges, at a takeover, the machine the last report shows applying:
+// the run that left it may have sent a try that is still pending.
+//
+//   - A try is pending and holds exactly what the intent builds on the
+//     configuration it would roll back to: it is the request's, and it is
+//     judged as the run would have judged it (the settling time or the
+//     Node, the gates, the workers before) from the time the report gives
+//     for the try, and kept with the window's margin left. Without that
+//     time the window decides alone: nothing is sent.
+//   - No try is pending and the machine holds the intent: the run kept it
+//     before it ended; it is confirmed.
+//   - No try is pending and the machine does not hold the intent: the try
+//     went back, and the machine is run again as a fresh one; or, when
+//     fresh is false (the run taken over had stopped), it ends rolled
+//     back.
+//   - Anything else (a pending try of something else): failed, as
+//     overwritten, with nothing sent.
+func (e *Engine) adopt(ctx context.Context, tg target, cps []target, leaves []intent.Leaf, prev *prevCheck, last MachineResult, fresh bool) (r MachineResult) {
+	unlock := e.lock(tg.addr)
+	locked := true
+	defer func() {
+		if locked {
+			unlock()
+		}
+	}()
+	r = MachineResult{Machine: tg.addr, ControlPlane: tg.controlPlane, State: Applying, Started: last.Started}
+	if r.Started.IsZero() {
+		r.Started = e.cfg.Now()
+	}
+	defer func() {
+		if recover() != nil {
+			r = e.end(ctx, r, Failed, ReasonUnexpected)
+		}
+	}()
+	fail := func(k StepKind, why Reason) MachineResult {
+		e.note(tg.addr, LogStep{Kind: k, Outcome: OutcomeFailed, Reason: why})
+		return e.end(ctx, r, Failed, why)
+	}
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return fail(StepReadConfig, ReasonUnreachable)
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	active, why := e.read(ctx, t, tg.addr)
+	if why != "" {
+		return fail(StepReadConfig, why)
+	}
+	tag, why := e.version(ctx, t, tg.addr)
+	if why != "" {
+		return fail(StepReadConfig, why)
+	}
+	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+	stored, found, err := t.StoredConfig(rctx, tg.addr)
+	cancel()
+	if err != nil {
+		return fail(StepReadConfig, ReasonUnreachable)
+	}
+	pending := found && !sameConfig(active, stored)
+	if !found {
+		// After a boot the kept configuration has no resource until an
+		// apply keeps one: the active one's version tells whether anything
+		// was applied since.
+		rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
+		v, err := t.ActiveVersion(rctx, tg.addr)
+		cancel()
+		if err != nil {
+			return fail(StepReadConfig, ReasonUnreachable)
+		}
+		pending = v != bootVersion
+	}
+	_, holds := Build(active, tag, leaves, e.ack)
+	holdsIntent := holds == ReasonNoChange
+	if !pending {
+		if holdsIntent {
+			e.cfg.Log.Info("agent: apply: at a takeover the machine keeps the request's change already", "machine", tg.addr)
+			e.note(tg.addr, LogStep{Kind: StepKept, Outcome: OutcomeDone})
+			return e.end(ctx, r, Confirmed, "")
+		}
+		if !fresh || tryTimes(last) > 1 {
+			// The run taken over had stopped, or the machine was run again
+			// once already: a try that cost the term each time would
+			// otherwise be sent without end.
+			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
+			return e.end(ctx, r, RolledBack, ReasonWindow)
+		}
+		e.cfg.Log.Info("agent: apply: at a takeover the machine's try had gone back; it is run again", "machine", tg.addr)
+		locked = false
+		unlock()
+		return e.machine(ctx, tg, cps, leaves, prev)
+	}
+	// A pending try: is it this request's?
+	var before []byte
+	if found {
+		sent, why := Build(stored, tag, leaves, e.ack)
+		if why != "" || !sameConfig(sent, active) {
+			return fail(StepReadConfig, ReasonOverwritten)
+		}
+		before = stored
+	} else if !holdsIntent {
+		// Without a kept configuration a try that went back since the boot
+		// reads as pending: the machine does not run the request's change,
+		// so its try is gone; the machine is judged as any other, once.
+		if !fresh || tryTimes(last) > 1 {
+			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
+			return e.end(ctx, r, RolledBack, ReasonWindow)
+		}
+		locked = false
+		unlock()
+		return e.machine(ctx, tg, cps, leaves, prev)
+	}
+	sent := active
+	tried, window := lastTry(last.Steps)
+	// The report's time is another pod's, noted after Talos answered the
+	// try: counted from the earliest the try may have begun. A time from
+	// the future or a window longer than any the engine sends is no time.
+	longest := e.cfg.long().window + MaxGrace
+	if !tried.IsZero() && (tried.After(e.cfg.Now().Add(clockSkew)) || window <= 0 || window > longest) {
+		e.cfg.Log.Warn("agent: apply: at a takeover the last report's time of the try is out of bounds; it is not used", "machine", tg.addr)
+		tried = time.Time{}
+	}
+	if !tried.IsZero() {
+		tried = tried.Add(-(e.cfg.ApplyTimeout + clockSkew))
+	}
+	e.note(tg.addr, LogStep{Kind: StepReadConfig, Outcome: OutcomeDone})
+	if tried.IsZero() {
+		// When the try was sent is not known: its window cannot be held to
+		// a margin. Talos takes it back; the machine is then run again.
+		e.cfg.Log.Warn("agent: apply: at a takeover a try of the request is pending and its time is not known; it is left to its window", "machine", tg.addr)
+		locked = false
+		unlock()
+		return e.untilBack(ctx, tg, cps, leaves, prev, r, sent, fresh && tryTimes(last) <= 1)
+	}
+	// The run's timing: the longer one for a change that restarts the
+	// control plane's pods, or when what was there before is not known on
+	// a control plane. The settling time counts from the takeover.
+	tw := e.cfg.short()
+	if tg.controlPlane && (before == nil || len(restarts(before, sent)) > 0) {
+		tw = e.cfg.long()
+	}
+	tw.window = window
+	// The gate of a new connection: the ports one reaches now are held to
+	// it; with none reached, nothing could be told, and nothing is kept.
+	var fresh2 []int
+	if e.cfg.Dial != nil {
+		if fresh2 = e.freshPorts(ctx, tg.addr); len(fresh2) == 0 {
+			e.note(tg.addr, LogStep{Kind: StepChecksAfter, Outcome: OutcomeFailed, Reason: ReasonGates, Gate: GateNewConnection, GateMachine: tg.addr})
+			return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, ReasonGates)
+		}
+	}
+	var nw *metaWait
+	if before != nil {
+		if exp, ok := metaChange(before, sent); ok {
+			if mr, reads := t.(observe.NodeMetaReader); reads {
+				nw = &metaWait{r: mr, exp: exp}
+			}
+		}
+	}
+	e.cfg.Log.Info("agent: apply: at a takeover a try of the request is pending; it is judged", "machine", tg.addr, "tried", tried.UTC().Format(time.RFC3339))
+	// The settling time counts from the takeover: what happened before it
+	// was not watched.
+	// The gate that a restarted static pod's status changed since the try
+	// cannot be read: what it was before the try is not known. Ready
+	// readings after the full settling time, counted from now, stand in.
+	if !e.gates(ctx, t, tg, cps, tried, nil, tw, nw, fresh2) {
+		return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, ReasonGates)
+	}
+	if prev != nil {
+		if f := prev.check(ctx, e, cps); f.gate != "" {
+			e.note(tg.addr, LogStep{Kind: StepChecksAfter, Outcome: OutcomeFailed, Reason: ReasonPrevious, Gate: f.gate, GateMachine: f.machine})
+			return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, ReasonPrevious)
+		}
+	}
+	e.note(tg.addr, LogStep{Kind: StepChecksAfter, Outcome: OutcomeDone})
+	return e.keep(ctx, t, r, tg, before, sent, tried, tw)
+}
+
+// untilBack waits, with reads only, for a pending try whose time is not
+// known to go back, at most the longest window and the wait for a
+// rollback; then the machine is run again from what it holds. A try that
+// does not go back fails the machine (rollbackNotSeen).
+func (e *Engine) untilBack(ctx context.Context, tg target, cps []target, leaves []intent.Leaf, prev *prevCheck, r MachineResult, sent []byte, fresh bool) MachineResult {
+	until := e.cfg.Now().Add(e.cfg.long().window + e.cfg.RollbackWait)
+	for {
+		if back := e.tryGone(ctx, tg.addr, sent); back {
+			if !fresh {
+				e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeDone, Reason: ReasonWindow})
+				return e.end(ctx, r, RolledBack, ReasonWindow)
+			}
+			return e.machine(ctx, tg, cps, leaves, prev)
+		}
+		if !e.cfg.Now().Before(until) {
+			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeFailed, Reason: ReasonRollbackNotSeen})
+			return e.end(ctx, r, Failed, ReasonRollbackNotSeen)
+		}
+		if err := e.cfg.Sleep(ctx, e.cfg.Poll); err != nil {
+			e.note(tg.addr, LogStep{Kind: StepRolledBack, Outcome: OutcomeFailed, Reason: ReasonCanceled})
+			return e.end(context.WithoutCancel(ctx), r, Failed, ReasonCanceled)
+		}
+	}
+}
+
+// tryGone says that the machine no longer runs sent: the request's try
+// went back. What it runs then is judged by the machine's own path, which
+// refuses a try still pending.
+func (e *Engine) tryGone(ctx context.Context, addr string, sent []byte) bool {
+	t, err := e.cfg.Open(ctx)
+	if err != nil {
+		return false
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	now, why := e.read(ctx, t, addr)
+	return why == "" && !sameConfig(now, sent)
+}
+
+// takeOver applies a takeover's last report to the rollout's machines:
+// a chosen machine it says confirmed, or refused for no change, keeps that
+// end and its log; one it shows applying is marked to be judged (its
+// target's last); one it shows pending runs. halted says that the report
+// shows a machine that ended otherwise: the run taken over had stopped.
+func (e *Engine) takeOver(targets []target, ms []MachineResult, last []MachineResult, log *stepLog) (halted bool) {
+	for i := range targets {
+		m, ok := lastOf(last, targets[i].addr)
+		if !ok || !targets[i].chosen {
+			continue
+		}
+		log.seed(m.Machine, m.Steps, m.StepsLeftOut)
+		m.ControlPlane = targets[i].controlPlane
+		switch {
+		case m.State == Pending:
+		case m.State == Applying:
+			targets[i].last = &m
+		case m.State == Confirmed, m.State == Refused && m.Reason == ReasonNoChange:
+			ms[i] = m
+		default:
+			ms[i] = m
+			halted = true
+		}
+	}
+	return halted
+}

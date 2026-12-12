@@ -1,0 +1,227 @@
+package apiserver
+
+import (
+	"context"
+	"log/slog"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/hub/events"
+	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/store/sqlite"
+)
+
+// takeoverFixture is a manage cluster with a request given in session 1
+// and reported running there.
+type takeoverFixture struct {
+	t     *testing.T
+	s     *Server
+	db    store.Store
+	link  *ApplyLink
+	clock time.Time
+	id    string
+}
+
+func newTakeoverFixture(t *testing.T) *takeoverFixture {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	f := &takeoverFixture{t: t, db: db, link: &ApplyLink{}, clock: time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)}
+	text := "machine:\n  nodeLabels:\n    example.com/apply: \"1\"\n"
+	f.write(func(q store.Queries) error {
+		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", Etag: "e", CreatedAt: store.Micros(f.clock), AttachmentState: "connected"}); err != nil {
+			return err
+		}
+		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
+			return err
+		}
+		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0); err != nil {
+			return err
+		}
+		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+	})
+	f.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.now = func() time.Time { return f.clock }
+	created, err := f.s.CreateApplyRequest(ctx, server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: &server.ApplyRequestCreate{IntentVersion: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := created.(server.CreateApplyRequest201JSONResponse)
+	if !ok {
+		t.Fatalf("create: %T", created)
+	}
+	f.id = r.Body.Id
+	if o := f.offer(1); o == nil {
+		t.Fatal("the request was not offered in session 1")
+	}
+	f.report(1, "applying")
+	return f
+}
+
+func (f *takeoverFixture) write(fn func(q store.Queries) error) {
+	f.t.Helper()
+	if err := f.db.Write(context.Background(), fn); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *takeoverFixture) offer(epoch int64) (o *linkv1alpha1.ApplyOffer) {
+	f.t.Helper()
+	f.write(func(q store.Queries) (err error) {
+		o, _, err = f.link.Offer(context.Background(), q, "cl-1", epoch, f.clock)
+		return err
+	})
+	return o
+}
+
+func (f *takeoverFixture) takeover(epoch int64) (o *linkv1alpha1.ApplyOffer) {
+	f.t.Helper()
+	f.write(func(q store.Queries) (err error) {
+		o, _, err = f.link.Takeover(context.Background(), q, "cl-1", epoch, f.clock)
+		return err
+	})
+	return o
+}
+
+func (f *takeoverFixture) report(epoch uint64, state string) {
+	f.t.Helper()
+	f.clock = f.clock.Add(time.Second)
+	at := store.Micros(f.clock)
+	p := &linkv1alpha1.ApplyProgressRequest{Epoch: epoch, Stream: "s", Request: f.id, Phase: linkv1alpha1.ApplyPhase_APPLY_PHASE_RUNNING,
+		Machines: []*linkv1alpha1.MachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: state, StartedMicros: at,
+			Steps: []*linkv1alpha1.ApplyLogStep{{Step: "sentTry", Outcome: "done", AtMicros: at, Seconds: 600}}}}}
+	f.write(func(q store.Queries) error {
+		_, _, _, err := f.link.Progress(context.Background(), q, "cl-1", p, f.clock)
+		return err
+	})
+}
+
+func (f *takeoverFixture) state() (server.ApplyRequestState, string) {
+	f.t.Helper()
+	got, err := f.s.GetApplyRequest(context.Background(), server.GetApplyRequestRequestObject{ClusterId: "cl-1", Id: f.id})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	v := got.(server.GetApplyRequest200JSONResponse)
+	reason := ""
+	if v.Reason != nil {
+		reason = string(*v.Reason)
+	}
+	return v.State, reason
+}
+
+// The next session is given the running request once, with the last
+// report; given again only while nothing of it was heard; never to the
+// session that runs it, and never through Offer.
+func TestARunningRequestIsGivenToTheNextSession(t *testing.T) {
+	f := newTakeoverFixture(t)
+	if o := f.takeover(1); o != nil {
+		t.Fatalf("the session that runs the request was given it over: %+v", o)
+	}
+	if o := f.offer(2); o != nil {
+		t.Fatalf("a running request was offered as a fresh one: %+v", o)
+	}
+	f.clock = f.clock.Add(30 * time.Second)
+	o := f.takeover(2)
+	if o == nil || !o.GetTakeover() || o.GetRequest() != f.id || len(o.GetLast()) != 1 {
+		t.Fatalf("the takeover: %+v", o)
+	}
+	m := o.GetLast()[0]
+	if m.GetMachine() != "10.5.0.2" || m.GetState() != "applying" || !m.GetControlPlane() || len(m.GetSteps()) != 1 ||
+		m.GetSteps()[0].GetStep() != "sentTry" || m.GetSteps()[0].GetSeconds() != 600 || m.GetSteps()[0].GetAtMicros() == 0 {
+		t.Errorf("the last report: %+v", m)
+	}
+	// Its answer may have been lost: asked again before anything was
+	// heard, it is given again.
+	if o := f.takeover(2); o == nil || !o.GetTakeover() {
+		t.Errorf("not given again before it was heard: %+v", o)
+	}
+	f.report(2, "confirmed")
+	if o := f.takeover(2); o != nil {
+		t.Errorf("given again after it was heard: %+v", o)
+	}
+	if st, _ := f.state(); st != server.ApplyRunning {
+		t.Errorf("the request is %s", st)
+	}
+}
+
+// A request canceled while its session was gone ends canceled at the
+// takeover; nothing is given.
+func TestACanceledRequestEndsAtTheTakeover(t *testing.T) {
+	f := newTakeoverFixture(t)
+	if _, err := f.s.CancelApplyRequest(context.Background(), server.CancelApplyRequestRequestObject{ClusterId: "cl-1", Id: f.id}); err != nil {
+		t.Fatal(err)
+	}
+	if o := f.takeover(2); o != nil {
+		t.Fatalf("a canceled request was given over: %+v", o)
+	}
+	if st, why := f.state(); st != server.ApplyCanceled || why != string(server.ApplyReasonCanceled) {
+		t.Errorf("the request is %s %s", st, why)
+	}
+}
+
+// A request whose intent is no longer the cluster's fails at the takeover:
+// nothing is given.
+func TestARequestOfAnIntentReplacedFailsAtTheTakeover(t *testing.T) {
+	f := newTakeoverFixture(t)
+	text := "machine:\n  nodeLabels:\n    example.com/apply: \"2\"\n"
+	f.write(func(q store.Queries) error {
+		return q.PutClusterIntent(context.Background(), store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 2, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e2"})
+	})
+	if o := f.takeover(2); o != nil {
+		t.Fatalf("a request of a replaced intent was given over: %+v", o)
+	}
+	if st, _ := f.state(); st != server.ApplyFailed {
+		t.Errorf("the request is %s", st)
+	}
+}
+
+// An observe agent is given nothing to take over.
+func TestAnObserveAgentIsGivenNoTakeover(t *testing.T) {
+	f := newTakeoverFixture(t)
+	f.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentMode(context.Background(), "cl-1", store.AgentObserve, true, 0, 0, 0)
+		return err
+	})
+	if o := f.takeover(2); o != nil {
+		t.Fatalf("an observe agent was given a takeover: %+v", o)
+	}
+}
+
+// The bound of a quiet agent counts again from a move only for a session
+// that reported: a session that keeps asking and never reports, or a run
+// of sessions that never report, keep the request open no longer than
+// the bound from the last report.
+func TestATakeoverNeverReportedGivesNoMoreTime(t *testing.T) {
+	f := newTakeoverFixture(t)
+	f.clock = f.clock.Add(time.Minute)
+	if o := f.takeover(2); o == nil {
+		t.Fatal("no takeover")
+	}
+	moved := f.clock
+	for i := range 8 {
+		f.clock = f.clock.Add(time.Minute)
+		if o := f.takeover(int64(2 + i%3)); o == nil {
+			t.Fatalf("not given at minute %d", i+1)
+		}
+	}
+	f.clock = moved.Add(ApplyLost - time.Second)
+	if st, _ := f.state(); st != server.ApplyRunning {
+		t.Fatalf("ended before its bound: %s", st)
+	}
+	f.clock = moved.Add(ApplyLost)
+	if st, why := f.state(); st != server.ApplyFailed || why != string(server.ApplyReasonAgentLost) {
+		t.Errorf("a request no session reported is %s %s past the bound from its move", st, why)
+	}
+}

@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"github.com/minosfleet/minosd/internal/agent/handover"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"log/slog"
 	"slices"
@@ -36,6 +37,20 @@ type BatchApplier interface {
 	ApplyBatched(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, progress func([]linkclient.MachineStep), proceed func(context.Context) error) (machines []linkclient.MachineStep, refused string)
 }
 
+// TakeoverApplier is a BatchApplier that takes a request over from an
+// earlier session (linkclient.ApplyOffer.Takeover): last is the last
+// report of its machines the hub took. Only an agent whose Applier is one
+// asks for takeovers.
+type TakeoverApplier interface {
+	ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, count, percent int, ack []livelist.Word, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) (machines []linkclient.MachineStep, refused string)
+}
+
+// takesTakeover says that the agent asks for takeovers in this session.
+func (a *Agent) takesTakeover() bool {
+	_, ok := a.cfg.Apply.(TakeoverApplier)
+	return ok && a.applyTakeover
+}
+
 // How the loop follows apply requests.
 const (
 	// applyPoll is how often an agent in the manage mode asks for a
@@ -67,8 +82,15 @@ const (
 // took the report of its end.
 type applyRun struct {
 	request string
-	cancel  context.CancelFunc
-	done    chan struct{}
+	cancel  context.CancelCauseFunc
+	// ctx is the run's context: not the term's, so that the end of a term
+	// reaches the run only through endRun, which decides whether the run
+	// is called off or left to a takeover.
+	ctx  context.Context
+	done chan struct{}
+	// takeover says that the run's session promised a takeover: a term
+	// that ends before the run does abandons it.
+	takeover bool
 
 	mu       sync.Mutex
 	machines []linkclient.MachineStep
@@ -107,8 +129,21 @@ func (r *applyRun) heardAt() time.Time {
 // not wait.
 func (r *applyRun) stop() {
 	if r.cancel != nil {
-		r.cancel()
+		r.cancel(nil)
 	}
+}
+
+// abandon calls the run off for a takeover: the engine sends nothing more
+// and stops watching the machine under its try (handover.ErrAbandoned).
+// It says whether the run was left: a run called off before (the hub
+// stopped it, or stopped taking its reports) keeps that call-off, whose
+// end the next term reports.
+func (r *applyRun) abandon() bool {
+	if r.cancel == nil || r.ctx == nil {
+		return false
+	}
+	r.cancel(handover.ErrAbandoned)
+	return errors.Is(context.Cause(r.ctx), handover.ErrAbandoned)
 }
 
 func (r *applyRun) progress(ms []linkclient.MachineStep) {
@@ -176,6 +211,15 @@ func (a *Agent) applyStep(ctx context.Context) (wait time.Duration, ended bool) 
 	a.woken = false
 	if a.run != nil {
 		return a.reportRun(ctx, woken)
+	}
+	if run := a.abandoned; run != nil {
+		select {
+		case <-run.done:
+			a.abandoned = nil
+		default:
+			// The engine is still ending the run left to the takeover.
+			return 0, false
+		}
 	}
 	if wait, ended, ok := a.upgradeStep(ctx, woken); ok {
 		return wait, ended
@@ -247,17 +291,26 @@ func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
 		close(run.done)
 		return
 	}
-	runCtx, cancel := context.WithCancel(ctx)
-	run.cancel = cancel
+	// The run's context is not the term's: the term's end reaches the run
+	// through endRun only (deferred by Run), which either calls it off or
+	// leaves it to the takeover, as the first cancel of its context.
+	runCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	run.cancel, run.ctx, run.takeover = cancel, runCtx, a.applyTakeover
 	a.log.Info("agent: an apply request was taken; applying the intent to the machines", "request", offer.Request, "intentVersion", in.Version,
 		"chosenMachines", len(offer.Machines), "batchCount", offer.BatchCount, "batchPercent", offer.BatchPercent, "acknowledged", len(offer.Acknowledged))
 	chosen := slices.Clone(offer.Machines)
+	if offer.Takeover {
+		a.log.Info("agent: the apply request is taken over from an earlier session; the machines it left are judged from what they hold", "request", offer.Request,
+			"lastMachines", len(offer.Last))
+	}
 	go func() {
 		defer close(run.done)
-		defer cancel()
+		defer cancel(nil)
 		var machines []linkclient.MachineStep
 		var refused string
-		if b, ok := a.cfg.Apply.(BatchApplier); ok {
+		if t, ok := a.cfg.Apply.(TakeoverApplier); ok && offer.Takeover {
+			machines, refused = t.ApplyTakeover(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, livelist.Known(offer.Acknowledged), offer.Last, run.progress, a.proceed(run))
+		} else if b, ok := a.cfg.Apply.(BatchApplier); ok {
 			machines, refused = b.ApplyBatched(runCtx, in, chosen, offer.BatchCount, offer.BatchPercent, livelist.Known(offer.Acknowledged), run.progress, a.proceed(run))
 		} else {
 			machines, refused = a.cfg.Apply.Apply(runCtx, in, chosen, run.progress, a.proceed(run))
@@ -433,12 +486,36 @@ func (a *Agent) endRun(ctx context.Context) {
 	if run == nil {
 		return
 	}
-	run.stop()
+	left := false
+	select {
+	case <-run.done:
+		// Ended already: its end is reported below.
+	default:
+		// The hub gives a running request to the next session, which
+		// judges the machine under its try: this run sends and says nothing
+		// more. Without that promise, or for a run the hub had stopped,
+		// the run is called off and the next term reports its end.
+		if run.takeover {
+			left = run.abandon()
+		}
+		if !left {
+			run.stop()
+		}
+	}
 	t := time.NewTimer(a.cfg.ApplyLastWord)
 	select {
 	case <-run.done:
 		t.Stop()
 	case <-t.C:
+	}
+	if left {
+		a.run, a.abandoned = nil, run
+		a.log.Info("agent: the apply request was running as this term ended; it is left to the next session, which takes it over", "request", run.request)
+		return
+	}
+	select {
+	case <-run.done:
+	default:
 		a.log.Info("agent: the apply request is still watching a machine under its try as this term ends; the next term reports its end", "request", run.request)
 		return
 	}

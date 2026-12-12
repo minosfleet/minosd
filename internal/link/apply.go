@@ -108,6 +108,11 @@ type ApplyHooks interface {
 	// A request offered in another session than epoch is not offered
 	// again: it fails.
 	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.ApplyOffer, announce func(), err error)
+	// Takeover returns the running request whose session is gone, marked
+	// given to the session of epoch, with Takeover and the last report the
+	// hub took; nil for none. Asked, before Offer, only of a poll that
+	// said it takes one over.
+	Takeover(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.ApplyOffer, announce func(), err error)
 	// Progress keeps a report of the cluster's agent: known is false when
 	// the cluster has no such request; stop says that the agent stops the
 	// run (canceled, or no longer followed).
@@ -145,9 +150,17 @@ func (s *Server) applyPoll(ctx context.Context, id pki.AgentIdentity, req *linkv
 		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
-		if offer, announce, err = s.apply.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil || offer != nil {
+		if req.GetTakesTakeover() {
+			if offer, announce, err = s.apply.Takeover(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil || offer != nil {
+				return err
+			}
+		}
+		var offered func()
+		if offer, offered, err = s.apply.Offer(ctx, q, id.ClusterID, int64(req.GetEpoch()), now); err != nil || offer != nil {
+			announce = joinAnnounce(announce, offered)
 			return err
 		}
+		announce = joinAnnounce(announce, offered)
 		if s.update != nil {
 			// An agent update only when no apply request is given: the
 			// agent asks again after its run, and its pod is replaced by

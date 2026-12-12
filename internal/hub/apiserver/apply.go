@@ -1233,17 +1233,43 @@ func (a *ApplyLink) Offer(ctx context.Context, q store.Queries, clusterID string
 	if upgrading, err := upgradeBusy(ctx, q, clusterID, now, UpgradeNotTaken, a.lost()); err != nil || upgrading {
 		return nil, a.announce(e), err
 	}
-	cur, found, err := readIntentSet(ctx, q, clusterID)
+	offer, why, err := a.offerOf(ctx, q, c, *r, epoch)
 	if err != nil {
 		return nil, nil, err
 	}
-	chosen, err := chosenOf(*r)
+	if why != "" {
+		if err := e.end(ctx, q, r, string(server.ApplyFailed), why, now); err != nil {
+			return nil, nil, err
+		}
+		return nil, a.announce(e), nil
+	}
+	if r.State == string(server.ApplyPending) {
+		r.State, r.SentAt, r.UpdatedAt = string(server.ApplySent), sql.NullInt64{Int64: store.Micros(now), Valid: true}, store.Micros(now)
+		r.SentEpoch = sql.NullInt64{Int64: epoch, Valid: true}
+		if _, err := q.UpdateApplyRequest(ctx, *r); err != nil {
+			return nil, nil, err
+		}
+		e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, clusterID)
+	}
+	return offer, a.announce(e), nil
+}
+
+// offerOf is the offer of r to the session of epoch, or why r cannot be
+// given to it (a reason of the request's closed list: the request then
+// fails).
+func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluster, r store.ApplyRequest, epoch int64) (*linkv1alpha1.ApplyOffer, string, error) {
+	clusterID := c.ID
+	cur, found, err := readIntentSet(ctx, q, clusterID)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", err
+	}
+	chosen, err := chosenOf(r)
+	if err != nil {
+		return nil, "", err
 	}
 	unresolved, err := cur.unresolved(ctx, q)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", err
 	}
 	var stored *string
 	if r.WorkersAtOnce.Valid {
@@ -1252,7 +1278,7 @@ func (a *ApplyLink) Offer(ctx context.Context, q store.Queries, clusterID string
 	batch, ok := parseBatch(stored)
 	if !ok {
 		// The store holds only the texts parseBatch reads.
-		return nil, nil, fmt.Errorf("apply request %s: workersAtOnce is not one of the texts the store takes", r.ID)
+		return nil, "", fmt.Errorf("apply request %s: workersAtOnce is not one of the texts the store takes", r.ID)
 	}
 	why := ""
 	switch {
@@ -1281,30 +1307,110 @@ func (a *ApplyLink) Offer(ctx context.Context, q store.Queries, clusterID string
 		why = string(server.ApplyReasonAgentCannotBatch)
 	}
 	if why != "" {
-		if err := e.end(ctx, q, r, string(server.ApplyFailed), why, now); err != nil {
-			return nil, nil, err
-		}
-		return nil, a.announce(e), nil
+		return nil, why, nil
 	}
-	switch {
-	case r.State == string(server.ApplyPending):
-		r.State, r.SentAt, r.UpdatedAt = string(server.ApplySent), sql.NullInt64{Int64: store.Micros(now), Valid: true}, store.Micros(now)
-		r.SentEpoch = sql.NullInt64{Int64: epoch, Valid: true}
-		if _, err := q.UpdateApplyRequest(ctx, *r); err != nil {
-			return nil, nil, err
-		}
-		e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, clusterID)
-	}
-	ack, err := acknowledgedOf(*r)
+	ack, err := acknowledgedOf(r)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", err
 	}
 	words := make([]string, 0, len(ack))
 	for _, w := range ack {
 		words = append(words, string(w))
 	}
 	return &linkv1alpha1.ApplyOffer{Request: r.ID, IntentVersion: uint64(r.IntentVersion), IntentDigest: r.IntentDigest, Machines: chosen,
-		BatchCount: batch.count, BatchPercent: batch.percent, AcknowledgedWarnings: words}, a.announce(e), nil
+		BatchCount: batch.count, BatchPercent: batch.percent, AcknowledgedWarnings: words}, "", nil
+}
+
+// Takeover gives the cluster's running request whose session is gone to
+// the session of epoch, whose poll said it takes one over: once, with the
+// last report of its machines the hub took. Given in this session and not
+// heard of since (the answer may have been lost), it is given again. A
+// request canceled meanwhile ends canceled, and one the session cannot be
+// given (its intent is no longer the cluster's, or the agent cannot run its
+// form) fails: the machine its run left under a try is taken back by
+// Talos's window. nil when there is none to take over; Offer is asked then.
+func (a *ApplyLink) Takeover(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (*linkv1alpha1.ApplyOffer, func(), error) {
+	c, err := q.GetCluster(ctx, clusterID)
+	if err != nil {
+		return nil, nil, err
+	}
+	e := a.ender()
+	rows, err := expireOpen(ctx, q, e, clusterID, now, a.lost())
+	if err != nil {
+		return nil, nil, err
+	}
+	r := openOf(rows)
+	if r == nil || c.AgentMode != store.AgentManage || r.State != string(server.ApplyRunning) {
+		return nil, a.announce(e), nil
+	}
+	if r.SentEpoch.Valid && r.SentEpoch.Int64 == epoch {
+		// Given in this session: given again only when nothing of it was
+		// heard since it was given.
+		if !r.SentAt.Valid || (r.HeardAt.Valid && r.HeardAt.Int64 >= r.SentAt.Int64) {
+			return nil, a.announce(e), nil
+		}
+	}
+	if r.CancelRequested {
+		if err := e.end(ctx, q, r, string(server.ApplyCanceled), string(server.ApplyReasonCanceled), now); err != nil {
+			return nil, nil, err
+		}
+		return nil, a.announce(e), nil
+	}
+	offer, why, err := a.offerOf(ctx, q, c, *r, epoch)
+	if err != nil {
+		return nil, nil, err
+	}
+	if why != "" {
+		if err := e.end(ctx, q, r, string(server.ApplyFailed), why, now); err != nil {
+			return nil, nil, err
+		}
+		return nil, a.announce(e), nil
+	}
+	var steps []applyStep
+	if r.Machines != "" {
+		if err := json.Unmarshal([]byte(r.Machines), &steps); err != nil {
+			return nil, nil, fmt.Errorf("apply request %s: its machines do not read: %w", r.ID, err)
+		}
+	}
+	offer.Takeover, offer.Last = true, lastSteps(steps)
+	if r.SentEpoch.Valid && r.SentEpoch.Int64 == epoch {
+		// Given again in the session it was given to: nothing moves, so
+		// that a session that keeps asking and never reports does not keep
+		// the request open past its bound.
+		return offer, a.announce(e), nil
+	}
+	// The request moves to this session. Its bound counts again from the
+	// move only when the session it was with had reported it since it was
+	// given: a session that was given it and never reported gives the next
+	// one no more time.
+	if !r.SentAt.Valid || (r.HeardAt.Valid && r.HeardAt.Int64 >= r.SentAt.Int64) {
+		r.SentAt = sql.NullInt64{Int64: store.Micros(now), Valid: true}
+	}
+	r.SentEpoch, r.UpdatedAt = sql.NullInt64{Int64: epoch, Valid: true}, store.Micros(now)
+	if _, err := q.UpdateApplyRequest(ctx, *r); err != nil {
+		return nil, nil, err
+	}
+	e.batch.Publish(server.ResourceKindApplyRequest, r.ID, server.Updated, clusterID)
+	return offer, a.announce(e), nil
+}
+
+// lastSteps are the machines the hub keeps of a run, in the link's form.
+func lastSteps(steps []applyStep) []*linkv1alpha1.MachineStep {
+	out := make([]*linkv1alpha1.MachineStep, 0, len(steps))
+	for _, st := range steps {
+		m := &linkv1alpha1.MachineStep{Machine: st.Machine, ControlPlane: st.ControlPlane, State: st.State, Reason: st.Reason,
+			StartedMicros: st.StartedAt, EndedMicros: st.EndedAt, StepsLeftOut: uint32(max(0, min(st.StepsLeftOut, math.MaxUint32)))}
+		for _, ls := range st.Steps {
+			l := &linkv1alpha1.ApplyLogStep{Step: ls.Step, Outcome: ls.Outcome, AtMicros: ls.At, Reason: ls.Reason, Gate: ls.Gate,
+				GateMachine: ls.GateMachine, Seconds: uint32(max(0, min(ls.Seconds, math.MaxUint32))), PathsLeftOut: uint32(max(0, min(ls.PathsLeftOut, math.MaxUint32)))}
+			for _, p := range ls.Paths {
+				l.Paths = append(l.Paths, &linkv1alpha1.ApplyLogPath{Document: p.Document, Path: p.Path})
+			}
+			m.Steps = append(m.Steps, l)
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // ErrApplyReportRefused is wrapped, with content.ErrRefused, by every

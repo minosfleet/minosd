@@ -120,9 +120,13 @@ type cluster struct {
 	errText  string // what a refusal of Talos says
 	cancelAt int    // cancel the context at this apply (1-based)
 	cancel   context.CancelFunc
-	tried    time.Time
-	windows  []time.Duration // the window of every try, in order
-	apiDown  bool            // the Kubernetes API refuses the agent while a try runs
+	// abandon, when set, cancels at cancelAt with apply.ErrAbandoned as the
+	// cause in place of cancel: the agent's term left the run to a
+	// takeover.
+	abandon context.CancelCauseFunc
+	tried   time.Time
+	windows []time.Duration // the window of every try, in order
+	apiDown bool            // the Kubernetes API refuses the agent while a try runs
 	// For the leak probe: the scenario's own intent, Events refused, a
 	// rollout already running.
 	intent     string
@@ -458,7 +462,11 @@ func (f *fake) Apply(_ context.Context, a string, cfg []byte, mode Mode, window 
 	word := map[Mode]string{ModeTry: tryWord, ModeNoReboot: keepWord}[mode]
 	f.c.applies = append(f.c.applies, a+" "+word)
 	if f.c.cancelAt == len(f.c.applies) {
-		f.c.cancel()
+		if f.c.abandon != nil {
+			f.c.abandon(ErrAbandoned)
+		} else {
+			f.c.cancel()
+		}
 	}
 	if n.lockAnswers > 0 {
 		n.lockAnswers--
