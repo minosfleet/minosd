@@ -697,7 +697,11 @@ export interface ApplyRequest {
   readonly createdAt: string;
   /** When the state or the machines last changed. */
   readonly updatedAt: string;
-  /** When the hub gave the request to the agent. */
+  /**
+     * When the hub last gave the request to an agent session. A session that
+     * takes a running request over is given it again, and this moves with it,
+     * so it can be later than `startedAt`.
+     */
   readonly sentAt?: string;
   /** When the agent said that it runs it. */
   readonly startedAt?: string;

@@ -3364,7 +3364,9 @@ type ApplyRequest struct {
 	// RequestedBy Who made the request.
 	RequestedBy Actor `json:"requestedBy"`
 
-	// SentAt When the hub gave the request to the agent.
+	// SentAt When the hub last gave the request to an agent session. A session that
+	// takes a running request over is given it again, and this moves with it,
+	// so it can be later than `startedAt`.
 	SentAt *time.Time `json:"sentAt,omitempty"`
 
 	// StartedAt When the agent said that it runs it.
