@@ -12,7 +12,7 @@ const h = (over: Partial<DrainHold>): DrainHold => ({ namespace: "db", pod: "pg-
 describe("holdHints", () => {
   it("always: no replica count changes it, at the wait and at the pause", () => {
     const x = h({ always: true, disruptionsAllowed: 0, currentHealthy: 3, desiredHealthy: 3, expectedPods: 3 });
-    expect(holdHints([x], false)).toEqual(["pg allows no disruption while its 3 pods run (3 kept healthy of 3): no replica count changes that. Before the pause, delete pg-1 yourself or change the budget; at the pause you may pick it."]);
+    expect(holdHints([x], false)).toEqual(["pg allows no disruption while its 3 pods run (3 kept healthy of 3): no replica count changes that. Change the budget, or pick pg-1 at the pause."]);
     expect(holdHints([x], true)).toEqual(["pg allows no disruption while its 3 pods run (3 kept healthy of 3): no replica count changes that. Change the budget and Continue, or pick pg-1 below."]);
   });
 
@@ -29,7 +29,7 @@ describe("holdHints", () => {
   it("one line per budget, and no counts said when none came", () => {
     const a = h({ always: true });
     const b = h({ pod: "pg-2", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b02", always: true });
-    expect(holdHints([a, b], false)).toEqual(["pg allows no disruption: no replica count changes that. Before the pause, delete pg-1 yourself or change the budget; at the pause you may pick it."]);
+    expect(holdHints([a, b], false)).toEqual(["pg allows no disruption: no replica count changes that. Change the budget, or pick pg-1 at the pause."]);
   });
 });
 

@@ -493,6 +493,11 @@ func (d *drain) say(ctx context.Context, held func([]upgrade.Hold)) {
 	if key == d.said {
 		return
 	}
+	if d.skip > 0 {
+		// A reading failed lately: the next ones wait a few rounds.
+		d.skip--
+		return
+	}
 	if len(refused) == 0 {
 		d.said = ""
 		held(nil)
@@ -503,6 +508,7 @@ func (d *drain) say(ctx context.Context, held func([]upgrade.Hold)) {
 	holds, err := d.n.holdsOf(rctx, refused, true)
 	if err != nil {
 		d.n.cfg.Log.Warn("nodes: the budgets that hold the drain could not be read", "error", err.Error())
+		d.skip = sayBackoff
 		return
 	}
 	d.said = key
@@ -533,9 +539,16 @@ type drain struct {
 	// evicted are the pods whose eviction (or picked deletion) the API
 	// accepted, as the drain last listed them, also once they are gone.
 	evicted map[types.UID]*corev1.Pod
-	// said is the pods last given to the drain's held, by sorted UID.
+	// said is the pods last given to the drain's held, by sorted UID;
+	// skip the rounds left before a reading is tried again after one
+	// failed.
 	said string
+	skip int
 }
+
+// sayBackoff is how many rounds a drain waits to read the budgets again
+// after a reading failed.
+const sayBackoff = 6
 
 // held names the pods budgets still refused at the drain's bound: read
 // again from the budgets, in a short read of its own (the drain's time is

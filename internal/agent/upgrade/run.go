@@ -360,7 +360,11 @@ func (r *run) takeover() (*entry, Reason) {
 		en.takenCordonedByRun = s.Reason == ReasonCordonedByRun
 		en.takenCordoning = s.Reason == ReasonCordoning
 		en.takenHeld = s.Reason == ReasonDrainHeld
-		en.step.Holds = slices.Clone(s.Holds)
+		if s.Reason == ReasonDrainHeld || s.State == Pending {
+			// Holds said at a pause, or foreseen; those of a drain that
+			// waited are the session's that waited, and go with it.
+			en.step.Holds = slices.Clone(s.Holds)
+		}
 		en.step.Waiting = slices.Clone(s.Waiting)
 		en.rebootAsked = s.State == Rebooting || s.State == Checking
 		if r.req.Kind == KindKubernetes {

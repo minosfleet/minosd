@@ -112,6 +112,9 @@ func (r *run) clearHolds(ctx context.Context, en *entry) bool {
 			s.State, s.Reason, s.Holds, s.Waiting, s.HeldUntil = state, ReasonDrainHeld, holds, nil, until
 		})
 		if e.cfg.Now().Sub(waitedSince) >= r.req.DrainTimeout {
+			// The wait is over: its bound is said no more, also after
+			// the resume.
+			r.set(en, func(s *MachineStep) { s.HeldUntil = time.Time{} })
 			r.setHeld(en, true)
 			return false
 		}

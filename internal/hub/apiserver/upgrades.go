@@ -531,7 +531,9 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 		}
 		v.Holds = upgradeHoldsView(m.Holds)
 		v.Waiting = upgradeWaitingView(m.Waiting)
-		if m.HeldUntil > 0 {
+		if m.HeldUntil > 0 && r.State == string(server.UpgradeRunning) && (m.State == string(server.MachineUpgradeDraining) || m.Reason == "drainHeld") {
+			// Only while the request runs and the machine waits: a bound
+			// a stopped agent left is not a wait.
 			v.HeldUntil = ptr(store.Time(m.HeldUntil))
 		}
 		out.Machines = append(out.Machines, v)

@@ -999,21 +999,27 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 	// delete are deleted instead of evicted. While budgets refuse
 	// evictions, the pods are said on the step with the drain's bound, so
 	// that the wait shows what it waits for and until when.
-	bound := e.cfg.Now().Add(r.req.DrainTimeout)
 	said := false
-	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout, r.picked(), func(holds []Hold) {
-		if !r.req.DrainHolds || len(holds) == 0 && !said {
-			// A run that does not pause on held drains says nothing new.
-			return
-		}
-		said = len(holds) > 0
-		r.set(en, func(s *MachineStep) {
-			s.Holds, s.HeldUntil = holds, bound
-			if len(holds) == 0 {
-				s.HeldUntil = time.Time{}
+	var sayHeld func([]Hold)
+	if r.req.DrainHolds && en.kept == "" {
+		// Only a drain whose bound pauses the run on its holds says them
+		// (heldAfterCordon): a kept cordon ends the machine drainBlocked,
+		// and a run that does not pause on held drains reads no budget.
+		bound := e.cfg.Now().Add(r.req.DrainTimeout)
+		sayHeld = func(holds []Hold) {
+			if len(holds) == 0 && !said {
+				return
 			}
-		})
-	})
+			said = len(holds) > 0
+			r.set(en, func(s *MachineStep) {
+				s.Holds, s.HeldUntil = holds, bound
+				if len(holds) == 0 {
+					s.HeldUntil = time.Time{}
+				}
+			})
+		}
+	}
+	err = e.cfg.Nodes.Drain(ctx, m, r.req.DrainTimeout, r.picked(), sayHeld)
 	if said {
 		r.set(en, func(s *MachineStep) { s.Holds, s.HeldUntil = nil, time.Time{} })
 	}
