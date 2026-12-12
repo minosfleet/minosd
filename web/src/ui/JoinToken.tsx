@@ -128,13 +128,13 @@ function JoinCommand({ issued }: { issued: Issued }) {
           <button type="button" className="btn sm" onClick={() => save(ca.data.authority)}>
             Save {HUB_CA_FILE}
           </button>{" "}
-          into the same directory. SHA-256 <code className="fp">{ca.data.fingerprint}</code>, as the hub logs it at start.
+          then move it into the directory you run the commands in. SHA-256 <code className="fp">{ca.data.fingerprint}</code>, as the hub logs it at start.
         </p>
       ) : (
         ca.isError && <p className="fwarn">The hub did not give its link CA certificate: put {HUB_CA_FILE} from whoever runs the hub into the same directory.</p>
       )}
       <Command label="Attach with this token" lines={cmd.attach} />
-      <p className="fhint">minosctl checks the agent&apos;s image is minosd&apos;s signed release before it reads the cluster. Then take the token out of the shell:</p>
+      <p className="fhint">minosctl of this release checks the agent&apos;s image is minosd&apos;s signed release before it reads the cluster. Then take the token out of the shell:</p>
       <Command label="Forget the token" lines={[cmd.unset]} />
     </>
   );

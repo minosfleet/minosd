@@ -164,7 +164,8 @@ and `--apply`, `minosctl` does the steps itself and writes
 - Images are pinned by digest: `ghcr.io/minosfleet/minosd-agent` and
   `ghcr.io/minosfleet/minosd-agent-manage`. With `--apply`, the
   `--agent-image` is checked as a link's image is, before the cluster is
-  read; `--trust-agent-image` the same image takes your own build.
+  read (a dry run does not check it); for your own build, name the same
+  image with `--trust-agent-image`.
 - The console's join token dialog gives these commands for bash or zsh:
   `read -rs` takes the token, attach runs, `unset` forgets it.
 - It asks `Apply these changes? [y/N]`; `--yes` skips, `--dry-run`
