@@ -7,6 +7,10 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
+  the way back with one kubectl apply, and prints the command; the
+  console's command names both images. Owners who attached from the
+  console now have the file too.
 - A machine that joins or leaves a cluster is kept in Activity and
   Changes with its host name, role and Talos version then. The bell rings
   for a control plane that joins or leaves, and for a machine that joins

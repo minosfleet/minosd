@@ -65,6 +65,15 @@ type Access struct {
 	// RolloutWait, when set, replaces the five minutes a switch of the mode
 	// waits for the agent's pods to run the template it wrote.
 	RolloutWait time.Duration
+
+	// OffImage, when set on a switch to the manage mode, is the agent's
+	// image of the observe mode: the switch then renders manage-off.yaml
+	// with it, before anything is changed, and puts it in OffFile once
+	// the manage mode's rights are granted, so that the way back is known
+	// whenever there is something to take back.
+	OffImage string
+	// OffFile is manage-off.yaml, as OffImage asked.
+	OffFile []byte
 }
 
 // notices returns where Apply writes what must be seen.

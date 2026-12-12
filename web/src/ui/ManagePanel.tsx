@@ -56,7 +56,7 @@ function Panel({ c, on, onClose }: { c: Cluster; on: boolean; onClose(): void })
   const commandShown = on || hubDone;
   const locked = !done && commandShown && !reported;
 
-  const cmd = manageCommand(on, c.id, where, image);
+  const cmd = manageCommand(on, c.id, where, image, images.data?.agentImage);
   const hubStep = (
     <Step key="hub" n={on ? 3 : 1} done={hubDone} now={due} title={on ? "Apply on request" : "Stop applying"}>
       {on && !hubDone && <p className="fhint">{due ? "Until then the hub only reports, as after minosctl manage on." : "The hub then takes apply requests for this cluster."}</p>}
@@ -83,6 +83,7 @@ function Panel({ c, on, onClose }: { c: Cluster; on: boolean; onClose(): void })
           ) : (
             <Command label="the command" lines={[cmd]} focus />
           )}
+          {on && cmd.includes(" --agent-image ") && <p className="fhint">It also writes manage-off.yaml: the way back with kubectl alone.</p>}
           {!images.isPending && !image && (
             <p className="fwarn">{images.isError ? "The hub did not name the agent's image: write the image." : `This hub was started without ${imageFlag(on)}: write the image.`}</p>
           )}

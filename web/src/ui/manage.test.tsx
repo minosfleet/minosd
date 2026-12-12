@@ -198,7 +198,9 @@ describe("the management slider", () => {
     fireEvent.click(sw);
     const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
     expect(seen.where).toBe("/clusters/cl-a/attachment?manage=on");
-    await within(panel).findByText(`minosctl manage on --cluster-id cl-a --kubeconfig KUBECONFIG_FILE --kube-context admin@alpha --agent-manage-image ${MIMG}`);
+    await within(panel).findByText(`minosctl manage on --cluster-id cl-a --kubeconfig KUBECONFIG_FILE --kube-context admin@alpha --agent-manage-image ${MIMG} --agent-image ${IMG}`);
+    // With the observe image minosctl also writes the way back (night: owners who attached from the console had none).
+    expect(within(panel).getByText("It also writes manage-off.yaml: the way back with kubectl alone.")).toBeTruthy();
     expect(screen.getByRole("switch").getAttribute("data-state")).toBe("switching");
     // The fields are kept for this cluster.
     fireEvent.change(within(panel).getByLabelText("Kubeconfig file"), { target: { value: "~/alpha/kc" } });
@@ -246,17 +248,21 @@ describe("the management slider", () => {
 
   it("fills the image of the new mode from the hub, and says when the hub was given none", async () => {
     expect(manageCommand(true, "cl-a", { kubeconfig: "k", context: "c" }, "not; an image")).toMatch(/--agent-manage-image IMAGE@sha256:DIGEST$/);
+    // The observe image goes into manage on only, and only in its form.
+    expect(manageCommand(true, "cl-a", { kubeconfig: "k", context: "c" }, MIMG, "not; an image")).toMatch(new RegExp(`--agent-manage-image \\S+${"b".repeat(64)}$`));
+    expect(manageCommand(false, "cl-a", { kubeconfig: "k", context: "c" }, IMG, IMG)).not.toMatch(/--agent-image .* --agent-image/);
     hub();
     show("/clusters/cl-a/attachment?manage=on");
     const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
-    await within(panel).findByText(new RegExp(`--agent-manage-image ${MIMG.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}$`));
+    const esc = (x: string) => x.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+    await within(panel).findByText(new RegExp(`--agent-manage-image ${esc(MIMG)} --agent-image ${esc(IMG)}$`));
     expect(within(panel).queryByText(/started without/)).toBeNull();
     cleanup();
     images = { agentImage: IMG };
     show("/clusters/cl-a/attachment?manage=on");
     const bare = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
     await within(bare).findByText("This hub was started without --agent-manage-image: write the image.");
-    expect(within(bare).getByText(/--agent-manage-image IMAGE@sha256:DIGEST$/)).toBeTruthy();
+    expect(within(bare).getByText(/--agent-manage-image IMAGE@sha256:DIGEST --agent-image /)).toBeTruthy();
   });
 
   it("while the agent is awaited closes only by its ✕; once done, Esc and a click outside close it", async () => {

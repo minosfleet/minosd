@@ -182,6 +182,15 @@ func renderMode(clusterID, hubURL, image string, manage bool) (rbac, deployment 
 	return bounds, dep, nil
 }
 
+// renderManageOff renders manage-off.yaml for the cluster: the manage
+// mode's six objects emptied, then the observe Deployment with image.
+func renderManageOff(clusterID, hubURL, image string) ([]byte, error) {
+	if len(image) > 512 || !imageRE.MatchString(image) {
+		return nil, errors.New("the agent's observe image must be pinned by digest: registry/name[:tag]@sha256:<64 hex digits>, in lower case")
+	}
+	return renderTemplate("manage-off.yaml.tmpl", &material{ClusterID: clusterID, HubURL: hubURL, AgentImage: image})
+}
+
 // SwitchMode switches the agent of the cluster to the manage mode (manage)
 // or back to the observe mode, with image as the agent's image of that
 // mode. It reads first, says the plan to a.Confirm, and changes nothing
@@ -216,6 +225,12 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 	rbac, deployment, err := renderMode(clusterID, agent.hubURL, image, manage)
 	if err != nil {
 		return err
+	}
+	var off []byte
+	if manage && a.OffImage != "" {
+		if off, err = renderManageOff(clusterID, agent.hubURL, a.OffImage); err != nil {
+			return err
+		}
 	}
 
 	// The manage mode's Role and RoleBinding as they are now: one of their
@@ -319,6 +334,10 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		if undoRights, err = a.manageOn(ctx, rbac, agentMode, w); err != nil {
 			return err
 		}
+		// The rights are granted: the way back is said from here on, also
+		// when the switch fails after this and takes them back (it may
+		// not take back all of them).
+		a.OffFile = off
 	} else {
 		for _, o := range manageObjs {
 			e, there := found[rbacKey(o.Namespace, o.Kind)]

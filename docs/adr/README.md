@@ -147,3 +147,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0139](0139-a-machine-joining-or-leaving-is-kept.md) | A machine joining or leaving a cluster is kept, and said for control planes | 2026-12-12 | accepted |
 | [0140](0140-a-warning-is-of-the-paths-that-change.md) | A warning is of the paths that change | 2026-12-12 | accepted |
 | [0141](0141-every-kubernetes-version-is-listed.md) | Every Kubernetes version of a cluster is listed | 2026-12-12 | accepted |
+| [0142](0142-manage-on-writes-the-way-back.md) | manage on writes the way back | 2026-12-12 | accepted |

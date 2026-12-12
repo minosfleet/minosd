@@ -229,3 +229,29 @@ func TestAttachApplyChecksTheGivenImage(t *testing.T) {
 		})
 	}
 }
+
+// The observe image manage on writes into manage-off.yaml is checked as
+// manage off checks it, before anything of the cluster is read: vouching
+// for the manage image does not vouch for it. The same image for both
+// modes is refused at once.
+func TestManageOnChecksTheWayBacksImage(t *testing.T) {
+	r := withRunner(t)
+	registryGives(t, "", agentsig.ErrNoSignature)
+	kc := t.TempDir() + "/kubeconfig"
+	if err := os.WriteFile(kc, []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"manage", "on", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--yes",
+		"--agent-manage-image", alpha4Manage, "--trust-agent-image", alpha4Manage}
+	code, _, stderr := minosctl(append(args, "--agent-image", alpha4Observe)...)
+	if code != 1 || !strings.Contains(stderr, "holds no signature") || !strings.Contains(stderr, "Nothing in the cluster was read or changed") {
+		t.Errorf("an unsigned observe image: exit %d: %s", code, stderr)
+	}
+	code, _, stderr = minosctl(append(args, "--agent-image", alpha4Manage)...)
+	if code != 2 || !strings.Contains(stderr, "the same image as --agent-manage-image") {
+		t.Errorf("one image for both modes: exit %d: %s", code, stderr)
+	}
+	if r.calls != 0 {
+		t.Errorf("%d tools were run", r.calls)
+	}
+}
