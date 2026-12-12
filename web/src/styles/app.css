@@ -95,8 +95,9 @@ header.top kbd { margin-left: auto; background: transparent; color: var(--top-te
 .bell-menu { position: fixed; top: 44px; right: 12px; width: 360px; max-height: min(480px, calc(100vh - 60px)); overflow: auto; }
 .bell-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; }
 .bell-menu > a.note { align-items: baseline; }
-.bell-menu .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; align-self: center; }
-.bell-menu .unread .dot { background: var(--accent-solid); }
+/* Above `.menu > a > span:first-child` (flex: 1), which would stretch the dot across the row. */
+.bell-menu > a.note > .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; align-self: center; }
+.bell-menu > a.note.unread > .dot { background: var(--accent-solid); }
 .bell-menu .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bell-menu .what b { font-weight: 600; }
 .bell-menu small { color: var(--fg-3); font-variant-numeric: tabular-nums; }
