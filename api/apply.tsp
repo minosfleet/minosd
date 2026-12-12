@@ -591,7 +591,11 @@ model ApplyRequest {
   @visibility(Lifecycle.Read)
   updatedAt: utcDateTime;
 
-  /** When the hub gave the request to the agent. */
+  /**
+   * When the hub last gave the request to an agent session. A session that
+   * takes a running request over is given it again, and this moves with it,
+   * so it can be later than `startedAt`.
+   */
   @visibility(Lifecycle.Read)
   sentAt?: utcDateTime;
 

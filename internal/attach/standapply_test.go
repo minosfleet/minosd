@@ -463,13 +463,14 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			why = string(*ar.Reason)
 		}
 		// By the hub's own clock: how long the request waited for the
-		// agent to take it, and to say that it runs it.
+		// agent to take it, and to say that it runs it. sentAt is the last
+		// time it was given: after a takeover it is the next session's.
 		if ar.SentAt != nil {
 			started := "never"
 			if ar.StartedAt != nil {
 				started = ar.StartedAt.Sub(ar.CreatedAt).String()
 			}
-			t.Logf("%s: the agent was given the request %s after it was made, and ran it %s after", what, ar.SentAt.Sub(ar.CreatedAt), started)
+			t.Logf("%s: the agent ran the request %s after it was made, and was last given it %s after", what, started, ar.SentAt.Sub(ar.CreatedAt))
 		}
 		t.Logf("%s: the request went %s in %s, reason %q; machines: %s", what, strings.Join(states, " -> "), time.Since(asked).Round(time.Second), why, strings.Join(ms, "; "))
 		b, _ := json.Marshal(ar)

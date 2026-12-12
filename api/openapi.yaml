@@ -6877,7 +6877,10 @@ components:
         sentAt:
           type: string
           format: date-time
-          description: When the hub gave the request to the agent.
+          description: |-
+            When the hub last gave the request to an agent session. A session that
+            takes a running request over is given it again, and this moves with it,
+            so it can be later than `startedAt`.
           readOnly: true
         startedAt:
           type: string
