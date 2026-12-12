@@ -18,7 +18,9 @@ new pods of the rollout waited behind it until the rollout removed it.
 - Counted only in a term that never had an identity, so a term with a
   session, an apply run or an upgrade run is never cut by it; and not
   while the agent is stopped and waits for a new join token (every pod
-  reads the same one). A stopped pod failing with a new token counts.
+  reads the same one). A stopped pod failing with a new token counts,
+  from its term's start: one stopped for long gives way at its first
+  failed try.
 
 ## Consequences
 
@@ -26,5 +28,6 @@ new pods of the rollout waited behind it until the rollout removed it.
   each old pod had its 90 seconds, or sooner as the rollout removes them;
   with two old pods the new one may wait two turns.
 - When every pod fails alike they take turns; none reports either way.
-- A Busy answer or an unreachable hub does not count: both come after
-  an identity.
+- A Busy answer, or a hub unreachable for a pod that has an identity,
+  does not count. A pod without one whose enrolment cannot reach the hub
+  counts, and its turn passes to the other pod.

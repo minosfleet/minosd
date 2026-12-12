@@ -50,14 +50,14 @@ type scripted struct {
 	intentNow  *linkclient.Intent
 	reportErrs []error
 
-	has        bool // an identity is held
-	loadErr    error
+	has     bool // an identity is held
+	loadErr error
 	// laterLoadErr answers every Load after the first, when set.
 	laterLoadErr error
 	loads        int
-	enrolErrs  []error
-	renewalDue bool
-	renewErrs  []error
+	enrolErrs    []error
+	renewalDue   bool
+	renewErrs    []error
 	// With node set, the certificate has dates: the hub (hub) signs it for
 	// life from its own time, the agent's clock (node) decides when it is
 	// due and when it has ended, as the link client does. A call with an

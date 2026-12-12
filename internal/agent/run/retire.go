@@ -51,14 +51,6 @@ func (a *Agent) Yielded() bool {
 // standby had its turn. A term that had an identity never ends here, so
 // no session, apply run or upgrade run of this term is cut. When every
 // pod fails alike, they take turns, and none reports either way.
-// unserved says whether the time without an identity counts towards the
-// give-way: always, but while the agent is stopped and waits for a join
-// token other than the one it spent, which every pod reads alike. A
-// stopped pod that fails to enrol with a new token counts.
-func (a *Agent) unserved() bool {
-	return a.stopped == "" || a.stamp() != a.tried
-}
-
 func (a *Agent) giveWay(after time.Duration) {
 	a.mu.Lock()
 	first := a.unidentified == ""
@@ -67,6 +59,20 @@ func (a *Agent) giveWay(after time.Duration) {
 	if first {
 		a.say(slog.LevelWarn, StateEnrolling, "this pod has found no identity for the hub since it took the agent's Lease; it gives the Lease up so that another pod of the agent may serve", "after", after.Round(time.Second).String())
 	}
+}
+
+// unserved says whether the time without an identity counts towards the
+// give-way: always, but while the agent is stopped and waits for a join
+// token, a readable one other than the one it spent (as whileStopped
+// waits), which every pod reads alike. A stopped pod that fails to enrol
+// with a new token counts; as the term's time is counted from its start,
+// a pod stopped for long gives way at its first failed try with it.
+func (a *Agent) unserved() bool {
+	if a.stopped == "" {
+		return true
+	}
+	s := a.stamp()
+	return s.ok && s != a.tried
 }
 
 // yield ends the term for the upgrade request handed over: Run returns

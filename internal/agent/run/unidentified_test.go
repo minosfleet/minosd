@@ -2,6 +2,7 @@ package run
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ func TestATermWithoutAnIdentityGivesTheLeaseUp(t *testing.T) {
 		link     *scripted
 		backoff  time.Duration
 		newToken bool
+		noToken  bool
 		yield    bool
 	}{
 		{name: "the identity kept cannot be used", link: &scripted{has: true, loadErr: errors.New("not this cluster's identity")}, yield: true},
@@ -33,6 +35,7 @@ func TestATermWithoutAnIdentityGivesTheLeaseUp(t *testing.T) {
 		{name: "an identity is read", link: &scripted{has: true}},
 		{name: "an identity is read, then lost", link: &scripted{has: true, laterLoadErr: errors.New("not this cluster's identity"), hellos: []helloAnswer{{err: linkclient.ErrNoIdentity}}}},
 		{name: "the join token is refused: stopped, waiting for another", link: &scripted{enrolErrs: []error{refused}}},
+		{name: "stopped, then the token file is gone", link: &scripted{enrolErrs: []error{refused}}, noToken: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t, c.link)
@@ -44,6 +47,12 @@ func TestATermWithoutAnIdentityGivesTheLeaseUp(t *testing.T) {
 			if c.newToken {
 				f.eventually("stopped", func() bool { return strings.Contains(f.logs.String(), `"state":"stopped"`) })
 				f.newToken()
+			}
+			if c.noToken {
+				f.eventually("stopped", func() bool { return strings.Contains(f.logs.String(), `"state":"stopped"`) })
+				if err := os.Remove(f.token); err != nil {
+					t.Fatal(err)
+				}
 			}
 			select {
 			case <-f.ended:
