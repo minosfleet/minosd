@@ -32,13 +32,33 @@ func (a *Agent) Retired() bool {
 
 // Yielded says that this process handed an upgrade request over to a
 // standby pod in the term that ended, before a step on the machine it
-// runs on: the Lease's holder waits a Lease's duration
+// runs on, or that the term ended because it found no identity for the
+// hub (giveWay): the Lease's holder waits a Lease's duration
 // before it takes the Lease again, so that the standby, which tries every
 // few seconds, takes it. Read after Run returned, like Retired.
 func (a *Agent) Yielded() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.yielding != ""
+	return a.yielding != "" || a.unidentified != ""
+}
+
+// giveWay ends a term that has gone for long without an identity for the
+// hub, while the agent is not stopped: its identity cannot be read, or
+// enrolment fails, so it reports nothing. This pod may run what its
+// Deployment no longer says (a rollout of new values is under way), and
+// a standby pod of the current template may do better: it gives the
+// Lease up, as at a hand-over, and takes it again only after the
+// standby had its turn. A term that had an identity never ends here, so
+// no session, apply run or upgrade run of this term is cut. When every
+// pod fails alike, they take turns, and none reports either way.
+func (a *Agent) giveWay(after time.Duration) {
+	a.mu.Lock()
+	first := a.unidentified == ""
+	a.unidentified = "no identity for the hub"
+	a.mu.Unlock()
+	if first {
+		a.say(slog.LevelWarn, StateEnrolling, "this pod has found no identity for the hub since it took the agent's Lease; it gives the Lease up so that another pod of the agent may serve", "after", after.Round(time.Second).String())
+	}
 }
 
 // yield ends the term for the upgrade request handed over: Run returns

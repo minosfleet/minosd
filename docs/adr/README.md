@@ -143,3 +143,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0135](0135-a-held-drain-shows-what-it-waits-for.md) | A held drain shows what it waits for | 2026-12-12 | accepted |
 | [0136](0136-a-mixed-control-plane-is-said.md) | A mixed control plane is said | 2026-12-12 | accepted |
 | [0137](0137-the-join-token-dialog-gives-the-command.md) | The join token dialog gives the command | 2026-12-12 | accepted |
+| [0138](0138-a-pod-without-an-identity-gives-the-lease-up.md) | A pod without an identity for the hub gives the Lease up | 2026-12-12 | accepted |

@@ -106,6 +106,10 @@ const (
 	// defaultStoppedPoll is how often a stopped agent looks whether the
 	// owner put another join token into its file.
 	defaultStoppedPoll = 30 * time.Second
+	// defaultUnidentified is how long a term may go without an identity
+	// before the pod gives the Lease up: longer than a few enrolment
+	// tries, shorter than the hub's two minutes to "stale".
+	defaultUnidentified = 2 * time.Minute
 	// repeatStatus is how often a state that lasts is said again.
 	repeatStatus = 10 * time.Minute
 	// maxAtOnce is how many steps may follow each other without a pause.
@@ -155,6 +159,10 @@ type Config struct {
 	BackoffMin, BackoffMax time.Duration
 	BusyMin, BusyMax       time.Duration
 	StoppedPoll            time.Duration
+	// Unidentified is how long a term may go without an identity for the
+	// hub before this pod gives the Lease up (giveWay); zero for
+	// defaultUnidentified.
+	Unidentified time.Duration
 	// Now is the clock; nil for time.Now.
 	Now func() time.Time
 	// Compare, when set, compares the machines named by their addresses
@@ -306,7 +314,11 @@ type Agent struct {
 	// step's boundary in its term, "" for none: Run returns, the HandOver
 	// names it, and the Lease's holder waits before it takes the Lease
 	// again (Yielded), so that the standby takes it. Reset by Run.
-	yielding     string
+	yielding string
+	// unidentified is why this process gave the Lease up in the term that
+	// ended without an identity for the hub (giveWay), "" for no such
+	// end; read by Yielded. Reset by Run.
+	unidentified string
 	nextTemplate time.Time
 	nextPoll     time.Time
 	run          *applyRun
@@ -385,6 +397,7 @@ func New(cfg Config) (*Agent, error) {
 	def(&cfg.BusyMin, defaultBusyMin)
 	def(&cfg.BusyMax, defaultBusyMax)
 	def(&cfg.StoppedPoll, defaultStoppedPoll)
+	def(&cfg.Unidentified, defaultUnidentified)
 	def(&cfg.ApplyPoll, applyPoll)
 	def(&cfg.ApplyBeat, applyBeat)
 	def(&cfg.ApplySilence, applySilence)
@@ -488,8 +501,11 @@ func (a *Agent) Run(ctx context.Context) {
 	a.identity, a.session, a.stopped = false, false, ""
 	a.owed = true
 	a.mu.Lock()
-	a.yielding = ""
+	a.yielding, a.unidentified = "", ""
 	a.mu.Unlock()
+	// A term that never reads or enrols an identity gives the Lease up
+	// after a while (giveWay); one that had an identity never does here.
+	began, identified := a.now(), false
 	// A run of this term ends with it: its context is this one. So does
 	// the wait for the hub's words, and an upgrade request's run, which
 	// changes no machine once the term is over.
@@ -499,6 +515,10 @@ func (a *Agent) Run(ctx context.Context) {
 	atOnce := 0
 	for ctx.Err() == nil {
 		wait := a.step(ctx)
+		identified = identified || a.identity
+		if !identified && a.stopped == "" && a.now().Sub(began) >= a.cfg.Unidentified {
+			a.giveWay(a.now().Sub(began))
+		}
 		if ctx.Err() != nil || a.Retired() || a.Yielded() {
 			return
 		}

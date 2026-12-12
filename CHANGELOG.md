@@ -33,6 +33,10 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- An agent pod that finds no identity for the hub for two minutes gives
+  the Lease up to the other pod: during a rollout that repairs the
+  agent's values, the old pod no longer holds the Lease while it reports
+  nothing.
 - After an agent update failed because no agent of the new image came
   back, the console gives `kubectl rollout undo` of the agent's
   Deployment as the way back, and says that updates from the hub are then
