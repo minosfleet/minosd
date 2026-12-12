@@ -18,8 +18,8 @@ import { Icon, type IconName } from "../shell/icons";
 import { VirtualTable, type Column } from "../table/VirtualTable";
 import { DATE_WIDTH, UTC_WIDTH } from "../table/widths";
 import "../styles/fleet.css";
-import { Known, NoMatch } from "../ui/bits";
-import { clusterTint, knownOf, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell } from "../ui/clusterCells";
+import { NoMatch } from "../ui/bits";
+import { clusterTint, KubernetesCell, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell } from "../ui/clusterCells";
 import { PageHeader } from "../ui/page";
 import { RowMenu } from "../ui/menu";
 
@@ -223,7 +223,7 @@ export default function Clusters() {
       { id: "state", header: "State", width: narrow ? undefined : "210px", cell: (c) => <StateCell c={c} now={now} /> },
       { id: "mode", header: "Mode", width: "92px", cell: (c) => <ModeBox c={c} /> },
       { id: "talos", header: "Talos", width: narrow ? "88px" : "100px", cell: (c) => <TalosCell c={c} now={now} /> },
-      ...(narrow ? [] : [{ id: "kube", header: "Kubernetes", width: "112px", cell: (c: Cluster) => <Known known={knownOf(c, now)} className="mono">{c.observed?.kubernetesVersion ?? "—"}</Known> }]),
+      ...(narrow ? [] : [{ id: "kube", header: "Kubernetes", width: "112px", cell: (c: Cluster) => <KubernetesCell c={c} now={now} /> }]),
       { id: "ready", header: "Ready", width: narrow ? "72px" : "84px", align: "r", cell: (c) => <ReadyCell c={c} now={now} /> },
       { id: "seen", header: "Reported", width: narrow ? "88px" : "92px", cell: (c) => <Reported c={c} now={now} /> },
       ...(shown.includes("version") ? [{ id: "version", header: "Agent version", width: "112px", cell: (c: Cluster) => <span className="mono">{c.attachment.agentVersion ?? "—"}</span> }] : []),

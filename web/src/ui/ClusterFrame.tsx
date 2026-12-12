@@ -27,6 +27,7 @@ import { Icon } from "../shell/icons";
 import { clusterTree } from "../shell/clusterTree";
 import { useTabKeys } from "../shell/keys";
 import { Known, Status } from "./bits";
+import { kubernetesVersions } from "./clusterCells";
 import { ManageSwitch, switchable } from "./ManageSwitch";
 import { HeadSlots, type Head, type TrailCrumb } from "./head";
 import { PageHeader, StateBadge, type Crumb } from "./page";
@@ -165,7 +166,7 @@ function FactsRow({ c, known, now }: { c: Cluster | undefined; known: string | u
   const o = c?.observed;
   const items: [string, React.ReactNode][] = [
     ["Talos", o ? <Known known={known} className="mono">{o.talosVersions.join(", ")}</Known> : "—"],
-    ["Kubernetes", o?.kubernetesVersion ? <Known known={known} className="mono">{o.kubernetesVersion}</Known> : "—"],
+    ["Kubernetes", o && kubernetesVersions(o).length ? <Known known={known} className="mono">{kubernetesVersions(o).join(", ")}</Known> : "—"],
     // The split in short beside the count, whole in its title: a label this long was cut in a cell.
     [
       "Machines",

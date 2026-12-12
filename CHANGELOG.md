@@ -16,6 +16,9 @@ Each release upgrades in place from the previous one. Every version has
   change: a path every machine already holds, by the agent's current
   reports, carries none (an imported text no longer warns that the
   kubelet restarts).
+- The cluster list, header and summary show every Kubernetes version a
+  cluster runs (API servers and kubelets), and the state line says
+  "mixed Kubernetes versions"; the API adds `observed.kubernetesVersions`.
 - `minosctl attach --agent-manage-image` also writes `manage-off.yaml`:
   one `kubectl apply --server-side --field-manager=minosctl
   --force-conflicts -f manage-off.yaml` takes the manage mode back without

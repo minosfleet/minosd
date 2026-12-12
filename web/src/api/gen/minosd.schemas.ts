@@ -1407,7 +1407,15 @@ export interface ClusterObserved {
   observedAt: string;
   /** The distinct Talos versions of the machines, sorted. More than one means the cluster is mid-upgrade or skewed. */
   talosVersions: string[];
+  /** The version of the first control plane's API server. */
   kubernetesVersion?: string;
+  /**
+     * The distinct versions of every control plane's API server and every kubelet, in version order.
+     * More than one means a Kubernetes upgrade is under way or stopped half way. Absent before the
+     * agent reported them.
+     * @maxItems 64
+     */
+  kubernetesVersions?: string[];
   health: HealthStatus;
   machines: MachineCounts;
   [key: string]: unknown;

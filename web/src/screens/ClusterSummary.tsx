@@ -17,6 +17,7 @@ import { ago, count, plural, utc } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { Known, KnownStatus, Status } from "../ui/bits";
 import { ClusterFrame } from "../ui/ClusterFrame";
+import { kubernetesVersions } from "../ui/clusterCells";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { useIntentPaths } from "../ui/intent";
 import { NOT_OBSERVED } from "../ui/observed";
@@ -107,9 +108,9 @@ function Summary({ c }: { c: Cluster }) {
             ["Hub id", <span className="mono">{c.id}</span>],
             [
               "Kubernetes",
-              o?.kubernetesVersion ? (
+              o && kubernetesVersions(o).length ? (
                 <Known known={known} className="mono">
-                  {o.kubernetesVersion}
+                  {kubernetesVersions(o).join(", ")}
                 </Known>
               ) : (
                 "—"

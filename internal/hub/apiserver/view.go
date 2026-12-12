@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
@@ -103,6 +105,16 @@ func imageOf(document, legacy *linkv1alpha1.ObservedObject, legacyPath string) *
 
 // imageVersion returns the tag of an image reference when it has the form
 // of a version: what runs is named by the tag of its image.
+// addVersion adds v to the versions vs, once, kept in version order.
+func addVersion(vs []string, v string) []string {
+	if slices.Contains(vs, v) {
+		return vs
+	}
+	vs = append(vs, v)
+	slices.SortFunc(vs, semver.Compare)
+	return vs
+}
+
 func imageVersion(v *linkv1alpha1.ObservedValue) *string {
 	image, ok := clearOf(v)
 	if !ok {
@@ -402,9 +414,15 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 			}
 		}
 		am.Versions.Kubelet = imageVersion(imageOf(m.kubelet, m.legacy, "machine.kubelet.image"))
-		if o.KubernetesVersion == "" && am.Role == server.Controlplane {
+		if am.Versions.Kubelet != nil {
+			o.KubernetesVersions = addVersion(o.KubernetesVersions, *am.Versions.Kubelet)
+		}
+		if am.Role == server.Controlplane {
 			if kv := imageVersion(imageOf(m.apiServer, m.legacy, "cluster.apiServer.image")); kv != nil {
-				o.KubernetesVersion = *kv
+				if o.KubernetesVersion == "" {
+					o.KubernetesVersion = *kv
+				}
+				o.KubernetesVersions = addVersion(o.KubernetesVersions, *kv)
 			}
 		}
 		status := server.ConditionStatusUnknown

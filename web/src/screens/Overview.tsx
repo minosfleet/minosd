@@ -19,8 +19,8 @@ import { useNow } from "../lib/useNow";
 import { Icon, type IconName } from "../shell/icons";
 import { useListKeys } from "../shell/keys";
 import "../styles/fleet.css";
-import { Known, Value } from "../ui/bits";
-import { clusterTint, knownOf, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell } from "../ui/clusterCells";
+import { Value } from "../ui/bits";
+import { clusterTint, KubernetesCell, LabelChips, ModeBox, ReadyCell, Reported, StateCell, TalosCell } from "../ui/clusterCells";
 import { NO_CLUSTER, NOT_OBSERVED, sentence, useFleetEmpty } from "../ui/observed";
 import { PageHeader, StateBadge } from "../ui/page";
 import { Card } from "../ui/parts";
@@ -363,9 +363,7 @@ function ClusterTable({ clusters, partial, now }: { clusters: Cluster[]; partial
                   <TalosCell c={c} now={now} />
                 </td>
                 <td>
-                  <Known known={knownOf(c, now)} className="mono">
-                    {c.observed?.kubernetesVersion ?? "—"}
-                  </Known>
+                  <KubernetesCell c={c} now={now} />
                 </td>
                 <td className="r">
                   <ReadyCell c={c} now={now} />

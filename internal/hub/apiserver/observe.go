@@ -77,9 +77,12 @@ type Observation struct {
 	AgentVersion      string
 	AgentVersionSaid  bool
 	KubernetesVersion string
-	Machines          []ObservedMachine
-	Health            server.ClusterHealth
-	Changes           []server.Change
+	// KubernetesVersions are the distinct versions of every control
+	// plane's API server and every kubelet, in version order.
+	KubernetesVersions []string
+	Machines           []ObservedMachine
+	Health             server.ClusterHealth
+	Changes            []server.Change
 	// Components are the system components; nil keeps what was known.
 	Components *server.ClusterComponents
 	// Holds are the pods disruption budgets hold, drawn from the same
@@ -270,6 +273,9 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 	observed := server.ClusterObserved{ObservedAt: now, TalosVersions: talos, Health: h.Status, Machines: counts}
 	if o.KubernetesVersion != "" {
 		observed.KubernetesVersion = ptr(o.KubernetesVersion)
+	}
+	if len(o.KubernetesVersions) > 0 {
+		observed.KubernetesVersions = &o.KubernetesVersions
 	}
 	row := store.ClusterObserved{ClusterID: clusterID, LastSeenAt: sql.NullInt64{Int64: store.Micros(now), Valid: true},
 		Observed: sql.NullString{String: mustJSON(observed), Valid: true}}

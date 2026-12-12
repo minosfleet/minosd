@@ -4069,8 +4069,15 @@ type ClusterLabelMatch map[string]LabelValue
 // ClusterObserved A summary of what the agent last reported. A cache: it is rebuilt from the cluster.
 type ClusterObserved struct {
 	// Health Health of a cluster or of a machine, as last observed.
-	Health            HealthStatus `json:"health"`
-	KubernetesVersion *string      `json:"kubernetesVersion,omitempty"`
+	Health HealthStatus `json:"health"`
+
+	// KubernetesVersion The version of the first control plane's API server.
+	KubernetesVersion *string `json:"kubernetesVersion,omitempty"`
+
+	// KubernetesVersions The distinct versions of every control plane's API server and every kubelet, in version order.
+	// More than one means a Kubernetes upgrade is under way or stopped half way. Absent before the
+	// agent reported them.
+	KubernetesVersions *[]string `json:"kubernetesVersions,omitempty"`
 
 	// Machines Number of machines by role and readiness.
 	Machines   MachineCounts `json:"machines"`
