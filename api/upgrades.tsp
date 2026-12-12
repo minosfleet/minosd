@@ -325,8 +325,9 @@ model MachineUpgradeProgress {
    * While the request runs and waits for the holds of this machine, by the agent's clock: when the
    * agent stops waiting. Before the machine's cordon (reason drainHeld) the node is untouched; in its
    * drain (state draining) the agent then gives back the cordon it made. Either way the machine
-   * stops, held, and the request pauses on it once the other machines of its batch end their step.
-   * Absent otherwise, and from an agent of an earlier release.
+   * stops, held, and the request pauses on it once the other machines of its batch end their step,
+   * unless one of them failed. Absent otherwise (also where the request cannot pause, a machine
+   * keeping a cordon not the request's), and from an agent of an earlier release.
    */
   heldUntil?: utcDateTime;
 }

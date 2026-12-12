@@ -108,6 +108,10 @@ func (r *run) clearHolds(ctx context.Context, en *entry) bool {
 		// the next pause, which shows what may be picked again.
 		state := r.heldState(en)
 		until := waitedSince.Add(r.req.DrainTimeout)
+		if r.keepsACordon() {
+			// No pause can come of this wait: its bound is not said.
+			until = time.Time{}
+		}
 		r.set(en, func(s *MachineStep) {
 			s.State, s.Reason, s.Holds, s.Waiting, s.HeldUntil = state, ReasonDrainHeld, holds, nil, until
 		})
@@ -167,6 +171,7 @@ func (r *run) heldAfterCordon(ctx context.Context, en *entry, held *DrainHeld) b
 	if !r.req.DrainHolds || en.kept != "" {
 		return r.giveUp(ctx, en, ReasonDrainBlocked)
 	}
+	gaveBack := en.uncordon
 	if en.uncordon {
 		if !r.uncordonTries(ctx, en) {
 			e.cfg.Log.Warn("agent: upgrade: the drain was held and the machine's node could not be given back; the machine ends drainBlocked", "machine", en.addr)
@@ -174,8 +179,13 @@ func (r *run) heldAfterCordon(ctx context.Context, en *entry, held *DrainHeld) b
 		}
 		en.uncordon, en.nodeUID = false, ""
 	}
-	e.cfg.Log.Warn("agent: upgrade: disruption budgets held the drain to its bound; the node was given back", "machine", en.addr,
-		"pods", holdNames(held.Holds))
+	if gaveBack {
+		e.cfg.Log.Warn("agent: upgrade: disruption budgets held the drain to its bound; the node was given back", "machine", en.addr,
+			"pods", holdNames(held.Holds))
+	} else {
+		e.cfg.Log.Warn("agent: upgrade: disruption budgets held the drain to its bound; the node stays cordoned as it was before the request", "machine", en.addr,
+			"pods", holdNames(held.Holds))
+	}
 	state := r.heldState(en)
 	r.set(en, func(s *MachineStep) {
 		s.State, s.Reason, s.Holds, s.Waiting, s.NodeUID, s.HeldUntil = state, ReasonDrainHeld, held.Holds, held.Waiting, "", time.Time{}

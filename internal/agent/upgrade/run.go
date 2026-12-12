@@ -514,7 +514,9 @@ func (r *run) snapshot() Report {
 			s.Waiting = nil
 		}
 		if r.phase != PhaseRunning || en.heldOut || (s.Reason != ReasonDrainHeld && s.State != Draining) {
-			// The end of a wait is said only while the run waits.
+			// The end of a wait is said only while the run waits. Both
+			// ends of a wait zero it at the source too; this is the
+			// second line.
 			s.HeldUntil = time.Time{}
 		}
 		if en.putOff {

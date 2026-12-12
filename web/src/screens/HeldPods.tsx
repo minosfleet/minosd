@@ -155,7 +155,7 @@ export function HeldWait(p: { until: string; now: number; givesBack: boolean }) 
   return (
     <p className="fhint">
       {t > p.now ? `The agent asks again until ${at} UTC by its clock (in ${timeLeft(t - p.now)}).` : "The agent's wait is over."} If a budget still holds then, it
-      {back} stops this machine and the upgrade pauses on it.
+      {back} stops this machine and the upgrade pauses on it, unless another machine of its batch failed.
     </p>
   );
 }

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -42,6 +43,25 @@ func TestADrainsWaitShowsItsHoldsAndItsBound(t *testing.T) {
 	if got := f.view().Machines[0].HeldUntil; got != nil {
 		t.Errorf("a bound two days ahead was kept: %v", got)
 	}
+	// A bound of a request that is not running is not shown: a pause
+	// has no time bound.
+	f.rev++
+	paused := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED,
+		Revision: f.rev, Next: stepNext, PausedFor: linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, Machines: []*linkv1alpha1.UpgradeMachineStep{
+			{Machine: stepMachine, ControlPlane: true, State: "pending", Reason: "drainHeld", Holds: []*linkv1alpha1.DrainHold{heldPod()}, HeldUntilMicros: until.UnixMicro()}}}
+	if err := f.db.Write(f.ctx, func(q store.Queries) error {
+		_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", paused, f.clock)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.view(); v.State != "paused" || v.Machines[0].HeldUntil != nil {
+		t.Fatalf("a paused request shows a bound: %v %v", v.State, v.Machines[0].HeldUntil)
+	}
+	if _, ok := f.resume().(server.ResumeUpgradeRequest200JSONResponse); !ok {
+		t.Fatal("the resume was refused")
+	}
+	f.poll()
 	// A bound on a machine that does not wait is not shown.
 	state = "rebooting"
 	if err := send(until.UnixMicro()); err != nil {

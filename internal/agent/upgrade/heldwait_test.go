@@ -213,3 +213,57 @@ func TestWithoutDrainHoldsTheDrainIsGivenNoCallback(t *testing.T) {
 		}
 	}
 }
+
+// Another machine of the run keeps a cordon not the run's (taken over
+// cordoning): the run cannot pause, so a wait for holds says no bound.
+func TestAKeptCordonElsewhereMeansNoBound(t *testing.T) {
+	c := newCluster(1, 2)
+	c.cordoned["10.0.1.10"] = true
+	c.m("10.0.1.11").holds = []Hold{held}
+	r := heldReq()
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Cordoned, Reason: ReasonCordoning, FromVersion: from},
+		{Machine: "10.0.1.11", State: Pending},
+	}
+	reps := &reports{}
+	engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{Report: reps.add, Resume: func(context.Context) error {
+		t.Error("paused")
+		return nil
+	}})
+	reps.mu.Lock()
+	defer reps.mu.Unlock()
+	waited := false
+	for _, rep := range reps.all {
+		s := stepOf(rep, "10.0.1.11")
+		waited = waited || s.Reason == ReasonDrainHeld && len(s.Holds) > 0
+		if !s.HeldUntil.IsZero() {
+			t.Fatalf("a bound said where the run cannot pause: %+v", s)
+		}
+	}
+	if !waited {
+		t.Fatal("the held worker did not wait: the test proves nothing")
+	}
+}
+
+// A takeover of a draining machine does not adopt the holds its drain's
+// wait said: they were the session's that waited.
+func TestATakeoverDropsTheHoldsOfADrainsWait(t *testing.T) {
+	c := newCluster(1, 1)
+	c.cordoned["10.0.1.10"] = true
+	r := heldReq()
+	r.Last = []MachineStep{
+		{Machine: "10.0.0.10", ControlPlane: true, State: Done, FromVersion: from},
+		{Machine: "10.0.1.10", State: Draining, Reason: ReasonCordonedByRun, FromVersion: from, NodeUID: c.m("10.0.1.10").uid(), Holds: []Hold{held}},
+	}
+	reps := &reports{}
+	engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{Report: reps.add})
+	reps.mu.Lock()
+	defer reps.mu.Unlock()
+	if len(reps.all) == 0 {
+		t.Fatal("no report")
+	}
+	if s := stepOf(reps.all[0], "10.0.1.10"); len(s.Holds) != 0 {
+		t.Fatalf("the takeover's first report says the old drain's holds: %+v", s)
+	}
+}
