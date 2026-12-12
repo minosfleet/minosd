@@ -17,16 +17,17 @@ import (
 const heldText = "machine:\n  nodeLabels:\n    example.com/held: \"1\"\n  kubelet:\n    extraArgs:\n      max-pods: \"110\"\n"
 
 // putReports keeps a report of heldText for each machine: the kubelet
-// argument in the state states gives it (matches when absent), every
-// other path differs; reported age before the hub's clock.
-func (h *chosenHub) putReports(age time.Duration, kubelet map[string]server.IntentPathState) {
+// argument in the state kubelet gives it (matches when absent), every
+// other path differs; reported age before the hub's clock, for each
+// machine of machines.
+func (h *chosenHub) putReports(age time.Duration, kubelet map[string]server.IntentPathState, machines []string) {
 	h.t.Helper()
 	paths, refused := intent.Check(heldText)
 	if refused != nil {
 		h.t.Fatal("the text is refused")
 	}
 	h.write(func(q store.Queries) error {
-		for _, id := range h.ids {
+		for _, id := range machines {
 			var entries []server.IntentPathResult
 			for _, p := range paths {
 				state := server.IntentDiffers
@@ -83,6 +84,7 @@ func TestAWarningIsOfThePathsThatChange(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		reports bool
+		only    bool
 		age     time.Duration
 		states  func(ids []string) map[string]server.IntentPathState
 		ids     func(ids []string) []string
@@ -96,6 +98,7 @@ func TestAWarningIsOfThePathsThatChange(t *testing.T) {
 		{name: "one machine lacks it", reports: true, states: func(ids []string) map[string]server.IntentPathState {
 			return map[string]server.IntentPathState{ids[0]: server.IntentAbsent}
 		}, want: kubelet},
+		{name: "one machine has no report", reports: true, only: true, want: kubelet},
 		{name: "reports gone stale", reports: true, age: recordAge + time.Second, want: kubelet},
 		{name: "only the machine that holds it", reports: true, states: func(ids []string) map[string]server.IntentPathState {
 			return map[string]server.IntentPathState{ids[1]: server.IntentDiffers}
@@ -109,7 +112,11 @@ func TestAWarningIsOfThePathsThatChange(t *testing.T) {
 				if c.states != nil {
 					states = c.states(h.ids)
 				}
-				h.putReports(c.age, states)
+				machines := h.ids
+				if c.only {
+					machines = h.ids[:1]
+				}
+				h.putReports(c.age, states, machines)
 			}
 			var ids []string
 			if c.ids != nil {
