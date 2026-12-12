@@ -2974,7 +2974,9 @@ export interface HistoryUpgradeChange {
  * now, while it runs); it is a modification of a field the request moves (for kind kubernetes the
  * images of the API server, the controller manager, the scheduler, kube-proxy and the kubelet; for
  * kind talos the installer image); and the new value is an image whose tag is toVersion, or begins
- * with it and a hyphen. Any other change, in that time or not, is an entry of its own.
+ * with it and a hyphen. Of kind kubernetes, on a machine whose step failed, a modification of such a
+ * field in that time from an image of toVersion to any other value is its own too: its try taken
+ * back. Any other change, in that time or not, is an entry of its own.
  */
 export interface HistoryUpgradeEntry {
   kind: HistoryUpgradeEntryKind;

@@ -105,3 +105,4 @@
   .chk th { width: auto; }
   .plan .w-role, .plan td:nth-child(3), .plan th:nth-child(3) { display: none; }
 }
+.mixd { color: var(--warn); }
