@@ -7,13 +7,16 @@
 //
 // On: the command, then the wait for the manage mode, then `apply` set to
 // onRequest. Off: `apply` set to report first (no request reaches the
-// agent from then on), then the command, then the wait for observe.
+// agent from then on), then the command, then the wait for observe. The
+// hub's setting is written only when a person clicks its step: opening the
+// panel changes nothing, and closing it after the agent switched leaves
+// `apply` where it was, as `minosctl manage on|off` does.
 //
 // While the agent is awaited the panel closes only by its ✕: the Dialog's
 // `keep` says so when Esc or a click outside is tried.
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { getGetAgentImagesQueryOptions } from "../api/gen/minosd";
 import type { AgentMode, Cluster } from "../api/gen/minosd.schemas";
@@ -47,35 +50,27 @@ function Panel({ c, on, onClose }: { c: Cluster; on: boolean; onClose(): void })
   const reported = on ? manage : !manage;
   const hubDone = on ? applying : !applying;
   const done = reported && hubDone;
-  // Each write is made once by itself; after a failure only the button tries again.
-  const tried = useRef(false);
+  // The hub's step is due once its turn comes; only its button writes it.
   const due = on ? reported && !hubDone : !hubDone;
-  useEffect(() => {
-    if (due && !tried.current) {
-      tried.current = true;
-      void write(c, on ? "onRequest" : "report");
-    }
-  }, [due, c, on, write]);
   // Off: the command is given once the hub applies nothing more.
   const commandShown = on || hubDone;
   const locked = !done && commandShown && !reported;
 
   const cmd = manageCommand(on, c.id, where, image);
-  const retry = due && !busy && error ? (
-    <button type="button" className="btn sm" onClick={() => void write(c, on ? "onRequest" : "report")}>
-      Try again
-    </button>
-  ) : null;
   const hubStep = (
-    <Step key="hub" n={on ? 3 : 1} done={hubDone} now={due} title={on ? "Applying on request" : "Applying stops"}>
-      {due && (busy || !error) && <p className="fhint">Saving…</p>}
+    <Step key="hub" n={on ? 3 : 1} done={hubDone} now={due} title={on ? "Apply on request" : "Stop applying"}>
+      {on && !hubDone && <p className="fhint">{due ? "Until then the hub only reports, as after minosctl manage on." : "The hub then takes apply requests for this cluster."}</p>}
+      {!on && !hubDone && <p className="fhint">No apply or upgrade request reaches the agent from then on; an open apply request is canceled.</p>}
+      {due && (
+        <button type="button" className="btn sm primary" disabled={busy} onClick={() => void write(c, on ? "onRequest" : "report")} data-focus>
+          {busy ? "Saving…" : on ? "Apply on request" : "Stop applying"}
+        </button>
+      )}
       {error && due && (
         <p className="fwarn" role="alert">
-          {error} {retry}
+          {error}
         </p>
       )}
-      {!hubDone && !due && <p className="fhint">The hub then takes apply requests for this cluster.</p>}
-      {!on && !hubDone && <p className="fhint">An open apply request is canceled.</p>}
     </Step>
   );
   const cmdStep = (

@@ -190,7 +190,7 @@ describe("the management slider", () => {
     expect(screen.queryByText(/Management/)).toBeNull();
   });
 
-  it("turns on: the command, the wait for the agent, then apply onRequest with If-Match", async () => {
+  it("turns on: the command, the wait for the agent, then apply onRequest with If-Match on a click", async () => {
     hub();
     show("/clusters/cl-a/attachment");
     const sw = await screen.findByRole("switch", { name: /Management off · observe/ });
@@ -212,6 +212,10 @@ describe("the management slider", () => {
     expect(sent).toEqual([]);
 
     await agentSays("manage");
+    // As after minosctl manage on, the hub only reports until a person asks (night test, n2).
+    const ask = await within(panel).findByRole("button", { name: "Apply on request" });
+    expect(puts()).toEqual([]);
+    fireEvent.click(ask);
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]?.body).toEqual({ name: "alpha", description: "edge", labels: { env: "prod" }, apply: "onRequest" });
     expect(puts()[0]?.headers.get("If-Match")).toBe('"8"');
@@ -220,12 +224,17 @@ describe("the management slider", () => {
     expect(puts()).toHaveLength(1);
   });
 
-  it("turns off: apply report first, then the command, then the wait", async () => {
+  it("turns off: apply report first on a click, then the command, then the wait", async () => {
     cluster = { ...base, apply: "onRequest", attachment: { ...base.attachment, mode: "manage" } };
     hub();
     show("/clusters/cl-a/attachment");
     fireEvent.click(await screen.findByRole("switch", { name: /Management on · applies on request/ }));
     const panel = (await screen.findByRole("heading", { name: "Turn management off" })).closest("dialog") as HTMLElement;
+    // Opening the panel writes nothing (night test, n2: it paused applying at once).
+    const stop = await within(panel).findByRole("button", { name: "Stop applying" });
+    expect(puts()).toEqual([]);
+    expect(within(panel).queryByText(/minosctl manage off/)).toBeNull();
+    fireEvent.click(stop);
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]?.body).toMatchObject({ apply: "report" });
     expect(puts()[0]?.headers.get("If-Match")).toBe('"7"');
@@ -284,9 +293,10 @@ describe("the management slider", () => {
     hub();
     show("/clusters/cl-a/attachment?manage=off");
     const panel = (await screen.findByRole("heading", { name: "Turn management off" })).closest("dialog") as HTMLElement;
+    fireEvent.click(await within(panel).findByRole("button", { name: "Stop applying" }));
     await within(panel).findByText(/Changed meanwhile: try again\./);
     expect(puts()).toHaveLength(1);
-    fireEvent.click(within(panel).getByRole("button", { name: "Try again" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Stop applying" }));
     await waitFor(() => expect(puts()).toHaveLength(2));
   });
 });
