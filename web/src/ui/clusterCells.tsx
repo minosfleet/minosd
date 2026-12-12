@@ -46,8 +46,8 @@ export function StateCell({ c, now }: { c: Cluster; now: number }) {
   if (c.attachment.state === "pending") {
     note = <>added {ago(c.createdAt, now)} ago</>;
   } else if (known && o) {
-    // The health the agent last reported, grey: never a current state.
-    note = <KnownStatus tone={healthTone(o.health)} word={o.health} known={known} />;
+    // The health the agent last reported, grey, with "last known" shown: never a current state.
+    note = <KnownStatus tone={healthTone(o.health)} word={o.health} known={known} full />;
   } else if (o && o.machines.total > o.machines.ready) {
     note = <>{count(o.machines.total - o.machines.ready)} not ready</>;
   } else if (o && o.talosVersions.length > 1) {

@@ -7,7 +7,8 @@
 // new image came back shows the owner's command that puts the previous image
 // back, whether the old pods still report or none does; minosd does not roll
 // back. An agent that observes
-// is updated by running attach again. In either mode, a setting of the hub that names an image of
+// is updated by running attach again, which is said only when the hub has
+// another image for it. In either mode, a setting of the hub that names an image of
 // an older release than the hub is said, with the setting to clear.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +17,7 @@ import { useState } from "react";
 import { ApiError } from "../api/fetcher";
 import { createAgentUpdate, getGetAgentImagesQueryOptions, getListAgentUpdatesQueryOptions } from "../api/gen/minosd";
 import type { Cluster } from "../api/gen/minosd.schemas";
-import { digest, open, rollbackAfter, rollbackCommand, shortImage, updatable, updateLine } from "../lib/agentupdate";
+import { digest, open, repository, rollbackAfter, rollbackCommand, shortImage, updatable, updateLine } from "../lib/agentupdate";
 import { loadWhere, operates } from "../lib/manage";
 import { meQuery } from "../shell/session";
 import { Cmds } from "./cluster";
@@ -36,13 +37,14 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
     </span>
   );
   if (!manage) {
+    const line = observeLine(c.attachment.agentImage, images.data?.agentImage, Boolean(c.attachment.lastSeenAt));
     return warn ? (
       <span className="acts-in">
-        <span>Attach again with the new image.</span>
+        <span>{line}</span>
         {warn}
       </span>
     ) : (
-      <span>Attach again with the new image.</span>
+      <span>{line}</span>
     );
   }
   const last = updates.data?.items[0];
@@ -92,6 +94,34 @@ function olderLine(settings: readonly string[]): string {
 }
 
 /** What is said when no update was asked for and none is offered. */
+/** Whether two images are the same: by digest when the agent's has one, otherwise as written. */
+function same(agent: string, hub: string): boolean {
+  return digest(agent) ? digest(agent) === digest(hub) : agent === hub;
+}
+
+/**
+ * An observe agent's update, which only attach gives it: nothing to say
+ * before an agent reported; the hub's own image said as such; the hub's
+ * newer image of the same repository named.
+ */
+export function observeLine(agent: string | undefined, hub: string | undefined, reported: boolean): string {
+  if (!agent) {
+    // An agent before 0.2.0-alpha.5 says no image.
+    return reported ? "Attach again with the new image." : "—";
+  }
+  if (!hub) {
+    return "The hub has no agent image.";
+  }
+  if (same(agent, hub)) {
+    return "Runs the hub's image.";
+  }
+  if (updatable(agent, hub)) {
+    return `The hub has ${shortImage(hub)}. Attach again with the new image.`;
+  }
+  // Without a digest on both, the repository is not known.
+  return repository(agent) && repository(hub) ? "Runs an image of another repository: attach again to take the hub's." : "Attach again with the new image.";
+}
+
 function idle(agent: string | undefined, hub: string | undefined, can: boolean): string {
   if (!agent) {
     // Agents before 0.2.0-alpha.5 say no image and hold no signature check: they take no update
