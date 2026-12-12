@@ -83,7 +83,8 @@ const CAPS: Record<string, number> = {
   // 131 with the page's own header (its line of facts, the management slider and Remove).
   // 138 with the agent's Update row: its label, and for an agent that
   // observes the line that attach again updates it.
-  "/clusters/cl-a/attachment": 138,
+  // 7 more for the manage mode's group on a cluster that observes (night test, n2: its rights were listed as attach's).
+  "/clusters/cl-a/attachment": 145,
   // Variant A's tab, 46 + 10% = 51; then applying: its observe state (the
   // owner's step to the manage mode, the setting with its line that Report
   // only cancels an open request, the Apply button) at 94 + 10%, below the

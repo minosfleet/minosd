@@ -267,7 +267,7 @@ function LeftOut({ p, name }: { p: IntentImportProposal; name(id: string): strin
   }
   return (
     <Card title="Set on the cluster, not imported">
-      <p className="note">Only fields the manage mode may change are listed. Keep them with talosctl; minosd shows them as not managed.</p>
+      <p className="note">Import reads only the Settings tab's fields. Keep these with talosctl, or add them to a text by hand.</p>
       <ul className="imp-left" data-row>
         {p.leftOut.map((l) => (
           <li key={`${l.document} ${l.path}`}>

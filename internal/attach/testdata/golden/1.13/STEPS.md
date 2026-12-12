@@ -142,7 +142,6 @@ Nothing uses them once the feature is off. Do not delete the
 CustomResourceDefinition by hand: Talos creates it once and never again, and
 without it the feature cannot be switched on a second time. The stored configuration file of
 each control plane machine was rewritten by the patch: its comments are
-gone. A copy of the agent's Talos certificate keeps working until it
-expires, at most six hours after detach, and could have made longer-lived
-admin credentials: if one was ever taken, rotate the Talos and Kubernetes
-CAs.
+gone. A copy of the agent's Talos certificate can make longer-lived
+admin credentials until it expires, at most six hours after detach: if one
+was ever taken, rotate the Talos and Kubernetes CAs.

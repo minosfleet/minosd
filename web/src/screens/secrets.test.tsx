@@ -2,13 +2,14 @@
 // an agent reported, on the real screens against a stand-in for the hub.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode, useEffect, useState } from "react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ADDRESS_PLACEHOLDER, NODE_PLACEHOLDER } from "../lib/commands";
 import { Dialog } from "../ui/Dialog";
+import inventoryData from "../lib/attach-inventory.gen.json";
 import { ShownOnce } from "../ui/ShownOnce";
 import Access from "./Access";
 import ClusterAttachment from "./ClusterAttachment";
@@ -287,6 +288,22 @@ describe("a cluster's attachment tab", () => {
     await act(() => client.invalidateQueries());
     await waitFor(() => expect(document.body.textContent).toContain("did not answer the last read"));
     expect(screen.getByRole("alertdialog", { name: "Join token for alpha" }).textContent).toContain(`${JOIN}-OF-cl-a`);
+  });
+
+  it("puts the manage mode's six rights in a group of their own on a cluster that observes (night test, n2)", async () => {
+    const inventory = (c: Call) => (c.path.endsWith("attach-inventory.gen.json") ? json(200, inventoryData) : undefined);
+    twoClusters(inventory);
+    show("/clusters/cl-a/attachment");
+    await shows("alpha");
+    const t = await screen.findByRole("table", { name: "What attach created" });
+    await waitFor(() => expect(t.textContent).toContain("Manage mode only · 6: gone or empty"));
+    cleanup();
+    const manage = { ...cluster("cl-a", "alpha"), attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now } };
+    twoClusters((c) => inventory(c) ?? (c.method === "GET" && c.path === `${api}/clusters/cl-a` ? json(200, manage) : undefined));
+    show("/clusters/cl-a/attachment");
+    const m = await screen.findByRole("table", { name: "What attach created" });
+    await waitFor(() => expect(m.textContent).toContain("minosd-agent-manage"));
+    expect(m.textContent).not.toContain("Manage mode only");
   });
 
   it("lists what attach creates from the inventory, and its Detach opens the one detach wizard, as the frame's Remove… does", async () => {
