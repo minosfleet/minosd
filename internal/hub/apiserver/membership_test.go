@@ -131,7 +131,9 @@ func ptrOr(p *string) string {
 // TestOlderTalos: older than every other machine whose version was read,
 // there being one; a version that is not one is never older.
 func TestOlderTalos(t *testing.T) {
-	m := func(id, v string) server.Machine { return server.Machine{Id: id, Versions: server.MachineVersions{Talos: v}} }
+	m := func(id, v string) server.Machine {
+		return server.Machine{Id: id, Versions: server.MachineVersions{Talos: v}}
+	}
 	for _, c := range []struct {
 		name string
 		m    server.Machine
