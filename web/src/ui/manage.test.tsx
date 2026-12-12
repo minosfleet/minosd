@@ -199,7 +199,7 @@ describe("the management slider", () => {
     const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
     expect(seen.where).toBe("/clusters/cl-a/attachment?manage=on");
     await within(panel).findByText(`minosctl manage on --cluster-id cl-a --kubeconfig KUBECONFIG_FILE --kube-context admin@alpha --agent-manage-image ${MIMG} --agent-image ${IMG}`);
-    // With the observe image minosctl also writes the way back (night: owners who attached from the console had none).
+    // With the observe image minosctl also writes the way back, which owners who attached from the console had not.
     expect(within(panel).getByText("It also writes manage-off.yaml: the way back with kubectl alone.")).toBeTruthy();
     expect(screen.getByRole("switch").getAttribute("data-state")).toBe("switching");
     // The fields are kept for this cluster.

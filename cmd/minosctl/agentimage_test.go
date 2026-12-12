@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/minosfleet/minosd/internal/attach"
 	"github.com/minosfleet/minosd/internal/hub/agentsig"
 )
 
@@ -244,7 +246,8 @@ func TestManageOnChecksTheWayBacksImage(t *testing.T) {
 	args := []string{"manage", "on", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--yes",
 		"--agent-manage-image", alpha4Manage, "--trust-agent-image", alpha4Manage}
 	code, _, stderr := minosctl(append(args, "--agent-image", alpha4Observe)...)
-	if code != 1 || !strings.Contains(stderr, "holds no signature") || !strings.Contains(stderr, "Nothing in the cluster was read or changed") {
+	if code != 1 || !strings.Contains(stderr, "holds no signature") || !strings.Contains(stderr, "Nothing in the cluster was read or changed") ||
+		!strings.Contains(stderr, "With your own builds leave out --agent-image") {
 		t.Errorf("an unsigned observe image: exit %d: %s", code, stderr)
 	}
 	code, _, stderr = minosctl(append(args, "--agent-image", alpha4Manage)...)
@@ -253,5 +256,41 @@ func TestManageOnChecksTheWayBacksImage(t *testing.T) {
 	}
 	if r.calls != 0 {
 		t.Errorf("%d tools were run", r.calls)
+	}
+}
+
+// manage on writes manage-off.yaml into a new directory of the cluster
+// beside attach's runs, for its owner only, never over a file; each run
+// gets its own.
+func TestManageOffFileIsTheOwnersOnly(t *testing.T) {
+	t.Setenv(attach.StateHomeEnv, t.TempDir())
+	const id = "cl-7f7f7f7f7f7f7f7f7f7f7f7f"
+	first, err := writeManageOff(id, []byte("one\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := writeManageOff(id, []byte("two\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := attach.OutRoot()
+	for _, path := range []string{first, second} {
+		if filepath.Dir(filepath.Dir(path)) != filepath.Join(root, id) || filepath.Base(path) != attach.FileManageOff {
+			t.Errorf("written at %s, want %s/<run>/%s", path, filepath.Join(root, id), attach.FileManageOff)
+		}
+		fi, err := os.Stat(path)
+		if err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %v, mode %v, want 0600", path, err, fi.Mode().Perm())
+		}
+		di, err := os.Stat(filepath.Dir(path))
+		if err != nil || di.Mode().Perm() != 0o700 {
+			t.Errorf("%s: %v, mode %v, want 0700", filepath.Dir(path), err, di.Mode().Perm())
+		}
+	}
+	if first == second {
+		t.Error("two runs wrote into one directory")
+	}
+	if b, _ := os.ReadFile(first); string(b) != "one\n" {
+		t.Errorf("the first file holds %q", b)
 	}
 }
