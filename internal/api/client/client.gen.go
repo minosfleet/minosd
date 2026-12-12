@@ -3388,7 +3388,8 @@ type ApplyRequest struct {
 // ApplyRequestCreate The fields a client sends to create an apply request.
 type ApplyRequestCreate struct {
 	// AcknowledgedWarnings The warnings the caller acknowledges, each once, in any order: exactly the warnings the version
-	// carries for the Talos lines of the machines the request reaches (the intent's applyWarnings), or
+	// carries for the Talos lines of the machines the request reaches, of the paths that change on one
+	// of them (a path every one of them holds, as the agent's current reports say, carries none), or
 	// the hub refuses the request (409 warningsNotAcknowledged, naming them). Absent: none. The agent
 	// judges each machine's change again and refuses a machine whose change carries a warning not
 	// named here.
@@ -3911,8 +3912,9 @@ type ClusterHealth struct {
 type ClusterIntent struct {
 	// ApplyWarnings What applying the intent (its text and every layer) means through the manage mode, per Talos line
 	// of the cluster's machines, in ascending order: the warnings an apply request acknowledges and the
-	// paths never applied. Computed at each read, never stored; absent when the hub refuses the stored
-	// intent, and for a viewer.
+	// paths never applied. A path that every machine already holds, as the agent's current reports
+	// say, carries no warning; without a current report of every machine, every path counts. Computed
+	// at each read, never stored; absent when the hub refuses the stored intent, and for a viewer.
 	ApplyWarnings *[]ApplyWarningsLine `json:"applyWarnings,omitempty"`
 
 	// ClusterId The cluster the intent is for.

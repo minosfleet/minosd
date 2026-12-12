@@ -145,3 +145,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0137](0137-the-join-token-dialog-gives-the-command.md) | The join token dialog gives the command | 2026-12-12 | accepted |
 | [0138](0138-a-pod-without-an-identity-gives-the-lease-up.md) | A pod without an identity for the hub gives the Lease up | 2026-12-12 | accepted |
 | [0139](0139-a-machine-joining-or-leaving-is-kept.md) | A machine joining or leaving a cluster is kept, and said for control planes | 2026-12-12 | accepted |
+| [0140](0140-a-warning-is-of-the-paths-that-change.md) | A warning is of the paths that change | 2026-12-12 | accepted |

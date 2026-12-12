@@ -12,6 +12,10 @@ Each release upgrades in place from the previous one. Every version has
   for a control plane that joins or leaves, and for a machine that joins
   on a Talos older than every other. A cluster's first report records
   none.
+- An apply request asks to acknowledge only the warnings of paths that
+  change: a path every machine already holds, by the agent's current
+  reports, carries none (an imported text no longer warns that the
+  kubelet restarts).
 - `minosctl attach --agent-manage-image` also writes `manage-off.yaml`:
   one `kubectl apply --server-side --field-manager=minosctl
   --force-conflicts -f manage-off.yaml` takes the manage mode back without

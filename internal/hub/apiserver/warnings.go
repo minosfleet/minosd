@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -49,6 +50,63 @@ func setLeaves(s intentSet) ([]core.Leaf, error) {
 	return out, nil
 }
 
+// heldPaths are the paths of the set that the agent's current reports say
+// every machine of ids (nil: every machine) already holds: no apply of the
+// set changes them there, so they carry no warning. nil when a machine of
+// ids has no current report: the hub cannot tell then, and every leaf
+// counts. The agent judges each changed leaf again and refuses a word the
+// request did not acknowledge, so a report that has gone stale can only
+// make a machine refuse, never pass a warning by.
+func heldPaths(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (map[core.Path]bool, error) {
+	rows, err := q.ListIntentReports(ctx, s.ClusterID)
+	if err != nil {
+		return nil, err
+	}
+	reports := map[string][]server.IntentPathResult{}
+	for _, r := range rows {
+		age := now.Sub(store.Time(r.ReportedAt))
+		if r.IntentVersion != s.Version || r.IntentDigest != s.digest || age < 0 || age > recordAge {
+			continue
+		}
+		var entries []server.IntentPathResult
+		if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
+			continue
+		}
+		reports[r.MachineID] = entries
+	}
+	held, changing := map[core.Path]bool{}, map[core.Path]bool{}
+	for _, m := range machines {
+		if ids != nil && !slices.Contains(ids, m.Id) {
+			continue
+		}
+		entries, ok := reports[m.Id]
+		if !ok {
+			return nil, nil
+		}
+		for _, e := range entries {
+			p := core.Path{Document: e.Document, Path: e.Path}
+			if e.State == server.IntentMatches {
+				held[p] = true
+			} else {
+				changing[p] = true
+			}
+		}
+	}
+	for p := range changing {
+		delete(held, p)
+	}
+	return held, nil
+}
+
+// changingLeaves are the leaves an apply may change: all of them but
+// those held (heldPaths). A removal's leaf always counts.
+func changingLeaves(leaves []core.Leaf, held map[core.Path]bool) []core.Leaf {
+	if held == nil {
+		return leaves
+	}
+	return slices.DeleteFunc(slices.Clone(leaves), func(l core.Leaf) bool { return !l.Remove && held[l.Path] })
+}
+
 // talosLineOf is the line ("1.14") of a Talos version tag, or "".
 func talosLineOf(tag string) string {
 	major, minor, ok := core.Line(tag)
@@ -83,9 +141,9 @@ func machineLines(machines []server.Machine, ids []string) []string {
 }
 
 // setWarnings are the warnings of a set on each line, for the intent's
-// read; nil when the set's leaves cannot be read (the read says the set is
+// read, of the paths that change (heldPaths); nil when the set's leaves cannot be read (the read says the set is
 // refused then).
-func setWarnings(ctx context.Context, q store.Queries, s intentSet) ([]server.ApplyWarningsLine, error) {
+func setWarnings(ctx context.Context, q store.Queries, s intentSet, now time.Time) ([]server.ApplyWarningsLine, error) {
 	leaves, err := setLeaves(s)
 	if err != nil {
 		return nil, nil
@@ -94,9 +152,21 @@ func setWarnings(ctx context.Context, q store.Queries, s intentSet) ([]server.Ap
 	if err != nil {
 		return nil, err
 	}
+	held, err := heldPaths(ctx, q, s, machines, nil, now)
+	if err != nil {
+		return nil, err
+	}
+	changing := changingLeaves(leaves, held)
 	out := []server.ApplyWarningsLine{}
 	for _, line := range machineLines(machines, nil) {
-		out = append(out, intent.ApplyWarnings(leaves, line))
+		// The warnings of what changes; the paths never applied of every
+		// leaf, as a request refuses them (requestWarnings).
+		w := intent.ApplyWarnings(leaves, line)
+		w.Warnings = intent.ApplyWarnings(changing, line).Warnings
+		w.Paths = slices.DeleteFunc(w.Paths, func(p server.ApplyWarningPath) bool {
+			return !p.NotApplied && held[core.Path{Document: p.Document, Path: pathText(p.Path)}]
+		})
+		out = append(out, w)
 	}
 	return out, nil
 }
@@ -104,24 +174,26 @@ func setWarnings(ctx context.Context, q store.Queries, s intentSet) ([]server.Ap
 // requestWarnings are what a request of the set on the machines of ids
 // (nil: every machine) must acknowledge, and the paths the manage mode
 // never applies there. ok is false when the set's leaves cannot be read.
-func requestWarnings(machines []server.Machine, ids []string, s intentSet) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, ok bool) {
+// The warnings are of the leaves that may change (changingLeaves); the
+// paths never applied are of every leaf.
+func requestWarnings(machines []server.Machine, ids []string, s intentSet, held map[core.Path]bool) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, ok bool) {
 	leaves, err := setLeaves(s)
 	if err != nil {
 		return nil, nil, false
 	}
-	var classes []livelist.Class
-	seen := map[[2]string]bool{}
+	changing := changingLeaves(leaves, held)
 	for _, line := range machineLines(machines, ids) {
-		w := intent.ApplyWarnings(leaves, line)
-		for _, x := range w.Warnings {
-			classes = append(classes, livelist.Class{Words: []livelist.Word{livelist.Word(x)}})
-		}
-		for _, p := range w.Paths {
+		for _, p := range intent.ApplyWarnings(leaves, line).Paths {
 			key := [2]string{p.Document, pathText(p.Path)}
-			if p.NotApplied && !seen[key] && len(notApplied) < intent.MaxWarningPaths {
-				seen[key] = true
+			if p.NotApplied && !slices.ContainsFunc(notApplied, func(x server.ApplyWarningPath) bool { return [2]string{x.Document, pathText(x.Path)} == key }) && len(notApplied) < intent.MaxWarningPaths {
 				notApplied = append(notApplied, p)
 			}
+		}
+	}
+	var classes []livelist.Class
+	for _, line := range machineLines(machines, ids) {
+		for _, x := range intent.ApplyWarnings(changing, line).Warnings {
+			classes = append(classes, livelist.Class{Words: []livelist.Word{livelist.Word(x)}})
 		}
 	}
 	return intent.Warnings(livelist.Union(classes...)), notApplied, true

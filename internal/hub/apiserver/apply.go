@@ -711,7 +711,11 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if body.MachineIds != nil {
 			ids = *body.MachineIds
 		}
-		need, notApplied, readable := requestWarnings(machines, ids, cur)
+		held, err := heldPaths(ctx, q, cur, machines, ids, now)
+		if err != nil {
+			return err
+		}
+		need, notApplied, readable := requestWarnings(machines, ids, cur, held)
 		switch {
 		case !readable:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused))
