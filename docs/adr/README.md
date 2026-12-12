@@ -141,3 +141,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0133](0133-pods-a-drain-cannot-move.md) | The upgrade checks name the pods a drain cannot move | 2026-12-11 | accepted |
 | [0134](0134-one-manifest-takes-the-manage-mode-back.md) | One manifest takes the manage mode back | 2026-12-11 | accepted |
 | [0135](0135-a-held-drain-shows-what-it-waits-for.md) | A held drain shows what it waits for | 2026-12-12 | accepted |
+| [0136](0136-a-mixed-control-plane-is-said.md) | A mixed control plane is said | 2026-12-12 | accepted |
