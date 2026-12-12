@@ -1264,7 +1264,8 @@ message UpgradeMachineStep {
   string node_uid = 9;
   // The pods of the machine's node disruption budgets hold, when the run
   // paused before it for them (reason drainHeld), or foresaw them before
-  // it was reached; at most 32.
+  // it was reached, or while its drain waits for them (state draining);
+  // at most 32.
   repeated DrainHold holds = 10;
   // Only with the reason drainHeld after a drain: the pods that drain
   // evicted whose volume only the machine's node can mount (a claim bound
@@ -1273,6 +1274,12 @@ message UpgradeMachineStep {
   // node; at most 32, sorted by namespace and name. A hub that does not
   // know the field ignores it.
   repeated WaitingPod waiting = 11;
+  // While the run waits for the holds it names (before the machine's
+  // cordon with the reason drainHeld, or in its drain, state draining):
+  // when it stops waiting and pauses on them if they still hold, in
+  // microseconds since the Unix epoch by the agent's clock; 0 otherwise.
+  // A hub that does not know the field ignores it.
+  int64 held_until_micros = 12;
 }
 
 // A pod a drain evicted whose volume only its node can mount: names only.

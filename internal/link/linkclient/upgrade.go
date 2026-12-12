@@ -485,6 +485,9 @@ type UpgradeMachineStep struct {
 	// Waiting are, with the reason drainHeld after a drain, the pods it
 	// evicted whose volume only the node can mount.
 	Waiting []WaitingPod
+	// HeldUntil is, while the run waits for the holds it names, when it
+	// stops waiting and pauses on them; zero otherwise.
+	HeldUntil time.Time
 }
 
 // UpgradeManifestsStep is a Kubernetes request's bootstrap manifests
@@ -579,7 +582,7 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 		}
 		req.Machines = append(req.Machines, &linkv1alpha1.UpgradeMachineStep{Machine: m.Machine, ControlPlane: m.ControlPlane,
 			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
-			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds, Waiting: waiting})
+			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds, Waiting: waiting, HeldUntilMicros: micros(m.HeldUntil)})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.UpgradeProgress(ctx, connect.NewRequest(req))

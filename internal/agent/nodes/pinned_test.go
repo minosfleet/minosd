@@ -249,7 +249,7 @@ func TestAHeldDrainNamesTheEvictedPodsWaitingForItsNode(t *testing.T) {
 		withClaim(pod("kv", "kv-9", "w2", sts), "data-kv-9"),
 	)
 	c.budget["kv/kv-1"] = true
-	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, nil)
+	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, nil, nil)
 	var h *upgrade.DrainHeld
 	if !errors.As(err, &h) {
 		t.Fatalf("a drain a budget holds: %v", err)
@@ -284,7 +284,7 @@ func TestAHeldDrainWithoutTheVolumesRightStillNamesItsHolds(t *testing.T) {
 	c.PrependReactor("list", "persistentvolumes", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "persistentvolumes"}, "", errors.New("no"))
 	})
-	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, nil)
+	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, nil, nil)
 	var h *upgrade.DrainHeld
 	if !errors.As(err, &h) {
 		t.Fatalf("a drain a budget holds: %v", err)

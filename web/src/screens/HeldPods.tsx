@@ -69,6 +69,100 @@ export function HeldPods(p: { machine: string; holds: DrainHold[]; picked?: Read
   );
 }
 
+/** "one pod", "3 pods": counts in words where the hint reads as a sentence. */
+function pods(n: number): string {
+  return n === 1 ? "one pod" : `${n} pods`;
+}
+
+/**
+ * What a machine's holds ask of the owner, from the counts the agent sent: one line per budget (or
+ * set of budgets), never "a second replica" where replicas would change nothing. paused: the hint
+ * is read at the pause, where the pods may be picked below; else during the wait before it.
+ */
+export function holdHints(holds: DrainHold[], paused: boolean): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const h of holds) {
+    const key = h.budgets.join(",");
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    const b = h.budgets.join(", ");
+    const pick = paused ? `pick ${h.pod} below` : `pick ${h.pod} at the pause`;
+    if (h.budgets.length > 1) {
+      out.push(`${h.budgets.length === 2 ? "Two" : h.budgets.length} budgets select ${h.namespace}/${h.pod} (${b}): Kubernetes refuses its eviction while more than one does. Change them, or ${pick}.`);
+      continue;
+    }
+    const counts = h.currentHealthy !== undefined && h.desiredHealthy !== undefined && h.expectedPods !== undefined;
+    if (h.always) {
+      const why = counts ? ` while its ${pods(h.expectedPods ?? 0)} ${h.expectedPods === 1 ? "runs" : "run"} (${h.desiredHealthy} kept healthy of ${h.expectedPods})` : "";
+      out.push(
+        `${b} allows no disruption${why}: no replica count changes that. ` +
+          (paused ? `Change the budget and Continue, or ${pick}.` : `Before the pause, delete ${h.pod} yourself or change the budget; at the pause you may pick it.`),
+      );
+      continue;
+    }
+    if (counts && (h.currentHealthy ?? 0) <= (h.desiredHealthy ?? 0)) {
+      out.push(
+        `${b} keeps ${h.desiredHealthy} healthy and has ${h.currentHealthy}: it lets a pod go once ${(h.desiredHealthy ?? 0) + 1} are healthy. ` +
+          (paused ? "Once they are, Continue." : "If pods of it wait elsewhere, the drain goes on by itself."),
+      );
+      continue;
+    }
+    out.push(`${b} allows ${h.disruptionsAllowed ?? 0} disruptions now: ${paused ? `change it and Continue, or ${pick}` : "the agent asks again"}.`);
+  }
+  return out;
+}
+
+/** The hints of a machine's holds, under its table. */
+export function HoldHints(p: { holds: DrainHold[]; paused: boolean }) {
+  const hints = holdHints(p.holds, p.paused);
+  return (
+    <>
+      {hints.map((h) => (
+        <p key={h} className="fhint">
+          {h}
+        </p>
+      ))}
+    </>
+  );
+}
+
+/** "7 min 12 s", "45 s", "1 h 3 min": the time left before an instant. */
+export function timeLeft(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) {
+    return `${s} s`;
+  }
+  const m = Math.floor(s / 60);
+  if (m < 60) {
+    return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
+  }
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 60)} h`;
+}
+
+/**
+ * The wait for a machine's holds, while the request runs: when it pauses. draining: the node is
+ * cordoned and its other pods are gone, and the pause gives the node back; else the node is
+ * untouched.
+ */
+export function HeldWait(p: { until: string; now: number; draining: boolean }) {
+  const t = Date.parse(p.until);
+  const back = p.draining ? ", and gives the node back" : "";
+  if (Number.isNaN(t)) {
+    return null;
+  }
+  const at = new Date(t).toISOString().slice(11, 16);
+  return (
+    <p className="fhint">
+      {t > p.now
+        ? `The agent asks again until then: it pauses in ${timeLeft(t - p.now)} (at ${at} UTC) if a budget still holds${back}.`
+        : `It pauses now if a budget still holds${back}.`}
+    </p>
+  );
+}
+
 /** The pods a drain cannot move, per machine: their volume only their node can mount. */
 export function PinnedPods(p: { machines: MachinePinnedPods[]; names: ReadonlyMap<string, string> }) {
   return (
@@ -145,7 +239,7 @@ export function HeldDelete(p: { picks: HeldPick[]; mayAct: boolean; busy: boolea
   const on = [...new Set(p.picks.map((x) => x.machine))];
   return (
     <div className="heldbar">
-      <p className="fhint">Fix the cause (a second replica) and Continue, or delete picked pods past their budgets: what they serve may be down until made again.</p>
+      <p className="fhint">Do what the budgets above ask and Continue, or delete picked pods past their budgets: what they serve may be down until made again.</p>
       {p.mayAct && (
         <div className="acts">
           {p.picks.length > 0 && (

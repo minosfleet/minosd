@@ -85,7 +85,7 @@ func TestOnlyAPickedPodIsDeletedAndByItsUID(t *testing.T) {
 		// The web pod's UID under another name.
 		{Namespace: "default", Name: "web-6f7-99999", UID: string(other.UID)},
 	}
-	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, picks)
+	err := newNodes(t, c).Drain(context.Background(), machine, 300*time.Millisecond, picks, nil)
 	if err == nil {
 		t.Fatal("the drain ended although the web pod's budget held it")
 	}
@@ -119,7 +119,7 @@ func TestAPickOfAPodOnAnotherNodeDeletesNothing(t *testing.T) {
 	c := newCluster(t, node(on, "10.0.1.11", true), node("worker-2", "10.0.1.12", true), there)
 	_ = c.deletes()
 	picks := []upgrade.PodPick{{Namespace: there.Namespace, Name: there.Name, UID: string(there.UID)}}
-	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, picks); err != nil {
+	if err := newNodes(t, c).Drain(context.Background(), machine, time.Minute, picks, nil); err != nil {
 		t.Fatalf("drain: %v", err)
 	}
 	if len(*c.deleted) != 0 {
@@ -134,7 +134,7 @@ func TestWithoutPicksNothingIsDeleted(t *testing.T) {
 	c := newCluster(t, node(on, "10.0.1.11", true), istiod)
 	c.budget["istio-system/istiod-6f7-12345"] = true
 	_ = c.deletes()
-	if err := newNodes(t, c).Drain(context.Background(), machine, 100*time.Millisecond, nil); err == nil {
+	if err := newNodes(t, c).Drain(context.Background(), machine, 100*time.Millisecond, nil, nil); err == nil {
 		t.Fatal("the drain ended although a budget held it")
 	}
 	if len(*c.deleted) != 0 {

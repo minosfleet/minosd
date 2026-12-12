@@ -107,7 +107,10 @@ func (r *run) clearHolds(ctx context.Context, en *entry) bool {
 		// Every pod held is said, the picked ones too: a pick lasts until
 		// the next pause, which shows what may be picked again.
 		state := r.heldState(en)
-		r.set(en, func(s *MachineStep) { s.State, s.Reason, s.Holds, s.Waiting = state, ReasonDrainHeld, holds, nil })
+		until := waitedSince.Add(r.req.DrainTimeout)
+		r.set(en, func(s *MachineStep) {
+			s.State, s.Reason, s.Holds, s.Waiting, s.HeldUntil = state, ReasonDrainHeld, holds, nil, until
+		})
 		if e.cfg.Now().Sub(waitedSince) >= r.req.DrainTimeout {
 			r.setHeld(en, true)
 			return false
@@ -147,7 +150,7 @@ func (r *run) clearSaid(en *entry) {
 		if s.Reason == ReasonDrainHeld {
 			s.Reason = ""
 		}
-		s.Holds, s.Waiting = nil, nil
+		s.Holds, s.Waiting, s.HeldUntil = nil, nil, time.Time{}
 	})
 }
 
@@ -172,7 +175,7 @@ func (r *run) heldAfterCordon(ctx context.Context, en *entry, held *DrainHeld) b
 		"pods", holdNames(held.Holds))
 	state := r.heldState(en)
 	r.set(en, func(s *MachineStep) {
-		s.State, s.Reason, s.Holds, s.Waiting, s.NodeUID = state, ReasonDrainHeld, held.Holds, held.Waiting, ""
+		s.State, s.Reason, s.Holds, s.Waiting, s.NodeUID, s.HeldUntil = state, ReasonDrainHeld, held.Holds, held.Waiting, "", time.Time{}
 	})
 	r.setHeld(en, true)
 	return false
