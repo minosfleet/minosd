@@ -41,6 +41,12 @@ export function noteWords(n: Notification): string {
       return "Agent said goodbye";
     case "upgradeHeld":
       return "Upgrade paused: a disruption budget holds pods";
+    case "controlPlaneJoined":
+      return "Control plane joined";
+    case "controlPlaneLeft":
+      return "Control plane left";
+    case "joinedOnOlderTalos":
+      return "Machine joined on an older Talos";
   }
   return n.kind;
 }
@@ -53,6 +59,9 @@ export function noteHref(n: Notification): string {
   }
   if (n.kind === "upgradeHeld" && n.upgradeRequestId) {
     return `${base}/upgrades/${encodeURIComponent(n.upgradeRequestId)}`;
+  }
+  if (n.kind === "controlPlaneJoined" || n.kind === "controlPlaneLeft" || n.kind === "joinedOnOlderTalos") {
+    return `${base}/history`;
   }
   return n.kind === "disconnected" || n.kind === "reconnected" || n.kind === "goodbye" ? `${base}/attachment` : base;
 }

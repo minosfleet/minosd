@@ -9,8 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/minosfleet/minosd/internal/api/search"
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -150,6 +153,7 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 		}
 	}
 	seen := map[string]bool{}
+	var came, reported []server.Machine
 	versions := map[string]bool{}
 	counts := server.MachineCounts{}
 	for _, om := range o.Machines {
@@ -189,13 +193,30 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 			counts.Ready++
 		}
 		ev.Publish(server.ResourceKindMachine, m.Id, action, clusterID)
+		if !known[m.Id] {
+			came = append(came, m)
+		}
+		reported = append(reported, m)
 	}
+	var went []server.Machine
 	for _, m := range before {
 		if !seen[m.ID] {
 			if _, err := q.DeleteMachine(ctx, m.ID); err != nil {
 				return err
 			}
 			ev.Publish(server.ResourceKindMachine, m.ID, server.Deleted, clusterID)
+			was, ok := earlier[m.ID]
+			if !ok {
+				was = server.Machine{Id: m.ID, Hostname: m.ID, Role: server.Worker}
+			}
+			went = append(went, was)
+		}
+	}
+	// The cluster's first report, after an attach or into a store rebuilt
+	// from the clusters, records no machine as joined.
+	if len(before) > 0 {
+		if err := recordMembership(ctx, q, ev, clusterID, came, went, reported, now); err != nil {
+			return err
 		}
 	}
 
@@ -494,4 +515,85 @@ func (s *Server) GetChange(ctx context.Context, req server.GetChangeRequestObjec
 		return nil
 	})
 	return resp, err
+}
+
+// recordMembership records the machines that joined (came) or left (went)
+// the cluster since its report before: a change of the cluster's machines
+// each, and a notification for a control plane, and for a machine that
+// joined on a Talos older than that of every other machine the report
+// lists. Each is the hub's own record; the change carries the machine's
+// host name, role and Talos version then, as the machine read gave them.
+func recordMembership(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, came, went, reported []server.Machine, now time.Time) error {
+	record := func(m server.Machine, event server.MembershipEvent, kind server.ChangeKind, older bool) error {
+		mem := server.MachineMembership{Event: event, Hostname: m.Hostname, Role: m.Role}
+		if m.Versions.Talos != "" {
+			mem.Talos = ptr(m.Versions.Talos)
+		}
+		if older {
+			mem.OlderTalos = ptr(true)
+		}
+		ch := server.Change{Id: newID("ch"), ClusterId: clusterID, MachineId: ptr(m.Id), ObservedAt: now, Kind: kind, Membership: &mem}
+		if err := q.InsertChange(ctx, store.Change{ID: ch.Id, ClusterID: clusterID, ObservedAt: store.Micros(now), Doc: mustJSON(ch)}); err != nil {
+			return err
+		}
+		ev.Publish(server.ResourceKindChange, ch.Id, server.Created, clusterID)
+		bell := ""
+		switch {
+		case m.Role == server.Controlplane && event == server.MembershipJoined:
+			bell = store.NotificationControlPlaneJoined
+		case m.Role == server.Controlplane:
+			bell = store.NotificationControlPlaneLeft
+		case older:
+			bell = store.NotificationJoinedOnOlderTalos
+		}
+		if bell == "" {
+			return nil
+		}
+		return notify(ctx, q, ev, store.Notification{Key: membershipKey(bell, clusterID, m.Id, now), At: store.Micros(now), ClusterID: clusterID, Kind: bell})
+	}
+	for _, m := range came {
+		if err := record(m, server.MembershipJoined, server.Added, olderTalos(m, reported)); err != nil {
+			return err
+		}
+	}
+	for _, m := range went {
+		if err := record(m, server.MembershipLeft, server.Removed, false); err != nil {
+			return err
+		}
+	}
+	if len(came)+len(went) == 0 {
+		return nil
+	}
+	gone, err := q.DeleteChangesBeyond(ctx, clusterID, MaxChangesKept)
+	if err != nil {
+		return err
+	}
+	for _, id := range gone {
+		ev.Publish(server.ResourceKindChange, id, server.Deleted, clusterID)
+	}
+	return nil
+}
+
+// olderTalos says whether m runs a Talos older than that of every other
+// machine of the report whose version was read, there being one.
+func olderTalos(m server.Machine, reported []server.Machine) bool {
+	if !semver.IsValid(m.Versions.Talos) {
+		return false
+	}
+	others := 0
+	for _, o := range reported {
+		if o.Id == m.Id || !semver.IsValid(o.Versions.Talos) {
+			continue
+		}
+		if semver.Compare(m.Versions.Talos, o.Versions.Talos) >= 0 {
+			return false
+		}
+		others++
+	}
+	return others > 0
+}
+
+// membershipKey is one machine joining or leaving in one report.
+func membershipKey(kind, clusterID, machineID string, now time.Time) string {
+	return kind + "/" + clusterID + "/" + machineID + "/" + strconv.FormatInt(store.Micros(now), 10)
 }

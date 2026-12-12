@@ -29,6 +29,7 @@ import { useServerPages } from "../api/paged";
 import { isOpen, machineWord, requestWord, took } from "../lib/apply";
 import { canOperate } from "../lib/applyStart";
 import { ago, count, plural } from "../lib/format";
+import { membershipLine, membershipWords } from "../lib/membership";
 import { kindName, requestMark, upgradeProgress } from "../lib/upgrade";
 import { useNow } from "../lib/useNow";
 import { Icon, type IconName } from "../shell/icons";
@@ -182,7 +183,7 @@ function History({ c }: { c: Cluster }) {
               const shown = open.has(id);
               return (
                 <Fragment key={id}>
-                  <tr className={`ev${shown ? " on" : ""}${e.kind === "change" && !e.throughMinosd ? " hl" : ""}`} tabIndex={i === at ? 0 : -1} onFocus={() => setAt(i)} onClick={(ev) => opensRow(ev) && toggle(id)}>
+                  <tr className={`ev${shown ? " on" : ""}${e.kind === "change" && !e.throughMinosd && !e.membership ? " hl" : ""}`} tabIndex={i === at ? 0 : -1} onFocus={() => setAt(i)} onClick={(ev) => opensRow(ev) && toggle(id)}>
                     <Row e={e} hostnames={hostnames} now={now} shown={shown} onToggle={() => toggle(id)} />
                   </tr>
                   {shown && (
@@ -298,6 +299,14 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
     machines = p.n ? `${count(p.done)} of ${count(p.n)} done` : none;
     by = <Who a={r.requestedBy} />;
     result = <StateBadge tone={t} word={w} />;
+  } else if (e.membership) {
+    const m = e.membership;
+    icon = m.event === "left" ? "log-out" : "server";
+    tone = m.olderTalos ? "warn" : "";
+    title = membershipWords(m);
+    line = membershipLine(m);
+    machines = <span data-row>{m.hostname}</span>;
+    result = m.olderTalos ? <StateBadge tone="warn" word="Older Talos" /> : <StateBadge tone="" word={m.event === "left" ? "Left" : "Joined"} />;
   } else {
     const machine = e.machineId ? (hostnames.get(e.machineId) ?? e.machineId) : undefined;
     icon = e.throughMinosd ? "activity" : "triangle-alert";
@@ -464,6 +473,7 @@ function ApplyEntry({ c, a, hostnames, byAddress, onRevert }: { c: Cluster; a: H
 function ChangeEntry({ c, ch }: { c: Cluster; ch: HistoryChangeEntry }) {
   return (
     <div className="xin">
+      {ch.membership && <p className="fhint">Seen by the hub between two reports of the cluster&apos;s agent; no request of the hub explains it.</p>}
       <Paths paths={ch.paths} left={ch.pathsLeftOut} />
       {(ch.applyRequestId || ch.upgradeRequestId) && (
         <p className="xacts">

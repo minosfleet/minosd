@@ -77,6 +77,16 @@ describe("the list of the bell", () => {
     expect(noteHref(held)).toBe("/clusters/cl-a/upgrades/up-1");
   });
 
+  it("says a control plane joining or leaving and a join on an older Talos, and leads to Activity", () => {
+    const base: Notification = { id: "10", sequence: 10, at: "2026-12-12T11:00:00Z", clusterId: "cl-a", kind: "controlPlaneLeft" };
+    expect(noteWords(base)).toBe("Control plane left");
+    expect(noteWords({ ...base, kind: "controlPlaneJoined" })).toBe("Control plane joined");
+    expect(noteWords({ ...base, kind: "joinedOnOlderTalos" })).toBe("Machine joined on an older Talos");
+    for (const kind of ["controlPlaneLeft", "controlPlaneJoined", "joinedOnOlderTalos"] as const) {
+      expect(noteHref({ ...base, kind })).toBe("/clusters/cl-a/history");
+    }
+  });
+
   it("marks all read up to the newest one shown", async () => {
     const sent: { path: string; ifMatch: string | null; body: unknown }[] = [];
     vi.stubGlobal(

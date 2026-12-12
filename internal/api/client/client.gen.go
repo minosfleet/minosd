@@ -2151,8 +2151,29 @@ func (e ManifestsSyncState) Valid() bool {
 	}
 }
 
+// Defines values for MembershipEvent.
+const (
+	MembershipJoined MembershipEvent = "joined"
+	MembershipLeft   MembershipEvent = "left"
+)
+
+// Valid indicates whether the value is a known member of the MembershipEvent enum.
+func (e MembershipEvent) Valid() bool {
+	switch e {
+	case MembershipJoined:
+		return true
+	case MembershipLeft:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotificationKind.
 const (
+	ControlPlaneJoined       NotificationKind = "controlPlaneJoined"
+	ControlPlaneLeft         NotificationKind = "controlPlaneLeft"
+	JoinedOnOlderTalos       NotificationKind = "joinedOnOlderTalos"
 	NotificationApplyEnded   NotificationKind = "applyEnded"
 	NotificationDisconnected NotificationKind = "disconnected"
 	NotificationGoodbye      NotificationKind = "goodbye"
@@ -2163,6 +2184,12 @@ const (
 // Valid indicates whether the value is a known member of the NotificationKind enum.
 func (e NotificationKind) Valid() bool {
 	switch e {
+	case ControlPlaneJoined:
+		return true
+	case ControlPlaneLeft:
+		return true
+	case JoinedOnOlderTalos:
+		return true
 	case NotificationApplyEnded:
 		return true
 	case NotificationDisconnected:
@@ -3692,8 +3719,12 @@ type Change struct {
 	Kind      ChangeKind     `json:"kind"`
 
 	// MachineId Absent for a change of the cluster as a whole.
-	MachineId  *string   `json:"machineId,omitempty"`
-	ObservedAt time.Time `json:"observedAt"`
+	MachineId *string `json:"machineId,omitempty"`
+
+	// Membership Present when the change is a machine joining the cluster (kind added) or leaving it (kind
+	// removed): path is then empty, and before and after are absent.
+	Membership *MachineMembership `json:"membership,omitempty"`
+	ObservedAt time.Time          `json:"observedAt"`
 
 	// Path The field path in the machine configuration.
 	Path string `json:"path"`
@@ -4325,6 +4356,10 @@ type HistoryChangeEntry struct {
 
 	// MachineId The machine; absent for a change of the cluster as a whole.
 	MachineId *string `json:"machineId,omitempty"`
+
+	// Membership Present when the entry is a machine joining the cluster or leaving it: paths is then empty and
+	// throughMinosd false.
+	Membership *MachineMembership `json:"membership,omitempty"`
 
 	// Paths The paths that changed, at most 100; no value, before or after, is given.
 	Paths []HistoryPath `json:"paths"`
@@ -5393,6 +5428,22 @@ type MachineExtension struct {
 	Version string `json:"version"`
 }
 
+// MachineMembership A machine that joined the cluster or left it, as the hub saw it between two reports of the cluster's agent. Not recorded on the cluster's first report.
+type MachineMembership struct {
+	// Event Whether a machine joined the cluster or left it. A later version may add a value.
+	Event MembershipEvent `json:"event"`
+
+	// Hostname The machine's host name then, as Machine gives it.
+	Hostname string `json:"hostname"`
+
+	// OlderTalos True when the machine joined on a Talos older than that of every other machine of the cluster then.
+	OlderTalos *bool       `json:"olderTalos,omitempty"`
+	Role       MachineRole `json:"role"`
+
+	// Talos The machine's Talos version then; absent when it was not read.
+	Talos *string `json:"talos,omitempty"`
+}
+
 // MachinePage One page of a list.
 type MachinePage struct {
 	Items []Machine `json:"items"`
@@ -5487,6 +5538,9 @@ type MachineVersions struct {
 
 // ManifestsSyncState Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says.
 type ManifestsSyncState string
+
+// MembershipEvent Whether a machine joined the cluster or left it. A later version may add a value.
+type MembershipEvent string
 
 // Notification One notification of the bell. Kept by the hub, the newest 100 of each cluster and the newest
 // 1,000 of the fleet; gone with its cluster. It is shown to whoever may read its cluster, decided at each read.

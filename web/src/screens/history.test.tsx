@@ -144,6 +144,30 @@ async function entriesOpened(): Promise<string[]> {
 }
 
 describe("the Activity page", () => {
+  it("says a machine that joined or left, by its name then, without the mark of a change made past minosd", async () => {
+    hub();
+    shown = [
+      { kind: "change", id: "ch-9", at: "2026-12-12T10:02:00Z", machineId: "mc-9", paths: [], pathsLeftOut: 0, throughMinosd: false, membership: { event: "left", hostname: "worker-9", role: "worker", talos: "v1.14.7" } },
+      { kind: "change", id: "ch-8", at: "2026-12-12T10:01:00Z", machineId: "mc-8", paths: [], pathsLeftOut: 0, throughMinosd: false, membership: { event: "joined", hostname: "worker-8", role: "worker", talos: "v1.14.5", olderTalos: true } },
+      { kind: "change", id: "ch-7", at: "2026-12-12T10:00:00Z", machineId: "mc-3", paths: [], pathsLeftOut: 0, throughMinosd: false, membership: { event: "joined", hostname: "cp-1", role: "controlplane", talos: "v1.14.7" } },
+    ];
+    show();
+    const table = await screen.findByRole("table", { name: "Activity of alpha" });
+    await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(3));
+    const rows = [...table.querySelectorAll("tbody > tr.ev")];
+    expect(rows[0]!.textContent).toContain("Machine left");
+    expect(rows[0]!.textContent).toContain("worker · was on Talos v1.14.7");
+    expect(rows[0]!.textContent).toContain("worker-9");
+    expect(rows[0]!.textContent).toContain("Left");
+    expect(rows[1]!.textContent).toContain("Machine joined on an older Talos");
+    expect(rows[1]!.textContent).toContain("Older Talos");
+    expect(rows[2]!.textContent).toContain("control plane · Talos v1.14.7");
+    for (const r of rows) {
+      expect(r.classList.contains("hl")).toBe(false);
+      expect(r.textContent).not.toContain("by hand");
+    }
+  });
+
   it("says each entry in words, newest first, with the mark of a change made past minosd", async () => {
     hub();
     show();

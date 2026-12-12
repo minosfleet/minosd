@@ -7,6 +7,11 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- A machine that joins or leaves a cluster is kept in Activity and
+  Changes with its host name, role and Talos version then. The bell rings
+  for a control plane that joins or leaves, and for a machine that joins
+  on a Talos older than every other. A cluster's first report records
+  none.
 - `minosctl attach --agent-manage-image` also writes `manage-off.yaml`:
   one `kubectl apply --server-side --field-manager=minosctl
   --force-conflicts -f manage-off.yaml` takes the manage mode back without

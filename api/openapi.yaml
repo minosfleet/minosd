@@ -7630,6 +7630,11 @@ components:
         after:
           $ref: '#/components/schemas/ObservedValue'
           description: Absent when kind is removed.
+        membership:
+          $ref: '#/components/schemas/MachineMembership'
+          description: |-
+            Present when the change is a machine joining the cluster (kind added) or leaving it (kind
+            removed): path is then empty, and before and after are absent.
       unevaluatedProperties:
         not: {}
       description: "A change of one configuration field on one machine, as the agent observed it. The hub's own history, like the audit log: a new hub starts it again from its first report and cannot read earlier changes back from the cluster."
@@ -8740,6 +8745,11 @@ components:
             changes HistoryUpgradeEntry calls its own. A change made with talosctl, or by any other way past
             the hub, is false. True does not prove that the request made the change, only that it could
             have.
+        membership:
+          $ref: '#/components/schemas/MachineMembership'
+          description: |-
+            Present when the entry is a machine joining the cluster or leaving it: paths is then empty and
+            throughMinosd false.
         applyRequestId:
           type: string
           minLength: 1
@@ -10841,6 +10851,31 @@ components:
       unevaluatedProperties:
         not: {}
       description: A system extension installed on a machine.
+    MachineMembership:
+      type: object
+      required:
+        - event
+        - hostname
+        - role
+      properties:
+        event:
+          $ref: '#/components/schemas/MembershipEvent'
+        hostname:
+          type: string
+          maxLength: 253
+          description: The machine's host name then, as Machine gives it.
+        role:
+          $ref: '#/components/schemas/MachineRole'
+        talos:
+          type: string
+          maxLength: 64
+          description: The machine's Talos version then; absent when it was not read.
+        olderTalos:
+          type: boolean
+          description: True when the machine joined on a Talos older than that of every other machine of the cluster then.
+      unevaluatedProperties:
+        not: {}
+      description: A machine that joined the cluster or left it, as the hub saw it between two reports of the cluster's agent. Not recorded on the cluster's first report.
     MachinePage:
       type: object
       required:
@@ -11064,6 +11099,15 @@ components:
         - ManifestsSyncDone
         - ManifestsSyncFailed
         - ManifestsSyncSkipped
+    MembershipEvent:
+      type: string
+      enum:
+        - joined
+        - left
+      description: Whether a machine joined the cluster or left it. A later version may add a value.
+      x-enum-varnames:
+        - MembershipJoined
+        - MembershipLeft
     Notification:
       type: object
       required:
@@ -11117,6 +11161,9 @@ components:
         - reconnected
         - goodbye
         - upgradeHeld
+        - controlPlaneJoined
+        - controlPlaneLeft
+        - joinedOnOlderTalos
       description: What a notification is about. A later version may add a kind.
       x-enum-varnames:
         - NotificationApplyEnded

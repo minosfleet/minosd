@@ -14,6 +14,7 @@ import { getListChangesQueryOptions, getListClustersQueryOptions } from "../api/
 import type { Change, Cluster } from "../api/gen/minosd.schemas";
 import { fleetIssues, isLive, type Issue, type IssueKind, type Tone } from "../lib/attention";
 import { ago, count, minorLine, plural } from "../lib/format";
+import { membershipWords } from "../lib/membership";
 import { useNow } from "../lib/useNow";
 import { Icon, type IconName } from "../shell/icons";
 import { useListKeys } from "../shell/keys";
@@ -436,10 +437,10 @@ function RecentChanges({ items, names, now }: { items: Change[] | undefined; nam
                     {names.get(c.clusterId) ?? c.clusterId}
                   </Link>
                 </td>
-                <td className="mono">{c.path}</td>
+                {c.membership ? <td>{`${membershipWords(c.membership)}: ${c.membership.hostname}`}</td> : <td className="mono">{c.path}</td>}
                 <td>{c.kind}</td>
-                <td>{c.kind === "added" ? <span className="dim">—</span> : <Value v={c.before} digestWord="stays in cluster" />}</td>
-                <td>{c.kind === "removed" ? <span className="dim">—</span> : <Value v={c.after} digestWord="stays in cluster" />}</td>
+                <td>{c.kind === "added" || c.membership ? <span className="dim">—</span> : <Value v={c.before} digestWord="stays in cluster" />}</td>
+                <td>{c.kind === "removed" || c.membership ? <span className="dim">—</span> : <Value v={c.after} digestWord="stays in cluster" />}</td>
               </tr>
             ))
           )}

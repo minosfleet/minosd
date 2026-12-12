@@ -121,6 +121,35 @@ enum ChangeKind {
   modified,
 }
 
+/** Whether a machine joined the cluster or left it. A later version may add a value. */
+// The Go names say whose values they are.
+@extension("x-enum-varnames", #["MembershipJoined", "MembershipLeft"])
+enum MembershipEvent {
+  /** The machine appeared in the agent's report. */
+  joined,
+
+  /** The machine went from the agent's report. */
+  left,
+}
+
+/** A machine that joined the cluster or left it, as the hub saw it between two reports of the cluster's agent. Not recorded on the cluster's first report. */
+model MachineMembership {
+  event: MembershipEvent;
+
+  /** The machine's host name then, as Machine gives it. */
+  @maxLength(253)
+  hostname: string;
+
+  role: MachineRole;
+
+  /** The machine's Talos version then; absent when it was not read. */
+  @maxLength(64)
+  talos?: string;
+
+  /** True when the machine joined on a Talos older than that of every other machine of the cluster then. */
+  olderTalos?: boolean;
+}
+
 /** A change of one configuration field on one machine, as the agent observed it. The hub's own history, like the audit log: a new hub starts it again from its first report and cannot read earlier changes back from the cluster. */
 model Change {
   @visibility(Lifecycle.Read)
@@ -144,6 +173,12 @@ model Change {
 
   /** Absent when kind is removed. */
   after?: ObservedValue;
+
+  /**
+   * Present when the change is a machine joining the cluster (kind added) or leaving it (kind
+   * removed): path is then empty, and before and after are absent.
+   */
+  membership?: MachineMembership;
 }
 
 enum ChangeSort {
