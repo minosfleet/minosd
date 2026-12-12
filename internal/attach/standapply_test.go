@@ -767,7 +767,8 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	// its term ends with the machine under the try. The next session takes
 	// the request over and keeps the change; nothing is canceled.
 	if cps := slices.DeleteFunc(slices.Clone(r.facts.Nodes), func(n Node) bool { return !n.ControlPlane }); len(cps) == 1 {
-		ar = request("an API server flag on the only control plane", setIntent(e2eAPIServerIntent(t, cp.Talos)))
+		// The control plane alone: on 1.14 a worker refuses a KubeAPIServerConfig.
+		ar = request("an API server flag on the only control plane", setIntent(e2eAPIServerIntent(t, cp.Talos)), cpID)
 		if ar.State != client.ApplyDone {
 			t.Errorf("an API server flag on the only control plane: the request ended %s; want done.\nThe agent's log:\n%s", ar.State, r.agentLog())
 		}
@@ -799,7 +800,7 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	// static pod keeps the flag (the hand test saw one keep it for minutes).
 	if cps := slices.DeleteFunc(slices.Clone(r.facts.Nodes), func(n Node) bool { return !n.ControlPlane }); len(cps) == 1 {
 		const what = "a flag the API server refuses on the only control plane"
-		ar = request(what, setIntent(e2eAPIServerIntentOf(t, cp.Talos, "notanumber")))
+		ar = request(what, setIntent(e2eAPIServerIntentOf(t, cp.Talos, "notanumber")), cpID)
 		if ar.State != client.ApplyFailed {
 			t.Errorf("%s: the request ended %s; want failed.\nThe agent's log:\n%s", what, ar.State, r.agentLog())
 		}
