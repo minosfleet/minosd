@@ -31,6 +31,7 @@ var agentPackages = map[string]string{
 	"internal/agent/observe":                         "the reads of the cluster; held to reads by its own test, TestObserveMakesNoWriteCall",
 	"internal/agent/allowlist":                       "what may leave in clear",
 	"internal/agent/livelist":                        "the fields the manage mode may change: data, no call",
+	"internal/agent/handover":                        "the cause an apply run is left to the next session with: one error value, the standard library only",
 	"internal/link/settingrule":                      "the rule of a setting's value in clear: the standard library only",
 	"internal/agent/report":                          "a snapshot in the form of the link",
 	"internal/agent/compare":                         "the comparison with the owner's intent; reaches machines only through observe's reader, held by its own test, TestTheComparisonWritesNothing",
