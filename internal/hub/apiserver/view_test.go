@@ -508,14 +508,14 @@ func TestEveryKubernetesVersionIsListed(t *testing.T) {
 			"machine.kubelet.image", "ghcr.io/siderolabs/kubelet:v1.36.9", "cluster.apiServer.image", "registry.k8s.io/kube-apiserver:v1.36.10"),
 		object("10.0.0.3", "machine.type", "controlplane",
 			"machine.kubelet.image", "ghcr.io/siderolabs/kubelet:v1.36.9", "cluster.apiServer.image", "registry.k8s.io/kube-apiserver:v1.36.9"),
-		object("10.0.0.4", "machine.type", "worker", "machine.kubelet.image", "ghcr.io/siderolabs/kubelet:v1.36.9"),
+		object("10.0.0.4", "machine.type", "worker", "machine.kubelet.image", "ghcr.io/siderolabs/kubelet:v1.36.8"),
 	}}
 	o, _, err := ObservationOf(context.Background(), "cl-1", v, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(o.KubernetesVersions, []string{"v1.36.9", "v1.36.10"}) {
-		t.Errorf("the cluster's Kubernetes versions are %v, want [v1.36.9 v1.36.10]", o.KubernetesVersions)
+	if !reflect.DeepEqual(o.KubernetesVersions, []string{"v1.36.8", "v1.36.9", "v1.36.10"}) {
+		t.Errorf("the cluster's Kubernetes versions are %v, want [v1.36.8 v1.36.9 v1.36.10]", o.KubernetesVersions)
 	}
 	if o.KubernetesVersion == "" {
 		t.Error("the cluster's one Kubernetes version is gone")
