@@ -52,6 +52,9 @@ type scripted struct {
 
 	has        bool // an identity is held
 	loadErr    error
+	// laterLoadErr answers every Load after the first, when set.
+	laterLoadErr error
+	loads        int
 	enrolErrs  []error
 	renewalDue bool
 	renewErrs  []error
@@ -191,6 +194,9 @@ func (s *scripted) Load(context.Context) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.note("load")
+	if s.loads++; s.laterLoadErr != nil && s.loads > 1 {
+		return false, s.laterLoadErr
+	}
 	return s.has && s.loadErr == nil, s.loadErr
 }
 

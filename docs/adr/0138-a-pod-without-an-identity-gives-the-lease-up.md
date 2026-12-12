@@ -11,18 +11,20 @@ new pods of the rollout waited behind it until the rollout removed it.
 
 ## Decision
 
-- A pod that has found no identity for the hub for two minutes since it
+- A pod that has found no identity for the hub for 90 seconds since it
   took the Lease gives the Lease up, as at a hand-over: the holder waits
-  one Lease duration before it tries again, so the other pod takes it.
-- Counted only while the agent is not stopped (a spent or refused join
-  token stops every pod alike), and only in a term that never had an
-  identity: a term with a session, an apply run or an upgrade run is
-  never cut by it.
+  one Lease duration before it tries again, so another pod takes it. Its
+  enrolment backoff never puts this off.
+- Counted only in a term that never had an identity, so a term with a
+  session, an apply run or an upgrade run is never cut by it; and not
+  while the agent is stopped and waits for a new join token (every pod
+  reads the same one). A stopped pod failing with a new token counts.
 
 ## Consequences
 
-- A rollout that fixes the agent's values is served by the new pod
-  within about two minutes.
+- A rollout that fixes the agent's values is served by a new pod once
+  each old pod had its 90 seconds, or sooner as the rollout removes them;
+  with two old pods the new one may wait two turns.
 - When every pod fails alike they take turns; none reports either way.
 - A Busy answer or an unreachable hub does not count: both come after
   an identity.

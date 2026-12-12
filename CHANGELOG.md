@@ -33,7 +33,7 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
-- An agent pod that finds no identity for the hub for two minutes gives
+- An agent pod that finds no identity for the hub for 90 seconds gives
   the Lease up to the other pod: during a rollout that repairs the
   agent's values, the old pod no longer holds the Lease while it reports
   nothing.

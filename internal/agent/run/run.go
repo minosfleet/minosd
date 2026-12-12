@@ -107,9 +107,9 @@ const (
 	// owner put another join token into its file.
 	defaultStoppedPoll = 30 * time.Second
 	// defaultUnidentified is how long a term may go without an identity
-	// before the pod gives the Lease up: longer than a few enrolment
-	// tries, shorter than the hub's two minutes to "stale".
-	defaultUnidentified = 2 * time.Minute
+	// before the pod gives the Lease up: room for six enrolment tries,
+	// and less than the hub's two minutes to "stale".
+	defaultUnidentified = 90 * time.Second
 	// repeatStatus is how often a state that lasts is said again.
 	repeatStatus = 10 * time.Minute
 	// maxAtOnce is how many steps may follow each other without a pause.
@@ -516,7 +516,8 @@ func (a *Agent) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		wait := a.step(ctx)
 		identified = identified || a.identity
-		if !identified && a.stopped == "" && a.now().Sub(began) >= a.cfg.Unidentified {
+		counting := !identified && a.unserved()
+		if counting && a.now().Sub(began) >= a.cfg.Unidentified {
 			a.giveWay(a.now().Sub(began))
 		}
 		if ctx.Err() != nil || a.Retired() || a.Yielded() {
@@ -529,6 +530,10 @@ func (a *Agent) Run(ctx context.Context) {
 				continue
 			}
 			wait = a.cfg.BackoffMin
+		}
+		// The give-way is not put off by a long backoff.
+		if left := began.Add(a.cfg.Unidentified).Sub(a.now()); counting && wait > left {
+			wait = max(left, time.Millisecond)
 		}
 		atOnce = 0
 		t := time.NewTimer(wait)
