@@ -1,0 +1,31 @@
+# 0142. manage on writes the way back
+
+Date: 2026-12-12
+
+## Context
+
+manage-off.yaml takes the manage mode back with one kubectl apply,
+without minosctl or the hub. Only `minosctl attach --agent-manage-image`
+wrote it. Owners who attached from the console never had it.
+
+## Decision
+
+- `minosctl manage on` takes an optional `--agent-image`, the observe
+  image. With it, it renders manage-off.yaml from the running agent's
+  hub address before it changes anything. It writes the file into a new
+  directory beside attach's as soon as the rights are granted, also
+  when the switch fails after that, and prints the kubectl command that
+  applies it.
+- The observe image is checked as `manage off` checks it, before the
+  cluster is read. A `--trust-agent-image` vouches only for the image it
+  names, and the same image for both modes is refused.
+- The console's command for turning management on names both images of
+  the hub's release.
+
+## Consequences
+
+- Every `manage on` leaves a file of the way back that matches the
+  agent it installed, so the file follows updates made through
+  `manage on`.
+- A hub serving the file (rejected) would have the hub write what the
+  owner applies blind.

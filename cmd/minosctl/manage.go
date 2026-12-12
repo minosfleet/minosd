@@ -7,6 +7,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/signature"
 	"github.com/minosfleet/minosd/internal/api/ids"
@@ -46,10 +49,13 @@ on   applies what manage.yaml holds: the Role and RoleBinding
 off  deletes those RoleBindings, Roles, ClusterRoleBinding and ClusterRole
      by name (only with attach's mark), then applies the agent's
      Deployment as agent.yaml writes it, with the observe image.
-     Without minosctl, the manage-off.yaml that attach writes beside
-     manage.yaml takes the rights back in one kubectl apply: it empties
-     the six objects instead of deleting them, and, forced, also marks
-     and empties one of those names that is not attach's.
+     Without minosctl, manage-off.yaml takes the rights back in one
+     kubectl apply: it empties the six objects instead of deleting them,
+     and, forced, also marks and empties one of those names that is not
+     attach's. attach writes it beside manage.yaml; manage on writes it
+     when --agent-image names the observe image too, into a new directory
+     beside attach's, once the rights are granted (also when the switch
+     fails after that), and prints the kubectl command that applies it.
 
 The Deployment is written by this minosctl, server-side under the field
 manager minosctl and taking its fields from whoever wrote them before
@@ -75,7 +81,8 @@ plan and stops. Without a terminal and without --yes it refuses.
 
 Usage:
   minosctl manage on  --cluster-id ID --kubeconfig FILE --kube-context NAME \
-      --agent-manage-image IMAGE@sha256:DIGEST [--trust-agent-image IMAGE]
+      --agent-manage-image IMAGE@sha256:DIGEST [--agent-image IMAGE@sha256:DIGEST]
+      [--trust-agent-image IMAGE]
       [--yes | --dry-run] [--verbose]
   minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
       --agent-image IMAGE@sha256:DIGEST [--trust-agent-image IMAGE]
@@ -105,6 +112,7 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs.StringVar(&clusterID, "cluster-id", "", "the hub's `id` of the cluster; it must be the one the agent in the cluster was started with")
 	if on {
 		fs.StringVar(&manageImage, "agent-manage-image", "", "the `image` of the agent's manage mode, pinned by digest: registry/name[:tag]@sha256:...")
+		fs.StringVar(&image, "agent-image", "", "optional: the agent's `image` of the observe mode, pinned by digest; given, manage on also writes manage-off.yaml, the way back in one kubectl apply, into a new directory beside attach's")
 	} else {
 		fs.StringVar(&image, "agent-image", "", "the agent's `image` of the observe mode, pinned by digest: registry/name[:tag]@sha256:...")
 	}
@@ -124,8 +132,19 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		failed(stderr, fmt.Sprintf("--cluster-id %s is not a cluster id of the hub: an id is %s", shownArg(clusterID), ids.ClusterForm), "")
 		return 2
 	}
+	var offImage string
 	if on {
-		image = manageImage
+		offImage, image = image, manageImage
+		if offImage != "" {
+			if err := attach.ValidAgentImage(offImage); err != nil {
+				failed(stderr, "--agent-image: "+err.Error(), "The console shows the images of the hub's release")
+				return 2
+			}
+			if offImage == image {
+				failed(stderr, "--agent-image names the same image as --agent-manage-image: it is the observe mode's", "The console shows the images of the hub's release")
+				return 2
+			}
+		}
 	}
 	if err := attach.ValidAgentImage(image); err != nil {
 		flagName := "--agent-image"
@@ -168,6 +187,25 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	fmt.Fprintf(stderr, "The agent's image: %s (%s)\n", image, imageSays)
+	if offImage != "" {
+		// The observe image goes into manage-off.yaml, which the owner
+		// may apply with kubectl alone: checked as manage off checks it.
+		trusted := ""
+		if trustImage == offImage {
+			trusted = trustImage
+		}
+		says, err := checkModeImage(ctx, false, offImage, trusted, version)
+		if err != nil {
+			var refused *imageRefused
+			if errors.As(err, &refused) {
+				failed(stderr, err.Error(), refused.hint+". Nothing in the cluster was read or changed")
+			} else {
+				failed(stderr, err.Error(), "")
+			}
+			return 1
+		}
+		fmt.Fprintf(stderr, "The observe image of manage-off.yaml: %s (%s)\n", offImage, says)
+	}
 	access, cleanup, err := c.access()
 	if err != nil {
 		failed(stderr, err.Error(), "")
@@ -186,7 +224,17 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	access.Confirm = ask.confirm(stdout, stderr, func() {
 		fmt.Fprintf(stderr, "Switching the agent of %s to the %s mode...\n", clusterID, mode)
 	}, nil)
+	access.OffImage = offImage
 	err = access.SwitchMode(ctx, on, clusterID, image, w)
+	// Once the rights are granted, the way back is written, also when the
+	// switch fails after that.
+	var offPath string
+	if access.OffFile != nil {
+		var werr error
+		if offPath, werr = writeManageOff(clusterID, access.OffFile); werr != nil {
+			failed(stderr, "manage-off.yaml was not written: "+werr.Error(), "minosctl manage off takes the manage mode back")
+		}
+	}
 	switch {
 	case errors.Is(err, errDryRun):
 		fmt.Fprintln(stdout, "\nDry run: nothing was changed.")
@@ -201,10 +249,35 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	if on {
 		done(stdout, fmt.Sprintf("The agent of %s is in the manage mode. The way back, also without the hub: minosctl manage off --cluster-id %s --kubeconfig ... --kube-context ... --agent-image ...", clusterID, clusterID))
+		if offPath != "" {
+			fmt.Fprintf(stdout, "Without minosctl: %s\n", access.Command("apply", "--server-side", "--field-manager="+attach.FieldManager, "--force-conflicts", "-f", offPath))
+		}
 		return 0
 	}
 	done(stdout, fmt.Sprintf("The agent of %s is in the observe mode: minosd cannot change the cluster", clusterID))
 	return 0
+}
+
+// writeManageOff writes manage-off.yaml into a new directory of the
+// cluster beside attach's, for its owner only, and returns its path.
+func writeManageOff(clusterID string, content []byte) (string, error) {
+	dir, err := attach.NewOutDir(clusterID, time.Now())
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, attach.FileManageOff)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("%s cannot be created", path)
+	}
+	_, werr := f.Write(content)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return "", fmt.Errorf("%s cannot be written", path)
+	}
+	return path, nil
 }
 
 // checkModeImage checks the image manage on (on) or off puts into the

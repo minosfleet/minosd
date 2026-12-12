@@ -1,6 +1,8 @@
 package attach
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -214,5 +216,48 @@ func TestAttachAgainAfterManageOffGoesAhead(t *testing.T) {
 	}
 	if out, err := applyAgain(t, f, a, m); err == nil || !strings.Contains(err.Error(), "the agent is in the manage mode") {
 		t.Fatalf("attach again over a Role that still grants: %v\n%s", err, out)
+	}
+}
+
+// TestManageOnWritesTheWayBack: a switch to the manage mode given the
+// observe image renders manage-off.yaml, byte for byte as attach writes it
+// for the same cluster, hub and images, and hands it over once the rights
+// are granted; not when the owner declines, and never on the way back.
+func TestManageOnWritesTheWayBack(t *testing.T) {
+	fastRollout(t)
+	const manageImage = "registry.example/minosd/minosd-agent-manage:v1@sha256:" +
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	f, a, _, _ := attached(t, "v1.14.5")
+	p := testParams(t, Line114)
+	p.AgentManageImage = manageImage
+	want, err := render(p, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.OffImage = testImage
+	a.Confirm = func(*ChangePlan) error { return ErrDeclined }
+	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err == nil {
+		t.Fatal("a declined switch went on")
+	}
+	if a.OffFile != nil {
+		t.Error("a declined switch gave manage-off.yaml: nothing was granted")
+	}
+
+	a.Confirm = func(*ChangePlan) error { return nil }
+	f.oldPods, f.rolloutReads = 0, 0
+	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(a.OffFile, want.file(FileManageOff)) {
+		t.Errorf("manage on's manage-off.yaml differs from attach's:\n%s\nwant\n%s", a.OffFile, want.file(FileManageOff))
+	}
+
+	a.OffFile = nil
+	if err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if a.OffFile != nil {
+		t.Error("manage off gave manage-off.yaml")
 	}
 }

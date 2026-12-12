@@ -78,10 +78,12 @@ export function pathArg(p: string): string {
  * leaves a placeholder that minosctl refuses until a pinned image is
  * written there.
  */
-export function manageCommand(on: boolean, clusterId: string, w: Where, image?: string): string {
+export function manageCommand(on: boolean, clusterId: string, w: Where, image?: string, offImage?: string): string {
   const ctx = w.context.trim();
   const img = image && IMAGE.test(image) ? image : "IMAGE@sha256:DIGEST";
-  return `minosctl manage ${on ? "on" : "off"} --cluster-id ${clusterId} --kubeconfig ${pathArg(w.kubeconfig)} --kube-context ${CONTEXT.test(ctx) ? ctx : "KUBE_CONTEXT"} ${imageFlag(on)} ${img}`;
+  // On, the observe image too: minosctl then writes manage-off.yaml, the way back with kubectl alone.
+  const off = on && offImage && IMAGE.test(offImage) ? ` --agent-image ${offImage}` : "";
+  return `minosctl manage ${on ? "on" : "off"} --cluster-id ${clusterId} --kubeconfig ${pathArg(w.kubeconfig)} --kube-context ${CONTEXT.test(ctx) ? ctx : "KUBE_CONTEXT"} ${imageFlag(on)} ${img}${off}`;
 }
 
 /** The flag of minosctl manage that names the agent's image of the new mode. */

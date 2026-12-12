@@ -309,3 +309,7 @@ func normal(v any) any {
 	}
 	return v
 }
+
+// Command is command for minosctl: a kubectl command of this run's
+// kubeconfig and context, each word quoted for a shell.
+func (a *Access) Command(args ...string) string { return a.command(args...) }
