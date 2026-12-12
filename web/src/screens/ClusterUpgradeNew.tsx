@@ -820,7 +820,7 @@ function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: Upg
           ))}
         </tbody>
       </table>
-      <p className="fhint pad">With no standby pod ready, the machine that runs the agent goes last.</p>
+      <p className="fhint pad">Without a ready standby pod at its turn, the agent's machine goes last.</p>
       <Foot
         back={back}
         next={() => void start()}

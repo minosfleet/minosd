@@ -264,10 +264,10 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
             <b>Not compared yet</b>
           ) : first ? (
             <b>
-              {first.word === "invalid" ? "Invalid" : first.word === "differs" ? "Differs" : "Absent"} on {count(nodes[first.state] ?? 0)} of {count(total)} nodes
+              {first.word === "invalid" ? "Invalid" : first.word === "differs" ? "Differs" : "Absent"} on {count(nodes[first.state] ?? 0)} of {plural(total, "node")}
             </b>
           ) : (
-            <b>Matches on {count(nodes.matches ?? 0)} nodes</b>
+            <b>Matches on {plural(nodes.matches ?? 0, "node")}</b>
           )
         }
       >

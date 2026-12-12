@@ -71,7 +71,12 @@ function Created({ c }: { c: Cluster }) {
   const seen = new Set((c.observed?.talosVersions ?? []).map((v) => minorLine(v).replace(/^v/, "")));
   const hit = (d?.lines ?? []).filter((l) => seen.has(l.line));
   const lines = hit.length ? hit : (d?.lines ?? []);
-  const objects = (d?.objects ?? []).filter((o) => o.by !== "the agent");
+  const all = (d?.objects ?? []).filter((o) => o.by !== "the agent");
+  // On a cluster that observes, the manage mode's rights are gone (minosctl
+  // manage off) or left empty (manage-off.yaml): a group of their own says so.
+  const observes = c.attachment.mode !== "manage";
+  const manageOnly = observes ? all.filter((o) => o.why.startsWith("in the manage mode")) : [];
+  const objects = all.filter((o) => !manageOnly.includes(o));
   const remains = d?.remains ?? [];
   return (
     <section className="panel" aria-labelledby="inv-h">
@@ -125,6 +130,21 @@ function Created({ c }: { c: Cluster }) {
                   <td>{removalWords[o.removal]}</td>
                 </tr>
               ))}
+              {manageOnly.length > 0 && (
+                <>
+                  <tr className="grp">
+                    <th colSpan={4}>Manage mode only · {manageOnly.length}: gone or empty</th>
+                  </tr>
+                  {manageOnly.map((o) => (
+                    <tr key={o.ref} className="dim" data-row>
+                      <td>{o.kind}</td>
+                      <td className="mono">{o.namespace ? `${o.namespace}/${o.name}` : o.name}</td>
+                      <td>{o.by}</td>
+                      <td>{removalWords[o.removal]}</td>
+                    </tr>
+                  ))}
+                </>
+              )}
               <tr className="grp">
                 <th colSpan={4}>Created by Talos when the feature is on · {remains.length}</th>
               </tr>
