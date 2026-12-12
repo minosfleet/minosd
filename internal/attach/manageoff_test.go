@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -240,7 +241,7 @@ func TestManageOnWritesTheWayBack(t *testing.T) {
 		var got [][]byte
 		var rightsThen int
 		a.OffImage = testImage
-		a.OffReady = func(off []byte) { got, rightsThen = append(got, off), len(f.clusterObjs) }
+		a.OffReady = func(off []byte) error { got, rightsThen = append(got, off), len(f.clusterObjs); return nil }
 
 		a.Confirm = func(*ChangePlan) error { return ErrDeclined }
 		if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err == nil {
@@ -268,6 +269,16 @@ func TestManageOnWritesTheWayBack(t *testing.T) {
 		}
 		if fails {
 			continue
+		}
+		// A way back that cannot be written stops the switch before anything.
+		f2, b, _, _ := attached(t, "v1.14.5")
+		b.Confirm, b.OffImage = func(*ChangePlan) error { return nil }, testImage
+		b.OffReady = func([]byte) error { return errors.New("the disk is full") }
+		if err := b.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "the disk is full. Nothing was changed") {
+			t.Errorf("a way back not written: %v", err)
+		}
+		if len(f2.clusterObjs) != 0 {
+			t.Errorf("a way back not written, and %d of the manage mode's objects were applied", len(f2.clusterObjs))
 		}
 		got = nil
 		if err := a.SwitchMode(context.Background(), false, "c-7f3a9d2e", testImage, &bytes.Buffer{}); err != nil {

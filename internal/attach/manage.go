@@ -334,7 +334,9 @@ func (a *Access) SwitchMode(ctx context.Context, manage bool, clusterID, image s
 		// The way back first: from the first right applied on, something
 		// may be left to take back, also when the switch fails.
 		if off != nil && a.OffReady != nil {
-			a.OffReady(off)
+			if err := a.OffReady(off); err != nil {
+				return fmt.Errorf("%w. Nothing was changed", err)
+			}
 		}
 		if undoRights, err = a.manageOn(ctx, rbac, agentMode, w); err != nil {
 			return err

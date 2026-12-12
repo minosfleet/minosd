@@ -248,9 +248,26 @@ func TestManageOnChecksTheWayBacksImage(t *testing.T) {
 		"--agent-manage-image", alpha4Manage, "--trust-agent-image", alpha4Manage}
 	code, _, stderr := minosctl(append(args, "--agent-image", alpha4Observe)...)
 	if code != 1 || !strings.Contains(stderr, "holds no signature") || !strings.Contains(stderr, "Nothing in the cluster was read or changed") ||
-		!strings.Contains(stderr, "With your own builds leave out --agent-image") {
+		!strings.Contains(stderr, "With your own builds, or the observe image of another release, leave out --agent-image") {
 		t.Errorf("an unsigned observe image: exit %d: %s", code, stderr)
 	}
+	// Without --trust-agent-image too: that flag can name only the manage
+	// image. The release's manage image is signed, the observe one is not.
+	oldVersion, oldFetch := version, fetchSignature
+	t.Cleanup(func() { version, fetchSignature = oldVersion, oldFetch })
+	version = "v0.2.0-alpha.4"
+	fetchSignature = func(_ context.Context, image string) ([]byte, error) {
+		if image != alpha4Manage {
+			return nil, agentsig.ErrNoSignature
+		}
+		return os.ReadFile(alpha4ManageBundle)
+	}
+	code, _, stderr = minosctl("manage", "on", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--yes",
+		"--agent-manage-image", alpha4Manage, "--agent-image", alpha4Observe)
+	if code != 1 || !strings.Contains(stderr, "With your own builds, or the observe image of another release, leave out --agent-image") || strings.Contains(stderr, "type --trust-agent-image") {
+		t.Errorf("an unsigned observe image, no trust: exit %d: %s", code, stderr)
+	}
+	fetchSignature = oldFetch
 	code, _, stderr = minosctl(append(args, "--agent-image", alpha4Manage)...)
 	if code != 2 || !strings.Contains(stderr, "the same image as --agent-manage-image") {
 		t.Errorf("one image for both modes: exit %d: %s", code, stderr)

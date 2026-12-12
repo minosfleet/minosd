@@ -73,7 +73,8 @@ type Access struct {
 	// that the way back is in the owner's hands whenever something may
 	// be left to take back.
 	OffImage string
-	OffReady func(manageOff []byte)
+	// An error from it stops the switch before anything is changed.
+	OffReady func(manageOff []byte) error
 }
 
 // notices returns where Apply writes what must be seen.

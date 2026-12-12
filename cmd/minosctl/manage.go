@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/signature"
@@ -196,10 +197,9 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		if err != nil {
 			var refused *imageRefused
 			if errors.As(err, &refused) {
-				hint := refused.hint
-				if trustImage != "" {
-					hint = "--trust-agent-image vouches for one image, the manage image here. With your own builds leave out --agent-image: no manage-off.yaml is written then, and minosctl manage off takes the mode back"
-				}
+				// --trust-agent-image can name only the manage image here:
+				// the way past a refused observe image is to leave it out.
+				hint := "With your own builds, or the observe image of another release, leave out --agent-image: no manage-off.yaml is written then, and minosctl manage off takes the mode back"
 				failed(stderr, err.Error(), hint+". Nothing in the cluster was read or changed")
 			} else {
 				failed(stderr, err.Error(), "")
@@ -229,13 +229,13 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	access.OffImage = offImage
 	// The way back is written after the owner's yes and before the first
 	// right is applied, and said at once, whatever happens next.
-	access.OffReady = func(off []byte) {
+	access.OffReady = func(off []byte) error {
 		path, err := writeManageOff(clusterID, off)
 		if err != nil {
-			failed(stderr, "manage-off.yaml was not written: "+err.Error(), "minosctl manage off takes the manage mode back")
-			return
+			return fmt.Errorf("manage-off.yaml, the way back, was not written: %w; leave out --agent-image to switch without it", err)
 		}
 		fmt.Fprintf(stdout, "The way back without minosctl, written before the switch: %s\n", access.Command("apply", "--server-side", "--field-manager="+attach.FieldManager, "--force-conflicts", "-f", path))
+		return nil
 	}
 	err = access.SwitchMode(ctx, on, clusterID, image, w)
 	switch {
@@ -264,8 +264,11 @@ func writeManageOff(clusterID string, content []byte) (string, error) {
 	dir, err := attach.NewOutDir(clusterID, time.Now())
 	if err != nil {
 		// NewOutDir's advice names attach's --out, which manage on has not.
-		root, _ := attach.OutRoot()
-		return "", fmt.Errorf("no new directory could be made under %s", filepath.Join(root, clusterID))
+		root, rerr := attach.OutRoot()
+		if rerr != nil {
+			return "", rerr
+		}
+		return "", fmt.Errorf("no new directory could be made under %s (%s)", filepath.Join(root, clusterID), strings.TrimSuffix(err.Error(), ": give --out"))
 	}
 	path := filepath.Join(dir, attach.FileManageOff)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
