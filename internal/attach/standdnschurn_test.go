@@ -47,6 +47,62 @@ func taintChurn(u string) bool {
 		(at == ".metadata.annotations" || at == ".metadata.generation" || at == ".metadata.annotations, .metadata.generation")
 }
 
+// apiServerChurn is what the apply phase's API server flag on the only
+// control plane leaves after the flag was applied and the configuration
+// given back: the API server's mirror pod made again, with Talos's
+// configuration version of the restored flags, and the endpoints that
+// follow the API server. Nothing else of the pod, and no other pod.
+func apiServerChurn(u string) bool {
+	switch u {
+	case "changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":
+		return true
+	}
+	if rest, ok := strings.CutPrefix(u, "changed: endpoints kube-system/kube-dns at "); ok {
+		return rest == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time"
+	}
+	if rest, ok := strings.CutPrefix(u, "changed: endpointslices.discovery.k8s.io kube-system/kube-dns-"); ok {
+		name, at, ok := strings.Cut(rest, " at ")
+		return ok && !strings.ContainsAny(name, " /") &&
+			(at == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time" || at == ".metadata.generation" ||
+				at == ".metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time, .metadata.generation")
+	}
+	rest, ok := strings.CutPrefix(u, "changed: pods kube-system/kube-apiserver-")
+	if !ok {
+		return false
+	}
+	name, at, ok := strings.Cut(rest, " at ")
+	if !ok || strings.ContainsAny(name, " /") {
+		return false
+	}
+	for _, f := range strings.Split(at, ", ") {
+		switch f {
+		case ".metadata.annotations.kubernetes.io/config.hash", ".metadata.annotations.kubernetes.io/config.mirror",
+			".metadata.annotations.kubernetes.io/config.seen", ".metadata.annotations.talos.dev/config-version",
+			".metadata.uid", ".metadata.creationTimestamp":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func TestAPIServerChurn(t *testing.T) {
+	for u, want := range map[string]bool{
+		"changed: pods kube-system/kube-apiserver-minosd-q13-controlplane-1 at .metadata.annotations.kubernetes.io/config.hash, .metadata.annotations.kubernetes.io/config.mirror, .metadata.annotations.kubernetes.io/config.seen, .metadata.annotations.talos.dev/config-version, .metadata.creationTimestamp, .metadata.uid": true,
+		"changed: endpointslices.discovery.k8s.io kube-system/kube-dns-shp57 at .metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time, .metadata.generation":                                                                                                                                                   true,
+		"changed: endpoints kube-system/kube-dns at .metadata.annotations.endpoints.kubernetes.io/last-change-trigger-time":                                                                                                                                                                                                     true,
+		"changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":                                                                                                                                                                                                                                   true,
+		"changed: pods kube-system/kube-apiserver-cp-1 at .spec.containers[0].command":                                                                                                                                                                                                                                          false,
+		"changed: pods kube-system/kube-scheduler-cp-1 at .metadata.uid":                                                                                                                                                                                                                                                        false,
+		"removed: pods kube-system/kube-apiserver-cp-1":                                                                                                                                                                                                                                                                         false,
+		"changed: endpoints kube-system/kube-dns at .subsets":                                                                                                                                                                                                                                                                   false,
+	} {
+		if apiServerChurn(u) != want {
+			t.Errorf("apiServerChurn(%q) = %v, want %v", u, !want, want)
+		}
+	}
+}
+
 func TestTaintChurn(t *testing.T) {
 	for u, want := range map[string]bool{
 		"changed: endpoints kube-system/kube-dns at .metadata.annotations":                                                   true,
