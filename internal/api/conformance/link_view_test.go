@@ -290,8 +290,21 @@ func TestASnapshotOfTheLinkIsWhatTheAPIShows(t *testing.T) {
 	if err := send(third); err != nil {
 		t.Fatalf("the snapshot of another key: %v", err)
 	}
-	if c := changes(); len(c) != 2 {
-		t.Errorf("%d changes after a snapshot of another key generation, want the 2 from before it: digests of two keys were compared", len(c))
+	// The snapshot holds no w1: it left the cluster, which is no change of
+	// a configuration.
+	var config, left []client.Change
+	for _, c := range changes() {
+		if c.Membership != nil {
+			left = append(left, c)
+		} else {
+			config = append(config, c)
+		}
+	}
+	if len(config) != 2 {
+		t.Errorf("%d changes after a snapshot of another key generation, want the 2 from before it: digests of two keys were compared", len(config))
+	}
+	if len(left) != 1 || left[0].Membership.Event != client.MembershipLeft || left[0].MachineId == nil || *left[0].MachineId != id(w1) {
+		t.Errorf("the machine that went from the snapshot: %+v", left)
 	}
 	if one, err := h.c.GetMachineWithResponse(ctx, id(cp)); err != nil || one.JSON200 == nil || one.JSON200.Hostname != "cp-1.example.com" ||
 		len(one.JSON200.Addresses) == 0 || one.JSON200.Addresses[0] != cp {
