@@ -11,7 +11,8 @@ import { Link } from "react-router";
 import { getGetClusterComponentsQueryOptions, getGetClusterHealthQueryOptions } from "../api/gen/minosd";
 import type { Cluster, ClusterComponents, Machine } from "../api/gen/minosd.schemas";
 import { agentTone, conditionWord, issuesOf, lastKnown, machineTone, type Issue } from "../lib/attention";
-import { componentNotes } from "../lib/components";
+import { componentNotes, mixedControlPlane } from "../lib/components";
+import { commandVersion } from "../lib/upgrade";
 import { ago, count, plural, utc } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { Known, KnownStatus, Status } from "../ui/bits";
@@ -42,7 +43,7 @@ function Summary({ c }: { c: Cluster }) {
   // Paths of the intent where a node differs or cannot take it.
   const intent = useIntentPaths(c.id, ["differs", "invalid"]);
   const components = useQuery(getGetClusterComponentsQueryOptions(c.id));
-  const issues = [...issuesOf(c), ...intentIssue(c, intent.data?.items.length ?? 0)];
+  const issues = [...issuesOf(c), ...mixedIssue(c, components.data), ...intentIssue(c, intent.data?.items.length ?? 0)];
   const hostname = (id: string | undefined) => (id ? (all.hostnames.get(id) ?? id) : "the cluster");
   // What the agent reported is grey, as last known, unless the cluster is connected.
   const known = lastKnown(c.attachment.state, health.data?.observedAt ?? c.attachment.lastSeenAt, now);
@@ -505,6 +506,37 @@ function Versions({
 }
 
 /** One band when a node of the cluster differs from its intent or cannot take it; none for a cluster the hub no longer hears from by its owner's choice. */
+/**
+ * The control plane on two versions: an upgrade does this for minutes,
+ * one that failed or stopped leaves it so. Said with the components'
+ * versions and the command that finishes them; not for a cluster that is
+ * detached or waits for its agent.
+ */
+function mixedIssue(c: Cluster, data: ClusterComponents | undefined): Issue[] {
+  const mixed = c.attachment.state === "detached" || c.attachment.state === "pending" ? undefined : mixedControlPlane(data);
+  if (!mixed) {
+    return [];
+  }
+  const which = mixed.rows
+    .filter((x) => x.mixed && x.name !== "Kubelet")
+    .map((x) => `${x.name} ${x.versions.join(", ")}`)
+    .join("; ");
+  return [
+    {
+      kind: "control-plane-mixed",
+      tone: "warn",
+      cluster: c,
+      title: "The control plane is mixed",
+      tag: "control plane mixed",
+      detail: which,
+      sentence: `${which}. Inside the skew policy only while an upgrade runs.`,
+      next: commandVersion(mixed.highest) ? `If none runs, finish it with talosctl upgrade-k8s --to ${mixed.highest}.` : "If none runs, finish it with talosctl upgrade-k8s.",
+      to: { path: `/clusters/${c.id}/upgrades`, text: "Upgrades" },
+      commands: [],
+    },
+  ];
+}
+
 function intentIssue(c: Cluster, paths: number): Issue[] {
   if (!paths || c.attachment.state === "detached" || c.attachment.state === "pending") {
     return [];

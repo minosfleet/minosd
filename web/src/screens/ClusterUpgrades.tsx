@@ -23,6 +23,7 @@ import { ApiError } from "../api/fetcher";
 import {
   cancelUpgradeRequest,
   getGetUpgradeRequestQueryKey,
+  getGetClusterComponentsQueryOptions,
   getGetUpgradeRequestQueryOptions,
   getListUpgradeRequestsQueryOptions,
   pauseUpgradeRequest,
@@ -32,8 +33,10 @@ import {
 import type { Cluster, MachineUpgradeProgress, PodPick, UpgradeManifestsStep, UpgradeProblem, UpgradeRequest, UpgradeRequestState } from "../api/gen/minosd.schemas";
 import { hms, took } from "../lib/apply";
 import { canOperate, failure } from "../lib/applyStart";
+import { mixedControlPlane } from "../lib/components";
 import { ago, count, plural, utc } from "../lib/format";
 import {
+  commandVersion,
   kindName,
   leftOn,
   liveMachines,
@@ -234,8 +237,13 @@ function History({ c, filter }: { c: Cluster; filter: string }) {
 function One({ c, uid, operator }: { c: Cluster; uid: string; operator: boolean }) {
   const q = useQuery(getGetUpgradeRequestQueryOptions(c.id, uid));
   const all = useClusterMachines(c.id);
+  // A Kubernetes request that ended short of done may leave the control
+  // plane mixed: the components the agent read after its end say so.
+  const r = q.data;
+  const short = Boolean(r && r.kind === "kubernetes" && !upgradeOpen(r) && r.state !== "done");
+  const comps = useQuery({ ...getGetClusterComponentsQueryOptions(c.id), enabled: short });
   // Drawn once the machines' names are known (or cannot be), so that nothing moves when they arrive.
-  if ((!q.data && !q.isError) || !all.settled) {
+  if ((!q.data && !q.isError) || !all.settled || (short && comps.isPending)) {
     return <p className="note dim">Loading…</p>;
   }
   if (!q.data) {
@@ -245,7 +253,9 @@ function One({ c, uid, operator }: { c: Cluster; uid: string; operator: boolean 
       </p>
     );
   }
-  return <Progress c={c} r={q.data} operator={operator} hosts={all.hostnames} byAddress={new Map(all.machines.flatMap((m) => m.addresses.map((a): [string, string] => [a, m.hostname])))} />;
+  const read = comps.data?.observedAt;
+  const mixed = short && read && q.data.endedAt && Date.parse(read) >= Date.parse(q.data.endedAt) ? mixedControlPlane(comps.data) : undefined;
+  return <Progress c={c} r={q.data} operator={operator} hosts={all.hostnames} byAddress={new Map(all.machines.flatMap((m) => m.addresses.map((a): [string, string] => [a, m.hostname])))} mixed={mixed && read ? { ...mixed, read } : undefined} />;
 }
 
 /**
@@ -347,7 +357,22 @@ function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: stri
   );
 }
 
-export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: UpgradeRequest; operator: boolean; hosts: Map<string, string>; byAddress: Map<string, string> }) {
+export function Progress({
+  c,
+  r,
+  operator,
+  hosts,
+  byAddress,
+  mixed,
+}: {
+  c: Cluster;
+  r: UpgradeRequest;
+  operator: boolean;
+  hosts: Map<string, string>;
+  byAddress: Map<string, string>;
+  /** The control plane as the agent read it after the request ended, when it is mixed. */
+  mixed?: NonNullable<ReturnType<typeof mixedControlPlane>> & { read: string };
+}) {
   const client = useQueryClient();
   const open = upgradeOpen(r);
   const now = useNow(open ? 1000 : 60_000);
@@ -598,6 +623,7 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
           </section>
         </div>
         <div className="col">
+          {mixed && <MixedCard mixed={mixed} to={r.toVersion} />}
           {finish && (
             <Card title="To finish">
               <div className="cbody left">
@@ -653,6 +679,32 @@ export function Progress({ c, r, operator, hosts, byAddress }: { c: Cluster; r: 
         </div>
       </div>
     </div>
+  );
+}
+
+/** A control plane left on two versions: its components as the agent read them, and the one command that finishes them. */
+function MixedCard({ mixed, to }: { mixed: NonNullable<ReturnType<typeof mixedControlPlane>> & { read: string }; to: string }) {
+  const at = mixed.rows.some((x) => x.versions.includes(to)) ? to : mixed.highest;
+  const command = commandVersion(at) ? `talosctl upgrade-k8s --to ${at}` : undefined;
+  return (
+    <Card title="The control plane is mixed">
+      <div className="cbody left">
+        <Details
+          items={mixed.rows.map((x) => [
+            x.name,
+            <span className={x.mixed ? "mono mixd" : "mono"} data-row>
+              {x.versions.join(", ")}
+              {x.mixed ? " · mixed" : ""}
+            </span>,
+          ])}
+        />
+        <p>
+          As the agent read them at {hms(mixed.read)} UTC. Mixed versions are inside Kubernetes's skew policy only while they last. talosctl moves every component, API servers first, then every
+          kubelet, and syncs the manifests:
+        </p>
+        {command && <Cmds commands={[command]} label="The command that finishes the upgrade" />}
+      </div>
+    </Card>
   );
 }
 

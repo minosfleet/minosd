@@ -9,7 +9,7 @@ import type { Tone } from "./tone";
 export { agentTone, healthTone, isLive, lastKnown, machineTone, type Tone } from "./tone";
 
 
-export type IssueKind = "unhealthy" | "agent-offline" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent";
+export type IssueKind = "unhealthy" | "agent-offline" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed";
 
 export interface Issue {
   kind: IssueKind;

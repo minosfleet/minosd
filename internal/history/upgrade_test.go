@@ -187,3 +187,46 @@ func TestAnUpgradeListsAtMostAHundredOfItsChanges(t *testing.T) {
 		t.Errorf("%d listed, %d left out, first at %v", len(u.Changes), u.ChangesLeftOut, u.Changes[0].At)
 	}
 }
+
+// A Kubernetes try that did not pass its gates is set back to the image it
+// replaced: on n4 of the night test of 2026-12-10, Talos took the
+// scheduler of controlplane-1 back 13 s after the request ended failed.
+// That change is the request's own; a like change elsewhere is not.
+func TestAKubernetesTryTakenBackIsTheRequestsOwn(t *testing.T) {
+	m, other := "m1", "m2"
+	now := t0.Add(time.Hour)
+	failed := func(r server.UpgradeRequest) server.UpgradeRequest {
+		r.Machines[0].State = server.MachineUpgradeFailed
+		return r
+	}
+	newer, older := clearOf("registry.k8s.io/kube-scheduler:v1.37.3"), clearOf("registry.k8s.io/kube-scheduler:v1.36.3")
+	cases := []struct {
+		name          string
+		r             server.UpgradeRequest
+		machine       string
+		seen          time.Duration
+		kind          server.ChangeKind
+		before, after *server.ObservedValue
+		own           bool
+	}{
+		{"taken back on the failed machine", failed(kubeUpgrade(m)), m, 10*time.Minute + 13*time.Second, server.Modified, newer, older, true},
+		{"the machine's step did not fail", kubeUpgrade(m), m, 10*time.Minute + 13*time.Second, server.Modified, newer, older, false},
+		{"another machine", failed(kubeUpgrade(m)), other, 10*time.Minute + 13*time.Second, server.Modified, newer, older, false},
+		{"after the step's time", failed(kubeUpgrade(m)), m, 10*time.Minute + CoverAfter + time.Second, server.Modified, newer, older, false},
+		{"not from the request's version", failed(kubeUpgrade(m)), m, 10*time.Minute + 13*time.Second, server.Modified, clearOf("registry.k8s.io/kube-scheduler:v1.36.2"), older, false},
+		{"the field removed", failed(kubeUpgrade(m)), m, 10*time.Minute + 13*time.Second, server.Removed, newer, nil, false},
+		{"a before value as a digest", failed(kubeUpgrade(m)), m, 10*time.Minute + 13*time.Second, server.Modified, digest(), older, false},
+		{"a Talos upgrade changes no field back", failed(talosUpgrade(m)), m, 10*time.Minute + 13*time.Second, server.Modified, clearOf("factory.talos.dev/installer/abc:v1.14.8"), clearOf("factory.talos.dev/installer/abc:v1.14.7"), false},
+	}
+	for _, c := range cases {
+		path := "KubeSchedulerConfig.image"
+		if c.r.Kind == server.UpgradeKindTalos {
+			path = "machine.install.image"
+		}
+		ch := server.Change{Id: "ch-1", MachineId: &c.machine, ObservedAt: t0.Add(c.seen), Kind: c.kind, Path: path, Before: c.before, After: c.after}
+		got := ownChanges([]server.Change{ch}, []server.UpgradeRequest{c.r}, now)["ch-1"] != ""
+		if got != c.own {
+			t.Errorf("%s: the upgrade's own %v, want %v", c.name, got, c.own)
+		}
+	}
+}

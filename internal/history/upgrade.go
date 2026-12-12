@@ -33,7 +33,10 @@ var moves = map[server.UpgradeKind][]string{
 // step (CoverBefore before it began to CoverAfter after it ended, or now),
 // modified or added a field the request's kind moves, and its new value is
 // an image whose tag is the request's version, or begins with it and a
-// hyphen. Of several requests, the latest made.
+// hyphen. A Kubernetes request's try taken back is its own too: on a
+// machine whose step failed, a modification of such a field from an image
+// of the request's version to any other value. Of several requests, the
+// latest made.
 func ownChanges(changes []server.Change, upgrades []server.UpgradeRequest, now time.Time) map[string]string {
 	out := map[string]string{}
 	for _, c := range changes {
@@ -42,7 +45,7 @@ func ownChanges(changes []server.Change, upgrades []server.UpgradeRequest, now t
 		}
 		best, bestAt := "", time.Time{}
 		for _, r := range upgrades {
-			if !slices.Contains(moves[r.Kind], c.Path) || !imageOf(*c.After, r.ToVersion) || !inStep(r, *c.MachineId, c.ObservedAt, now) {
+			if !slices.Contains(moves[r.Kind], c.Path) || !(imageOf(*c.After, r.ToVersion) || takenBack(r, c)) || !inStep(r, *c.MachineId, c.ObservedAt, now) {
 				continue
 			}
 			if best == "" || r.CreatedAt.After(bestAt) {
@@ -54,6 +57,22 @@ func ownChanges(changes []server.Change, upgrades []server.UpgradeRequest, now t
 		}
 	}
 	return out
+}
+
+// takenBack says whether c undoes a Kubernetes request's try on a machine
+// whose step failed: Talos, or the agent, set the field back from the
+// request's version once the try did not pass its gates. The rollback of a
+// Talos upgrade boots the previous system and changes no field.
+func takenBack(r server.UpgradeRequest, c server.Change) bool {
+	if r.Kind != server.UpgradeKindKubernetes || c.Kind != server.Modified || c.Before == nil || !imageOf(*c.Before, r.ToVersion) || imageOf(*c.After, r.ToVersion) {
+		return false
+	}
+	for _, m := range r.Machines {
+		if m.MachineId != nil && *m.MachineId == *c.MachineId && m.State == server.MachineUpgradeFailed {
+			return true
+		}
+	}
+	return false
 }
 
 // imageOf says whether an observed value is, in clear, an image whose tag

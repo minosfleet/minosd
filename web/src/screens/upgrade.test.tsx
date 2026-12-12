@@ -88,6 +88,8 @@ let targets: () => Response = () => json(200, baseTargets);
 let kubeAnswer: () => Response = () => json(200, kubeTargets);
 let targetReads = 0;
 let requests: Record<string, unknown>[] = [];
+const noComponents = { clusterId: "cl-a", kubernetes: "read", talosNotRead: [] as string[], components: [] as unknown[] };
+let components: object = noComponents;
 let listed: URLSearchParams[] = [];
 let answer: (s: Sent) => Response = () => json(500, { title: "Internal Server Error", status: 500 });
 
@@ -118,6 +120,8 @@ function hub() {
           return json(200, cluster);
         case `${api}/clusters/cl-a/machines`:
           return json(200, { items: machines });
+        case `${api}/clusters/cl-a/components`:
+          return json(200, components);
         case `${api}/clusters/cl-a/upgrade-targets`:
           targetReads++;
           return u.searchParams.get("kind") === "kubernetes" ? kubeAnswer() : targets();
@@ -167,6 +171,7 @@ afterEach(() => {
   kubeAnswer = () => json(200, kubeTargets);
   targetReads = 0;
   requests = [];
+  components = noComponents;
   listed = [];
   answer = () => json(500, { title: "Internal Server Error", status: 500 });
 });
@@ -1037,6 +1042,53 @@ describe("an upgrade's page", () => {
     expect(left.textContent).toContain("A node may be left cordoned: check it with kubectl get node, and uncordon it if it is.");
     expect(left.textContent).toContain("kubectl get node alpha-w-1");
     expect(left.textContent).toContain("kubectl uncordon alpha-w-2");
+  });
+
+  describe("a Kubernetes request that left the control plane mixed", () => {
+    const later = "2026-12-04T09:31:00Z";
+    const comp = (kind: string, name: string, versions: string[]) => ({ name, kind, source: "talos", versions, images: [], moreImages: false, ready: 3, desired: 3, state: "healthy" });
+    // As on n4 of the night test: controlplane-1's API server and controller manager moved, its scheduler taken back.
+    const mixed = (observedAt: string) => ({
+      ...noComponents,
+      observedAt,
+      components: [
+        comp("staticPod", "kube-apiserver", ["v1.37.4", "v1.36.3"]),
+        comp("staticPod", "kube-controller-manager", ["v1.36.3", "v1.37.4"]),
+        comp("staticPod", "kube-scheduler", ["v1.36.3"]),
+        comp("service", "kubelet", ["v1.36.3"]),
+        comp("service", "etcd", ["3.6.5"]),
+      ],
+    });
+    const failed = () =>
+      up({ kind: "kubernetes", toVersion: "v1.37.4", state: "failed", reason: "gateFailed", endedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "failed", { reason: "tryRolledBack", fromVersion: "v1.36.3" })] });
+
+    it("names the components on two versions and the command that finishes them", async () => {
+      requests = [failed()];
+      components = mixed(later);
+      hub();
+      show("/clusters/cl-a/upgrades/ur-1");
+      const card = await screen.findByRole("region", { name: "The control plane is mixed" });
+      expect(card.textContent).toContain("API serverv1.36.3, v1.37.4 · mixed");
+      expect(card.textContent).toContain("Controller managerv1.36.3, v1.37.4 · mixed");
+      expect(card.textContent).toContain("Schedulerv1.36.3");
+      expect(card.textContent).not.toContain("Schedulerv1.36.3 · mixed");
+      expect(card.textContent).toContain("talosctl upgrade-k8s --to v1.37.4");
+    });
+
+    it("is not said from a read made before the request ended, nor for a request that is done", async () => {
+      requests = [failed()];
+      components = mixed("2026-12-04T09:29:00Z");
+      hub();
+      show("/clusters/cl-a/upgrades/ur-1");
+      await screen.findByRole("table", { name: /Machines/ });
+      expect(screen.queryByRole("region", { name: "The control plane is mixed" })).toBeNull();
+      cleanup();
+      requests = [up({ kind: "kubernetes", toVersion: "v1.37.4", state: "done", endedAt: now, manifests: { state: "done" }, machines: [mu("10.0.0.7", "mc-1", true, "done")] })];
+      components = mixed(later);
+      show("/clusters/cl-a/upgrades/ur-1");
+      await screen.findByRole("table", { name: /Machines/ });
+      expect(screen.queryByRole("region", { name: "The control plane is mixed" })).toBeNull();
+    });
   });
 
   it("ended: rolled back by Talos and installed, not rebooted, each with its talosctl commands", async () => {

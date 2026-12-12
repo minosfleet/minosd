@@ -107,6 +107,11 @@ export function notCheckedRow(k: UpgradeNotChecked | string): { by: "AGENT" | "N
 /** A version as a command may name it: v and three numbers, with an optional pre-release; anything else is not put in a command. */
 const COMMAND_VERSION = /^v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[0-9A-Za-z.]{1,40})?$/;
 
+/** Whether a version may stand in a command. */
+export function commandVersion(v: string): boolean {
+  return COMMAND_VERSION.test(v);
+}
+
 /**
  * What a Kubernetes request leaves to its owner of the bootstrap manifests,
  * and the command that syncs them: when the request is final, every
