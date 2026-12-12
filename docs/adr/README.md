@@ -140,3 +140,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0132](0132-a-retired-pod-serves-again.md) | A pod that gave the Lease up for the mode serves again when its Deployment manages again | 2026-12-11 | accepted |
 | [0133](0133-pods-a-drain-cannot-move.md) | The upgrade checks name the pods a drain cannot move | 2026-12-11 | accepted |
 | [0134](0134-one-manifest-takes-the-manage-mode-back.md) | One manifest takes the manage mode back | 2026-12-11 | accepted |
+| [0135](0135-a-held-drain-shows-what-it-waits-for.md) | A held drain shows what it waits for | 2026-12-12 | accepted |
