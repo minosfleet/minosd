@@ -793,9 +793,8 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 
 	// 1d. A flag the API server cannot start with, on the only control
 	// plane: the API server stays down under the try, so no term can hold
-	// the Lease until Talos takes the try back. The request ends failed with
-	// the control plane rolled back (a takeover runs a machine whose try
-	// went back once more, so the bad flag is tried twice), and what Talos
+	// the Lease until Talos takes the try back. The request ends failed (a
+	// takeover runs a machine whose try went back once more), and what Talos
 	// renders for the API server goes back with the configuration: no
 	// static pod keeps the flag (the hand test saw one keep it for minutes).
 	if cps := slices.DeleteFunc(slices.Clone(r.facts.Nodes), func(n Node) bool { return !n.ControlPlane }); len(cps) == 1 {
@@ -804,8 +803,16 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		if ar.State != client.ApplyFailed {
 			t.Errorf("%s: the request ended %s; want failed.\nThe agent's log:\n%s", what, ar.State, r.agentLog())
 		}
-		if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyRolledBack {
-			t.Errorf("%s: the control plane did not end rolledBack: %+v", what, m)
+		// The takeover's second try finds the machine either back and
+		// healthy (then Talos takes that try back too: rolledBack) or not
+		// ready yet after the first (then it refuses before sending:
+		// refused notHealthyBefore). Either way the configuration is the
+		// machine's own; the static pod below is what this step checks.
+		if m := machineOf(ar, cp.Address); m == nil {
+			t.Errorf("%s: no control plane in the request", what)
+		} else if m.State != client.MachineApplyRolledBack &&
+			(m.State != client.MachineApplyRefused || m.Reason == nil || *m.Reason != client.MachineApplyReasonNotHealthyBefore) {
+			t.Errorf("%s: the control plane ended %s; want rolledBack, or refused notHealthyBefore: %+v", what, m.State, m)
 		}
 		var pods []byte
 		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(10 * time.Second) {
