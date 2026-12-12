@@ -230,6 +230,12 @@ model HistoryChangeEntry {
    */
   throughMinosd: boolean;
 
+  /**
+   * Present when the entry is a machine joining the cluster or leaving it: paths is then empty and
+   * throughMinosd false.
+   */
+  membership?: MachineMembership;
+
   /** The apply request that explains the change, when throughMinosd is true because of one. */
   @minLength(1)
   applyRequestId?: string;

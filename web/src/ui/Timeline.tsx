@@ -8,6 +8,7 @@ import { useCallback, useMemo, type ReactNode } from "react";
 import { getListChangesQueryKey, listChanges } from "../api/gen/minosd";
 import { ChangeSort, type Change, type ListChangesParams } from "../api/gen/minosd.schemas";
 import { ago, utc } from "../lib/format";
+import { membershipWords } from "../lib/membership";
 import type { Marker } from "../lib/timeline";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
@@ -81,13 +82,20 @@ export function Timeline(p: {
               header: "Machine",
               width: "190px",
               cell: (c: Change) =>
-                c.machineId ? <MachineLink id={c.machineId} {...(hostnames ? { hostnames } : {})} /> : <span className="dim">whole cluster</span>,
+                // A machine that left has no page: its name as it was then.
+                c.membership?.event === "left" ? (
+                  <span>{c.membership.hostname}</span>
+                ) : c.machineId ? (
+                  <MachineLink id={c.machineId} {...(hostnames ? { hostnames } : {})} />
+                ) : (
+                  <span className="dim">whole cluster</span>
+                ),
             },
           ]),
-      { id: "path", header: "Path", cell: (c) => <span className="mono" title={c.path}>{c.path}</span> },
+      { id: "path", header: "Path", cell: (c) => (c.membership ? <span>{membershipWords(c.membership)}</span> : <span className="mono" title={c.path}>{c.path}</span>) },
       { id: "kind", header: "Change", width: "88px", cell: (c) => c.kind },
-      { id: "before", header: "Before", width: "18%", cell: (c) => (c.kind === "added" ? <span className="dim">—</span> : <Value v={c.before} digestWord="stays in cluster" />) },
-      { id: "after", header: "After", width: "18%", cell: (c) => (c.kind === "removed" ? <span className="dim">—</span> : <Value v={c.after} digestWord="stays in cluster" />) },
+      { id: "before", header: "Before", width: "18%", cell: (c) => (c.kind === "added" || c.membership ? <span className="dim">—</span> : <Value v={c.before} digestWord="stays in cluster" />) },
+      { id: "after", header: "After", width: "18%", cell: (c) => (c.kind === "removed" || c.membership ? <span className="dim">—</span> : <Value v={c.after} digestWord="stays in cluster" />) },
     ],
     [now, showCluster, hideMachine, clusterNames, hostnames],
   );

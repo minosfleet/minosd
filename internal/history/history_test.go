@@ -219,3 +219,54 @@ func reflectEqualJSON(t *testing.T, a, b server.HistoryEntry) bool {
 	y, _ := b.MarshalJSON()
 	return string(x) == string(y)
 }
+
+// TestAMachineJoiningIsAnEntryOfItsOwn: a membership change is one entry
+// with no path, never through minosd even in the time of an apply step on
+// the machine, never merged with that machine's changes of the same time,
+// and listed only when changes are asked for.
+func TestAMachineJoiningIsAnEntryOfItsOwn(t *testing.T) {
+	m := "cl-1/m1"
+	joined := &server.MachineMembership{Event: server.MembershipJoined, Hostname: "worker-1", Role: server.Worker}
+	changes := []server.Change{
+		{Id: "ch-1", MachineId: &m, ObservedAt: t0, Kind: server.Added, Membership: joined},
+		{Id: "ch-2", MachineId: &m, ObservedAt: t0, Path: "machine.certSANs", Kind: server.Added},
+	}
+	applies := []server.ApplyRequest{{Id: "ar-1", CreatedAt: t0, Machines: []server.MachineApplyProgress{
+		{Machine: "10.0.0.1", MachineId: &m, State: server.MachineApplyConfirmed, StartedAt: at(-time.Minute), EndedAt: at(time.Minute)},
+	}}}
+	es, err := Entries(nil, applies, nil, changes, nil, Namer{line: "1.14"}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var member, other *server.HistoryChangeEntry
+	for _, e := range es {
+		if e.Kind != server.HistoryKindChange {
+			continue
+		}
+		c, err := e.Item.AsHistoryChangeEntry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Membership != nil {
+			member = &c
+		} else {
+			other = &c
+		}
+	}
+	if member == nil || other == nil {
+		t.Fatalf("entries %+v", es)
+	}
+	if len(member.Paths) != 0 || member.ThroughMinosd || member.ApplyRequestId != nil || member.Id != "ch-1" || *member.Membership != *joined {
+		t.Errorf("the membership entry: %+v", member)
+	}
+	if len(other.Paths) != 1 || !other.ThroughMinosd {
+		t.Errorf("the machine's change of the same time: %+v", other)
+	}
+	only, err := Entries(nil, applies, nil, changes, []server.HistoryKind{server.HistoryKindApply}, Namer{line: "1.14"}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(only) != 1 {
+		t.Errorf("apply asked: %d entries", len(only))
+	}
+}

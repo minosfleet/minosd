@@ -139,6 +139,17 @@ func Entries(versions []Version, applies []server.ApplyRequest, upgrades []serve
 			out = append(out, Entry{ID: r.Id, At: r.CreatedAt, Kind: server.HistoryKindApply, Item: item})
 		}
 	}
+	// A machine joining or leaving is an entry of its own: no request
+	// explains it, and it is no change of a configuration that an apply or
+	// an upgrade could own.
+	var members []Entry
+	changes = slices.DeleteFunc(slices.Clone(changes), func(c server.Change) bool {
+		if c.Membership == nil {
+			return false
+		}
+		members = append(members, membershipEntry(c))
+		return true
+	})
 	owner := ownChanges(changes, upgrades, now)
 	groups, err := changeEntries(changes, owner, applies, n, now)
 	if err != nil {
@@ -146,6 +157,12 @@ func Entries(versions []Version, applies []server.ApplyRequest, upgrades []serve
 	}
 	folded := want(server.HistoryKindUpgrade)
 	if want(server.HistoryKindChange) {
+		for _, e := range members {
+			if e.Kind == "" {
+				return nil, errors.New("history: a membership entry could not be made")
+			}
+			out = append(out, e)
+		}
 		for _, g := range groups {
 			if folded && g.upgrade != "" {
 				continue
@@ -225,6 +242,17 @@ func changeEntries(changes []server.Change, owner map[string]string, applies []s
 		out = append(out, changeGroup{Entry: Entry{ID: first, At: g.at, Kind: server.HistoryKindChange, Item: item}, machine: g.machine, upgrade: g.upgrade})
 	}
 	return out, nil
+}
+
+// membershipEntry is the entry of a machine joining or leaving the
+// cluster; its Kind is empty when the entry could not be made.
+func membershipEntry(c server.Change) Entry {
+	e := server.HistoryChangeEntry{Kind: server.HistoryEntryChange, Id: c.Id, At: c.ObservedAt.UTC(), MachineId: c.MachineId, Paths: []server.HistoryPath{}, Membership: c.Membership}
+	var item server.HistoryEntry
+	if item.FromHistoryChangeEntry(e) != nil {
+		return Entry{}
+	}
+	return Entry{ID: c.Id, At: e.At, Kind: server.HistoryKindChange, Item: item}
 }
 
 func pathChange(k server.ChangeKind) server.HistoryPathChange {

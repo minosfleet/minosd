@@ -1275,6 +1275,46 @@ export interface DigestValue {
 export type ObservedValue = ClearValue | DigestValue;
 
 /**
+ * Whether a machine joined the cluster or left it. A later version may add a value.
+ */
+export type MembershipEvent = typeof MembershipEvent[keyof typeof MembershipEvent];
+
+
+export const MembershipEvent = {
+  MembershipJoined: 'joined',
+  MembershipLeft: 'left',
+} as const;
+
+export type MachineRole = typeof MachineRole[keyof typeof MachineRole];
+
+
+export const MachineRole = {
+  controlplane: 'controlplane',
+  worker: 'worker',
+} as const;
+
+/**
+ * A machine that joined the cluster or left it, as the hub saw it between two reports of the cluster's agent. Not recorded on the cluster's first report.
+ */
+export interface MachineMembership {
+  event: MembershipEvent;
+  /**
+     * The machine's host name then, as Machine gives it.
+     * @maxLength 253
+     */
+  hostname: string;
+  role: MachineRole;
+  /**
+     * The machine's Talos version then; absent when it was not read.
+     * @maxLength 64
+     */
+  talos?: string;
+  /** True when the machine joined on a Talos older than that of every other machine of the cluster then. */
+  olderTalos?: boolean;
+  [key: string]: unknown;
+}
+
+/**
  * A change of one configuration field on one machine, as the agent observed it. The hub's own history, like the audit log: a new hub starts it again from its first report and cannot read earlier changes back from the cluster.
  */
 export interface Change {
@@ -1291,6 +1331,11 @@ export interface Change {
   before?: ObservedValue;
   /** Absent when kind is removed. */
   after?: ObservedValue;
+  /**
+     * Present when the change is a machine joining the cluster (kind added) or leaving it (kind
+     * removed): path is then empty, and before and after are absent.
+     */
+  membership?: MachineMembership;
   [key: string]: unknown;
 }
 
@@ -1872,14 +1917,6 @@ export const IntentLayerRoleTargetKind = {
   IntentLayerTargetRole: 'role',
 } as const;
 
-export type MachineRole = typeof MachineRole[keyof typeof MachineRole];
-
-
-export const MachineRole = {
-  controlplane: 'controlplane',
-  worker: 'worker',
-} as const;
-
 /**
  * Reaches every machine of a role.
  */
@@ -2410,6 +2447,11 @@ export interface HistoryChangeEntry {
      * have.
      */
   throughMinosd: boolean;
+  /**
+     * Present when the entry is a machine joining the cluster or leaving it: paths is then empty and
+     * throughMinosd false.
+     */
+  membership?: MachineMembership;
   /**
      * The apply request that explains the change, when throughMinosd is true because of one.
      * @minLength 1
@@ -4316,6 +4358,9 @@ export const NotificationKind = {
   NotificationReconnected: 'reconnected',
   NotificationGoodbye: 'goodbye',
   upgradeHeld: 'upgradeHeld',
+  controlPlaneJoined: 'controlPlaneJoined',
+  controlPlaneLeft: 'controlPlaneLeft',
+  joinedOnOlderTalos: 'joinedOnOlderTalos',
 } as const;
 
 /**

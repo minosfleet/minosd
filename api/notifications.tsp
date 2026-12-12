@@ -40,6 +40,15 @@ enum NotificationKind {
    * (pausedFor drainHeld): it waits for a caller; upgradeRequestId says which. Once per pause.
    */
   upgradeHeld,
+
+  /** A control-plane machine joined the cluster: etcd's members may have changed. Once per machine and report. */
+  controlPlaneJoined,
+
+  /** A control-plane machine left the cluster: etcd's members may have changed. Once per machine and report. */
+  controlPlaneLeft,
+
+  /** A machine joined the cluster on a Talos older than that of every other machine. Once per machine and report. */
+  joinedOnOlderTalos,
 }
 
 /** How an apply request ended, in one word. */
