@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/attach"
@@ -264,6 +265,9 @@ func TestManageOnChecksTheWayBacksImage(t *testing.T) {
 // gets its own.
 func TestManageOffFileIsTheOwnersOnly(t *testing.T) {
 	t.Setenv(attach.StateHomeEnv, t.TempDir())
+	// No umask hides a mode the code asked for.
+	was := syscall.Umask(0)
+	t.Cleanup(func() { syscall.Umask(was) })
 	const id = "cl-7f7f7f7f7f7f7f7f7f7f7f7f"
 	first, err := writeManageOff(id, []byte("one\n"))
 	if err != nil {
