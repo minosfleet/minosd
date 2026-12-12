@@ -108,6 +108,20 @@ func e2eLabelIntent(t *testing.T, talos, value string) string {
 	return ""
 }
 
+// e2eAPIServerIntent is a flag of the API server, in the form of the
+// Talos line of a cluster first configured on that line.
+func e2eAPIServerIntent(t *testing.T, talos string) string {
+	t.Helper()
+	switch {
+	case strings.HasPrefix(talos, "v1.13."):
+		return "cluster:\n  apiServer:\n    extraArgs:\n      audit-log-maxage: \"7\"\n"
+	case strings.HasPrefix(talos, "v1.14."):
+		return "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\nextraArgs:\n  audit-log-maxage: \"7\"\n"
+	}
+	t.Fatalf("no API server intent of the apply phase is written for Talos %q", talos)
+	return ""
+}
+
 // e2eCutIntent cuts the machine of the hardware address off its /24.
 func e2eCutIntent(worker netip.Addr, mac string) string {
 	b := worker.As4()
@@ -739,6 +753,34 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			t.Errorf("the control plane's taint set again: %s", ar.State)
 		}
 		waitTainted("the control plane's taint set again", func(n int) bool { return n > 0 })
+	}
+
+	// 1c. A flag of the API server on the only control plane: the API
+	// server restarts under the try, the agent cannot renew its Lease and
+	// its term ends with the machine under the try. The next session takes
+	// the request over and keeps the change; nothing is canceled.
+	if cps := slices.DeleteFunc(slices.Clone(r.facts.Nodes), func(n Node) bool { return !n.ControlPlane }); len(cps) == 1 {
+		ar = request("an API server flag on the only control plane", setIntent(e2eAPIServerIntent(t, cp.Talos)))
+		if ar.State != client.ApplyDone {
+			t.Errorf("an API server flag on the only control plane: the request ended %s; want done.\nThe agent's log:\n%s", ar.State, r.agentLog())
+		}
+		if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyConfirmed {
+			t.Errorf("an API server flag on the only control plane: the control plane did not end confirmed: %+v", m)
+		} else {
+			lastStep("an API server flag on the only control plane", m, client.ApplyStepKept, client.ApplyStepDone, false)
+		}
+		if log := r.agentLog(); strings.Contains(log, "left to the next session, which takes it over") {
+			t.Logf("an API server flag on the only control plane: the run was taken over, as planned")
+		} else {
+			t.Logf("an API server flag on the only control plane: the agent kept its Lease through the restart; the takeover was not exercised")
+		}
+		now, err := machineConfigs(ctx, a, r.facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(now[cp.Address], []byte("audit-log-maxage")) {
+			t.Error("an API server flag on the only control plane: the control plane does not keep the flag")
+		}
 	}
 
 	// 2. The worker cut off. The agent's pod that holds the Lease runs off

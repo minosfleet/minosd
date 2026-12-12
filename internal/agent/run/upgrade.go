@@ -626,7 +626,7 @@ func (a *Agent) upgradeStep(ctx context.Context, woken bool) (wait time.Duration
 func (a *Agent) poll(ctx context.Context) (offer linkclient.ApplyOffer, ok bool, began time.Time, err error) {
 	start := time.Now()
 	err = a.call(func() (err error) {
-		offer, ok, err = a.cfg.Link.Poll(ctx, a.epoch, a.stream, a.upgradeRequests)
+		offer, ok, err = a.cfg.Link.Poll(ctx, a.epoch, a.stream, a.upgradeRequests, a.takesTakeover())
 		return err
 	})
 	began = start

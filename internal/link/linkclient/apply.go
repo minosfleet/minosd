@@ -39,6 +39,11 @@ type ApplyOffer struct {
 	// offer names them, at most maxAcknowledged: the agent reads them as
 	// words of its own list (livelist.Known).
 	Acknowledged []string
+	// Takeover says that the request ran in an earlier session, which is
+	// gone: Last is the last report of its machines the hub took, in the
+	// engine's words. Only Poll with takeover gives one.
+	Takeover bool
+	Last     []MachineStep
 	// Update, when not nil, is an agent update instead of an apply
 	// request: every other field is empty.
 	Update *UpdateOffer
@@ -169,19 +174,21 @@ var requestForm = regexp.MustCompile(`^ar-[0-9a-f]{24}$`)
 // ErrFenced: the session is not the active one. ErrUnimplemented: the hub
 // has no such call.
 func (c *Client) ApplyPoll(ctx context.Context, epoch uint64, stream string) (offer ApplyOffer, ok bool, err error) {
-	return c.Poll(ctx, epoch, stream, false)
+	return c.Poll(ctx, epoch, stream, false, false)
 }
 
 // Poll is ApplyPoll for an agent that says whether it runs upgrade
 // requests: with upgrades false an upgrade request or its resume is not an
 // answer the agent reads (ErrBadAnswer), as it is for an agent of a
-// version without them.
-func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades bool) (offer ApplyOffer, ok bool, err error) {
+// version without them. takeover says that the agent takes a running
+// request over (the session said apply_takeover); with takeover false an
+// offer that is a takeover is not an answer the agent reads.
+func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades, takeover bool) (offer ApplyOffer, ok bool, err error) {
 	if _, err := c.ready(); err != nil {
 		return ApplyOffer{}, false, err
 	}
 	ctx, try := newAttempt(ctx)
-	resp, err := c.link.ApplyPoll(ctx, connect.NewRequest(&linkv1alpha1.ApplyPollRequest{Epoch: epoch, Stream: stream}))
+	resp, err := c.link.ApplyPoll(ctx, connect.NewRequest(&linkv1alpha1.ApplyPollRequest{Epoch: epoch, Stream: stream, TakesTakeover: takeover}))
 	if err != nil {
 		return ApplyOffer{}, false, unimplemented(try, "apply poll", err)
 	}
@@ -197,16 +204,25 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		if !requestForm.MatchString(o.GetRequest()) || o.GetIntentVersion() == 0 || !digestForm.MatchString(o.GetIntentDigest()) || len(o.GetMachines()) != 0 || !batchForm(o) {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
+		last, ok := lastForm(o, takeover)
+		if !ok {
+			return ApplyOffer{}, false, ErrBadAnswer
+		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
-			BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()), Acknowledged: acknowledgedWords(o)}, true, nil
+			BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()), Acknowledged: acknowledgedWords(o),
+			Takeover: o.GetTakeover(), Last: last}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Chosen:
 		o := r.Chosen
 		if !requestForm.MatchString(o.GetRequest()) || o.GetIntentVersion() == 0 || !digestForm.MatchString(o.GetIntentDigest()) || !chosenForm(o.GetMachines()) || !batchForm(o) {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
+		last, ok := lastForm(o, takeover)
+		if !ok {
+			return ApplyOffer{}, false, ErrBadAnswer
+		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
 			Machines: append([]string(nil), o.GetMachines()...), BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()),
-			Acknowledged: acknowledgedWords(o)}, true, nil
+			Acknowledged: acknowledgedWords(o), Takeover: o.GetTakeover(), Last: last}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Update:
 		return updateOffer(r.Update)
 	case *linkv1alpha1.ApplyPollResponse_Upgrade:
@@ -219,6 +235,51 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		}
 	}
 	return ApplyOffer{}, false, ErrBadAnswer
+}
+
+// maxLast bounds the machines of a takeover's last report, as the hub
+// bounds a report.
+const maxLast = 1024
+
+// lastForm reads a takeover's last report. An offer that is no takeover
+// carries none; a takeover is read only by an agent that asked for one,
+// and each machine is named once by an address, with a state.
+func lastForm(o *linkv1alpha1.ApplyOffer, takeover bool) ([]MachineStep, bool) {
+	if !o.GetTakeover() {
+		return nil, len(o.GetLast()) == 0
+	}
+	if !takeover || len(o.GetLast()) > maxLast {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	out := make([]MachineStep, 0, len(o.GetLast()))
+	for _, m := range o.GetLast() {
+		addr, err := netip.ParseAddr(m.GetMachine())
+		if err != nil || addr.Zone() != "" || addr.String() != m.GetMachine() || seen[m.GetMachine()] || m.GetState() == "" {
+			return nil, false
+		}
+		seen[m.GetMachine()] = true
+		st := MachineStep{Machine: m.GetMachine(), ControlPlane: m.GetControlPlane(), State: m.GetState(), Reason: m.GetReason(),
+			Started: fromMicros(m.GetStartedMicros()), Ended: fromMicros(m.GetEndedMicros()), StepsLeftOut: int(m.GetStepsLeftOut())}
+		for _, ls := range m.GetSteps() {
+			step := ApplyLogStep{Step: ls.GetStep(), Outcome: ls.GetOutcome(), Reason: ls.GetReason(), At: fromMicros(ls.GetAtMicros()),
+				Gate: ls.GetGate(), GateMachine: ls.GetGateMachine(), Seconds: int(ls.GetSeconds()), PathsLeftOut: int(ls.GetPathsLeftOut())}
+			for _, p := range ls.GetPaths() {
+				step.Paths = append(step.Paths, ApplyLogPath{Document: p.GetDocument(), Path: p.GetPath()})
+			}
+			st.Steps = append(st.Steps, step)
+		}
+		out = append(out, st)
+	}
+	return out, true
+}
+
+// fromMicros is a time of the link's form; 0 is none.
+func fromMicros(us int64) time.Time {
+	if us <= 0 {
+		return time.Time{}
+	}
+	return time.UnixMicro(us)
 }
 
 func micros(t time.Time) int64 {

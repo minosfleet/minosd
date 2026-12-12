@@ -148,3 +148,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0140](0140-a-warning-is-of-the-paths-that-change.md) | A warning is of the paths that change | 2026-12-12 | accepted |
 | [0141](0141-every-kubernetes-version-is-listed.md) | Every Kubernetes version of a cluster is listed | 2026-12-12 | accepted |
 | [0142](0142-manage-on-writes-the-way-back.md) | manage on writes the way back | 2026-12-12 | accepted |
+| [0143](0143-apply-requests-are-taken-over.md) | Apply requests are taken over by the next session | 2026-12-12 | accepted |

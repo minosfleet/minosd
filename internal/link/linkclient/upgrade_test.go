@@ -138,7 +138,7 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			cl := clientOf(t, upgradeHub{resp: c.resp})
-			got, ok, err := cl.Poll(context.Background(), 1, "s1", true)
+			got, ok, err := cl.Poll(context.Background(), 1, "s1", true, false)
 			switch {
 			case c.bad && (!errors.Is(err, ErrBadAnswer) || ok):
 				t.Errorf("taken: %+v %v %v", got, ok, err)
@@ -158,30 +158,30 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 	named := offer(func(o *linkv1alpha1.UpgradeOffer) {
 		o.Schematic, o.SchematicOverride = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515", true
 	})
-	if got, ok, err := clientOf(t, upgradeHub{resp: named}).Poll(context.Background(), 1, "s1", true); err != nil || !ok || got.Upgrade == nil ||
+	if got, ok, err := clientOf(t, upgradeHub{resp: named}).Poll(context.Background(), 1, "s1", true, false); err != nil || !ok || got.Upgrade == nil ||
 		got.Upgrade.Schematic != "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515" || !got.Upgrade.SchematicOverride {
 		t.Errorf("the named schematic: %+v %v %v", got.Upgrade, ok, err)
 	}
-	if got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}).Poll(context.Background(), 1, "s1", true); err != nil || !ok ||
+	if got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}).Poll(context.Background(), 1, "s1", true, false); err != nil || !ok ||
 		got.Upgrade == nil || got.Upgrade.Schematic != "" || got.Upgrade.SchematicOverride {
 		t.Errorf("no schematic: %+v %v %v", got.Upgrade, ok, err)
 	}
 	resume := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: upgA}}}
 	cl := clientOf(t, upgradeHub{resp: resume})
-	if got, ok, err := cl.Poll(context.Background(), 1, "s1", true); err != nil || !ok || got.Resume == nil || got.Resume.Request != upgA || got.Upgrade != nil {
+	if got, ok, err := cl.Poll(context.Background(), 1, "s1", true, false); err != nil || !ok || got.Resume == nil || got.Resume.Request != upgA || got.Upgrade != nil {
 		t.Errorf("the resume: %+v %v %v", got, ok, err)
 	}
 	if got, ok, err := cl.ApplyPoll(context.Background(), 1, "s1"); !errors.Is(err, ErrBadAnswer) || ok {
 		t.Errorf("an agent that does not run upgrades read a resume: %+v %v %v", got, ok, err)
 	}
 	bad := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: "up-1"}}}
-	if got, ok, err := clientOf(t, upgradeHub{resp: bad}).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
+	if got, ok, err := clientOf(t, upgradeHub{resp: bad}).Poll(context.Background(), 1, "s1", true, false); !errors.Is(err, ErrBadAnswer) || ok {
 		t.Errorf("a resume out of form: %+v %v %v", got, ok, err)
 	}
 	// A resume names the step its pause waits before, in its form.
 	namedResume := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: upgA,
 		Next: &linkv1alpha1.UpgradeStep{Machine: "10.5.0.3", Part: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_CONTROL_PLANE_IMAGES}}}}
-	if got, ok, err := clientOf(t, upgradeHub{resp: namedResume}).Poll(context.Background(), 1, "s1", true); err != nil || !ok || got.Resume == nil ||
+	if got, ok, err := clientOf(t, upgradeHub{resp: namedResume}).Poll(context.Background(), 1, "s1", true, false); err != nil || !ok || got.Resume == nil ||
 		got.Resume.Next == nil || *got.Resume.Next != (UpgradeStep{Machine: "10.5.0.3", Part: StepImages}) {
 		t.Errorf("a resume naming its step: %+v %v %v", got.Resume, ok, err)
 	}
@@ -193,7 +193,7 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 		"an address zoned": {Machine: "fe80::1%eth0", Part: linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE},
 	} {
 		r := &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_UpgradeResume{UpgradeResume: &linkv1alpha1.UpgradeResume{Request: upgA, Next: n}}}
-		if got, ok, err := clientOf(t, upgradeHub{resp: r}).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
+		if got, ok, err := clientOf(t, upgradeHub{resp: r}).Poll(context.Background(), 1, "s1", true, false); !errors.Is(err, ErrBadAnswer) || ok {
 			t.Errorf("a resume naming a step of %s: %+v %v %v", name, got.Resume, ok, err)
 		}
 	}
@@ -206,7 +206,7 @@ func TestAnUpgradeOfferIsTakenOnlyInItsFormAndOnlyWhenAsked(t *testing.T) {
 		linkv1alpha1.UpgradePauses_UPGRADE_PAUSES_NONE:        PausesNone,
 		9: PausesUnsaid,
 	} {
-		got, ok, err := clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Pauses = p })}).Poll(context.Background(), 1, "s1", true)
+		got, ok, err := clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Pauses = p })}).Poll(context.Background(), 1, "s1", true, false)
 		if err != nil || !ok || got.Upgrade == nil || got.Upgrade.Pauses != want {
 			t.Errorf("pauses %v: %+v %v %v", p, got.Upgrade, ok, err)
 		}
@@ -227,7 +227,7 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 		edit(o)
 		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Upgrade{Upgrade: o}}
 	}
-	got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}).Poll(context.Background(), 1, "s1", true)
+	got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}).Poll(context.Background(), 1, "s1", true, false)
 	if err != nil || !ok || got.Upgrade == nil || !got.Upgrade.Resumed || !got.Upgrade.Takeover || len(got.Upgrade.Last) != 1 {
 		t.Fatalf("the takeover: %+v %v %v", got.Upgrade, ok, err)
 	}
@@ -239,7 +239,7 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 		return &linkv1alpha1.DrainHold{Namespace: "istio-system", Name: "istiod-1", Uid: "0000aaaa-0000-4000-8000-000000000001", Budgets: []string{"istiod"},
 			CurrentHealthy: 1, DesiredHealthy: 1, ExpectedPods: 1, Always: true, ControllerKind: "Deployment", ControllerName: "istiod"}
 	}
-	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Last[0].Holds = []*linkv1alpha1.DrainHold{hold()} })}).Poll(context.Background(), 1, "s1", true)
+	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Last[0].Holds = []*linkv1alpha1.DrainHold{hold()} })}).Poll(context.Background(), 1, "s1", true, false)
 	if err != nil || !ok || len(got.Upgrade.Last) != 1 || len(got.Upgrade.Last[0].Holds) != 1 {
 		t.Fatalf("a takeover with holds: %+v %v %v", got.Upgrade, ok, err)
 	}
@@ -247,7 +247,7 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 		t.Errorf("the hold: %+v", h)
 	}
 	// A takeover whose earlier session reported no machine: still one.
-	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Last, o.Resumed = nil, false })}).Poll(context.Background(), 1, "s1", true)
+	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Last, o.Resumed = nil, false })}).Poll(context.Background(), 1, "s1", true, false)
 	if err != nil || !ok || !got.Upgrade.Takeover || len(got.Upgrade.Last) != 0 {
 		t.Errorf("a takeover with no step: %+v %v %v", got.Upgrade, ok, err)
 	}
@@ -275,7 +275,7 @@ func TestATakeoverIsReadInItsForm(t *testing.T) {
 			m.Holds = []*linkv1alpha1.DrainHold{h}
 		}),
 	} {
-		if got, ok, err := clientOf(t, upgradeHub{resp: offer(e)}).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
+		if got, ok, err := clientOf(t, upgradeHub{resp: offer(e)}).Poll(context.Background(), 1, "s1", true, false); !errors.Is(err, ErrBadAnswer) || ok {
 			t.Errorf("%s: taken: %+v %v %v", name, got.Upgrade, ok, err)
 		}
 	}
@@ -349,11 +349,11 @@ func TestAKubernetesOfferIsTakenByABuildThatRunsThem(t *testing.T) {
 		edit(o)
 		return &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Upgrade{Upgrade: o}}
 	}
-	got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}, kube).Poll(context.Background(), 1, "s1", true)
+	got, ok, err := clientOf(t, upgradeHub{resp: offer(func(*linkv1alpha1.UpgradeOffer) {})}, kube).Poll(context.Background(), 1, "s1", true, false)
 	if err != nil || !ok || got.Upgrade == nil || !got.Upgrade.Kubernetes || got.Upgrade.ToVersion != "v1.37.3" {
 		t.Errorf("kind kubernetes: %+v %v %v", got.Upgrade, ok, err)
 	}
-	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS })}, kube).Poll(context.Background(), 1, "s1", true)
+	got, ok, err = clientOf(t, upgradeHub{resp: offer(func(o *linkv1alpha1.UpgradeOffer) { o.Kind = linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS })}, kube).Poll(context.Background(), 1, "s1", true, false)
 	if err != nil || !ok || got.Upgrade == nil || got.Upgrade.Kubernetes {
 		t.Errorf("kind talos: %+v %v %v", got.Upgrade, ok, err)
 	}
@@ -364,7 +364,7 @@ func TestAKubernetesOfferIsTakenByABuildThatRunsThem(t *testing.T) {
 		"an acknowledgement": func(o *linkv1alpha1.UpgradeOffer) { o.SchematicOverride = true },
 		"a kind not known":   func(o *linkv1alpha1.UpgradeOffer) { o.Kind = 7 },
 	} {
-		if got, ok, err := clientOf(t, upgradeHub{resp: offer(edit)}, kube).Poll(context.Background(), 1, "s1", true); !errors.Is(err, ErrBadAnswer) || ok {
+		if got, ok, err := clientOf(t, upgradeHub{resp: offer(edit)}, kube).Poll(context.Background(), 1, "s1", true, false); !errors.Is(err, ErrBadAnswer) || ok {
 			t.Errorf("%s: taken %+v %v %v", name, got.Upgrade, ok, err)
 		}
 	}

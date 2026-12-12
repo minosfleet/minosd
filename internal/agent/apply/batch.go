@@ -15,6 +15,10 @@ type Batch struct {
 	// run's, carried with its batch; none for a request that acknowledged
 	// none.
 	Acknowledged []livelist.Word
+	// Last, at a takeover, is the last report of the run of an earlier
+	// session the hub took: what it says ended is kept, what it shows
+	// applying is judged (adopt), the rest runs. None for a fresh request.
+	Last []MachineResult
 }
 
 // MaxBatch is the most machines of one batch, and the largest Count and

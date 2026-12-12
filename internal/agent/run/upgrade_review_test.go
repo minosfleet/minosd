@@ -62,7 +62,7 @@ func (h *hubLike) ReportUpgrade(_ context.Context, epoch uint64, _ string, p lin
 	return false, linkclient.PausesUnsaid, nil
 }
 
-func (h *hubLike) Poll(ctx context.Context, epoch uint64, stream string, upgrades bool) (linkclient.ApplyOffer, bool, error) {
+func (h *hubLike) Poll(ctx context.Context, epoch uint64, stream string, upgrades, takeover bool) (linkclient.ApplyOffer, bool, error) {
 	h.hmu.Lock()
 	if h.pollFenced {
 		if h.pollFencedAt.IsZero() {
@@ -72,7 +72,7 @@ func (h *hubLike) Poll(ctx context.Context, epoch uint64, stream string, upgrade
 		return linkclient.ApplyOffer{}, false, linkclient.ErrFenced
 	}
 	h.hmu.Unlock()
-	return h.scripted.Poll(ctx, epoch, stream, upgrades)
+	return h.scripted.Poll(ctx, epoch, stream, upgrades, takeover)
 }
 
 func canceledEnd() linkclient.UpgradeProgress {

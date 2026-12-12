@@ -381,6 +381,14 @@ message Session {
   // hub that does not say so refuses a chunk that holds one, and an agent
   // sends them only when told this in its session.
   bool pinned_pods = 15;
+
+  // The hub gives a running apply request whose session is gone to the
+  // next session that asks for it with takes_takeover (ApplyOffer.takeover,
+  // with the last report it took). An agent told this does not report the
+  // end of a run whose term ended before the run did: it sends nothing more
+  // to the cluster for it, and the next session takes the request over. An
+  // agent not told this reports such an end in its next session, as before.
+  bool apply_takeover = 16;
 }
 
 // A live session belongs to another stream. Nothing changed; the agent
@@ -738,6 +746,11 @@ message ApplyPollRequest {
   // The session the request is made in.
   uint64 epoch = 1;
   string stream = 2;
+  // The agent takes a running request over (ApplyOffer.takeover). Sent
+  // only in a session whose Session said apply_takeover. A hub gives a
+  // takeover only to a poll that says this; to any other, a request whose
+  // session is gone stays running until it is heard of or ends unheard.
+  bool takes_takeover = 3;
 }
 
 message ApplyPollResponse {
@@ -1025,6 +1038,16 @@ message ApplyOffer {
   // ignores it and refuses, as it always did, every path it does not apply
   // (fieldNotLive).
   repeated string acknowledged_warnings = 7;
+  // A takeover: the request ran in an earlier session, which is gone, and
+  // last is the last report of its machines the hub took. The agent keeps
+  // what last says ended (confirmed, or refused for no change), judges a
+  // machine last shows applying from what the machine holds now (a try of
+  // exactly this change still pending is taken up and judged with its
+  // gates; a try that went back is run again; anything else fails as
+  // overwritten, with nothing sent), and runs the rest. Given only to a
+  // poll that said takes_takeover.
+  bool takeover = 8;
+  repeated MachineStep last = 9;
 }
 
 // No request waits for the cluster.
