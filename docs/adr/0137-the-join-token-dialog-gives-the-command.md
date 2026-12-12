@@ -28,8 +28,8 @@ console could read all but the address, which only attach links carried.
   checks it as a link's image (0130): the release's signed observe agent,
   or the image the owner types with `--trust-agent-image`, which the
   console never gives. The check comes before the cluster is read.
-- A button saves the CA certificate as `hub-ca.pem`, into the directory
-  the commands run in; its whole SHA-256 fingerprint is shown as the hub
+- A button saves the CA certificate as `hub-ca.pem` to the browser's
+  downloads; the dialog says to move it where the commands run. Its whole SHA-256 fingerprint is shown as the hub
   logs it.
 - A value the hub did not give, or gave in a form a command cannot carry,
   stands as a placeholder.

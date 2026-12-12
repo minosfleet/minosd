@@ -1456,7 +1456,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	attachTo := func(clusterID, joinFile, out string) error {
 		started := time.Now()
 		args := []string{"attach", "--cluster-id", clusterID, "--hub-url", "https://" + hub.link,
-			"--hub-ca-file", hub.caFile, "--join-token-file", joinFile, "--agent-image", image, "--out", out, "--apply"}
+			"--hub-ca-file", hub.caFile, "--join-token-file", joinFile, "--agent-image", image, "--trust-agent-image", image, "--out", out, "--apply"}
 		if manageImage != "" {
 			args = append(args, "--agent-manage-image", manageImage)
 		}

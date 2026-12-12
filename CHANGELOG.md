@@ -53,6 +53,14 @@ Each release upgrades in place from the previous one. Every version has
   development build), or as the image the owner names with the new
   `--trust-agent-image`. A hub that serves
   another image stops attach before anything in the cluster changes.
+- `minosctl attach --apply` without a link checks `--agent-image` the
+  same way, before the cluster is read: the console's join token dialog
+  now gives that command with the hub's image in it. A dry run does not
+  check it.
+- The join token dialog gives the commands that use the token, each with
+  its own Copy: read the token without echo, attach, unset it; and saves
+  the hub's link CA certificate with its whole fingerprint. The link CA
+  read also gives the address agents dial.
 - `minosctl manage on` and `off` check the image they apply the same way,
   as the manage or the observe agent, before they read the cluster; an
   own build or a mirror goes in with `--trust-agent-image`.
@@ -84,8 +92,8 @@ list volumes and claims; until then the Checks step says the volumes
 were not read. A hub before this one is sent no pinned pods.
 An older agent refuses an intent that removes a label or taint, and
 changes nothing: update the agent before applying one.
-`minosctl attach --link` reads the agent image's signature from its
-registry: the owner's machine needs HTTPS to that registry, or, for an
+`minosctl attach --link`, and `attach --apply` without a link, read the
+agent image's signature from its registry: the owner's machine needs HTTPS to that registry, or, for an
 own build or a mirror without the signatures, `--trust-agent-image`.
 
 ## 0.2.0-alpha.11
