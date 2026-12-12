@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterAttachment from "../screens/ClusterAttachment";
+import { observeLine } from "./AgentUpdate";
 import { digest, repository, rollbackCommand, shortImage, updatable } from "../lib/agentupdate";
 import type { AgentUpdate } from "../api/gen/minosd.schemas";
 
@@ -19,6 +20,7 @@ const REPO = "registry.example.test/minosd/minosd-agent-manage";
 const OLD = `${REPO}:v0.1.0@sha256:${"a".repeat(64)}`;
 const NEW = `${REPO}:v0.2.0@sha256:${"b".repeat(64)}`;
 const OTHER = `registry.example.test/else/agent:v1@sha256:${"c".repeat(64)}`;
+const OBSERVE = `registry.example.test/minosd/minosd-agent:v0.2.0@sha256:${"d".repeat(64)}`;
 
 const base = {
   id: "cl-a",
@@ -62,7 +64,7 @@ function hub() {
         case `${api}/clusters/cl-a`:
           return json(200, cluster);
         case `${api}/agent-images`:
-          return json(200, { agentManageImage: NEW, ...(olderSettings ? { olderSettings } : {}) });
+          return json(200, { agentImage: OBSERVE, agentManageImage: NEW, ...(olderSettings ? { olderSettings } : {}) });
         case `${api}/clusters/cl-a/agent-updates`:
           return json(200, { items: updates });
       }
@@ -215,6 +217,27 @@ describe("the Attachment tab", () => {
     show();
     expect(await screen.findByText("Attach again with the new image.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+  });
+
+  it("offers an observe agent on the hub's own image nothing (night test, n2)", async () => {
+    cluster = { ...base, attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, agentImage: OBSERVE } };
+    hub();
+    show();
+    expect(await screen.findByText("Runs the hub's image.")).toBeTruthy();
+    expect(screen.queryByText(/Attach again/)).toBeNull();
+  });
+
+  it("says an observe agent's update by case", () => {
+    const older = `registry.example.test/minosd/minosd-agent:v0.1.0@sha256:${"e".repeat(64)}`;
+    expect(observeLine(OBSERVE, OBSERVE, true)).toBe("Runs the hub's image.");
+    expect(observeLine(older, OBSERVE, true)).toBe("The hub has minosd-agent:v0.2.0. Attach again with the new image.");
+    expect(observeLine(OTHER, OBSERVE, true)).toBe("Runs an image of another repository: attach again to take the hub's.");
+    expect(observeLine(undefined, OBSERVE, true)).toBe("Attach again with the new image.");
+    expect(observeLine(undefined, OBSERVE, false)).toBe("—");
+    expect(observeLine(OBSERVE, undefined, true)).toBe("The hub has no agent image.");
+    // Without digests, by the whole reference.
+    expect(observeLine("r/minosd-agent:v1", "r/minosd-agent:v1", true)).toBe("Runs the hub's image.");
+    expect(observeLine("r/minosd-agent:v1", "r/minosd-agent:v2", true)).toBe("Attach again with the new image.");
   });
 
   it("says a setting of the hub that names an older release, in either mode, and nothing when there is none", async () => {
