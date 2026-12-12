@@ -390,33 +390,30 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			body.WorkersAtOnce = &w
 			atOnce = ""
 		}
-		// The warnings the version carries on the cluster's lines: a
-		// request without them is refused naming them, as the console
-		// would be, and is then made acknowledging them.
-		var cur client.ClusterIntent
-		if code := hub.call(http.MethodGet, base+"/intent", nil, nil, &cur); code != http.StatusOK {
-			t.Fatalf("%s: reading the intent: %d", what, code)
-		}
-		var need []client.ApplyWarning
-		if cur.ApplyWarnings != nil {
-			for _, l := range *cur.ApplyWarnings {
-				for _, w := range l.Warnings {
-					if !slices.Contains(need, w) {
-						need = append(need, w)
-					}
-				}
+		// The warnings the request must acknowledge, of the paths that
+		// change on its machines: a request without them is refused
+		// naming them, as the console sees it, and is then made
+		// acknowledging them; a request that needs none is made at once.
+		var first json.RawMessage
+		switch code := hub.callWith(http.MethodPost, base+"/apply-requests", body, &first); code {
+		case http.StatusCreated:
+			if err := json.Unmarshal(first, &ar); err != nil {
+				t.Fatal(err)
 			}
-		}
-		if len(need) > 0 {
+		case http.StatusConflict:
 			var refused client.ApplyProblem
-			if code := hub.callWith(http.MethodPost, base+"/apply-requests", body, &refused); code != http.StatusConflict || refused.Conflict != client.ApplyConflictWarningsNotAcknowledged ||
-				refused.Warnings == nil || len(*refused.Warnings) != len(need) {
-				t.Fatalf("%s: a request that acknowledges nothing of %v: %d %q %v", what, need, code, refused.Conflict, refused.Warnings)
+			if err := json.Unmarshal(first, &refused); err != nil {
+				t.Fatal(err)
 			}
-			body.AcknowledgedWarnings = &need
-			t.Logf("%s: the version warns %v; acknowledged", what, need)
-		}
-		if code := hub.call(http.MethodPost, base+"/apply-requests", nil, body, &ar); code != http.StatusCreated {
+			if refused.Conflict != client.ApplyConflictWarningsNotAcknowledged || refused.Warnings == nil || len(*refused.Warnings) == 0 {
+				t.Fatalf("%s: the request is refused: %q %v", what, refused.Conflict, refused.Warnings)
+			}
+			body.AcknowledgedWarnings = refused.Warnings
+			t.Logf("%s: the version warns %v; acknowledged", what, *refused.Warnings)
+			if code := hub.call(http.MethodPost, base+"/apply-requests", nil, body, &ar); code != http.StatusCreated {
+				t.Fatalf("%s: the request: %d\n%s", what, code, hub.logTail())
+			}
+		default:
 			t.Fatalf("%s: the request: %d\n%s", what, code, hub.logTail())
 		}
 		asked := time.Now()
