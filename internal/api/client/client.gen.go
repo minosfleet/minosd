@@ -5430,7 +5430,8 @@ type MachineUpgradeProgress struct {
 	// drain (state draining) the agent then gives back the cordon it made. Either way the machine
 	// stops, held, and the request pauses on it once the other machines of its batch end their step,
 	// unless one of them failed. Absent otherwise (also where the request cannot pause, a machine
-	// keeping a cordon not the request's), and from an agent of an earlier release.
+	// keeping a cordon not the request's: withdrawn during the wait when that becomes so), and from
+	// an agent of an earlier release.
 	HeldUntil *time.Time `json:"heldUntil,omitempty"`
 
 	// Holds The pods of the machine's node whose eviction a disruption budget refuses, as the agent read
