@@ -142,3 +142,4 @@ earlier one's final "Later" paragraph and in the status below.
 | [0134](0134-one-manifest-takes-the-manage-mode-back.md) | One manifest takes the manage mode back | 2026-12-11 | accepted |
 | [0135](0135-a-held-drain-shows-what-it-waits-for.md) | A held drain shows what it waits for | 2026-12-12 | accepted |
 | [0136](0136-a-mixed-control-plane-is-said.md) | A mixed control plane is said | 2026-12-12 | accepted |
+| [0137](0137-the-join-token-dialog-gives-the-command.md) | The join token dialog gives the command | 2026-12-12 | accepted |

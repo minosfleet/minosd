@@ -16,7 +16,8 @@ import (
 // given is not one plain CA certificate. It names nothing of the bytes.
 var errLinkCANotPlain = errors.New("link CA read: what this hub holds as its link CA certificate is not exactly one plain CA certificate, so it is not served")
 
-// GetLinkCA reads the certificate of the hub's link CA and its fingerprint.
+// GetLinkCA reads the certificate of the hub's link CA, its fingerprint and
+// the address agents dial.
 // The answer is built from the parsed certificate alone, never from the bytes
 // as they were given, and anything in them besides one plain CA certificate
 // refuses the read: a key that came with them can never be served.
@@ -33,10 +34,16 @@ func (s *Server) GetLinkCA(ctx context.Context, _ server.GetLinkCARequestObject)
 		return nil, err
 	}
 	sum := sha256.Sum256(cert.Raw)
-	return server.GetLinkCA200JSONResponse(server.LinkCA{
+	out := server.LinkCA{
 		Authority:   string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})),
 		Fingerprint: hex.EncodeToString(sum[:]),
-	}), nil
+	}
+	// The address agents dial, as attach links carry it: public, as the
+	// certificate is, and what an attach by join token needs besides.
+	if s.attach.LinkURL != "" {
+		out.Address = &s.attach.LinkURL
+	}
+	return server.GetLinkCA200JSONResponse(out), nil
 }
 
 // OneCACertificate returns the one CA certificate data holds in PEM. It

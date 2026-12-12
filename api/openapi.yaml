@@ -10507,6 +10507,13 @@ components:
           description: |-
             The SHA-256 of the certificate's DER bytes in lowercase hexadecimal: the fingerprint the hub
             logs at start, to compare by eye.
+        address:
+          type: string
+          maxLength: 2048
+          description: |-
+            The address agents dial to reach the hub's link, https://host:port: the hub's
+            `link-public-address`, the value `minosctl attach --hub-url` takes. Absent when the hub was not
+            given it.
       unevaluatedProperties:
         not: {}
       description: |-

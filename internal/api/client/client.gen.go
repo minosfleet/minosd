@@ -5248,6 +5248,11 @@ type Labels map[string]LabelValue
 // LinkCA The certificate of the hub's link CA: the authority agents check the hub's link address against.
 // It is public; the CA's key is never part of it.
 type LinkCA struct {
+	// Address The address agents dial to reach the hub's link, https://host:port: the hub's
+	// `link-public-address`, the value `minosctl attach --hub-url` takes. Absent when the hub was not
+	// given it.
+	Address *string `json:"address,omitempty"`
+
 	// Authority The CA certificate in PEM, one `CERTIFICATE` block: the file `minosctl attach --hub-ca-file`
 	// takes. (Named so that the contract's lint, which refuses fields named like secrets or
 	// certificates in reads, needs no exception for a public value.)
