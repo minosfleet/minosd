@@ -62,3 +62,38 @@ func TestADrainWhoseBudgetReadFailsSaysNothingYet(t *testing.T) {
 		t.Errorf("a drain whose budgets cannot be read: %v, said %d times", err, said)
 	}
 }
+
+// After a failed budget reading the next one waits sayBackoff rounds.
+func TestADrainWaitsRoundsAfterAFailedBudgetRead(t *testing.T) {
+	const on = "worker-1"
+	sts := ctrl("StatefulSet", "apps/v1", "kv")
+	kv1 := ready(pod("kv", "kv-1", on, sts))
+	kv1.Labels = map[string]string{"app": "kv"}
+	c := newCluster(t, node(on, "10.0.1.11", true), pdb("kv", "kv", map[string]string{"app": "kv"}, 0, 2, 2, 3), kv1)
+	c.budget["kv/kv-1"] = true
+	lists := 0
+	c.PrependReactor("list", "poddisruptionbudgets", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if lists++; lists == 1 {
+			return true, nil, errors.New("no budgets " + marker)
+		}
+		return false, nil, nil
+	})
+	n := newNodes(t, c)
+	rounds, saidAt := 0, 0
+	n.cfg.Sleep = func(ctx context.Context, _ time.Duration) error {
+		if rounds++; rounds == 20 {
+			c.budget["kv/kv-1"] = false
+		}
+		return ctx.Err()
+	}
+	if err := n.Drain(context.Background(), machine, time.Minute, nil, func(h []upgrade.Hold) {
+		if len(h) > 0 && saidAt == 0 {
+			saidAt = rounds + 1
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if saidAt < 1+sayBackoff+1 || lists != 2 {
+		t.Errorf("said at round %d after %d budget listings; the first failed at round 1", saidAt, lists)
+	}
+}

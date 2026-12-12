@@ -489,6 +489,21 @@ func (r *run) holding() *entry {
 	return nil
 }
 
+// keepsACordon says that a machine of the run keeps a cordon that is not
+// the run's to give back (cordonKept, nodeReplaced): the run cannot pause
+// then (holding), so a wait for holds ends drainBlocked and no bound of
+// it is said.
+func (r *run) keepsACordon() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, en := range r.entries {
+		if en.kept != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // waitsForAPIServers says that en's API server was moved in kubeFirst's
 // first pass and that it waits for its second.
 func (r *run) waitsForAPIServers(en *entry) bool {
@@ -1001,7 +1016,7 @@ func (r *run) drain(ctx context.Context, en *entry) bool {
 	// that the wait shows what it waits for and until when.
 	said := false
 	var sayHeld func([]Hold)
-	if r.req.DrainHolds && en.kept == "" {
+	if r.req.DrainHolds && !r.keepsACordon() {
 		// Only a drain whose bound pauses the run on its holds says them
 		// (heldAfterCordon): a kept cordon ends the machine drainBlocked,
 		// and a run that does not pause on held drains reads no budget.

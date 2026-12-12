@@ -474,8 +474,8 @@ func (n *Nodes) Drain(ctx context.Context, m upgrade.Machine, timeout time.Durat
 
 // say gives held the pods budgets refuse now, read from the budgets as
 // the bound reads them, when that set of pods changed since it last said
-// one (nil once none is refused). A reading that fails says nothing: the
-// next round tries again.
+// one (nil once none is refused). A reading that fails says nothing, and the
+// next reading waits sayBackoff rounds.
 func (d *drain) say(ctx context.Context, held func([]upgrade.Hold)) {
 	if held == nil {
 		return
