@@ -31,7 +31,7 @@ describe("the editor's line", () => {
     );
     const line = screen.getByRole("status").textContent ?? "";
     expect(line).toContain("never changes v1alpha1 · machine.env.A: Talos 1.13 takes it only with a reboot");
-    expect(line).toContain("Nor 1 other path, each for its own reason.");
+    expect(line).toContain("It never changes 1 other path either, each for its own reason.");
     expect(line).not.toContain("authorities");
   });
 });
