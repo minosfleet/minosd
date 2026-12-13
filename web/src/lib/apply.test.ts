@@ -86,13 +86,13 @@ describe("the words of applying", () => {
 
   it("says how long a machine has been under its try, never how long is left, and how long a request took", () => {
     const start = "2026-11-26T09:32:24Z";
-    // The window is 2 min, or 5 when the change restarts a control-plane pod: the console cannot know which, so it counts up.
+    // The window is 2.5 min, or 5 when the change restarts a control-plane pod: the console cannot know which, so it counts up.
     expect(underFor(start, Date.parse("2026-11-26T09:35:42Z"))).toBe(198);
     expect(clock(198)).toBe("3:18");
     expect(underFor(start, Date.parse("2026-11-26T09:30:00Z"))).toBe(0);
     expect(underFor(undefined, 0)).toBe(0);
     expect(underFor("not a time", 0)).toBe(0);
-    expect(WINDOW).toBe("2 min, or 5 when a control-plane pod restarts");
+    expect(WINDOW).toBe("2.5 min, or 5 when a control-plane pod restarts");
     expect(machineWhy("rolledBack", "gatesFailed")).not.toContain("2 min");
     expect(machineWhy("rolledBack", "windowExpired")).not.toContain("2 min");
     expect(hms("2026-11-26T09:32:24.5+01:00")).toBe("08:32:24");
