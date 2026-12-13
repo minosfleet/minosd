@@ -7,7 +7,7 @@
 // space, markup included. The attach inventory that docs/attach.md carries
 // between its generated markers is not counted: its size follows the code.
 //
-// ADRs are held to adrCap, whatever their number.
+// ADRs are held to ADRCap, whatever their number.
 package docwords
 
 import (

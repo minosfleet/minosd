@@ -17,8 +17,9 @@
 #                      make release-reproducible
 #
 # make check-contract (the API contract, the lint of the workflows, the
-# links of the docs, the chart, this table's test) runs on every change and
-# is not listed here.
+# links and word caps of the docs, the chart, this table's test, the test of
+# tools/go-shard.sh, the release's references) runs on every change and is
+# not listed here.
 #
 # The rows below are tried in order and the first that matches a path
 # decides for it. Skipping is only for what is certainly untouched: a path

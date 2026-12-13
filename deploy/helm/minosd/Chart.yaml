@@ -2,8 +2,8 @@ apiVersion: v2
 name: minosd
 description: The minosd hub for Talos Linux clusters, as one Deployment of the minosd binary
 type: application
-# Nothing is released yet. The chart and the image are versioned together
-# from the first release on.
+# A placeholder: a release packages the chart with its own version, the
+# same for the chart and the image (build/release/images.sh).
 version: 0.0.0-dev
 appVersion: "0.0.0-dev"
 # The preStop hook is a sleep action of the kubelet (the image has no

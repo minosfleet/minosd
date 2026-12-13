@@ -10,8 +10,8 @@
 // error.
 //
 // The hub's link listener (package link) is its caller: it loads the CA,
-// serves with a certificate from IssueServer and asks VerifyAgent on every
-// request. Nothing calls SignAgent yet: the join comes with enrolment.
+// serves with a certificate from IssueServer, asks VerifyAgent on every
+// request, and calls SignAgent at an agent's enrolment and at its renewal.
 package pki
 
 import (

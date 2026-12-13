@@ -1,11 +1,11 @@
 // Command minosctl is the command-line client of minosd.
 //
-// In this version it has the two commands that work on a cluster with the
-// owner's own files, and need no hub: attach and detach; login, which signs
-// a person in to a hub; whoami, which asks a hub who a token is; token,
-// which manages the tokens a hub issued; and intent, which formats or
+// It has the commands that work on a cluster with the owner's own files:
+// attach, detach and manage, which switches the agent's mode; login, which
+// signs a person in to a hub; whoami, which asks a hub who a token is;
+// token, which manages the tokens a hub issued; intent, which formats or
 // rewrites a file of patches through a hub; link-ca, which saves the hub's
-// link CA certificate.
+// link CA certificate; and version.
 package main
 
 import (

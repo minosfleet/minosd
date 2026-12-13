@@ -29,7 +29,8 @@
 #   make ci-changes-test
 #                      the table test of tools/ci-changes.sh, which says which
 #                      groups of check a change needs
-#   make check         all of the above, except api-gen and test, in five groups
+#   make check         all of the above, except api-gen and the test targets
+#                      that say "not part of check", in five groups
 #                      that CI runs as parallel jobs (see below): check-contract,
 #                      check-go, check-stores, check-web, check-hub; each runs
 #                      alone too
@@ -164,8 +165,9 @@ endef
 # needs (check-contract runs on every change):
 #
 #   check-contract  the API contract and its gates, the lint of the workflows,
-#                   the links of the docs, the chart, the table of
-#                   tools/ci-changes.sh
+#                   the links and word caps of the docs, the chart, the
+#                   tables of tools/ci-changes.sh and tools/go-shard.sh, the
+#                   release's references
 #   check-go        check-go-static and check-go-tests:
 #     check-go-static   format, vet, the generated store and protocol code,
 #                       the allow-list, govulncheck
@@ -693,7 +695,8 @@ auth-keycloak-test:
 #                            with its message, that every pod is "restricted",
 #                            and what given values render, NOTES.txt included
 #                            (build/chart/render-test.sh)
-#   make chart-test-stand    install the chart on the stand minosd-stand2 in a
+#   make chart-test-stand    install the chart on a stand (STAND, minosd-stand2
+#                            by default) in a
 #                            namespace that enforces "restricted", wait for
 #                            /readyz, uninstall, check that nothing is left (needs
 #                            Docker and the stand; not part of make check)
@@ -710,11 +713,13 @@ auth-keycloak-test:
 #   make image-reproducible  build the image twice, the second time with an empty
 #                            Go build cache, and fail when the digests differ
 #   make agent-image-build   build the image of cmd/minosd-agent the same way
-#   make agent-manage-image-build  the agent's manage-mode image: the same command
-#                            built with the tag manage, which adds the apply engine
 #                            into tmp/_image/agent-oci and check it: one static
 #                            binary for each platform, run as the user 65532,
 #                            and no shell; nothing is pushed
+#   make agent-manage-image-build  the agent's manage-mode image: the same command
+#                            built with the tag manage, which adds the apply
+#                            engine, into tmp/_image/agent-manage-oci, checked
+#                            the same way
 #   make agent-image-reproducible  build the agent's image twice and fail when
 #                            the digests differ
 
@@ -1535,7 +1540,7 @@ stand-e2e-apply:
 # mid-run (the next pod takes the run over), then every machine upgraded,
 # the control plane first with the Lease's holder on it (the run is handed
 # to the standby on the worker). Each machine reboots twice: the stand's
-# disks grow (environments.md). About 70 minutes more than stand-e2e.
+# disks grow. About 70 minutes more than stand-e2e.
 stand-e2e-upgrade:
 	$(MAKE) stand-e2e E2E_UPGRADE=1 E2E_MINUTES=130
 
@@ -1624,9 +1629,10 @@ stand-e2e: $(TALOSCTL_113) $(TALOSCTL_114) build agent-image-build $(if $(E2E_AP
 # Releases: the binaries, archives, checksums and SBOMs, built by goreleaser
 # (build/release/goreleaser.yaml).
 #
-#   make release-snapshot      build minosd, minosctl and
-#                              minosd-agent for linux/amd64, linux/arm64 and
-#                              darwin/arm64 (the agent for Linux only) into
+#   make release-snapshot      build minosd, minosctl, minosd-agent and
+#                              minosd-agent-manage for linux/amd64,
+#                              linux/arm64 and darwin/arm64 (the agents for
+#                              Linux only) into
 #                              dist/, with checksums and SBOMs; no tag needed,
 #                              nothing signed, nothing published. The
 #                              interface is built first and embedded in

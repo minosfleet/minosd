@@ -33,7 +33,7 @@ const DefaultKubernetesReleaseURL = "https://dl.k8s.io/release"
 const MaxMarkerBytes = 64
 
 // maxMarkers bounds the minors a Release holds at once: a cluster asks for
-// two, and every cluster of a fleet for neighbouring ones.
+// MinorsAhead+1, and every cluster of a fleet for neighbouring ones.
 const maxMarkers = 32
 
 // ErrNoKubernetesList says that the source has no list of Kubernetes

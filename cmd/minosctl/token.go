@@ -60,7 +60,7 @@ func runToken(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	return 2
 }
 
-// parse parses the flags of a token command; done is set when it is to
+// parseTokenFlags parses the flags of a token command; done is set when it is to
 // exit with code.
 func parseTokenFlags(fs *flag.FlagSet, args []string) (code int, done bool) {
 	if err := fs.Parse(args); err != nil {
