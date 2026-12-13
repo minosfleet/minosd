@@ -32,6 +32,12 @@ Each release upgrades in place from the previous one. Every version has
   an argument Talos itself does not apply, a field Talos 1.13 takes only
   with a reboot (`machine.files`, `machine.env`), or an argument name
   Talos does not use. Before, every such path was given the first reason.
+- A path the manage mode does not apply is named with the rule that keeps
+  it out, in the editor and in the Apply dialog: the cluster's keys,
+  identity, access and network; an argument Talos sets itself; a field
+  Talos 1.13 takes only with a reboot (`machine.files`, `machine.env` and
+  the others it cannot change live); or an argument name Talos does not
+  use. Before, every such path was given the keys reason.
   The API adds `notAppliedFor` to each path of the apply warnings.
 - `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
   the way back with one kubectl apply, and prints the command; the

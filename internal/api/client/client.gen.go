@@ -3344,8 +3344,8 @@ type ApplyProblem struct {
 }
 
 // ApplyRefusal The rule that keeps a path from being applied: clusterKeys (the cluster's authorities, keys,
-// identity or access, changed only with talosctl), talosDenies (Talos does not apply it to a
-// running machine), needsReboot (Talos 1.13 takes it only with a reboot; the manage mode applies
+// identity, access or network, changed only with talosctl), talosDenies (an argument Talos sets
+// itself or refuses to take), needsReboot (Talos 1.13 takes it only with a reboot; the manage mode applies
 // without one), argumentName (an argument's name of characters Talos does not use). Clients must
 // accept values not listed here.
 type ApplyRefusal string

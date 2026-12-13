@@ -721,7 +721,7 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused))
 			return nil
 		case len(notApplied) > 0:
-			p := applyProblem("the intent changes paths the manage mode never changes on these machines (the cluster's authorities, keys or identity): change them with talosctl, or take them out of the intent", server.ApplyConflictIntentNotApplied)
+			p := applyProblem("the intent changes paths the manage mode never changes on these machines: notApplied names each with notAppliedFor, the rule that keeps it out; take them out of the intent", server.ApplyConflictIntentNotApplied)
 			p.NotApplied = &notApplied
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(p)
 			return nil

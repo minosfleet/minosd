@@ -86,13 +86,16 @@ export { where as warningPath };
 export function notAppliedWhy(p: ApplyWarningPath): string {
   switch (p.notAppliedFor) {
     case "talosDenies":
-      return "Talos does not apply it to a running machine.";
+      return "Talos sets this argument itself and takes no other value.";
     case "needsReboot":
       return "Talos 1.13 takes it only with a reboot, and the manage mode applies without one: set it with talosctl.";
     case "argumentName":
       return "Not an argument name Talos uses.";
     case "clusterKeys":
+    case undefined:
+      // A hub before the rule was named gave only this one.
+      return "The cluster's authorities, keys, identity, access and network change only with talosctl.";
     default:
-      return "The cluster's authorities, keys, identity and access change only with talosctl.";
+      return "The manage mode does not apply it.";
   }
 }

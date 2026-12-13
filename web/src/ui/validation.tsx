@@ -38,7 +38,7 @@ function VStat({ v }: { v: Validation }) {
     v.state !== "done"
       ? ""
       : v.result.neverApplied && v.result.firstNeverApplied
-        ? ` The manage mode never changes ${warningPath(v.result.firstNeverApplied)}${v.result.neverApplied > 1 ? ` or ${plural(v.result.neverApplied - 1, "other path")}` : ""}: ${notAppliedWhy(v.result.firstNeverApplied)}`
+        ? ` The manage mode never changes ${warningPath(v.result.firstNeverApplied)}: ${notAppliedWhy(v.result.firstNeverApplied)}${v.result.neverApplied > 1 ? ` Nor ${plural(v.result.neverApplied - 1, "other path")}, each for its own reason.` : ""}`
         : v.result.applyWarnings.length
           ? ` Applying it warns: ${v.result.applyWarnings.join(", ")}.`
           : "";

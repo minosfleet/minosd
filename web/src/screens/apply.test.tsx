@@ -273,7 +273,7 @@ describe("applying the intent", () => {
     await screen.findByText("The manage mode never changes 2 paths of version 4");
     const files = screen.getByText("v1alpha1 · machine.files").closest("li");
     expect(files?.textContent).toContain("Talos 1.13 takes it only with a reboot");
-    expect(screen.getByText("v1alpha1 · cluster.clusterName").closest("li")?.textContent).toContain("authorities, keys, identity and access");
+    expect(screen.getByText("v1alpha1 · cluster.clusterName").closest("li")?.textContent).toContain("authorities, keys, identity, access and network");
   });
 
   it("reads the warnings from the hub's refusal when the read had none, then applies with them", async () => {

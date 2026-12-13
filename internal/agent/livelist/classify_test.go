@@ -317,3 +317,25 @@ func TestARefusalNamesItsRule(t *testing.T) {
 		}
 	}
 }
+
+// Where two rules hold a path, the label the person reads is the truer one.
+func TestARefusalOfTwoRulesNamesTheFirst(t *testing.T) {
+	l13, _ := Named("1.13")
+	l14, _ := Named("1.14")
+	for _, c := range []struct {
+		line Line
+		kind string
+		path []string
+		want Refusal
+	}{
+		{l13, legacy, p("machine", "token"), RefusedKeys},
+		{l14, "KubeAPIServerConfig", p("extraArgs", "etcd-servers"), RefusedByTalos},
+		{l14, legacy, p("cluster", "apiServer", "extraArgs", "bind-address"), RefusedKeys},
+		{l14, legacy, p("cluster", "etcd", "extraArgs", "feature-gates"), RefusedByTalos},
+		{l14, legacy, p("cluster", "etcd", "ca"), RefusedKeys},
+	} {
+		if got := c.line.Classify(c.kind, c.path); got.Why != c.want {
+			t.Errorf("%s %v: %q, want %q", c.kind, c.path, got.Why, c.want)
+		}
+	}
+}
