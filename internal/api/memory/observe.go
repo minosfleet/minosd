@@ -13,9 +13,8 @@ import (
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
 
-// The agent link does not exist yet. UseJoinToken and Observe stand in for
-// it: they are what the agent gateway will call, and the conformance tests
-// call them directly.
+// This server has no agent link. UseJoinToken and Observe stand in for it:
+// tests and the development server call them directly.
 
 // ErrJoinTokenRefused is returned for a join token that is unknown, used,
 // expired or revoked, or whose cluster is gone. They are not told apart, so

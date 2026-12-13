@@ -1,8 +1,9 @@
 // Package memory is an in-memory implementation of the minosd API
 // (api/openapi.yaml). It keeps everything in maps, checks no credential and
-// loses everything when the process ends: it exists so that the contract can
-// be exercised end to end through the generated client before the store and
-// sign-in exist. Observe and UseJoinToken stand in for the agent link.
+// loses everything when the process ends: it lets the contract be exercised
+// end to end through the generated client without the hub's store and
+// sign-in, for the conformance tests, client tests and the interface's
+// development server. Observe and UseJoinToken stand in for the agent link.
 package memory
 
 import (
@@ -87,10 +88,11 @@ type Server struct {
 	// a named schematic (SetAgentUpgrades; not SetAgentUpgradesNoSchematic).
 	agentSchematic map[string]bool
 	// agentKubernetes are the clusters whose agent also said that it runs
-	// upgrades of Kubernetes (SetAgentUpgradesKubernetes only).
+	// upgrades of Kubernetes (SetAgentUpgradesKubernetes and
+	// SetAgentUpgradesSteps).
 	agentKubernetes map[string]bool
 	// agentSteps are the clusters whose agent also said that it runs
-	// upgrade requests in steps.
+	// upgrade requests in steps (SetAgentUpgradesSteps).
 	agentSteps map[string]bool
 	// talosVersions is the list of Talos versions the upgrade targets
 	// offer: TalosVersions, fixed.

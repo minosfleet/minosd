@@ -522,8 +522,7 @@ func (s *Server) DeleteRoleBinding(_ context.Context, req server.DeleteRoleBindi
 
 // CreateToken issues a token. Its secret value is in this response only; the
 // server keeps its hash. Nothing authenticates with it here: sign-in and the
-// check that a token grants no more than its creator holds come with the
-// real server.
+// check that a token grants no more than its creator holds are the hub's.
 func (s *Server) CreateToken(_ context.Context, req server.CreateTokenRequestObject) (server.CreateTokenResponseObject, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -653,7 +652,8 @@ func (s *Server) GetMe(context.Context, server.GetMeRequestObject) (server.GetMe
 		UserId: "us-" + Developer,
 		Person: &server.CallerPerson{Issuer: "https://in-memory.invalid", Subject: Developer, DisplayName: ptr("Developer"), Groups: []string{}},
 		Grants: []server.Grant{{Role: server.Admin, Scope: server.ScopeFleet, ClusterIds: []string{}}},
-		// A fixed time, so that two reads give the same answer.
+		// A time fixed when the server is made, so that two reads give the
+		// same answer.
 		ExpiresAt: s.started.Add(24 * time.Hour),
 	}, nil
 }
@@ -663,7 +663,7 @@ func (s *Server) GetMe(context.Context, server.GetMeRequestObject) (server.GetMe
 
 // Audit appends an entry for a call that changed something or tried to. The
 // HTTP layer reports only calls whose credential was accepted, with bounded
-// strings. The actor is anonymous: there is no sign-in yet.
+// strings. The actor is anonymous: this server has no sign-in.
 func (s *Server) Audit(_ context.Context, call httpapi.Call) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

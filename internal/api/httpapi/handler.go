@@ -69,8 +69,9 @@ type Options struct {
 	// with 401.
 	Authenticate openapi3filter.AuthenticationFunc
 
-	// Auditor, when set, is told of every call that is not a GET and whose
-	// credential was accepted.
+	// Auditor, when set, is told of every call that is not a GET or a HEAD,
+	// whose credential was accepted and whose handler did not say that it
+	// changes nothing (ChangesNothing).
 	Auditor Auditor
 
 	// Middlewares run around every typed handler, after the request passed
@@ -395,22 +396,23 @@ const (
 	maxAuditResourceID = 128
 )
 
-// audit reports calls that are not a GET, and that their handler did not
-// say change nothing (ChangesNothing), to the auditor. The entry is made
-// when the status line is written, before the client can see the response,
-// so a client that reads the log next finds its own call there. A call whose
-// entry could not be made is answered 500.
+// audit reports calls that are not a GET or a HEAD, and that their handler
+// did not say change nothing (ChangesNothing), to the auditor. The entry is
+// made when the status line is written, before the client can see the
+// response, so a client that reads the log next finds its own call there. A
+// call whose entry could not be made is answered 500.
 //
 // Nothing is reported for a caller the hub does not know: a call without an
 // accepted credential (401), a request that matches no operation, or one
 // refused before the credential was looked at leaves no entry, so that
 // nobody can write to the audit log, or push events to its readers, without
 // a credential. Whether a known caller who is granted nothing leaves entries
-// is the auditor's decision. What is reported is bounded: the User-Agent is cut to
-// maxAuditUserAgent bytes, and the object is named from the path only when
-// the call found it (a success, a conflict or a failed precondition). The id
-// in the path of a call that found nothing is something the caller typed,
-// possibly a secret value typed in place of an id, and is not recorded.
+// is the auditor's decision. What is reported is bounded: the User-Agent and
+// the client's address are cut to maxAuditUserAgent and maxAuditAddress
+// bytes, and the object is named from the path only when the call found it
+// (a success, a conflict or a failed precondition). The id in the path of a
+// call that found nothing is something the caller typed, possibly a secret
+// value typed in place of an id, and is not recorded.
 func audit(router routers.Router, a Auditor, clientAddress func(*http.Request) string, next http.Handler) http.Handler {
 	if a == nil {
 		return next

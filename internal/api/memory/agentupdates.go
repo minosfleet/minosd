@@ -13,7 +13,7 @@ import (
 // ReportAgentUpdate for what it reports of an update. An update nobody
 // reports stays as it is: this server does not fail one in time. The hub's
 // manage image is the example's, and its signature is taken as read: this
-// server checks none, as the hub checks none (the agent does).
+// server checks none (in the hub, the agent checks the bundle it is relayed).
 
 func agentUpdateProblem(detail string, why server.AgentUpdateConflict) server.AgentUpdateProblem {
 	p := problem(409, detail)

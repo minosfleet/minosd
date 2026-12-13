@@ -1,7 +1,6 @@
 // Package fieldsweep holds one test: every field of a type the API answers
 // with is written somewhere in the hub's code. A field the contract
-// promises and no code sets is shown empty for ever (seen 2026-12-03: a
-// machine's kernel and boot time, the Kernel and Up columns of the console).
+// promises and no code sets is shown empty for ever.
 package fieldsweep
 
 import (
@@ -28,12 +27,9 @@ var unset = map[string]string{
 	"AttachLinkIssued.UsedAt": "issued, not used yet",
 	"JoinTokenIssued.UsedAt":  "issued, not used yet",
 	"TokenIssued.LastUsedAt":  "issued, not used yet",
-	// Not built yet (status.md backlog, the author's item 15).
+	// The agent reads no Talos extensions.
 	"MachineExtension.Name":    "the agent reads no Talos extensions yet",
 	"MachineExtension.Version": "the agent reads no Talos extensions yet",
-	// The wizard's early warning of budgets that hold a pod: the agent does
-	// not report them before a request yet (it checks them before each
-	// machine of a run, and pauses on a hold).
 	// A resume's picks: sent by the console, read by the hub.
 	"UpgradeResume.DeletePods": "a request body only the console sends",
 	"PodPick.Namespace":        "a request body only the console sends",

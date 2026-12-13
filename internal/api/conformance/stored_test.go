@@ -396,7 +396,8 @@ func (p presenting) RoundTrip(r *http.Request) (*http.Response, error) {
 	return p.next.RoundTrip(r)
 }
 
-// Observe passes a report to the hub as the agent gateway will.
+// Observe passes a report to the hub's Observe, which tests call in place
+// of the agent link.
 func (s *storedHub) Observe(clusterID string, o memory.Observation) error {
 	machines := make([]apiserver.ObservedMachine, len(o.Machines))
 	for i, m := range o.Machines {
@@ -408,7 +409,8 @@ func (s *storedHub) Observe(clusterID string, o memory.Observation) error {
 	})
 }
 
-// UseJoinToken spends a join token as the agent gateway will. The refusal is
+// UseJoinToken spends a join token through the hub's UseJoinToken, which
+// tests call in place of the agent link's enrolment. The refusal is
 // reported as the in-memory implementation reports it, so that one test
 // reads both.
 func (s *storedHub) UseJoinToken(secret string) (string, error) {
