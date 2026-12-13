@@ -1741,6 +1741,7 @@ export interface EtcdMember {
   /** The machine that runs this member, when known. */
   machineId?: string;
   learner: boolean;
+  /** Kept for the contract's sake and always empty: the agent does not send a member's peer addresses. The machine's addresses are on the machine. */
   peerUrls: string[];
   healthy?: boolean;
   [key: string]: unknown;

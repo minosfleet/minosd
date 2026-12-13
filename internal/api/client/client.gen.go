@@ -4295,7 +4295,9 @@ type EtcdMember struct {
 	MemberId string `json:"memberId"`
 
 	// Name The member's host name as Talos reports it when the agent sent it (in the form of a DNS name), its member id otherwise.
-	Name     string   `json:"name"`
+	Name string `json:"name"`
+
+	// PeerUrls Kept for the contract's sake and always empty: the agent does not send a member's peer addresses. The machine's addresses are on the machine.
 	PeerUrls []string `json:"peerUrls"`
 }
 

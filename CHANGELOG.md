@@ -14,6 +14,8 @@ Each release upgrades in place from the previous one. Every version has
   a registry; where the fragment is not TOML, such a word written as a
   key. The refusal names the path, never the value.
 
+- The etcd members are listed by name, and their "Peer address" column,
+  which was always empty, is gone.
 - A cluster whose control planes all have Talos API access from
   Kubernetes switched off is shown in Needs attention: the agent's Talos
   credential is no longer renewed and stops within hours. The cluster's

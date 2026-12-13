@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -104,4 +105,25 @@ func known(b *bool) any {
 		return "unknown"
 	}
 	return *b
+}
+
+// The members are listed by name, not by their ids.
+func TestEtcdMembersAreListedByName(t *testing.T) {
+	v := View{}
+	for _, m := range [][3]string{{"10.0.0.2", "c3", "cp-2"}, {"10.0.0.1", "0a", "cp-1"}, {"10.0.0.3", "9f", "cp-3"}} {
+		v.Objects = append(v.Objects,
+			object(m[0], content.KindMember, "", "controlPlane", "true"),
+			object(m[0], content.KindEtcdMember, m[1], "learner", "false", "hostname", m[2]))
+	}
+	o, _, err := ObservationOf(context.Background(), "cl-1", v, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, m := range o.Health.EtcdMembers {
+		names = append(names, m.Name)
+	}
+	if !slices.Equal(names, []string{"cp-1", "cp-2", "cp-3"}) {
+		t.Errorf("members listed %v, want cp-1, cp-2, cp-3", names)
+	}
 }

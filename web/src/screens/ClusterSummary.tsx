@@ -216,14 +216,13 @@ function Summary({ c }: { c: Cluster }) {
               <tr>
                 <th>Member</th>
                 <th>Machine</th>
-                <th>Peer address</th>
                 <th>State</th>
               </tr>
             </thead>
             <tbody>
               {!members.length ? (
                 <tr key="empty">
-                  <td colSpan={4} className="empty">
+                  <td colSpan={3} className="empty">
                     {health.data ? (o ? "The agent reported no etcd member." : NOT_OBSERVED) : ""}
                   </td>
                 </tr>
@@ -232,7 +231,6 @@ function Summary({ c }: { c: Cluster }) {
                   <tr key={m.memberId} className={m.healthy === false && !known ? "bad" : undefined} data-row>
                     <td className="mono">{m.name}</td>
                     <td className="mono">{m.machineId ? hostname(m.machineId) : <span className="dim">—</span>}</td>
-                    <td className="mono">{m.peerUrls.join(", ")}</td>
                     <td>
                       {m.healthy === undefined ? <Status tone="off" word="unknown" /> : <KnownStatus tone={m.healthy ? "ok" : "crit"} word={m.healthy ? "healthy" : "not healthy"} known={known} />}
                       {m.learner && <span className="tag">learner</span>}
