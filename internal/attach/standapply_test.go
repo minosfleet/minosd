@@ -865,11 +865,29 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		if bytes.Contains(now[cp.Address], []byte("notanumber")) {
 			t.Errorf("%s: the control plane keeps the flag", what)
 		}
-		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(10 * time.Second) {
-			if _, err := a.kubectl(ctx, nil, "get", "--raw", "/readyz"); err == nil {
+		// The next step's gates read Talos's own word on the machine: wait
+		// for it too, not only for the API server.
+		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(10 * time.Second) {
+			_, err := a.kubectl(ctx, nil, "get", "--raw", "/readyz")
+			var status struct {
+				Spec struct {
+					Stage  string `json:"stage"`
+					Status struct {
+						Ready bool `json:"ready"`
+					} `json:"status"`
+				} `json:"spec"`
+			}
+			if err == nil {
+				var out []byte
+				if out, err = a.talosctl(ctx, []string{cp.Address}, "get", "machinestatus", "-o", "json"); err == nil {
+					err = json.Unmarshal(out, &status)
+				}
+			}
+			if err == nil && status.Spec.Status.Ready {
 				break
-			} else if time.Now().After(deadline) {
-				t.Fatalf("%s: the API server is not ready 3 minutes after the request ended: %v", what, err)
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the control plane is not ready 5 minutes after the request ended (Talos: stage %q, ready %t): %v", what, status.Spec.Stage, status.Spec.Status.Ready, err)
 			}
 		}
 	}
