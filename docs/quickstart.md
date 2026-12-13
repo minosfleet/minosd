@@ -236,6 +236,7 @@ cat > /etc/minosd/minosd.json <<EOF
   "ops-listen": "127.0.0.1:9090",
   "public-url": "https://$name",
   $trust
+  "trusted-proxies": "127.0.0.1,::1",
   "oidc-issuer": "https://$name/dex",
   "oidc-client-id": "minosd",
   "oidc-client-secret-file": "/etc/minosd/oidc-client-secret",

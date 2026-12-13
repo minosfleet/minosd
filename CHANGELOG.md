@@ -29,6 +29,15 @@ Each release upgrades in place from the previous one. Every version has
   machines hold each, under "Set on the cluster, not imported". The
   proposal gains `unreadDocuments` and `documentsRead`; kinds only, never
   a name or a value.
+- A new setting `trusted-proxies` (chart: `hub.trustedProxies`) lists the
+  proxies whose `X-Forwarded-For` names the client in the audit log, in
+  sign-in entries and in the limit on attach link fetches. Empty, the
+  default, believes no header. The one-machine configuration lists the
+  local proxy.
+- The audit entry of a pod deleted past its budget names the pod and
+  machine in its reason and has the client's address; the audit log shows
+  an entry's reason in its row and says it keeps refused changes, not
+  refused reads.
 - Access: a card of clusters by labels names its labels in its heading;
   counts of one read "1 admin", "1 group", "1 person"; the Give access
   summary keeps the panel's padding and names a person with their e-mail

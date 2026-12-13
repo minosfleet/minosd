@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/attach"
+	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/upgradetargets"
@@ -120,6 +121,10 @@ type Config struct {
 	// PublicTLSTrusted says that the certificate at PublicURL is one a
 	// system's default authorities trust.
 	PublicTLSTrusted bool
+
+	// TrustedProxies are the reverse proxies in front of the public
+	// listener whose X-Forwarded-For header names the client; empty: none.
+	TrustedProxies auth.TrustedProxies
 
 	OIDCIssuer           string
 	OIDCClientID         string
@@ -261,6 +266,14 @@ var settings = []setting{
 	{"agent-manage-image-bundle-file", "", "path of the Sigstore bundle of the manage image's cosign signature (the .sigstore.json of its referrer), read instead of the bundle in the image's registry; for registries without OCI referrers and hubs without a way to the registry", str(func(c *Config) *string { return &c.AgentManageImageBundleFile })},
 	{"public-tls-pin", "", "sha256//<base64> of the public key of the certificate at public-url, when TLS ends in front of the hub; a fetch of an attach link checks it; counts over the pin of tls-cert-file", str(func(c *Config) *string { return &c.PublicTLSPin })},
 	{"public-tls-trusted", "false", "true when the certificate at public-url is trusted by the default authorities of the systems that fetch attach links", boolean(func(c *Config) *bool { return &c.PublicTLSTrusted })},
+	{"trusted-proxies", "", "addresses and CIDR ranges, separated by commas, of the reverse proxies in front of the public listener whose X-Forwarded-For header names the client in the audit log and in the limits per address; empty: no header is believed, and the client is the address that connected", func(c *Config, v string) error {
+		p, err := auth.ParseTrustedProxies(v)
+		if err != nil {
+			return err
+		}
+		c.TrustedProxies = p
+		return nil
+	}},
 	{"oidc-issuer", "", "issuer URL of the identity provider", str(func(c *Config) *string { return &c.OIDCIssuer })},
 	{"oidc-client-id", "", "client id of the hub at the identity provider", str(func(c *Config) *string { return &c.OIDCClientID })},
 	{"oidc-client-secret-file", "", "path of a file with the client secret; empty for a public client", str(func(c *Config) *string { return &c.OIDCClientSecretFile })},

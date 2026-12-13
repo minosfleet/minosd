@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/minosfleet/minosd/internal/auth"
 )
 
 // TestFetchesAreLimitedPerAddress: an address gets its burst of fetches,
@@ -28,7 +30,7 @@ func TestFetchesAreLimitedPerAddress(t *testing.T) {
 	limits.now = func() time.Time { return at }
 	// No store behind it: every request here is refused before the store
 	// would be asked (a POST), or by the limit.
-	h := withPrincipalSlot(&attachFetch{limits: limits})
+	h := withPrincipalSlot(&attachFetch{limits: limits}, nil)
 	status := func(addr string) int {
 		r := httptest.NewRequest(http.MethodPost, "/attach/minosd_attach_x", nil)
 		r.RemoteAddr = addr + ":40000"
@@ -50,6 +52,44 @@ func TestFetchesAreLimitedPerAddress(t *testing.T) {
 	at = at.Add(fetchEvery)
 	if got := status("192.0.2.1"); got != http.StatusNotFound {
 		t.Errorf("a fetch after the limit let one more in: %d", got)
+	}
+}
+
+// TestFetchesBehindATrustedProxyAreLimitedPerClient: behind a listed proxy
+// each client named by X-Forwarded-For has its own burst; the header of a
+// peer that is not listed is not read, and what a client writes to the
+// left of the proxy's entry changes nothing.
+func TestFetchesBehindATrustedProxyAreLimitedPerClient(t *testing.T) {
+	proxies, err := auth.ParseTrustedProxies("127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := newSourceLimits(1)
+	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	limits.now = func() time.Time { return at }
+	h := withPrincipalSlot(&attachFetch{limits: limits}, proxies)
+	status := func(peer, xff string) int {
+		r := httptest.NewRequest(http.MethodPost, "/attach/minosd_attach_x", nil)
+		r.RemoteAddr = peer + ":40000"
+		r.Header.Set("X-Forwarded-For", xff)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := status("127.0.0.1", "198.51.100.1"); got != http.StatusNotFound {
+		t.Fatalf("the first client's first fetch: %d", got)
+	}
+	if got := status("127.0.0.1", "198.51.100.2"); got != http.StatusNotFound {
+		t.Errorf("another client behind the same proxy: %d", got)
+	}
+	if got := status("127.0.0.1", "203.0.113.50, 198.51.100.1"); got != http.StatusTooManyRequests {
+		t.Errorf("the first client again, with an address of its own to the left: %d, want 429", got)
+	}
+	if got := status("192.0.2.9", "198.51.100.3"); got != http.StatusNotFound {
+		t.Fatalf("an unlisted peer's first fetch: %d", got)
+	}
+	if got := status("192.0.2.9", "198.51.100.4"); got != http.StatusTooManyRequests {
+		t.Errorf("an unlisted peer named another client: %d, want 429", got)
 	}
 }
 

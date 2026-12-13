@@ -3,6 +3,7 @@
   "ops-listen": "127.0.0.1:9090",
   "public-url": "https://minosd.example.com",
   "public-tls-trusted": "true",
+  "trusted-proxies": "127.0.0.1,::1",
   "oidc-issuer": "https://idp.example.com",
   "oidc-client-id": "minosd",
   "oidc-client-secret-file": "/etc/minosd/oidc-client-secret",

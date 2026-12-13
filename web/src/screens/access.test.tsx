@@ -72,6 +72,19 @@ const startBindings = () => [
   binding("rb-5", "group", "never-seen", "viewer"),
 ];
 let bindings = startBindings();
+const auditEvents = [
+  {
+    id: "au-1",
+    time: now,
+    actor: { kind: "user", id: "us-2", name: "Alex Morgan" },
+    action: "deleteHeldPod",
+    resource: { type: "upgrade-requests", id: "ur-1" },
+    outcome: "success",
+    status: 200,
+    sourceAddress: "198.51.100.7",
+    reason: "pod db/pg-2 on worker-2, deleted past its disruption budget",
+  },
+];
 const groups = [
   // The hub sorts by users, most first: a longer name may come before an exact one.
   { name: "ops-admins", users: 2, lastSignInAt: now },
@@ -125,6 +138,7 @@ function hub() {
         return json(200, { items: groups.filter((g) => g.name.startsWith(prefix)) });
       }
       if (s.path === `${api}/clusters`) return json(200, { items: [{ id: "cl-a", name: "alpha" }, { id: "cl-b", name: "beta" }] });
+      if (s.path === `${api}/audit-events`) return json(200, { items: auditEvents });
       return json(200, { items: [] });
     }),
   );
@@ -139,6 +153,7 @@ function show(path: string) {
           <Route path="/access" element={<Access />} />
           <Route path="/access/bindings" element={<Access />} />
           <Route path="/access/tokens" element={<Access />} />
+          <Route path="/access/audit" element={<Access />} />
           <Route path="/access/users/:id" element={<AccessUser />} />
         </Routes>
       </MemoryRouter>
@@ -505,6 +520,17 @@ describe("what the review asked to hold", () => {
     const line = document.querySelector(".stl")!.textContent;
     expect(line).toContain("2 groups, 1 person");
     expect(line).toContain("1 admin of the fleet");
+  });
+
+  it("says the audit log keeps refused changes, and shows an entry's reason in its row", async () => {
+    // jsdom has no layout: the list's scroller gets a size, so that its virtual rows are drawn.
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
+    hub();
+    show("/access/audit");
+    expect(await screen.findByText("Changes, sign-ins and refused changes; append-only, no request bodies")).toBeTruthy();
+    const row = (await screen.findByText(/pod db\/pg-2 on worker-2/)).closest("tr")!;
+    expect(row.textContent).toContain("upgrade-requests ur-1");
+    expect(row.textContent).toContain("198.51.100.7");
   });
 
   it("names a person with their e-mail address in what a grant gives", async () => {

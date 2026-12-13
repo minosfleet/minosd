@@ -77,6 +77,10 @@ type Options struct {
 	// outermost. The check of what a caller may do belongs here: a
 	// middleware that answers by itself returns a nil response.
 	Middlewares []server.StrictMiddlewareFunc
+
+	// ClientAddress names the client of a request for the audit log; nil:
+	// the address that connected.
+	ClientAddress func(*http.Request) string
 }
 
 // NewHandler returns the HTTP handler of the API.
@@ -173,7 +177,7 @@ func NewHandler(s server.StrictServerInterface, opts Options) (http.Handler, err
 			}
 		},
 	})
-	return withState(refuseNUL(audit(router, opts.Auditor, validate(h)))), nil
+	return withState(refuseNUL(audit(router, opts.Auditor, opts.ClientAddress, validate(h)))), nil
 }
 
 // ErrUnavailable is what an authenticator wraps when it could not decide
@@ -402,9 +406,17 @@ const (
 // the call found it (a success, a conflict or a failed precondition). The id
 // in the path of a call that found nothing is something the caller typed,
 // possibly a secret value typed in place of an id, and is not recorded.
-func audit(router routers.Router, a Auditor, next http.Handler) http.Handler {
+func audit(router routers.Router, a Auditor, clientAddress func(*http.Request) string, next http.Handler) http.Handler {
 	if a == nil {
 		return next
+	}
+	if clientAddress == nil {
+		clientAddress = func(r *http.Request) string {
+			if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+				return host
+			}
+			return r.RemoteAddr
+		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -425,12 +437,8 @@ func audit(router routers.Router, a Auditor, next http.Handler) http.Handler {
 				OperationID:   contractOperationID(route.Operation.OperationID),
 				Status:        status,
 				UserAgent:     cut(r.UserAgent(), maxAuditUserAgent),
-				SourceAddress: r.RemoteAddr,
+				SourceAddress: cut(clientAddress(r), maxAuditAddress),
 			}
-			if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-				call.SourceAddress = host
-			}
-			call.SourceAddress = cut(call.SourceAddress, maxAuditAddress)
 			found := status < 300 || status == http.StatusConflict || status == http.StatusPreconditionFailed
 			var id string
 			call.ResourceType, id = resourceOf(route.Path, params, w.Header().Get("Location"))

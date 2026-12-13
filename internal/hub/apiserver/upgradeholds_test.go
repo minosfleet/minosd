@@ -2,6 +2,8 @@ package apiserver
 
 import (
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +68,9 @@ func (f *heldFixture) pause(why linkv1alpha1.UpgradePausedFor, holds ...*linkv1a
 	})
 }
 
+// heldSource is the client address of the fixture's resumes.
+const heldSource = "192.0.2.7"
+
 func (f *heldFixture) resume(picks ...server.PodPick) server.ResumeUpgradeRequestResponseObject {
 	f.t.Helper()
 	req := server.ResumeUpgradeRequestRequestObject{ClusterId: "cl-1", Id: f.id}
@@ -73,6 +78,10 @@ func (f *heldFixture) resume(picks ...server.PodPick) server.ResumeUpgradeReques
 		req.Body = &server.ResumeUpgradeRequestJSONRequestBody{DeletePods: &picks}
 	}
 	op := auth.WithPrincipal(f.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-op", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+	// The client of the call, as the hub puts it into every request.
+	hr := httptest.NewRequest(http.MethodPost, "/", nil)
+	hr.RemoteAddr, hr.Header["User-Agent"] = heldSource+":40000", []string{"held-test"}
+	op = auth.WithRequestClient(op, hr, nil)
 	resp, err := f.s.ResumeUpgradeRequest(op, req)
 	if err != nil {
 		f.t.Fatal(err)
@@ -134,7 +143,9 @@ func TestAHeldDrainPausesAndAPickReachesTheAgent(t *testing.T) {
 	})
 	n := 0
 	for _, e := range entries {
-		if e.Action == auditPodDelete && e.ResourceID.String == f.id && strings.Contains(e.Reason.String, "istio-system/istiod-7d9f8-x2x") {
+		// The entry names the pod and the machine, and who sent the pick from where.
+		if e.Action == auditPodDelete && e.ResourceID.String == f.id && strings.Contains(e.Reason.String, "pod istio-system/istiod-7d9f8-x2x on "+stepMachine) &&
+			e.SourceAddress.String == heldSource && e.UserAgent.String == "held-test" {
 			n++
 		}
 	}

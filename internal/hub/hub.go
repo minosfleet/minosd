@@ -89,6 +89,11 @@ type APIOptions struct {
 	// /attach/<value>; a setting left empty makes it refuse to create them.
 	AttachLinks apiserver.AttachLinks
 
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For names a
+	// request's client, for the audit log and the limits per address;
+	// empty: none, and the client is the address that connected.
+	TrustedProxies auth.TrustedProxies
+
 	// AttachFetchBurst overrides how many fetches of attach links one
 	// source address may make at once; tests set it.
 	AttachFetchBurst int
@@ -152,6 +157,11 @@ func NewAPI(o APIOptions) (*API, error) {
 		// The last is the outermost: a call is named, then checked
 		// against the permission table, then handled.
 		Middlewares: []server.StrictMiddlewareFunc{svc.Authorize, named},
+		// The address withPrincipalSlot read, through the trusted proxies.
+		ClientAddress: func(r *http.Request) string {
+			source, _ := auth.RequestClient(r.Context())
+			return source
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -198,7 +208,7 @@ func NewAPI(o APIOptions) (*API, error) {
 	// the link is the credential. It is answered before the paths of the
 	// mux, which would redirect a path that is not clean.
 	var h http.Handler = withAttachLinks(mux, &attachFetch{srv: srv, log: o.Log, limits: newSourceLimits(o.AttachFetchBurst)})
-	h = withPrincipalSlot(h)
+	h = withPrincipalSlot(h, o.TrustedProxies)
 	h = auth.JSONBodiesOnly(h)
 	h = auth.CrossSiteProtection(h)
 	h = obs.Middleware(o.Log, o.Metrics, o.Tracing, h)
@@ -217,12 +227,12 @@ func withNoSniff(next http.Handler) http.Handler {
 }
 
 // withPrincipalSlot gives each request the place where the authenticator
-// records who it comes from, and carries the request's id to where audit
-// entries are made.
-func withPrincipalSlot(next http.Handler) http.Handler {
+// records who it comes from, and carries the request's id and its client's
+// address, read through the trusted proxies, to where audit entries are made.
+func withPrincipalSlot(next http.Handler, proxies auth.TrustedProxies) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := auth.WithRequestID(auth.WithSlot(r.Context()), obs.RequestID(r.Context()))
-		ctx = auth.WithRequestClient(ctx, r)
+		ctx = auth.WithRequestClient(ctx, r, proxies)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -486,6 +496,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			AgentStale:         cfg.AgentStale,
 			AgentSilence:       cfg.AgentSilence,
 			AttachLinks:        links,
+			TrustedProxies:     cfg.TrustedProxies,
 			ApplyWord:          applyWordOf(agents),
 			TalosVersions:      versions,
 			KubernetesVersions: kubeVersions,

@@ -78,6 +78,8 @@ Edit `minosd.json` first:
 - `oidc-issuer` and `oidc-client-id` are your provider's. Put the client
   secret alone in a file `oidc-client-secret` beside the others.
 - `bootstrap-admin-subject` is your subject at the provider.
+- `trusted-proxies` lists the proxy on this machine, so the audit log
+  names clients, not the proxy. Remove it if no proxy runs here.
 
 As root, in the directory that holds the four files:
 
