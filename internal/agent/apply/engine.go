@@ -1475,8 +1475,9 @@ func (e *Engine) afterWindow(ctx context.Context, t Talos, r MachineResult, tg t
 }
 
 // calledOffUnderTry says, once a machine (said), what a call-off means for the machine
-// under its try: the agent sends it nothing more, and Talos's own window
-// takes the change back. The agent does not end the try early: a write
+// under its try: the agent sends it nothing more, and watches whether
+// Talos's own window takes the change back (a confirmation sent before may
+// have taken). The agent does not end the try early: a write
 // after a call-off may come from a process that no longer holds the
 // request, and a refused restoring apply ends Talos's timer on some lines.
 func (e *Engine) calledOffUnderTry(said *bool, addr string, windowEnds time.Time) {
@@ -1484,7 +1485,7 @@ func (e *Engine) calledOffUnderTry(said *bool, addr string, windowEnds time.Time
 		return
 	}
 	*said = true
-	e.cfg.Log.Info("agent: apply: the rollout was called off with a machine under its try; the agent sends it nothing more and watches Talos take the change back when its window ends",
+	e.cfg.Log.Info("agent: apply: the rollout was called off with a machine under its try; the agent sends it nothing more and watches whether Talos takes the change back when its window ends",
 		"machine", addr, "windowEnds", windowEnds.UTC().Format(time.RFC3339))
 }
 

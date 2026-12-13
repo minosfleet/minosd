@@ -338,7 +338,7 @@ func (a *Agent) reportRun(ctx context.Context, now bool) (time.Duration, bool) {
 		// A stop is acted on before the report counts as taken: a waiting
 		// proceed sees the call-off first, never the taken report alone.
 		if stop && !p.Ended {
-			a.log.Info("agent: the hub asks to stop the apply request: it was canceled or is no longer followed; no further machine is started, and a machine under its try is not kept: Talos takes it back when its window ends", "request", run.request)
+			a.log.Info("agent: the hub asks to stop the apply request: it was canceled or is no longer followed; no further machine is started, and a machine under its try is not confirmed from now on: Talos takes it back when its window ends, unless a confirmation sent before took", "request", run.request)
 			run.stop()
 		}
 		run.sentAt = a.now()

@@ -71,18 +71,19 @@ const machineReasons: Record<string, string> = {
 
 /**
  * Why a machine is in its state, in plain words; "" when there is nothing to say. canceled says that
- * someone canceled the request: a run the agent called off for itself (it lost the hub or its Lease)
- * ends with the same reason.
+ * someone canceled the request: a run called off otherwise (the agent lost the hub or its Lease, the
+ * hub stopped following it, ...) ends with the same reason. A machine called off before it was known
+ * whether its try took may never have changed: only what it holds now is said.
  */
 export function machineWhy(state: MachineApplyState | string, reason?: MachineApplyReason | string, canceled = true): string {
   if (reason === "canceled") {
     switch (state) {
       case "rolledBack":
         return canceled
-          ? "Canceled under its try; Talos took the change back when its window ended."
-          : "Called off under its try without a cancel: the agent lost the hub or its Lease. Talos took the change back when its window ended.";
+          ? "Canceled under its try; the machine holds its earlier configuration."
+          : "Called off under its try without a cancel; the agent's log says why. The machine holds its earlier configuration.";
       case "skipped":
-        return "Not reached: canceled.";
+        return canceled ? "Not reached: canceled." : "Not reached: called off without a cancel; the agent's log says why.";
       case "failed":
         return "The agent stopped while sending. Check it with talosctl.";
     }

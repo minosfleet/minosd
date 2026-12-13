@@ -58,8 +58,9 @@ Each release upgrades in place from the previous one. Every version has
   said once in ten minutes.
 - A cancel under a try is told as it happens: the apply page gives the
   time Talos takes the change back, and the agent logs that it waits for
-  that window. A run the agent called off for itself (it lost the hub or
-  its Lease) no longer reads "Canceled".
+  that window. A run called off without a cancel (the agent lost the hub
+  or its Lease, or the hub stopped following it) no longer reads
+  "Canceled"; the agent's log says why.
 - A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
   registry credential is refused as a secret field: a key `auth`,
   `password`, `identitytoken`, `identity_token`, `token`, `registrytoken`
