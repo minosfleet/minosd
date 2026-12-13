@@ -146,14 +146,14 @@ func (c *clusterFlags) access() (*attach.Access, func(), error) {
 	}
 	r := newRunner()
 	return &attach.Access{
-			Kubeconfig: abs(c.kubeconfig), KubeContext: c.kubeContext,
-			Talosconfig: abs(c.talosconfig), TalosContext: c.talosContext,
-			Runner: r,
-		}, func() {
-			if cl, ok := r.(interface{ Close() error }); ok {
-				_ = cl.Close()
-			}
-		}, nil
+		Kubeconfig: abs(c.kubeconfig), KubeContext: c.kubeContext,
+		Talosconfig: abs(c.talosconfig), TalosContext: c.talosContext,
+		Runner: r,
+	}, func() {
+		if cl, ok := r.(interface{ Close() error }); ok {
+			_ = cl.Close()
+		}
+	}, nil
 }
 
 func newFlagSet(name, about string, stderr io.Writer) *flag.FlagSet {
