@@ -3,7 +3,7 @@
 // tabs is first shown. A token's value is shown once, when it is issued
 // (ui/ShownOnce), and never again.
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -42,6 +42,8 @@ import { Confirm } from "../ui/Dialog";
 import { FilterBar, NoMatch, useParsedFilter, type Chip } from "../ui/filter";
 import { ClusterLink, useClusterNames } from "../ui/names";
 import { ShownOnce } from "../ui/ShownOnce";
+import { ScopeFields, type Where } from "../ui/access";
+import { meQuery } from "../shell/session";
 import { WhoIcon } from "../ui/who";
 import { UTC_WIDTH } from "../table/widths";
 import "../styles/access.css";
@@ -311,16 +313,21 @@ const lifetimes: [string, number][] = [
   ["1 year", 365],
 ];
 
-/** Issuing a hub token, for the whole fleet. Its value is shown once. */
+/** Issuing a hub token, for the whole fleet or chosen clusters: never more than its creator holds. Its value is shown once. */
 function IssueToken() {
   const client = useQueryClient();
   const ids = { desc: useId(), role: useId(), life: useId() };
   const [description, setDescription] = useState("");
   const [role, setRole] = useState<Role>("viewer");
+  // A person whose roles hold on chosen clusters only cannot give a token the whole fleet.
+  const me = useQuery(meQuery()).data;
+  const fleetWide = Boolean(me?.grants.some((g) => g.scope === "fleet"));
+  const [chosen, setWhere] = useState<Where | null>(null);
+  const where: Where = chosen ?? { scope: fleetWide ? "fleet" : "clusters", ids: [], labels: "" };
   const [life, setLife] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [issued, setIssued] = useState<{ secret: string; description: string; expiresAt: string; role: Role } | null>(null);
+  const [issued, setIssued] = useState<{ secret: string; description: string; expiresAt: string; role: Role; clusters: number } | null>(null);
   // State is set on the next render; the lock holds from the first call.
   const inFlight = useRef(false);
   const lost = useRef<Attempt<TokenCreate> | null>(null);
@@ -335,17 +342,19 @@ function IssueToken() {
     setBusy(true);
     setError("");
     const days = lifetimes[life]?.[1] ?? 90;
-    const attempt = attemptFor(lost.current, JSON.stringify([what, role, life]), () => ({
+    const scope = role === "admin" ? ("fleet" as const) : where.scope === "clusters" ? ("clusters" as const) : ("fleet" as const);
+    const clusterIds = scope === "clusters" ? where.ids : [];
+    const attempt = attemptFor(lost.current, JSON.stringify([what, role, life, scope, clusterIds]), () => ({
       description: what,
       role,
-      scope: "fleet" as const,
-      clusterIds: [],
+      scope,
+      clusterIds,
       expiresAt: new Date(Date.now() + days * 86_400_000).toISOString(),
     }));
     try {
       const t = await createToken(attempt.body, idempotent(attempt.key));
       lost.current = null;
-      setIssued({ secret: t.secret, description: t.description, expiresAt: t.expiresAt, role: t.role });
+      setIssued({ secret: t.secret, description: t.description, expiresAt: t.expiresAt, role: t.role, clusters: t.scope === "clusters" ? t.clusterIds.length : 0 });
       setDescription("");
     } catch (err) {
       if (answerLost(err)) {
@@ -353,7 +362,11 @@ function IssueToken() {
         setError("The answer was lost: a token may exist unseen. Revoke any you did not see, or create it again: the hub names the same token.");
       } else {
         lost.current = null;
-        setError(`Not created: ${err instanceof ApiError ? err.message : "the hub refused"}`);
+        setError(
+          err instanceof ApiError && err.status === 403
+            ? `Not created: a token gets no more than you hold. ${scope === "fleet" ? "Choose the clusters you hold the role on, or a lower role." : "Choose a lower role, or clusters you hold it on."}`
+            : `Not created: ${err instanceof ApiError ? err.message : "the hub refused"}`,
+        );
       }
     } finally {
       inFlight.current = false;
@@ -376,7 +389,15 @@ function IssueToken() {
         autoComplete="off"
       />
       <label htmlFor={ids.role}>Role</label>
-      <select id={ids.role} className="sel" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+      <select
+        id={ids.role}
+        className="sel"
+        value={role}
+        onChange={(e) => {
+          setRole(e.target.value as Role);
+          setError("");
+        }}
+      >
         {Object.values(Role).map((r) => (
           <option key={r} value={r}>
             {r}
@@ -391,7 +412,17 @@ function IssueToken() {
           </option>
         ))}
       </select>
-      <button type="submit" className="btn primary" disabled={busy || !description.trim()}>
+      {role !== "admin" && (
+        <ScopeFields
+          noLabels
+          where={where}
+          onChange={(w) => {
+            setWhere(w);
+            setError("");
+          }}
+        />
+      )}
+      <button type="submit" className="btn primary" disabled={busy || !description.trim() || (role !== "admin" && where.scope === "clusters" && where.ids.length === 0)}>
         Create a token
       </button>
       <span className="ferr" role="status">
@@ -404,7 +435,7 @@ function IssueToken() {
           revoke="revoke it in the list of tokens"
           secret={issued.secret}
           rows={[
-            ["Role", `${issued.role} on the whole fleet, never more than yours`],
+            ["Role", `${issued.role} on ${issued.clusters ? (issued.clusters === 1 ? "1 cluster" : `${issued.clusters} clusters`) : "the whole fleet"}, never more than yours`],
             ["Valid", `until ${utc(issued.expiresAt)}`],
             ["Use as", <code>Authorization: Bearer …</code>],
           ]}

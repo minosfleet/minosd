@@ -17,6 +17,11 @@ Each release upgrades in place from the previous one. Every version has
   cluster without access says "You have no access to this cluster". The
   grant dialog says what an operator gets, and About no longer says the
   hub only observes.
+- The Tokens form asks where a token holds: all clusters, or chosen
+  clusters. A person whose roles hold on chosen clusters starts there;
+  before, every token was asked for the whole fleet and refused. A refused
+  token says that a token gets no more than its creator holds, and the
+  message goes when the role or the clusters change.
 - `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
   the way back with one kubectl apply, and prints the command; the
   console's command names both images. Owners who attached from the
