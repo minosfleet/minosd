@@ -274,17 +274,17 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 // as a command on a line of its own, with the observe image when it was
 // given, and what that command needs.
 func manageOnBack(w io.Writer, clusterID, kubeconfig, kubeContext, offImage string, vouched bool) {
-	image, note := "OBSERVE-IMAGE@sha256:DIGEST", "OBSERVE-IMAGE is the observe image of the hub's release; the console shows it. "
-	if offImage != "" {
+	image, needs, note := "OBSERVE-IMAGE@sha256:DIGEST", "it reads the observe image's signature from its registry", "OBSERVE-IMAGE is the observe image of the hub's release; the console shows it."
+	switch {
+	case offImage != "" && vouched:
+		image, needs, note = attach.ShellQuote(offImage), "your own build: type --trust-agent-image naming it too", ""
+	case offImage != "":
 		image, note = attach.ShellQuote(offImage), ""
 	}
-	if vouched {
-		note = "For your own build of the observe image, type --trust-agent-image naming it too. "
-	}
-	fmt.Fprintf(w, "The way back, also without the hub (it reads the observe image's signature from its registry):\n  minosctl manage off --cluster-id %s --kubeconfig %s --kube-context %s --agent-image %s\n%s",
-		clusterID, attach.ShellQuote(kubeconfig), attach.ShellQuote(kubeContext), image, note)
+	fmt.Fprintf(w, "The way back, also without the hub (%s):\n  minosctl manage off --cluster-id %s --kubeconfig %s --kube-context %s --agent-image %s\n",
+		needs, clusterID, attach.ShellQuote(kubeconfig), attach.ShellQuote(kubeContext), image)
 	if note != "" {
-		fmt.Fprintln(w)
+		fmt.Fprintln(w, note)
 	}
 }
 
