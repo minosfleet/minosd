@@ -176,8 +176,8 @@ docs/release.md).
 | `@tanstack/react-virtual` | 3.14.26 | MIT | Long lists | 30 authors |
 | `react-aria-components` | 1.22.1 | Apache-2.0 | Palette and dialogs | Adobe, 54 authors |
 
-The icons are the Minos set, drawn for minosd by its author and part of it
-under Apache-2.0; sources in `web/icons/`. No third-party icon is used.
+The icons are the Minos set, drawn for minosd by its author, under the
+project's licence, Apache-2.0; sources in `web/icons/`. No third-party icon is used.
 
 The runtime part of the lock file: 26 packages, MIT 17, Apache-2.0 8 (the
 react-aria family, `@swc/helpers`), 0BSD 1 (`tslib`).
