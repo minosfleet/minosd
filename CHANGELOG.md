@@ -52,7 +52,8 @@ Each release upgrades in place from the previous one. Every version has
   the validation that says how many machines hold it, and keeps Apply
   closed. Before, it was a warning and the apply failed on the first
   machine. The hub knows a machine's documents from the agent's next
-  report.
+  report. The hint names the document to write instead
+  (KubeAPIServerConfig, KubeControllerManagerConfig, KubeSchedulerConfig).
 - `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
   the way back with one kubectl apply, and prints the command; the
   console's command names both images. Owners who attached from the
