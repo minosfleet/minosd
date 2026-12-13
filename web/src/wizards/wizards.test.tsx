@@ -203,7 +203,7 @@ describe("the add wizard", () => {
     show({ kind: "add" });
     await add();
     fireEvent.change(screen.getByLabelText("Kubeconfig"), { target: { value: "~/edge/kubeconfig" } });
-    const cmd = screen.getByRole("group", { name: "the command" });
+    const cmd = screen.getByRole("group", { name: "the link" });
     expect(cmd.textContent).toContain(VALUE);
     expect(cmd.closest("[aria-live], [role=status], [role=alert]")).toBeNull();
     expect(keptOutsideThePage(VALUE)).toEqual([]);
@@ -301,7 +301,7 @@ describe("the add wizard", () => {
     fireEvent.click(screen.getByRole("radio", { name: "1.13" }));
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(posts()).toBe(1);
-    expect(cmdText("the command")).toContain(VALUE);
+    expect(cmdText("the link")).toContain(VALUE);
     expect(screen.getByText("Without minosctl").closest("details")?.textContent).toContain("“The inventory, Talos 1.13”");
   });
 
@@ -447,7 +447,7 @@ describe("the remove wizard", () => {
     expect(byHand.textContent).toContain("docs/attach.md, “Detach by hand”");
     const text = document.body.textContent ?? "";
     expect(text).toContain("The namespace goes whole: the record of attach and anything of yours in it.");
-    expect(text).toContain("Attached by hand, or from another machine: leave out --cluster-id");
+    expect(text).toContain("Attached by hand: leave out --cluster-id; detach then prints the Talos patch to apply.");
     expect(text).not.toMatch(/talosctl -n|kubectl --context/);
     expect(screen.queryByRole("radio")).toBeNull();
   });

@@ -304,6 +304,7 @@ describe("a cluster's attachment tab", () => {
     expect(cmd.textContent).toContain("--kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT");
     fireEvent.change(within(dialog).getByLabelText("Kube context"), { target: { value: "ops@alpha" } });
     expect(cmd.textContent).toContain("--kube-context ops@alpha");
+    localStorage.clear();
     expect(cmd.textContent).not.toContain(JOIN);
     expect(within(dialog).getByText(ca.fingerprint)).toBeTruthy();
   });
