@@ -52,6 +52,17 @@ func testRevert(t *testing.T, h *harness) {
 		t.Fatal(err)
 	}
 	in = intentNow(t, h, cl.Id)
+	// Version 1 was applied first: the version a revert goes back to.
+	first := newApplyRequest(t, h, cl.Id, in.Version)
+	if err := h.srv.ReportApply(first.Id, server.ApplyDone, nil, []server.MachineApplyProgress{step("10.5.0.2", true, server.MachineApplyConfirmed, "")}); err != nil {
+		t.Fatal(err)
+	}
+	r, err = h.c.RevertClusterIntentWithResponse(ctx, cl.Id, &client.RevertClusterIntentParams{IfMatch: quoted(in.Etag)},
+		client.IntentRevertRequest{ApplyRequestId: first.Id, DryRun: &dry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "the revert of the first apply", r.StatusCode(), http.StatusConflict, r.Body)
 	two, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(in.Etag)},
 		client.ClusterIntentReplace{Patches: ptr("machine:\n  sysctls:\n    revert.one: \"2\"\n    revert.two: \"1\"\n")})
 	if err != nil {
