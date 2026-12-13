@@ -233,6 +233,47 @@ func TestTheKubernetesVersionsOfBothLines(t *testing.T) {
 	}
 }
 
+// Talos API access is shown off only when control planes were read and none
+// of them lets pods reach the Talos API: by the legacy field on Talos 1.13,
+// by that field or its own document on Talos 1.14. A worker says nothing,
+// and neither does a control plane whose configuration was not read.
+func TestTalosAPIAccessOffIsShown(t *testing.T) {
+	object := func(machine, kind string, fields ...string) *linkv1alpha1.ObservedObject {
+		o := &linkv1alpha1.ObservedObject{Machine: machine, Kind: kind}
+		for i := 0; i < len(fields); i += 2 {
+			o.Fields = append(o.Fields, &linkv1alpha1.ObservedField{Path: fields[i], Value: wireClear(fields[i+1])})
+		}
+		return o
+	}
+	legacy, doc := content.ConfigKindPrefix+"v1alpha1", content.ConfigKindPrefix+"KubeTalosAPIAccessConfig"
+	const field = "machine.features.kubernetesTalosAPIAccess.enabled"
+	for _, c := range []struct {
+		name    string
+		objects []*linkv1alpha1.ObservedObject
+		off     bool
+	}{
+		{"1.13 on", []*linkv1alpha1.ObservedObject{object("10.0.0.2", legacy, "machine.type", "controlplane", field, "true")}, false},
+		{"1.13 off", []*linkv1alpha1.ObservedObject{object("10.0.0.2", legacy, "machine.type", "controlplane", field, "false")}, true},
+		{"1.13 field absent", []*linkv1alpha1.ObservedObject{object("10.0.0.2", legacy, "machine.type", "controlplane")}, true},
+		{"1.14 document", []*linkv1alpha1.ObservedObject{object("10.0.0.2", legacy, "machine.type", "controlplane"), object("10.0.0.2", doc)}, false},
+		{"1.14 document gone", []*linkv1alpha1.ObservedObject{object("10.0.0.2", legacy, "machine.type", "controlplane")}, true},
+		{"one control plane of two still on", []*linkv1alpha1.ObservedObject{
+			object("10.0.0.2", legacy, "machine.type", "controlplane"),
+			object("10.0.0.3", legacy, "machine.type", "controlplane"), object("10.0.0.3", doc),
+		}, false},
+		{"a worker only", []*linkv1alpha1.ObservedObject{object("10.0.0.4", legacy, "machine.type", "worker")}, false},
+		{"no configuration read", []*linkv1alpha1.ObservedObject{object("10.0.0.2", content.KindMachineStatus, "stage", "running")}, false},
+	} {
+		o, _, err := ObservationOf(context.Background(), "cl-1", View{Objects: c.objects}, time.Now())
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if o.TalosAPIAccessOff != c.off {
+			t.Errorf("%s: access shown off %v, want %v", c.name, o.TalosAPIAccessOff, c.off)
+		}
+	}
+}
+
 // The net under the agent's list refuses a value in clear at a field named
 // like a secret, whatever the value: also a number of five or six digits
 // and a boolean. The one entry of the lists that is so named and in clear

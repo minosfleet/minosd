@@ -8251,6 +8251,12 @@ components:
           $ref: '#/components/schemas/HealthStatus'
         machines:
           $ref: '#/components/schemas/MachineCounts'
+        talosAPIAccessOff:
+          type: boolean
+          description: |-
+            True when Talos API access from Kubernetes is off on every control plane whose configuration
+            was read: the owner took the agent's access back in the cluster. The agent's Talos credential
+            is no longer renewed and stops working within hours. Absent otherwise.
       unevaluatedProperties:
         not: {}
       description: 'A summary of what the agent last reported. A cache: it is rebuilt from the cluster.'

@@ -99,6 +99,9 @@ type Observation struct {
 	// Import are what an import of the configuration is made from, drawn
 	// from the same report; kept with the settings, and only with them.
 	Import *intent.ImportFacts
+	// TalosAPIAccessOff says that Talos API access from Kubernetes is off
+	// on every control plane whose configuration was read.
+	TalosAPIAccessOff bool
 }
 
 // storedSettings is the document the hub keeps of a cluster's settings: the
@@ -276,6 +279,9 @@ func writeObservation(ctx context.Context, q store.Queries, ev *events.Batch, cl
 	}
 	if len(o.KubernetesVersions) > 0 {
 		observed.KubernetesVersions = &o.KubernetesVersions
+	}
+	if o.TalosAPIAccessOff {
+		observed.TalosAPIAccessOff = ptr(true)
 	}
 	row := store.ClusterObserved{ClusterID: clusterID, LastSeenAt: sql.NullInt64{Int64: store.Micros(now), Valid: true},
 		Observed: sql.NullString{String: mustJSON(observed), Valid: true}}
