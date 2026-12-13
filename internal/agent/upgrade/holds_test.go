@@ -147,7 +147,7 @@ func TestARefusedResumeAtAHeldPause(t *testing.T) {
 }
 
 // Without DrainHolds the run reads no budget and a held drain ends the
-// machine drainBlocked, as before.
+// machine drainBlocked.
 func TestWithoutDrainHoldsAHeldDrainEndsDrainBlocked(t *testing.T) {
 	c := newCluster(1, 1)
 	c.m("10.0.1.10").holds = []Hold{held}

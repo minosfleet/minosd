@@ -113,7 +113,7 @@ func TestEachSignalRollsBackEarly(t *testing.T) {
 }
 
 // What is not a terminal signal never ends a try early: the try waits for
-// its gates, and Talos takes it back at the end of its window, as before.
+// its gates, and Talos takes it back at the end of its window.
 func TestNoSignalWaitsForTheWindow(t *testing.T) {
 	for _, tc := range []struct {
 		name string
