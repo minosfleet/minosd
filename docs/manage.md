@@ -173,8 +173,7 @@ workload passes them. That is why workers go one at a time by default.
 **Cancel and loss.** A cancel stops after the current machine. Without
 the hub for two minutes the agent calls the run off; the hub marks a
 request unheard of for ten minutes `agentLost`, even if it went well.
-After a hand-over between the agent's pods the next one takes the run
-over.
+A hand-over between the agent's pods hands the run over too.
 
 **Revert** makes a new intent version that takes the latest apply back.
 A field only the reverted version set is removed only if it is a scalar
@@ -183,8 +182,8 @@ Deleting a line removes nothing: give a label's or taint's key the value
 `$patch: delete` (on 1.14, also the control-plane taint of a single
 control plane).
 
-**Taints on workers** cannot be set by Talos (the kubelet may not change
-them): such an apply is refused whole. Use `kubectl taint`.
+**Taints on workers** Talos cannot set: such an apply is refused whole.
+Use `kubectl taint`.
 
 **Your own `talosctl` wins or loses.** Talos has no locking: a
 `talosctl apply-config` during the agent's window can overwrite its
