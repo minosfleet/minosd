@@ -278,3 +278,50 @@ describe("VirtualTable rows that open their object", () => {
     expect(where()).toBe("/rows/r2");
   });
 });
+
+// A filter that does not parse leaves the screen with no parameters, the
+// key of the whole list: the review saw its cached rows, and their count,
+// under "role:control-plane". Under a filter that is not valid the table
+// shows no row and tells no count.
+describe("VirtualTable under a filter that is not valid", () => {
+  function Toggle({ srv, enabled, onLoaded }: { srv: ReturnType<typeof server>; enabled: boolean; onLoaded(n: number): void }) {
+    return (
+      <VirtualTable<Row>
+        label="Rows"
+        queryKey={["rows", "name"]}
+        fetchPage={srv.page("name")}
+        enabled={enabled}
+        columns={columns}
+        rowKey={(r) => r.id}
+        sort="name"
+        onSort={() => {}}
+        height="900px"
+        empty="none"
+        onLoaded={onLoaded}
+        initialRect={{ width: 1000, height: 900 }}
+      />
+    );
+  }
+
+  it("shows none of the rows it holds, says so, and tells no count", async () => {
+    const srv = server();
+    const loaded = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = (enabled: boolean) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Toggle srv={srv} enabled={enabled} onLoaded={loaded} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const view = render(tree(true));
+    const rows = () => view.container.querySelectorAll("tbody tr[data-index]");
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    const told = loaded.mock.calls.length;
+    view.rerender(tree(false));
+    expect(rows()).toHaveLength(0);
+    expect(screen.getByText(/the filter is not valid/)).toBeTruthy();
+    expect(loaded.mock.calls.length).toBe(told);
+    view.unmount();
+  });
+});

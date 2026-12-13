@@ -53,8 +53,14 @@ export interface VirtualTableProps<T> {
   /** Identifies the list with its sort and filters; a new key reads anew. */
   queryKey: readonly unknown[];
   fetchPage: FetchPage<T>;
-  /** False while the filter cannot be sent (it does not parse). */
+  /**
+   * False while the filter cannot be sent (it does not parse): no row is
+   * shown then, not even the rows of an earlier filter kept in the cache,
+   * and no count is told.
+   */
   enabled?: boolean;
+  /** What the table says while it is not enabled; by default that the filter is not valid. */
+  disabledText?: ReactNode;
   columns: Column<T>[];
   rowKey(row: T): string;
   /**
@@ -92,12 +98,20 @@ export interface VirtualTableProps<T> {
   initialRect?: { width: number; height: number };
 }
 
+/** The rows of a table that is not enabled: one array, so that it never reads as new. */
+const NO_ROWS: never[] = [];
+
 export function VirtualTable<T>(p: VirtualTableProps<T>) {
   const scroller = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const cols = useColumnWidths(p.columns, p.widthsKey);
-  const q = useServerPages(p.queryKey, p.fetchPage, p.enabled ?? true);
-  const { rows, hasNextPage, isFetchingNextPage, fetchNextPage } = q;
+  const off = p.enabled === false;
+  const q = useServerPages(p.queryKey, p.fetchPage, !off);
+  const { isFetchingNextPage, fetchNextPage } = q;
+  // A filter that does not parse falls back to no parameters: the rows in
+  // the cache for those are the whole list, and are not this filter's.
+  const rows = off ? (NO_ROWS as T[]) : q.rows;
+  const hasNextPage = !off && q.hasNextPage;
   const [cursor, setCursor] = useState(-1);
   const focusCursor = useRef(false);
   // When a key last opened a row's menu (the menu of a row, src/ui/menu.tsx).
@@ -134,7 +148,7 @@ export function VirtualTable<T>(p: VirtualTableProps<T>) {
   }, [hasNextPage, isFetchingNextPage, last, rows.length, fetchNextPage]);
 
   const { onLoaded } = p;
-  const ready = q.isSuccess;
+  const ready = q.isSuccess && !off;
   useEffect(() => {
     if (ready) {
       onLoaded?.(rows.length, Boolean(hasNextPage));
@@ -221,7 +235,13 @@ export function VirtualTable<T>(p: VirtualTableProps<T>) {
             </tr>
           )}
           {/* Each state its own row, so that one never turns into another in place. */}
-          {q.isError && !rows.length ? (
+          {off ? (
+            <tr key="off">
+              <td colSpan={span} className="empty">
+                {p.disabledText ?? "No rows: the filter is not valid. Fix it above, or clear it."}
+              </td>
+            </tr>
+          ) : q.isError && !rows.length ? (
             <tr key="error">
               <td colSpan={span} className="empty">
                 The hub did not answer: {q.error.message}.{" "}

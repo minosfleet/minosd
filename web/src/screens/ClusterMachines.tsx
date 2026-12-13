@@ -57,7 +57,7 @@ function Machines({ c }: { c: Cluster }) {
         label={`Machines of ${c.name}`}
         queryKey={getListClusterMachinesQueryKey(c.id, params)}
         fetchPage={fetchPage}
-        enabled={!parsed.error}
+        enabled={!(typed.error ?? parsed.error)}
         columns={columns}
         rowKey={(m) => m.id}
         rowHref={(m) => `/machines/${m.id}`}
