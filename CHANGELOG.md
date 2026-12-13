@@ -52,6 +52,14 @@ Each release upgrades in place from the previous one. Every version has
   form, to a hub that takes them. Their values stay digests; so do every
   other map key and the names of registry credentials and TLS documents.
 
+- The agent logs every try while the hub cannot be reached, with since
+  when it fails, how many tries and when the next comes, and one line
+  when the hub takes a snapshot again; before, a failure that lasted was
+  said once in ten minutes.
+- A cancel under a try is told as it happens: the apply page gives the
+  time Talos takes the change back, and the agent logs that it waits for
+  that window. A run the agent called off for itself (it lost the hub or
+  its Lease) no longer reads "Canceled".
 - A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
   registry credential is refused as a secret field: a key `auth`,
   `password`, `identitytoken`, `identity_token`, `token`, `registrytoken`
