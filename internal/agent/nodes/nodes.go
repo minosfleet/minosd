@@ -553,7 +553,7 @@ type drain struct {
 	want  map[types.UID]*corev1.Pod
 	asked map[types.UID]answer
 	// picks are the pods a caller picked to delete past their budgets, by
-	// UID; deleted are those this drain asked to delete.
+	// UID.
 	picks map[types.UID]upgrade.PodPick
 	// evicted are the pods whose eviction (or picked deletion) the API
 	// accepted, as the drain last listed them, also once they are gone.

@@ -58,7 +58,7 @@ var Rights = []authorizationv1.ResourceAttributes{
 // HoldRights are the rights a held drain uses, cluster-wide, beside Rights:
 // reading the disruption budgets that hold a pod, and deleting the pods a
 // person picked past them. An agent whose account lacks one ends a held
-// drain as before (drainBlocked) and says nothing of holds.
+// drain drainBlocked and says nothing of holds.
 var HoldRights = []authorizationv1.ResourceAttributes{
 	{Verb: "list", Group: "policy", Resource: "poddisruptionbudgets"},
 	{Verb: "delete", Resource: "pods"},
@@ -67,7 +67,7 @@ var HoldRights = []authorizationv1.ResourceAttributes{
 // PinnedRights are the rights the reading of pinned pods uses, cluster-wide,
 // beside Rights: listing PersistentVolumes and PersistentVolumeClaims. An
 // agent whose account lacks one says the reading was refused
-// (ErrVolumesForbidden) and drains as before.
+// (ErrVolumesForbidden) and drains without naming pinned pods.
 var PinnedRights = []authorizationv1.ResourceAttributes{
 	{Verb: "list", Resource: "persistentvolumes"},
 	{Verb: "list", Resource: "persistentvolumeclaims"},

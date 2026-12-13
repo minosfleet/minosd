@@ -124,7 +124,7 @@ func SortEntries(es []Entry) {
 
 const listHeader = "# kind\tpath\tshape\tgo type\tclass\tform\trule"
 
-// Format writes a list in the committed form.
+// FormatList writes a list in the committed form.
 func FormatList(line, machinery string, es []Entry) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "# The allow-list of Talos %s: every leaf path of its machine configuration types\n", line)

@@ -29,10 +29,13 @@ import (
 // workload reaches the agent at all.
 //
 // What leaves: the name of a component, its images (at most 16, and a flag
-// when there were more), etcd's version, whether a static pod is ready, the
-// ready and desired counts of a workload, and nothing else. Of a static
-// pod's status only its Ready condition and its containers' images are
-// decoded; of a Table only the name, ready, desired and images columns. No
+// when there were more), what etcd says of itself (its version, member id,
+// a count of its errors and whether it knows a leader), whether a static pod
+// is ready, the ready and desired counts of a workload, and nothing else. Of
+// a static pod's status the agent decodes its Ready condition, its
+// containers' images and, kept in the agent only, each container's restart
+// count, a waiting reason of a closed list and whether its last termination
+// failed; of a Table only the name, ready, desired and images columns. No
 // message, reason, restart count, selector or container name is read into a
 // snapshot.
 

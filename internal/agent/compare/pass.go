@@ -30,10 +30,9 @@ type Pass struct {
 // one that could not be decided, or that no part of the intent reaches, is
 // reported not compared. An intent this program's checks refuse in any
 // part, or whose digest is not its text's when it has no layer and no
-// removal, is compared
-// on no machine. Node labels are read only when a layer selects by them,
-// before the machine is compared. Log lines name the machine's address and
-// a fixed reason, never what Talos answered.
+// removal, is compared on no machine. Node labels are read only when a
+// layer selects by them, before the machine is compared. Log lines name the
+// machine's address and a fixed reason, never what Talos answered.
 func (p *Pass) Compare(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport {
 	if len(in.Layers) == 0 && len(in.Removals) == 0 && intent.Digest(in.Patches) != in.Digest {
 		p.Log.Warn("agent: the intent's digest is not that of its text; nothing is compared", "version", in.Version)

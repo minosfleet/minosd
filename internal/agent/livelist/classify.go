@@ -127,8 +127,8 @@ var refusedAlways = []rule{
 // neverApplied is neverChanged less what the manage mode applies with a
 // word: etcd's settings (at its next start; its CA and the arguments Talos
 // sets stay refused, refusedAlways) and the installation (at the next
-// upgrade). neverChanged itself stays as it was for what the agent reports
-// as settings (Settable).
+// upgrade). neverChanged itself still holds for what the agent reports as
+// settings (Settable).
 var neverApplied = slicesDeleteFields(neverChanged, f(legacy, "cluster", "etcd"), f(legacy, "machine", "install"))
 
 func slicesDeleteFields(in []Field, out ...Field) []Field {
@@ -138,8 +138,7 @@ func slicesDeleteFields(in []Field, out ...Field) []Field {
 }
 
 // table is the class of each document and field. A path under no rule is
-// NotTried; a rule without words is applied without a word (the fields the
-// engine applied before every change could carry words, among them).
+// NotTried; a rule without words is applied without a word.
 var table = []rule{
 	// The machine configuration.
 	r(legacy, p("debug")),
