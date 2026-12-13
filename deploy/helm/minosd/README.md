@@ -90,7 +90,7 @@ from Secrets you create, by name.
 | `hub.agentManageImage` | empty: the hub's own | Overrides the manage mode's agent image, pinned the same way |
 | `hub.agentRegistry` | empty: `ghcr.io/minosfleet` | A mirror that holds the release's agent images under their names and tags |
 | `hub.publicTLSPin`, `hub.publicTLSTrusted` | empty, `false` | How a machine fetching an attach link trusts the certificate at `hub.publicURL` |
-| `hub.trustedProxies` | `[]` | Addresses or CIDR ranges of your ingress controller; its `X-Forwarded-For` names clients in the audit log |
+| `hub.trustedProxies` | `[]` | Addresses or CIDR ranges whose `X-Forwarded-For` names clients in the audit log. Every address in a listed range is believed: a pod CIDR lets every pod name any client. List only the ingress controller's own addresses, or limit `networkPolicy.ingress.api` to it |
 | `hub.talos.factoryURL` | `https://factory.talos.dev` | The image factory whose list of Talos versions the console's upgrade wizard offers, read when the wizard first asks; empty: none |
 | `hub.talos.versionsConfigMap.name`, `.key` | empty, `versions.json` | A ConfigMap whose key holds a JSON list of Talos versions (`["v1.14.7", ...]`), read instead of the factory by a hub with no way to it |
 | `hub.tls.existingSecret` | empty: plain HTTP behind your proxy | A `kubernetes.io/tls` Secret for the hub to serve TLS itself |

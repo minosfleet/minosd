@@ -18,8 +18,11 @@ its own address either.
   read from its end, each listed proxy's entry skipped; the first address
   no listed proxy has is the client's. What a client writes itself is to
   the left of that and never read.
-- An entry that is not a plain address stops the reading at the last
-  proxy read. A range of every address is refused at start.
+- An entry that is not a plain address (with a port, or a bracketed
+  IPv6) stops the reading at the last proxy read.
+- Every address of a listed range is believed. An IPv4 address written as
+  IPv6 is read as IPv4 first; a range wider than /8 for IPv4 or /32 for
+  IPv6 is refused at start, without repeating the entry.
 - Only `X-Forwarded-For` is read, not `Forwarded`: the proxies of the
   guides (Caddy, nginx, ingress controllers) send it.
 - The one-machine configuration of the release lists `127.0.0.1` and `::1`,
@@ -31,3 +34,6 @@ its own address either.
   attach links name the client behind a listed proxy.
 - A proxy listed that passes a client's header on unchanged lets that
   client name any address: list only proxies that set the header.
+- Any host inside a listed range can name any client. List only addresses
+  nothing but the proxy holds; in Kubernetes, a pod CIDR is not that
+  unless the API port admits only the ingress controller.

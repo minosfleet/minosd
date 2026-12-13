@@ -400,7 +400,7 @@ func (s *Server) keepPicks(ctx context.Context, q store.Queries, r *store.Upgrad
 	source, userAgent := auth.RequestClient(ctx)
 	var announces []func()
 	for i, p := range picks {
-		why := "pod " + p.Namespace + "/" + p.Pod + " on " + on[i] + ", deleted past its disruption budget"
+		why := "pod " + p.Namespace + "/" + p.Pod + " on " + on[i] + ", picked to be deleted past its disruption budget"
 		if len(why) > 256 {
 			why = why[:256]
 		}

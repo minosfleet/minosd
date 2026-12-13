@@ -17,9 +17,20 @@ type TrustedProxies []netip.Prefix
 // was meant for another.
 var errNotAProxy = errors.New("an entry is not an address or a CIDR range")
 
+// The widest ranges that may be listed: every address of a listed range is
+// believed, so a range is to hold proxies, not clients.
+const (
+	minIPv4Bits = 8
+	minIPv6Bits = 32
+)
+
+var errTooWide = errors.New("an entry is a range wider than /8 for IPv4 or /32 for IPv6; list the proxies' own addresses or ranges")
+
 // ParseTrustedProxies reads a list of addresses and CIDR ranges separated by
-// commas ("127.0.0.1, 10.0.0.0/8, ::1"). A range that covers every address
-// is refused: it would let any client name its own address.
+// commas ("127.0.0.1, 10.0.0.0/8, ::1"). An IPv4 address written as IPv6
+// (::ffff:a.b.c.d) is read as IPv4 first. A range wider than /8 for IPv4 or
+// /32 for IPv6 is refused: every address of a listed range is believed when
+// it names a client, and so wide a range holds clients, not only proxies.
 func ParseTrustedProxies(s string) (TrustedProxies, error) {
 	var out TrustedProxies
 	for _, part := range strings.Split(s, ",") {
@@ -40,12 +51,15 @@ func ParseTrustedProxies(s string) (TrustedProxies, error) {
 			}
 			p = netip.PrefixFrom(a, a.BitLen())
 		}
-		p = p.Masked()
-		if p.Addr().Is4In6() {
-			p = netip.PrefixFrom(p.Addr().Unmap(), max(p.Bits()-96, 0))
+		if a := p.Addr(); a.Is4In6() {
+			if p.Bits() < 96 {
+				return nil, errTooWide
+			}
+			p = netip.PrefixFrom(a.Unmap(), p.Bits()-96)
 		}
-		if p.Bits() == 0 {
-			return nil, errors.New("a range of every address trusts any client to name its own address; name the proxies")
+		p = p.Masked()
+		if p.Addr().Is4() && p.Bits() < minIPv4Bits || p.Addr().Is6() && p.Bits() < minIPv6Bits {
+			return nil, errTooWide
 		}
 		out = append(out, p)
 	}

@@ -89,9 +89,14 @@ hub:
   # the default authorities of the machines that fetch links.
   publicTLSPin: ""
   publicTLSTrusted: false
-  # Addresses or CIDR ranges of the proxies in front of the hub (your
-  # ingress controller's pods) whose X-Forwarded-For names the client in
-  # the audit log. Empty: the log names the proxy.
+  # Addresses or CIDR ranges of the proxies in front of the hub whose
+  # X-Forwarded-For names the client in the audit log. Empty: the log names
+  # the proxy. Every address in a listed range is believed, not only the
+  # proxy: a range of your ingress controller's pods (a pod CIDR) also holds
+  # every other pod, and each of them could then name any client. List only
+  # addresses nothing but the proxy holds, or limit networkPolicy.ingress.api
+  # to the ingress controller. Ranges wider than /8 (IPv4) or /32 (IPv6) are
+  # refused.
   trustedProxies: []
   logLevel: info
   # URL of an OTLP/HTTP collector. Empty: no traces. Add an egress rule for

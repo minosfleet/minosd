@@ -3,6 +3,7 @@ package auth
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -23,9 +24,14 @@ func TestTrustedProxiesAreReadStrictly(t *testing.T) {
 	if p, err := ParseTrustedProxies(""); err != nil || len(p) != 0 {
 		t.Errorf("empty: %v %v", p, err)
 	}
-	for _, bad := range []string{"0.0.0.0/0", "::/0", "::ffff:0:0/96", "proxy.example", "10.0.0.1:8080", "fe80::1%eth0", "10.0.0.0/33"} {
+	for _, bad := range []string{"0.0.0.0/0", "::/0", "::ffff:0:0/96", "proxy.example", "10.0.0.1:8080", "fe80::1%eth0", "10.0.0.0/33",
+		// Ranges that are not /0 and still hold clients: half of IPv4 each,
+		// a mapped half, wide IPv6, a mapped prefix shorter than IPv4 itself.
+		"0.0.0.0/1", "128.0.0.0/1", "::ffff:0.0.0.0/97", "10.0.0.0/7", "::ffff:10.0.0.0/103", "2000::/3", "2001:db8::/31", "::ffff:0:0/80"} {
 		if _, err := ParseTrustedProxies(bad); err == nil {
 			t.Errorf("%q was taken", bad)
+		} else if strings.Contains(err.Error(), bad) {
+			t.Errorf("the refusal repeats the entry: %v", err)
 		}
 	}
 }
