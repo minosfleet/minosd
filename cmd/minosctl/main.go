@@ -173,9 +173,9 @@ API and the Talos API itself: no kubectl and no talosctl is started.
 
 Three forms:
   --link URL   the console's one-time link (Add cluster), with --pin as the
-               console shows it, or --link-ca-file. --link - reads the
-               link from standard input (a pipe or a file, not a
-               terminal; then --yes is needed) and --link-file FILE from a
+               console shows it, or --link-ca-file. --link - asks for the
+               link on a terminal without showing it, or reads it from a
+               pipe or a file (then --yes is needed); --link-file FILE from a
                file of mode 0600 or stricter: a link typed on the command
                line is kept in your shell's history and shown to anyone who
                lists the processes of this machine. minosctl reads the
@@ -216,9 +216,9 @@ exist yet or is empty. Nothing is ever overwritten. "minosctl detach
 The join token, with --apply or without either form, is given one way of
 three:
   --join-token-file FILE  a file of mode 0600 or stricter.
-  --join-token -          read from standard input (a pipe or a file, not
-                          a terminal), with --apply only; then --yes is
-                          needed, as standard input is not a terminal.
+  --join-token -          asked for on a terminal without showing it, or
+                          read from a pipe or a file (then --yes is
+                          needed), with --apply only.
   MINOSD_JOIN_TOKEN       the environment variable, with --apply only.
 --join-token VALUE also works, with --apply only, but a value on the command
 line is kept in your shell's history and shown to anyone who lists the
