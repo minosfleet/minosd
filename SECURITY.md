@@ -49,8 +49,9 @@ page it links to, with the tests that hold it.
   report whole when it holds a value in clear at a path named like a
   secret, or anything shaped like key material
   ([ADR-0024](docs/adr/0024-agent-reports-are-checked.md)). It refuses an
-  intent whose text holds key material, comments included, or sets a field
-  Talos redacts ([the API contract](api/README.md)).
+  intent whose text holds key material, comments included, sets a field
+  Talos redacts, or names a registry credential in a CRI fragment
+  ([the API contract](api/README.md)).
 - **The agent's Talos certificate never leaves the cluster.** It is issued
   by the cluster itself through Talos's "Talos API access from Kubernetes"
   and stays in the agent's pod and its Secret in `minosd-system`; the link
@@ -79,8 +80,8 @@ page it links to, with the tests that hold it.
 - **In the manage mode, nothing of a configuration leaves the agent.** The
   agent builds each configuration from the one the machine holds, applies
   it inside the cluster, and refuses a change that adds, removes or
-  changes a value Talos counts as a secret, or a field outside the list it
-  may change. Its reports, Events and logs carry addresses, paths, states
+  changes a value Talos counts as a secret, or a path the manage mode
+  does not apply (the cluster's keys, identity, access and network). Its reports, Events and logs carry addresses, paths, states
   and reasons from closed lists, never a value and never Talos's own
   messages ([the agent's manage mode](docs/manage.md)).
 - **Sign-in and permissions.** People sign in with OpenID Connect; a
@@ -107,8 +108,9 @@ These are stated, not hidden, and are not vulnerabilities in themselves;
 [docs/limits.md](docs/limits.md) has each with its reason:
 
 - In the manage mode, whoever controls the hub can change the cluster's
-  configuration, within the fields the agent may change, and upgrade
-  Talos on its machines, which drains and reboots them. That is what the
+  configuration, whatever Talos accepts but its secrets and identity
+  (the code machines run included), upgrade Kubernetes, and upgrade
+  Talos, which drains and reboots machines. That is what the
   owner grants by switching the mode on; switching it off takes it back.
 - A leaked copy of the agent's Talos certificate is a compromise of the
   cluster: it is `os:admin` for up to six hours, Talos cannot revoke it,
@@ -124,6 +126,8 @@ These are stated, not hidden, and are not vulnerabilities in themselves;
   `kubectl` applies; `minosctl attach` renders it on the owner's machine
   instead.
 - The hub's ops listener (`/metrics`) has no authentication.
+- Every address in a range that `trusted-proxies` lists may name any
+  client in `X-Forwarded-For`.
 
 ## What the project does itself
 

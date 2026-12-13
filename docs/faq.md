@@ -63,8 +63,10 @@ take about two minutes; the agent says so in its log.
 - **A copy of the agent's key and certificate for the hub** (a volume
   backup, a cloned node) stands for the agent until the certificate runs
   out. Delete the cluster in the hub to cut it off.
-- **The cluster attached a second time** with a new join token: the new
-  agent replaces the first, which stops reporting.
+- **The cluster attached a second time** to the same record with a new
+  join token: the new agent replaces the first, which stops reporting.
+  `minosctl attach` refuses a cluster whose agent runs for another
+  record, of this hub or another.
 
 Run one agent per cluster.
 
@@ -72,7 +74,8 @@ Run one agent per cluster.
 
 - The cluster does not care: nothing in it depends on the link.
 - The agent dials out over HTTPS; the hub never dials the cluster. It
-  retries with a pause that grows to five minutes.
+  retries with a pause that grows to five minutes, and logs each try:
+  since when it fails, how many tries, when the next comes.
 - A proxy that ends TLS breaks the link: the agent trusts only the hub's
   own CA and proves itself with a client certificate.
 - After an outage longer than seven days, attach the cluster again with a

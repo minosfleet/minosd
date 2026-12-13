@@ -25,7 +25,8 @@ capitals, `_` for `-`: `MINOSD_PUBLIC_URL`), or a key of the JSON file
 named by `--config`, an object of strings. A flag wins over the
 environment, which wins over the file. No setting takes a secret: a
 secret is a file, and the setting is its path. `--version` prints the
-version.
+version; any viewer reads it at `GET /api/v1alpha1/hub` (`getHub`), and
+the console shows it at the foot of the sidebar.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -44,7 +45,7 @@ version.
 | `--public-url` | none | https address of the hub, no path |
 | `--public-tls-pin` | none | `sha256//<base64>` of the key at `--public-url` when TLS ends in front |
 | `--public-tls-trusted` | `false` | that certificate is publicly trusted |
-| `--trusted-proxies` | none | addresses or ranges (none wider than /8, or /32 for IPv6) whose `X-Forwarded-For` names the client in the audit log; every address in a range is believed, so list only what nothing but the proxy holds |
+| `--trusted-proxies` | none | addresses or ranges (none wider than /8, or /32 for IPv6) whose `X-Forwarded-For` names the client in the audit log, sign-in entries and the limit on attach link fetches; every address in a range is believed, so list only what nothing but the proxy holds |
 | `--agent-image` | the hub's own | override of the observe image, by digest |
 | `--agent-manage-image` | the hub's own | override of the manage image, by digest |
 | `--agent-registry` | `ghcr.io/minosfleet` | mirror of the release's agent images |
@@ -85,8 +86,9 @@ this API.
 Every object has a stable id; objects you own have full create, read, update and delete (versions and the audit log are read-only). A
 create with the same `Idempotency-Key` gives the same result; replaces
 need `If-Match`. Long-running work is a resource with a state. Lists are
-paged, filtered and searched (`q`) by the server. No response carries a
-cluster secret.
+paged, filtered and searched (`q`) by the server. A query parameter an
+operation does not declare gets 400, naming those it takes. No response
+carries a cluster secret.
 
 A request carries one credential: a bearer token or the session cookie.
 
@@ -179,8 +181,9 @@ in the clipboard after you copy it.
 
 The hub sets no `Strict-Transport-Security`: set it where TLS ends.
 
-While a cluster's agent is stale or disconnected, the console shows its
-last values grey, marked "last known".
+While a cluster's agent is stale or disconnected, or the console's live
+stream is lost, the console shows its last values grey, marked "last
+known".
 
 ## The agent link
 
@@ -250,8 +253,8 @@ The hub writes what your `kubectl` applies. Read it first, or use
 - **Health:** `/healthz` while running; `/readyz` once listeners serve
   and the store reads.
 - **Traces:** with `--otlp-endpoint`, no credentials.
-- **Audit log:** for admins, through the API: every change, sign-in and
-  sign-out. Append-only.
+- **Audit log:** for admins, through the API: every change, refused ones
+  too, sign-in and sign-out; not refused reads. Append-only.
 
 No alert rules ship. The ops listener has no authentication: keep it
 private.
@@ -298,7 +301,9 @@ must agree.
 
 ## Limits
 
-- No rate limits; tokens and join tokens are never pruned.
+- No rate limits, except on attach link fetches: five, then one every
+  six seconds per client address. Tokens and join tokens are never
+  pruned.
 - The audit log grows without limit. Behind a proxy it names the
   proxy's address unless `--trusted-proxies` lists the proxy.
 - An `X-Forwarded-For` entry with a port (`ip:port`) or a bracketed IPv6
