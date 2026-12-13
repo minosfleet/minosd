@@ -58,6 +58,11 @@ Each release upgrades in place from the previous one. Every version has
   request it runs has that machine under its try, and compares again as
   soon as the hub has the machine's end, kept or taken back, instead of
   at the next period.
+- `minosctl manage on` takes `--trust-agent-image` twice, so an owner of
+  their own builds vouches for the manage image and the observe image and
+  still gets `manage-off.yaml`; an image vouched for must be one given.
+  Elsewhere the flag given twice is refused (the last one used to win).
+  The way back it prints is a command to run, with the observe image.
 - Revert makes the new version from the version the machines held, the
   one the latest earlier apply applied, not the version saved before,
   which may never have reached them. With no earlier apply it is refused

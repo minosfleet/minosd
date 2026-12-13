@@ -248,11 +248,11 @@ func TestManageOnChecksTheWayBacksImage(t *testing.T) {
 		"--agent-manage-image", alpha4Manage, "--trust-agent-image", alpha4Manage}
 	code, _, stderr := minosctl(append(args, "--agent-image", alpha4Observe)...)
 	if code != 1 || !strings.Contains(stderr, "holds no signature") || !strings.Contains(stderr, "Nothing in the cluster was read or changed") ||
-		!strings.Contains(stderr, "With your own builds, or the observe image of another release, leave out --agent-image") {
+		!strings.Contains(stderr, "give --trust-agent-image a second time naming it; or leave out --agent-image") {
 		t.Errorf("an unsigned observe image: exit %d: %s", code, stderr)
 	}
-	// Without --trust-agent-image too: that flag can name only the manage
-	// image. The release's manage image is signed, the observe one is not.
+	// Without --trust-agent-image too. The release's manage image is
+	// signed, the observe one is not.
 	oldVersion, oldFetch := version, fetchSignature
 	t.Cleanup(func() { version, fetchSignature = oldVersion, oldFetch })
 	version = "v0.2.0-alpha.4"
@@ -264,7 +264,7 @@ func TestManageOnChecksTheWayBacksImage(t *testing.T) {
 	}
 	code, _, stderr = minosctl("manage", "on", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--yes",
 		"--agent-manage-image", alpha4Manage, "--agent-image", alpha4Observe)
-	if code != 1 || !strings.Contains(stderr, "With your own builds, or the observe image of another release, leave out --agent-image") || strings.Contains(stderr, "type --trust-agent-image") {
+	if code != 1 || !strings.Contains(stderr, "give --trust-agent-image a second time naming it; or leave out --agent-image") || strings.Contains(stderr, "type --trust-agent-image") {
 		t.Errorf("an unsigned observe image, no trust: exit %d: %s", code, stderr)
 	}
 	fetchSignature = oldFetch
@@ -274,6 +274,51 @@ func TestManageOnChecksTheWayBacksImage(t *testing.T) {
 	}
 	if r.calls != 0 {
 		t.Errorf("%d tools were run", r.calls)
+	}
+}
+
+// manage on takes --trust-agent-image twice, so that an owner of their
+// own builds vouches for both images and still gets manage-off.yaml. Each
+// image vouched for must be one given; elsewhere the flag is taken once.
+func TestManageOnVouchesForBothImages(t *testing.T) {
+	withRunner(t)
+	registryGives(t, "", agentsig.ErrNoSignature)
+	kc := t.TempDir() + "/kubeconfig"
+	if err := os.WriteFile(kc, []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	on := []string{"manage", "on", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--yes",
+		"--agent-manage-image", alpha4Manage, "--agent-image", alpha4Observe}
+	_, _, stderr := minosctl(append(on, "--trust-agent-image", alpha4Manage, "--trust-agent-image", alpha4Observe)...)
+	for _, want := range []string{
+		"The agent's image: " + alpha4Manage + " (NOT CHECKED: taken on --trust-agent-image",
+		"The observe image of manage-off.yaml: " + alpha4Observe + " (NOT CHECKED: taken on --trust-agent-image",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("both images vouched for: %q is not said:\n%s", want, stderr)
+		}
+	}
+	// The observe image alone vouched for: the manage image's signature
+	// is read, and it has none.
+	code, _, stderr := minosctl(append(on, "--trust-agent-image", alpha4Observe)...)
+	if code != 1 || !strings.Contains(stderr, "holds no signature") || strings.Contains(stderr, "The observe image of manage-off.yaml") {
+		t.Errorf("only the observe image vouched for: exit %d: %s", code, stderr)
+	}
+	for _, c := range []struct {
+		name string
+		args []string
+		says string
+	}{
+		{"an image vouched for that is none given", append(on, "--trust-agent-image", alpha4Manage, "--trust-agent-image", testAgentImage), "is none of the images given"},
+		{"three", append(on, "--trust-agent-image", alpha4Manage, "--trust-agent-image", alpha4Observe, "--trust-agent-image", testAgentImage), "given more than 2 times"},
+		{"twice on manage off", []string{"manage", "off", "--cluster-id", "cl-7f7f7f7f7f7f7f7f7f7f7f7f", "--kubeconfig", kc, "--kube-context", "admin@fake", "--yes",
+			"--agent-image", alpha4Observe, "--trust-agent-image", alpha4Observe, "--trust-agent-image", alpha4Observe}, "given more than once"},
+		{"twice on attach", []string{"attach", "--trust-agent-image", alpha4Observe, "--trust-agent-image", alpha4Observe}, "given more than once"},
+	} {
+		code, _, stderr := minosctl(c.args...)
+		if code != 2 || !strings.Contains(stderr, c.says) {
+			t.Errorf("%s: exit %d, want 2 saying %q: %s", c.name, code, c.says, stderr)
+		}
 	}
 }
 
@@ -313,5 +358,20 @@ func TestManageOffFileIsTheOwnersOnly(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(first); string(b) != "one\n" {
 		t.Errorf("the first file holds %q", b)
+	}
+}
+
+// The way back manage on prints is a command one can run: the observe
+// image given, else a placeholder that says where the image is shown.
+func TestManageOnPrintsTheWayBack(t *testing.T) {
+	const id = "cl-7f7f7f7f7f7f7f7f7f7f7f7f"
+	got := manageOnDone(id, "/home/o/my kube", "admin@c", alpha4Observe)
+	want := "minosctl manage off --cluster-id " + id + " --kubeconfig '/home/o/my kube' --kube-context admin@c --agent-image " + alpha4Observe
+	if !strings.HasSuffix(got, want) {
+		t.Errorf("with the observe image: %q, want it to end %q", got, want)
+	}
+	got = manageOnDone(id, "/k", "admin@c", "")
+	if !strings.Contains(got, "--agent-image OBSERVE-IMAGE@sha256:DIGEST, with the observe image of the hub's release (the console shows it)") || strings.Contains(got, "...") {
+		t.Errorf("without the observe image: %q", got)
 	}
 }
