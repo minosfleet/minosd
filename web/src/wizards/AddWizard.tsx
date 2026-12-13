@@ -460,7 +460,7 @@ function Run(p: {
         <p className="fwarn">The hub gave an address no command can carry.</p>
       ) : (
         <>
-          <p className="fhint">It asks for the link: copy it here, paste it, press Enter; it is not shown. Then it shows what it changes in Talos and Kubernetes, and asks.</p>
+          <p className="fhint">Paste this link when it asks; it is not shown. It shows its changes, then asks.</p>
           <Command label="the link" lines={[p.issued.secretUrl]} />
         </>
       )}

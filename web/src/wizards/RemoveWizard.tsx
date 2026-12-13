@@ -96,7 +96,7 @@ function Run({ c, focus }: { c: Cluster; focus: boolean }) {
         <li>
           <Command label="the command" lines={detachCommand({ clusterId: c.id, files })} focus />
           <p className="fhint">
-            It shows what it will delete and asks first. Run it where minosctl attach ran: it takes the record attach wrote there. Attached by hand, or from another machine: leave out --cluster-id; detach then removes the rest, leaves Talos API access on and prints the patch that switches it off.
+            It shows what it will delete and asks first. Run it where minosctl attach ran: it takes the record attach wrote there. Attached by hand: leave out --cluster-id; detach then prints the Talos patch to apply.
           </p>
         </li>
       </ol>
