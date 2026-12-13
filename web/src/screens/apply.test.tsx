@@ -701,7 +701,7 @@ describe("applying the intent", () => {
     [
       "with a machine taken back from its try",
       [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "rolledBack", "canceled"), mach("10.0.0.3", "mc-3", false, "skipped", "canceled")],
-      ["1 machine keeps version 4. 1 machine under a try was taken back. 1 machine was not touched."],
+      ["1 machine keeps version 4. 1 machine that got a try runs its earlier configuration. 1 machine was not touched."],
       ["talosctl"],
     ],
     [
@@ -1074,7 +1074,7 @@ describe("a machine's log", () => {
       "✓Built the change1 path: machine.time.servers09:31:01 · 1 s",
       "✓Sent in try modeTalos takes it back after 150 s unless kept09:31:02 · 1 min 28 s",
       "✕Checks after: alpha-w-001 kubelet NotReady09:32:30 · 1 min 30 s",
-      "↺Talos took the try back; the machine runs its earlier configuration09:34:00 · 1 s",
+      "↺The machine runs its earlier configuration09:34:00 · 1 s",
       // A step, an outcome and a gate this console does not know: shown by their own words.
       "–rebooted: diskFull09:34:01",
     ]);

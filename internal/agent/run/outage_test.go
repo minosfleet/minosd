@@ -1,8 +1,10 @@
 package run
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -88,5 +90,70 @@ func TestTriesSoonerThanTheBackOffAreLoggedAtItsPace(t *testing.T) {
 	// 60 tries a millisecond or so apart, a line at most once a second.
 	if lines < 1 || lines > fails/10 {
 		t.Errorf("%d tries were logged in %d lines; want at least one and at most one a back-off", fails, lines)
+	}
+}
+
+// steppedHellos calls step after each answer to a Hello, with the count of
+// Hellos so far.
+type steppedHellos struct {
+	*scripted
+	step func(n int)
+}
+
+func (s steppedHellos) Hello(ctx context.Context, h linkclient.Hello) (linkclient.Session, error) {
+	sess, err := s.scripted.Hello(ctx, h)
+	s.step(s.scripted.count("hello "))
+	return sess, err
+}
+
+// connectingLines are the lines of the failed Hellos in the log.
+func connectingLines(t *testing.T, logs string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("a log line is not JSON: %v", err)
+		}
+		if m["msg"] == "agent: connecting: no session with the hub; trying again" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Once a back-off has passed by the agent's clock, the next try is logged
+// again, also while a followed request makes the tries come sooner: the
+// outage is said on, not once.
+func TestAnOutageIsSaidAgainOnceABackOffPassed(t *testing.T) {
+	const fails = 40
+	var hellos []helloAnswer
+	for range fails {
+		hellos = append(hellos, helloAnswer{err: linkclient.ErrUnavailable})
+	}
+	link := &scripted{has: true, hellos: hellos}
+	f := newFixture(t, link)
+	// A back-off longer than the test: only the clock's jump passes one.
+	f.agent.cfg.BackoffMin, f.agent.cfg.BackoffMax = time.Hour, time.Hour
+	f.agent.cfg.ApplyBeat, f.agent.cfg.ApplyLastWord = time.Millisecond, time.Millisecond
+	f.agent.run = &applyRun{request: "ar-1", done: make(chan struct{})}
+	start := time.Now()
+	var jump atomic.Int64
+	f.agent.now = func() time.Time { return start.Add(time.Duration(jump.Load())) }
+	f.agent.cfg.Link = steppedHellos{link, func(n int) {
+		if n == fails/2 {
+			jump.Store(int64(2 * time.Hour))
+		}
+	}}
+	f.start()
+	f.eventually("every Hello answered", func() bool { return link.count("hello ") > fails })
+	f.end()
+
+	lines := connectingLines(t, f.logs.String())
+	if len(lines) != 2 {
+		t.Fatalf("%d tries were logged in %d lines; want one at the first and one after the back-off passed", fails, len(lines))
+	}
+	if lines[1]["tries"] != float64(fails/2) {
+		t.Errorf("the second line says %v tries; want %d, the try after the clock passed a back-off", lines[1]["tries"], fails/2)
 	}
 }

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { ApplyConflict, ApplyRequestReason, ApplyRequestState, MachineApplyReason, MachineApplyState } from "../api/gen/minosd.schemas";
 import type { MachineApplyProgress } from "../api/gen/minosd.schemas";
-import { clock, conflictWords, hms, machineWhy, machineWord, requestWhy, requestWord, stoppedOn, tally, took, underFor, WINDOW, windowEnds } from "./apply";
+import { clock, conflictWords, hms, machineWhy, machineWord, requestWhy, requestWord, stoppedOn, stepText, tally, took, underFor, WINDOW, windowEnds } from "./apply";
 
 const m = (state: string, reason?: string): MachineApplyProgress => ({ machine: "10.0.0.1", controlPlane: false, state: state as MachineApplyProgress["state"], ...(reason ? { reason: reason as MachineApplyProgress["reason"] } : {}) });
 
@@ -49,13 +49,20 @@ describe("the words of applying", () => {
   it("calls a machine that met the intent already no change, not refused", () => {
     expect(machineWord("refused", "noChange")).toEqual(["ok", "no change"]);
     expect(machineWord("refused", "fieldNotLive")).toEqual(["warn", "refused"]);
-    expect(machineWhy("rolledBack", "canceled")).toMatch(/^Canceled under its try/);
+    expect(machineWhy("rolledBack", "canceled")).toMatch(/^Canceled after its try was sent/);
     expect(machineWhy("skipped", "canceled")).toBe("Not reached: canceled.");
   });
 
   it("says a try called off without a cancel is not a cancel, and when a try's window ends", () => {
-    expect(machineWhy("rolledBack", "canceled", true)).toBe("Canceled under its try; the machine holds its earlier configuration.");
-    expect(machineWhy("rolledBack", "canceled", false)).toBe("Called off under its try without a cancel; the agent's log says why. The machine holds its earlier configuration.");
+    expect(machineWhy("rolledBack", "canceled", true)).toBe("Canceled after its try was sent; the machine holds its earlier configuration.");
+    expect(machineWhy("rolledBack", "canceled", false)).toBe("Called off after its try was sent, without a cancel; the agent's log says why. The machine holds its earlier configuration.");
+    expect(machineWhy("refused", "canceled", true)).toBe("Canceled before the change was sent.");
+    expect(machineWhy("refused", "canceled", false)).toBe("Called off before the change was sent, without a cancel; the agent's log says why.");
+    const failed = { step: "settled", outcome: "failed", at: "2026-12-13T19:58:52Z", reason: "canceled" } as NonNullable<MachineApplyProgress["steps"]>[number];
+    expect(stepText(failed, (x) => x, true)).toBe("Waiting to settle: canceled");
+    expect(stepText(failed, (x) => x, false)).toBe("Waiting to settle: called off without a cancel");
+    const back = { step: "rolledBack", outcome: "done", at: "2026-12-13T19:58:52Z", reason: "canceled" } as NonNullable<MachineApplyProgress["steps"]>[number];
+    expect(stepText(back, (x) => x)).toBe("The machine runs its earlier configuration");
     expect(machineWhy("skipped", "canceled", true)).toBe("Not reached: canceled.");
     expect(machineWhy("skipped", "canceled", false)).toBe("Not reached: called off without a cancel; the agent's log says why.");
     const step = (s: string, outcome: string, at: string, seconds?: number) => ({ step: s, outcome, at, ...(seconds ? { seconds } : {}) }) as NonNullable<MachineApplyProgress["steps"]>[number];

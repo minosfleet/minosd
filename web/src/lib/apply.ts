@@ -80,8 +80,10 @@ export function machineWhy(state: MachineApplyState | string, reason?: MachineAp
     switch (state) {
       case "rolledBack":
         return canceled
-          ? "Canceled under its try; the machine holds its earlier configuration."
-          : "Called off under its try without a cancel; the agent's log says why. The machine holds its earlier configuration.";
+          ? "Canceled after its try was sent; the machine holds its earlier configuration."
+          : "Called off after its try was sent, without a cancel; the agent's log says why. The machine holds its earlier configuration.";
+      case "refused":
+        return canceled ? "Canceled before the change was sent." : "Called off before the change was sent, without a cancel; the agent's log says why.";
       case "skipped":
         return canceled ? "Not reached: canceled." : "Not reached: called off without a cancel; the agent's log says why.";
       case "failed":
@@ -262,15 +264,16 @@ const stepWords: Record<string, [string, string]> = {
   nodeShows: ["Its node shows the change", "Waiting for its node to show the change"],
   checksAfter: ["Checks after: healthy", "Checks after"],
   kept: ["Kept, and read back equal", "Keeping it"],
-  rolledBack: ["Talos took the try back; the machine runs its earlier configuration", "Not seen back on its earlier configuration"],
+  rolledBack: ["The machine runs its earlier configuration", "Not seen back on its earlier configuration"],
 };
 
 /**
  * A step of a machine's log in words: the step, the gate that failed and the machine it read, the
  * try's window or the wait, the reason. Only the agent's own words: no value, no text of Talos. A
- * step or gate this interface does not know is shown by its own word.
+ * step or gate this interface does not know is shown by its own word. canceled says that someone
+ * canceled the request; a step that failed as canceled without it was called off.
  */
-export function stepText(s: MachineApplyStep, host: (addr: string) => string): string {
+export function stepText(s: MachineApplyStep, host: (addr: string) => string, canceled = true): string {
   if (s.step === "planned" && s.reason === "noChange") {
     return "Already meets the intent: passed over";
   }
@@ -294,7 +297,9 @@ export function stepText(s: MachineApplyStep, host: (addr: string) => string): s
     const g = gateWords[s.gate] ?? s.gate;
     t += s.gateMachine ? `: ${host(s.gateMachine)} ${g}` : `: ${g}`;
   }
-  if (s.outcome === "failed" && s.reason && !s.gate && s.step !== "rolledBack") {
+  if (s.outcome === "failed" && s.reason === "canceled" && !s.gate && s.step !== "rolledBack") {
+    t += canceled ? ": canceled" : ": called off without a cancel";
+  } else if (s.outcome === "failed" && s.reason && !s.gate && s.step !== "rolledBack") {
     t += `: ${machineReasons[s.reason] ?? s.reason}`;
   } else if (s.outcome === "skipped") {
     t += ": not done";

@@ -706,7 +706,7 @@ function Machines({ c, r, name, now, reports }: { c: Cluster; r: ApplyRequest; n
                 let why = machineWhy(m.state, m.reason, r.cancelRequested);
                 if (applying && r.cancelRequested && live) {
                   const ends = windowEnds(m);
-                  why = `Not kept once the agent hears the cancel: Talos takes the change back when its window ends${ends ? ` at ${hms(ends)}` : ""}.`;
+                  why = `Not confirmed once the agent hears the cancel: Talos takes the change back when its window ends${ends ? ` at ${hms(ends)}` : ""}, unless a confirmation sent before took.`;
                 } else if (applying && r.state === "running") {
                   why = `${why} Under it for ${clock(underFor(m.startedAt, now))}.`;
                 } else if (applying && !live) {
@@ -773,7 +773,7 @@ function Machines({ c, r, name, now, reports }: { c: Cluster; r: ApplyRequest; n
                     {isOpenRow && steps.length > 0 && (
                       <tr className={applying && live ? "tlr now" : badRow ? "tlr bad" : "tlr"}>
                         <td colSpan={7}>
-                          <StepLog c={c} m={m} live={live && applying} bad={badRow} now={now} host={(a) => name(r.machines.find((x) => x.machine === a) ?? { machine: a })} />
+                          <StepLog c={c} m={m} canceled={r.cancelRequested} live={live && applying} bad={badRow} now={now} host={(a) => name(r.machines.find((x) => x.machine === a) ?? { machine: a })} />
                         </td>
                       </tr>
                     )}
@@ -799,7 +799,7 @@ function stepClass(s: MachineApplyStep): string {
  * while the machine is under it, and the command for the agent's log in the cluster. Talos's own
  * text never reaches minosd.
  */
-function StepLog({ c, m, live, bad, now, host }: { c: Cluster; m: MachineApplyProgress; live: boolean; bad: boolean; now: number; host(addr: string): string }) {
+function StepLog({ c, m, canceled, live, bad, now, host }: { c: Cluster; m: MachineApplyProgress; canceled: boolean; live: boolean; bad: boolean; now: number; host(addr: string): string }) {
   const steps = m.steps ?? [];
   const left = m.stepsLeftOut ?? 0;
   const sent = [...steps].reverse().find((s) => s.step === "sentTry");
@@ -810,7 +810,7 @@ function StepLog({ c, m, live, bad, now, host }: { c: Cluster; m: MachineApplyPr
       <ol className="atl" aria-label={`Steps of ${host(m.machine)}`}>
         {steps.map((s, i) => {
           const [, mark] = stepMark(s);
-          const [title, note] = stepParts(s, host);
+          const [title, note] = stepParts(s, host, canceled);
           // How long a step took: until the next one began, the last until the machine ended.
           const until = steps[i + 1]?.at ?? m.endedAt;
           const d = until ? lasted(Date.parse(until) - Date.parse(s.at)) : "";
@@ -857,12 +857,12 @@ function StepLog({ c, m, live, bad, now, host }: { c: Cluster; m: MachineApplyPr
 }
 
 /** A step as its title and, beneath, what it carried: the paths of the change, the try's window. */
-function stepParts(s: MachineApplyStep, host: (addr: string) => string): [string, ReactNode] {
+function stepParts(s: MachineApplyStep, host: (addr: string) => string, canceled: boolean): [string, ReactNode] {
   if (s.step === "built" && s.outcome === "done") {
     const ps = (s.paths ?? []).map((p) => (p.document === "v1alpha1" ? p.path : `${p.document} ${p.path}`));
     const n = ps.length + (s.pathsLeftOut ?? 0);
     return [
-      stepText({ ...s, paths: [], pathsLeftOut: 0 }, host),
+      stepText({ ...s, paths: [], pathsLeftOut: 0 }, host, canceled),
       n > 0 ? (
         <>
           {plural(n, "path")}
@@ -876,9 +876,9 @@ function stepParts(s: MachineApplyStep, host: (addr: string) => string): [string
     ];
   }
   if (s.step === "sentTry" && s.outcome === "done" && s.seconds) {
-    return [stepText({ ...s, seconds: undefined }, host), `Talos takes it back after ${s.seconds} s unless kept`];
+    return [stepText({ ...s, seconds: undefined }, host, canceled), `Talos takes it back after ${s.seconds} s unless kept`];
   }
-  return [stepText(s, host), null];
+  return [stepText(s, host, canceled), null];
 }
 
 /** A step's length: tenths under a second, then seconds, then minutes and seconds. */
@@ -922,7 +922,7 @@ function whatToDo(c: Cluster, r: ApplyRequest, name: (m: { machine: string; mach
     const untouched = n("skipped") + n("pending");
     const said = [
       n("confirmed") ? `${plural(n("confirmed"), "machine")} ${n("confirmed") === 1 ? "keeps" : "keep"} version ${r.intentVersion}.` : "",
-      n("rolledBack") ? `${plural(n("rolledBack"), "machine")} under a try ${n("rolledBack") === 1 ? "was" : "were"} taken back.` : "",
+      n("rolledBack") ? `${plural(n("rolledBack"), "machine")} that got a try ${n("rolledBack") === 1 ? "runs its" : "run their"} earlier configuration.` : "",
       untouched ? `${plural(untouched, "machine")} ${untouched === 1 ? "was" : "were"} not touched.` : "",
     ].filter(Boolean);
     const out: ReactNode[] = said.length ? [said.join(" ")] : [];
@@ -956,8 +956,15 @@ function whatToDo(c: Cluster, r: ApplyRequest, name: (m: { machine: string; mach
       <>
         <span data-row>{name(bad)}</span>: {machineWhy(bad.state, bad.reason, r.cancelRequested)} Confirmed machines keep the new version, the others the configuration from before.
       </>,
-      <>Read why in the agent&apos;s Events:{events}</>,
-      "Fix the intent and apply again; machines that match are passed over.",
+      bad.reason === "canceled" ? (
+        <>
+          Read why the run was called off in the agent&apos;s log:
+          <ClusterCommand c={c} command={(ctx) => agentLogCommand(ctx, bad.machine)} />
+        </>
+      ) : (
+        <>Read why in the agent&apos;s Events:{events}</>
+      ),
+      bad.reason === "canceled" ? "Apply again once the agent reports to the hub." : "Fix the intent and apply again; machines that match are passed over.",
     ];
   }
   if (bad?.state === "refused") {
