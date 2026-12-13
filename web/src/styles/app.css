@@ -568,6 +568,8 @@ button.lk { border: 0; padding: 0; background: none; color: var(--accent); font:
 .files { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 14px; }
 .fhint { color: var(--fg-3); font-size: 12px; line-height: 17px; }
 .fhint code.fp { word-break: break-all; }
+.gated { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.menu > button.why { display: grid; justify-items: start; gap: 2px; max-width: 280px; white-space: normal; text-align: left; }
 .fwarn { color: var(--warn); font-size: 12px; line-height: 17px; }
 .wcmd { display: grid; gap: 6px; min-width: 0; }
 .wcmd h3 { margin: 0; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; }

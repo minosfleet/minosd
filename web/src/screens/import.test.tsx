@@ -238,7 +238,10 @@ describe("import from the cluster", () => {
     first.unmount();
     me = viewer;
     show("/clusters/cl-a/intent");
-    await screen.findByRole("link", { name: /Declare patches/ }, { timeout: 3000 });
+    // A viewer sees the action greyed, with the reason, and no import.
+    expect(((await screen.findByRole("button", { name: /Declare patches/ }, { timeout: 3000 })) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Your role views only: an operator of the cluster declares patches.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Declare patches/ })).toBeNull();
     expect(screen.queryByRole("link", { name: "Import from the cluster" })).toBeNull();
   });
 

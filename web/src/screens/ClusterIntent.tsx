@@ -22,6 +22,8 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { getListApplyRequestsQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
 import type { Cluster, ClusterIntent, IntentLayer, IntentPathSummary, IntentReport, Machine } from "../api/gen/minosd.schemas";
 import { canOperate, blocked, isOpen, metadataOnly, stoppedOn } from "../lib/applyStart";
+import { ROLE_WHY } from "../lib/roles";
+import { Gated } from "../ui/gated";
 import { count, plural, utc } from "../lib/format";
 import { movedFor, movedText, pathKey, reasonWords, states, worstOf } from "../lib/intent";
 import { inOrder, partKey, partStates, rankOf, reaches, roleWords, targetWords, labelsText } from "../lib/layers";
@@ -47,7 +49,8 @@ function Intent({ c }: { c: Cluster }) {
   const navigate = useNavigate();
   const read = useIntent(c.id);
   const onLayer = (id: string) => navigate(`/clusters/${c.id}/intent/layers/${encodeURIComponent(id)}`);
-  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: read.state === "none" || read.state === "declared" });
+  const operator = canOperate(useQuery(meQuery()).data, c.id);
+  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && (read.state === "none" || read.state === "declared") });
   return (
     <>
       <PageHead title="Base and layers" trail={[{ label: "Base and layers" }]} />
@@ -89,13 +92,19 @@ function Empty({ c, onLayer }: { c: Cluster; onLayer(id: string): void }) {
         <div className="empty-st">
           <p>Declare Talos patches for this cluster. An agent that compares reports, per node, which paths match. Nothing changes in the cluster.</p>
           <div className="acts">
-            <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
-              Declare patches <kbd aria-hidden="true">e</kbd>
-            </Link>
-            <button type="button" className="btn" onClick={() => onLayer("new")}>
-              <Icon name="plus" />
-              Add a patch…
-            </button>
+            {operator ? (
+              <>
+                <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
+                  Declare patches <kbd aria-hidden="true">e</kbd>
+                </Link>
+                <button type="button" className="btn" onClick={() => onLayer("new")}>
+                  <Icon name="plus" />
+                  Add a patch…
+                </button>
+              </>
+            ) : (
+              <Gated why={ROLE_WHY.declare}>Declare patches</Gated>
+            )}
             {operator && (
               <Link className="btn" to={`/clusters/${c.id}/intent/import`}>
                 Import from the cluster
@@ -218,13 +227,19 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               <Icon name="history" />
               Versions
             </Link>
-            <button type="button" className="btn" onClick={() => onLayer("new")}>
-              <Icon name="plus" />
-              Add a patch…
-            </button>
-            <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
-              Edit patches <kbd aria-hidden="true">e</kbd>
-            </Link>
+            {operator ? (
+              <>
+                <button type="button" className="btn" onClick={() => onLayer("new")}>
+                  <Icon name="plus" />
+                  Add a patch…
+                </button>
+                <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
+                  Edit patches <kbd aria-hidden="true">e</kbd>
+                </Link>
+              </>
+            ) : (
+              <Gated why={ROLE_WHY.declare}>Edit patches</Gated>
+            )}
           </>
         }
       />

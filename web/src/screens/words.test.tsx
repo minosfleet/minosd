@@ -970,7 +970,7 @@ describe("the word budget of applying", () => {
     shownMe = { ...fleetAdmin, grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }] };
     hub();
     const root = await settled("/clusters/cl-a/intent");
-    await screen.findByText(/Your role views only/);
+    await screen.findAllByText(/Your role views only/);
     const c = countWords(root, { skip: "[data-frame]" });
     report("apply: viewer", c);
     expect(c.view).toBeLessThanOrEqual(TAB + (MOCK.viewer ?? 0) + (PAGE.viewer ?? 0));

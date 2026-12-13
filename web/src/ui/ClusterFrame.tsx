@@ -26,6 +26,9 @@ import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
 import { clusterTree } from "../shell/clusterTree";
 import { useTabKeys } from "../shell/keys";
+import { meQuery } from "../shell/session";
+import { canOperate, ROLE_WHY } from "../lib/roles";
+import { Gated } from "./gated";
 import { Known, Status } from "./bits";
 import { kubernetesVersions } from "./clusterCells";
 import { ManageSwitch, switchable } from "./ManageSwitch";
@@ -48,6 +51,7 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
   const overview = !page || page.slug === "";
   // The cluster's own actions (the management slider, Remove) are on its Overview and on its Attachment page, where its mode is.
   const own = overview || page.slug === "/attachment";
+  const me = useQuery(meQuery());
   const [badgeEl, setBadgeEl] = useState<HTMLElement | null>(null);
   const [factsEl, setFactsEl] = useState<HTMLElement | null>(null);
   const [actsEl, setActsEl] = useState<HTMLElement | null>(null);
@@ -91,7 +95,9 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
           <p className="note">
             {cluster.error instanceof ApiError && cluster.error.status === 404
               ? "The hub has no cluster with this id: it may have been removed from the hub."
-              : `The hub did not answer: ${cluster.error.message}.`}{" "}
+              : cluster.error instanceof ApiError && cluster.error.status === 403
+                ? "You have no access to this cluster: an admin of this hub gives roles."
+                : `The hub did not answer: ${cluster.error.message}.`}{" "}
             <Link to="/clusters">Open the clusters list</Link>.
           </p>
         </section>
@@ -125,10 +131,17 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
               <>
                 {c && <ManageSwitch c={c} towards={towards} onOpen={setTowards} />}
                 {/* The remove wizard is on the Clusters screen, where the cluster's row changes beside it. */}
-                <Link className="btn danger" to={`/clusters?wizard=remove&cluster=${encodeURIComponent(id)}`}>
-                  <Icon name="log-out" />
-                  Remove…
-                </Link>
+                {me.isPending ? null : canOperate(me.data, id) ? (
+                  <Link className="btn danger" to={`/clusters?wizard=remove&cluster=${encodeURIComponent(id)}`}>
+                    <Icon name="log-out" />
+                    Remove…
+                  </Link>
+                ) : (
+                  <Gated why={ROLE_WHY.remove}>
+                    <Icon name="log-out" />
+                    Remove…
+                  </Gated>
+                )}
               </>
             )}
           </span>

@@ -11,6 +11,12 @@ Each release upgrades in place from the previous one. Every version has
   Kubernetes switched off is shown in Needs attention: the agent's Talos
   credential is no longer renewed and stops within hours. The cluster's
   observed view gains `talosAPIAccessOff`.
+- The console greys what a role cannot do, with the reason beside it:
+  Attach cluster (an operator of the whole fleet attaches), Remove (an
+  operator of the cluster), Declare and Edit patches and Add a patch. A
+  cluster without access says "You have no access to this cluster". The
+  grant dialog says what an operator gets, and About no longer says the
+  hub only observes.
 - `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
   the way back with one kubectl apply, and prints the command; the
   console's command names both images. Owners who attached from the

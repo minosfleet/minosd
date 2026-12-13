@@ -11508,7 +11508,8 @@ components:
         - operator
         - admin
       description: |-
-        Roles, each including the one before: viewer reads, operator also attaches, detaches and refreshes,
+        Roles, each including the one before: viewer reads, operator also changes clusters (attach,
+        detach, patches, apply, revert, upgrades, the hub's side of the manage switch),
         admin also manages access. A role binding grants admin only with scope fleet, because managing
         access is a right on the whole fleet.
     RoleBinding:
