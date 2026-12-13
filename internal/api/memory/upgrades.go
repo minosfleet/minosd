@@ -224,8 +224,7 @@ func (s *Server) SetAgentUpgradesSteps(clusterID string) error {
 }
 
 // SetAgentUpgradesKubernetes is SetAgentUpgrades(clusterID, true) for an
-// agent that also says it runs upgrades of Kubernetes, as the engine of a
-// later release will.
+// agent that also says it runs upgrades of Kubernetes, and not in steps.
 func (s *Server) SetAgentUpgradesKubernetes(clusterID string) error {
 	return s.setAgentUpgrades(clusterID, true, true, true, false)
 }
@@ -383,8 +382,8 @@ func (s *Server) ReportUpgradeStep(id string, phase UpgradePhase, reason server.
 		case !s.agentUpgrades[r.ClusterId], r.Schematic != nil && !s.agentSchematic[r.ClusterId],
 			r.Kind == server.UpgradeKindKubernetes && !s.agentKubernetes[r.ClusterId],
 			r.PauseAfterEachStep && !s.agentSteps[r.ClusterId]:
-			// A run that names a schematic is taken over only by a session
-			// that takes one.
+			// A run is taken over only by a session that runs what it
+			// asks for: upgrades, its schematic, Kubernetes, steps.
 			return errors.New("the upgrade request is not known")
 		case r.State == server.UpgradeSent:
 			// Never taken: it ends, and is not given to a second session.

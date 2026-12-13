@@ -39,7 +39,7 @@ func applySettingOf(c *server.Cluster) server.ApplySetting {
 
 // SetAgentMode records the mode the cluster's agent says, and whether it
 // takes a request limited to chosen machines; an agent that observes fails
-// the cluster's unfinished requests.
+// the cluster's unfinished apply and upgrade requests and agent updates.
 func (s *Server) SetAgentMode(clusterID string, manage, chooses bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -90,7 +90,8 @@ func (s *Server) ReportApply(id string, state server.ApplyRequestState, reason *
 		return errors.New("no apply request " + id)
 	}
 	// Nothing of a final request changes: this server ends a request
-	// without the agent only by a cancel of one that was not given.
+	// without the agent only by a cancel of one that was not given, or
+	// when the agent says it observes.
 	if applyFinal(r.State) {
 		return nil
 	}

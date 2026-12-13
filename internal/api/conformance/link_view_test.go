@@ -281,7 +281,7 @@ func TestASnapshotOfTheLinkIsWhatTheAPIShows(t *testing.T) {
 	if err != nil || len(machines.JSON200.Items) != 3 {
 		t.Errorf("after the second snapshot the API shows %d machines, %v; want the three the snapshot holds", len(machines.JSON200.Items), err)
 	}
-	// Another key: every digest is another, and none is a change (S6).
+	// Another key: every digest is another, and none is a change.
 	third := linkclient.Snapshot{ID: "snap-3", AsOf: 1, KeyGeneration: "k2", Chunks: []linkclient.SnapshotChunk{
 		{Objects: append(wireMachine(cp, true, true, "ghcr.io/siderolabs/kubelet:v1.34.1", 'x'), wireMachine(w2, false, true, "ghcr.io/siderolabs/kubelet:v1.34.1", 'y')...)},
 	}}
@@ -334,16 +334,14 @@ func TestASnapshotOfTheLinkIsWhatTheAPIShows(t *testing.T) {
 		t.Error("the store holds the value of the refused snapshot")
 	}
 	// A snapshot as wide as a view can be (256 machines, 9984 paths, none
-	// twice) is published in the time and the memory of its size. When the
-	// view was derived inside the write transaction, at machines times
-	// paths, this shape took 2.7 s and allocated 958 MiB. Now it takes
-	// about 35 ms and 20 MiB on a laptop; the race detector makes it about
-	// 0.5 s there and 2.2 s on a shared CI runner, and it changes the
-	// allocations little. So the memory is the bound that holds on every
-	// machine and build: 128 MiB, six times what it takes and a seventh of
-	// the old cost. The time is held too, for a slow path that does not
-	// allocate: 2 s, and 10 s under the race detector, which still fails
-	// the old path (2.7 s without the detector, several times that with).
+	// twice) is published in the time and the memory of its size: about
+	// 35 ms and 20 MiB on a laptop; the race detector makes it about 0.5 s
+	// there and 2.2 s on a shared CI runner, and changes the allocations
+	// little. So the memory is the bound that holds on every machine and
+	// build: 128 MiB, six times what it takes. The time is held too, for a
+	// slow path that does not allocate: 2 s, and 10 s under the race
+	// detector. A view derived inside the write transaction, at machines
+	// times paths, takes 2.7 s and 958 MiB here, and fails both bounds.
 	var wideObjects []*linkv1alpha1.ObservedObject
 	for i := range apiserver.MaxViewMachines {
 		o := &linkv1alpha1.ObservedObject{Machine: fmt.Sprintf("10.1.%d.%d", i/250, i%250), Kind: content.ConfigKindPrefix + "VRFConfig"}

@@ -301,8 +301,8 @@ func (s *Server) RefreshCluster(_ context.Context, req server.RefreshClusterRequ
 }
 
 // runRefresh moves a refresh operation through its states. Here a refresh
-// succeeds when the cluster has a connected agent; the agent link that asks
-// for a report comes later.
+// succeeds when the cluster has a connected agent: this server has no agent
+// link to ask for a report.
 func (s *Server) runRefresh(opID string) {
 	s.step(opID, func(op *server.Operation) { op.State = server.OperationStateRunning })
 	s.step(opID, func(op *server.Operation) {

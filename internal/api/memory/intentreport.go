@@ -12,12 +12,12 @@ import (
 // intent, as the agent reports it: the in-memory stand-in for the agent's
 // report, as Observe is for its snapshot. The report names the version it
 // was made against; the hub's views judge it against the intent as it is
-// when they are read (current or outdated). Only intentVersion, intentDigest,
-// talosVersion, reportedAt and paths are taken from r. A report whose
-// comparison is none says that the agent could not compare the machine:
-// the kept report goes, as the hub does. A report against the current
-// version is held to the intent's paths as the hub holds it; one against
-// another version keeps nothing and answers ErrIntentChanged.
+// when they are read (current or outdated). The digest is the held
+// version's, whatever r says; the ids and host name are the machine's. A
+// report whose comparison is none says that the agent could not compare
+// the machine: the kept report goes, as the hub does. A report against the
+// current version is held to the intent's paths as the hub holds it; one
+// against another version keeps nothing and answers ErrIntentChanged.
 func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
