@@ -330,7 +330,8 @@ type Agent struct {
 	nextPoll     time.Time
 	run          *applyRun
 	// endedFor is the apply request whose machines endedSeen holds: those
-	// whose end the hub took, each followed by one snapshot and comparison.
+	// whose end the hub took; each such end owes a snapshot and comparison
+	// (ends taken together share one).
 	endedFor  string
 	endedSeen map[string]bool
 	// upgradeRequests says that this agent said in the session's Hello that

@@ -79,3 +79,13 @@ func TestAMachineUnderATryIsNotComparedAndItsEndIsComparedAtOnce(t *testing.T) {
 		t.Errorf("the end of 10.0.0.1 in another request owed no snapshot")
 	}
 }
+
+// A first progress whose request has no name owes its comparison like any
+// other and does not write into a map never made.
+func TestTheFirstEndOwesACompareWhateverTheRequestIsNamed(t *testing.T) {
+	var a Agent
+	a.compareAfterEnds(linkclient.ApplyProgress{Machines: []linkclient.MachineStep{{Machine: "10.0.0.1", State: "confirmed", Ended: time.Unix(1797100000, 0)}}})
+	if !a.owed {
+		t.Errorf("the end owed no snapshot")
+	}
+}
