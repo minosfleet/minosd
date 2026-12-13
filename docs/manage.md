@@ -172,7 +172,7 @@ workload passes them, so workers go one at a time by default.
 
 **Cancel and loss.** A cancel stops after the current machine. Two
 minutes without the hub, the agent calls the run off; the hub marks a
-request unheard of for ten minutes `agentLost`, even if it went well.
+request unheard of for ten minutes `agentLost`.
 A hand-over between the agent's pods hands the run over too.
 
 **Revert** makes a new intent version that takes the latest apply back.
