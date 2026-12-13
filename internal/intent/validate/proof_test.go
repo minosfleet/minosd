@@ -35,7 +35,8 @@ func TestAConflictTheClusterHoldsIsAnError(t *testing.T) {
 	ps := on(t, apiServerArgs, "1.14", controlPlanes, []Held{cp114, cp114, cp113})
 	if !find(ps, func(p Problem) bool {
 		return p.Severity == Error && p.Kind == Conflict && p.Path == "cluster.apiServer" && p.Line == 2 &&
-			strings.Contains(p.Message, "on 2 machines of this cluster, which hold a KubeAPIServerConfig document")
+			strings.Contains(p.Message, "on 2 machines of this cluster, which hold a KubeAPIServerConfig document") &&
+			strings.Contains(p.Hint, "set it in a KubeAPIServerConfig document")
 	}) {
 		t.Errorf("no error for the conflict two machines hold:%s", show(ps))
 	}

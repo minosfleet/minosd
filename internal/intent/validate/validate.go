@@ -499,9 +499,24 @@ var nodeConfigMoves = map[string]string{
 
 var kubeletMoves = []string{"nodeIP", "skipNodeRegistration", "registerWithFQDN"}
 
+// componentMoves are the control plane's components whose settings Talos
+// 1.14 holds in a document of their own, and refuses in the machine
+// configuration beside it (config/types/k8s of the machinery:
+// "... config is already set in v1alpha1 config (.cluster.apiServer)").
+var componentMoves = map[string]string{
+	"apiServer":         "KubeAPIServerConfig",
+	"controllerManager": "KubeControllerManagerConfig",
+	"scheduler":         "KubeSchedulerConfig",
+}
+
 // moved is the hint for a field of the machine configuration whose place is
 // now another document, or empty.
 func moved(kind string, path []string, root *yaml.Node) string {
+	if kind == "v1alpha1" && len(path) >= 2 && path[0] == "cluster" {
+		if to, ok := componentMoves[path[1]]; ok {
+			return "set it in a " + to + " document (apiVersion: v1alpha1, kind: " + to + "); its extraArgs, env, resources and image keep their names there"
+		}
+	}
 	if kind != "v1alpha1" || len(path) < 2 || path[0] != "machine" {
 		return ""
 	}
