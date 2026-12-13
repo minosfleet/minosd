@@ -370,7 +370,8 @@ describe("a cluster's attachment tab", () => {
     twoClusters(inventory);
     show("/clusters/cl-a/attachment");
     await shows("alpha");
-    const t = await screen.findByRole("table", { name: "What attach created" });
+    // No agent has joined this record: the list is what attach creates.
+    const t = await screen.findByRole("table", { name: "What attach creates" });
     await waitFor(() => expect(t.textContent).toContain("Manage mode only · 6: gone or empty"));
     cleanup();
     const manage = { ...cluster("cl-a", "alpha"), attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now } };
@@ -386,7 +387,7 @@ describe("a cluster's attachment tab", () => {
     show("/clusters/cl-a/attachment");
     await shows("alpha");
     // What attach creates: the generated inventory, as the reference of the attachment page draws it.
-    expect(await screen.findByRole("table", { name: "What attach created" })).toBeTruthy();
+    expect(await screen.findByRole("table", { name: "What attach creates" })).toBeTruthy();
     // One way to detach: the page's Detach and the frame's Remove… open the same wizard.
     expect(screen.getByRole("link", { name: "Detach alpha…" }).getAttribute("href")).toBe("/clusters?wizard=remove&cluster=cl-a");
     expect(screen.queryByRole("button", { name: "Detach alpha…" })).toBeNull();

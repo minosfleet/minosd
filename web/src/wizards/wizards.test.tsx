@@ -305,8 +305,8 @@ describe("the add wizard", () => {
     const byHand = screen.getByText("Without minosctl").closest("details") as HTMLDetailsElement;
     // One whole sentence per place in the documentation.
     expect([...byHand.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
-      "The steps with talosctl and kubectl: docs/attach.md, “From the console: a one-time link”",
-      "What they create: docs/attach.md, “The inventory, Talos 1.13”",
+      "talosctl and kubectl by hand: docs/attach.md, “From the console: a one-time link”",
+      "What it creates: docs/attach.md, “The inventory, Talos 1.13”",
     ]);
   });
 

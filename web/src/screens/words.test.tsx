@@ -1271,9 +1271,10 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
     open: { kind: "add" },
     scene: () => ({ cluster: pendingCluster }),
     steps: async () => {
+      // The line is picked before the cluster is added; it is then part of the step's summary.
+      fireEvent.click(await screen.findByRole("radio", { name: "1.13" }));
       await addTo();
       await screen.findByText("Link unused");
-      fireEvent.click(screen.getByRole("radio", { name: "1.13" }));
       fireEvent.click(screen.getByRole("radio", { name: "15 min" }));
       fireEvent.change(screen.getByLabelText("Kubeconfig"), { target: { value: "~/edge-ams-2/kubeconfig" } });
       await waitFor(() => expect(screen.getByRole("group", { name: "the command" }).textContent).toContain("~/edge-ams-2/kubeconfig"));
