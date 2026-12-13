@@ -504,7 +504,7 @@ func TestTheOfferOfRemovalsFailsForAnAgentThatDoesNotTakeThem(t *testing.T) {
 }
 
 // A path is removed only when no machine had it under any part: a text
-// path that the workers had under a layer is unknown (review of #163).
+// path that the workers had under a layer is unknown.
 func TestARemovalDoesNotReachMachinesThatHadTheField(t *testing.T) {
 	const x = "machine:\n  nodeLabels:\n    example.com/x: \"1\"\n"
 	earlier := []core.RevertPart{{Patches: "machine:\n  nodeLabels:\n    example.com/keep: \"1\"\n"}}
@@ -527,7 +527,7 @@ func TestARemovalDoesNotReachMachinesThatHadTheField(t *testing.T) {
 	}
 }
 
-// A layer's removals go when the layer is written (review of #163).
+// A layer's removals go when the layer is written.
 func TestALayerWriteDropsItsRemovals(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	l := hubLayer(t, h.s, "cl-1", server.IntentLayerWrite{Target: hubTarget(t, "role", "worker"), Patches: "machine:\n  nodeLabels:\n    example.com/a: \"1\"\n"})

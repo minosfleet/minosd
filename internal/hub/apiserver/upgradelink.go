@@ -372,15 +372,15 @@ func (u *UpgradeLink) takeover(ctx context.Context, q store.Queries, e *upgradeE
 	return offer, nil
 }
 
-// upgradeOfferOf is the offer of r: the request as the API recorded it,
-// with the machines it runs on (upgradeMachinesOf), and, for a takeover,
-// the last reported step of each machine and whether its pause was resumed.
 // upgradeKinds are the kinds of the contract as the link names them.
 var upgradeKinds = map[server.UpgradeKind]linkv1alpha1.UpgradeKind{
 	server.UpgradeKindTalos:      linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS,
 	server.UpgradeKindKubernetes: linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES,
 }
 
+// upgradeOfferOf is the offer of r: the request as the API recorded it,
+// with the machines it runs on (upgradeMachinesOf), and, for a takeover,
+// the last reported step of each machine and whether its pause was resumed.
 func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.UpgradeOffer, error) {
 	machines, err := upgradeMachinesOf(r)
 	if err != nil {

@@ -23,7 +23,7 @@ import (
 // cache: a lost hub has the next comparison of the agent.
 
 // ErrIntentReportRefused is wrapped, with content.ErrRefused, by every
-// refusal of WriteIntentReport. Its words name a rule, never a value or a
+// refusal of a report. Its words name a rule, never a value or a
 // path the agent sent.
 var ErrIntentReportRefused = errors.New("the comparison is refused")
 

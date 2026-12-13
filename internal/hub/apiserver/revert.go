@@ -14,10 +14,6 @@ import (
 	"github.com/minosfleet/minosd/internal/store"
 )
 
-// pathsBefore is what an apply request keeps of the machines when it is
-// asked for: for each path of the set, whether some machine had the field,
-// from the reports current against the set; complete only when every
-// machine of the cluster has one. Paths and states only.
 // recordAge is how long before the request a machine's report may last
 // have been received for the record to count it: an older one counts as
 // none. The time judged is the report's kept time, which the same report
@@ -25,6 +21,10 @@ import (
 // keeps reporting keeps its record current, a silent one lets it age.
 const recordAge = 10 * time.Minute
 
+// pathsBefore is what an apply request keeps of the machines when it is
+// asked for: for each path of the set, whether some machine had the field,
+// from the reports current against the set; complete only when every
+// machine of the cluster has one. Paths and states only.
 func pathsBefore(ctx context.Context, q store.Queries, cur intentSet, now time.Time) (string, error) {
 	machines, err := clusterMachines(ctx, q, cur.ClusterID)
 	if err != nil {

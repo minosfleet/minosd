@@ -110,8 +110,6 @@ func imageOf(document, legacy *linkv1alpha1.ObservedObject, legacyPath string) *
 	return fieldOf(legacy, legacyPath)
 }
 
-// imageVersion returns the tag of an image reference when it has the form
-// of a version: what runs is named by the tag of its image.
 // addVersion adds v to the versions vs, once, kept in version order.
 func addVersion(vs []string, v string) []string {
 	if slices.Contains(vs, v) {
@@ -162,6 +160,8 @@ func servicesNotHealthy(services []*linkv1alpha1.ObservedObject) *string {
 	return ptr("not running and healthy: " + strings.Join(names, ", ") + more)
 }
 
+// imageVersion returns the tag of an image reference when it has the form
+// of a version: what runs is named by the tag of its image.
 func imageVersion(v *linkv1alpha1.ObservedValue) *string {
 	image, ok := clearOf(v)
 	if !ok {

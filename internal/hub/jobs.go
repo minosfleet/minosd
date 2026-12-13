@@ -166,7 +166,8 @@ func (j *Jobs) carryOut(ctx context.Context, op store.Operation) *server.Problem
 }
 
 // sweep deletes sessions that have ended and answers kept for retries that
-// are past their time.
+// are past their time, and ends the apply requests, agent updates and
+// upgrade requests that waited too long.
 func (j *Jobs) sweep(ctx context.Context) {
 	t := now()
 	if err := j.Store.Write(ctx, func(q store.Queries) error {

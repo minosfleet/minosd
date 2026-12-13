@@ -27,10 +27,11 @@ import (
 // and the traces. The path is never named: it is the link.
 const fetchOperation = "fetchAttachLink"
 
-// attachRefusal is the one answer to every fetch that does not serve a
-// manifest: an unknown, used, expired or revoked link, a path that is not a
-// link, another method. The same status and the same bytes, whatever the
-// reason.
+// attachRefusal is the one answer to every fetch refused for its link, its
+// path or its method: an unknown, used, expired or revoked link, a path that
+// is not a link, another method. The same status and the same bytes,
+// whatever the reason. Only the rate limit and a hub that cannot serve links
+// now answer otherwise.
 const attachRefusal = "no such attach link: it may have been used, revoked or have expired; create a new one"
 
 // The limits of fetches per source address: a burst of fetchBurst, then one
