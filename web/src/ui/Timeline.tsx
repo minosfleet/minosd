@@ -47,6 +47,8 @@ export function Timeline(p: {
   hostnames?: Map<string, string>;
   height: string;
   enabled?: boolean;
+  /** What the table says while it is not enabled. */
+  disabledText?: ReactNode;
   empty: ReactNode;
   keyboard?: boolean;
   onLoaded?(n: number, more: boolean): void;
@@ -123,6 +125,7 @@ export function Timeline(p: {
         queryKey={[...getListChangesQueryKey(query)]}
         fetchPage={fetchPage}
         enabled={p.enabled ?? true}
+        disabledText={p.disabledText}
         columns={columns}
         rowKey={(c) => c.id}
         sort={sort}

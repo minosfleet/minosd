@@ -271,7 +271,7 @@ export default function Clusters() {
     <>
       <PageHeader
         title="Clusters"
-        facts={loaded ? `${count(loaded.n)}${loaded.more ? "+" : ""} ${filtered ? "match the filter" : "in the hub"}` : ""}
+        facts={typed.error ?? parsed.error ? "the filter is not valid" : loaded ? `${count(loaded.n)}${loaded.more ? "+" : ""} ${filtered ? "match the filter" : "in the hub"}` : ""}
         actions={
           me.isPending ? undefined : attach ? (
             <button type="button" className="btn primary" aria-keyshortcuts="n" title="Attach cluster (n)" onClick={() => setWizard({ kind: "add" })}>
@@ -369,7 +369,7 @@ export default function Clusters() {
           label="Clusters"
           queryKey={getListClustersQueryKey(params)}
           fetchPage={fetchPage}
-          enabled={!parsed.error}
+          enabled={!(typed.error ?? parsed.error)}
           columns={columns}
           rowKey={(c) => c.id}
           rowHref={(c) => `/clusters/${c.id}`}

@@ -129,7 +129,8 @@ export function FilterBar(p: {
         {p.children}
         <span className="sp" />
         <span className="cnt" aria-live="polite">
-          {p.loaded ? (
+          {/* No count under a filter that is not valid: the rows are not its own. */}
+          {p.loaded && !p.error ? (
             <>
               <b>{count(p.loaded.n)}</b>
               {p.loaded.more ? "+ loaded" : " shown"}

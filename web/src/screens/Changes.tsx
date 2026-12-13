@@ -50,7 +50,8 @@ export default function Changes() {
     ...(p?.pathPrefix ? { pathPrefix: p.pathPrefix } : {}),
     ...(cluster ? { clusterId: [cluster.id] } : {}),
   };
-  const ready = !parsed.error && (!clusterName || Boolean(cluster));
+  // What is typed counts at once: rows of the last valid filter are not shown under one that is not.
+  const ready = !typed.error && !parsed.error && (!clusterName || Boolean(cluster));
 
   const [loaded, setLoaded] = useState<{ n: number; more: boolean } | null>(null);
   const onLoaded = useCallback((n: number, more: boolean) => setLoaded({ n, more }), []);
@@ -88,6 +89,7 @@ export default function Changes() {
         showCluster={!cluster}
         clusterNames={names}
         enabled={ready}
+        disabledText={typed.error || parsed.error || unknown ? undefined : "Looking the cluster up…"}
         height="calc(100vh - 280px)"
         empty={filter.q ? <NoMatch things="changes" filter={filter} /> : sentence(empty)}
         onLoaded={onLoaded}

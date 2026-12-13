@@ -28,6 +28,8 @@ export default function Machines() {
 
   const parsed = parseMachineFilter(filter.q);
   const typed = parseMachineFilter(filter.text);
+  // What is typed counts at once: rows of the last valid filter are not shown under one that is not.
+  const bad = typed.error ?? parsed.error;
   const filterKey = JSON.stringify(parsed.params ?? {});
   const params = useMemo(() => ({ ...(JSON.parse(filterKey) as MachineFilter), sort }), [filterKey, sort]);
   const fetchPage = useCallback(
@@ -59,12 +61,15 @@ export default function Machines() {
 
   return (
     <>
-      <PageHeader title="Machines" facts={loaded ? `${loaded.n}${loaded.more ? "+" : ""} ${filter.q ? "match the filter" : "in attached clusters"}` : ""} />
+      <PageHeader
+        title="Machines"
+        facts={bad ? "the filter is not valid" : loaded ? `${loaded.n}${loaded.more ? "+" : ""} ${filter.q ? "match the filter" : "in attached clusters"}` : ""}
+      />
       <FilterBar
         label="Filter machines"
         placeholder="address, role:worker, ready:no, stage:upgrading, talos:v1.14.5"
         filter={filter}
-        error={typed.error ?? parsed.error}
+        error={bad}
         chips={machineChips}
         loaded={loaded}
       />
@@ -72,7 +77,7 @@ export default function Machines() {
         label="Machines"
         queryKey={getListMachinesQueryKey(params)}
         fetchPage={fetchPage}
-        enabled={!parsed.error}
+        enabled={!bad}
         columns={columns}
         rowKey={(m) => m.id}
         rowHref={(m) => `/machines/${m.id}`}
