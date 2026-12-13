@@ -29,7 +29,7 @@ const items: TreeItem[] = [
     holds: (r) => r === "/intent" || r.startsWith("/intent/edit") || r.startsWith("/intent/layers/"),
   },
   { slug: "/intent/requests", title: "Apply requests", icon: "play", holds: (r) => r.startsWith("/intent/requests") },
-  // Talos upgrades: the list, the wizard and each request.
+  // Upgrades of Talos and Kubernetes: the list, the wizard and each request.
   { slug: "/upgrades", title: "Upgrades", icon: "circle-arrow-up", holds: (r) => r.startsWith("/upgrades") },
   { slug: "/history", title: "Activity", icon: "activity", holds: is("/history") },
   { slug: "/changes", title: "Changes", icon: "history", child: true, holds: is("/changes") },

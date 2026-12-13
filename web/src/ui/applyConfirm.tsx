@@ -110,11 +110,11 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     : m
       ? `${plural(m.controlPlane, "control plane")}, then ${plural(m.worker, "worker")}`
       : "control planes, then workers";
-  // The version before, read once machines are chosen: a changed base reaches every machine (mock-up 6A).
+  // The version before, read once machines are chosen: a changed base reaches every machine.
   const before = useQuery({ ...getGetClusterIntentVersionQueryOptions(c.id, version - 1), enabled: pick && version > 1 });
   const baseChanged = pick && before.isSuccess && (before.data.patches ?? "") !== (intent.patches ?? "");
   const others = total - picked.length;
-  // What the request must acknowledge on the lines of its machines (mock-up A of the warnings):
+  // What the request must acknowledge on the lines of its machines:
   // from the intent's read, or from the hub's 409 for the same choice when the read had none.
   const lines = pick ? picked.map((x) => lineOf(x.versions.talos)).filter(Boolean) : null;
   const choiceOf = (ids?: string[]) => `${version}:${atOnce}:${ids?.join(",") ?? ""}`;

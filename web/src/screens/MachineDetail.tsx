@@ -1,4 +1,4 @@
-// One machine (ADR 0088, reference 06), as its cluster's agent last reported
+// One machine (ADR 0088), as its cluster's agent last reported
 // it: a band while it is not ready, its details, the changes observed on it,
 // the commands that read the same from the machine, and beside them the
 // health conditions that name it, how it stands against the declared

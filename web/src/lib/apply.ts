@@ -181,7 +181,6 @@ export function clock(s: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** How long a request took, as "3 min 35 s" or "8 s"; "" without both ends. */
 /**
  * Machines in the order they ran: those the agent began, by when it began them; then the rest in the order of its report. The agent's report
  * keeps its own list's order, which is not always the order it took them in (a machine put off to the end, a run of chosen machines).
@@ -193,6 +192,7 @@ export function ranOrder<T>(ms: readonly T[], startedAt: (m: T) => string | unde
   return [...began.sort((a, b) => at(a) - at(b)), ...rest];
 }
 
+/** How long a request took, as "3 min 35 s" or "8 s"; "" without both ends. */
 export function took(from: string | undefined, to: string | undefined): string {
   if (!from || !to) {
     return "";

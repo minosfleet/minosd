@@ -1,4 +1,4 @@
-// The ⋮ menu of a machine's row (reference 05): open the machine, patch it,
+// The ⋮ menu of a machine's row: open the machine, patch it,
 // see its cluster's Activity, and copy its address or a talosctl command
 // that reads it with the owner's own talosconfig.
 
@@ -27,7 +27,7 @@ export function talosctlCommand(address: string): string {
   return `talosctl -n ${address} version`;
 }
 
-/** The items of a machine's menu, in the reference's order. */
+/** The items of a machine's menu, in order. */
 export function machineMenuItems(m: Pick<Machine, "id" | "clusterId" | "hostname" | "addresses">, copy: (text: string) => void): MenuItem[] {
   const addr = machineAddress(m);
   return [

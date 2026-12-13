@@ -255,7 +255,7 @@ describe("what the agent reported, by the state of its cluster", () => {
       } else {
         expectLastKnown(health);
         expect(health?.classList.contains("off")).toBe(true);
-        // Said in words a reader sees, not only in a title (night test, n2: "Agent offline / healthy").
+        // Said in words a reader sees, not only in a title.
         expect(health?.querySelector(".lk")?.textContent).toBe("last known, 4m ago");
         for (const v of versions) {
           expect(v.classList.contains("dim")).toBe(true);

@@ -60,7 +60,7 @@ func Files() fs.FS {
 //     that changes either text is refused by the browser. The smoke test
 //     sees a refusal of the first; the second is never added in its
 //     Chromium, so no check sees it change.
-//   - No data: images: the build has none (the budget check inlines
+//   - No data: images: the build has none (vite.config.ts inlines
 //     nothing).
 //   - The browser submits one form itself: sign-out, a POST to the hub
 //     (form-action 'self'). Its answer may redirect to the identity

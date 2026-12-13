@@ -386,7 +386,7 @@ describe("a cluster's attachment tab", () => {
     twoClusters((c) => (c.path === "/api/v1alpha1/me" ? json(200, { kind: "user", userId: "us-1", grants: [{ role: "operator", scope: "fleet", clusterIds: [] }], expiresAt: "2026-11-24T18:00:00Z" }) : undefined));
     show("/clusters/cl-a/attachment");
     await shows("alpha");
-    // What attach creates: the generated inventory, as the reference of the attachment page draws it.
+    // What attach creates: the generated inventory.
     expect(await screen.findByRole("table", { name: "What attach creates" })).toBeTruthy();
     // One way to detach: the page's Detach and the frame's Remove… open the same wizard.
     expect(screen.getByRole("link", { name: "Detach alpha…" }).getAttribute("href")).toBe("/clusters?wizard=remove&cluster=cl-a");

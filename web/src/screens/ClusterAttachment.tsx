@@ -1,4 +1,4 @@
-// How a cluster is attached (ADR 0088, reference 09): its mode with the
+// How a cluster is attached (ADR 0088): its mode with the
 // applying switch of a cluster that manages, its agent, what attach created
 // in the cluster (the generated inventory: what the command makes, not what
 // was read from the cluster), the join tokens, and Detach, which opens the

@@ -93,7 +93,6 @@ function olderLine(settings: readonly string[]): string {
     : `The hub's settings ${settings.join(" and ")} name an older release: clear them.`;
 }
 
-/** What is said when no update was asked for and none is offered. */
 /** Whether two images are the same: by digest when the agent's has one, otherwise as written. */
 function same(agent: string, hub: string): boolean {
   return digest(agent) ? digest(agent) === digest(hub) : agent === hub;
@@ -122,6 +121,7 @@ export function observeLine(agent: string | undefined, hub: string | undefined, 
   return repository(agent) && repository(hub) ? "Runs an image of another repository: attach again to take the hub's." : "Attach again with the new image.";
 }
 
+/** What is said when no update was asked for and none is offered. */
 function idle(agent: string | undefined, hub: string | undefined, can: boolean): string {
   if (!agent) {
     // Agents before 0.2.0-alpha.5 say no image and hold no signature check: they take no update

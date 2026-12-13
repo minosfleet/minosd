@@ -1128,7 +1128,7 @@ describe("an upgrade's page", () => {
   describe("a Kubernetes request that left the control plane mixed", () => {
     const later = "2026-12-04T09:31:00Z";
     const comp = (kind: string, name: string, versions: string[]) => ({ name, kind, source: "talos", versions, images: [], moreImages: false, ready: 3, desired: 3, state: "healthy" });
-    // As on n4 of the night test: controlplane-1's API server and controller manager moved, its scheduler taken back.
+    // controlplane-1's API server and controller manager moved, its scheduler taken back.
     const mixed = (observedAt: string) => ({
       ...noComponents,
       observedAt,

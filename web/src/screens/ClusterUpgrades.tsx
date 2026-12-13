@@ -691,8 +691,10 @@ export function Progress({
   );
 }
 
-/** A control plane left on two versions: its components as the agent read them, and the one command that finishes them. */
-/** files: the owner's files and contexts for the cluster, named in the command. */
+/**
+ * A control plane left on two versions: its components as the agent read them, and the one command
+ * that finishes them. files: the owner's files and contexts for the cluster, named in the command.
+ */
 function MixedCard({ mixed, to, files }: { mixed: NonNullable<ReturnType<typeof mixedControlPlane>> & { read: string }; to: string; files: Files }) {
   const at = mixed.rows.some((x) => x.versions.includes(to)) ? to : mixed.highest;
   const command = commandVersion(at) ? `talosctl upgrade-k8s --to ${at}` : undefined;

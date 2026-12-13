@@ -55,7 +55,7 @@ function CopyLine({ text }: { text: string }) {
   );
 }
 
-/** The heading of a block of commands, as the reference words it. */
+/** The heading of a block of commands. */
 export const TERMINAL = "Check it from a terminal";
 export const TERMINAL_SUB = "your own talosconfig and kubeconfig, without minosd";
 

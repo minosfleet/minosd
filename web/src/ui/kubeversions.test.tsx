@@ -1,7 +1,6 @@
 // A cluster whose API servers and kubelets run more than one Kubernetes
 // version shows every one of them, as the Talos column does, and its state
-// line says so (night test: a Kubernetes upgrade stopped half way showed
-// one version).
+// line says so: a Kubernetes upgrade stopped half way runs more than one.
 
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";

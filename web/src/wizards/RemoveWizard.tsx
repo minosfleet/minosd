@@ -1,6 +1,5 @@
-// The remove wizard (a right-side panel, in the look of reference 09's
-// Detach dialog: numbered steps, then what goes and what stays): what goes and what stays, one
-// minosctl detach command on the owner's own files and contexts (it deletes
+// The remove wizard, a right-side panel of numbered steps: what goes and
+// what stays, one minosctl detach command on the owner's own files and contexts (it deletes
 // the agent's Deployment first, so that the agent says goodbye), the
 // goodbye as the one live stream shows it, then "Remove from the hub", the
 // API's delete of the cluster. A cluster that is gone, or that no agent ever

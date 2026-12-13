@@ -397,7 +397,7 @@ export interface PlanStep {
   machines: Machine[];
 }
 
-/** Workers at once, as the options offer it; the drain timeouts offered, in minutes. */
+/** The drain timeouts offered, in minutes. */
 export const DRAIN_MINUTES = [5, 10, 20, 30, 60] as const;
 
 /** The version of what a kind upgrades that a machine runs: its Talos, or its kubelet's Kubernetes. */
