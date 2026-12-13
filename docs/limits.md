@@ -69,8 +69,8 @@ virtual machines; larger clusters only in tests.
   not taken back by a revert: remove them with `talosctl`.
 - A revert makes a new version and removes a value from the machines
   only in narrow cases.
-- An apply request ends failed when the agent's pod running it stops; ask
-  again. Upgrade requests are taken over: when the agent's pod cannot
+- Apply and upgrade requests are taken over by the agent's next pod.
+  Upgrade requests: when the agent's pod cannot
   renew its Lease for a while (a control plane's API server restarting
   under it), its session stops the run at a fence, and the hub gives the
   request to the next session after two quiet minutes. A request no

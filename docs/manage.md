@@ -183,7 +183,8 @@ Deleting a line removes nothing: give a label's or taint's key the value
 control plane).
 
 **Taints on workers** Talos cannot set: such an apply is refused whole.
-Use `kubectl taint`.
+Use `kubectl taint`. A worker an older agent gave a taint takes no
+label until the taint is removed with `$patch: delete`.
 
 **Your own `talosctl` wins or loses.** Talos has no locking: a
 `talosctl apply-config` during the agent's window can overwrite its
