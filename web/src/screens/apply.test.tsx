@@ -482,8 +482,10 @@ describe("applying the intent", () => {
     };
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Stopping"));
-    expect(screen.getByRole("status").textContent).toContain("alpha-w-001 is not confirmed once the agent hears the cancel: Talos takes it back when its window ends");
-    expect(screen.getByRole("status").textContent).toContain("unless a confirmation sent before took");
+    // No try of the machine is reported sent: the cancel may have come before it, so no roll-back is promised.
+    expect(screen.getByRole("status").textContent).toContain("alpha-w-001 is not confirmed once the agent hears the cancel; its try may not be sent yet");
+    expect(screen.getByRole("status").textContent).not.toContain("Talos takes it back");
+    expect(machineRows(screen.getByRole("table", { name: "Machines, in the order the agent takes them" }))[1]?.textContent).toContain("Its try may not have been sent yet; the agent reads what the machine holds.");
     expect(screen.getByRole("status").textContent).not.toMatch(/\d:\d\d/);
     expect(screen.getByRole("status").textContent).toContain("1 not touched");
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();

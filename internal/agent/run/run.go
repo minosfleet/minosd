@@ -495,13 +495,14 @@ type retryNote struct {
 }
 
 // retried logs the failure retrying recorded, with the wait the loop takes
-// before the next try. Unlike say, a failure that lasts is logged again:
-// at every try whose wait is the back-off, at a failure unlike the last
-// line, and, while a shortened wait brings the tries sooner, once a
-// back-off has passed since the last line.
-// So an owner reading the log during an outage sees that the agent keeps
-// trying, since when, how often and when next; the lines come at most as
-// often as the back-off (BackoffMax once it has grown).
+// before the next try. Unlike say, a failure that lasts is logged again. A
+// line comes at every try whose wait is the back-off; at once when the
+// failure differs from the last line (its state, why, error or hint); and,
+// while a shortened wait brings the tries sooner, once a back-off has
+// passed since the last line. So an owner reading the log during an outage
+// sees that the agent keeps trying, since when, how often and when next.
+// The last failure of a term that ends before the loop's wait is counted
+// in tries and not logged: the next term starts without it.
 func (a *Agent) retried(wait time.Duration) {
 	n := a.retry
 	if n == nil {

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { ApplyConflict, ApplyRequestReason, ApplyRequestState, MachineApplyReason, MachineApplyState } from "../api/gen/minosd.schemas";
 import type { MachineApplyProgress } from "../api/gen/minosd.schemas";
-import { clock, conflictWords, hms, machineWhy, machineWord, requestWhy, requestWord, stoppedOn, stepText, tally, took, underFor, WINDOW, windowEnds } from "./apply";
+import { clock, conflictWords, hms, machineWhy, machineWord, requestWhy, requestWord, runLogCommand, stoppedOn, stepText, tally, took, underFor, WINDOW, windowEnds } from "./apply";
 
 const m = (state: string, reason?: string): MachineApplyProgress => ({ machine: "10.0.0.1", controlPlane: false, state: state as MachineApplyProgress["state"], ...(reason ? { reason: reason as MachineApplyProgress["reason"] } : {}) });
 
@@ -70,6 +70,8 @@ describe("the words of applying", () => {
     expect(windowEnds(tried)).toBe("2026-12-13T20:01:22.000Z");
     expect(windowEnds({ ...m("applying"), steps: [step("sentTry", "failed", "2026-12-13T19:58:00Z", 150)] })).toBeUndefined();
     expect(windowEnds(m("pending"))).toBeUndefined();
+    // Why a run was called off is in lines that name the request, in either pod of the agent.
+    expect(runLogCommand("admin@c", "ar-7")).toBe(`kubectl --context admin@c -n minosd-system logs -l app.kubernetes.io/name=minosd-agent --prefix --tail=-1 | grep -F '"request":"ar-7"'`);
   });
 
   it("adds a request's machines up in a fixed order, and finds the one it stopped on", () => {
