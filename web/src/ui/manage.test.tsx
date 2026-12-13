@@ -214,7 +214,7 @@ describe("the management slider", () => {
     expect(sent).toEqual([]);
 
     await agentSays("manage");
-    // As after minosctl manage on, the hub only reports until a person asks (night test, n2).
+    // As after minosctl manage on, the hub only reports until a person asks.
     const ask = await within(panel).findByRole("button", { name: "Apply on request" });
     expect(puts()).toEqual([]);
     expect(screen.getByRole("switch").getAttribute("data-state")).toBe("paused");
@@ -233,7 +233,7 @@ describe("the management slider", () => {
     show("/clusters/cl-a/attachment");
     fireEvent.click(await screen.findByRole("switch", { name: /Management on · applies on request/ }));
     const panel = (await screen.findByRole("heading", { name: "Turn management off" })).closest("dialog") as HTMLElement;
-    // Opening the panel writes nothing (night test, n2: it paused applying at once).
+    // Opening the panel writes nothing: applying is paused only on a click.
     const stop = await within(panel).findByRole("button", { name: "Stop applying" });
     expect(puts()).toEqual([]);
     expect(within(panel).queryByText(/minosctl manage off/)).toBeNull();

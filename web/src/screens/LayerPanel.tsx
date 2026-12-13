@@ -440,8 +440,7 @@ function Said({ outcome }: { outcome: Outcome }) {
   }
 }
 
-/** The target of a layer opened from the Intent tab: a role, node labels, or one machine. */
-/** The four targets of a patch, as cards with the machines each reaches (mock-up 7A). */
+/** The four targets of a patch, as cards with the machines each reaches. */
 const KINDS: { kind: Form["kind"]; role?: MachineRole; title: string }[] = [
   { kind: "role", role: "controlplane", title: "Control planes" },
   { kind: "role", role: "worker", title: "Workers" },
@@ -454,6 +453,7 @@ const CHIPS = 8;
 
 type TargetMachine = { id: string; hostname: string; addresses: string[]; role: MachineRole };
 
+/** The target of a layer opened from the Intent tab: a role, node labels, or one machine. */
 function Target({ c, form, onForm, machines, ids }: { c: Cluster; form: Form; onForm(f: Form): void; machines: TargetMachine[]; ids: string }) {
   const labelsBad = form.kind === "labels" && form.text.trim() !== "" && !parseLabels(form.text);
   const [q, setQ] = useState("");

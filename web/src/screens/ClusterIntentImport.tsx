@@ -1,4 +1,4 @@
-// Import from the cluster (variant A of the import mock-up): the hub's
+// Import from the cluster: the hub's
 // proposal for the intent's first version, made from the agent's last report
 // of the cluster's settings (the fields the manage mode may change), as ready
 // text by part. The base and the role layers start ticked, each machine's own

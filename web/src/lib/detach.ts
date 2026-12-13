@@ -2,7 +2,7 @@
 // inventory (inventory.ts), which is generated from the code of minosctl
 // attach. The page cannot see the cluster and shows no dry run of its own:
 // `minosctl detach --dry-run`, run by the owner with their own kubeconfig
-// and talosconfig, says what is there. The agent has no write call.
+// and talosconfig, says what is there.
 
 import { linesFor, type InventoryForm } from "./inventory";
 

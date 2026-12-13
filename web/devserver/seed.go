@@ -31,8 +31,8 @@ type demoCluster struct {
 // demoFleet is invented. It covers every state the contract lets the
 // in-memory server reach: healthy, degraded, unhealthy and unknown health,
 // machines not ready, mixed Talos versions, changes, and clusters whose
-// agent has not joined yet. An agent that stops reporting cannot be shown:
-// the in-memory server has no way to mark a cluster disconnected.
+// agent has not joined yet. A disconnected cluster is not seeded: POST
+// /dev/clusters/{id}/silence makes one on request (dev.go).
 var demoFleet = []demoCluster{
 	{name: "prod-eu-core", size: 60, talos: "v1.14.5", kube: "v1.35.1", health: server.HealthStatusHealthy, changes: 2},
 	{name: "prod-us-core", size: 48, talos: "v1.14.5", kube: "v1.35.1", health: server.HealthStatusHealthy},

@@ -1,7 +1,7 @@
-// The machines of a cluster (ADR 0088, reference 05): a card with the filter
+// The machines of a cluster (ADR 0088): a card with the filter
 // and its quick filters, the table sorted, filtered and paged by the server,
 // and the rows of machines that are not ready tinted. Each row has the
-// reference's menu (src/ui/machineMenu.tsx).
+// menu (src/ui/machineMenu.tsx).
 
 import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";

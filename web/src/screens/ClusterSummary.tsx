@@ -1,4 +1,4 @@
-// A cluster's overview (ADR 0088, reference 02): what needs attention as
+// A cluster's overview (ADR 0088): what needs attention as
 // bands with the commands that check it from the owner's own terminal, the
 // cluster's details, its machines with those not ready first, the health
 // conditions with how long one has not held, the system components, the
@@ -515,7 +515,6 @@ function Versions({
   );
 }
 
-/** One band when a node of the cluster differs from its intent or cannot take it; none for a cluster the hub no longer hears from by its owner's choice. */
 /**
  * The control plane on two versions: an upgrade does this for minutes,
  * one that failed or stopped leaves it so. Said with the components'
@@ -547,6 +546,7 @@ function mixedIssue(c: Cluster, data: ClusterComponents | undefined): Issue[] {
   ];
 }
 
+/** One band when a node of the cluster differs from its intent or cannot take it; none for a cluster that is detached or waits for its agent. */
 function intentIssue(c: Cluster, paths: number): Issue[] {
   if (!paths || c.attachment.state === "detached" || c.attachment.state === "pending") {
     return [];

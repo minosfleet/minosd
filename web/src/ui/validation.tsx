@@ -33,7 +33,7 @@ function VStat({ v }: { v: Validation }) {
   const lines = v.state === "done" ? [...v.result.validated] : [];
   const talos = lines.length ? `Talos ${lines.join(", ")}` : "";
   const notDone = v.state === "done" && v.result.notValidated.length ? ` Not checked for Talos ${v.result.notValidated.join(", ")}.` : "";
-  // What an apply through minosd would carry (mock-up E): said before Save, acknowledged at Apply.
+  // What an apply through minosd would carry: said before Save, acknowledged at Apply.
   const apply =
     v.state !== "done"
       ? ""

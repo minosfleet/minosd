@@ -10,8 +10,10 @@ import type { ApplyConflict, ApplyRequest, Cluster, MachineApplyProgress } from 
 
 /**
  * The engine's try window in words: a machine is kept only if it passes its
- * checks within it. It is 2 min, and 5 when the change restarts a
- * control-plane pod; the contract carries neither, so nothing counts it down.
+ * checks within it. The agent's default is 150 s (longer when the
+ * controller manager's grace period is), and 5 min when the change restarts
+ * a control-plane pod; the text below says the first as 2 min. The contract
+ * carries neither, so nothing counts it down.
  */
 export const WINDOW = "2 min, or 5 when a control-plane pod restarts";
 

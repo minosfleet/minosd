@@ -4,7 +4,7 @@
 // (?kind=kubernetes&step=version&to=v1.37.2; no kind is Talos), Back at any
 // time. What: Talos or Kubernetes. Version: the hub's upgrade targets of
 // that kind, newest first, a version whose checks fail cannot be picked.
-// Checks: the hub's five, and what the agent checks or nobody does, said as
+// Checks: the hub's checks, and what the agent checks or nobody does, said as
 // such. Options: machines, drain and its timeout, workers at once, the
 // pauses (none, after the first worker, or after every step), and for Talos
 // two control planes where the cluster has two and the installer's

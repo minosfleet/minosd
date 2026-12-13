@@ -56,83 +56,68 @@ import type { ReactElement } from "react";
 
 /**
  * The most words each screen may say on first view. Raising a cap is a
- * reviewed change: text only goes down unless a review agrees that a new
- * line earns its place. The screens reworked for shorter text (a cluster's
- * attachment tab, attach, access) start at their count plus 10%, and never
- * above what they said before; every other screen at its count when the
- * budget was set. Before the rework: attachment 1671, attach 161, access
- * 56, 53, 64 and 53 (users, bindings, tokens, audit).
+ * deliberate change: text only goes down unless a new line earns its place.
+ * A cap is a screen's measured count, or a chosen design's count plus 10%.
  */
 const CAPS: Record<string, number> = {
   "/": 145,
-  "/clusters": 36, // 33, then the two buttons of the wizards: Columns, Attach cluster
+  "/clusters": 36, // with the two buttons of the wizards: Columns, Attach cluster
   "cluster frame": 44,
-  // 108, and the Components block: its heading and four column names
-  // (its rows are data); 131 with the admin console's overview (its
-  // Details card, a Machines card, Conditions and System components with
-  // the reference's columns); 135 since the etcd row reads the etcd
-  // component ("3 of 3 healthy") where this fixture, with no etcd member,
-  // showed a dash.
+  // With the Components block (its heading and column names; its rows are
+  // data), the Details, Machines and Conditions cards, and the etcd row
+  // read from the etcd component ("3 of 3 healthy").
   "/clusters/cl-a": 135,
-  "/clusters/cl-a/machines": 38, // 29, then the page's own header (its badge, line of facts and actions)
-  "/clusters/cl-a/changes": 38, // 32, then the page's own header (its badge, line of facts and actions)
-  // 185 until the inventory moved to the wizards' folds; the by-hand fold (137
-  // words) went to the remove wizard, a line points there: 93. Then 121 with
-  // the admin console's attachment page: Mode and Agent cards, what attach
-  // created (its rows are data, its group headings are not) and Detach.
-  // 131 with the page's own header (its line of facts, the management slider and Remove).
-  // 138 with the agent's Update row: its label, and for an agent that
-  // observes the line that attach again updates it.
-  // 7 more for the manage mode's group on a cluster that observes (night test, n2: its rights were listed as attach's).
+  "/clusters/cl-a/machines": 38, // with the page's own header (its badge, line of facts and actions)
+  "/clusters/cl-a/changes": 38, // with the page's own header (its badge, line of facts and actions)
+  // The Mode and Agent cards, what attach created (its rows are data, its
+  // group headings are not), Detach, the page's own header, the agent's
+  // Update row, and the manage mode's group on a cluster that observes. The
+  // by-hand inventory is in the remove wizard; a line points there.
   "/clusters/cl-a/attachment": 145,
-  // Variant A's tab, 46 + 10% = 51; then applying: its observe state (the
-  // owner's step to the manage mode, the setting with its line that Report
-  // only cancels an open request, the Apply button) at 94 + 10%, below the
-  // 51 + 79 the apply mock-up counted.
-  // 111 with the page's own header (its badge, line of facts and actions), which took Edit patches and Add a patch… from the Declared card.
+  // The tab with applying in its observe state (the owner's step to the
+  // manage mode, the setting with its line that Report only cancels an open
+  // request, the Apply button), and the page's own header.
   "/clusters/cl-a/intent": 111,
-  // A's edit mode, 34 + 10%; then Format with its key (Manage 2 of the second
-  // mock-ups); then the editor of the admin console (mock-up 11): the draft's
-  // head with its buttons, the Text card's switch to the changes and its file
-  // line, the Problems card and the Draft card, 60 measured.
+  // The editor: the draft's head with its buttons, Format with its key, the
+  // Text card's switch to the changes and its file line, the Problems card
+  // and the Draft card.
   "/clusters/cl-a/intent/edit": 60,
-  // Import from the cluster (variant A of the import mock-up): its line of
-  // facts with Cancel and Save, each part's name and reach, what is left out:
-  // 55 measured; 64 with the line that only fields the manage mode may change are listed.
+  // Import from the cluster: its line of facts with Cancel and Save, each
+  // part's name and reach, what is left out, and the line that only fields
+  // the manage mode may change are listed.
   "/clusters/cl-a/intent/import": 64,
-  "/clusters/cl-a/history": 67, // variant A of the history mock-up on the stand-in feed, 58 + 10%; then the page's line of facts
+  "/clusters/cl-a/history": 67, // the stand-in feed, with the page's line of facts
   "/clusters/cl-a/access": 30, // the Access tab (by labels): who reaches it, from where
-  // Variant A of the settings mock-up on the stand-in settings, 34 + 10% = 37;
-  // 49 with the admin console's filter, field count and column headings.
-  // 55 with the page's own header (its badge, line of facts and actions).
+  // The stand-in settings, with the filter, field count, column headings
+  // and the page's own header.
   "/clusters/cl-a/settings": 55,
   "/machines": 35,
-  "/machines/mc-1": 148, // 145, then the page header's crumbs: Clusters, the cluster, Machines
+  "/machines/mc-1": 148, // with the page header's crumbs: Clusters, the cluster, Machines
   "/changes": 49,
   "/access": 40, // by cluster: a cluster list, then who reaches it
   "/access/people": 40, // by people and groups
-  "/access/users": 53, // 48 + 10%
-  "/access/bindings": 65, // the access cards: variant B's list, 59 + 10%
-  "/access/users/us-1": 74, // C's user page, 65 + 10%; then the page header's crumbs: Access, Users
-  "/access/tokens": 69, // 62 + 10%
-  "/access/audit": 53, // 51 + 10% would be 57: held at the 53 of before
-  "/settings": 219, // 190, then the keys that tabs and the side bar show only in a tooltip; then p, "patch this machine"; then Alt Shift F, "format patches"; then Shift F10 / ContextMenu, "row menu"
+  "/access/users": 53,
+  "/access/bindings": 65, // the access cards
+  "/access/users/us-1": 74, // a user's page, with the page header's crumbs: Access, Users
+  "/access/tokens": 69,
+  "/access/audit": 53,
+  "/settings": 219, // with every key, those that tabs and the side bar show only in a tooltip included
 };
 
 /**
- * Who is signed in (the chosen sign-in mock-up, at its count plus 10%): the
+ * Who is signed in (each at its design's count plus 10%): the
  * cards of the states without the console, and for the signed-in state only
  * what the top bar adds. Names, groups, times and the hub's own words
  * are data.
  */
 const SESSION_CAPS: Record<string, number> = {
   "1. not signed in": 20, // 18 + 10%
-  "2. signed in, the top bar": 5, // 4 + 10% when it was the status line
+  "2. signed in, the top bar": 5, // 4 + 10%
   "3. no role": 30, // 27 + 10%
   "4. the hub not answering": 22, // 20 + 10%
   "5. signed out": 25, // 22 + 10%
   "5. signed out, not recorded": 36, // 33 + 10%
-  "6. sign-out did not finish": 15, // 15: the link replaced "Try again."
+  "6. sign-out did not finish": 15, // at its count
 };
 
 /** The longest sentence any screen may hold, after GOV.UK's guidance. */
@@ -143,7 +128,7 @@ const SENTENCE = 25;
 const WORD = /\S*[\p{L}\p{N}]\S*/gu;
 const BLOCK = new Set(["P", "LI", "TD", "TH", "DIV", "SUMMARY", "H1", "H2", "H3", "DT", "DD", "LABEL", "BUTTON", "PRE", "OPTION", "SECTION", "DETAILS", "TR", "TABLE", "OL", "UL", "FORM", "NAV", "DIALOG", "A"]);
 const SPACED = new Set(["SPAN", "KBD", "B", "CODE", "SMALL"]);
-// A command to copy (data-cmd) is data, with its values: the mock-ups of the wizards counted it so.
+// A command to copy (data-cmd) is data, with its values.
 const SKIP = ".vh, [data-row], [data-secret], [data-cmd], script, style, svg";
 
 type Region = "view" | "fold" | "dialog";
@@ -342,7 +327,6 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-/** Answers every read with the one cluster; a write gets what `write` answers, or fails as a lost answer. */
 /** The cluster the stand-in hub answers with: alpha, or a test's form of it. */
 let shownCluster: object = alpha;
 let shownComponents: object = readComponents;
@@ -451,6 +435,7 @@ const importProposal = {
 /** Who the stand-in hub says is signed in: an admin of the fleet, or a test's viewer. */
 let shownMe: Caller = fleetAdmin;
 
+/** Answers every read with the one cluster; a write gets what `write` answers, or fails as a lost answer. */
 function hub(write?: (method: string, path: string) => Response | undefined) {
   vi.stubGlobal(
     "fetch",
@@ -778,8 +763,8 @@ describe("the word budget of the bell", () => {
   });
 });
 
-// A viewer or an operator sees their own access only: the mock-up's
-// read-only state, at its count plus 10%.
+// A viewer or an operator sees their own access only: the read-only
+// state, at its design's count plus 10%.
 describe("the word budget of access for someone who is not a fleet admin", () => {
   it("/access, an operator", async () => {
     shownMe = { ...fleetAdmin, grants: [{ role: "operator", scope: "fleet", clusterIds: [] }, { role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
@@ -845,7 +830,7 @@ describe("no sentence over the limit in the access forms and dialogs", () => {
   });
 });
 
-// A cluster's intent: the empty tab (variant A's, at its count plus 10%),
+// A cluster's intent: the empty tab (at its design's count plus 10%),
 // the summary and a machine's page with no intent, and the refusal of a save.
 describe("the word budget of a cluster's intent", () => {
   it("/clusters/cl-a/intent, nothing declared", async () => {
@@ -895,10 +880,10 @@ describe("the word budget of a cluster's intent", () => {
   });
 });
 
-// Applying the intent (variant A of the apply mock-ups: all inside the
-// Intent tab). Each state may say at most the intent tab's own cap (51,
-// before applying existed) plus what variant A's mock-up of that state
-// counted over its apply area, in the same way (the word counter).
+// Applying the intent, all inside the Intent tab. Each state may say at
+// most the intent tab's own cap without applying (51) plus what the design
+// of that state counted over its apply area, in the same way (the word
+// counter).
 describe("the word budget of applying", () => {
   const TAB = 51;
   const MOCK: Record<string, number> = {
@@ -906,18 +891,16 @@ describe("the word budget of applying", () => {
     done: 75, failed: 155, "failed-refused": 152, "failed-unsure": 151, "failed-intent": 71, canceled: 111, lost: 142, nottaken: 77,
     "r-applyOff": 151, "r-agentObserves": 184, "r-intentNotCurrent": 158, "r-intentRefused": 149, "r-requestOpen": 149, "r-ended": 61, history: 98,
   };
-  // The review of the first build (2026-11-26) added words the mock-up did
-  // not have: the line that Report only cancels an open request (7), the
+  // Words the design did not have: the line that Report only cancels an open request (7), the
   // window named as 2 or 5 min and how long a machine has been under its try,
   // and a cancel heard by the agent.
   const REVIEW: Record<string, number> = { pending: 7, running: 15, stopping: 15 };
-  // The Configuration page of the admin console (mock-up 10) says more than
-  // the tab did: the cards of the parts of the version, of what reaches each
+  // The Configuration page says more than the tab: the cards of the parts of the version, of what reaches each
   // machine, of which part wins and of the commands, 55 words on the stand-in.
   const PAGE: Record<string, number> = { observe: 0, report: 55, ready: 55, matches: 55, viewer: 55 };
   // The page before applying, where the observe step is not shown, holds a
-  // lower cap of its own: measured (65, 64 and 67 on the tab before it).
-  // Then 9 more for the page's own header (mock-up 10: the version's badge, when and by whom it was saved, Versions).
+  // lower cap of its own, measured, with the page's own header (the
+  // version's badge, when and by whom it was saved, Versions).
   const PRE: Record<string, number> = { report: 125, ready: 112, matches: 115 };
   const manage = (apply: string) => ({ ...alpha, apply, attachment: { ...alpha.attachment, mode: "manage" } });
   const m = (addr: string, id: string | undefined, cp: boolean, state: string, reason?: string) => ({
@@ -1006,8 +989,8 @@ describe("the word budget of applying", () => {
   });
 });
 
-// Upgrading Talos (variant A of mock-up 12: a wizard of five steps, one per
-// screen, then the page of an upgrade). Each step and each state of the page
+// Upgrading Talos (a wizard of five steps, one per screen, then the page
+// of an upgrade). Each step and each state of the page
 // is capped at its count when it was built, on a cluster that manages and
 // takes requests, three control planes.
 describe("the word budget of upgrading", () => {
@@ -1027,11 +1010,9 @@ describe("the word budget of upgrading", () => {
     // machine; a pause between steps says the cluster is whole and what
     // Continue runs; a Kubernetes request done by an older agent, what is
     // left to finish; one the agent synced, nothing.
-    // The machines' table names its columns and each machine's role, as
-    // the chosen mock-up of the running page does. A failed machine whose
-    // node may stay cordoned says so, with its kubectl uncordon. A held
-    // pause says what each budget asks (its counts), in place of the
-    // one hint every pause gave before.
+    // The machines' table names its columns and each machine's role. A
+    // failed machine whose node may stay cordoned says so, with its kubectl
+    // uncordon. A held pause says what each budget asks (its counts).
     list: 37, pending: 51, running: 69, paused: 70, done: 57, failed: 122, stopped: 120, "step-paused": 86, "held-paused": 133, "k-step-paused": 97, "k-done": 85, "k-done-synced": 77,
   };
   const manage = { ...alpha, apply: "onRequest", attachment: { ...alpha.attachment, mode: "manage" } };
@@ -1120,10 +1101,10 @@ function Wizard({ open, onClose, onRemoved }: { open: WizardOpen; onClose(): voi
 }
 
 /**
- * The add and remove wizards (the panel of variant B): the title, the steps,
+ * The add and remove wizards (a right-side panel): the title, the steps,
  * the body and the buttons, without the commands (data-cmd). Each state is
- * capped at the count of its chosen mock-up plus 10%, or at
- * its count when it says more than the mock-up: the wait for Talos's kind
+ * capped at its design's count plus 10%, or at its count when it says more
+ * than the design: the wait for Talos's kind
  * and "save, read, apply" in the commands, the Talos line and "skip it" in
  * the remove wizard, every object of the inventory in the folds, values
  * counted as words.
@@ -1131,10 +1112,9 @@ function Wizard({ open, onClose, onRemoved }: { open: WizardOpen; onClose(): voi
 const WIZARD_CAPS: Record<string, { view: number; fold?: number }> = {
   "add-name": { view: 74, fold: 0 }, // 68 + 10%; what attach installs is in minosctl's plan, not in a fold
   "add-name-err": { view: 80, fold: 0 }, // 73 + 10%
-  // The attach panel of the admin console's reference (16-attach, 177 words in its view) titles three
-  // steps (Cluster, Run one command, Waiting for the agent), sums the cluster up once it is added, counts
-  // the ticks and says, while the link is unused, that it is shown only in the panel: each state is capped
-  // at its count, all under the reference's. The fold names the line's inventory.
+  // The attach panel titles three steps (Cluster, Run one command, Waiting for the agent), sums the
+  // cluster up once it is added, counts the ticks and says, while the link is unused, that it is shown
+  // only in the panel: each state is capped at its count. The fold names the line's inventory.
   "add-cmd": { view: 132, fold: 22 },
   "add-cmd-113": { view: 131, fold: 22 },
   "add-wait": { view: 109, fold: 22 },
@@ -1143,11 +1123,10 @@ const WIZARD_CAPS: Record<string, { view: number; fold?: number }> = {
   "add-used": { view: 105, fold: 22 },
   "add-noagent": { view: 129, fold: 22 }, // with the two checks, which name the cluster's kubeconfig and context
   "add-refused": { view: 110, fold: 22 },
-  // The remove states: one minosctl detach command with the four fields in place of the commands by hand
-  // (which went to the documentation, one fold away); the counts of that change, lower than the mock-up's
-  // 74 + 35 of the commands by hand. The fold names the agent's objects in kube-system, and since the
-  // manage mode's drain the ClusterRole and ClusterRoleBinding of no namespace (two words each): 81 + 4;
-  // since the manage mode's manifests sync, what a sync leaves on the bootstrap manifests: + 9.
+  // The remove states: one minosctl detach command with the four fields (the commands by hand are in
+  // the documentation, one fold away). The fold names the agent's objects in kube-system, the manage
+  // mode's ClusterRole and ClusterRoleBinding of no namespace (two words each), and what a manifests
+  // sync leaves on the bootstrap manifests.
   "rm-cmd": { view: 92, fold: 94 },
   "rm-ok": { view: 90, fold: 94 },
   "rm-silent": { view: 101, fold: 94 },

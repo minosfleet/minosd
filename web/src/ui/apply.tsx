@@ -259,7 +259,7 @@ function progress(all: readonly MachineApplyProgress[]) {
   };
 }
 
-/** The progress as one sentence, as the reference's head of an apply: where it is, or where it ended. */
+/** The progress as one sentence: where it is, or where it ended. */
 export function headline(state: string, k: number, n: number): string {
   if (k === 0) {
     // The rollout's machines are listed from its start, all still pending: none was reached.

@@ -1,4 +1,4 @@
-// A cluster's settings (ADR 0088, reference 08; variant A of the settings mock-up): the fields Talos
+// A cluster's settings (ADR 0088): the fields Talos
 // lets the manage mode change without a reboot, in sections, each with the
 // value its agent read where the type says no secret can be in it, or only
 // "set", on how many machines, and where they differ. Edits gather in a

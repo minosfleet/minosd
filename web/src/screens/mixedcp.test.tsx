@@ -1,7 +1,7 @@
 // A control plane on two versions needs attention: an upgrade does this for
-// minutes, one that failed or stopped leaves it so (night test, n4: the
-// overview said "Nothing needs attention" while one control plane alone ran
-// the new API server and controller manager). The helper judges only the
+// minutes, one that failed or stopped leaves it so: the overview must not
+// say "Nothing needs attention" while one control plane alone runs the new
+// API server and controller manager. The helper judges only the
 // control plane's static pods, and never ones Talos did not answer for.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
