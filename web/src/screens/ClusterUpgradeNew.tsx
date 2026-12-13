@@ -10,7 +10,7 @@
 // two control planes where the cluster has two and the installer's
 // schematic: each machine's own, or one the owner names and confirms, since
 // machines whose own differs change their extensions. Review: every machine
-// in the order the agent takes it, then Start, which makes the request and
+// in the order the agent takes it (its own machine said apart), then Start, which makes the request and
 // opens its page. Everything is read from the API.
 
 import "../styles/config.css";
@@ -793,6 +793,8 @@ function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: Upg
           Installer schematic <span className="mono">{namedSchematic(opts)}</span>, for every machine: extensions may change.
         </p>
       )}
+      {/* Said before the table: the hub does not know which machine the agent runs on, so the table cannot show where it goes. */}
+      <p className="fhint pad">In this order, but for the machine the agent runs on: without a ready standby pod at its turn, it goes after every other.</p>
       <table className="t plan" aria-label="The plan, in the order the agent takes machines">
         <thead>
           <tr>
@@ -832,7 +834,6 @@ function Review({ c, h, kind, t, machines, opts, back }: { c: Cluster; kind: Upg
           ))}
         </tbody>
       </table>
-      <p className="fhint pad">Without a ready standby pod at its turn, the agent's machine goes last.</p>
       <Foot
         back={back}
         next={() => void start()}

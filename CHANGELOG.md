@@ -74,6 +74,9 @@ Each release upgrades in place from the previous one. Every version has
   creates, not what it created.
 - The upgrade wizard's Version step says the picked version's warnings
   under its row; before, "1 warn" opened nothing until the Checks step.
+- The upgrade wizard's Review says before its table that the machine the
+  agent runs on goes after every other without a ready standby pod: the
+  hub does not know which machine that is, so the table cannot place it.
 
 - A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
   registry credential is refused as a secret field: a key `auth`,

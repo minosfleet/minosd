@@ -383,7 +383,9 @@ describe("the wizard", () => {
       ["3", "alpha-w-2", "worker", "v1.14.5", "batch 1, 2 together"],
       ["4", "alpha-w-3", "worker", "v1.14.5", "batch 1, 2 together"],
     ]);
-    expect(screen.getByText(/Without a ready standby pod at its turn, the agent's machine goes last/)).toBeTruthy();
+    // The hub does not know which machine the agent runs on: the exception is said before the order it changes.
+    const but = screen.getByText(/but for the machine the agent runs on: without a ready standby pod at its turn, it goes after every other/);
+    expect(but.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     answer = (s) => {
       if (s.path === `${api}/clusters/cl-a/upgrade-requests`) {
