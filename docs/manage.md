@@ -146,8 +146,8 @@ setting `apply` at `onRequest`. The console shows both as the
 
 An apply never reboots. It may be limited to chosen machines.
 
-**What it may change.** Every patch Talos accepts, images, static pods,
-manifests and files included, except secrets, the cluster's identity
+**What it may change.** Every patch Talos accepts (images, static pods,
+manifests, files) except secrets, the cluster's identity
 (CAs, tokens, `machine.type`, the agent's access), arguments Talos sets
 and arguments that would cut you off; on 1.13 also boot-only fields. A
 control plane is never renamed. Warnings must be acknowledged
@@ -167,11 +167,11 @@ control plane is never renamed. Warnings must be acknowledged
 
 Fresh connections to Talos and the kubelet are a gate too.
 
-**Gates read Talos and Kubernetes, not workloads.** A label that moves a
-workload passes them. That is why workers go one at a time by default.
+**Gates read Talos and Kubernetes, not workloads**: a label that moves a
+workload passes them, so workers go one at a time by default.
 
-**Cancel and loss.** A cancel stops after the current machine. Without
-the hub for two minutes the agent calls the run off; the hub marks a
+**Cancel and loss.** A cancel stops after the current machine. Two
+minutes without the hub, the agent calls the run off; the hub marks a
 request unheard of for ten minutes `agentLost`, even if it went well.
 A hand-over between the agent's pods hands the run over too.
 
@@ -183,8 +183,8 @@ Deleting a line removes nothing: give a label's or taint's key the value
 control plane).
 
 **Taints on workers** Talos cannot set: such an apply is refused whole.
-Use `kubectl taint`. A worker an older agent gave a taint takes no
-label until the taint is removed with `$patch: delete`.
+Use `kubectl taint`. Remove a taint an older agent gave a worker with
+`$patch: delete`, or its labels stop.
 
 **Your own `talosctl` wins or loses.** Talos has no locking: a
 `talosctl apply-config` during the agent's window can overwrite its
