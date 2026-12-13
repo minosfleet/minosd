@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -28,6 +29,8 @@ func TestAClusterReadCountsItsMachinesAgainstTheIntent(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	now := time.Date(2026, 12, 13, 18, 41, 2, 0, time.UTC)
 	text := unique(t)
+	// A text this hub refuses, unique so that its verdict is not kept yet.
+	refused := "machine:\n  token: x" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n"
 	report := func(machine, paths string, at time.Time) store.IntentReport {
 		return store.IntentReport{MachineID: machine, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(text),
 			TalosVersion: "v1.14.5", ReportedAt: store.Micros(at), Paths: paths}
@@ -40,7 +43,7 @@ func TestAClusterReadCountsItsMachinesAgainstTheIntent(t *testing.T) {
 		if err := q.UpsertClusterObserved(ctx, store.ClusterObserved{ClusterID: "cl-1", LastSeenAt: sql.NullInt64{Int64: store.Micros(now), Valid: true}, Observed: sql.NullString{String: observed, Valid: true}}); err != nil {
 			return err
 		}
-		for _, m := range []string{"mc-1", "mc-2", "mc-3"} {
+		for _, m := range []string{"mc-1", "mc-2", "mc-3", "mc-4"} {
 			if err := q.UpsertMachine(ctx, store.Machine{ID: m, ClusterID: "cl-1", Doc: `{"id":"` + m + `","clusterId":"cl-1","hostname":"` + m + `"}`}); err != nil {
 				return err
 			}
@@ -52,7 +55,33 @@ func TestAClusterReadCountsItsMachinesAgainstTheIntent(t *testing.T) {
 		if err := q.PutIntentReport(ctx, report("mc-1", `[{"document":"v1alpha1","path":"a","state":"matches"},{"document":"v1alpha1","path":"b","state":"invalid"}]`, now.Add(-time.Minute))); err != nil {
 			return err
 		}
-		return q.PutIntentReport(ctx, report("mc-2", `[{"document":"v1alpha1","path":"a","state":"differs"}]`, now))
+		if err := q.PutIntentReport(ctx, report("mc-2", `[{"document":"v1alpha1","path":"a","state":"differs"}]`, now)); err != nil {
+			return err
+		}
+		// Against another text of the version: not compared, its invalid path not counted.
+		old := report("mc-4", `[{"document":"v1alpha1","path":"a","state":"invalid"}]`, now.Add(time.Minute))
+		old.IntentDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+		if err := q.PutIntentReport(ctx, old); err != nil {
+			return err
+		}
+		// A second cluster whose stored text this hub refuses: its reports
+		// are not shown, so nothing is counted but not compared.
+		if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-2", Name: "cl-2", Etag: "e", CreatedAt: store.Micros(now), AttachmentState: string(server.AttachmentStateConnected)}); err != nil {
+			return err
+		}
+		observed2 := `{"observedAt":"2026-12-13T18:41:02Z","talosVersions":["v1.14.5"],"health":"healthy","machines":{"total":1,"controlPlane":1,"worker":0,"ready":1}}`
+		if err := q.UpsertClusterObserved(ctx, store.ClusterObserved{ClusterID: "cl-2", LastSeenAt: sql.NullInt64{Int64: store.Micros(now), Valid: true}, Observed: sql.NullString{String: observed2, Valid: true}}); err != nil {
+			return err
+		}
+		if err := q.UpsertMachine(ctx, store.Machine{ID: "mc-9", ClusterID: "cl-2", Doc: `{"id":"mc-9","clusterId":"cl-2","hostname":"mc-9"}`}); err != nil {
+			return err
+		}
+		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-2", ID: "in-2", Patches: refused, Version: 1, Digest: intent.Digest(refused),
+			SavedByKind: string(server.ActorKindAnonymous), SavedAt: store.Micros(now), CreatedAt: store.Micros(now), Etag: "e-2"}); err != nil {
+			return err
+		}
+		return q.PutIntentReport(ctx, store.IntentReport{MachineID: "mc-9", ClusterID: "cl-2", IntentVersion: 1, IntentDigest: intent.Digest(refused),
+			TalosVersion: "v1.14.5", ReportedAt: store.Micros(now), Paths: `[{"document":"v1alpha1","path":"machine.token","state":"invalid"}]`})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +89,7 @@ func TestAClusterReadCountsItsMachinesAgainstTheIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := server.IntentNodeCounts{Invalid: 1, Differs: 1, NotCompared: 1, ComparedAt: &now}
+	want := server.IntentNodeCounts{Invalid: 1, Differs: 1, NotCompared: 2, ComparedAt: &now}
 	check := func(what string, c server.Cluster) {
 		t.Helper()
 		if c.Observed == nil || c.Observed.Intent == nil {
@@ -86,15 +115,20 @@ func TestAClusterReadCountsItsMachinesAgainstTheIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, ok := list.(server.ListClusters200JSONResponse)
-	if !ok || len(page.Items) != 1 {
+	if !ok || len(page.Items) != 2 {
 		t.Fatalf("ListClusters: %T %+v", list, list)
 	}
 	check("the list", page.Items[0])
+	if c := page.Items[1].Observed.Intent; c == nil || c.NotCompared != 1 || c.Invalid != 0 || c.Matches+c.Differs+c.Absent != 0 {
+		t.Errorf("the counts of a refused text: %+v", c)
+	}
 }
 
 func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 	at := func(m int) *time.Time { v := time.Date(2026, 12, 13, 18, m, 0, 0, time.UTC); return &v }
-	path := func(s server.IntentPathState) server.IntentPathResult { return server.IntentPathResult{Document: "v1alpha1", Path: "p", State: s} }
+	path := func(s server.IntentPathState) server.IntentPathResult {
+		return server.IntentPathResult{Document: "v1alpha1", Path: "p", State: s}
+	}
 	current := func(t *time.Time, states ...server.IntentPathState) server.IntentReport {
 		r := server.IntentReport{Comparison: server.Current, ReportedAt: t}
 		for _, s := range states {

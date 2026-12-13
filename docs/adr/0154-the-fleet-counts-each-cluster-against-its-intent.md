@@ -31,7 +31,11 @@ refused.
 ## Consequences
 
 - The overview and the cluster's page say the same, from one rule.
-- A list of clusters costs one more read per cluster of the page.
+- A list of clusters costs a few more reads per cluster of the page that
+  has an intent (its intent and layers, its reports, its machines), and
+  after a start of the hub the first list judges each distinct text once.
+- A cluster whose intent or reports cannot be read gets no counts, and
+  the hub logs it; the read of the clusters does not fail for it.
 - A version saved and not yet applied counts as it compares: its nodes
   differ until the apply. A calmer word for that case would need the
   apply's state in the list as well; not done.

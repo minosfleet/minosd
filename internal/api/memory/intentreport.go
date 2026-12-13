@@ -148,7 +148,8 @@ func (s *Server) withIntentCounts(c *server.Cluster) {
 	if c.Observed == nil {
 		return
 	}
-	if _, ok := s.intents[c.Id]; !ok {
+	// As on the hub: an intent without a text of its own counts nothing.
+	if in, ok := s.intents[c.Id]; !ok || textOf(in) == "" {
 		return
 	}
 	var reports []server.IntentReport
