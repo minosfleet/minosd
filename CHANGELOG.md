@@ -3,10 +3,21 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
-## Unreleased
+## 0.2.0-alpha.12
+
+A pre-release that fixes what a hand test of alpha.11 found and makes
+long requests easier to follow: a drain names the pods it cannot move and
+what holds them, a Kubernetes request that left the control plane mixed
+says so, the next agent session takes over an apply request, machines
+joining and leaving a cluster are kept in Activity, and the hub names the
+client behind a listed proxy. The contract's breaking-change check against
+0.2.0-alpha.11 finds no breaking change. The hub's database gains one
+migration, run at start.
 
 ### Changes
 
+- The Apply dialog gives the try window as 2.5 min, the agent's 150 s,
+  or 5 min when a control-plane pod restarts; it said 2 min.
 - The console names the hub's version under the API's, at the foot of
   the sidebar. It reads it from a new operation, `getHub`
   (`GET /api/v1alpha1/hub`), open to any viewer; `minosd --version`
