@@ -74,6 +74,14 @@ function pods(n: number): string {
   return n === 1 ? "one pod" : `${n} pods`;
 }
 
+/** Controllers of Kubernetes itself; a pod made by any other kind is an operator's. */
+const BUILT_IN = new Set(["Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "ReplicationController", "Node"]);
+
+/** The operator's object that made the pod, as "Cluster pg"; "" for a controller of Kubernetes itself or none named. */
+export function operatorOf(h: DrainHold): string {
+  return h.controllerKind && h.controllerName && !BUILT_IN.has(h.controllerKind) ? `${h.controllerKind} ${h.controllerName}` : "";
+}
+
 /**
  * What a machine's holds ask of the owner, from the counts the agent sent: one line per budget (or
  * set of budgets), never "a second replica" where replicas would change nothing. paused: the hint
@@ -90,14 +98,17 @@ export function holdHints(holds: DrainHold[], paused: boolean): string[] {
     seen.add(key);
     const b = h.budgets.join(", ");
     const pick = paused ? `pick ${h.pod} below` : `pick ${h.pod} at the pause`;
+    // An operator keeps its own budget and moves its own pods (a database's switchover): a changed budget is put back, a picked pod is deleted under it.
+    const op = operatorOf(h);
+    const opWay = op ? `${op} made ${h.pod}: move it the operator's way, as a switchover, ${paused ? "then Continue" : "and the drain goes on"}; or ${pick}.` : "";
     if (h.budgets.length > 1) {
-      out.push(`${h.budgets.length === 2 ? "Two" : h.budgets.length} budgets select ${h.namespace}/${h.pod} (${b}): Kubernetes refuses its eviction while more than one does. Change them, or ${pick}.`);
+      out.push(`${h.budgets.length === 2 ? "Two" : h.budgets.length} budgets select ${h.namespace}/${h.pod} (${b}): Kubernetes refuses its eviction while more than one does. ${opWay || `Change them, or ${pick}.`}`);
       continue;
     }
     const counts = h.currentHealthy !== undefined && h.desiredHealthy !== undefined && h.expectedPods !== undefined;
     if (h.always) {
       const why = counts ? ` while its ${pods(h.expectedPods ?? 0)} ${h.expectedPods === 1 ? "runs" : "run"} (${h.desiredHealthy} kept healthy of ${h.expectedPods})` : "";
-      out.push(`${b} allows no disruption${why}: no replica count changes that. ${paused ? `Change the budget and Continue, or ${pick}.` : `Change the budget, or ${pick}.`}`);
+      out.push(`${b} allows no disruption${why}: no replica count changes that. ${opWay || (paused ? `Change the budget and Continue, or ${pick}.` : `Change the budget, or ${pick}.`)}`);
       continue;
     }
     if (counts && (h.currentHealthy ?? 0) <= (h.desiredHealthy ?? 0)) {
@@ -107,7 +118,7 @@ export function holdHints(holds: DrainHold[], paused: boolean): string[] {
       );
       continue;
     }
-    out.push(`${b} allows ${h.disruptionsAllowed ?? 0} disruptions now: ${paused ? `change it and Continue, or ${pick}` : "the agent asks again"}.`);
+    out.push(`${b} allows ${h.disruptionsAllowed ?? 0} disruptions now: ${paused ? (op ? opWay.replace(/\.$/, "") : `change it and Continue, or ${pick}`) : "the agent asks again"}.`);
   }
   return out;
 }
