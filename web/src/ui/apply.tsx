@@ -454,8 +454,8 @@ function stateLine(r: ApplyRequest, name: (m: { machine: string; machineId?: str
           <b>Stopping</b>
           {t ? (
             <span>
-              <span data-row>{name(t)}</span> is not kept once the agent hears the cancel: Talos takes it back when its window ends
-              {windowEnds(t) && <> at <span data-row>{hms(windowEnds(t))}</span></>}
+              <span data-row>{name(t)}</span> is not confirmed once the agent hears the cancel: Talos takes it back when its window ends
+              {windowEnds(t) && <> at <span data-row>{hms(windowEnds(t))}</span></>}, unless a confirmation sent before took
             </span>
           ) : (
             <span>the agent begins no further machine</span>
