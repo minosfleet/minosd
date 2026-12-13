@@ -1,6 +1,7 @@
-// Package agentsig gives the hub the signature bundle of its manage image
-// of the agent (agent-manage-image), which the hub relays to an agent in an
-// agent update. The hub does not judge the bundle: the agent checks it
+// Package agentsig reads the signature bundle of an agent image. The hub
+// reads its manage image's (agent-manage-image), which it relays to an agent
+// in an agent update; minosctl reads the bundle of the image it applies at
+// attach and manage on, and checks it itself. The hub does not judge the bundle: the agent checks it
 // against the Sigstore root built into it, and the hub, which could relay
 // anything, is not trusted to. What the hub holds to is the form: a Sigstore
 // bundle of at most agentimage.MaxBundle bytes, picked among the image's
