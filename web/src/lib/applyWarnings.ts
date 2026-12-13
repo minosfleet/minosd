@@ -81,3 +81,18 @@ export function fromProblem(words: readonly ApplyWarning[] | undefined): Needed 
 }
 
 export { where as warningPath };
+
+/** Why the manage mode does not change a path, in words: from the rule the hub names, or the general one. */
+export function notAppliedWhy(p: ApplyWarningPath): string {
+  switch (p.notAppliedFor) {
+    case "talosDenies":
+      return "Talos does not apply it to a running machine.";
+    case "needsReboot":
+      return "Talos 1.13 takes it only with a reboot, and the manage mode applies without one: set it with talosctl.";
+    case "argumentName":
+      return "Not an argument name Talos uses.";
+    case "clusterKeys":
+    default:
+      return "The cluster's authorities, keys, identity and access change only with talosctl.";
+  }
+}

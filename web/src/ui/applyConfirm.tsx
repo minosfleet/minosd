@@ -13,7 +13,7 @@ import { ApiError } from "../api/fetcher";
 import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVersionQueryOptions, getListMachinesQueryOptions } from "../api/gen/minosd";
 import type { ApplyConflict, ApplyCreateProblem, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
-import { fromProblem, lineOf, needed, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
+import { fromProblem, lineOf, needed, notAppliedWhy, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
 import { conflictOf, useApplyList, useRefresh } from "./applyList";
 import { plural, utc } from "../lib/format";
 import { Icon } from "../shell/icons";
@@ -252,12 +252,12 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
           <Alert tone="err" title={`The manage mode never changes ${plural(need.notApplied.length, "path")} of version ${version}`}>
             <ul className="plan">
               {need.notApplied.slice(0, 5).map((x) => (
-                <li key={warningPath(x)} className="mono">
-                  {warningPath(x)}
+                <li key={warningPath(x)}>
+                  <code>{warningPath(x)}</code> {notAppliedWhy(x)}
                 </li>
               ))}
             </ul>
-            <p>The cluster&apos;s authorities, keys and identity change only with talosctl. Take these out of the intent to apply the rest.</p>
+            <p>Take these out of the intent to apply the rest.</p>
           </Alert>
         ) : (
           need.words.length > 0 && (

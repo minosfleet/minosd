@@ -27,6 +27,12 @@ Each release upgrades in place from the previous one. Every version has
   open again. A screen whose code cannot be loaded (the hub stopped
   answering, or was updated) says so with Load it again, instead of a
   blank page, and the shell stays while a screen loads.
+- A path the manage mode does not apply is named with its own reason, in
+  the editor and in the Apply dialog: the cluster's keys and identity,
+  an argument Talos itself does not apply, a field Talos 1.13 takes only
+  with a reboot (`machine.files`, `machine.env`), or an argument name
+  Talos does not use. Before, every such path was given the first reason.
+  The API adds `notAppliedFor` to each path of the apply warnings.
 - `minosctl manage on --agent-image IMAGE` also writes `manage-off.yaml`,
   the way back with one kubectl apply, and prints the command; the
   console's command names both images. Owners who attached from the

@@ -393,6 +393,30 @@ func (e ApplyMachinesRule) Valid() bool {
 	}
 }
 
+// Defines values for ApplyRefusal.
+const (
+	ArgumentName ApplyRefusal = "argumentName"
+	ClusterKeys  ApplyRefusal = "clusterKeys"
+	NeedsReboot  ApplyRefusal = "needsReboot"
+	TalosDenies  ApplyRefusal = "talosDenies"
+)
+
+// Valid indicates whether the value is a known member of the ApplyRefusal enum.
+func (e ApplyRefusal) Valid() bool {
+	switch e {
+	case ArgumentName:
+		return true
+	case ClusterKeys:
+		return true
+	case NeedsReboot:
+		return true
+	case TalosDenies:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ApplyRequestReason.
 const (
 	ApplyReasonAgentCannotBatch       ApplyRequestReason = "agentCannotBatch"
@@ -3319,6 +3343,13 @@ type ApplyProblem struct {
 	Warnings *[]ApplyWarning `json:"warnings,omitempty"`
 }
 
+// ApplyRefusal The rule that keeps a path from being applied: clusterKeys (the cluster's authorities, keys,
+// identity or access, changed only with talosctl), talosDenies (Talos does not apply it to a
+// running machine), needsReboot (Talos 1.13 takes it only with a reboot; the manage mode applies
+// without one), argumentName (an argument's name of characters Talos does not use). Clients must
+// accept values not listed here.
+type ApplyRefusal string
+
 // ApplyRequest The owner's request that the cluster's agent apply a version of the cluster's intent: control
 // planes first, one at a time, then workers, one at a time or in batches (workersAtOnce), each in
 // Talos's try mode with health gates and confirmed only after them. The request is the record of
@@ -3462,6 +3493,9 @@ type ApplyWarningPath struct {
 
 	// NotApplied True when the manage mode never changes the path on this line: a request of it is refused.
 	NotApplied bool `json:"notApplied"`
+
+	// NotAppliedFor Why the path is not applied, when notApplied is true.
+	NotAppliedFor *ApplyRefusal `json:"notAppliedFor,omitempty"`
 
 	// Path The field path in the document, as the intent's paths are written; absent for the document itself.
 	Path *string `json:"path,omitempty"`

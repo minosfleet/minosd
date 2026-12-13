@@ -4,7 +4,7 @@
 // contract's unions and enums are open: a target or a severity this
 // interface does not know is shown plainly, never dropped.
 
-import type { IntentLayer, IntentLayerTarget, IntentPathSummary, IntentReport, IntentValidation, IntentValidationProblem, MachineRole } from "../api/gen/minosd.schemas";
+import type { ApplyWarningPath, IntentLayer, IntentLayerTarget, IntentPathSummary, IntentReport, IntentValidation, IntentValidationProblem, MachineRole } from "../api/gen/minosd.schemas";
 
 /** The rank of a target: the cluster's text is 0, then roles, labels and one machine; narrower wins on the same field. */
 export function rankOf(t: IntentLayerTarget | { kind: string }): number {
@@ -109,6 +109,8 @@ export interface Checked {
   applyWarnings: string[];
   /** The paths of the text the manage mode never changes, on some line. */
   neverApplied: number;
+  /** The first of those paths, with the rule that refuses it, for the line that names it. */
+  firstNeverApplied?: ApplyWarningPath;
 }
 
 /** The problems of every Talos line, by their place in the text (problems with no line last), each said once per line of Talos. */
@@ -123,6 +125,7 @@ export function checked(v: IntentValidation): Checked {
     notValidated: v.lines.filter((l) => !l.validated).map((l) => l.line),
     applyWarnings: [...new Set(v.lines.flatMap((l) => l.apply?.warnings ?? []))],
     neverApplied: new Set(v.lines.flatMap((l) => (l.apply?.paths ?? []).filter((x) => x.notApplied).map((x) => `${x.document} ${x.path ?? ""}`))).size,
+    firstNeverApplied: v.lines.flatMap((l) => l.apply?.paths ?? []).find((x) => x.notApplied),
   };
 }
 

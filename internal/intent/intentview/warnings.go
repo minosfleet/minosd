@@ -40,6 +40,10 @@ func ApplyWarnings(leaves []core.Leaf, line string) server.ApplyWarningsLine {
 			}
 			seen[key] = true
 			p := server.ApplyWarningPath{Document: leaf.Document, NotApplied: c.Refused, Warnings: Warnings(c.Words)}
+			if c.Refused {
+				why := server.ApplyRefusal(c.Why)
+				p.NotAppliedFor = &why
+			}
 			if leaf.Path.Path != "" {
 				text := leaf.Path.Path
 				p.Path = &text

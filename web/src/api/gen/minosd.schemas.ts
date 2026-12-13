@@ -365,6 +365,23 @@ export const ApplyWarning = {
 } as const;
 
 /**
+ * The rule that keeps a path from being applied: clusterKeys (the cluster's authorities, keys,
+ * identity or access, changed only with talosctl), talosDenies (Talos does not apply it to a
+ * running machine), needsReboot (Talos 1.13 takes it only with a reboot; the manage mode applies
+ * without one), argumentName (an argument's name of characters Talos does not use). Clients must
+ * accept values not listed here.
+ */
+export type ApplyRefusal = typeof ApplyRefusal[keyof typeof ApplyRefusal];
+
+
+export const ApplyRefusal = {
+  clusterKeys: 'clusterKeys',
+  talosDenies: 'talosDenies',
+  needsReboot: 'needsReboot',
+  argumentName: 'argumentName',
+} as const;
+
+/**
  * A path of the intent and what applying it means on one Talos line.
  */
 export interface ApplyWarningPath {
@@ -386,6 +403,8 @@ export interface ApplyWarningPath {
   warnings: ApplyWarning[];
   /** True when the manage mode never changes the path on this line: a request of it is refused. */
   notApplied: boolean;
+  /** Why the path is not applied, when notApplied is true. */
+  notAppliedFor?: ApplyRefusal;
   [key: string]: unknown;
 }
 

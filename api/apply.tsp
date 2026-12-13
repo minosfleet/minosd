@@ -751,6 +751,23 @@ model ApplyWarningPath {
 
   /** True when the manage mode never changes the path on this line: a request of it is refused. */
   notApplied: boolean;
+
+  /** Why the path is not applied, when notApplied is true. */
+  notAppliedFor?: ApplyRefusal;
+}
+
+/**
+ * The rule that keeps a path from being applied: clusterKeys (the cluster's authorities, keys,
+ * identity or access, changed only with talosctl), talosDenies (Talos does not apply it to a
+ * running machine), needsReboot (Talos 1.13 takes it only with a reboot; the manage mode applies
+ * without one), argumentName (an argument's name of characters Talos does not use). Clients must
+ * accept values not listed here.
+ */
+enum ApplyRefusal {
+  clusterKeys,
+  talosDenies,
+  needsReboot,
+  argumentName,
 }
 
 /** What applying a text means on one Talos line. */

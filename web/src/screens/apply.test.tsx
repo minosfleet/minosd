@@ -252,6 +252,30 @@ describe("applying the intent", () => {
     expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("says why each path is not applied, by the rule the hub names", async () => {
+    current = {
+      ...intent,
+      applyWarnings: [
+        {
+          line: "1.13",
+          managed: true,
+          warnings: [],
+          paths: [
+            { document: "v1alpha1", path: "machine.files", warnings: [], notApplied: true, notAppliedFor: "needsReboot" },
+            { document: "v1alpha1", path: "cluster.clusterName", warnings: [], notApplied: true, notAppliedFor: "clusterKeys" },
+          ],
+        },
+      ],
+    } as typeof intent;
+    hub();
+    show("/clusters/cl-a/intent");
+    fireEvent.click(await applyButton());
+    await screen.findByText("The manage mode never changes 2 paths of version 4");
+    const files = screen.getByText("v1alpha1 · machine.files").closest("li");
+    expect(files?.textContent).toContain("Talos 1.13 takes it only with a reboot");
+    expect(screen.getByText("v1alpha1 · cluster.clusterName").closest("li")?.textContent).toContain("authorities, keys, identity and access");
+  });
+
   it("reads the warnings from the hub's refusal when the read had none, then applies with them", async () => {
     hub();
     show("/clusters/cl-a/intent");
