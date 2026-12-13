@@ -503,6 +503,8 @@ const NOT_A_LIST = [
   'getAgentImages',
   // The hub's link CA certificate: one fixed object.
   'getLinkCA',
+  // The hub itself, its version: one fixed object.
+  'getHub',
   // The caller's read mark of the notifications: one object per caller.
   'getNotificationReadMark',
   // A proposal for a cluster's first intent: one object per cluster, made

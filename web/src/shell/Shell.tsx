@@ -326,12 +326,9 @@ function Foot() {
       <span className="mono">{window.location.host}</span>
       <br />
       API v1alpha1
-      {version && (
-        <>
-          <br />
-          <span className="mono" data-testid="hub-version">hub {version}</span>
-        </>
-      )}
+      <br />
+      {/* Drawn empty before the version arrives, so that nothing below or above it moves. */}
+      <span className="mono" data-testid="hub-version">{version ? `hub ${version}` : "\u00a0"}</span>
     </div>
   );
 }

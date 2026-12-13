@@ -29,7 +29,6 @@ var unset = map[string]string{
 	"JoinTokenIssued.UsedAt":  "issued, not used yet",
 	"TokenIssued.LastUsedAt":  "issued, not used yet",
 	// Not built yet (status.md backlog, the author's item 15).
-	"HealthCondition.Since":    "no code keeps when a condition began",
 	"MachineExtension.Name":    "the agent reads no Talos extensions yet",
 	"MachineExtension.Version": "the agent reads no Talos extensions yet",
 	// The wizard's early warning of budgets that hold a pod: the agent does

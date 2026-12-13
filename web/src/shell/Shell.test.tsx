@@ -237,7 +237,7 @@ describe("the sidebar's foot", () => {
       </QueryClientProvider>
     );
     const { rerender } = render(view);
-    expect(screen.queryByTestId("hub-version")).toBeNull();
+    expect(screen.getByTestId("hub-version").textContent).toBe("\u00a0");
     act(() => void client.setQueryData(getGetHubQueryKey(), { version: "v0.2.0-alpha.12" }));
     rerender(view);
     expect((await screen.findByTestId("hub-version")).textContent).toBe("hub v0.2.0-alpha.12");
