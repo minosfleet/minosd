@@ -291,3 +291,29 @@ func TestKnownWords(t *testing.T) {
 		}
 	}
 }
+
+// A refusal names its rule: the words a person reads come from it.
+func TestARefusalNamesItsRule(t *testing.T) {
+	l13, _ := Named("1.13")
+	l14, _ := Named("1.14")
+	for _, c := range []struct {
+		line Line
+		kind string
+		path []string
+		want Refusal
+	}{
+		{l14, legacy, p("machine", "token"), RefusedKeys},
+		{l14, "KubeServiceAccountConfig", nil, RefusedKeys},
+		{l14, legacy, p("machine", "features", "kubernetesTalosAPIAccess"), RefusedKeys},
+		{l14, legacy, p("cluster", "apiServer", "extraArgs", "etcd-servers"), RefusedByTalos},
+		{l13, legacy, p("machine", "files"), RefusedReboot},
+		{l13, legacy, p("machine", "env"), RefusedReboot},
+		{l14, legacy, p("cluster", "apiServer", "extraArgs", "a=b"), RefusedArgument},
+		{l14, legacy, p("machine", "nodeLabels", "team"), ""},
+	} {
+		got := c.line.Classify(c.kind, c.path)
+		if got.Why != c.want || got.Refused != (c.want != "") {
+			t.Errorf("%s %v: refused %v for %q, want %q", c.kind, c.path, got.Refused, got.Why, c.want)
+		}
+	}
+}

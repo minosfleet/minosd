@@ -289,12 +289,33 @@ func asLegacy(kind string, path []string) []string {
 	return append(slices.Clone(base), path...)
 }
 
-// Class is how the manage mode treats a change at a path: Refused, or
-// applied with Words (none for a change applied without a word).
+// Class is how the manage mode treats a change at a path: Refused, with the
+// rule that refuses it, or applied with Words (none for a change applied
+// without a word).
 type Class struct {
 	Refused bool
-	Words   []Word
+	// Why names the rule of a refusal; empty when the change is applied.
+	Why   Refusal
+	Words []Word
 }
+
+// Refusal is the rule that refuses a change, for the words a person reads;
+// its values are the API's ApplyRefusal.
+type Refusal string
+
+const (
+	// RefusedKeys: the cluster's authorities, keys, identity or access, or
+	// what would lock the owner or the agent out: only talosctl changes it.
+	RefusedKeys Refusal = "clusterKeys"
+	// RefusedByTalos: Talos itself does not apply the change to a running
+	// machine.
+	RefusedByTalos Refusal = "talosDenies"
+	// RefusedReboot: Talos 1.13 takes the change only with a reboot, and the
+	// manage mode applies without one.
+	RefusedReboot Refusal = "needsReboot"
+	// RefusedArgument: an argument's name of other characters than Talos's own.
+	RefusedArgument Refusal = "argumentName"
+)
 
 // Classify is the class of a change at path of a document of kind ("v1alpha1"
 // for the machine configuration) on this line. Path holds field names and
@@ -302,36 +323,44 @@ type Class struct {
 // is the document's identity (a document added or taken away whole).
 func (l Line) Classify(kind string, path []string) Class {
 	path = dashed(path)
-	refused := func() bool {
+	refused := func() Refusal {
 		for _, x := range refusedAlways {
 			if x.at.Kind == kind && len(path) >= len(x.at.Path) && slices.Equal(path[:len(x.at.Path)], x.at.Path) {
-				return true
+				return RefusedKeys
 			}
 		}
 		if kind == legacy {
-			if l.l.deniedBy(kind, path) || locksOut(kind, path) || under(neverApplied, kind, path) {
-				return true
+			if l.l.deniedBy(kind, path) {
+				return RefusedByTalos
+			}
+			if locksOut(kind, path) || under(neverApplied, kind, path) {
+				return RefusedKeys
 			}
 			// Talos 1.13 refuses in TRY and NO_REBOOT every v1alpha1 change
 			// outside its list (a stand saw machine.env refused).
 			if l.l.v113 && !under(talos113Immediate, kind, path) {
-				return true
+				return RefusedReboot
 			}
 		}
-		if lp := asLegacy(kind, path); lp != nil && (l.l.deniedBy(legacy, lp) || locksOut(legacy, lp) || under(fieldsOf(refusedAlways), legacy, lp)) {
-			return true
+		if lp := asLegacy(kind, path); lp != nil {
+			if l.l.deniedBy(legacy, lp) {
+				return RefusedByTalos
+			}
+			if locksOut(legacy, lp) || under(fieldsOf(refusedAlways), legacy, lp) {
+				return RefusedKeys
+			}
 		}
 		// An argument's name of other characters than Talos's own (one
 		// with "=" would pass every rule by name).
 		for i := 0; i+1 < len(path); i++ {
 			if path[i] == "extraArgs" && !argName(path[i+1]) {
-				return true
+				return RefusedArgument
 			}
 		}
-		return false
+		return ""
 	}
-	if refused() {
-		return Class{Refused: true}
+	if why := refused(); why != "" {
+		return Class{Refused: true, Why: why}
 	}
 	best := -1
 	for i, x := range table {

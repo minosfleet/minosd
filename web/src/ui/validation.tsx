@@ -12,6 +12,7 @@ import { useMemo, useRef, type KeyboardEvent, type RefObject } from "react";
 
 import { count, plural } from "../lib/format";
 import { reasonWords } from "../lib/intent";
+import { notAppliedWhy, warningPath } from "../lib/applyWarnings";
 import { marksByLine } from "../lib/layers";
 import { Status } from "./bits";
 import type { Validation } from "./validate";
@@ -36,8 +37,8 @@ function VStat({ v }: { v: Validation }) {
   const apply =
     v.state !== "done"
       ? ""
-      : v.result.neverApplied
-        ? ` The manage mode never changes ${plural(v.result.neverApplied, "path")} of it.`
+      : v.result.neverApplied && v.result.firstNeverApplied
+        ? ` The manage mode never changes ${warningPath(v.result.firstNeverApplied)}${v.result.neverApplied > 1 ? ` or ${plural(v.result.neverApplied - 1, "other path")}` : ""}: ${notAppliedWhy(v.result.firstNeverApplied)}`
         : v.result.applyWarnings.length
           ? ` Applying it warns: ${v.result.applyWarnings.join(", ")}.`
           : "";
