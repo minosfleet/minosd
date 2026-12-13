@@ -138,6 +138,7 @@ var needs = map[string]need{
 	"getTalosAccessPatches": {1, "any", false},
 	"getAgentImages":        {1, "any", false},
 	"getLinkCA":             {1, "any", false},
+	"getHub":                {1, "any", false},
 
 	"getClusterHealth":     {1, "cluster", false},
 	"getClusterComponents": {1, "cluster", false},

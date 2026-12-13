@@ -3133,6 +3133,19 @@ export const HistorySort = {
 } as const;
 
 /**
+ * The hub itself, as the console's status line shows it.
+ */
+export interface HubInfo {
+  /**
+     * The hub's version: the release it was built as (v0.2.0-alpha.11), or what the Go toolchain
+     * recorded for a build of its own, or "(devel)".
+     * @maxLength 128
+     */
+  version: string;
+  [key: string]: unknown;
+}
+
+/**
  * Against what a machine's report was made.
  */
 export type IntentComparison = typeof IntentComparison[keyof typeof IntentComparison];

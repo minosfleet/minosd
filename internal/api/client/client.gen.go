@@ -4601,6 +4601,13 @@ type HistoryVersionEntry struct {
 // HistoryVersionEntryKind defines model for HistoryVersionEntry.Kind.
 type HistoryVersionEntryKind string
 
+// HubInfo The hub itself, as the console's status line shows it.
+type HubInfo struct {
+	// Version The hub's version: the release it was built as (v0.2.0-alpha.11), or what the Go toolchain
+	// recorded for a build of its own, or "(devel)".
+	Version string `json:"version"`
+}
+
 // IntentComparison Against what a machine's report was made.
 type IntentComparison string
 
@@ -8554,6 +8561,11 @@ type ClientInterface interface {
 	// List the groups of users' last sign-ins, by name by default. Ties are broken by name.
 	ListGroups(ctx context.Context, params *ListGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetHub performs a GET /api/v1alpha1/hub (the `GetHub` operationId) request.
+	//
+	// Read the hub's own version, the one `minosd --version` prints. It is the same for every caller.
+	GetHub(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetLinkCA performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
 	//
 	// Read the certificate of the hub's link CA, its fingerprint and the address agents dial, for
@@ -10224,6 +10236,21 @@ func (c *Client) StreamEvents(ctx context.Context, params *StreamEventsParams, r
 // List the groups of users' last sign-ins, by name by default. Ties are broken by name.
 func (c *Client) ListGroups(ctx context.Context, params *ListGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListGroupsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetHub performs a GET /api/v1alpha1/hub (the `GetHub` operationId) request.
+//
+// Read the hub's own version, the one `minosd --version` prints. It is the same for every caller.
+func (c *Client) GetHub(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetHubRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -14834,6 +14861,33 @@ func NewListGroupsRequest(server string, params *ListGroupsParams) (*http.Reques
 	return req, nil
 }
 
+// NewGetHubRequest constructs an http.Request for the GetHub method
+func NewGetHubRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/hub")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetLinkCARequest constructs an http.Request for the GetLinkCA method
 func NewGetLinkCARequest(server string) (*http.Request, error) {
 	var err error
@@ -17198,6 +17252,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListGroupsWithResponse(ctx context.Context, params *ListGroupsParams, reqEditors ...RequestEditorFn) (*ListGroupsResponse, error)
+
+	// GetHubWithResponse performs a GET /api/v1alpha1/hub (the `GetHub` operationId) request.
+	//
+	// Read the hub's own version, the one `minosd --version` prints. It is the same for every caller.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetHubWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHubResponse, error)
 
 	// GetLinkCAWithResponse performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
 	//
@@ -22953,6 +23014,82 @@ func (r ListGroupsResponse) ContentType() string {
 	return ""
 }
 
+type GetHubResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *HubInfo
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetHubResponse) GetJSON200() *HubInfo {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetHubResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetHubResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetHubResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetHubResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetHubResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetHubResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetHubResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetHubResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetHubResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetLinkCAResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -26403,6 +26540,19 @@ func (c *ClientWithResponses) ListGroupsWithResponse(ctx context.Context, params
 		return nil, err
 	}
 	return ParseListGroupsResponse(rsp)
+}
+
+// GetHubWithResponse performs a GET /api/v1alpha1/hub (the `GetHub` operationId) request.
+//
+// Read the hub's own version, the one `minosd --version` prints. It is the same for every caller.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetHubWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHubResponse, error) {
+	rsp, err := c.GetHub(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetHubResponse(rsp)
 }
 
 // GetLinkCAWithResponse performs a GET /api/v1alpha1/link-ca (the `GetLinkCA` operationId) request.
@@ -31540,6 +31690,67 @@ func ParseListGroupsResponse(rsp *http.Response) (*ListGroupsResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest GroupPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetHubResponse parses an HTTP response from a GetHubWithResponse call
+func ParseGetHubResponse(rsp *http.Response) (*GetHubResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetHubResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest HubInfo
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

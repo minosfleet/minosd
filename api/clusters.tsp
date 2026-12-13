@@ -954,3 +954,25 @@ interface ClusterObservations {
     | CommonErrors
     | ProblemResponse<404>;
 }
+
+/** The hub itself, as the console's status line shows it. */
+model HubInfo {
+  /**
+   * The hub's version: the release it was built as (v0.2.0-alpha.11), or what the Go toolchain
+   * recorded for a build of its own, or "(devel)".
+   */
+  @maxLength(128)
+  version: string;
+}
+
+@route("/hub")
+@tag("Hub")
+interface HubRead {
+  /** Read the hub's own version, the one `minosd --version` prints. It is the same for every caller. */
+  @operationId("getHub")
+  @get
+  get(): {
+    @statusCode statusCode: 200;
+    @body body: HubInfo;
+  } | CommonErrors;
+}
