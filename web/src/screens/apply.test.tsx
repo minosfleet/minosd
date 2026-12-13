@@ -32,7 +32,7 @@ const intent = { id: "in-1", clusterId: "cl-a", patches: "machine: {}\n", versio
 const path = { position: 1, document: "v1alpha1", path: "machine.time.servers", matches: 2, differs: 1, absent: 0, invalid: 0, notCompared: 0 };
 const report = (id: string, host: string, state: string) => ({
   machineId: id, clusterId: "cl-a", hostname: host, comparison: "current", intentVersion: 4, intentDigest: intent.digest, talosVersion: "v1.14.5", reportedAt: now,
-  paths: [{ document: "v1alpha1", path: "machine.time.servers", state }],
+  paths: [{ document: "v1alpha1", path: "machine.time.servers", state }] as { document: string; path: string; state: string; message?: string }[],
 });
 const reports = [report("mc-1", "alpha-cp-1", "matches"), report("mc-2", "alpha-w-001", "differs"), report("mc-3", "alpha-w-002", "matches")];
 const machine = (id: string, host: string, role: string) => ({
