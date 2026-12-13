@@ -618,6 +618,32 @@ describe("an upgrade's page", () => {
     expect(at("alpha-cp-1")).toBeGreaterThan(at("Last: the machine the agent runs on"));
   });
 
+  it("a finished request is shown in the order it ran, not the order of its report: the control plane that went last stays last", async () => {
+    requests = [
+      up({
+        state: "done",
+        startedAt: now,
+        endedAt: "2026-12-04T09:50:00Z",
+        machines: [
+          mu("10.0.0.7", "mc-1", true, "done", { startedAt: "2026-12-04T09:40:00Z", endedAt: "2026-12-04T09:45:00Z" }),
+          mu("10.0.0.8", "mc-2", false, "done", { startedAt: "2026-12-04T09:31:00Z", endedAt: "2026-12-04T09:32:00Z" }),
+          mu("10.0.0.9", "mc-3", false, "done", { startedAt: "2026-12-04T09:33:00Z", endedAt: "2026-12-04T09:34:00Z" }),
+        ],
+      }),
+    ];
+    hub();
+    show("/clusters/cl-a/upgrades/ur-1");
+    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    const text = table.textContent ?? "";
+    const at = (s: string) => text.indexOf(s);
+    expect(text).not.toContain("Control planes, one at a time");
+    expect(at("alpha-w-1")).toBeGreaterThan(at("First worker, alone"));
+    expect(at("alpha-w-2")).toBeGreaterThan(at("alpha-w-1"));
+    expect(at("alpha-cp-1")).toBeGreaterThan(at("Last: the machine the agent runs on"));
+    expect(at("Last: the machine the agent runs on")).toBeGreaterThan(at("alpha-w-2"));
+    expect(within(table).getByRole("columnheader", { name: "Took" })).toBeTruthy();
+  });
+
   it("Kubernetes running: a control plane whose kube-proxy field is done while the next one is at work waits for its kubelet, and the line names the one at work", async () => {
     requests = [
       up({
@@ -638,6 +664,7 @@ describe("an upgrade's page", () => {
     const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
     expect(screen.getByText("alpha-w-1: API server tried, waiting for it. 0 of 3 machines done; kubelets go after the last control plane.")).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "Kubelet" })).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "Span" })).toBeTruthy();
     const waits = within(table).getByText("alpha-cp-1").closest("tr") as HTMLElement;
     expect(waits.className).not.toBe("now");
     expect(waits.textContent).toContain("waits for kubelet");

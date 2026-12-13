@@ -91,7 +91,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const batches = useId();
   const listed = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: LISTED }), enabled: pick });
   const machines = listed.data?.items ?? [];
-  // The last apply, when it failed: the new one starts from the same first machine.
+  // The last apply, when it failed: the new one starts from the same first machine, when that machine is among the chosen.
   const last = useApplyList(c.id, 3).data?.items[0];
   const lastBad = last?.state === "failed" ? stoppedOn(last.machines) : undefined;
 
@@ -302,7 +302,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
             </p>
           </Alert>
         )}
-        {lastBad && last && (
+        {lastBad && last && (!pick || picked.some((x) => x.addresses.includes(lastBad.machine))) && (
           <Alert tone="err">
             <p>
               The apply of version {last.intentVersion} stopped on <span data-row>{lastBad.machine}</span>. This one starts from the same first machine.

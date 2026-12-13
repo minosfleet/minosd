@@ -120,6 +120,15 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- An apply or upgrade request's page lists its machines in the order
+  they ran, also after the run ends (a control plane that went last stays
+  under "Last"). An apply to chosen machines counts only those ("Failed
+  on machine 1 of 1"), puts the first chosen worker alone and lists the
+  rest under "Not chosen". The Apply dialog says where the last apply
+  stopped only when that machine is among the chosen. A Kubernetes
+  upgrade of several control planes heads the time column "Span": each
+  control plane's time spans the others' turns.
+
 - A sign-out after a restart of the hub, or served by another replica,
   no longer ends on Dex's error page: without the ID token the hub sends
   no return address, which Dex refuses without it when it holds no
