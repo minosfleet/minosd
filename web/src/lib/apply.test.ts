@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { ApplyConflict, ApplyRequestReason, ApplyRequestState, MachineApplyReason, MachineApplyState } from "../api/gen/minosd.schemas";
 import type { MachineApplyProgress } from "../api/gen/minosd.schemas";
-import { clock, conflictWords, hms, machineWhy, machineWord, requestWhy, requestWord, stoppedOn, tally, took, underFor, WINDOW } from "./apply";
+import { clock, conflictWords, hms, machineWhy, machineWord, requestWhy, requestWord, stoppedOn, tally, took, underFor, WINDOW, windowEnds } from "./apply";
 
 const m = (state: string, reason?: string): MachineApplyProgress => ({ machine: "10.0.0.1", controlPlane: false, state: state as MachineApplyProgress["state"], ...(reason ? { reason: reason as MachineApplyProgress["reason"] } : {}) });
 
@@ -51,6 +51,16 @@ describe("the words of applying", () => {
     expect(machineWord("refused", "fieldNotLive")).toEqual(["warn", "refused"]);
     expect(machineWhy("rolledBack", "canceled")).toMatch(/^Canceled under its try/);
     expect(machineWhy("skipped", "canceled")).toBe("Not reached: canceled.");
+  });
+
+  it("says a try called off without a cancel is not a cancel, and when a try's window ends", () => {
+    expect(machineWhy("rolledBack", "canceled", true)).toBe("Canceled under its try; Talos took the change back when its window ended.");
+    expect(machineWhy("rolledBack", "canceled", false)).toMatch(/^Called off under its try without a cancel: the agent lost the hub or its Lease\./);
+    const step = (s: string, outcome: string, at: string, seconds?: number) => ({ step: s, outcome, at, ...(seconds ? { seconds } : {}) }) as NonNullable<MachineApplyProgress["steps"]>[number];
+    const tried = { ...m("applying"), steps: [step("sentTry", "failed", "2026-12-13T19:58:00Z", 150), step("sentTry", "done", "2026-12-13T19:58:52Z", 150)] };
+    expect(windowEnds(tried)).toBe("2026-12-13T20:01:22.000Z");
+    expect(windowEnds({ ...m("applying"), steps: [step("sentTry", "failed", "2026-12-13T19:58:00Z", 150)] })).toBeUndefined();
+    expect(windowEnds(m("pending"))).toBeUndefined();
   });
 
   it("adds a request's machines up in a fixed order, and finds the one it stopped on", () => {

@@ -38,6 +38,7 @@ import {
   took,
   underFor,
   underTry,
+  windowEnds,
 } from "../lib/apply";
 import { ago, count, plural, utc } from "../lib/format";
 import { movedFor } from "../lib/intent";
@@ -454,6 +455,7 @@ function stateLine(r: ApplyRequest, name: (m: { machine: string; machineId?: str
           {t ? (
             <span>
               <span data-row>{name(t)}</span> is not kept once the agent hears the cancel: Talos takes it back when its window ends
+              {windowEnds(t) && <> at <span data-row>{hms(windowEnds(t))}</span></>}
             </span>
           ) : (
             <span>the agent begins no further machine</span>
@@ -701,9 +703,10 @@ function Machines({ c, r, name, now, reports }: { c: Cluster; r: ApplyRequest; n
               {g.ms.map(({ m, i }) => {
                 const [tone, word] = machineWord(m.state, m.reason);
                 const applying = m.state === "applying";
-                let why = machineWhy(m.state, m.reason);
+                let why = machineWhy(m.state, m.reason, r.cancelRequested);
                 if (applying && r.cancelRequested && live) {
-                  why = "Not kept once the agent hears the cancel: Talos takes the change back when its window ends.";
+                  const ends = windowEnds(m);
+                  why = `Not kept once the agent hears the cancel: Talos takes the change back when its window ends${ends ? ` at ${hms(ends)}` : ""}.`;
                 } else if (applying && r.state === "running") {
                   why = `${why} Under it for ${clock(underFor(m.startedAt, now))}.`;
                 } else if (applying && !live) {
@@ -942,7 +945,7 @@ function whatToDo(c: Cluster, r: ApplyRequest, name: (m: { machine: string; mach
   if (bad?.state === "failed") {
     return [
       <>
-        The agent cannot say what <span data-row>{name(bad)}</span> holds now. {machineWhy(bad.state, bad.reason)}
+        The agent cannot say what <span data-row>{name(bad)}</span> holds now. {machineWhy(bad.state, bad.reason, r.cancelRequested)}
       </>,
       check(bad),
       "If a try is still active, wait for its window, then apply its own configuration in no-reboot mode.",
@@ -951,7 +954,7 @@ function whatToDo(c: Cluster, r: ApplyRequest, name: (m: { machine: string; mach
   if (bad?.state === "rolledBack") {
     return [
       <>
-        <span data-row>{name(bad)}</span>: {machineWhy(bad.state, bad.reason)} Confirmed machines keep the new version, the others the configuration from before.
+        <span data-row>{name(bad)}</span>: {machineWhy(bad.state, bad.reason, r.cancelRequested)} Confirmed machines keep the new version, the others the configuration from before.
       </>,
       <>Read why in the agent&apos;s Events:{events}</>,
       "Fix the intent and apply again; machines that match are passed over.",
@@ -960,7 +963,7 @@ function whatToDo(c: Cluster, r: ApplyRequest, name: (m: { machine: string; mach
   if (bad?.state === "refused") {
     return [
       <>
-        <span data-row>{name(bad)}</span>: {machineWhy(bad.state, bad.reason)} Nothing was sent to it.
+        <span data-row>{name(bad)}</span>: {machineWhy(bad.state, bad.reason, r.cancelRequested)} Nothing was sent to it.
       </>,
       bad.reason === "fieldNotLive" ? (
         "Set that field with talosctl, or take it out of the intent."

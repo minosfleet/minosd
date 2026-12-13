@@ -69,12 +69,18 @@ const machineReasons: Record<string, string> = {
   labelsUnknown: "Its node labels could not be read, so its layers are unknown. Nothing changed.",
 };
 
-/** Why a machine is in its state, in plain words; "" when there is nothing to say. */
-export function machineWhy(state: MachineApplyState | string, reason?: MachineApplyReason | string): string {
+/**
+ * Why a machine is in its state, in plain words; "" when there is nothing to say. canceled says that
+ * someone canceled the request: a run the agent called off for itself (it lost the hub or its Lease)
+ * ends with the same reason.
+ */
+export function machineWhy(state: MachineApplyState | string, reason?: MachineApplyReason | string, canceled = true): string {
   if (reason === "canceled") {
     switch (state) {
       case "rolledBack":
-        return "Canceled under its try; Talos took the change back.";
+        return canceled
+          ? "Canceled under its try; Talos took the change back when its window ended."
+          : "Called off under its try without a cancel: the agent lost the hub or its Lease. Talos took the change back when its window ended.";
       case "skipped":
         return "Not reached: canceled.";
       case "failed":
@@ -88,6 +94,16 @@ export function machineWhy(state: MachineApplyState | string, reason?: MachineAp
     return "";
   }
   return machineReasons[reason] ?? `Reason: ${reason}.`;
+}
+
+/** When the window of a machine's last try ends, as an ISO time; undefined when no try was sent. */
+export function windowEnds(m: { steps?: readonly MachineApplyStep[] }): string | undefined {
+  const sent = [...(m.steps ?? [])].reverse().find((s) => s.step === "sentTry" && s.outcome === "done");
+  const from = sent ? Date.parse(sent.at) : NaN;
+  if (!sent?.seconds || Number.isNaN(from)) {
+    return undefined;
+  }
+  return new Date(from + sent.seconds * 1000).toISOString();
 }
 
 /** How the machines of a request add up: "1 confirmed, 1 rolled back, 3 skipped". */
