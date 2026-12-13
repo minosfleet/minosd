@@ -9,7 +9,8 @@
 // a cluster that has an intent), with how many parts were saved, and Save
 // again sends the same requests with the same Idempotency-Keys, so the parts
 // saved before are answered as they were. Fields the hub holds only as
-// digests, the kubelet's image and parts it could not make are listed below.
+// digests, the kubelet's image, the kinds of documents import does not read
+// (a registry mirror, for one) and parts it could not make are listed below.
 
 import "../styles/config.css";
 
@@ -262,13 +263,22 @@ function Proposal({ c, p, next, name, back, onStart }: { c: Cluster; p: IntentIm
 }
 
 function LeftOut({ p, name }: { p: IntentImportProposal; name(id: string): string }) {
-  if (p.leftOut.length === 0 && p.refusedParts.length === 0) {
+  const docs = p.unreadDocuments ?? [];
+  // Machines whose document kinds the report did not read whole: a kind they hold may be missing here.
+  const unknown = p.documentsRead === undefined ? 0 : p.machines - p.documentsRead;
+  if (p.leftOut.length === 0 && p.refusedParts.length === 0 && docs.length === 0 && unknown <= 0) {
     return null;
   }
   return (
     <Card title="Set on the cluster, not imported">
       <p className="note">Import reads only the Settings tab's fields. Keep these with talosctl, or add them to a text by hand.</p>
       <ul className="imp-left" data-row>
+        {docs.map((d) => (
+          <li key={`doc ${d.kind}`}>
+            <code>{d.kind}</code> on {plural(d.machines, "machine")}: a document import does not read
+          </li>
+        ))}
+        {unknown > 0 && <li key="doc-unknown">Documents of {plural(unknown, "machine")}: not read</li>}
         {p.leftOut.map((l) => (
           <li key={`${l.document} ${l.path}`}>
             <code>{l.document === "v1alpha1" ? l.path : `${l.document} ${l.path}`}</code> on {plural(l.machines, "machine")}: {reasonWords[l.reason] ?? l.reason}

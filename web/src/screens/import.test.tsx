@@ -36,6 +36,8 @@ const proposal = {
   refusedParts: [],
   layersNotProposed: 0,
   leftOut: [{ document: "v1alpha1", path: "machine.kubelet.image", reason: "image", machines: 2 }],
+  unreadDocuments: [{ kind: "RegistryMirrorConfig", machines: 2 }],
+  documentsRead: 2,
 };
 const admin = { kind: "user", userId: "us-1", grants: [{ role: "admin", scope: "fleet", clusterIds: [] }], expiresAt: now };
 const viewer = { kind: "user", userId: "us-2", grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }], expiresAt: now };
@@ -130,6 +132,8 @@ describe("import from the cluster", () => {
     const role = screen.getByRole("checkbox", { name: /Role: control planes/ });
     expect([baseBox, role, own].map((b) => (b as HTMLInputElement).checked)).toEqual([true, true, false]);
     expect(screen.getByText(/machine\.kubelet\.image/)).toBeTruthy();
+    // A document the import does not read is named by its kind, with its machines.
+    expect(screen.getByText("RegistryMirrorConfig").closest("li")?.textContent).toBe("RegistryMirrorConfig on 2 machines: a document import does not read");
     fireEvent.click(screen.getByRole("button", { name: "Save as versions 1–2" }));
     await waitFor(() => expect(sent.length).toBe(2));
     expect(sent[0]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/intent`, body: { patches: base } });

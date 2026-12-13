@@ -12,6 +12,11 @@ Each release upgrades in place from the previous one. Every version has
   (`GET /api/v1alpha1/hub`), open to any viewer; `minosd --version`
   prints the same.
 
+- The import proposal names the kinds of documents the machines hold that
+  it does not read (a `RegistryMirrorConfig`, for one), with how many
+  machines hold each, under "Set on the cluster, not imported". The
+  proposal gains `unreadDocuments` and `documentsRead`; kinds only, never
+  a name or a value.
 - A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
   registry credential is refused as a secret field: a key `auth`,
   `password`, `identitytoken`, `identity_token`, `token`, `registrytoken`

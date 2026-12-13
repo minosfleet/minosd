@@ -25,6 +25,7 @@ func (s *Server) GetIntentImportProposal(ctx context.Context, req server.GetInte
 		found, hasIntent bool
 		machines         []server.Machine
 		facts            *intent.ImportFacts
+		documents        map[string][]string
 		observedAt       time.Time
 	)
 	err := s.store.Read(ctx, func(q store.Queries) (err error) {
@@ -49,6 +50,9 @@ func (s *Server) GetIntentImportProposal(ctx context.Context, req server.GetInte
 			return fmt.Errorf("settings of cluster %s: %w", req.ClusterId, err)
 		}
 		facts = c.Import
+		if c.Rewrite != nil {
+			documents = c.Rewrite.Documents
+		}
 		if c.ObservedAt != nil {
 			observedAt = *c.ObservedAt
 		}
@@ -66,6 +70,7 @@ func (s *Server) GetIntentImportProposal(ctx context.Context, req server.GetInte
 	if why != nil {
 		return importConflict(*why), nil
 	}
+	intent.WithUnreadDocuments(&out, facts.Machines, documents)
 	return server.GetIntentImportProposal200JSONResponse(out), nil
 }
 
