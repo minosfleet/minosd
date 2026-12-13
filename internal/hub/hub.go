@@ -66,6 +66,9 @@ type APIOptions struct {
 	Auth auth.Config
 	OIDC auth.OIDCConfig
 
+	// Version is the hub's own version, which getHub reads.
+	Version string
+
 	// Wake and Done are passed to the API server; KeepAlive overrides the
 	// interval of the event stream.
 	Wake      func()
@@ -122,7 +125,7 @@ func NewAPI(o APIOptions) (*API, error) {
 	if err != nil {
 		return nil, err
 	}
-	srv, err := apiserver.New(apiserver.Options{Store: o.Store, Events: log, Auth: svc, Log: o.Log, Wake: o.Wake, ApplyWord: o.ApplyWord, Done: o.Done, KeepAlive: o.KeepAlive, AgentStale: o.AgentStale, AgentSilence: o.AgentSilence, GroupsMaxAge: o.Auth.GroupsMaxAge, Login: signIn,
+	srv, err := apiserver.New(apiserver.Options{Version: o.Version, Store: o.Store, Events: log, Auth: svc, Log: o.Log, Wake: o.Wake, ApplyWord: o.ApplyWord, Done: o.Done, KeepAlive: o.KeepAlive, AgentStale: o.AgentStale, AgentSilence: o.AgentSilence, GroupsMaxAge: o.Auth.GroupsMaxAge, Login: signIn,
 		BootstrapAdmin: o.Auth.BootstrapAdmin(), AttachLinks: o.AttachLinks, Audit: rec, TalosVersions: o.TalosVersions,
 		KubernetesVersions: o.KubernetesVersions})
 	if err != nil {
@@ -468,7 +471,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			log.WarnContext(ctx, "attach links are off: "+why)
 		}
 		api, err := NewAPI(APIOptions{
-			Store: st, Log: log, Metrics: metrics, Tracing: tracing,
+			Version: version, Store: st, Log: log, Metrics: metrics, Tracing: tracing,
 			Auth: auth.Config{Issuer: cfg.OIDCIssuer, BootstrapAdminSubject: cfg.BootstrapAdminSubject, SessionLifetime: cfg.SessionLifetime, SessionIdle: cfg.SessionIdle, GroupsMaxAge: cfg.GroupsMaxAge, GroupsRefresh: cfg.GroupsRefresh},
 			OIDC: auth.OIDCConfig{Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecretFile: cfg.OIDCClientSecretFile, PublicURL: cfg.PublicURL,
 				Scopes: cfg.OIDCScopes, GroupsClaim: cfg.OIDCGroupsClaim, CAFile: cfg.OIDCCAFile, OfflineAccess: cfg.OIDCOfflineAccess},

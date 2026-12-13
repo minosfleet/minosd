@@ -62,11 +62,12 @@ type Revalidator interface {
 
 // Server implements server.StrictServerInterface on a store.
 type Server struct {
-	store  store.Store
-	events *events.Log
-	auth   Revalidator
-	log    *slog.Logger
-	now    func() time.Time
+	version string
+	store   store.Store
+	events  *events.Log
+	auth    Revalidator
+	log     *slog.Logger
+	now     func() time.Time
 
 	// stale and silence are how long a joined agent may go without a
 	// report before its cluster is shown as stale, and as disconnected.
@@ -125,6 +126,9 @@ const KeepAlive = 15 * time.Second
 
 // Options configure a Server.
 type Options struct {
+	// Version is the hub's own version, which getHub reads.
+	Version string
+
 	Store  store.Store
 	Events *events.Log
 	Auth   Revalidator
@@ -218,7 +222,7 @@ func New(o Options) (*Server, error) {
 		return nil, fmt.Errorf("apiserver: an agent is shown stale after %s, which is not before it is shown disconnected (%s)", o.AgentStale, o.AgentSilence)
 	}
 	return &Server{
-		store: o.Store, events: o.Events, auth: o.Auth, log: o.Log, keepAlive: o.KeepAlive, wake: o.Wake, done: o.Done, stale: o.AgentStale, silence: o.AgentSilence,
+		version: o.Version, store: o.Store, events: o.Events, auth: o.Auth, log: o.Log, keepAlive: o.KeepAlive, wake: o.Wake, done: o.Done, stale: o.AgentStale, silence: o.AgentSilence,
 		groupsMaxAge: o.GroupsMaxAge, login: o.Login, bootstrap: o.BootstrapAdmin, attach: o.AttachLinks, audit: o.Audit, applyLost: o.ApplyLost, applyWord: o.ApplyWord,
 		versions: o.TalosVersions, kubeVersions: o.KubernetesVersions,
 		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },

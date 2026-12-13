@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 
-import { getGetClusterQueryOptions, getGetMachineQueryOptions, getGetNotificationReadMarkQueryOptions } from "../api/gen/minosd";
+import { getGetClusterQueryOptions, getGetHubQueryOptions, getGetMachineQueryOptions, getGetNotificationReadMarkQueryOptions } from "../api/gen/minosd";
 import type { Caller, Cluster } from "../api/gen/minosd.schemas";
 import { useLiveUpdates, type LiveState } from "../api/live";
 import { ScreenBoundary } from "./boundary";
@@ -314,11 +314,20 @@ function ClusterNav({ id, rest, c }: { id?: string; rest?: string; c?: Cluster }
 }
 
 function Foot() {
+  // The hub's version does not change while the page is open.
+  const hub = useQuery({ ...getGetHubQueryOptions(), staleTime: Infinity, retry: false });
+  const version = hub.data?.version;
   return (
     <div className="foot">
       <span className="mono">{window.location.host}</span>
       <br />
       API v1alpha1
+      {version && (
+        <>
+          <br />
+          <span className="mono" data-testid="hub-version">hub {version}</span>
+        </>
+      )}
     </div>
   );
 }

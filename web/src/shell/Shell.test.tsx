@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { getGetClusterQueryKey } from "../api/gen/minosd";
+import { getGetClusterQueryKey, getGetHubQueryKey } from "../api/gen/minosd";
 import { useTabKeys } from "./keys";
 import { listedKeys } from "./keylist";
 import { screens } from "./screens";
@@ -225,3 +225,22 @@ function Tabs() {
   useTabKeys(tabPaths, Math.max(0, tabPaths.indexOf(pathname)));
   return null;
 }
+
+describe("the sidebar's foot", () => {
+  it("names the hub's version under the API's, once the hub has said it", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
+    const view = (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Shell>{null}</Shell>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view);
+    expect(screen.queryByTestId("hub-version")).toBeNull();
+    act(() => void client.setQueryData(getGetHubQueryKey(), { version: "v0.2.0-alpha.12" }));
+    rerender(view);
+    expect((await screen.findByTestId("hub-version")).textContent).toBe("hub v0.2.0-alpha.12");
+    expect(screen.getByTestId("hub-version").parentElement?.textContent).toContain("API v1alpha1");
+  });
+});

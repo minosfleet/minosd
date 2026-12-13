@@ -26,6 +26,7 @@ tags:
   - name: Clusters
   - name: Join tokens
   - name: Attach links
+  - name: Hub
   - name: Machines
   - name: Changes
   - name: Access
@@ -4577,6 +4578,50 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Access
+  /api/v1alpha1/hub:
+    get:
+      operationId: getHub
+      description: Read the hub's own version, the one `minosd --version` prints. It is the same for every caller.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HubInfo'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Hub
   /api/v1alpha1/link-ca:
     get:
       operationId: getLinkCA
@@ -9060,6 +9105,20 @@ components:
       unevaluatedProperties:
         not: {}
       description: A saved version of the cluster's intent, with the paths that changed against the kept version before it.
+    HubInfo:
+      type: object
+      required:
+        - version
+      properties:
+        version:
+          type: string
+          maxLength: 128
+          description: |-
+            The hub's version: the release it was built as (v0.2.0-alpha.11), or what the Go toolchain
+            recorded for a build of its own, or "(devel)".
+      unevaluatedProperties:
+        not: {}
+      description: The hub itself, as the console's status line shows it.
     IntentComparison:
       type: string
       enum:

@@ -74,6 +74,7 @@ import type {
   GetUpgradeTargetsParams,
   GroupPage,
   HistoryEntryPage,
+  HubInfo,
   IntentFieldEdits,
   IntentFormat,
   IntentFormatRequest,
@@ -6939,6 +6940,107 @@ export function useListGroups<TData = Awaited<ReturnType<typeof listGroups>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListGroupsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetHubUrl = () => {
+
+
+
+
+  return `/api/v1alpha1/hub`
+}
+
+/**
+ * Read the hub's own version, the one `minosd --version` prints. It is the same for every caller.
+ */
+export const getHub = async ( options?: Parameters<typeof apiFetch>[1]): Promise<HubInfo> => {
+
+  return apiFetch<HubInfo>(getGetHubUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetHubQueryKey = () => {
+    return [
+    `/api/v1alpha1/hub`
+    ] as const;
+    }
+
+
+export const getGetHubQueryOptions = <TData = Awaited<ReturnType<typeof getHub>>, TError = Problem>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHub>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHubQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHub>>> = ({ signal }) => getHub({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHub>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetHubQueryResult = NonNullable<Awaited<ReturnType<typeof getHub>>>
+export type GetHubQueryError = Problem
+
+
+/** Read the hub's own version, the one `minosd --version` prints. It is the same for every caller. */
+export function useGetHub<TData = Awaited<ReturnType<typeof getHub>>, TError = Problem>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHub>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHub>>,
+          TError,
+          Awaited<ReturnType<typeof getHub>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read the hub's own version, the one `minosd --version` prints. It is the same for every caller. */
+export function useGetHub<TData = Awaited<ReturnType<typeof getHub>>, TError = Problem>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHub>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHub>>,
+          TError,
+          Awaited<ReturnType<typeof getHub>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read the hub's own version, the one `minosd --version` prints. It is the same for every caller. */
+export function useGetHub<TData = Awaited<ReturnType<typeof getHub>>, TError = Problem>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHub>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read the hub's own version, the one `minosd --version` prints. It is the same for every caller. */
+export function useGetHub<TData = Awaited<ReturnType<typeof getHub>>, TError = Problem>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHub>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetHubQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
