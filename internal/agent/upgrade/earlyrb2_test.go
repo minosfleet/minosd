@@ -111,7 +111,7 @@ func apiServerCrashes(c *cluster) *fm {
 // On a single control plane the agent loses its Lease about 20 seconds
 // after the API server goes down, long before a crash can be read (about
 // 76 seconds): the fenced run applies nothing, and the try is left to
-// Talos's window, as before. With the Lease kept, the same crash is rolled
+// Talos's window. With the Lease kept, the same crash is rolled
 // back early: the stated limit is the fence's.
 func TestASingleControlPlaneLosesItsLeaseBeforeTheSignal(t *testing.T) {
 	for _, lease := range []bool{false, true} {

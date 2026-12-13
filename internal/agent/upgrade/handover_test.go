@@ -184,7 +184,7 @@ func TestAFailedHandOverStopsTheRun(t *testing.T) {
 }
 
 // Nothing is handed over without the loop's HandOver, nor when the
-// standby's read fails: the own machine goes last, as before.
+// standby's read fails: the own machine goes last.
 func TestNoHandOverWithoutTheLoopOrAReadStandby(t *testing.T) {
 	for name, ctl := range map[string]func(*handOvers) Control{
 		"no HandOver":       func(*handOvers) Control { return Control{} },

@@ -33,7 +33,7 @@ func talosAPI(path string) bool {
 
 // engineCalls are this package's uses of the Talos API: the client made
 // from the mounted credential (its options are observe.ClientOptions,
-// reviewed with the observe reads), its reads, and the three writes. A
+// held by the observe package's tests), its reads, and the three writes. A
 // Kubernetes upgrade's fourth write, Configs.Apply, is not a call of the
 // Talos API in this package: the command implements it with the apply
 // engine's client.

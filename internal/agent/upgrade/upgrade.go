@@ -257,8 +257,9 @@ const (
 	// of the try's window the machine was still not seen running that
 	// configuration.
 	ReasonRollbackUnconfirmed Reason = "rollbackUnconfirmed"
-	// Right before a kubelet change, a control plane's API server runs an
-	// older minor than the target.
+	// Right before a kubelet change, or before a control plane's controller
+	// manager, scheduler or kube-proxy field moves, a control plane's API
+	// server runs an older version than the target.
 	ReasonAPIServerBehind Reason = "apiServerBehind"
 
 	// The pre-checks of a Kubernetes minor step (Manifests.Check), each a
@@ -389,7 +390,7 @@ const (
 
 // endOf is the end of a run that stopped on a machine of reason r. The
 // three refusals say that no machine was changed; a run that changed one
-// before ends machineFailed instead (refusedAfterChange).
+// before ends machineFailed instead (run.changed).
 func endOf(r Reason) End {
 	switch r {
 	case ReasonNotNewer, ReasonPath, ReasonK8sNotSupported, ReasonTalosTooOld:
@@ -616,7 +617,7 @@ type Request struct {
 	// drain (PausedForDrainHeld) and its picks (Control.Picks): a drain
 	// disruption budgets hold is waited for before the cordon and then
 	// paused on, the node given back. Without it the machine ends
-	// drainBlocked, as before.
+	// drainBlocked.
 	DrainHolds bool
 }
 

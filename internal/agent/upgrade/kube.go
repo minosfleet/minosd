@@ -41,11 +41,11 @@ import (
 // controller manager, then the scheduler, each one change waited on until
 // its static pod runs the target and is Ready; then the kube-proxy field;
 // then, after a check that every control plane's API server runs at least
-// the target's minor, a cordon and a drain when the request asks for
+// the target, a cordon and a drain when the request asks for
 // them, and the kubelet, waited on until Talos's kubelet service runs the
 // target healthy and the Node says the target, Ready, with a heartbeat
 // newer than the one read before the change. A cluster of several chosen
-// control planes, or whose agent runs on a control plane, first moves the
+// control planes, or whose agent runs on one of them, first moves the
 // API server of every chosen control plane, then the rest of each one's
 // static pods and its kube-proxy field (kubeFirst), so that no component
 // and no kubelet is ever newer than an API server it talks to.

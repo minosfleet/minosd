@@ -20,7 +20,7 @@ import (
 // the held machines (PausedForDrainHeld); a resume tries them again, the
 // pods it picks deleted instead of evicted. Without Request.DrainHolds
 // nothing is read before the cordon, no pick is deleted, and a held drain
-// ends the machine drainBlocked, as before.
+// ends the machine drainBlocked.
 
 // picked are the pods callers picked to delete, as the run reads them now.
 func (r *run) picked() []PodPick {
@@ -83,8 +83,8 @@ func (r *run) clearHolds(ctx context.Context, en *entry) bool {
 		holds, err := e.cfg.Nodes.Holds(hctx, m)
 		cancel()
 		if err != nil {
-			// Not a hold: the drain evicts as before, and a budget that
-			// refuses it is named then.
+			// Not a hold: the drain evicts, and a budget that refuses it
+			// is named then.
 			if ctx.Err() == nil {
 				e.cfg.Log.Warn("agent: upgrade: the disruption budgets over the machine's pods could not be read before its cordon; the drain goes on", "machine", en.addr, "error", err.Error())
 			}
@@ -165,7 +165,7 @@ func (r *run) clearSaid(en *entry) {
 // node the run cordoned is given back and the machine stops, held, as
 // before its cordon. A cordon the run cannot give back, or keeps
 // (cordonKept, nodeReplaced), or a run that does not pause on held drains,
-// ends the machine drainBlocked, its node cordoned, as before.
+// ends the machine drainBlocked, its node cordoned.
 func (r *run) heldAfterCordon(ctx context.Context, en *entry, held *DrainHeld) bool {
 	e := r.e
 	if !r.req.DrainHolds || en.kept != "" {
@@ -236,7 +236,7 @@ func (r *run) heldEnds(held []*entry, why Reason) {
 // heldPause pauses the run before the first of the machines holds
 // stopped, each said with its holds; true after the resume. A run that
 // cannot pause (another machine keeps something of the run, as for the
-// step mode's pauses) ends them drainBlocked, as before; a call-off ends them
+// step mode's pauses) ends them drainBlocked; a call-off ends them
 // canceled.
 func (r *run) heldPause(ctx context.Context, held []*entry) bool {
 	e := r.e

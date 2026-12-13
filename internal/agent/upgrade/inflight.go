@@ -127,8 +127,8 @@ func (r *run) atTarget(ctx context.Context, en *entry) bool {
 	return r.gates(ctx, en) && r.finishMachine(ctx, en)
 }
 
-// versionWithin reads the machine's version until it answers or until
-// passes; read is false when it never answered, or the wait was called
+// versionWithin reads the machine's version until it answers or the
+// time until passes; read is false when it never answered, or the wait was called
 // off.
 func (r *run) versionWithin(ctx context.Context, en *entry, until time.Time) (tag string, read bool) {
 	e := r.e
