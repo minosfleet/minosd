@@ -115,6 +115,8 @@ export interface Card {
   clusterIds: string[];
   /** The labels, as text, for scope labels; empty otherwise. */
   labels: string;
+  /** The labels themselves, for scope labels. */
+  clusterLabels?: Record<string, string>;
   lines: RoleBinding[];
 }
 
@@ -132,7 +134,7 @@ export function cardsOf(bindings: RoleBinding[]): Card[] {
     const key = cardKey(b.role, b.scope, b.clusterIds) + (labels ? `|${labels}` : "");
     let c = cards.get(key);
     if (!c) {
-      c = { key, role: b.role, scope: b.scope, clusterIds: [...b.clusterIds].sort(), labels, lines: [] };
+      c = { key, role: b.role, scope: b.scope, clusterIds: [...b.clusterIds].sort(), labels, clusterLabels: b.clusterLabels, lines: [] };
       cards.set(key, c);
     }
     c.lines.push(b);
@@ -181,11 +183,11 @@ export function RoleTag({ role }: { role: string }) {
 }
 
 /** A grant in words, for a heading: "operator on staging". */
-export function GrantHead({ g }: { g: Pick<Grant, "role" | "scope" | "clusterIds"> }) {
+export function GrantHead({ g }: { g: Pick<Grant, "role" | "scope" | "clusterIds"> & { clusterLabels?: Record<string, string> } }) {
   return (
     <>
       <RoleTag role={g.role} />
-      <OnWhere scope={g.scope} ids={g.clusterIds} />
+      <OnWhere scope={g.scope} ids={g.clusterIds} labels={g.clusterLabels} />
     </>
   );
 }
@@ -579,6 +581,7 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
   const ids = { role: useId() };
   const create = useCreate();
   const names = useClusterNames();
+  const { users } = useAllUsers();
   const [role, setRole] = useState<Role>("viewer");
   const [where, setWhere] = useState<Where>(p.cluster ? { scope: "clusters", ids: [p.cluster], labels: "" } : { scope: "fleet", ids: [], labels: "" });
   const [kind, setKind] = useState<"group" | "user">("group");
@@ -627,7 +630,11 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
       p.onDone();
     }
   };
-  const who = p.person ? p.person.name : subject ? (kind === "group" ? `Group ${subject.id}` : text.trim()) : "";
+  // A person is named with the e-mail address the hub has for them: a name
+  // alone may read as a role ("viewer gets viewer").
+  const picked = kind === "user" && userId ? users?.get(userId) : undefined;
+  const email = picked?.email && picked.email !== text.trim() ? ` (${picked.email})` : "";
+  const who = p.person ? p.person.name : subject ? (kind === "group" ? `Group ${subject.id}` : `Person ${text.trim()}${email}`) : "";
   const count = matching.data ? matching.data.items.length : undefined;
   return (
     <form

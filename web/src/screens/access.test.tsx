@@ -491,6 +491,34 @@ describe("what the review asked to hold", () => {
     expect(document.querySelector(".stl")!.textContent).toContain("3 admins of the fleet, the bootstrap admin among them");
   });
 
+  it("names the labels in a card's heading, and counts one of a kind in the singular", async () => {
+    bindings = [
+      binding("rb-1", "group", "ops", "admin"),
+      { ...binding("rb-6", "group", "platform", "viewer"), scope: "labels", clusterLabels: { team: "platform" } } as ReturnType<typeof binding>,
+      binding("rb-7", "user", "us-1", "viewer"),
+    ];
+    hub();
+    show("/access/bindings");
+    const c = await card("viewer on clusters with team=platform");
+    expect(c.querySelector("h2")!.textContent).toContain("on clusters with team=platform");
+    await screen.findByText(/of the fleet/);
+    const line = document.querySelector(".stl")!.textContent;
+    expect(line).toContain("2 groups, 1 person");
+    expect(line).toContain("1 admin of the fleet");
+  });
+
+  it("names a person with their e-mail address in what a grant gives", async () => {
+    users = [{ ...user("us-1", "viewer", []), email: "viewer@example.org" } as ReturnType<typeof user>, user("us-2", "Alex Morgan", [])];
+    hub();
+    show("/access/bindings");
+    fireEvent.click(await screen.findByRole("button", { name: /Add access/ }));
+    const form = await screen.findByRole("form", { name: "Give access" });
+    fireEvent.click(within(form).getByRole("radio", { name: "Person" }));
+    fireEvent.change(within(form).getByRole("combobox"), { target: { value: "viewer@" } });
+    fireEvent.mouseDown(await within(form).findByRole("option", { name: /viewer/ }));
+    await waitFor(() => expect(form.textContent).toContain("Person viewer (viewer@example.org) gets viewer (reading)"));
+  });
+
   it("marks a card of admin on chosen clusters as not in effect, and gives admin on all clusters only", async () => {
     bindings = [...startBindings(), binding("rb-8", "user", "us-1", "admin", ["cl-b"])];
     hub();

@@ -29,6 +29,10 @@ Each release upgrades in place from the previous one. Every version has
   machines hold each, under "Set on the cluster, not imported". The
   proposal gains `unreadDocuments` and `documentsRead`; kinds only, never
   a name or a value.
+- Access: a card of clusters by labels names its labels in its heading;
+  counts of one read "1 admin", "1 group", "1 person"; the Give access
+  summary keeps the panel's padding and names a person with their e-mail
+  address.
 - A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
   registry credential is refused as a secret field: a key `auth`,
   `password`, `identitytoken`, `identity_token`, `token`, `registrytoken`
