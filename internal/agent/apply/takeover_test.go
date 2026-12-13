@@ -157,8 +157,8 @@ func TestATakeoverKeepsWhatEnded(t *testing.T) {
 	wantApplies(t, c, "worker-a try", "worker-a no-reboot", "worker-b try", "worker-b no-reboot", "worker-b try", "worker-b no-reboot")
 }
 
-// The hand test's case: a change on the only control plane, whose term
-// ends under the try. The next session keeps the try with no second one.
+// A change on the only control plane, whose term ends under the try. The
+// next session keeps the try with no second one.
 func TestATakeoverKeepsTheTryOfTheOnlyControlPlane(t *testing.T) {
 	c := newCluster(t, "1.13", "cp")
 	_, last := abandonedAt(t, c, 1)

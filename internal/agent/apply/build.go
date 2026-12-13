@@ -458,9 +458,6 @@ func loadQuiet(raw []byte) (p config.Provider, err error) {
 	return p, nil
 }
 
-// restarts are the static pods (by the start of their ids) that a change
-// from before to sent restarts on a control plane: the extra arguments of
-// the API server, the controller manager or the scheduler.
 // restartedByDocument names the control-plane component, as restartedBy
 // keys it, whose static pod a change of a Talos 1.14 document restarts.
 var restartedByDocument = map[string]string{
@@ -473,6 +470,10 @@ var restartedByDocument = map[string]string{
 	"KubeSchedulerConfig":         "scheduler",
 }
 
+// restarts are the static pods (by the start of their ids) that a change
+// from before to sent restarts on a control plane: a change of the API
+// server's, the controller manager's or the scheduler's section of the
+// machine configuration, or of a Talos 1.14 document of one of them.
 func restarts(before, sent []byte) (out []string) {
 	// A change that cannot be read restarts all three: the gates then wait
 	// for each.

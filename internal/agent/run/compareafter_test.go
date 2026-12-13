@@ -9,8 +9,8 @@ import (
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
-// A comparison read under a try may show what Talos then takes back (seen
-// in a hand test: "matches" stayed after a rollback). So a machine the
+// A comparison read under a try may show what Talos then takes back
+// ("matches" would stay after a rollback). So a machine the
 // apply run is changing is not compared, and the end of each machine,
 // once the hub took it, makes a snapshot and a comparison owed at once.
 func TestAMachineUnderATryIsNotComparedAndItsEndIsComparedAtOnce(t *testing.T) {

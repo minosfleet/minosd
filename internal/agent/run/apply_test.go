@@ -358,8 +358,7 @@ func TestAnEndNotReportedIsReportedInTheNextTerm(t *testing.T) {
 }
 
 // A final answer of the hub (the cluster deleted at the hub, the binding
-// revoked) calls the run off at once: nobody will follow it. (The case of
-// a review, kept.)
+// revoked) calls the run off at once: nobody will follow it.
 func TestAFinalAnswerCallsTheRunOff(t *testing.T) {
 	for name, final := range map[string]error{"unknown": linkclient.ErrUnknown, "revoked": linkclient.ErrRevoked} {
 		t.Run(name, func(t *testing.T) {
@@ -479,7 +478,7 @@ func TestTheEndOfATermDoesNotWaitForTheWatch(t *testing.T) {
 // The next machine begins only after the hub took a report made after the
 // machine before it ended: the hub took reports while the first machine
 // ran, then stopped taking them (Fenced) before it ended, and no worker
-// begins. (A probe of a review: a beat of 400 ms, a pause of 300 ms.)
+// begins (a beat of 400 ms, a pause of 300 ms).
 func TestNoMachineBeginsWithoutATakenReportOfTheOneBefore(t *testing.T) {
 	link := &scripted{has: true, applyRequests: true, intentNow: &linkclient.Intent{Patches: "machine: {}", Version: 4, Digest: offerDigest},
 		offers: []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 4, IntentDigest: offerDigest}}}
@@ -550,8 +549,7 @@ func TestARunWithoutASessionIsCalledOffBySilence(t *testing.T) {
 }
 
 // quietEnd is an engine whose first machine's end is not told (its Event
-// was not written): it asks proceed while the hub takes no report. (The
-// case of a review, kept.)
+// was not written): it asks proceed while the hub takes no report.
 type quietEnd struct {
 	link   *scripted
 	result chan error

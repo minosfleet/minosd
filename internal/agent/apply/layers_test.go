@@ -222,7 +222,7 @@ func TestAMachineLayerRefusesAMemberWhoseNameIsAGuess(t *testing.T) {
 		}
 	}
 	// Without a machine layer the same member is named by its first
-	// address, as before.
+	// address.
 	c = newCluster(t, "1.13", "worker", "worker")
 	a = c.byHost("worker-a")
 	a.lower, a.nodeIPErr = "10.7.0.1", true

@@ -296,7 +296,8 @@ func TestStandSelfUpdate(t *testing.T) {
 	waitPod(standFrom)
 }
 
-// racing runs before after the read and before the dry run.
+// racing runs before once, at the first apply: after the read and before
+// the dry run.
 type racing struct {
 	DeploymentApplier
 	before func()

@@ -379,8 +379,8 @@ func (n noWaits) ApplyWait(context.Context, uint64, string, uint64) (bool, uint6
 	panic("an agent that does not know the call waited")
 }
 
-// An agent that does not wait (an earlier version) is served by its poll
-// as before; a word for its cluster reaches nobody and changes nothing.
+// An agent that does not wait (an earlier version) is served by its poll;
+// a word for its cluster reaches nobody and changes nothing.
 func TestAnAgentThatDoesNotWaitIsServedByItsPoll(t *testing.T) {
 	hub := newApplyHubStand(t)
 	hub.cluster("cl-1")

@@ -24,10 +24,9 @@ import (
 // hub offers (the hub's manage image, which the owner asked for through the
 // API), and only when the image's signature, which the hub relays and
 // cannot make, shows it is this project's release of the manage agent at a
-// version higher than the agent's own (package signature). It is the one
-// write of the agent to a Kubernetes object other than its Secrets, its
-// Lease and its Events, and it is in this package so that only the manage
-// build holds it: the observe binary links nothing of this package
+// version higher than the agent's own (package signature). It is the
+// agent's one write to its own Deployment, and it is in this package so
+// that only the manage build holds it: the observe binary links nothing of this package
 // (cmd/minosd-agent, TestTheObserveBinaryLinksNoWriteCall).
 //
 // The right is the owner's: the manage mode's Role, which only the owner's
