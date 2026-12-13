@@ -1,8 +1,10 @@
 # The agent link: the protocol, its model and how the model is checked
 
 The agent in a cluster reports observations to the hub: a snapshot, then
-deltas. This page states the protocol. `link_protocol.tla` is the same
-protocol as a model in TLA+, written before the code. TLC, the TLA+ model
+deltas. The code sends snapshots only: deltas and heartbeats are in the
+model and not built ("From properties to tests" says what is). This page
+states the protocol. `link_protocol.tla` is the same protocol as a model
+in TLA+. TLC, the TLA+ model
 checker, explores every behaviour of the model within stated bounds and
 checks the properties below.
 
@@ -19,7 +21,7 @@ the transition names in the last sections, and by the properties in
 | `MClink_protocol.tla` | What the model checker needs on top of it |
 | `MClink_protocol.<name>.cfg` | One configuration each: the bounds and what is checked within them |
 | `link-protocol-configs.tsv` | The configurations `make model-check` runs, and the TLC exit status each must give |
-| `link-protocol-mutants/` | Deliberately broken variants of the specification, as patches, and `mutants.tsv`: the configuration and the one property each is checked against, the exit status TLC must give, and the properties and rules it covers |
+| `link-protocol-mutants/` | Deliberately broken variants of the specification, as patches or changed constants, and `mutants.tsv`: the configuration and the one property each is checked against, the exit status TLC must give, and the properties and rules it covers |
 | `link-protocol-check.sh` | Runs TLC in a container; called by the two make targets |
 | `link-protocol-check-test.sh` | Proves that the check script and the jar target can fail, with a stub in place of Docker; called by `make model-check-selftest` |
 | `link-protocol.mk` | The make targets and the pinned tools; included by the `Makefile` |
@@ -31,7 +33,7 @@ A TLA+ module name cannot contain a hyphen, so the modules are named
 
 ```sh
 make model-check           # the model: every configuration must end as its table says
-make model-check-mutants   # the broken variants: every one must fail, for the reason its row names
+make model-check-mutants   # the broken variants: every one must end as its row names
 make model-check-selftest  # the check script itself: every case breaks one thing and requires a refusal
 ```
 
@@ -54,7 +56,10 @@ recorded in [dependencies.md](../dependencies.md).
 The output of every run is kept in `tmp/_tla/<name>/tlc.out`. A run that
 does not end as expected prints that whole output, with the counter-example
 as a sequence of states. A broken variant must fail with the exit status
-of its row and TLC must name the property of its row.
+of its row and, for a violated invariant or action property, TLC must
+name the property of its row; for a false assumption it must say one is
+false. One row (`N1-no-duplicates`) must pass: it shows that a guard is
+not needed without that fault.
 
 The check refuses to pass on nothing. A table that is missing, empty or
 without its final newline, a row of the wrong shape, no run at all, a
@@ -73,14 +78,14 @@ TLC_HEAP=10g`): `make model-check` took about 59 minutes, most of it
 minutes and `make model-check-selftest` under a minute; 69 minutes in
 all. CI runs them in a workflow of their own
 (`.github/workflows/model-check.yml`): the self-test and the variants
-whenever the model or its tools change, the full `make model-check` only
-when the workflow is started by hand, because on a hosted runner it does
-not fit the job's time limit. A change of the model is merged after a full
-run on a large machine. While the repository variable `MINOSD_HEAVY_RUNNER` is
-`button`, both jobs of a run from a branch of this repository go to a
-self-hosted runner with the label `minosd-heavy` on such a machine, one
-after the other, three TLC runs at a time; pull requests from forks never
-do.
+whenever the model or its tools change; on a hosted runner the full `make
+model-check` only when the workflow is started by hand, because there it
+does not fit the job's time limit. A change of the model is merged after a
+full run on a large machine. While the repository variable
+`MINOSD_HEAVY_RUNNER` is `button`, both jobs of a run from a branch of this
+repository, the full check included, go to a self-hosted runner with the
+label `minosd-heavy` on such a machine, one after the other, three TLC
+runs at a time; pull requests from forks never do.
 
 TLC exit statuses: 0 no error found, 10 an assumption is false, 12 a safety
 property is violated, 13 a liveness property is violated; anything else is
@@ -135,7 +140,15 @@ next. A new stream always starts with a snapshot.
 ### Requests and replies
 
 Every request carries the `binding` (from the certificate), the `stream`
-and, except `Hello`, the `epoch`.
+and, except `Hello`, the `epoch`. `Delta` and `Heartbeat` are the model's
+and not built. In the code a `Session` always resumes with a snapshot and
+tells no position, and `Hello` carries, besides the agent's version, the
+agent's mode and the capabilities it has (the paragraphs below name
+them). The table leaves out the two calls that carry the agent's
+certificate rather than observations: `Enrol` (a join token for a first
+certificate) and `Renew`. A malformed request of any call is refused
+`request`, and any call may be answered `unavailable` when the hub cannot
+read its record.
 
 | Request | Fields | Replies |
 |---|---|---|
@@ -144,19 +157,22 @@ and, except `Hello`, the `epoch`.
 | `Delta` | epoch, stream, seq, keyGen, payload hash | `Ack(seq, position)`, `Duplicate(seq, whether the window still holds it, position)`, `Resend(from)`, `NeedSnapshot(UnknownStream, KeyChanged, Violation)`, `Violation`, `Fenced`, `Unknown`, `Revoked` |
 | `Heartbeat` | epoch, stream | `Alive(position, for the committed stream)`, `Fenced`, `Unknown`, `Revoked` |
 | `Leave` | epoch, stream | `Left`, `Fenced`, `Unknown`, `Revoked` |
-| `HandOver` | epoch, stream | `HandedOver`, `Fenced`, `Unknown`, `Revoked` |
+| `HandOver` | epoch, stream, the upgrade request it hands over or none | `HandedOver`, `Fenced`, `Unknown`, `Revoked` |
 | `Intent` | epoch, stream | `Intent(text, version, digest)`, `None`, `Fenced`, `Unknown`, `Revoked` |
 | `IntentReport` | epoch, stream, machine, intent version and digest, Talos version, a state per path | `Taken`, `Changed`, `Fenced`, `Unknown`, `Revoked`, `report` |
-| `ApplyPoll` | epoch, stream | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `Update(update, image, bundle)`, `None`, `Fenced`, `Unknown`, `Revoked` |
+| `ApplyPoll` | epoch, stream, whether it takes a takeover | `Offer(request, intent version and digest)`, `Chosen(request, intent version and digest, machines)`, `Update(update, image, bundle)`, `Upgrade(request)`, `UpgradeResume(request, next, pods picked)`, `None`, `Fenced`, `Unknown`, `Revoked` |
 | `ApplyProgress` | epoch, stream, request, running or ended, a state and a reason per machine, or why the run reached no machine | `Taken(stop)`, `Unknown request`, `Fenced`, `Unknown`, `Revoked`, `report` |
 | `ApplyWait` | epoch, stream, the mark of the last answer | `Word(mark)`, `Quiet(mark)`, `Fenced`, `Unknown`, `Revoked`, `request` |
 | `AgentUpdateReport` | epoch, stream, update, a refusal word or none | `Taken`, `Unknown update`, `Fenced`, `Unknown`, `Revoked`, `request`, `report` |
+| `UpgradeProgress` | epoch, stream, request, revision, phase, a step per machine, the next step, the manifests sync, why paused, a reason or a refusal word | `Taken(pauses, stop)`, `Unknown request`, `Fenced`, `Unknown`, `Revoked`, `request`, `report` |
 
 What the replies mean:
 
-- `Unknown`: the hub knows no such binding: its database was lost, or the
-  attach never existed. The owner attaches again.
-- `Revoked`: the binding was detached or replaced. Final.
+- `Unknown`: the hub knows no such binding: its database was lost, the
+  cluster was detached on the hub's side (which deletes its record and
+  bindings), or the attach never existed. The owner attaches again.
+- `Revoked`: the binding was detached (in the model) or, in the code,
+  replaced by a new enrolment of its cluster. Final.
 - `Fenced`: the request is not of the active session: another epoch is
   active, or the session belongs to another stream. Stop and say `Hello`.
 - `Busy`: a live session belongs to another stream. A claimant may not
@@ -190,7 +206,9 @@ never the history.
 
 **H0, for every request.** A binding that is not the active binding of
 its cluster gets `Revoked` if the hub remembers detaching it, `Unknown`
-otherwise, before anything else.
+otherwise, before anything else. In the code the hub remembers only a
+binding a new enrolment replaced; a detach on the hub's side deletes the
+record, so its binding gets `Unknown`.
 
 **H1 Hello**
 
@@ -334,7 +352,9 @@ it: when a session is granted the agent reads the cluster anew (A9).
    session's: `Fenced`.
 2. Any request of the session, a heartbeat or not, is heard by the
    session timer. A session is live until the hub has heard nothing of it
-   for the session timeout.
+   for the session timeout. In the code, two calls are not heard:
+   `ApplyWait`, which reads and writes nothing, and `Leave` and `HandOver`,
+   which end the session instead.
 
 **Leave, the agent's goodbye (in the code, not a transition of the
 model).** An agent that is told to end and finds its own Deployment gone
@@ -389,14 +409,17 @@ loop has stopped and before it gives the Lease up. It is not a goodbye.
    (S16). So a hand-over that comes late, after a later `Hello` of any
    stream was granted, never ends that later session.
 2. Otherwise, read under the lock of the cluster's session and with
-   nothing written: the session timer forgets the session of that epoch,
+   nothing of the session written: the session timer forgets the session of that epoch,
    and the assembly of the cluster, if any, is dropped, as a goodbye
    drops it (a timeout keeps the assembly for a later chunk of the same
    session; the sender of a hand-over sends none). For the model the
    session ends as at a timeout. The attachment, the epoch, the
    binding, the marks and the view stay as they are, and nothing is
    announced. The same hand-over again is answered `HandedOver` and
-   changes nothing more.
+   changes nothing more. The one thing written: a pod that hands over at
+   a step's boundary of an upgrade request names it, and in the same
+   transaction the hub marks that request handed over, so that the next
+   session is given it at once ("Upgrade requests", below).
 3. A later `Hello` of any stream is granted at once (H1.4), as after a
    timeout.
 4. The process that took the hand-over remembers its epoch, in memory,
@@ -424,10 +447,9 @@ call answers it as unimplemented, and the session ends by its timeout.
 A late call is `Fenced` whatever it says, also a true report: the last
 word of an apply request or of an upgrade request that the old pod sent
 after its hand-over is not kept. The hub shows the request as its last
-taken report left it. The next session takes an upgrade request over from
-that report and reads the machines again; an apply request ends
-`agentLost`, as one the hub stops hearing of does, also when its rollout
-went well.
+taken report left it. The next session takes the request over from that
+report and reads the machines again; a request that no session takes over
+within its bound ends `agentLost`, also when its rollout went well.
 
 What remains: the epoch is remembered by one process only. A hub that
 starts again between a hand-over and a late call of the old pod has
@@ -439,7 +461,8 @@ timers are per process already.
 
 The model needs no change, for the reason given for `Leave`: a hand-over
 that is taken is the session timer firing early, and a refused one is a
-refusal. It writes nothing, so it touches no variable of the model. A
+refusal. It writes nothing the model knows (the mark of an upgrade request
+is not in the model), so it touches no variable of the model. A
 call fenced by rule 4 is a refusal too and changes nothing (S16); the
 agent of that epoch has ended its term, and the answer it would read is
 the one it gets once a later `Hello` was granted. The tests are
@@ -477,7 +500,8 @@ cache row of the API.
    `intent_layers` (the hub keeps the epoch it opened; a later `Hello`
    without it takes it back); to any other, an intent that has layers is answered
    `None`, so that an agent of an earlier version never compares or
-   applies the text without them.
+   applies the text without them. Removals (`$patch: delete`) are given
+   the same way, only to a session whose `Hello` said `intent_removals`.
 3. `IntentReport` is kept, in one transaction, as the machine's newest
    report when it names the version of the intent the hub holds, with its
    digest, a machine of the cluster's view, one entry for each path of the
@@ -488,8 +512,11 @@ cache row of the API.
    message only for
    `invalid` and only in a fixed form. A report of an earlier version is
    answered `Changed` and not kept; a version never given, another digest,
-   or anything else out of form is refused (`report`), and the refusal
-   names a rule, never what was sent.
+   or anything else out of form is refused (`report`); the hub's log names
+   the rule, and nothing of what was sent. These checks of the content come
+   before rules 0 and 1, so a report out of form is refused `report` also
+   from a binding or an epoch those rules would refuse; either way nothing
+   is written and the timer does not hear it.
 4. A taken call is heard by the session timer, as every request of the
    session is (rule 2 of the timer); a refused one is not (S16).
 5. A hub without the calls answers "unimplemented": the agent asks no more
@@ -530,10 +557,16 @@ These are the only replies that ask the agent to do something.
    know it takes it for an answer it cannot read and runs nothing. It goes
    only to a session whose `Hello` said `chosen_machines`; for any other
    the request fails. An agent takes an `Offer` that names machines, or a
-   `Chosen` without them, for no answer of the protocol.
+   `Chosen` without them, for no answer of the protocol. A request also
+   fails when the agent cannot run its form (layers, removals or batches
+   its `Hello` did not say) or a machine layer names no machine, and it
+   is not offered while an agent update or an upgrade request of the
+   cluster is open.
 3. `ApplyProgress` is held whole to the closed lists of states and
-   reasons, machines by their addresses each once; anything out of form is
-   refused (`report`), and the refusal names a rule. A request the cluster
+   reasons, machines by their addresses each once. A message out of shape
+   (its ids, its phase, more than 256 machines, the form or size of its
+   words) is refused `request`; one whose words are off the closed lists
+   is refused `report`; the hub's log names the rule. A request the cluster
    does not have is answered `Unknown request`: the agent stops the run.
    A report of an open request is kept; an ended one ends the request.
    A report of a request limited to chosen machines is held to them: a
@@ -543,7 +576,8 @@ These are the only replies that ask the agent to do something.
    `notChosen`. Anything else is refused (`report`).
    `Taken` says `stop` when the request was canceled or has ended at the
    hub (also when the hub stopped hearing of it, below), and when the
-   intent is no longer the one the request named. A refusal of a report
+   intent is no longer the one the request named or the hub no longer
+   serves it. A refusal of a report
    carries `stop` in a header of its own. Nothing of a final request
    changes, except the machines of one the hub ended as lost, until the
    agent's report of the end.
@@ -562,11 +596,12 @@ These are the only replies that ask the agent to do something.
    holds the call up to `DefaultApplyHold` (10 s, under the link's bound
    of a call). It answers `Word(mark)` when the API of the same process
    committed a request of the cluster, or the cancel of one the agent was
-   given (`sent` or `running`), and `Quiet(mark)` when the hold ran out.
+   given (`sent` or `running`), an agent update, or an upgrade request,
+   its cancel or its resume, and `Quiet(mark)` when the hold ran out.
    - The word carries a mark and nothing else: no id, no state, no intent.
      On a word the agent makes what its next poll would make: `ApplyPoll`
      when it runs nothing, the report of its run when it runs one (whose
-     answer carries `stop`). Every check of those calls holds as before.
+     answer carries `stop`). Every check of those calls holds.
    - The mark is a number of the hub's process (a random high half, a
      sequence in the low half). A wait sent with the mark of an earlier
      answer is answered `Word` at once when a word of its cluster came
@@ -591,14 +626,16 @@ These are the only replies that ask the agent to do something.
      certificate, or the agent's disconnect after `Fenced` or a refused
      certificate, would never leave it. The poll stays in every case; a lost word
      costs the wait for it (30 s).
-   - The agent waits again at most once a second, whatever the hub answers,
-     and backs off up to its poll on a failure; a hub that answers
+   - The agent waits again at most once a second, whatever the hub answers
+     (at once only after the first answer, which gives the mark), and backs
+     off up to its poll on a failure; a hub that answers
      "unimplemented" is not asked again in that session.
 8. **A takeover.** A `Session` says `apply_takeover` when the hub gives a
    running request to the next session; an agent asks for one in its poll
    (`takes_takeover`) only then, and only when its engine can take one.
    The poll of a session the request was not given to is answered
-   `Offer` with `takeover` and `last` (the hub's last taken step of each
+   `Offer` (`Chosen` for a request limited to chosen machines) with
+   `takeover` and `last` (the hub's last taken step of each
    machine). A request canceled meanwhile ends `canceled`, one that can no
    longer be given fails, and nothing is given. Each poll of that session
    is given the takeover again until the session reports the request; a
@@ -607,16 +644,16 @@ These are the only replies that ask the agent to do something.
    was given. An agent takes `takeover` or `last` only when it asked for a
    takeover, with `last` held to addresses as Go writes them, each once,
    at most 1,024, each with a state; otherwise the answer is none of the
-   protocol. When the session promised a takeover, a run that outlives its
-   term by `ApplyLastWord` is left: it sends nothing more, reports nothing
+   protocol. When the session promised a takeover, a run still going when
+   its term ends is left at once: it sends nothing more, reports nothing
    and writes no Event of its end, and the next term asks for nothing until
-   it has stopped: the abandon is the first cancel of the run's context,
+   it has stopped (the term's end waits for it up to `ApplyLastWord`): the abandon is the first cancel of the run's context,
    which the term's end reaches only through it. The engine keeps what
    `last` says ended and judges each machine it shows applying from what
    the machine holds, running a machine whose try went back at most once
    more (ADR 0143). A
    session without `apply_takeover` keeps the run to the next term, which
-   reports its end, as before.
+   reports its end.
 
 The model is frozen and needs none of them: a taken call is a request of
 the session and a refused one a refusal. What they read and write are rows of
@@ -634,8 +671,8 @@ asks through the API that the agent of a cluster in the manage mode change
 the image of its own container to the hub's manage image. The request
 carries no image: the hub names its own.
 
-1. `Hello` in the manage mode carries `agent_image`, the image the agent
-   read from its own Deployment (the one with attach's mark), and
+1. `Hello` in the manage mode carries `agent_image`, the image of the
+   agent's own pod, once it checked that its Deployment is attach's, and
    `agent_updates` when it takes an update. The hub keeps the image only in
    the pinned form (`registry/name[:tag]@sha256:<64 hex>`) and only from an
    agent that says the manage mode; an agent that says another mode says
@@ -670,8 +707,8 @@ carries no image: the hub names its own.
    was taken, or one word of a closed list. A report of an update not given
    in that session is answered `Unknown update`; a word outside the list is
    refused (`report`). A refusal ends the update `refused`. An agent whose
-   answer to the change was lost and that cannot read its Deployment back
-   sends no report.
+   answer to the change was lost or unexpected, and whose Deployment read
+   back does not show the new image, sends no report.
 5. The process that took an update asks for nothing more: once its report
    is taken or dropped (at once when it sends none) it ends its session,
    hands it over and gives the agent's Lease up for good, so that another
@@ -693,7 +730,7 @@ The tests are in `internal/link/update_test.go`, the hub's in
 
 **Upgrade requests (in the code, not transitions of the model).** The
 owner asks through the API that the agent of a cluster in the manage mode
-upgrade Talos on the cluster's machines to a version. The manage agent
+upgrade Talos or Kubernetes on the cluster's machines to a version. The manage agent
 says that it runs them when its own pod is named to it and its account has
 the rights of the manage mode's ClusterRole; what follows is the hub's
 side.
@@ -714,7 +751,11 @@ side.
    when it runs a request in steps; the hub records it the same way, gives
    a request in step mode only to a session whose `Hello` said it, and
    refuses step mode, a pause and a run without pauses through the API
-   (`agentCannotStep`) while the cluster's session has not said it.
+   (`agentCannotStep`) while the cluster's session has not said it. In the
+   same way `upgrade_kubernetes` gates a request of kind `kubernetes`
+   (given, and taken over, only in a session that said it), and
+   `upgrade_drain_holds` says the agent pauses on a drain a disruption
+   budget holds and takes the pods a caller picks.
 2. `ApplyPoll` answers `Upgrade(request, kind, to_version, machines,
    batch, drain, drain timeout, pause after the first worker, two control
    planes, schematic, schematic override, pauses)` only to a session whose `Hello` said the manage mode and
@@ -742,7 +783,8 @@ side.
    given, in the poll of the cluster's next session that said the manage
    mode and `upgrade_requests`, once nothing was heard of it for two
    minutes (two report periods; a rule on the stored request, so it holds
-   across hub processes), as `Upgrade` with `takeover`, `last` (the hub's
+   across hub processes), or at once when that session handed it over at
+   a step's boundary (`HandOver`), as `Upgrade` with `takeover`, `last` (the hub's
    last taken step of each machine, possibly none) and `resumed` (a caller
    resumed its pause already). Until then that session is given nothing.
    The earlier agent process must stop changing machines when it loses its
@@ -759,25 +801,31 @@ side.
    refused with stop (a pending machine found `alreadyAt` or `skipped`
    moved nothing), and a report that moves nothing leaves it paused. The
    agent pauses before it changes any machine on such a takeover. A
-   `paused` report taken again clears the resume a caller gave before.
-   A session that does not say `upgrade_requests` ends the request
-   `agentLost` at its `Hello`, as before.
+   `paused` report taken again clears a resume a caller gave for another
+   pause; a resume of the same step that the agent has not taken yet is
+   kept, and a resume after the first worker still counts after a pause
+   on a held drain. A session that does not say `upgrade_requests` ends
+   the request `agentLost` at its `Hello` (item 1).
 3. A caller's resume of a paused request is given as
-   `UpgradeResume(request, next)` in the reply of the polls of the session
+   `UpgradeResume(request, next, pods picked)` in the reply of the polls of the session
    the request was given to, until the agent reports that it went on
    (`running`) or ended, and never once a caller asked to cancel it.
    `next` is the step the agent named in its `paused` report (its machine
-   and part: `machine`, `control_plane_images` or `kubelet`), kept by the
-   hub; the agent takes a resume only for the step it waits before, and in
+   and part: `machine`, `controlPlaneImages`, `kubelet` or `manifests`),
+   kept by the hub; the pods picked go only to a session that said
+   `upgrade_drain_holds`; the agent takes a resume only for the step it waits before, and in
    step mode never one that names no step. Without it a report that goes
-   on from the pause is refused. A late copy of a `running` report from
-   before the pause also takes the resume as taken; that fails toward
-   waiting: the paused agent says `paused` again and a caller resumes once
-   more. A resume whose session is gone is taken by nobody until a new
+   on from the pause is refused. Reports carry a revision, one higher each:
+   a late copy of a report is answered as taken and changes nothing. Only
+   from an agent that numbers no reports does a late copy of a `running`
+   report from before the pause take the resume as taken; that fails
+   toward waiting: the paused agent says `paused` again and a caller
+   resumes once more. A resume whose session is gone is taken by nobody until a new
    session takes the request over; a paused request is never ended by
-   time, unless a caller asked to cancel it (then `agentLost` after the
-   cancel's bound). **Pauses.** The hub says where the run pauses in the
-   offer and in every `UpgradeProgressTaken`: as asked (after the first
+   time, unless a caller asked to cancel it (then `agentLost` by item 5,
+   at the earlier of its bounds: ten minutes after the agent was last
+   heard, or the drain timeout and ten minutes after the cancel). **Pauses.** The hub says where the run pauses in the
+   offer and in every `UpgradeProgressTaken` of a request still open: as asked (after the first
    worker when the request asks it), after each step (step mode, set at
    creation or by a caller's pause), or none (a caller's run without
    pauses, which also resumes a paused request). The agent reads it at
@@ -785,13 +833,15 @@ side.
    request cordoned, no try pending and no machine in a step.
 4. `UpgradeProgress` reports the run: phase `running`, `paused` (only for
    a request that asked for the pause, runs in step mode or runs without
-   pauses; the hub answers the last by going on at once) or `ended`; a
+   pauses, the hub answering the last by going on at once; or, for any
+   request, on a drain a disruption budget holds, which says so) or `ended`; a
    `paused` report may name the next step (`next`), no other may; per machine its address,
    role, a state of the contract's closed list, a reason word, the version
    it ran, its start and end, and the installer's digest; at the end a
-   reason word (none only when the report names every machine of the
-   request, the chosen ones or every machine of the cluster's view, each
-   `done` or `alreadyAt`; `canceled` only for a request a caller canceled;
+   reason word (none, or `manifestsSyncFailed` for a Kubernetes request
+   whose closing manifests sync failed, only when the report names every
+   machine of the request, the chosen ones or every machine of the
+   cluster's view, each `done`, `alreadyAt` or `notChosen`; `canceled` only for a request a caller canceled;
    `pathRefused`, `signatureRefused` and `refused` only when no machine was
    changed). A `from_version` is `v` and three numbers with at most an
    `alpha.N`, `beta.N` or `rc.N` pre-release. A machine's reason is a word
@@ -899,7 +949,7 @@ the network, the owner and a lying holder of the key do.
 | S7 | A request of a binding that is not the active one is refused, whatever it is: no session is granted to it or kept alive by it |
 | S8 | The same (binding, stream, seq) is committed at most once, ever: also after retention has deleted the first commit from the history. `Violation` is answered only to a second payload; after it nothing is committed before a snapshot, and its session takes nothing more |
 | S9 | If the store is not lost and commits are durable: an acknowledged delta was committed with the payload the agent sent, and it is in the history for as long as retention keeps it. And the agent takes no position of the hub as delivery of something it never sent: every reply that tells a position beyond what the agent sent ends the stream, whichever reply it is |
-| S10 | `MaxInflight <= Window`: a configuration invariant, an `ASSUME` of the model. The implementation validates it at start. No other property was found to depend on it |
+| S10 | `MaxInflight <= Window`: a configuration invariant, an `ASSUME` of the model. The code has no window yet (deltas are not built). No other property was found to depend on it |
 | S11 | Detach is final: a binding the owner detached gets nothing but a refusal, and only such a binding is called revoked |
 | S12 | A session writes only on the stream of its `Hello`, and the hub names its stream to nobody who did not name it first: a holder of the key writes on a stream of the agent only if it was given that stream by other means |
 | S13 | The view is never below the mark of its stream, and the mark of a stream is never below a position that was committed for it. So the committed position of a stream never moves back, also not when the view leaves the stream and returns to it |
@@ -946,12 +996,12 @@ that shows it (`<property>-not-durable`):
 | S15 | The hub has lost what it committed, and the agent is made to send a snapshot it did not owe |
 
 The other safety properties were not found to fail without durable
-commits. Before the marks, retention and late replies were added to the
-model, S2, S3, S5, S6, S7, S12 and S14 held in a run at the smallest
-sizes with one hub crash, one detach, one broken connection and no other
-fault (61.6 million states, nothing forgotten). The same run of the model
-as it is now, with S16 added, was stopped at 51.8 million states with
-nothing found; it has not been run to its end. It is not part of the make
+commits. Without the marks, retention and late replies, S2, S3, S5, S6,
+S7, S12 and S14 held in a run at the smallest sizes with one hub crash,
+one detach, one broken connection and no other fault (61.6 million
+states, nothing forgotten). The same run with all of them and S16 was
+stopped at 51.8 million states with nothing found; it has not been run to
+its end. It is not part of the make
 targets.
 
 Which setting of the database makes commits durable is not a question for
@@ -1027,9 +1077,10 @@ From here on the protocol is held by the tests of the hub
 (`internal/link`) and of the agent (`internal/agent/run`,
 `internal/link/linkclient`), not by further runs of the model. Each
 safety property is named by the tests that go red when the code breaks
-it; a test written for that purpose says `// Model: S<n>.` above it.
-What is built: enrolment, `Hello` with epochs and sessions, and snapshots
-in chunks. Deltas, heartbeats, the dedup window and retention are not;
+it; a test written for that purpose names it in a comment above it,
+`// Model: S<n>.` or `// Model trace: <broken variant> (S<n>, ...)`.
+What is built: enrolment, `Hello` with epochs and sessions, snapshots in
+chunks, `Leave` and `HandOver`. Deltas, heartbeats, the dedup window and retention are not;
 a property, or the half of one, that speaks only of them has no test yet.
 
 | Property | Tests | Not built |
@@ -1048,7 +1099,7 @@ a property, or the half of one, that speaks only of them has no test yet.
 | S12 | `TestOnlyTheActiveSessionsChunksAreTaken`, `TestHelloTellsNoPosition`, `TestAStreamTheViewHasLeftIsNotTakenBack` | the position told to a `Hello` of the committed stream |
 | S13 | `TestTheLastChunkPublishesTheSnapshot`, `TestASnapshotBelowTheMarkIsStale`, `TestAStreamTheViewHasLeftIsNotTakenBack`, `TestOnlyACommittedPublicationCounts`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged`, `FuzzTheLink`; numbered snapshots: `TestALateCopyOfANumberedSnapshotIsStale` (internal/link), `TestALateCopyDoesNotTakeTheViewBack` and `TestTheAgentNumbersItsReadsForAHubThatTakesThem` (internal/agent/run) | the mark raised by a delta |
 | S14 | `TestALiveSessionIsNotGivenToAnotherStream`, `TestTheSessionsOwnStreamTakesItOverAtOnce`, `TestEverySessionHasANewEpoch`, `TestTheSessionTimerHearsOnlyOfACommittedHello`, `TestAPodThatStartsAgainKeepsItsIdentity`, `FuzzTheLink` | heartbeats |
-| S15 | `TestTheSnapshotPublishedLastIsAcknowledgedAgain`, `TestAChunkWhoseAnswerDidNotComeIsSentAgain`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged` | `Duplicate`, `Resend` and the late replies of deltas |
+| S15 | `TestTheSnapshotPublishedLastIsAcknowledgedAgain`, `TestASnapshotPublishedBeforeTheLastIsNotPublishedAgain`, `TestASnapshotAcknowledgedAgainInANewSessionIsNotPublishedAgain`, `TestRepeatedAcknowledgementsDoNotCrowdOutWhatWasPublished`, `TestAChunkWhoseAnswerDidNotComeIsSentAgain`, `TestAHubThatDiesWhilePublishingLosesNothingAcknowledged` | `Duplicate`, `Resend` and the late replies of deltas |
 | S16 | `TestBusyIsNoSignOfLife`, `TestHelloHoldsTheBindingAgainstTheRecordItself`, `TestAChunkOfABindingThatIsNotActiveIsRefused`, `TestOnlyTheActiveSessionsChunksAreTaken`, `TestARevokedBindingIsRevokedOnlyForItsOwnCluster`, `TestAHandOverOfAnotherSessionChangesNothing`, `TestACallAfterTheHandOverIsFenced`, `FuzzTheLink` | heartbeats |
 | S17 (code only) | `TestACallAfterTheHandOverIsFenced`, `TestAHelloAfterTheHandOverForgetsIt`, `TestOnlyATakenHandOverMarks`, `TestAGoodbyeAfterTheHandOverIsFenced`, `TestAStaleChunkAfterTheHandOverIsFenced`, `TestARevokedBindingAfterTheHandOverIsRevoked`, `FuzzTheLink` | heartbeats |
 
@@ -1076,15 +1127,18 @@ earlier is not published after one it made later. Its pods send numbered
 snapshots (once a pod numbers a stream it never stops) and snapshots that
 are not numbered; a numbered one never goes back, and one that is not may
 only in the three cases of the limit on late copies under "Known
-limits". It predicts `Busy`, `Fenced`, `Stale` and the refusal of
-an undeclared jump from its own record rather than reading the hub's.
+limits". It predicts each answer before it reads the hub's: `Busy` from
+its own record of when the hub last heard of the session, `Fenced`,
+`Stale` and the refusal of an undeclared jump from the hub's stored
+state read just before the request (and a hand-over from its own
+record).
 Its seeds are the scenarios of the tests above and run in every
 `go test`, with a test that each still reaches the answers it was
 written for; `make fuzz-link` (`FUZZTIME`, default 60s, a smoke run)
 searches beyond them.
 
-The four faults the model found are each held by a test of what is
-built, as far as it is built:
+Four faults the model shows in a protocol without its guards are each
+held by a test of what is built, as far as it is built:
 
 - A request delivered twice within a session: the last chunk of the
   snapshot published last is acknowledged again and changes nothing, and
@@ -1101,7 +1155,9 @@ built, as far as it is built:
   `TestBusyIsNoSignOfLife`.
 
 Faults of the hub's store and of the network under the link are
-injected by the tests of `internal/faults`.
+injected through `internal/faults/faultstore` and
+`internal/faults/faultnet`, by tests of `internal/link`, `internal/hub`
+and `internal/auth`.
 
 The crashes of the hub that the model allows are held for the
 publication of a snapshot by a test that kills a hub process and starts
@@ -1123,7 +1179,7 @@ another on the same database file
 
 A crash is a killed process, not a lost machine: that the commit reached
 the disk before a power failure rests on `synchronous=FULL`
-([ADR 0039](../adr/0039-snapshot-commits.md)),
+([ADR 0020](../adr/0020-storage.md)),
 which these tests do not exercise.
 
 ## Known limits
@@ -1159,8 +1215,10 @@ which these tests do not exercise.
   is recovered after a new attach; the history before the loss is gone
   with the database, and the first snapshot afterwards is marked
   `NoPreviousView` like a first attach.
-- **A pod restart waits for the session timeout** before its new stream
-  gets a session (H1.2), and loses what was buffered and not acknowledged.
+- **A pod restart without a hand-over waits for the session timeout**
+  before its new stream gets a session (H1.2): a pod that crashed, or
+  whose `HandOver` was lost or not served, sends none. A restart loses
+  what was buffered and not acknowledged.
   The gap is marked.
 - **A second payload older than the window is not detected.** The hub
   answers `Duplicate`.
@@ -1212,7 +1270,9 @@ which these tests do not exercise.
 - **Retention ends the history where it cuts.** What it deleted is gone
   from the history and is not a gap. The marks are not history: one row
   per stream of a binding stays for as long as the binding's record, so a
-  binding whose pod restarts often collects one row per restart.
+  binding whose pod restarts often collects one row per restart. In the
+  code the gap markers themselves are kept to the newest 1,000 per
+  cluster: an older break loses its marker (S5 holds for those kept).
 - **A view can return to an older key generation at the same position.**
   H2.4 compares positions only. A snapshot with digests of an older key
   generation, at the position of the view, is taken, and the view carries
@@ -1406,8 +1466,8 @@ at any moment unless the table bounds them.
 | Nothing forgotten by the checker | no | no |
 | Session timer assumed to fire | yes | - |
 
-What the configurations gave when each was run alone, on the machine and
-with the settings named under "How to run", three runs at a time. The
+What the configurations gave on the machine and with the settings named
+under "How to run", three runs at a time. The
 depth is left out: with several workers TLC can report it too low. All
 rows are from the one run of `make model-check` of 2026-11-22 named under
 "How to run".
@@ -1435,22 +1495,26 @@ rows are from the one run of `make model-check` of 2026-11-22 named under
 
 What the bounds exclude, and why:
 
-- **Three rare faults in one behaviour** are in no configuration. Two are
-  in `safety-two-faults` and `safety-three-chunks` only, at the smallest
-  buffer sizes.
+- **Three rare faults in one behaviour** are only the lying holder's
+  requests (`safety-adversary`, `liveness-adversary-four`). Two others
+  are in `safety-two-faults`, `safety-three-chunks` and `limit-older-key`
+  only, at the smallest buffer sizes.
 - **Routine events beside a rare fault, without using its budget,** are
-  in `safety` only, and there one of them. With a restart, a lost reply
+  in `safety` (one of them), `liveness-faults` (a lost reply) and
+  `safety-adversary` (a restart beside the lying holder) only. With a restart, a lost reply
   and a duplicate all free beside one rare fault, the smallest buffer
   sizes alone gave more than 23 million states and no end after 14
-  minutes. Everywhere else a routine event counts like a rare one.
+  minutes. In the other configurations with a rare fault a routine event
+  counts like a rare one.
 - **The full buffer sizes** (four observations, a buffer of three, two
   deltas in flight) are in `safety`, `liveness` and `liveness-retries`
   only. No configuration has a window larger than the number of deltas in
   flight, or more than five observations in a stream.
 - **The lying holder** sends one request in `safety`, two in
   `safety-two-faults` and four in `safety-adversary`, where nothing else
-  goes wrong but a restart and a broken connection. Five requests in one
-  behaviour, two stolen streams, and a lying holder beside a second agent
+  goes wrong but a restart, a broken connection and one run of retention.
+  Five requests in one behaviour (beyond the heartbeats with which
+  `limit-held-session` keeps a session), two stolen streams, and a lying holder beside a second agent
   that follows the protocol are not explored.
 - **A reply that arrives late** is one in a behaviour, never two, and
   only the reply to a chunk or a delta. In `safety` it is the routine
@@ -1491,13 +1555,15 @@ What the bounds exclude, and why:
 (or a changed constant), the configuration it runs in, the single property
 left to check, the exit status TLC must give, and what the row covers: the
 properties and the rules of this page. `make model-check-mutants` applies
-the patch to a copy of the specification and requires that exit status and
-that TLC names that property.
+the patch to a copy of the specification and requires that exit status
+and, for a violated invariant or action property, that TLC names that
+property; for exit 10 that TLC says an assumption is false.
 
 The script holds the list of what must be covered (`REQUIRED`): S1 to S16,
 L1 to L4, the type invariant (`TypeOK`), the invariant `Headroom`, the
-failures without durable commits (`not-durable`), N1, and every rule of
-this page except those of the next section. For a liveness property TLC
+failures without durable commits (`not-durable`), N1, and every numbered
+rule of the transitions (H0 to H5, A1 to A8) except those of the next
+section. For a liveness property TLC
 says only that a temporal property was violated; the variant's
 configuration then holds that one property and no other.
 
@@ -1519,17 +1585,17 @@ variants break both and say so:
 
 `N1-no-duplicates` is a control and is expected to pass: it is the broken
 variant `H2-asof` on a network that never hands a request over twice and
-never delays a reply. Nothing is noticed there. It is the reason the
+never delays a reply, with no lying holder. Nothing is noticed there. It is the reason the
 model's network does both: a reply that is late makes the agent send its
 request again, and the hub then handles the same request twice, as with a
 duplicate of the network.
 
 ### Guards the model cannot turn red
 
-These are in the protocol and the implementation has them. In the model
-each is covered by another guard or defends against a state the model does
-not reach, so no broken variant can show it. The implementation tests each
-of them alone.
+These are in the protocol. In the model each is covered by another guard
+or defends against a state the model does not reach, so no broken variant
+can show it. Those the code has are tested there alone; those of deltas
+and heartbeats wait until these are built.
 
 - **The checks repeated inside the committing transaction** (the epoch at
   commit time in H2.6 and H3.7, the assembly's snapshot at publication):
@@ -1558,14 +1624,17 @@ of them alone.
   (`A4-session`, `A4-stale`, `A4-ack`, `A4-alive`).
 - **A8, the snapshot after an overflow while streaming.** Without it the
   next delta is ahead of the position and A6 leads to the same snapshot.
-- **S10.**
 - **Alerts and the counting of refused claims** are not in the model.
 
 ## From model actions to transition names
 
-The implementation names its transitions as the model does. A state-machine
-test of the real hub and agent drives the same transitions and compares the
-state of the code with the state of the model after each step.
+The code does not use these names. On the hub the built transitions are
+the calls `Hello` and `SnapshotChunk` (`internal/link`, `hello.go` and
+`snapshot.go`), and on the agent `Hello` and `SendSnapshot`
+(`internal/link/linkclient`); the rest wait for deltas and heartbeats.
+`FuzzTheLink` drives the hub through them and holds each answer to its
+own prediction; no test compares the state of the code with the state of
+the model. The table and the states below read the model.
 
 | Model action | Who | What it is |
 |---|---|---|
@@ -1591,7 +1660,7 @@ state of the code with the state of the model after each step.
 | `AdvSteal`, `AdvHello`, `AdvChunk`, `AdvDelta`, `AdvHeartbeat` | test | The holder of the key that lies |
 | `React`, `OnSession` | agent | What the agent does with each reply (A1 to A8) |
 
-States, for the mapping function of that test:
+The model's state:
 
 | In the model | Meaning |
 |---|---|

@@ -45,11 +45,20 @@ never sent
 | Its machine configuration | resource `MachineConfig` (needs `os:admin`) | one `config/<kind>` object per document |
 | The API servers' addresses, by the learner of each pod while the agent has not stopped, never from the members | resource `Endpoints` `kube-apiserver` in the namespace `controlplane`, read by that id (the test of Talos reads pins it), its addresses only | nothing: they only say where Talos is reached |
 | The settings the manage mode may change, from the same configuration | none of its own | one `settings/<kind>` object per document that has any, each field with its kind ([ADR-0084](../adr/0084-cluster-settings.md)) |
+| The node IP a machine is named by | resource `NodeIPs` `kubelet`, its addresses only | nothing of its own: it chooses the member's address (below) |
+| Its static pods' status, never the static pods | resource `StaticPodStatuses` | `talos/static-pod` |
+| The kubelet's image, on Talos 1.14, never its spec | resource `KubeletStatuses` | `talos/kubelet-status` |
+| What etcd says of itself, on control planes, never the errors' text | `EtcdStatus` | `talos/etcd-status` |
+| The Deployments and DaemonSets of `kube-system` | Kubernetes `list` as a Table, without the objects | `kube/deployment`, `kube/daemonset` |
 
-Nothing else is called. The agent of the observe mode has no call that
-changes a machine, and one call that writes to Kubernetes: filling its own,
-empty digest key Secret (below). The manage mode is another image, built
-with the tag `manage`, and is described in [the agent](../manage.md).
+Nothing else is called. The observe code has no call that changes a
+machine, and one call that writes to Kubernetes: filling its own, empty
+digest key Secret (below). Outside it, the agent updates its Lease and the
+Secret of its link identity (`internal/agent/kube`), each by name under its
+own Role. The manage mode is another image, built with the tag `manage`,
+and is described in [the agent](../manage.md); only that build also reads
+the pods disruption budgets hold and the pods a drain cannot move
+(`kube/drain-hold`, `kube/pinned-pod`).
 
 A pass has limits of its own. All reads of one machine share a deadline
 (30 seconds unless the collector is told otherwise), so a machine that
@@ -351,9 +360,10 @@ the test then plants none and still passes.
   machine's other data is. There is no fallback that reads the raw text.
 - **A Talos line without a list** (older than 1.13, newer than 1.14) has its
   configuration sent as digests and withheld fields only.
-- **Kubernetes is read for one thing only**: the Deployments and DaemonSets
-  of `kube-system`, as Tables without the objects (name, ready and desired
-  counts, images; [ADR-0063](../adr/0063-system-components.md)). Node
+- **The observe build reads Kubernetes for one thing only**: the
+  Deployments and DaemonSets of `kube-system`, as Tables without the
+  objects (name, ready and desired counts, images;
+  [ADR-0063](../adr/0063-system-components.md)). Node
   conditions are not in the snapshot. The kubelet's image reference is, as
   part of the configuration, and on Talos 1.14 from Talos's kubelet status.
 - **Deltas are not computed here.** A snapshot is the whole view.

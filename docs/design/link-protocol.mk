@@ -51,7 +51,7 @@ tla-jar:
 
 # Every configuration in docs/design/link-protocol-configs.tsv must end with
 # the TLC exit status the table expects: 0 where the properties must hold,
-# 13 for the one configuration that shows a stated limit.
+# 13 for the two configurations that show a stated limit.
 model-check: tla-jar
 	$(MODEL_CHECK) configs
 

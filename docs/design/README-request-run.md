@@ -51,26 +51,24 @@ once is outside what the model shows.
 `make model-check-run` runs TLC (pinned jar, a Java container without a
 network) on every row of `request-run-configs.tsv`, which must hold, and on
 every broken variant of `request-run-mutants/`, each of which must break
-the rule its row names. The variants include the four faults of an outside
-review (the gates read before the wait for the hub, a call made again after
-a lost answer, a report taken whatever its revision, a stale timer callback)
-and the agent's order before this model (a cordon made before the hub took
-the report that says so).
+the rule its row names. The variants include four faults the engine must not have (the gates read
+before the wait for the hub, a call made again after a lost answer, a
+report taken whatever its revision, a stale timer callback) and a cordon
+made before the hub took the report that says so.
 
 The harness (`TestTheEngineUnderRandomFaults`) holds R1-R3 and R5-R7 on the
 code; R4 and R8 have their own tests. `MINOSD_HARNESS_SEED` replays a seed.
 
-## What they found
+## What they hold
 
-- A node was cordoned before the hub took the report that says so: a
-  session whose fence ended in between left the next one a machine still
-  pending, whose cordon it read as the owner's and never named (the request
-  could end done with the node cordoned). The cordon now waits for the
-  report to be taken, as the reboot does.
+- A node is cordoned only after the hub took the report that says so, as
+  a reboot is: otherwise a session whose fence ended in between leaves the
+  next one a machine still pending, whose cordon it reads as the owner's
+  and never names, and the request can end done with the node cordoned.
 - A machine taken over while cordoning and ended before this run's own
   cordon, and a machine asked to reboot that did not end done (a Talos
-  upgrade), kept their node cordoned with nothing said. Both are now said
-  in the agent's log with the command, and the console says the second.
+  upgrade), keep their node cordoned: the agent's log says both, with the
+  command, and the console says the second.
 
-The model is frozen after this run: a change to the run's lifecycle is
-checked by the harness and by named tests, not by new rounds of the model.
+The model is frozen: a change to the run's lifecycle is checked by the
+harness and by named tests, not by new rounds of the model.
