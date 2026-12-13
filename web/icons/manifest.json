@@ -5,248 +5,248 @@
   "reference": "minosfleet/minosd@1ec5f9ac044d314f10c9300314e5f2563c6ba091",
   "icons": {
     "layout-dashboard": {
-      "title": "Обзор",
-      "group": "Навигация",
+      "title": "Overview",
+      "group": "Navigation",
       "file": "svg/layout-dashboard.svg",
       "symbol": "minos-layout-dashboard"
     },
     "layers": {
-      "title": "Кластеры",
-      "group": "Навигация",
+      "title": "Clusters",
+      "group": "Navigation",
       "file": "svg/layers.svg",
       "symbol": "minos-layers"
     },
     "server": {
-      "title": "Машины",
-      "group": "Навигация",
+      "title": "Machines",
+      "group": "Navigation",
       "file": "svg/server.svg",
       "symbol": "minos-server"
     },
     "history": {
-      "title": "Изменения",
-      "group": "Навигация",
+      "title": "Changes",
+      "group": "Navigation",
       "file": "svg/history.svg",
       "symbol": "minos-history"
     },
     "shield": {
-      "title": "Доступ",
-      "group": "Навигация",
+      "title": "Access",
+      "group": "Navigation",
       "file": "svg/shield.svg",
       "symbol": "minos-shield"
     },
     "settings-2": {
-      "title": "Настройки",
-      "group": "Навигация",
+      "title": "Settings",
+      "group": "Navigation",
       "file": "svg/settings-2.svg",
       "symbol": "minos-settings-2"
     },
     "file-text": {
-      "title": "Конфигурация",
-      "group": "Кластер",
+      "title": "Configuration",
+      "group": "Cluster",
       "file": "svg/file-text.svg",
       "symbol": "minos-file-text"
     },
     "play": {
-      "title": "Запросы на применение",
-      "group": "Кластер",
+      "title": "Apply requests",
+      "group": "Cluster",
       "file": "svg/play.svg",
       "symbol": "minos-play"
     },
     "circle-arrow-up": {
-      "title": "Обновления",
-      "group": "Кластер",
+      "title": "Upgrades",
+      "group": "Cluster",
       "file": "svg/circle-arrow-up.svg",
       "symbol": "minos-circle-arrow-up"
     },
     "activity": {
-      "title": "Активность",
-      "group": "Кластер",
+      "title": "Activity",
+      "group": "Cluster",
       "file": "svg/activity.svg",
       "symbol": "minos-activity"
     },
     "link": {
-      "title": "Связь с хабом",
-      "group": "Кластер",
+      "title": "Link to the hub",
+      "group": "Cluster",
       "file": "svg/link.svg",
       "symbol": "minos-link"
     },
     "plug": {
-      "title": "Подключить",
-      "group": "Кластер",
+      "title": "Attach",
+      "group": "Cluster",
       "file": "svg/plug.svg",
       "symbol": "minos-plug"
     },
     "unplug": {
-      "title": "Отключить",
-      "group": "Кластер",
+      "title": "Detach",
+      "group": "Cluster",
       "file": "svg/unplug.svg",
       "symbol": "minos-unplug"
     },
     "terminal": {
-      "title": "Терминал",
-      "group": "Кластер",
+      "title": "Terminal",
+      "group": "Cluster",
       "file": "svg/terminal.svg",
       "symbol": "minos-terminal"
     },
     "scroll-text": {
-      "title": "Журнал",
-      "group": "Кластер",
+      "title": "Log",
+      "group": "Cluster",
       "file": "svg/scroll-text.svg",
       "symbol": "minos-scroll-text"
     },
     "circle-check": {
-      "title": "В порядке",
-      "group": "Состояние",
+      "title": "OK",
+      "group": "State",
       "file": "svg/circle-check.svg",
       "symbol": "minos-circle-check"
     },
     "triangle-alert": {
-      "title": "Предупреждение",
-      "group": "Состояние",
+      "title": "Warning",
+      "group": "State",
       "file": "svg/triangle-alert.svg",
       "symbol": "minos-triangle-alert"
     },
     "circle-x": {
-      "title": "Ошибка",
-      "group": "Состояние",
+      "title": "Error",
+      "group": "State",
       "file": "svg/circle-x.svg",
       "symbol": "minos-circle-x"
     },
     "circle": {
-      "title": "Нет данных",
-      "group": "Состояние",
+      "title": "No data",
+      "group": "State",
       "file": "svg/circle.svg",
       "symbol": "minos-circle"
     },
     "info": {
-      "title": "Информация",
-      "group": "Состояние",
+      "title": "Information",
+      "group": "State",
       "file": "svg/info.svg",
       "symbol": "minos-info"
     },
     "clock": {
-      "title": "Время",
-      "group": "Состояние",
+      "title": "Time",
+      "group": "State",
       "file": "svg/clock.svg",
       "symbol": "minos-clock"
     },
     "eye-off": {
-      "title": "Значение скрыто",
-      "group": "Состояние",
+      "title": "Value hidden",
+      "group": "State",
       "file": "svg/eye-off.svg",
       "symbol": "minos-eye-off"
     },
     "user": {
-      "title": "Пользователь",
-      "group": "Доступ",
+      "title": "User",
+      "group": "Access",
       "file": "svg/user.svg",
       "symbol": "minos-user"
     },
     "users": {
-      "title": "Группа",
-      "group": "Доступ",
+      "title": "Group",
+      "group": "Access",
       "file": "svg/users.svg",
       "symbol": "minos-users"
     },
     "key-round": {
-      "title": "Ключ или токен",
-      "group": "Доступ",
+      "title": "Key or token",
+      "group": "Access",
       "file": "svg/key-round.svg",
       "symbol": "minos-key-round"
     },
     "log-out": {
-      "title": "Выход",
-      "group": "Доступ",
+      "title": "Sign out",
+      "group": "Access",
       "file": "svg/log-out.svg",
       "symbol": "minos-log-out"
     },
     "search": {
-      "title": "Поиск",
-      "group": "Панель",
+      "title": "Search",
+      "group": "Top bar",
       "file": "svg/search.svg",
       "symbol": "minos-search"
     },
     "bell": {
-      "title": "Уведомления",
-      "group": "Панель",
+      "title": "Notifications",
+      "group": "Top bar",
       "file": "svg/bell.svg",
       "symbol": "minos-bell"
     },
     "keyboard": {
-      "title": "Горячие клавиши",
-      "group": "Панель",
+      "title": "Keyboard shortcuts",
+      "group": "Top bar",
       "file": "svg/keyboard.svg",
       "symbol": "minos-keyboard"
     },
     "moon": {
-      "title": "Тёмная тема",
-      "group": "Панель",
+      "title": "Dark theme",
+      "group": "Top bar",
       "file": "svg/moon.svg",
       "symbol": "minos-moon"
     },
     "sun": {
-      "title": "Светлая тема",
-      "group": "Панель",
+      "title": "Light theme",
+      "group": "Top bar",
       "file": "svg/sun.svg",
       "symbol": "minos-sun"
     },
     "plus": {
-      "title": "Добавить",
-      "group": "Действия",
+      "title": "Add",
+      "group": "Actions",
       "file": "svg/plus.svg",
       "symbol": "minos-plus"
     },
     "copy": {
-      "title": "Копировать",
-      "group": "Действия",
+      "title": "Copy",
+      "group": "Actions",
       "file": "svg/copy.svg",
       "symbol": "minos-copy"
     },
     "trash-2": {
-      "title": "Удалить",
-      "group": "Действия",
+      "title": "Delete",
+      "group": "Actions",
       "file": "svg/trash-2.svg",
       "symbol": "minos-trash-2"
     },
     "check": {
-      "title": "Подтвердить",
-      "group": "Действия",
+      "title": "Confirm",
+      "group": "Actions",
       "file": "svg/check.svg",
       "symbol": "minos-check"
     },
     "x": {
-      "title": "Закрыть",
-      "group": "Действия",
+      "title": "Close",
+      "group": "Actions",
       "file": "svg/x.svg",
       "symbol": "minos-x"
     },
     "chevron-left": {
-      "title": "Назад",
-      "group": "Действия",
+      "title": "Back",
+      "group": "Actions",
       "file": "svg/chevron-left.svg",
       "symbol": "minos-chevron-left"
     },
     "chevron-right": {
-      "title": "Вперёд",
-      "group": "Действия",
+      "title": "Forward",
+      "group": "Actions",
       "file": "svg/chevron-right.svg",
       "symbol": "minos-chevron-right"
     },
     "chevron-down": {
-      "title": "Раскрыть",
-      "group": "Действия",
+      "title": "Expand",
+      "group": "Actions",
       "file": "svg/chevron-down.svg",
       "symbol": "minos-chevron-down"
     },
     "arrow-up-right": {
-      "title": "Внешняя ссылка",
-      "group": "Действия",
+      "title": "External link",
+      "group": "Actions",
       "file": "svg/arrow-up-right.svg",
       "symbol": "minos-arrow-up-right"
     },
     "ellipsis-vertical": {
-      "title": "Другие действия",
-      "group": "Действия",
+      "title": "More actions",
+      "group": "Actions",
       "file": "svg/ellipsis-vertical.svg",
       "symbol": "minos-ellipsis-vertical"
     }
