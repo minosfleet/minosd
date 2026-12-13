@@ -59,6 +59,7 @@ import {
   upgradeOpen,
   upgradeProgress,
 } from "../lib/upgrade";
+import { type Files, loadFiles, withFiles } from "../lib/minosctl";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
 import { meQuery } from "../shell/session";
@@ -444,6 +445,8 @@ export function Progress({
   const line = stateLine(r, at ? name(at) : undefined, next, name, heldOn.map(name), now);
   const chosen = r.machineIds?.length;
   const finish = manifestsLeft(r);
+  // The owner's files and contexts, so that talosctl and kubectl never fall back to the current context.
+  const files = loadFiles(c.id);
   const ms = r.manifests;
   const pauses = pausesOf(r);
   return (
@@ -629,13 +632,13 @@ export function Progress({
           </section>
         </div>
         <div className="col">
-          {mixed && <MixedCard mixed={mixed} to={r.toVersion} />}
+          {mixed && <MixedCard mixed={mixed} to={r.toVersion} files={files} />}
           {finish && (
             <Card title="To finish">
               <div className="cbody left">
                 <p>{finish.says}</p>
-                {finish.command && <Cmds commands={[finish.command]} label="The command that syncs the manifests" />}
-                {finish.keep && <Cmds commands={[finish.keep]} label="The command that syncs the manifests and deletes nothing" />}
+                {finish.command && <Cmds commands={[withFiles(finish.command, files)]} label="The command that syncs the manifests" />}
+                {finish.keep && <Cmds commands={[withFiles(finish.keep, files)]} label="The command that syncs the manifests and deletes nothing" />}
               </div>
             </Card>
           )}
@@ -647,7 +650,7 @@ export function Progress({
                     <p>
                       <b data-row>{name(x.m)}</b>: {machineMark(x.m.state)[1]}. {x.says}
                     </p>
-                    {x.commands.length > 0 && <CheckWithout title="With your own talosconfig and kubeconfig" commands={x.commands} />}
+                    {x.commands.length > 0 && <CheckWithout title="With your own talosconfig and kubeconfig" commands={x.commands.map((x) => withFiles(x, files))} />}
                   </div>
                 ))}
               </div>
@@ -689,7 +692,8 @@ export function Progress({
 }
 
 /** A control plane left on two versions: its components as the agent read them, and the one command that finishes them. */
-function MixedCard({ mixed, to }: { mixed: NonNullable<ReturnType<typeof mixedControlPlane>> & { read: string }; to: string }) {
+/** files: the owner's files and contexts for the cluster, named in the command. */
+function MixedCard({ mixed, to, files }: { mixed: NonNullable<ReturnType<typeof mixedControlPlane>> & { read: string }; to: string; files: Files }) {
   const at = mixed.rows.some((x) => x.versions.includes(to)) ? to : mixed.highest;
   const command = commandVersion(at) ? `talosctl upgrade-k8s --to ${at}` : undefined;
   return (
@@ -708,7 +712,7 @@ function MixedCard({ mixed, to }: { mixed: NonNullable<ReturnType<typeof mixedCo
           As the agent read them at {hms(mixed.read)} UTC. Mixed versions are inside Kubernetes's skew policy only while they last. talosctl moves every component, API servers first, then every
           kubelet, and syncs the manifests:
         </p>
-        {command && <Cmds commands={[command]} label="The command that finishes the upgrade" />}
+        {command && <Cmds commands={[withFiles(command, files)]} label="The command that finishes the upgrade" />}
       </div>
     </Card>
   );
