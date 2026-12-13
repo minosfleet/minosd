@@ -307,11 +307,11 @@ function WithoutMinosctl({ line }: { line: string }) {
       <div className="in">
         <ul className="how">
           <li>
-            The steps with talosctl and kubectl: <DocRef page="attach.md" section="From the console: a one-time link" />
+            talosctl and kubectl by hand: <DocRef page="attach.md" section="From the console: a one-time link" />
           </li>
           {line && (
             <li>
-              What they create: <DocRef page="attach.md" section={`The inventory, Talos ${line}`} />
+              What it creates: <DocRef page="attach.md" section={`The inventory, Talos ${line}`} />
             </li>
           )}
         </ul>
