@@ -344,6 +344,7 @@ func (a *Agent) reportRun(ctx context.Context, now bool) (time.Duration, bool) {
 		run.sentAt = a.now()
 		run.hear(a.now())
 		run.taken(seq)
+		a.compareAfterEnds(p)
 		if p.Ended {
 			a.run = nil
 		}
@@ -532,4 +533,56 @@ func (a *Agent) endRun(ctx context.Context) {
 	}
 	run.taken(seq)
 	a.run = nil
+}
+
+// The engine's words for a machine not yet at its end (apply.Pending and
+// apply.Applying): the run package does not link the engine, which the
+// observe build has none of.
+const (
+	machinePending  = "pending"
+	machineApplying = "applying"
+)
+
+// compareAfterEnds makes a snapshot, and with it a comparison with the
+// intent, owed at once when the hub took the end of a machine of the run
+// for the first time: a try kept or taken back changes what the machine
+// holds, and the comparison of the last period may have been read before.
+func (a *Agent) compareAfterEnds(p linkclient.ApplyProgress) {
+	if a.endedFor != p.Request {
+		a.endedFor, a.endedSeen = p.Request, map[string]bool{}
+	}
+	for _, m := range p.Machines {
+		if m.Ended.IsZero() || m.State == machinePending || m.State == machineApplying || a.endedSeen[m.Machine] {
+			continue
+		}
+		a.endedSeen[m.Machine] = true
+		a.owed = true
+	}
+}
+
+// notUnderApply leaves out the machines the apply run is changing now: a
+// comparison read under a try may show what Talos then takes back, and is
+// not sent; the hub keeps the machine's last one until the machine's end
+// is followed by a comparison of its own (compareAfterEnds).
+func (a *Agent) notUnderApply(machines []string) []string {
+	if a.run == nil {
+		return machines
+	}
+	p, _, _ := a.run.report()
+	busy := map[string]bool{}
+	for _, m := range p.Machines {
+		if m.State == machineApplying {
+			busy[m.Machine] = true
+		}
+	}
+	if len(busy) == 0 {
+		return machines
+	}
+	out := make([]string, 0, len(machines))
+	for _, m := range machines {
+		if !busy[m] {
+			out = append(out, m)
+		}
+	}
+	return out
 }

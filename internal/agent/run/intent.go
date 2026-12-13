@@ -63,7 +63,7 @@ func (a *Agent) compareIntent(ctx context.Context, machines []string) (wait time
 		a.log.Info("agent: the intent was read; comparing the machines with it", "version", in.Version)
 	}
 	a.intent = &in
-	reports := a.cfg.Compare(ctx, in, machines)
+	reports := a.cfg.Compare(ctx, in, a.notUnderApply(machines))
 	for _, r := range reports {
 		err := a.call(func() error { return a.cfg.Link.ReportIntent(ctx, a.epoch, a.stream, r) })
 		switch {
