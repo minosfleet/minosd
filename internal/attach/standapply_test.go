@@ -240,7 +240,8 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			}
 		}
 		t.Logf("the configuration of %d machines was given back", len(originals))
-		// What goes back takes the apply phase's flag off the API server:
+		// What goes back takes the apply phase's flag off the API server
+		// (its values 7 and notanumber; Talos's own default, 30, stays):
 		// Talos renders its static pod anew and the kubelet restarts it,
 		// and with one control plane the Kubernetes API is gone until it
 		// is up again. What follows reads it, so this waits until no
@@ -257,7 +258,7 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			pods, perr := a.talosctl(ctx, cps, "get", "staticpods", "-o", "json")
 			_, kerr := a.kubectl(ctx, nil, "get", "--raw", "/readyz")
 			switch {
-			case perr != nil || bytes.Contains(pods, []byte("audit-log-maxage=")) || kerr != nil:
+			case perr != nil || bytes.Contains(pods, []byte("audit-log-maxage=7")) || bytes.Contains(pods, []byte("audit-log-maxage=notanumber")) || kerr != nil:
 				steady = time.Time{}
 			case steady.IsZero():
 				steady = time.Now()
