@@ -951,7 +951,7 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   await expect(running).toHaveCount(0);
   await expect(line).toContainText("1 confirmed, 1 rolled back, 22 not reached");
   await expect(page.locator("main .ap")).toContainText("What to do");
-  await expect(page.locator("main .ap .todo pre")).toHaveText("kubectl --context admin@prod-us-gw -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent");
+  await expect(page.locator("main .ap .todo pre")).toHaveText("kubectl --context KUBE_CONTEXT -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent");
   await page.reload();
   await expect(page.locator("main .stline")).toContainText("1 confirmed, 1 rolled back, 22 not reached");
   expect(page.url()).toBe(own);
