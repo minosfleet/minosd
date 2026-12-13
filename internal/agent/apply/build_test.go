@@ -222,8 +222,19 @@ func TestBuildRefuses(t *testing.T) {
 		{name: "a secret changed through an allowed field", line: "1.13",
 			leaf:            legacyLeaf([]string{"machine", "registries", "config", "example.com", "auth", "password"}, "hunter2"),
 			widenRegistries: true, want: ReasonSecret},
-		{name: "a taint on 1.13", line: "1.13", intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n", want: ""},
-		{name: "a taint on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n", want: ""},
+		{name: "a taint on a control plane on 1.13", line: "1.13", controlPlane: true, intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n", want: ""},
+		{name: "a taint on a control plane on 1.14", line: "1.14", controlPlane: true, intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n", want: ""},
+		// Talos writes a worker's Node with the kubelet's credentials,
+		// which may not change taints: the update fails whole.
+		{name: "a taint on a worker on 1.13", line: "1.13", intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n", want: ReasonWorkerTaint},
+		{name: "a taint on a worker on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n", want: ReasonWorkerTaint},
+		{name: "a taint of no value on a worker", line: "1.14", intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: NoSchedule\n", want: ReasonWorkerTaint},
+		{name: "a worker's taint changed", line: "1.13", own: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n",
+			intent: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoExecute\n", want: ReasonWorkerTaint},
+		{name: "a label beside a worker's taint it keeps", line: "1.13", own: "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n",
+			intent: labels["1.13"], want: ""},
+		{name: "a worker's taint removed", line: "1.14", own: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n",
+			intent: "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t:\n    $patch: delete\n", want: ""},
 		// A new document whose only field Talos's encoder leaves out shows
 		// nothing but its identity: added like any other document.
 		{name: "a new route of an empty metric on 1.14", line: "1.14", intent: "apiVersion: v1alpha1\nkind: BlackholeRouteConfig\nname: 10.96.0.0/12\nmetric: 0\n", want: ""},

@@ -1848,6 +1848,7 @@ const (
 	MachineApplyReasonResultNotMatched       MachineApplyReason = "resultNotMatched"
 	MachineApplyReasonRollbackNotSeen        MachineApplyReason = "rollbackNotSeen"
 	MachineApplyReasonSecretField            MachineApplyReason = "secretField"
+	MachineApplyReasonTaintOnWorker          MachineApplyReason = "taintOnWorker"
 	MachineApplyReasonTalosRefused           MachineApplyReason = "talosRefused"
 	MachineApplyReasonTryPending             MachineApplyReason = "tryPending"
 	MachineApplyReasonUnexpected             MachineApplyReason = "unexpected"
@@ -1914,6 +1915,8 @@ func (e MachineApplyReason) Valid() bool {
 	case MachineApplyReasonRollbackNotSeen:
 		return true
 	case MachineApplyReasonSecretField:
+		return true
+	case MachineApplyReasonTaintOnWorker:
 		return true
 	case MachineApplyReasonTalosRefused:
 		return true

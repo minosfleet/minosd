@@ -243,7 +243,8 @@ enum MachineApplyState {
     "MachineApplyReasonControlPlanesUnhealthy",
     "MachineApplyReasonPreviousUnhealthy",
     "MachineApplyReasonLabelsUnknown",
-    "MachineApplyReasonWarningNotAcknowledged"
+    "MachineApplyReasonWarningNotAcknowledged",
+    "MachineApplyReasonTaintOnWorker"
   ]
 )
 enum MachineApplyReason {
@@ -303,6 +304,14 @@ enum MachineApplyReason {
    * sent to the machine.
    */
   warningNotAcknowledged,
+
+  /**
+   * The change sets or changes a taint of a worker. Talos writes a worker's Node with the kubelet's
+   * own credentials, which Kubernetes (NodeRestriction) never lets change taints: the update would
+   * fail whole, the labels of the same change with it. Nothing was sent to the machine. Taint
+   * workers with kubectl.
+   */
+  taintOnWorker,
 }
 
 /** One step of the agent's own log of a machine. */

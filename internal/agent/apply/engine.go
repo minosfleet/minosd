@@ -122,9 +122,12 @@ const (
 	// A change carries a word (livelist.Words) the request did not
 	// acknowledge.
 	ReasonNotAcknowledged Reason = "warningNotAcknowledged"
-	ReasonSecret          Reason = "secretField"
-	ReasonNotMatched      Reason = "resultNotMatched"
-	ReasonUnexpected      Reason = "unexpected"
+	// A change sets or changes a taint of a worker, which Talos cannot
+	// write (workerTaint).
+	ReasonWorkerTaint Reason = "taintOnWorker"
+	ReasonSecret      Reason = "secretField"
+	ReasonNotMatched  Reason = "resultNotMatched"
+	ReasonUnexpected  Reason = "unexpected"
 	// Refusals before the write.
 	ReasonUnreachable Reason = "unreachable"
 	ReasonNotHealthy  Reason = "notHealthyBefore"
@@ -216,6 +219,10 @@ type Config struct {
 	// a label its kubelet cannot set: the API server of a machine whose
 	// Node does not is not asked, so the agent's token does not go to it.
 	Roles Roles
+	// Taints, when not nil, reads the taints of a machine's Node from
+	// Kubernetes: a change of a taint waits until the Node shows it, as a
+	// change of a label does (nodemeta.go). nil keeps the settle for it.
+	Taints TaintReader
 	// Dial, when not nil, opens a new TCP connection to a machine's port
 	// and closes it: the gates ask it for the Talos API (50000) and the
 	// kubelet (10250) of the machine changed, when it worked before the
@@ -1197,17 +1204,12 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, leaves []
 			return refuse(StepBuilt, why)
 		}
 		e.note(tg.addr, LogStep{Kind: StepBuilt, Outcome: OutcomeDone, Paths: touched(before, tag, leaves)})
-		// A change of node labels and annotations alone waits for the
+		// A change of node labels, annotations and taints alone waits for the
 		// Node; any other waits the settling time, which is read before the
 		// last read of the machine, so that its reads do not lengthen the
 		// time between that read and the apply.
-		nw = nil
 		var settle time.Duration
-		if exp, ok := metaChange(before, sent); ok {
-			if r, reads := t.(observe.NodeMetaReader); reads {
-				nw = &metaWait{r: r, exp: exp}
-			}
-		}
+		nw = e.metaWaitOf(t, before, sent)
 		if nw == nil {
 			if settle, why = e.settle(ctx, t, tg, cps, sent); why != "" {
 				return refuse(StepReadAgain, why)
@@ -1526,7 +1528,7 @@ func (e *Engine) restarting(ctx context.Context, t Talos, tg target, before, sen
 // pass.
 func (e *Engine) gates(ctx context.Context, t Talos, tg target, cps []target, tried time.Time, pods map[string]uint64, tw timing, nw *metaWait, fresh []int) bool {
 	if nw != nil {
-		shown, took := e.nodeShows(ctx, nw.r, tg.addr, nw.exp, tried)
+		shown, took := e.nodeShows(ctx, nw, tg.addr, tried)
 		if !shown {
 			why := ReasonGates
 			if ctx.Err() != nil {
@@ -1615,8 +1617,9 @@ func (e *Engine) freshPorts(ctx context.Context, addr string, only ...int) []int
 // metaWait is what the gates of a change of the node metadata class wait
 // for: the Node, read through r, showing exp.
 type metaWait struct {
-	r   observe.NodeMetaReader
-	exp nodeExpect
+	r      observe.NodeMetaReader
+	taints TaintReader // when exp names a taint
+	exp    nodeExpect
 }
 
 // failedGate is a gate that did not pass and the address of the machine it

@@ -520,6 +520,7 @@ export const MachineApplyReason = {
   MachineApplyReasonPreviousUnhealthy: 'previousUnhealthy',
   MachineApplyReasonLabelsUnknown: 'labelsUnknown',
   MachineApplyReasonWarningNotAcknowledged: 'warningNotAcknowledged',
+  MachineApplyReasonTaintOnWorker: 'taintOnWorker',
 } as const;
 
 /**
