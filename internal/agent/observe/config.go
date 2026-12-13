@@ -55,6 +55,10 @@ type configPipeline struct {
 	// (allowlist.HubMustTake): kernel parameter names and registry hosts.
 	// Without it those leave as digests, as before.
 	names bool
+	// boundName is the name of the document being read when it leaves in
+	// clear in a form only a hub that says so takes; "" otherwise. The
+	// digests of the document's values are keyed on it.
+	boundName string
 
 	// The two steps that keep values in the cluster. They are fields so that
 	// the marker test can show what leaves when one of them is missing; no
@@ -116,6 +120,7 @@ func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, 
 			return nil, errors.New("observe: the redacted configuration has its documents in another order; nothing of it is sent")
 		}
 		objectKind := ConfigKindPrefix + docKind
+		p.boundName = p.clearName(docKind, before[i])
 
 		// What each field held before the redaction, to compare with only.
 		original := map[string][]byte{}
@@ -189,6 +194,20 @@ func (p *configPipeline) allowListed(objectKind, docKind string, l allowlist.Val
 	return p.key.Digest(objectKind, p.digestTemplate(objectKind, l), c)
 }
 
+// clearName is the document's name when it leaves in clear in a form that
+// only a hub that says so takes (a registry mirror's host), else "".
+func (p *configPipeline) clearName(docKind string, doc any) string {
+	nd, ok := doc.(interface{ Name() string })
+	if !ok || !p.names {
+		return ""
+	}
+	e, ok := p.list.Lookup(docKind, "name")
+	if !ok || e.Class != allowlist.Clear || !allowlist.HubMustTake(e.Format) || !allowlist.HasForm(e.Format, nd.Name()) {
+		return ""
+	}
+	return nd.Name()
+}
+
 // digestTemplate is the template a value's digest is keyed on: the leaf's
 // template path, with each map key that is sent in clear written into it.
 // Two sysctls set to the same value then have different digests, so that
@@ -219,6 +238,11 @@ func (p *configPipeline) digestTemplate(objectKind string, l allowlist.ValueLeaf
 			template += s.Field
 			b.WriteString(s.Field)
 		}
+	}
+	if p.boundName != "" {
+		// A document whose name leaves in clear: two such documents with
+		// equal values have different digests, as two clear keys do.
+		return "[" + p.boundName + "]" + b.String()
 	}
 	if !named {
 		return l.Template

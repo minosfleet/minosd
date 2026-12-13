@@ -288,9 +288,11 @@ Each release upgrades in place from the previous one. Every version has
 
 - After the hub and its agents are upgraded, each sysctl, sysfs and
   registry mirror shows once in Changes as removed and added: its path is
-  now written with its name instead of a digest, and the digest of its
-  value now takes in that name, so that two settings with one value no
-  longer show one digest.
+  now written with its name instead of a digest, and the digests of its
+  values now take in that name (the key of `machine.sysctls`,
+  `machine.sysfs` or `machine.registries.mirrors`, or the name of a
+  `RegistryMirrorConfig`), so that two settings or two mirrors with one
+  value no longer show one digest.
 
 - An intent saved earlier with registry credentials in a CRI fragment, or
   with any `headers` table under a registry (credential or not), is
