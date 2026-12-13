@@ -20,6 +20,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"os"
@@ -394,6 +395,7 @@ type Agent struct {
 	// last logged one (retried).
 	retry       *retryNote
 	retryLogged time.Time
+	retryKey    string
 
 	// status is read by other goroutines; statusAt is when it was logged.
 	mu       sync.Mutex
@@ -494,8 +496,9 @@ type retryNote struct {
 
 // retried logs the failure retrying recorded, with the wait the loop takes
 // before the next try. Unlike say, a failure that lasts is logged again:
-// at every try whose wait is the back-off, and, while a shortened wait
-// brings the tries sooner, once a back-off has passed since the last line.
+// at every try whose wait is the back-off, at a failure unlike the last
+// line, and, while a shortened wait brings the tries sooner, once a
+// back-off has passed since the last line.
 // So an owner reading the log during an outage sees that the agent keeps
 // trying, since when, how often and when next; the lines come at most as
 // often as the back-off (BackoffMax once it has grown).
@@ -506,10 +509,12 @@ func (a *Agent) retried(wait time.Duration) {
 	}
 	a.retry = nil
 	now := a.now()
-	if wait < n.backoff && now.Sub(a.retryLogged) < n.backoff {
+	// A failure unlike the last one logged is logged at once.
+	key := fmt.Sprint(n.state, "\x00", n.why, "\x00", n.attrs)
+	if wait < n.backoff && now.Sub(a.retryLogged) < n.backoff && key == a.retryKey {
 		return
 	}
-	a.retryLogged = now
+	a.retryLogged, a.retryKey = now, key
 	a.log.Warn("agent: "+n.state+": "+n.why, append([]any{"state", n.state,
 		"failingSince", a.failingSince.UTC().Format(time.RFC3339), "tries", a.failures,
 		"nextTryIn", roughly(wait)}, n.attrs...)...)
@@ -591,6 +596,8 @@ func grow(d, lo, hi time.Duration) time.Duration {
 // identity meanwhile.
 func (a *Agent) Run(ctx context.Context) {
 	a.identity, a.session, a.stopped = false, false, ""
+	// A failure of the term before is not logged in this one.
+	a.retry = nil
 	a.owed = true
 	a.mu.Lock()
 	a.yielding, a.unidentified = "", ""
