@@ -304,11 +304,11 @@ type Class struct {
 type Refusal string
 
 const (
-	// RefusedKeys: the cluster's authorities, keys, identity or access, or
-	// what would lock the owner or the agent out: only talosctl changes it.
+	// RefusedKeys: the cluster's authorities, keys, identity, access or
+	// network, or what would lock the owner or the agent out: only talosctl
+	// changes it.
 	RefusedKeys Refusal = "clusterKeys"
-	// RefusedByTalos: Talos itself does not apply the change to a running
-	// machine.
+	// RefusedByTalos: an argument Talos sets itself, or refuses to take.
 	RefusedByTalos Refusal = "talosDenies"
 	// RefusedReboot: Talos 1.13 takes the change only with a reboot, and the
 	// manage mode applies without one.
@@ -326,6 +326,10 @@ func (l Line) Classify(kind string, path []string) Class {
 	refused := func() Refusal {
 		for _, x := range refusedAlways {
 			if x.at.Kind == kind && len(path) >= len(x.at.Path) && slices.Equal(path[:len(x.at.Path)], x.at.Path) {
+				// etcd's arguments Talos sets itself.
+				if len(x.at.Path) > 3 && slices.Equal(x.at.Path[:3], []string{"cluster", "etcd", "extraArgs"}) {
+					return RefusedByTalos
+				}
 				return RefusedKeys
 			}
 		}
