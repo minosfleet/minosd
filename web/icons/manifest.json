@@ -1,0 +1,254 @@
+{
+  "name": "Minos",
+  "version": "1.0.0",
+  "viewBox": "0 0 24 24",
+  "reference": "minosfleet/minosd@1ec5f9ac044d314f10c9300314e5f2563c6ba091",
+  "icons": {
+    "layout-dashboard": {
+      "title": "Обзор",
+      "group": "Навигация",
+      "file": "svg/layout-dashboard.svg",
+      "symbol": "minos-layout-dashboard"
+    },
+    "layers": {
+      "title": "Кластеры",
+      "group": "Навигация",
+      "file": "svg/layers.svg",
+      "symbol": "minos-layers"
+    },
+    "server": {
+      "title": "Машины",
+      "group": "Навигация",
+      "file": "svg/server.svg",
+      "symbol": "minos-server"
+    },
+    "history": {
+      "title": "Изменения",
+      "group": "Навигация",
+      "file": "svg/history.svg",
+      "symbol": "minos-history"
+    },
+    "shield": {
+      "title": "Доступ",
+      "group": "Навигация",
+      "file": "svg/shield.svg",
+      "symbol": "minos-shield"
+    },
+    "settings-2": {
+      "title": "Настройки",
+      "group": "Навигация",
+      "file": "svg/settings-2.svg",
+      "symbol": "minos-settings-2"
+    },
+    "file-text": {
+      "title": "Конфигурация",
+      "group": "Кластер",
+      "file": "svg/file-text.svg",
+      "symbol": "minos-file-text"
+    },
+    "play": {
+      "title": "Запросы на применение",
+      "group": "Кластер",
+      "file": "svg/play.svg",
+      "symbol": "minos-play"
+    },
+    "circle-arrow-up": {
+      "title": "Обновления",
+      "group": "Кластер",
+      "file": "svg/circle-arrow-up.svg",
+      "symbol": "minos-circle-arrow-up"
+    },
+    "activity": {
+      "title": "Активность",
+      "group": "Кластер",
+      "file": "svg/activity.svg",
+      "symbol": "minos-activity"
+    },
+    "link": {
+      "title": "Связь с хабом",
+      "group": "Кластер",
+      "file": "svg/link.svg",
+      "symbol": "minos-link"
+    },
+    "plug": {
+      "title": "Подключить",
+      "group": "Кластер",
+      "file": "svg/plug.svg",
+      "symbol": "minos-plug"
+    },
+    "unplug": {
+      "title": "Отключить",
+      "group": "Кластер",
+      "file": "svg/unplug.svg",
+      "symbol": "minos-unplug"
+    },
+    "terminal": {
+      "title": "Терминал",
+      "group": "Кластер",
+      "file": "svg/terminal.svg",
+      "symbol": "minos-terminal"
+    },
+    "scroll-text": {
+      "title": "Журнал",
+      "group": "Кластер",
+      "file": "svg/scroll-text.svg",
+      "symbol": "minos-scroll-text"
+    },
+    "circle-check": {
+      "title": "В порядке",
+      "group": "Состояние",
+      "file": "svg/circle-check.svg",
+      "symbol": "minos-circle-check"
+    },
+    "triangle-alert": {
+      "title": "Предупреждение",
+      "group": "Состояние",
+      "file": "svg/triangle-alert.svg",
+      "symbol": "minos-triangle-alert"
+    },
+    "circle-x": {
+      "title": "Ошибка",
+      "group": "Состояние",
+      "file": "svg/circle-x.svg",
+      "symbol": "minos-circle-x"
+    },
+    "circle": {
+      "title": "Нет данных",
+      "group": "Состояние",
+      "file": "svg/circle.svg",
+      "symbol": "minos-circle"
+    },
+    "info": {
+      "title": "Информация",
+      "group": "Состояние",
+      "file": "svg/info.svg",
+      "symbol": "minos-info"
+    },
+    "clock": {
+      "title": "Время",
+      "group": "Состояние",
+      "file": "svg/clock.svg",
+      "symbol": "minos-clock"
+    },
+    "eye-off": {
+      "title": "Значение скрыто",
+      "group": "Состояние",
+      "file": "svg/eye-off.svg",
+      "symbol": "minos-eye-off"
+    },
+    "user": {
+      "title": "Пользователь",
+      "group": "Доступ",
+      "file": "svg/user.svg",
+      "symbol": "minos-user"
+    },
+    "users": {
+      "title": "Группа",
+      "group": "Доступ",
+      "file": "svg/users.svg",
+      "symbol": "minos-users"
+    },
+    "key-round": {
+      "title": "Ключ или токен",
+      "group": "Доступ",
+      "file": "svg/key-round.svg",
+      "symbol": "minos-key-round"
+    },
+    "log-out": {
+      "title": "Выход",
+      "group": "Доступ",
+      "file": "svg/log-out.svg",
+      "symbol": "minos-log-out"
+    },
+    "search": {
+      "title": "Поиск",
+      "group": "Панель",
+      "file": "svg/search.svg",
+      "symbol": "minos-search"
+    },
+    "bell": {
+      "title": "Уведомления",
+      "group": "Панель",
+      "file": "svg/bell.svg",
+      "symbol": "minos-bell"
+    },
+    "keyboard": {
+      "title": "Горячие клавиши",
+      "group": "Панель",
+      "file": "svg/keyboard.svg",
+      "symbol": "minos-keyboard"
+    },
+    "moon": {
+      "title": "Тёмная тема",
+      "group": "Панель",
+      "file": "svg/moon.svg",
+      "symbol": "minos-moon"
+    },
+    "sun": {
+      "title": "Светлая тема",
+      "group": "Панель",
+      "file": "svg/sun.svg",
+      "symbol": "minos-sun"
+    },
+    "plus": {
+      "title": "Добавить",
+      "group": "Действия",
+      "file": "svg/plus.svg",
+      "symbol": "minos-plus"
+    },
+    "copy": {
+      "title": "Копировать",
+      "group": "Действия",
+      "file": "svg/copy.svg",
+      "symbol": "minos-copy"
+    },
+    "trash-2": {
+      "title": "Удалить",
+      "group": "Действия",
+      "file": "svg/trash-2.svg",
+      "symbol": "minos-trash-2"
+    },
+    "check": {
+      "title": "Подтвердить",
+      "group": "Действия",
+      "file": "svg/check.svg",
+      "symbol": "minos-check"
+    },
+    "x": {
+      "title": "Закрыть",
+      "group": "Действия",
+      "file": "svg/x.svg",
+      "symbol": "minos-x"
+    },
+    "chevron-left": {
+      "title": "Назад",
+      "group": "Действия",
+      "file": "svg/chevron-left.svg",
+      "symbol": "minos-chevron-left"
+    },
+    "chevron-right": {
+      "title": "Вперёд",
+      "group": "Действия",
+      "file": "svg/chevron-right.svg",
+      "symbol": "minos-chevron-right"
+    },
+    "chevron-down": {
+      "title": "Раскрыть",
+      "group": "Действия",
+      "file": "svg/chevron-down.svg",
+      "symbol": "minos-chevron-down"
+    },
+    "arrow-up-right": {
+      "title": "Внешняя ссылка",
+      "group": "Действия",
+      "file": "svg/arrow-up-right.svg",
+      "symbol": "minos-arrow-up-right"
+    },
+    "ellipsis-vertical": {
+      "title": "Другие действия",
+      "group": "Действия",
+      "file": "svg/ellipsis-vertical.svg",
+      "symbol": "minos-ellipsis-vertical"
+    }
+  }
+}
