@@ -56,10 +56,13 @@ package attach
 //	                          (the skew watcher); "budget" (with MINOSD_E2E_SCEN_TALOS) makes the budget
 //	                          watcher's first reading show the web Deployment below its budget;
 //	                          "stale" (with MINOSD_E2E_SCEN_TALOS) makes the view watcher's first
-//	                          reading show the hub's view of the cluster four minutes old; "noop"
+//	                          reading show the hub's view of the cluster four minutes old; "ready"
+//	                          (with MINOSD_E2E_SCEN_TALOS) makes the readiness check's first reading
+//	                          show a machine Talos says is ready as not ready on the hub, past the
+//	                          allowance; "noop"
 //	                          (with MINOSD_E2E_APPLY) asks the added label's version again in
 //	                          place of its revert, a request done with no change. The four of the
-//	                          scenario suite (skew, budget, stale, noop) may be given together,
+//	                          scenario suite (skew, budget, stale, noop, ready) may be given together,
 //	                          separated by commas: each is said caught, or not, on its own
 //	MINOSD_E2E_WIPE           "1": the hub loses its store twice before the detach (stande2e_wipe_test.go)
 //	MINOSD_E2E_DNS            "1": CoreDNS is scaled to no pod for four minutes after the first view, and the
@@ -205,8 +208,8 @@ func TestStandEndToEnd(t *testing.T) {
 	if has(e2ePlantSkew) && os.Getenv("MINOSD_E2E_SCEN_KUBE") != "1" {
 		t.Fatal("STAND_PLANT=skew is a plant of make stand-scenario-kube")
 	}
-	if (has(e2ePlantBudget) || has(e2ePlantStale)) && os.Getenv("MINOSD_E2E_SCEN_TALOS") != "1" {
-		t.Fatal("STAND_PLANT=budget and stale are plants of make stand-scenario-talos")
+	if (has(e2ePlantBudget) || has(e2ePlantStale) || has(e2ePlantReady)) && os.Getenv("MINOSD_E2E_SCEN_TALOS") != "1" {
+		t.Fatal("STAND_PLANT=budget, stale and ready are plants of make stand-scenario-talos")
 	}
 	if has(e2ePlantNoop) && !apply {
 		t.Fatal("STAND_PLANT=noop is a plant of make stand-e2e-apply or stand-scenarios")
@@ -1609,7 +1612,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	// Talos first, then Kubernetes one minor up on the new Talos.
 	if upgrade && os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1" {
 		e2eScenTalos(t, &e2eScenTalosRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog,
-			plantBudget: has(e2ePlantBudget), plantStale: has(e2ePlantStale), caught: scenCaught})
+			plantBudget: has(e2ePlantBudget), plantStale: has(e2ePlantStale), plantReady: has(e2ePlantReady), caught: scenCaught})
 		// The cluster now runs the new Talos line: from here on the test
 		// uses that line's talosctl, as its owner would (an older one
 		// does not know the Kubernetes versions of the new line).

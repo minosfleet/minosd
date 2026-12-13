@@ -54,6 +54,10 @@ type e2eScenTalosRun struct {
 	// plantStale makes the view watcher's first reading show the hub's
 	// view of the cluster four minutes old.
 	plantStale bool
+	// plantReady makes the readiness check's first reading show a machine
+	// that Talos says is ready as not ready on the hub, for longer than
+	// the check allows.
+	plantReady bool
 	caught     map[string]string
 }
 
@@ -576,7 +580,7 @@ func scenReadyAgrees(t *testing.T, r *e2eScenTalosRun, base string, facts *Facts
 	}
 	began := time.Now()
 	talosSince := map[string]time.Time{} // when Talos was first read ready, while the hub lagged
-	for {
+	for first := true; ; first = false {
 		out, err := r.a.talosctl(ctx, all, "get", "machinestatus", "-o", "json")
 		talos := map[string]status{}
 		if err == nil {
@@ -595,7 +599,12 @@ func scenReadyAgrees(t *testing.T, r *e2eScenTalosRun, base string, facts *Facts
 			r.hub.call(http.MethodGet, base+"/health", nil, nil, &health) == http.StatusOK
 		var lag, late []string
 		if hubOK {
-			for _, m := range page.Items {
+			for i, m := range page.Items {
+				if first && i == 0 && r.plantReady && len(m.Addresses) > 0 && talos[m.Addresses[0]].Spec.Status.Ready {
+					t.Logf("PLANT %s: the first reading shows %s not ready on the hub, Talos ready since %s ago", e2ePlantReady, m.Hostname, scenReadyAgreeWithin+time.Second)
+					m.Ready = false
+					talosSince[m.Addresses[0]] = time.Now().Add(-scenReadyAgreeWithin - time.Second)
+				}
 				addr := ""
 				if len(m.Addresses) > 0 {
 					addr = m.Addresses[0]
@@ -632,6 +641,9 @@ func scenReadyAgrees(t *testing.T, r *e2eScenTalosRun, base string, facts *Facts
 		if len(late) > 0 {
 			for _, d := range late {
 				t.Errorf("the hub lags behind Talos on a machine's readiness by more than %s: %s", scenReadyAgreeWithin, d)
+			}
+			if r.plantReady && r.caught != nil && r.caught[e2ePlantReady] == "" {
+				r.caught[e2ePlantReady] = "the readiness check"
 			}
 			t.Logf("The agent's log:\n%s", r.agentLog())
 			return
