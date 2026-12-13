@@ -954,7 +954,7 @@ describe("an upgrade's page", () => {
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByText("Components and kubelets run the version.");
     expect(screen.queryByRole("region", { name: "To finish" })).toBeNull();
-    expect(document.body.textContent).not.toContain("talosctl upgrade-k8s");
+    expect(document.body.textContent).not.toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s");
   });
 
   it("the manifests step is the last row of the machines: its state, why, and the control plane it read", async () => {
@@ -988,7 +988,7 @@ describe("an upgrade's page", () => {
     expect(within(table).getByText("failed").closest("tr")?.className).toBe("bad");
     const card = screen.getByRole("region", { name: "To finish" });
     expect(card.textContent).toContain("the bootstrap manifests did not sync (the control planes render different bootstrap manifests)");
-    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
   });
 
   it("a request the hub stopped following while it synced says the sync did not finish, never syncing, and how to finish", async () => {
@@ -1011,7 +1011,7 @@ describe("an upgrade's page", () => {
     expect(within(table).getByText("not finished").closest("tr")?.className).not.toBe("now");
     const card = screen.getByRole("region", { name: "To finish" });
     expect(card.textContent).toContain("is not known to have finished");
-    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
   });
 
   it("a sync skipped on a final request names no control plane to come; a control plane that could not be read is not one read from", async () => {
@@ -1030,7 +1030,7 @@ describe("an upgrade's page", () => {
     let table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
     await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
     expect(table.textContent).not.toContain("no control plane read yet");
-    expect(screen.getByRole("region", { name: "To finish" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+    expect(screen.getByRole("region", { name: "To finish" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
     cleanup();
     requests = [
       up({
@@ -1069,8 +1069,30 @@ describe("an upgrade's page", () => {
     const card = await screen.findByRole("region", { name: "To finish" });
     expect(card.textContent).toContain("carries no inventory annotation, so it was kept");
     expect(card.textContent).toContain("The first command below deletes it");
-    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
     expect(within(card).getByRole("list", { name: "The command that syncs the manifests and deletes nothing" }).textContent).toContain("--manifests-no-prune");
+  });
+
+  it("the commands to finish name the cluster's files and contexts typed in this browser, never the current context", async () => {
+    localStorage.setItem("minosd.talosconfig.cl-a", "~/clusters/alpha/talosconfig");
+    localStorage.setItem("minosd.talosContext.cl-a", "alpha");
+    localStorage.setItem("minosd.kubeconfig.cl-a", "~/clusters/alpha/kubeconfig");
+    localStorage.setItem("minosd.kubeContext.cl-a", "admin@alpha");
+    try {
+      requests = [up({ state: "failed", endedAt: now, machines: [mu("10.0.0.9", "mc-3", false, "installedNotRebooted", { reason: "rebootNotSeen" })] })];
+      hub();
+      show("/clusters/cl-a/upgrades/ur-1");
+      const left = await screen.findByRole("region", { name: "Left to finish" });
+      expect(left.textContent).toContain("talosctl --talosconfig ~/clusters/alpha/talosconfig --context alpha -n 10.0.0.9 reboot");
+      expect(left.textContent).toContain("kubectl --kubeconfig ~/clusters/alpha/kubeconfig --context admin@alpha uncordon alpha-w-2");
+      cleanup();
+      requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
+      show("/clusters/cl-a/upgrades/ur-1");
+      const card = await screen.findByRole("region", { name: "To finish" });
+      expect(card.textContent).toContain("talosctl --talosconfig ~/clusters/alpha/talosconfig --context alpha upgrade-k8s --to v1.37.2");
+    } finally {
+      localStorage.clear();
+    }
   });
 
   it("a Kubernetes request done by an older agent says the manifests are left, with the command to copy", async () => {
@@ -1080,7 +1102,7 @@ describe("an upgrade's page", () => {
     await screen.findByText("Components and kubelets run the version.");
     const card = screen.getByRole("region", { name: "To finish" });
     expect(card.textContent).toContain("The bootstrap manifests are not synced");
-    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl upgrade-k8s --to v1.37.2");
+    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
     cleanup();
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2; rm -rf /", state: "done", endedAt: now })];
     show("/clusters/cl-a/upgrades/ur-1");
@@ -1099,8 +1121,8 @@ describe("an upgrade's page", () => {
     show("/clusters/cl-a/upgrades/ur-1");
     const left = await screen.findByRole("region", { name: "Left to finish" });
     expect(left.textContent).toContain("A node may be left cordoned: check it with kubectl get node, and uncordon it if it is.");
-    expect(left.textContent).toContain("kubectl get node alpha-w-1");
-    expect(left.textContent).toContain("kubectl uncordon alpha-w-2");
+    expect(left.textContent).toContain("kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT get node alpha-w-1");
+    expect(left.textContent).toContain("kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT uncordon alpha-w-2");
   });
 
   describe("a Kubernetes request that left the control plane mixed", () => {
@@ -1131,7 +1153,7 @@ describe("an upgrade's page", () => {
       expect(card.textContent).toContain("Controller managerv1.36.3, v1.37.4 · mixed");
       expect(card.textContent).toContain("Schedulerv1.36.3");
       expect(card.textContent).not.toContain("Schedulerv1.36.3 · mixed");
-      expect(card.textContent).toContain("talosctl upgrade-k8s --to v1.37.4");
+      expect(card.textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.4");
     });
 
     it("is not said from a read made before the request ended, nor for a request that is done", async () => {
@@ -1167,9 +1189,9 @@ describe("an upgrade's page", () => {
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByText("Talos booted a machine's previous version again: the rollout stopped there.");
     const left = screen.getByRole("region", { name: "Left to finish" });
-    expect(left.textContent).toContain("talosctl -n 10.0.0.7 dmesg");
-    expect(left.textContent).toContain("talosctl -n 10.0.0.8 reboot");
-    expect(left.textContent).toContain("talosctl -n 10.0.0.8 rollback");
+    expect(left.textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT -n 10.0.0.7 dmesg");
+    expect(left.textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT -n 10.0.0.8 reboot");
+    expect(left.textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT -n 10.0.0.8 rollback");
     expect(left.textContent).not.toContain("10.0.0.9");
     expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("rolled back by Talos");
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
@@ -1194,7 +1216,7 @@ describe("an upgrade's page", () => {
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByRole("heading", { name: "Upgrade Kubernetes to v1.37.3" });
     const left = screen.getByRole("region", { name: "Left to finish" });
-    expect(left.textContent).toContain("kubectl uncordon");
+    expect(left.textContent).toContain("kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT uncordon");
     expect(left.textContent).not.toContain("10.0.0.7");
   });
 
@@ -1216,7 +1238,7 @@ describe("an upgrade's page", () => {
     const left = screen.getByRole("region", { name: "Left to finish" });
     expect(left.textContent).not.toContain("so its node stays cordoned");
     expect(left.textContent).toContain("If it was the kubelet");
-    expect(left.textContent).toContain("kubectl get node");
+    expect(left.textContent).toContain("kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT get node");
   });
 
   it("pending: Cancel; before any report the machines are said to come", async () => {

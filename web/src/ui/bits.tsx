@@ -129,7 +129,8 @@ export function CheckWithout({ commands, title = "Check without minosd, with you
         <Icon name="terminal" />
         {title}
       </h3>
-      <pre className="code">
+      {/* Commands are data, not words the console says (data-cmd, as Cmds marks them). */}
+      <pre className="code" data-cmd>
         {commands
           .filter((c) => !hasControl(c))
           .map((c) => (

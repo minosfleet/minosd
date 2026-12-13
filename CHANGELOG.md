@@ -91,6 +91,11 @@ Each release upgrades in place from the previous one. Every version has
 
 - The etcd members are listed by name, and their "Peer address" column,
   which was always empty, is gone.
+- An upgrade's page names the cluster's talosconfig and kubeconfig, with
+  their contexts, in every command it gives to finish (`talosctl
+  upgrade-k8s`, reboot, rollback, uncordon), as the console's other
+  commands do: none falls back to the current context.
+
 - The add wizard's and the join token dialog's commands carry no link
   and no token: `minosctl attach --link -` and `--join-token -` ask for
   them on the terminal and do not show them; lines pasted after the
