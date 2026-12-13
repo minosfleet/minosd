@@ -44,7 +44,7 @@ version.
 | `--public-url` | none | https address of the hub, no path |
 | `--public-tls-pin` | none | `sha256//<base64>` of the key at `--public-url` when TLS ends in front |
 | `--public-tls-trusted` | `false` | that certificate is publicly trusted |
-| `--trusted-proxies` | none | addresses or CIDR ranges of your proxies; their `X-Forwarded-For` names the client in the audit log |
+| `--trusted-proxies` | none | addresses or ranges (at most /8, /32 for IPv6) whose `X-Forwarded-For` names the client in the audit log; every address in a range is believed, so list only what nothing but the proxy holds |
 | `--agent-image` | the hub's own | override of the observe image, by digest |
 | `--agent-manage-image` | the hub's own | override of the manage image, by digest |
 | `--agent-registry` | `ghcr.io/minosfleet` | mirror of the release's agent images |
@@ -301,6 +301,8 @@ must agree.
 - No rate limits; tokens and join tokens are never pruned.
 - The audit log grows without limit. Behind a proxy it names the
   proxy's address unless `--trusted-proxies` lists the proxy.
+- An `X-Forwarded-For` entry with a port (`ip:port`) or a bracketed IPv6
+  is not read: the audit log names the proxy's address instead.
 - Observed changes are not recovered after a wipe.
 - An audit entry is written after its call: when that write fails, the
   call may have taken effect, and the caller gets 500.

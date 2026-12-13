@@ -144,7 +144,7 @@ func TestAHeldDrainPausesAndAPickReachesTheAgent(t *testing.T) {
 	n := 0
 	for _, e := range entries {
 		// The entry names the pod and the machine, and who sent the pick from where.
-		if e.Action == auditPodDelete && e.ResourceID.String == f.id && strings.Contains(e.Reason.String, "pod istio-system/istiod-7d9f8-x2x on "+stepMachine) &&
+		if e.Action == auditPodDelete && e.ResourceID.String == f.id && strings.Contains(e.Reason.String, "pod istio-system/istiod-7d9f8-x2x on "+stepMachine+", picked to be deleted past its disruption budget") &&
 			e.SourceAddress.String == heldSource && e.UserAgent.String == "held-test" {
 			n++
 		}

@@ -82,7 +82,7 @@ const auditEvents = [
     outcome: "success",
     status: 200,
     sourceAddress: "198.51.100.7",
-    reason: "pod db/pg-2 on worker-2, deleted past its disruption budget",
+    reason: "pod db/pg-2 on worker-2, picked to be deleted past its disruption budget",
   },
 ];
 const groups = [
