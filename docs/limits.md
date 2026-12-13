@@ -84,7 +84,9 @@ virtual machines; larger clusters only in tests.
   different, nothing else.
 - A secret Talos does not treat as one (a registry mirror URL) leaves as
   a digest. A secret written into an allowed form (an image tag, a
-  document name, a `kube-system` workload's name) leaves in clear.
+  document name, a `kube-system` workload's name, a sysctl's or sysfs
+  key's name, a mirrored registry's host) leaves in clear: whatever text
+  you write in those places in their form leaves with them.
 - The hub sees structure: which paths are set, that a value changed,
   which machines hold equal values.
 - The agent may list `kube-system`'s Deployments and DaemonSets whole. It

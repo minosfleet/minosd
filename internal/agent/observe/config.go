@@ -186,7 +186,44 @@ func (p *configPipeline) allowListed(objectKind, docKind string, l allowlist.Val
 	if err != nil {
 		return Value{Kind: KindWithheld, Withheld: WithheldUnreadable}
 	}
-	return p.key.Digest(objectKind, l.Template, c)
+	return p.key.Digest(objectKind, p.digestTemplate(objectKind, l), c)
+}
+
+// digestTemplate is the template a value's digest is keyed on: the leaf's
+// template path, with each map key that is sent in clear written into it.
+// Two sysctls set to the same value then have different digests, so that
+// a value shown beside one clear name tells nothing of the value beside
+// another. Where every key is a digest, it is the template path itself.
+func (p *configPipeline) digestTemplate(objectKind string, l allowlist.ValueLeaf) string {
+	var b strings.Builder
+	template, named := "", false
+	for _, s := range l.Steps {
+		switch {
+		case s.IsIndex:
+			template += "[]"
+			b.WriteString("[]")
+		case s.IsKey:
+			ref := p.keyRef(objectKind, template+"{}"+allowlist.KeySuffix, s.Key)
+			template += "{}"
+			if strings.HasPrefix(ref, "=") {
+				named = true
+				b.WriteString("{" + ref + "}")
+			} else {
+				b.WriteString("{}")
+			}
+		default:
+			if template != "" {
+				template += "."
+				b.WriteString(".")
+			}
+			template += s.Field
+			b.WriteString(s.Field)
+		}
+	}
+	if !named {
+		return l.Template
+	}
+	return b.String()
 }
 
 // rawPath names a leaf inside this process, to match a field before and
