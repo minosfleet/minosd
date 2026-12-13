@@ -8,6 +8,7 @@
 // as text.
 
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
 
 import type { AgentMode, Cluster } from "../api/gen/minosd.schemas";
 import { operates, slider, sliderWords } from "../lib/manage";
@@ -41,5 +42,22 @@ export function ManageSwitch({ c, onOpen }: { c: Cluster; onOpen(to: AgentMode):
       <span className="sw" aria-hidden="true" />
       {words}
     </button>
+  );
+}
+
+/**
+ * Beside a reason that applying is paused: for an operator of the cluster, a link to its
+ * Attachment page, where the switch resumes it (the one way to resume); nothing for anyone else.
+ */
+export function ResumeLink({ c }: { c: Cluster }) {
+  const me = useQuery(meQuery()).data;
+  const paused = c.attachment.mode === "manage" && (c.apply ?? "report") !== "onRequest";
+  if (!paused || !operates(me, c.id)) {
+    return null;
+  }
+  return (
+    <>
+      <Link to={`/clusters/${encodeURIComponent(c.id)}/attachment`}>Resume it on the Attachment tab</Link>.
+    </>
   );
 }

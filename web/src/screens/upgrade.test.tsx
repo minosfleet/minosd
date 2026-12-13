@@ -556,13 +556,19 @@ describe("the wizard", () => {
     show("/clusters/cl-a/upgrades");
     await screen.findByText(/Requests are paused/);
     expect((screen.getByRole("button", { name: "Upgrade…" }) as HTMLButtonElement).disabled).toBe(true);
-    // Resumed where the pause is said, on the list and in the wizard.
-    expect(screen.getByRole("button", { name: "Resume applying" })).toBeTruthy();
+    // The way to resume is named, on the list and in the wizard: a link to the Attachment page, where the switch is.
+    expect(screen.getByRole("link", { name: "Resume it on the Attachment tab" }).getAttribute("href")).toBe("/clusters/cl-a/attachment");
     cleanup();
     show("/clusters/cl-a/upgrades/new");
     await screen.findByText(/Requests are paused/);
-    expect(screen.getByRole("button", { name: "Resume applying" })).toBeTruthy();
-    expect(document.body.textContent).not.toContain("Attachment tab");
+    expect(screen.getByRole("link", { name: "Resume it on the Attachment tab" }).getAttribute("href")).toBe("/clusters/cl-a/attachment");
+    expect(screen.queryByRole("button", { name: "Resume applying" })).toBeNull();
+    // A viewer of a paused cluster gets the reason alone.
+    cleanup();
+    me = viewer;
+    show("/clusters/cl-a/upgrades");
+    await screen.findByText(/Your role views only/);
+    expect(screen.queryByRole("link", { name: "Resume it on the Attachment tab" })).toBeNull();
   });
 });
 

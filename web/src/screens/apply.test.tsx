@@ -794,12 +794,18 @@ describe("before applying", () => {
     fireEvent.keyDown(document.body, { key: "a" });
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(screen.queryByRole("heading", { name: "Apply version 4?" })).toBeNull();
-    // Resumed where the pause is said: the setting written with the version read.
-    const resume = screen.getByRole("button", { name: "Resume applying" });
+    // One way to resume: the header switch, on the Attachment page the reason links to; nothing is written here.
+    const resume = screen.getByRole("link", { name: "Resume it on the Attachment tab" });
+    expect(resume.getAttribute("href")).toBe("/clusters/cl-a/attachment");
     expect(resume.parentElement).toBe(why.parentElement);
-    fireEvent.click(resume);
-    await waitFor(() => expect(sent.filter((s) => s.method === "PUT" && s.path === `${api}/clusters/cl-a`)).toHaveLength(1));
-    expect(sent[0]?.body).toMatchObject({ apply: "onRequest" });
+    expect(screen.queryByRole("button", { name: "Resume applying" })).toBeNull();
+    expect(sent).toEqual([]);
+    // A viewer gets the plain reason, no link.
+    cleanup();
+    me = viewer;
+    show("/clusters/cl-a/intent");
+    await screen.findByText("Your role views only: an operator of the cluster applies.");
+    expect(screen.queryByRole("link", { name: "Resume it on the Attachment tab" })).toBeNull();
   });
 
   it("is primary and names the machines when it can be pressed", async () => {

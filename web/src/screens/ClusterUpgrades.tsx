@@ -69,7 +69,7 @@ import { useClusterMachines } from "../ui/clusterMachines";
 import { PageHead } from "../ui/head";
 import { StateBadge } from "../ui/page";
 import { Card, Details } from "../ui/parts";
-import { ResumeApplying } from "../ui/ResumeApplying";
+import { ResumeLink } from "../ui/ManageSwitch";
 import { Who } from "../ui/who";
 import { HeldDelete, HeldPods, HeldWait, HoldHints, WaitingPods, type HeldPick } from "./HeldPods";
 
@@ -100,7 +100,7 @@ function Page({ c }: { c: Cluster }) {
               <span id="up-why" className="fhint">
                 {why}
               </span>
-              <ResumeApplying c={c} />
+              <ResumeLink c={c} />
             </span>
           ) : (
             <Link className="btn primary" to={`/clusters/${c.id}/upgrades/new`}>

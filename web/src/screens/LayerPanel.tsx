@@ -27,7 +27,7 @@ import {
 } from "../api/gen/minosd";
 import type { Cluster, IntentLayer, IntentLayerTarget, IntentRefusedPart, MachineRole } from "../api/gen/minosd.schemas";
 import { blocked, canOperate, failure } from "../lib/applyStart";
-import { ResumeApplying } from "../ui/ResumeApplying";
+import { ResumeLink } from "../ui/ManageSwitch";
 import { plural } from "../lib/format";
 import { labelsText, machineLayer, parseLabels, roleWords, targetWords } from "../lib/layers";
 import { useScreenKey } from "../shell/keys";
@@ -358,7 +358,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
       </p>
       {applyWhy && (
         <p className="no">
-          {applyWhy} {manage && <ResumeApplying c={c} />}
+          {applyWhy} {manage && <ResumeLink c={c} />}
         </p>
       )}
       <div className="acts">

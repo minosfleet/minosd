@@ -79,7 +79,7 @@ export function blocked(c: Cluster, operator: boolean): string {
   if (!operator) {
     return "Your role views only: an operator of the cluster applies.";
   }
-  // A pause is resumed where it is said: ResumeApplying stands beside this reason.
+  // A pause is resumed with the header switch on the Attachment page: ResumeLink stands beside this reason.
   if (c.attachment.mode !== "manage") {
     return "Applying needs Management on: switch it on the Attachment page.";
   }
