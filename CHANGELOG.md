@@ -18,7 +18,8 @@ Each release upgrades in place from the previous one. Every version has
   which was always empty, is gone.
 - The add wizard's and the join token dialog's commands carry no link
   and no token: `minosctl attach --link -` and `--join-token -` ask for
-  them on the terminal and do not show them. The join token dialog asks
+  them on the terminal and do not show them; lines pasted after the
+  value are dropped and answer no question. The join token dialog asks
   for the cluster's files as the add wizard does, and gives a command
   that writes `hub-ca.pem` where you run it. Contexts are placeholders
   until you type them, and the checks "from a terminal" name the
