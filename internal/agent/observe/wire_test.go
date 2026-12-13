@@ -90,7 +90,15 @@ func TestTheHubTakesWhatTheAgentSends(t *testing.T) {
 				key := testKey(t)
 				m := &markers{form: freeText}
 				raw, _ := planted(t, line, src.raw, m)
-				for what, cfg := range map[string][]byte{"as generated": src.raw, "planted": raw} {
+				// Markers in the forms of the named rows come out in clear
+				// as map keys and as a mirror's name: the hub must take
+				// the agent's real "{=...}" paths and names.
+				inForm := map[string][]byte{"as generated": src.raw, "planted": raw}
+				for _, form := range []string{"kernelparam", "registryhost"} {
+					shapedRaw, _ := planted(t, line, src.raw, &markers{form: shaped[form]})
+					inForm["planted, "+form] = shapedRaw
+				}
+				for what, cfg := range inForm {
 					objects, err := ConfigObjects("10.0.0.2", cfg, list, key, true)
 					if err != nil {
 						t.Fatalf("%s: %v", what, err)

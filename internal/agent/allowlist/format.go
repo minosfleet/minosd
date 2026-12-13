@@ -77,13 +77,17 @@ const (
 	// it, a path under /proc/sys or /sys: parts of lower-case letters,
 	// digits, "_", "-" and ":", joined by "." or "/", at most 253
 	// characters, no empty part. It is the form of the keys of the sysctl
-	// and sysfs maps only, never of a value: it leaves no room for a
-	// sentence, a URL, a key=value pair or a PEM block and its base64.
+	// and sysfs maps only, never of a value. It cannot hold a space, upper
+	// case, "=", "@" or "//", so no sentence, URL, key=value pair, PEM block
+	// or its base64; it can hold owner text such as "user:12345" or a
+	// lower-case hex string, which then leaves in clear.
 	FormatKernelParam Format = "kernelparam"
 	// FormatRegistryHost is the name of a registry as Talos takes it: the
 	// first part of an image reference, a host name of FormatHostname with
 	// an optional port, or "*" for every registry. It is the form of the
-	// name of a registry mirror only.
+	// name of a registry mirror only. Like FormatHostname it cannot hold
+	// upper case, "=", "@", "/" or a space; a lower-case label of hex
+	// digits fits, and then leaves in clear.
 	FormatRegistryHost Format = "registryhost"
 	// FormatIP is an IP address written as a string.
 	FormatIP Format = "ip"

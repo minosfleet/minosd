@@ -10,8 +10,7 @@ setting changed without `talosctl`. Every map key and every registry's name
 left as a digest ([0015](0015-allow-list-and-digests.md),
 [0025](0025-agent-observation.md)). A kernel parameter's name is a path the
 kernel defines; a registry mirror's name is the first part of an image
-reference, which already leaves in clear with every image. Talos redacts
-neither, and neither gives power over the cluster.
+reference. Talos redacts neither, and neither gives power over the cluster.
 
 ## Decision
 
@@ -32,7 +31,11 @@ neither, and neither gives power over the cluster.
 ## Consequences
 
 - Changes and Recent changes name the sysctl and the registry.
-- Owner text that fits a form leaves in clear, as a document's name does.
+- Owner text that fits a form leaves in clear, as a document's name does:
+  `user:12345` or a hex string as a sysctl's key, for one.
+- A mirror's host left before only where an image of that registry stands
+  in a field minosd shows (the installer, the kubelet); a private mirror
+  that only workloads use did not leave, and now does.
 - After the hub and the agent are upgraded, each such path shows once as
   removed and added: its form changed, not the cluster.
 - A test pins the named rows; a marker test shows text in these forms

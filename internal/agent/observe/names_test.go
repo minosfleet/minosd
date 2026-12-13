@@ -106,3 +106,43 @@ func TestConfigNamesOnlyForAHubThatTakesThem(t *testing.T) {
 		t.Errorf("the hub that takes names is sent %d fields, the other %d", len(with), len(without))
 	}
 }
+
+// Equal values under two clear names have two digests: a value shown
+// beside one kernel parameter tells nothing of the value beside another.
+// Under keys sent as digests nothing changes.
+func TestEqualValuesUnderClearNamesHaveTheirOwnDigests(t *testing.T) {
+	list, err := allowlist.Load("1.14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := testKey(t)
+	raw := []byte(string(generatedConfig(t, machine.TypeWorker)) +
+		"---\napiVersion: v1alpha1\nkind: SysctlConfig\nparams:\n    net.ipv4.ip_forward: \"1\"\n    vm.overcommit_memory: \"1\"\n")
+	digests := func(names bool) map[[32]byte]int {
+		objects, err := ConfigObjects("10.0.0.2", raw, list, key, names)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[[32]byte]int{}
+		for _, o := range objects {
+			if o.Kind != "config/SysctlConfig" {
+				continue
+			}
+			for _, f := range o.Fields {
+				if strings.HasPrefix(f.Path, "params{") {
+					if f.Value.Kind != KindDigest {
+						t.Fatalf("a kernel parameter's value is %v, want a digest", f.Value.Kind)
+					}
+					out[f.Value.Digest]++
+				}
+			}
+		}
+		return out
+	}
+	if d := digests(true); len(d) != 2 {
+		t.Errorf("two kernel parameters set to one value under clear names have %d distinct digests, want 2", len(d))
+	}
+	if d := digests(false); len(d) != 1 {
+		t.Errorf("under keys sent as digests, two equal values have %d distinct digests, want 1 as before", len(d))
+	}
+}
