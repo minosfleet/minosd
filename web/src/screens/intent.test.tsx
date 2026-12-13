@@ -24,7 +24,15 @@ const cluster = {
   createdAt: now,
   updatedAt: now,
   attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
-  observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 } },
+  observed: {
+    observedAt: now,
+    talosVersions: ["v1.14.5"],
+    kubernetesVersion: "v1.35.1",
+    health: "healthy",
+    machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 },
+    // As the hub counts the reports below: alpha-w-001 has an invalid path.
+    intent: { matches: 2, differs: 0, absent: 0, invalid: 1, notCompared: 0, comparedAt: now },
+  },
 };
 const machine = { id: "mc-2", clusterId: "cl-a", hostname: "alpha-w-001", addresses: [], role: "worker", stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } };
 
@@ -106,7 +114,10 @@ function hub() {
       }
       switch (u.pathname) {
         case `${api}/clusters/cl-a`:
-          return json(200, attachment ? { ...cluster, attachment } : cluster);
+          {
+            const c = declared ? cluster : { ...cluster, observed: { ...cluster.observed, intent: undefined } };
+            return json(200, attachment ? { ...c, attachment } : c);
+          }
         case `${api}/clusters/cl-a/intent`:
           if (readsFail) return json(500, { title: "Internal Server Error", status: 500 });
           return declared ? json(200, declared) : json(404, { title: "Not Found", status: 404, detail: "the cluster has no intent" });
@@ -365,13 +376,6 @@ describe("the Intent tab, past one page", () => {
     expect(container.querySelector("#ip-h .pill")?.textContent).toBe("250");
     expect(container.querySelectorAll(".paths details")).toHaveLength(250);
   });
-
-  it("counts the paths past the first page in Needs attention", async () => {
-    allPaths = Array.from({ length: 250 }, (_, i) => sum(i + 1, `machine.sysctls.k${i + 1}`, { matches: 2, differs: 1 }));
-    hub();
-    show("/clusters/cl-a");
-    expect(await screen.findByText("250 paths differ or are invalid.")).toBeTruthy();
-  });
 });
 
 describe("the edit mode, when a save does not go through", () => {
@@ -469,13 +473,13 @@ describe("leaving the edit mode", () => {
 });
 
 describe("elsewhere in the console", () => {
-  it("puts one band on the overview when a node differs or is invalid, linking to the configuration", async () => {
+  it("puts one band on the overview when a node cannot take the intent, linking to the configuration", async () => {
     hub();
     show("/clusters/cl-a");
     const link = await screen.findByRole("link", { name: "Open the configuration" });
     expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent");
-    expect(screen.getByText("Differs from the intent")).toBeTruthy();
-    expect(screen.getByText("2 paths differ or are invalid.")).toBeTruthy();
+    expect(screen.getByText("Configuration invalid")).toBeTruthy();
+    expect(screen.getByText(/1 node cannot take the cluster's intent/)).toBeTruthy();
   });
 
   it("puts no band of the intent on the overview without an intent", async () => {
@@ -483,6 +487,7 @@ describe("elsewhere in the console", () => {
     hub();
     show("/clusters/cl-a");
     await screen.findByText("Nothing needs attention in the last report.");
+    expect(screen.queryByText("Configuration invalid")).toBeNull();
     expect(screen.queryByText("Differs from the intent")).toBeNull();
   });
 

@@ -4116,6 +4116,11 @@ type ClusterObserved struct {
 	// Health Health of a cluster or of a machine, as last observed.
 	Health HealthStatus `json:"health"`
 
+	// Intent How the machines compare with the cluster's intent, counted by the hub at each read from the
+	// agent's last comparisons: what the cluster's Intent tab shows, in counts. Absent when the
+	// cluster has no intent.
+	Intent *IntentNodeCounts `json:"intent,omitempty"`
+
 	// KubernetesVersion The version of the first control plane's API server.
 	KubernetesVersion *string `json:"kubernetesVersion,omitempty"`
 
@@ -4959,6 +4964,28 @@ type IntentLayerWrite struct {
 
 	// Target Which machines a layer reaches.
 	Target IntentLayerTarget `json:"target"`
+}
+
+// IntentNodeCounts How the machines of a cluster compare with its intent, each counted once by its worst path:
+// invalid before differs before absent before matches. Counts only, never a value or a path.
+type IntentNodeCounts struct {
+	// Absent Some path is absent on the machine, none differs or is invalid.
+	Absent int32 `json:"absent"`
+
+	// ComparedAt When the newest of these comparisons was reported; absent when none is.
+	ComparedAt *time.Time `json:"comparedAt,omitempty"`
+
+	// Differs Some path differs on the machine, none is invalid.
+	Differs int32 `json:"differs"`
+
+	// Invalid The machine cannot take some path of the intent.
+	Invalid int32 `json:"invalid"`
+
+	// Matches Every path of the intent that reaches the machine matches.
+	Matches int32 `json:"matches"`
+
+	// NotCompared No comparison against the current intent yet, or none since the hub refuses the stored intent.
+	NotCompared int32 `json:"notCompared"`
 }
 
 // IntentPathResult The state of one field path the intent names, on one machine.

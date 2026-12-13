@@ -127,6 +127,34 @@ describe("issues", () => {
   });
 });
 
+// The review: a cluster whose intent was invalid on both its machines, or
+// differed, and a fleet overview that said "Nothing needs attention".
+describe("the configuration in Needs attention", () => {
+  const counts = (c: Partial<{ matches: number; differs: number; absent: number; invalid: number; notCompared: number }>) => ({
+    intent: { matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, ...c },
+  });
+  it("raises a healthy cluster whose intent is invalid on its nodes, before warnings and after unhealthy clusters", () => {
+    const issues = fleetIssues([
+      cluster("a", {}, { health: "degraded" }),
+      cluster("q", {}, counts({ invalid: 2, differs: 1 })),
+      cluster("z", {}, { health: "unhealthy" }),
+    ]);
+    expect(issues.map((i) => `${i.cluster.name}:${i.kind}:${i.tone}`)).toEqual(["z:unhealthy:crit", "q:intent:crit", "a:degraded:warn"]);
+    expect(issues[1]?.title).toBe("Configuration invalid");
+    expect(issues[1]?.detail).toBe("the intent cannot be taken on 2 nodes");
+    expect(issues[1]?.to?.path).toBe("/clusters/cl-q/intent");
+  });
+  it("raises a cluster whose nodes differ as a warning", () => {
+    const [i] = issuesOf(cluster("q", {}, counts({ differs: 1, matches: 1 })));
+    expect([i?.kind, i?.tone, i?.title, i?.detail]).toEqual(["intent", "warn", "Differs from the intent", "1 node differs"]);
+  });
+  it("raises nothing where every node matches, none is compared yet, or the cluster is detached", () => {
+    expect(issuesOf(cluster("m", {}, counts({ matches: 2, absent: 1 })))).toEqual([]);
+    expect(issuesOf(cluster("n", {}, counts({ notCompared: 2 })))).toEqual([]);
+    expect(issuesOf(cluster("d", { attachment: { state: "detached", mode: "observe" } }, counts({ invalid: 2 })))).toEqual([]);
+  });
+});
+
 describe("moved fields", () => {
   const at = (p: string) => `the patched configuration fails Talos validation at ${p}`;
   it("names the move from the agent's message on the line that made it, never before", () => {

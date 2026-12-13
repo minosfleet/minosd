@@ -111,6 +111,31 @@ export function issuesOf(c: Cluster): Issue[] {
       commands: ["talosctl version", "kubectl get nodes -o wide"],
     });
   }
+  // The machines against the cluster's intent, as the hub counts them for
+  // every read of the cluster: the fleet's list and the cluster's page say
+  // the same. Health and configuration answer different questions, so a
+  // healthy cluster can still need this.
+  const cfg = o.intent;
+  if (cfg && cfg.invalid > 0) {
+    add({
+      kind: "intent", tone: "crit", title: "Configuration invalid", tag: "config invalid",
+      detail: `the intent cannot be taken on ${plural(cfg.invalid, "node")}`,
+      sentence: `${plural(cfg.invalid, "node")} cannot take the cluster's intent: an apply would be refused there.`,
+      next: "Open the configuration and fix the paths it marks invalid.",
+      to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
+      // No command: the one that would show it prints the whole configuration, secrets included.
+      commands: [],
+    });
+  } else if (cfg && cfg.differs > 0) {
+    add({
+      kind: "intent", tone: "warn", title: "Differs from the intent", tag: "differs from intent",
+      detail: `${plural(cfg.differs, "node")} ${cfg.differs === 1 ? "differs" : "differ"}`,
+      sentence: `${plural(cfg.differs, "node")} ${cfg.differs === 1 ? "differs" : "differ"} from the cluster's intent.`,
+      next: "Open the configuration to see which paths differ.",
+      to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
+      commands: [],
+    });
+  }
   if (o.talosAPIAccessOff) {
     add({
       kind: "talos-access-off", tone: "warn", title: "Talos API access is off", tag: "access off",
@@ -123,11 +148,12 @@ export function issuesOf(c: Cluster): Issue[] {
   return out.sort((a, b) => rank[a.tone] - rank[b.tone]);
 }
 
-/** The issues of a fleet, most severe first, then by cluster name. */
+/** The issues of a fleet, most severe first; of one severity the cluster's health and agent before its configuration; then by cluster name. */
 export function fleetIssues(clusters: Cluster[]): Issue[] {
+  const last = (i: Issue) => (i.kind === "intent" ? 1 : 0);
   return clusters
     .flatMap(issuesOf)
-    .sort((a, b) => rank[a.tone] - rank[b.tone] || a.cluster.name.localeCompare(b.cluster.name));
+    .sort((a, b) => rank[a.tone] - rank[b.tone] || last(a) - last(b) || a.cluster.name.localeCompare(b.cluster.name));
 }
 
 /**

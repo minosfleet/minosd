@@ -87,6 +87,30 @@ model MachineCounts {
   @minValue(0) ready: int32;
 }
 
+/**
+ * How the machines of a cluster compare with its intent, each counted once by its worst path:
+ * invalid before differs before absent before matches. Counts only, never a value or a path.
+ */
+model IntentNodeCounts {
+  /** Every path of the intent that reaches the machine matches. */
+  @minValue(0) matches: int32;
+
+  /** Some path differs on the machine, none is invalid. */
+  @minValue(0) differs: int32;
+
+  /** Some path is absent on the machine, none differs or is invalid. */
+  @minValue(0) absent: int32;
+
+  /** The machine cannot take some path of the intent. */
+  @minValue(0) invalid: int32;
+
+  /** No comparison against the current intent yet, or none since the hub refuses the stored intent. */
+  @minValue(0) notCompared: int32;
+
+  /** When the newest of these comparisons was reported; absent when none is. */
+  comparedAt?: utcDateTime;
+}
+
 /** A summary of what the agent last reported. A cache: it is rebuilt from the cluster. */
 model ClusterObserved {
   observedAt: utcDateTime;
@@ -114,6 +138,13 @@ model ClusterObserved {
    * is no longer renewed and stops working within hours. Absent otherwise.
    */
   talosAPIAccessOff?: boolean;
+
+  /**
+   * How the machines compare with the cluster's intent, counted by the hub at each read from the
+   * agent's last comparisons: what the cluster's Intent tab shows, in counts. Absent when the
+   * cluster has no intent.
+   */
+  intent?: IntentNodeCounts;
 }
 
 /** A cluster known to the hub: what the owner wrote, the attachment, and the observed view. */

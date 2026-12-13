@@ -141,3 +141,19 @@ func (s *Server) checkReport(in *server.ClusterIntent, machineID, tag string, en
 	}
 	return intent.CheckSetReport(sources, machineID, tag, entries)
 }
+
+// withIntentCounts sets observed.intent as the hub does: the cluster's
+// machines counted by their worst path against the current intent.
+func (s *Server) withIntentCounts(c *server.Cluster) {
+	if c.Observed == nil {
+		return
+	}
+	if _, ok := s.intents[c.Id]; !ok {
+		return
+	}
+	var reports []server.IntentReport
+	for _, m := range s.clusterMachines(c.Id) {
+		reports = append(reports, s.reportOf(m))
+	}
+	c.Observed.Intent = intent.NodeCounts(reports)
+}

@@ -541,3 +541,52 @@ func (s *Server) GetMachineIntentReport(ctx context.Context, req server.GetMachi
 	}
 	return server.GetMachineIntentReport200JSONResponse(r), nil
 }
+
+// withIntentCounts sets observed.intent on each cluster that has a view:
+// its machines counted by their worst path against the current intent, as
+// the Intent tab counts them, so that a list of clusters says what the
+// cluster's own page says. Read in a transaction of its own for the
+// clusters given (a page, or one), and judged outside it.
+func (s *Server) withIntentCounts(ctx context.Context, clusters []server.Cluster) error {
+	type got struct {
+		cur      *intent.Current
+		kept     map[string]*server.IntentReport
+		machines []server.Machine
+	}
+	read := make([]got, len(clusters))
+	err := s.store.Read(ctx, func(q store.Queries) error {
+		for i, c := range clusters {
+			if c.Observed == nil {
+				continue
+			}
+			cur, kept, err := clusterReports(ctx, q, c.Id)
+			if err != nil || cur == nil {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			machines, err := clusterMachines(ctx, q, c.Id)
+			if err != nil {
+				return err
+			}
+			read[i] = got{cur: cur, kept: kept, machines: machines}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for i, g := range read {
+		if g.cur == nil {
+			continue
+		}
+		judge(g.cur)
+		reports := make([]server.IntentReport, 0, len(g.machines))
+		for _, m := range g.machines {
+			reports = append(reports, intent.ReportOf(m, g.cur, g.kept[m.Id]))
+		}
+		clusters[i].Observed.Intent = intent.NodeCounts(reports)
+	}
+	return nil
+}

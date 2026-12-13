@@ -19,7 +19,6 @@ import { Known, KnownStatus, Status } from "../ui/bits";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { kubernetesVersions } from "../ui/clusterCells";
 import { useClusterMachines } from "../ui/clusterMachines";
-import { useIntentPaths } from "../ui/intent";
 import { NOT_OBSERVED } from "../ui/observed";
 import { Alert, Card, Details } from "../ui/parts";
 import { Cmds, Host, rowTone, TERMINAL, TERMINAL_SUB } from "../ui/cluster";
@@ -42,10 +41,8 @@ function Summary({ c }: { c: Cluster }) {
   const now = useNow();
   const health = useQuery(getGetClusterHealthQueryOptions(c.id));
   const all = useClusterMachines(c.id, Boolean(c.observed));
-  // Paths of the intent where a node differs or cannot take it.
-  const intent = useIntentPaths(c.id, ["differs", "invalid"]);
   const components = useQuery(getGetClusterComponentsQueryOptions(c.id));
-  const issues = [...issuesOf(c), ...mixedIssue(c, components.data), ...intentIssue(c, intent.data?.items.length ?? 0)];
+  const issues = [...issuesOf(c), ...mixedIssue(c, components.data)];
   const hostname = (id: string | undefined) => (id ? (all.hostnames.get(id) ?? id) : "the cluster");
   // What the agent reported is grey, as last known, unless the cluster is connected.
   const known = lastKnown(c.attachment.state, health.data?.observedAt ?? c.attachment.lastSeenAt, now);
@@ -54,7 +51,7 @@ function Summary({ c }: { c: Cluster }) {
   // rows push the cards under it down, and the machines' hostnames widen the
   // conditions and the etcd members. The machines are not read for a cluster
   // never observed.
-  if (intent.isPending || components.isPending || health.isPending || (o && !all.settled)) {
+  if (components.isPending || health.isPending || (o && !all.settled)) {
     return null;
   }
   const files = loadFiles(c.id);
@@ -546,24 +543,3 @@ function mixedIssue(c: Cluster, data: ClusterComponents | undefined): Issue[] {
   ];
 }
 
-/** One band when a node of the cluster differs from its intent or cannot take it; none for a cluster that is detached or waits for its agent. */
-function intentIssue(c: Cluster, paths: number): Issue[] {
-  if (!paths || c.attachment.state === "detached" || c.attachment.state === "pending") {
-    return [];
-  }
-  return [
-    {
-      kind: "intent",
-      tone: "warn",
-      cluster: c,
-      title: "Differs from the intent",
-      tag: "differs from intent",
-      detail: `${paths} ${paths === 1 ? "path" : "paths"}`,
-      sentence: `${paths} ${paths === 1 ? "path differs or is" : "paths differ or are"} invalid.`,
-      next: "",
-      to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
-      // No command: the one that would show it prints the whole configuration, secrets included.
-      commands: [],
-    },
-  ];
-}
