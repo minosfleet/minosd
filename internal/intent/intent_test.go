@@ -227,7 +227,6 @@ func TestTheOwnersTextIsKept(t *testing.T) {
 		{"a file with a password", "machine:\n  files:\n    - content: password=hunter2\n      path: /var/x\n      op: create\n", "v1alpha1 machine.files"},
 		{"an environment with a password-named variable", "machine:\n  env:\n    DB_PASSWORD: hunter2\n", "v1alpha1 machine.env.DB_PASSWORD"},
 		{"an inline manifest with a Secret", "cluster:\n  inlineManifests:\n    - name: s\n      contents: \"apiVersion: v1\\nkind: Secret\\nmetadata: {name: s}\\nstringData: {password: hunter2}\"\n", "v1alpha1 cluster.inlineManifests"},
-		{"a CRI fragment with registry auth", "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n  [plugins.\"io.containerd.cri.v1.images\".registry.configs.\"r.example\".auth]\n    username = \"u\"\n    password = \"hunter2\"\n  [plugins.\"io.containerd.cri.v1.images\"]\n    discard_unpacked_layers = false\n", "CRICustomizationConfig/spegel content"},
 		{"a certificate", "machine:\n  files:\n    - content: |\n" + indent(cert, "        ") + "      path: /var/ca.crt\n      op: create\n", "v1alpha1 machine.files"},
 		{"a certificate in base64", "machine:\n  kubelet:\n    image: " + base64.StdEncoding.EncodeToString([]byte(cert)) + "\n", "v1alpha1 machine.kubelet.image"},
 		{"a certificate in a comment", "# " + strings.ReplaceAll(strings.TrimSpace(cert), "\n", "\n# ") + "\nmachine:\n  kubelet:\n    image: a\n", "v1alpha1 machine.kubelet.image"},

@@ -8038,12 +8038,15 @@ components:
         tokens, the bootstrap token, service-account and encryption keys, a registry's password, auth and
         identity token, a registry client's key, a WireGuard key, a disk passphrase, and whatever else the
         Talos version the hub is built with redacts), also when the text leaves it empty; a document that
-        exists to carry a secret (RegistryAuthConfig, RegistryTLSConfig), whatever it holds; and a private
-        key anywhere in the text, comments included: a PEM block of any type but a certificate, a
+        exists to carry a secret (RegistryAuthConfig, RegistryTLSConfig), whatever it holds; a CRI
+        fragment's content that names a registry credential (a key auth, password, identitytoken,
+        identity_token, token, registrytoken or Authorization at any depth, in any case, or a headers
+        table under a registry; where the content is not TOML, such a word written as a key); and a
+        private key anywhere in the text, comments included: a PEM block of any type but a certificate, a
         certificate request, a revocation list, a public key or a signature, a PEM header the hub cannot
         read to its end, the base64 of either, or a binary scalar. Everything else the owner writes,
         free-form fields included (files, environments, manifests and their headers, pods, extension
-        service configuration, untyped configuration objects, a CRI fragment), is the owner's text: the
+        service configuration, untyped configuration objects, any other CRI fragment), is the owner's text: the
         hub stores it as written and gives it back only to operators and admins of the cluster. A viewer
         reads the intent without its text and its digest; the paths and the comparison's states are read
         by every viewer of the cluster, and a path names the keys and document names the owner wrote
