@@ -81,7 +81,7 @@ func (s *Server) enrol(ctx context.Context, token string, csr []byte, remote str
 				return err
 			}
 			next := pki.AgentIdentity{ClusterID: t.ClusterID, Binding: pki.NewBinding()}
-			// H5: attaching again replaces the binding. Whether or not
+			// Attaching again replaces the binding. Whether or not
 			// there was one, the cluster has none that is not revoked
 			// after this.
 			if _, err := q.RevokeLinkBindings(ctx, t.ClusterID, store.Micros(now)); err != nil {
