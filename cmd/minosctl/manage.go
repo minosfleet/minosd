@@ -161,7 +161,11 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		failed(stderr, flagName+": "+err.Error(), "The console shows the images of the hub's release")
 		return 2
 	}
-	if t := trust.unused(image, offImage); t != "" {
+	if err := trust.check(); err != nil {
+		failed(stderr, err.Error(), "")
+		return 2
+	}
+	if t := trust.unused(image, offImage); on && t != "" {
 		failed(stderr, "--trust-agent-image "+t+" is none of the images given: an image you vouch for must be exactly the one you give", "")
 		return 2
 	}
@@ -179,7 +183,8 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	// pasted from the hub's console, and the hub chose the image.
 	trusted := trust.of(image)
 	if !on {
-		// One image: vouched for or not, as before the flag could repeat.
+		// One image: an image vouched for that is not it is refused by
+		// checkModeImage, with what to do, before the cluster is read.
 		trusted = trust.one()
 	}
 	imageSays, err := checkModeImage(ctx, on, image, trusted, version)
@@ -257,22 +262,30 @@ func runManage(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	if on {
-		done(stdout, manageOnDone(clusterID, access.Kubeconfig, access.KubeContext, offImage))
+		manageOnBack(stdout, clusterID, access.Kubeconfig, access.KubeContext, offImage, trust.of(offImage) != "")
+		done(stdout, fmt.Sprintf("The agent of %s is in the manage mode", clusterID))
 		return 0
 	}
 	done(stdout, fmt.Sprintf("The agent of %s is in the observe mode: minosd cannot change the cluster", clusterID))
 	return 0
 }
 
-// manageOnDone is what manage on says when it is done: the way back as a
-// command to run, with the observe image when it was given.
-func manageOnDone(clusterID, kubeconfig, kubeContext, offImage string) string {
-	back, where := "OBSERVE-IMAGE@sha256:DIGEST", ", with the observe image of the hub's release (the console shows it)"
+// manageOnBack prints the way back after manage on: minosctl manage off
+// as a command on a line of its own, with the observe image when it was
+// given, and what that command needs.
+func manageOnBack(w io.Writer, clusterID, kubeconfig, kubeContext, offImage string, vouched bool) {
+	image, note := "OBSERVE-IMAGE@sha256:DIGEST", "OBSERVE-IMAGE is the observe image of the hub's release; the console shows it. "
 	if offImage != "" {
-		back, where = attach.ShellQuote(offImage), ""
+		image, note = attach.ShellQuote(offImage), ""
 	}
-	return fmt.Sprintf("The agent of %s is in the manage mode. The way back, also without the hub: minosctl manage off --cluster-id %s --kubeconfig %s --kube-context %s --agent-image %s%s",
-		clusterID, clusterID, attach.ShellQuote(kubeconfig), attach.ShellQuote(kubeContext), back, where)
+	if vouched {
+		note = "For your own build of the observe image, type --trust-agent-image naming it too. "
+	}
+	fmt.Fprintf(w, "The way back, also without the hub (it reads the observe image's signature from its registry):\n  minosctl manage off --cluster-id %s --kubeconfig %s --kube-context %s --agent-image %s\n%s",
+		clusterID, attach.ShellQuote(kubeconfig), attach.ShellQuote(kubeContext), image, note)
+	if note != "" {
+		fmt.Fprintln(w)
+	}
 }
 
 // writeManageOff writes manage-off.yaml into a new directory of the

@@ -62,8 +62,8 @@ minosctl manage off --cluster-id ID --kubeconfig FILE --kube-context NAME \
 
 Both print a plan and ask first (`--yes` skips it, `--dry-run` stops). The console shows both images.
 Each takes only minosd's signed release image of its mode and
-minosctl's version, or yours, named with `--trust-agent-image`, which the
-console never gives (twice on `manage on`, for both images). Both wait
+minosctl's version, or yours, by `--trust-agent-image`, which the
+console never gives (twice on `manage on`). Both wait
 up to five minutes for the agent's rollout.
 
 `on` creates six objects named `minosd-agent-manage`, then runs the
@@ -81,7 +81,8 @@ the agent uses them only as this page says is held by its code, not by
 the cluster.
 
 **Taking it back.** `minosctl manage off` deletes the six objects, runs
-the observe image and checks that the rights are gone. It needs no hub.
+the observe image and checks that the rights are gone. It needs no hub,
+only the image's registry or `--trust-agent-image`.
 By hand it is one command, with the `manage-off.yaml` that `minosctl
 manage on --agent-image` (the console's) or `attach
 --agent-manage-image` writes; else see [the four

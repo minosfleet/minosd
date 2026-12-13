@@ -385,6 +385,9 @@ func runAttach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err := ask.check(); err != nil {
 		return fail(2, err, "")
 	}
+	if err := trustImage.check(); err != nil {
+		return fail(2, err, "")
+	}
 	byLink := set["link"] || set["link-file"]
 	if byLink {
 		if set["link"] && set["link-file"] {

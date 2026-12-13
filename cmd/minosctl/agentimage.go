@@ -167,16 +167,28 @@ type trustFlag struct {
 func (f *trustFlag) String() string { return strings.Join(f.images, ",") }
 
 func (f *trustFlag) Set(v string) error {
-	if len(f.images) == f.max {
+	// Checked after the flags are read (check), so that a refusal is one
+	// line and not the whole help. An empty value is no image.
+	if v != "" {
+		f.images = append(f.images, v)
+	}
+	return nil
+}
+
+// check refuses more images than the command takes, and an image of no
+// form a registry takes.
+func (f *trustFlag) check() error {
+	if len(f.images) > f.max {
 		if f.max == 1 {
-			return errors.New("given more than once: this command puts one agent image into the cluster")
+			return errors.New("--trust-agent-image is given more than once: this command puts one agent image into the cluster")
 		}
-		return fmt.Errorf("given more than %d times: this command puts at most %d agent images into the cluster", f.max, f.max)
+		return fmt.Errorf("--trust-agent-image is given more than %d times: this command puts at most %d agent images into the cluster", f.max, f.max)
 	}
-	if err := attach.ValidAgentImage(v); err != nil {
-		return err
+	for _, t := range f.images {
+		if err := attach.ValidAgentImage(t); err != nil {
+			return fmt.Errorf("--trust-agent-image: %w", err)
+		}
 	}
-	f.images = append(f.images, v)
 	return nil
 }
 
