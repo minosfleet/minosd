@@ -523,6 +523,7 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 		t.Errorf("talosctl health after the request: %v", err)
 	}
 	ready("after the request")
+	scenReadyAgrees(t, r, base, plan.Facts)
 	if out := mustKubectl(t, a, nil, "get", "nodes", "-o", "jsonpath={.items[*].spec.unschedulable}"); strings.Contains(string(out), "true") {
 		t.Errorf("a node is still cordoned after the request: %s", out)
 	}
@@ -541,6 +542,106 @@ func e2eScenTalos(t *testing.T, r *e2eScenTalosRun) {
 		}
 	}
 	done = true
+}
+
+// scenReadyAgreeWithin is how long the hub may show a machine not ready
+// that Talos itself says is ready: two of the agent's snapshot periods
+// and room for the read.
+const scenReadyAgreeWithin = 150 * time.Second
+
+// scenReadyAgrees reads, every 10 s, whether each machine is ready as
+// Talos says it (its MachineStatus) and as the hub shows it, and fails
+// when the hub shows a machine not ready that Talos has said is ready
+// for longer than scenReadyAgreeWithin. Seen in a hand test: for 5 to 8
+// minutes after a Talos upgrade the hub showed 1 of 5 machines ready of
+// a whole cluster.
+func scenReadyAgrees(t *testing.T, r *e2eScenTalosRun, base string, facts *Facts) {
+	t.Helper()
+	ctx := context.Background()
+	var all []string
+	for _, n := range facts.Nodes {
+		all = append(all, n.Address)
+	}
+	type status struct {
+		Node string `json:"node"`
+		Spec struct {
+			Status struct {
+				Ready           bool `json:"ready"`
+				UnmetConditions []struct {
+					Name   string `json:"name"`
+					Reason string `json:"reason"`
+				} `json:"unmetConditions"`
+			} `json:"status"`
+		} `json:"spec"`
+	}
+	began := time.Now()
+	talosSince := map[string]time.Time{} // when Talos was first read ready, while the hub lagged
+	for {
+		out, err := r.a.talosctl(ctx, all, "get", "machinestatus", "-o", "json")
+		talos := map[string]status{}
+		if err == nil {
+			dec := json.NewDecoder(strings.NewReader(string(out)))
+			for {
+				var s status
+				if dec.Decode(&s) != nil {
+					break
+				}
+				talos[s.Node] = s
+			}
+		}
+		var page client.MachinePage
+		var health client.ClusterHealth
+		hubOK := r.hub.call(http.MethodGet, base+"/machines", nil, nil, &page) == http.StatusOK &&
+			r.hub.call(http.MethodGet, base+"/health", nil, nil, &health) == http.StatusOK
+		var lag, late []string
+		if hubOK {
+			for _, m := range page.Items {
+				addr := ""
+				if len(m.Addresses) > 0 {
+					addr = m.Addresses[0]
+				}
+				s, read := talos[addr]
+				if !read || !s.Spec.Status.Ready || m.Ready {
+					delete(talosSince, addr)
+					continue
+				}
+				if _, ok := talosSince[addr]; !ok {
+					talosSince[addr] = time.Now()
+				}
+				var conds []string
+				for _, c := range health.Conditions {
+					if c.MachineId != nil && *c.MachineId == m.Id && c.Status != client.ConditionStatusTrue {
+						conds = append(conds, c.Type+"="+string(c.Status))
+					}
+				}
+				d := fmt.Sprintf("%s (%s): Talos ready for %s, the hub shows it not ready, conditions %v",
+					m.Hostname, addr, time.Since(talosSince[addr]).Round(time.Second), conds)
+				lag = append(lag, d)
+				if time.Since(talosSince[addr]) > scenReadyAgreeWithin {
+					late = append(late, d)
+				}
+			}
+		}
+		if hubOK && err == nil && len(lag) == 0 && len(talos) == len(all) {
+			t.Logf("the hub shows every machine as ready as Talos says it, %s after the request was read done", time.Since(began).Round(time.Second))
+			return
+		}
+		for _, d := range lag {
+			t.Logf("+%s: %s", time.Since(began).Round(time.Second), d)
+		}
+		if len(late) > 0 {
+			for _, d := range late {
+				t.Errorf("the hub lags behind Talos on a machine's readiness by more than %s: %s", scenReadyAgreeWithin, d)
+			}
+			t.Logf("The agent's log:\n%s", r.agentLog())
+			return
+		}
+		if time.Since(began) > 10*time.Minute {
+			t.Errorf("Talos and the hub could not both be read within 10 minutes after the request (talosctl: %v, hub: %t)", err, hubOK)
+			return
+		}
+		time.Sleep(10 * time.Second)
+	}
 }
 
 // scenUpgradeLines are the upgrade lines of every agent pod's log.
