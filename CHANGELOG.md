@@ -63,9 +63,9 @@ Each release upgrades in place from the previous one. Every version has
   "Canceled"; the agent's log says why.
 - The Management switch in a cluster's header says only what the cluster
   says: opening its panel no longer shows "switching" before anything
-  ran. A paused cluster's switch moves towards on, and Resume applying
-  stands beside every "Applying is paused" and "Requests are paused"
-  reason, instead of pointing to the Attachment tab.
+  ran. A paused cluster's switch moves towards on: it is the one way to
+  resume, and every "Applying is paused" or "Requests are paused" reason
+  links an operator to the Attachment tab, where it is.
 - The attach wizard: the Talos version is chosen before the cluster is
   added and then shown in the step's summary; the panels are as tall as
   what they hold, with no empty block above their buttons; "Without

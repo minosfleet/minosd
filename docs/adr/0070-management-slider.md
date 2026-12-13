@@ -37,4 +37,4 @@ segment, and one slider for both.
   placeholder minosctl refuses.
 
 Later: [0151](0151-the-slider-says-what-the-cluster-says.md) (no "switching…";
-a paused slider moves towards on; resume beside each paused reason).
+a paused slider moves towards on and is the one way to resume).
