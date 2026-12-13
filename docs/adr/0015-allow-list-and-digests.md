@@ -34,4 +34,5 @@ came out untouched, and `clusterID` is not treated as secret.
 Later: the list is generated from the machinery's types
 ([0018](0018-allow-list-from-machinery-types.md)); intent states per path
 ([0057](0057-cluster-intent.md)); DNS-form host names in clear
-([0094](0094-member-host-names-in-clear.md)).
+([0094](0094-member-host-names-in-clear.md)); kernel parameter names and
+registry hosts in clear ([0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md)).
