@@ -440,6 +440,12 @@ var directives = map[string]bool{
 func (w *walker) scalar(n *yaml.Node, segs []seg) {
 	if n.Tag == "!!binary" || hasPrivateKey(n.Value) {
 		w.c.refuse(n.Line, render(segs), ReasonKeyMaterial)
+		return
+	}
+	// A CRI fragment is containerd's configuration: registry credentials
+	// in it are a cluster secret (P3), refused like a secret field.
+	if w.kind == criFragmentKind && len(segs) == 1 && segs[0].name == "content" && CRIFragmentHoldsCredentials(n.Value) {
+		w.c.refuse(n.Line, render(segs), ReasonSecretField)
 	}
 }
 

@@ -36,3 +36,8 @@ keys.
   both lines: such fields are stored and compared, not applied, until each
   is tried on a stand. A CRI fragment is applied only when every key is on
   the reviewed list of [0099](0099-cri-fragment-keys.md).
+
+Later: 2026-12-13, a CRI fragment that names a registry credential (the
+keys of the contract, or a registry's `headers` table) is refused as a
+secret field, as `RegistryAuthConfig` is. Other fragments stay owner
+text.

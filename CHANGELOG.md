@@ -7,6 +7,13 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
+  registry credential is refused as a secret field: a key `auth`,
+  `password`, `identitytoken`, `identity_token`, `token`, `registrytoken`
+  or `Authorization` at any depth, in any case, or a `headers` table under
+  a registry; where the fragment is not TOML, such a word written as a
+  key. The refusal names the path, never the value.
+
 - A cluster whose control planes all have Talos API access from
   Kubernetes switched off is shown in Needs attention: the agent's Talos
   credential is no longer renewed and stops within hours. The cluster's
@@ -170,6 +177,14 @@ Each release upgrades in place from the previous one. Every version has
   identity stays (a detach that did not finish), and says how to go on.
 
 ### Upgrade notes
+
+- An intent saved earlier with registry credentials in a CRI fragment, or
+  with any `headers` table under a registry (credential or not), is
+  refused now: it goes to no agent and stands behind no report until it
+  is saved again without them. Its earlier versions (the hub keeps 100)
+  still hold the text in the hub's database and its backups: change
+  those credentials at the registry. Put the new ones in a
+  `RegistryAuthConfig` with `talosctl`.
 
 Update the agent before a Kubernetes minor upgrade on several control
 planes: an older agent keeps the old order.
