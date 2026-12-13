@@ -546,7 +546,9 @@ func (s *Server) GetMachineIntentReport(ctx context.Context, req server.GetMachi
 // its machines counted by their worst path against the current intent, as
 // the Intent tab counts them, so that a list of clusters says what the
 // cluster's own page says. Read in a transaction of its own for the
-// clusters given (a page, or one), and judged outside it.
+// clusters given (a page, or one), and judged outside it. A cluster whose
+// intent or reports cannot be read is left without counts and logged: the
+// read of the clusters never fails for one cluster's intent.
 func (s *Server) withIntentCounts(ctx context.Context, clusters []server.Cluster) error {
 	type got struct {
 		cur      *intent.Current
@@ -560,22 +562,25 @@ func (s *Server) withIntentCounts(ctx context.Context, clusters []server.Cluster
 				continue
 			}
 			cur, kept, err := clusterReports(ctx, q, c.Id)
-			if err != nil || cur == nil {
-				if err != nil {
-					return err
-				}
+			if err != nil {
+				s.log.WarnContext(ctx, "the intent counts of a cluster could not be read", "cluster", c.Id, "error", err.Error())
+				continue
+			}
+			if cur == nil {
 				continue
 			}
 			machines, err := clusterMachines(ctx, q, c.Id)
 			if err != nil {
-				return err
+				s.log.WarnContext(ctx, "the intent counts of a cluster could not be read", "cluster", c.Id, "error", err.Error())
+				continue
 			}
 			read[i] = got{cur: cur, kept: kept, machines: machines}
 		}
 		return nil
 	})
 	if err != nil {
-		return err
+		s.log.WarnContext(ctx, "the intent counts could not be read", "error", err.Error())
+		return nil
 	}
 	for i, g := range read {
 		if g.cur == nil {

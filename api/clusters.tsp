@@ -89,7 +89,8 @@ model MachineCounts {
 
 /**
  * How the machines of a cluster compare with its intent, each counted once by its worst path:
- * invalid before differs before absent before matches. Counts only, never a value or a path.
+ * invalid before differs before absent before matches. A machine no path of the intent reaches
+ * is in no count. Counts only, never a value or a path.
  */
 model IntentNodeCounts {
   /** Every path of the intent that reaches the machine matches. */

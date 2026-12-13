@@ -4967,7 +4967,8 @@ type IntentLayerWrite struct {
 }
 
 // IntentNodeCounts How the machines of a cluster compare with its intent, each counted once by its worst path:
-// invalid before differs before absent before matches. Counts only, never a value or a path.
+// invalid before differs before absent before matches. A machine no path of the intent reaches
+// is in no count. Counts only, never a value or a path.
 type IntentNodeCounts struct {
 	// Absent Some path is absent on the machine, none differs or is invalid.
 	Absent int32 `json:"absent"`
