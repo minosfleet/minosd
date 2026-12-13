@@ -385,6 +385,11 @@ type Agent struct {
 	renewWait  time.Duration
 	backoff    time.Duration
 	busy       time.Duration
+	// failingSince is when the first of the failures tried again since the
+	// hub last took a snapshot (or an enrolment) happened; failures counts
+	// them (retrying).
+	failingSince time.Time
+	failures     int
 
 	// status is read by other goroutines; statusAt is when it was logged.
 	mu       sync.Mutex
@@ -457,6 +462,39 @@ func (a *Agent) say(level slog.Level, state, why string, attrs ...any) {
 		msg += ": " + why
 	}
 	a.log.Log(context.Background(), level, msg, append([]any{"state", state}, attrs...)...)
+}
+
+// retrying says a failure that is tried again after wait, and returns
+// wait. Unlike say, every try is logged: an owner reading the agent's log
+// during an outage sees that it keeps trying, since when, and when next.
+// The back-off bounds how often (at most one line per BackoffMax once it
+// has grown).
+func (a *Agent) retrying(state, why string, wait time.Duration, attrs ...any) time.Duration {
+	now := a.now()
+	if a.failures == 0 {
+		a.failingSince = now
+	}
+	a.failures++
+	a.mu.Lock()
+	a.status.State, a.status.Why = state, why
+	a.statusAt = now
+	a.mu.Unlock()
+	a.log.Warn("agent: "+state+": "+why, append([]any{"state", state,
+		"failingSince", a.failingSince.UTC().Format(time.RFC3339), "tries", a.failures,
+		"nextTryIn", wait.Round(time.Second).String()}, attrs...)...)
+	return wait
+}
+
+// reached ends what retrying counts, saying once how long it lasted: what
+// failed is done now (the hub took a snapshot, or an enrolment).
+func (a *Agent) reached(what string) {
+	if a.failures == 0 {
+		return
+	}
+	a.log.Info("agent: "+what+" again after failures that were tried again",
+		"failingSince", a.failingSince.UTC().Format(time.RFC3339), "tries", a.failures,
+		"after", a.now().Sub(a.failingSince).Round(time.Second).String())
+	a.failures, a.failingSince = 0, time.Time{}
 }
 
 // name returns a random name in the form the link takes for a stream and a
@@ -758,6 +796,7 @@ func (a *Agent) enrol(ctx context.Context) time.Duration {
 		a.newStream()
 		a.binding = a.cfg.Link.Binding()
 		a.backoff = 0
+		a.reached("enrolled")
 		a.log.Info("agent: enrolled with the join token; the new identity is kept in the agent's Secret")
 		return 0
 	case errors.Is(err, linkclient.ErrJoinRefused), errors.Is(err, linkclient.ErrJoinTokenForm):
@@ -776,8 +815,7 @@ func (a *Agent) enrol(ctx context.Context) time.Duration {
 		a.say(slog.LevelError, StateStopped, a.stopped, "hint", stoppedHint)
 		return a.cfg.StoppedPoll
 	}
-	a.say(slog.LevelWarn, StateEnrolling, "the enrolment failed; trying again", "error", err.Error(), "hint", enrolHint(err))
-	return a.fail()
+	return a.retrying(StateEnrolling, "the enrolment failed; trying again", a.fail(), "error", err.Error(), "hint", enrolHint(err))
 }
 
 // enrolHint is hint for an enrolment. The hub refuses the request of an
@@ -929,8 +967,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 		if errors.Is(err, linkclient.ErrNoIdentity) {
 			a.identity = false
 		}
-		a.say(slog.LevelWarn, StateConnecting, "no session with the hub; trying again", "error", err.Error(), "hint", hint(err))
-		return a.fail()
+		return a.retrying(StateConnecting, "no session with the hub; trying again", a.fail(), "error", err.Error(), "hint", hint(err))
 	}
 	a.busy = 0
 	// A4: a position the hub tells is held against what this agent sent,
@@ -1094,6 +1131,7 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 		chunks := len(a.pending.Chunks)
 		machines := machinesOf(a.pending)
 		a.pending, a.again, a.backoff = nil, 0, 0
+		a.reached("the hub took a snapshot")
 		a.mu.Lock()
 		a.status.Published++
 		a.mu.Unlock()
@@ -1172,8 +1210,7 @@ func (a *Agent) snapshot(ctx context.Context) time.Duration {
 	}
 	// The hub could not answer, or the network failed: the chunk whose
 	// answer did not come is sent again (A3).
-	a.say(slog.LevelWarn, StateReporting, "a snapshot was not taken; sending again", "error", err.Error(), "hint", hint(err))
-	return a.fail()
+	return a.retrying(StateReporting, "a snapshot was not taken; sending again", a.fail(), "error", err.Error(), "hint", hint(err))
 }
 
 // Goodbye is said once, when the process ends while it holds the Lease: if
