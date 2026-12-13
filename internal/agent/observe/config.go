@@ -120,21 +120,26 @@ func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, 
 			return nil, errors.New("observe: the redacted configuration has its documents in another order; nothing of it is sent")
 		}
 		objectKind := ConfigKindPrefix + docKind
-		p.boundName = p.clearName(docKind, before[i])
 
-		// What each field held before the redaction, to compare with only.
+		// What each field held before the redaction, to compare with only,
+		// and the document's name.
 		original := map[string][]byte{}
+		docName := ""
 		err := allowlist.WalkValue(reflect.ValueOf(before[i]), func(l allowlist.ValueLeaf) {
 			c, err := allowlist.Canonical(l.Shape, l.Value)
 			if err != nil {
 				c = nil
 			}
 			original[rawPath(l.Steps)] = c
+			if l.Template == "name" && l.Shape == allowlist.ShapeString && docKind != allowlist.LegacyKind {
+				docName = l.Value.String()
+			}
 		})
 		if err != nil {
 			return nil, errors.New("observe: a document of the configuration cannot be walked; nothing of it is sent")
 		}
 
+		p.boundName = p.clearName(docKind, docName)
 		obj := Object{Machine: machine, Kind: objectKind}
 		seen := map[string]bool{}
 		err = allowlist.WalkValue(reflect.ValueOf(doc), func(l allowlist.ValueLeaf) {
@@ -196,16 +201,15 @@ func (p *configPipeline) allowListed(objectKind, docKind string, l allowlist.Val
 
 // clearName is the document's name when it leaves in clear in a form that
 // only a hub that says so takes (a registry mirror's host), else "".
-func (p *configPipeline) clearName(docKind string, doc any) string {
-	nd, ok := doc.(interface{ Name() string })
-	if !ok || !p.names {
+func (p *configPipeline) clearName(docKind, name string) string {
+	if !p.names || name == "" {
 		return ""
 	}
 	e, ok := p.list.Lookup(docKind, "name")
-	if !ok || e.Class != allowlist.Clear || !allowlist.HubMustTake(e.Format) || !allowlist.HasForm(e.Format, nd.Name()) {
+	if !ok || e.Class != allowlist.Clear || !allowlist.HubMustTake(e.Format) || !allowlist.HasForm(e.Format, name) {
 		return ""
 	}
-	return nd.Name()
+	return name
 }
 
 // digestTemplate is the template a value's digest is keyed on: the leaf's
