@@ -130,6 +130,9 @@ func (a *Access) readRollout(ctx context.Context) (*rollout, error) {
 					Name string `json:"name"`
 				} `json:"ownerReferences"`
 			} `json:"metadata"`
+			Status struct {
+				Phase string `json:"phase"`
+			} `json:"status"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(out, &l); err != nil {
@@ -152,6 +155,13 @@ func (a *Access) readRollout(ctx context.Context) (*rollout, error) {
 	r.noCurrent = r.current == ""
 	for _, it := range l.Items {
 		if it.Kind != "Pod" {
+			continue
+		}
+		// A pod that has ended runs no code of any mode: one of an older
+		// template stays Completed after a clean shutdown of its node
+		// (a reboot, an upgrade) until it is deleted, and is not left.
+		// A pod being deleted still runs until it is gone, and is.
+		if it.Status.Phase == "Succeeded" || it.Status.Phase == "Failed" {
 			continue
 		}
 		for _, o := range it.Metadata.OwnerReferences {

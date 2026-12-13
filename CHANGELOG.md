@@ -49,6 +49,10 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Fixes
 
+- `minosctl attach`, `manage on` and `manage off` no longer wait for an
+  agent pod of an older template that has ended: after a reboot or an
+  upgrade such pods stay Completed, and the switch waited its whole bound
+  and then said it had failed. A pod still being deleted is waited for.
 - Revert makes the new version from the version the machines held, the
   one the latest earlier apply applied, not the version saved before,
   which may never have reached them. With no earlier apply it is refused
