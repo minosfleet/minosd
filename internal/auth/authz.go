@@ -205,6 +205,9 @@ var rules = map[string]rule{
 	"getAuditEvent":   {role: Admin, where: onFleet},
 
 	"getMe": {role: NoRole, where: ofCaller},
+
+	// The hub's own version, for the console's status line.
+	"getHub": {role: Viewer, where: anywhere},
 }
 
 // Allowed reports whether the principal may call an operation; clusterOf

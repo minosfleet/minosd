@@ -250,3 +250,8 @@ func (s *Server) ExpireAttachLinks(clusterID string) error {
 	}
 	return nil
 }
+
+// GetHub reads an example version of the hub.
+func (s *Server) GetHub(context.Context, server.GetHubRequestObject) (server.GetHubResponseObject, error) {
+	return server.GetHub200JSONResponse(server.HubInfo{Version: "v0.0.0"}), nil
+}

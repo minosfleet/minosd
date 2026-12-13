@@ -7,6 +7,11 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- The console names the hub's version under the API's, at the foot of
+  the sidebar. It reads it from a new operation, `getHub`
+  (`GET /api/v1alpha1/hub`), open to any viewer; `minosd --version`
+  prints the same.
+
 - A saved intent whose CRI fragment (`CRICustomizationConfig`) names a
   registry credential is refused as a secret field: a key `auth`,
   `password`, `identitytoken`, `identity_token`, `token`, `registrytoken`
