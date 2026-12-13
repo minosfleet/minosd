@@ -12,6 +12,13 @@ Each release upgrades in place from the previous one. Every version has
   (`GET /api/v1alpha1/hub`), open to any viewer; `minosd --version`
   prints the same.
 
+- A role layer counts as not compared only the machines of its role, a
+  machine layer only its machine (`listIntentPaths`); before, every
+  machine of the cluster until each was compared. On the Configuration
+  page, What reaches each machine counts a machine's paths from the
+  intent, not from its last comparison; a machine no part reaches says
+  "nothing declared for it" and is counted apart in the band, not as not
+  compared; a layer's target is no longer cut.
 - The import proposal names the kinds of documents the machines hold that
   it does not read (a `RegistryMirrorConfig`, for one), with how many
   machines hold each, under "Set on the cluster, not imported". The

@@ -356,37 +356,23 @@ func (s intentSet) reportSources() ([]intent.Source, error) {
 }
 
 // pathSummaries are the summaries of the set for listIntentPaths, judged
-// outside the store's transaction, counted against the reports.
-func (s intentSet) pathSummaries(reports []server.IntentReport) []server.IntentPathSummary {
-	machines := make(map[string]bool, len(reports))
-	for _, r := range reports {
-		machines[r.MachineId] = true
-	}
-	// The machine each layer for one machine reaches, by its place in the
-	// summaries' sources.
-	forMachine := make([]string, len(s.layers))
-	for i, l := range s.layers {
-		forMachine[i], _ = machineOf(l)
-	}
+// outside the store's transaction, counted against the reports of the
+// cluster's machines: a source counts as not compared only the machines it
+// may reach (intent.SetReach).
+func (s intentSet) pathSummaries(reports []server.IntentReport, machines []server.Machine) []server.IntentPathSummary {
+	reach := intent.NewSetReach(s.kept, machines)
 	sums := intent.SetSummaries(s.Patches, s.removals, s.kept, func(i int) int {
-		if i >= 0 && forMachine[i] != "" {
-			if machines[forMachine[i]] {
-				return 1
-			}
-			return 0
+		if i < 0 {
+			return reach.Count("")
 		}
-		return len(reports)
+		return reach.Count(s.kept[i].ID)
 	})
-	byLayer := map[string]string{}
-	for i, l := range s.layers {
-		byLayer[l.ID] = forMachine[i]
-	}
 	intent.CountSet(sums, reports, func(i int, machineID string) bool {
-		m := ""
+		id := ""
 		if sums[i].LayerId != nil {
-			m = byLayer[*sums[i].LayerId]
+			id = *sums[i].LayerId
 		}
-		return m == "" || m == machineID
+		return reach.ReachesID(id, machineID)
 	})
 	return sums
 }

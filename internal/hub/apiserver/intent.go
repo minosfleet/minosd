@@ -397,10 +397,11 @@ func (s *Server) ListIntentPaths(ctx context.Context, req server.ListIntentPaths
 		p.Sort = ptr(server.Position)
 	}
 	var (
-		items   []server.IntentPathSummary
-		set     intentSet
-		has     bool
-		reports []server.IntentReport
+		items    []server.IntentPathSummary
+		set      intentSet
+		has      bool
+		reports  []server.IntentReport
+		machines []server.Machine
 	)
 	found := false
 	err := s.store.Read(ctx, func(q store.Queries) (err error) {
@@ -411,8 +412,7 @@ func (s *Server) ListIntentPaths(ctx context.Context, req server.ListIntentPaths
 		if err != nil || !has {
 			return err
 		}
-		machines, err := clusterMachines(ctx, q, req.ClusterId)
-		if err != nil {
+		if machines, err = clusterMachines(ctx, q, req.ClusterId); err != nil {
 			return err
 		}
 		cur, kept, err := clusterReports(ctx, q, req.ClusterId)
@@ -445,7 +445,7 @@ func (s *Server) ListIntentPaths(ctx context.Context, req server.ListIntentPaths
 				reports[i].Comparison = server.None
 			}
 		}
-		sums := set.pathSummaries(reports)
+		sums := set.pathSummaries(reports, machines)
 		for _, sum := range sums {
 			if intent.KeepPath(sum, p) {
 				items = append(items, sum)
