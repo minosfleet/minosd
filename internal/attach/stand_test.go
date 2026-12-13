@@ -329,8 +329,10 @@ func takeSnapshot(t *testing.T, a *Access, facts *Facts) *snapshot {
 
 	for _, r := range strings.Fields(string(mustKubectl(t, a, nil, "api-resources", "--verbs=list", "-o", "name"))) {
 		// Events change by the second on a cluster at rest; measurements
-		// are not objects.
-		if r == "events" || r == "events.events.k8s.io" || strings.HasSuffix(r, ".metrics.k8s.io") {
+		// are not objects, and neither are componentstatuses: each read
+		// probes the scheduler and the controller manager there and then
+		// (a restart of the API server just before can fail the probe).
+		if r == "events" || r == "events.events.k8s.io" || strings.HasSuffix(r, ".metrics.k8s.io") || r == "componentstatuses" {
 			continue
 		}
 		// Leases are compared in the agent's namespace only. Everywhere
