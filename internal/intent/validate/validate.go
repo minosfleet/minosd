@@ -123,6 +123,9 @@ var contracts = map[string]*config.VersionContract{
 // NoSchedule taint itself; a KubeNodeConfig document is used as written.
 const bareOrigin = "1.7"
 
+// stillTakes ends the schema's warning on a field Talos still takes.
+const stillTakes = "; Talos still takes it"
+
 // Bounds of one call: the documents a text may hold for Talos's errors to be
 // traced to the one that causes them, and the problems kept per line.
 const (
@@ -136,7 +139,24 @@ const (
 // The context bounds the work: an error is returned only when it ends or
 // the line is not supported.
 func Text(ctx context.Context, text, line string, roles []machine.Type) ([]Problem, error) {
-	return textOn(ctx, text, line, roles, nil)
+	return textOn(ctx, text, line, roles, nil, nil)
+}
+
+// Held is a machine of the cluster on the line, with the kinds of the
+// documents its configuration holds ("v1alpha1" for the machine
+// configuration), as its agent reported them.
+type Held struct {
+	Role  machine.Type
+	Kinds []string
+}
+
+// TextOn validates a text as Text does, and judges Talos's conflicts by the
+// cluster's own machines: a conflict seen on some of the configurations
+// tried is an error when a machine of the cluster holds a document that
+// every configuration it was seen on holds and none it was not seen on
+// does. Without such a machine it stays a warning.
+func TextOn(ctx context.Context, text, line string, roles []machine.Type, held []Held) ([]Problem, error) {
+	return textOn(ctx, text, line, roles, nil, held)
 }
 
 // OnBareControlPlane validates a text for a line on one configuration
@@ -145,10 +165,10 @@ func Text(ctx context.Context, text, line string, roles []machine.Type) ([]Probl
 // that brings a KubeNodeConfig without the control plane's role label gets
 // Talos's warning there: the label and the taint Talos added would be lost.
 func OnBareControlPlane(ctx context.Context, text, line string) ([]Problem, error) {
-	return textOn(ctx, text, line, nil, []base{{role: machine.TypeControlPlane, origin: bareOrigin}})
+	return textOn(ctx, text, line, nil, []base{{role: machine.TypeControlPlane, origin: bareOrigin}}, nil)
 }
 
-func textOn(ctx context.Context, text, line string, roles []machine.Type, only []base) ([]Problem, error) {
+func textOn(ctx context.Context, text, line string, roles []machine.Type, only []base, held []Held) ([]Problem, error) {
 	if !Supported(line) {
 		return nil, fmt.Errorf("the hub does not validate for Talos %s", line)
 	}
@@ -159,7 +179,7 @@ func textOn(ctx context.Context, text, line string, roles []machine.Type, only [
 	if err != nil {
 		return nil, err
 	}
-	v := run{ctx: ctx, line: line, schema: sch, only: only}
+	v := run{ctx: ctx, line: line, schema: sch, only: only, held: held}
 	for _, d := range split(text) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -169,6 +189,7 @@ func textOn(ctx context.Context, text, line string, roles []machine.Type, only [
 	if err := v.talos(roles); err != nil {
 		return nil, err
 	}
+	v.refusedHere()
 	out := v.problems
 	slices.SortStableFunc(out, func(a, b Problem) int {
 		if a.Line != b.Line {
@@ -272,6 +293,9 @@ type run struct {
 	// only are the configurations Talos's check runs on, instead of the
 	// line's bases, when set.
 	only []base
+	// held are the cluster's machines on the line, when the hub knows
+	// their documents.
+	held []Held
 }
 
 func (v *run) add(p Problem) { v.problems = append(v.problems, p) }
@@ -318,7 +342,7 @@ func (v *run) document(d doc) {
 			}
 		}
 		p.Severity = Warning
-		p.Message = "the Talos " + v.line + " schema does not describe " + p.Path + "; Talos still takes it"
+		p.Message = "the Talos " + v.line + " schema does not describe " + p.Path + stillTakes
 		p.Kind = Deprecated
 		if hint := moved(d.kind, path, d.root); hint != "" {
 			p.Kind, p.Hint = Moved, hint
@@ -572,6 +596,7 @@ type baseConfig struct {
 	raw      []byte
 	errors   map[string]bool
 	warnings map[string]bool
+	kinds    map[string]bool // the kinds of the documents it holds
 }
 
 // basesOf are the configurations a line's text is tried on: per role, one
@@ -619,7 +644,10 @@ func configOf(b base) (*baseConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &baseConfig{raw: raw}
+	c := &baseConfig{raw: raw, kinds: map[string]bool{}}
+	for _, d := range split(string(raw)) {
+		c.kinds[d.kind] = true
+	}
 	c.errors, c.warnings = check(raw, nil)
 	if generated.m == nil {
 		generated.m = map[base]*baseConfig{}
@@ -787,7 +815,16 @@ func (v *run) talos(roles []machine.Type) error {
 		}
 		if len(f.bases) < len(bases) {
 			p.Severity = Warning
-			p.Message += " (" + where(f.bases, bases, v.line) + ")"
+			n, kinds := 0, []string(nil)
+			if !f.warning && (f.together || conflictMessage(m)) {
+				n, kinds = v.proof(m, f, bases, all)
+			}
+			if n > 0 {
+				p.Severity = Error
+				p.Message += " (on " + plural(n, "machine") + " of this cluster, which hold " + article(kinds) + ")"
+			} else {
+				p.Message += " (" + where(f.bases, bases, v.line) + ")"
+			}
 		}
 		if !f.warning && (f.together || conflictMessage(m)) {
 			p.Kind = Conflict
@@ -797,7 +834,11 @@ func (v *run) talos(roles []machine.Type) error {
 				p.Document, p.Line = id, line
 			}
 		}
-		if path := messagePath.FindStringSubmatch(m); path != nil {
+		path := messagePath.FindStringSubmatch(m)
+		if path == nil {
+			path = namedPath.FindStringSubmatch(m)
+		}
+		if path != nil {
 			// The path is of the machine configuration, also when another
 			// document's presence is what Talos refuses it for.
 			p.Path, p.Document, p.Line = path[1], "v1alpha1", 0
@@ -814,9 +855,125 @@ func (v *run) talos(roles []machine.Type) error {
 	return nil
 }
 
+// refusedHere corrects the schema's word on a path the cluster's machines
+// are proven to refuse: "Talos still takes it" is untrue there.
+func (v *run) refusedHere() {
+	for _, c := range v.problems {
+		if c.Severity != Error || c.Kind != Conflict || c.Path == "" {
+			continue
+		}
+		for i, p := range v.problems {
+			if p.Severity == Warning && p.Document == "v1alpha1" && (p.Path == c.Path || strings.HasPrefix(p.Path, c.Path+".")) {
+				if m, ok := strings.CutSuffix(p.Message, stillTakes); ok {
+					v.problems[i].Message = m + "; Talos refuses it on machines of this cluster (the conflict at " + c.Path + ")"
+				}
+			}
+		}
+	}
+}
+
+// proof is how many of the cluster's machines are proven to refuse a
+// conflict Talos raised on some of the configurations tried, and the kinds
+// of the documents that prove it. On a configuration it was seen on, each
+// document that no configuration of the same role without the conflict
+// holds is taken out in turn; one whose absence makes the conflict go is
+// its cause. A machine of that role holding a cause is proven. A conflict
+// caused by a field, not by a document, proves nothing: the hub does not
+// know the machines' fields.
+func (v *run) proof(msg string, f *finding, bases []base, patches []configpatcher.Patch) (int, []string) {
+	if len(v.held) == 0 {
+		return 0, nil
+	}
+	n, named := 0, map[string]bool{}
+	for _, role := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
+		var seen *baseConfig
+		var unseen []map[string]bool
+		for _, b := range bases {
+			if b.role != role {
+				continue
+			}
+			c, err := configOf(b)
+			if err != nil {
+				return 0, nil
+			}
+			if slices.Contains(f.bases, b) {
+				if seen == nil {
+					seen = c
+				}
+			} else {
+				unseen = append(unseen, c.kinds)
+			}
+		}
+		if seen == nil {
+			continue
+		}
+		var causes []string
+		for _, k := range sorted(seen.kinds) {
+			if k == "v1alpha1" || slices.ContainsFunc(unseen, func(u map[string]bool) bool { return u[k] }) {
+				continue
+			}
+			if v.ctx.Err() != nil {
+				return 0, nil
+			}
+			if errs, _ := check(without(seen.raw, k), patches); !errs[msg] {
+				causes = append(causes, k)
+			}
+		}
+		for _, h := range v.held {
+			if h.Role == role && slices.ContainsFunc(causes, func(k string) bool { return slices.Contains(h.Kinds, k) }) {
+				n++
+				for _, k := range causes {
+					if slices.Contains(h.Kinds, k) {
+						named[k] = true
+					}
+				}
+			}
+		}
+	}
+	return n, sorted(named)
+}
+
+// without is a configuration with the documents of one kind taken out.
+func without(raw []byte, kind string) []byte {
+	var out []string
+	for _, d := range strings.Split(string(raw), "\n---\n") {
+		k := "v1alpha1"
+		for _, line := range strings.Split(d, "\n") {
+			if rest, ok := strings.CutPrefix(line, "kind: "); ok {
+				k = strings.TrimSpace(rest)
+				break
+			}
+		}
+		if k != kind {
+			out = append(out, d)
+		}
+	}
+	return []byte(strings.Join(out, "\n---\n"))
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return strconv.Itoa(n) + " " + word + "s"
+}
+
+// article names documents by kind: "a KubeAPIServerConfig document".
+func article(kinds []string) string {
+	if len(kinds) == 1 {
+		return "a " + kinds[0] + " document"
+	}
+	return strings.Join(kinds, ", ") + " documents"
+}
+
 // messagePath is a field path a message of Talos starts with, as its
 // conflict checks write them: ".machine.nodeLabels is already set ...".
 var messagePath = regexp.MustCompile(`^\.((?:machine|cluster)(?:\.[A-Za-z0-9]+)+) `)
+
+// namedPath is a field path a message of Talos names in brackets, as the
+// conflicts of a document with the machine configuration write it: "...
+// is already set in v1alpha1 config (.cluster.apiServer)".
+var namedPath = regexp.MustCompile(`\(\.((?:machine|cluster)(?:\.[A-Za-z0-9]+)+)\)`)
 
 func conflictMessage(m string) bool {
 	m = strings.ToLower(m)

@@ -31,10 +31,13 @@ var validationSlots = make(chan struct{}, 4)
 const maxValidationText = 262144
 
 // Validate answers a validation of a text that package intent accepts, for
-// a cluster's machines. detail is the detail of a 422 when the request
-// cannot be answered as sent; err is the context's error when the
-// validation did not end in time.
-func Validate(ctx context.Context, req server.IntentValidationRequest, machines []server.Machine) (out server.IntentValidation, detail string, err error) {
+// a cluster's machines. documents are the kinds of the documents each
+// machine's configuration holds, by machine id, as far as the hub knows
+// them (nil: none known): a conflict of Talos that a machine the text
+// reaches is proven to refuse is an error, not a warning. detail is the
+// detail of a 422 when the request cannot be answered as sent; err is the
+// context's error when the validation did not end in time.
+func Validate(ctx context.Context, req server.IntentValidationRequest, machines []server.Machine, documents map[string][]string) (out server.IntentValidation, detail string, err error) {
 	if len(req.Patches) > maxValidationText {
 		return out, "a text holds at most " + strconv.Itoa(maxValidationText) + " bytes", nil
 	}
@@ -74,7 +77,13 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 	for _, l := range lines {
 		entry := server.IntentValidationLine{Line: l, Problems: []server.IntentValidationProblem{}}
 		if validate.Supported(l) {
-			ps, err := validate.Text(ctx, req.Patches, l, roles)
+			var held []validate.Held
+			for _, m := range reached {
+				if ml, ok := validate.LineOf(m.Versions.Talos); ok && ml == l && documents[m.Id] != nil {
+					held = append(held, validate.Held{Role: roleType(m.Role), Kinds: documents[m.Id]})
+				}
+			}
+			ps, err := validate.TextOn(ctx, req.Patches, l, roles, held)
 			if err != nil {
 				if ctx.Err() != nil {
 					return server.IntentValidation{}, "", ctx.Err()
