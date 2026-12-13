@@ -535,12 +535,13 @@ func (a *Agent) endRun(ctx context.Context) {
 	a.run = nil
 }
 
-// The engine's words for a machine not yet at its end (apply.Pending and
-// apply.Applying): the run package does not link the engine, which the
-// observe build has none of.
+// MachinePending and MachineApplying are the engine's words for a machine
+// not yet at its end (apply.Pending and apply.Applying; a test of the
+// engine holds them equal): the run package does not link the engine,
+// which the observe build has none of.
 const (
-	machinePending  = "pending"
-	machineApplying = "applying"
+	MachinePending  = "pending"
+	MachineApplying = "applying"
 )
 
 // compareAfterEnds makes a snapshot, and with it a comparison with the
@@ -548,11 +549,11 @@ const (
 // for the first time: a try kept or taken back changes what the machine
 // holds, and the comparison of the last period may have been read before.
 func (a *Agent) compareAfterEnds(p linkclient.ApplyProgress) {
-	if a.endedFor != p.Request {
+	if a.endedSeen == nil || a.endedFor != p.Request {
 		a.endedFor, a.endedSeen = p.Request, map[string]bool{}
 	}
 	for _, m := range p.Machines {
-		if m.Ended.IsZero() || m.State == machinePending || m.State == machineApplying || a.endedSeen[m.Machine] {
+		if m.Ended.IsZero() || m.State == MachinePending || m.State == MachineApplying || a.endedSeen[m.Machine] {
 			continue
 		}
 		a.endedSeen[m.Machine] = true
@@ -571,7 +572,7 @@ func (a *Agent) notUnderApply(machines []string) []string {
 	p, _, _ := a.run.report()
 	busy := map[string]bool{}
 	for _, m := range p.Machines {
-		if m.State == machineApplying {
+		if m.State == MachineApplying {
 			busy[m.Machine] = true
 		}
 	}
