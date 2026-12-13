@@ -110,6 +110,13 @@ describe("issues", () => {
     }
   });
 
+  it("says a silent agent before it is offline", () => {
+    const stale = issuesOf(cluster("s", { attachment: { state: "stale", mode: "observe" } }));
+    expect(stale.map((i) => `${i.kind}:${i.tone}`)).toEqual(["agent-silent:warn"]);
+    expect(stale[0]?.commands).toEqual(["kubectl -n minosd-system get deployments,pods"]);
+    expect(issuesOf(cluster("d", { attachment: { state: "disconnected", mode: "observe" } })).map((i) => i.kind)).toEqual(["agent-offline"]);
+  });
+
   it("orders a fleet by severity, then by name", () => {
     const issues = fleetIssues([
       cluster("b", { attachment: { state: "pending", mode: "observe" } }, null),

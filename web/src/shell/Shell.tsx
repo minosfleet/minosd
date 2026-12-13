@@ -73,9 +73,13 @@ export function Shell({ children, me }: { children: ReactNode; me?: Caller }) {
   });
 
   const screen = screenOf(location.pathname);
+  // A cluster's pages name themselves and the cluster (ClusterFrame).
+  const clusterPage = /^\/clusters\/[^/]+/.test(location.pathname);
   useEffect(() => {
-    document.title = screen ? `${screen.title} · minosd` : "minosd";
-  }, [screen]);
+    if (!clusterPage) {
+      document.title = screen ? `${screen.title} · minosd` : "minosd";
+    }
+  }, [screen, clusterPage]);
 
   // The palette's code is fetched when the browser is idle, so that the
   // first Ctrl K opens it at once.

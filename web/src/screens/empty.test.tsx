@@ -193,15 +193,21 @@ describe("the overview", () => {
   /** A summary card by its title: its figure and its lines. */
   const card = (container: HTMLElement, title: string) => container.querySelector(`section.sum[aria-label="${title}"]`);
 
+  // No cluster is counted as none of anything, as the Clusters card counts it;
+  // clusters no agent has reported leave their machines and versions uncounted.
   it.each([
-    ["none", NO_CLUSTER],
-    ["pending", NOT_OBSERVED],
-  ] as const)("with a fleet of %s clusters states no count of what was not observed", async (f, sentence) => {
+    ["none", NO_CLUSTER, "0"],
+    ["pending", NOT_OBSERVED, "—"],
+  ] as const)("with a fleet of %s clusters states no count of what was not observed", async (f, sentence, fig) => {
     hub(f);
     const { container } = show("/");
     await waitFor(() => expect(card(container, "Versions")?.querySelector("li.why")?.textContent).toBe(sentence));
-    for (const title of ["Machines", "Versions"]) {
-      expect(card(container, title)?.querySelector(".fig b")?.textContent, title).toBe("—");
+    for (const title of ["Clusters", "Machines", "Versions"]) {
+      if (title === "Clusters") {
+        expect(card(container, title)?.querySelector(".fig b")?.textContent, title).toBe(f === "none" ? "0" : "2");
+        continue;
+      }
+      expect(card(container, title)?.querySelector(".fig b")?.textContent, title).toBe(fig);
       expect(card(container, title)?.querySelector("li.why")?.textContent, title).toBe(sentence);
       expect(card(container, title)?.querySelectorAll("li"), title).toHaveLength(1);
     }
