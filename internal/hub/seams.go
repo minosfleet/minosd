@@ -16,8 +16,8 @@ import (
 
 // AgentRegistry records which replica of the hub holds the connection of
 // which cluster's agent, so that a replica that needs an agent knows where
-// to ask. The agent gateway registers and unregisters; the first
-// implementation keeps the answers in this process.
+// to ask. The first implementation keeps the answers in this process;
+// the agent link does not register its agents in it yet.
 type AgentRegistry interface {
 	// Register records that replica holds the agent of the cluster,
 	// replacing an earlier holder.

@@ -94,7 +94,7 @@ func componentVersion(v *linkv1alpha1.ObservedValue) *string {
 	return nil
 }
 
-// images adds the images of an object, and whether it had more than were
+// imagesOf adds the images of an object, and whether it had more than were
 // sent.
 func (a *componentAcc) imagesOf(o *linkv1alpha1.ObservedObject) {
 	for _, f := range o.GetFields() {

@@ -21,7 +21,7 @@ import (
 // lines, paths and reasons only, and nothing of it is logged: the audit
 // entry of the call names the operation, the cluster and the status.
 //
-// The agent reports against an intent over its link (WriteIntentReport):
+// The agent reports against an intent over its link (IntentReport):
 // a machine without a report, or of a cluster without an intent, is "not
 // compared"; a report against an earlier version is "outdated". Paths count
 // the machines whose report is current, and every other machine as not
